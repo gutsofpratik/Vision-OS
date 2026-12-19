@@ -22,7 +22,10 @@ Rectangle {
     // so the natural size never truncates; a caller-imposed narrower
     // width elides labels inside their cells instead.
     property real _naturalCell: 92
-    readonly property int _count: seg.options ? seg.options.length : 0
+    // Array only: a string options has a length too and built
+    // one segment per character with undefined values.
+    readonly property int _count: Array.isArray(seg.options)
+                                  ? seg.options.length : 0
     // Pill/hover-wash geometry shared: both recomputed the same
     // (segmentedH - segmentedPillH) / 2 + height + radius triple.
     readonly property real _pillY: (Theme.segmentedH - Theme.segmentedPillH) / 2
@@ -255,7 +258,19 @@ Rectangle {
     onWidthChanged: seg._queueSync()
     onOptionsChanged: seg._queueSync()
     onEqualWidthsChanged: seg._queueSync()
-    onEnabledChanged: seg._syncCells()
+    onEnabledChanged: {
+        // Disabled mid-drag: the MouseArea stops delivering, so
+        // without this the pill stayed stranded at the drag x.
+        if (!seg.enabled && seg._dragging) {
+            seg._dragging = false
+            seg._retargetPill(false)
+        }
+        if (!seg.enabled) {
+            seg._hoverIndex = -1
+            seg._syncHover()
+        }
+        seg._syncCells()
+    }
     Component.onCompleted: { seg._syncCells(); seg._retargetPill(true) }
     // Disabled-label alphas differ per appearance; resync on flip
     // only when disabled (enabled alphas are appearance-invariant,
@@ -298,7 +313,7 @@ Rectangle {
         spacing: 0
         Repeater {
             id: segRepeater
-            model: seg.options
+            model: Array.isArray(seg.options) ? seg.options : []
             // Delegates are recreated when options change; the
             // onOptionsChanged sync can run before they exist, so
             // resync as each delegate lands.
@@ -362,7 +377,7 @@ Rectangle {
             seg._syncHover()
         }
         onPressed: mouse => {
-            seg.forceActiveFocus()
+            if (!seg.activeFocus) seg.forceActiveFocus()
             pressX = mouse.x
             seg._dragging = false
             seg._dragX = pill.x
@@ -455,14 +470,25 @@ Rectangle {
     function _step(dir) {
         if (seg._count === 0)
             return
-        if (seg._index < 0)
-            seg._select(dir > 0 ? 0 : seg._count - 1)
-        else
-            seg._select(Math.max(0, Math.min(seg._count - 1,
-                                             seg._index + dir)))
+        // Skip null/valueless options: landing on one made
+        // _select refuse and every further arrow press retry
+        // the same dead cell.
+        var i = seg._index < 0 ? (dir > 0 ? -1 : seg._count)
+                               : seg._index
+        for (var n = 0; n < seg._count; ++n) {
+            i += dir
+            if (i < 0 || i >= seg._count) return
+            var opt = seg.options[i]
+            if (opt && opt.value !== undefined) {
+                seg._select(i)
+                return
+            }
+        }
     }
     // One key handler (was five).
     Keys.onPressed: event => {
+        if (!seg.enabled) return // focus can outlive enabled;
+        // swallowing arrows while disabled trapped keyboard nav
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
             seg._step(-1)
         else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)

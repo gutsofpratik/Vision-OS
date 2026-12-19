@@ -80,6 +80,6 @@ Item {
     // two objects per row in hundred-row Settings lists).
     Rectangle { visible: !root.last
         x: Theme.rowInset; y: root.height - Theme.hairlineWidth
-        width: root.width - Theme.rowInset
+        width: Math.max(0, root.width - Theme.rowInset)
         height: Theme.hairlineWidth; color: Theme.separator }
 }

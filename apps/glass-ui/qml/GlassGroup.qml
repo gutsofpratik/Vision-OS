@@ -4,7 +4,10 @@ Rectangle {
     id: root
     default property alias content: row.children
     property int pad: 4
-    readonly property int _pad2: pad * 2
+    // Finite pad: pad:NaN poisoned implicitWidth for the group.
+    readonly property int _pad: isFinite(root.pad)
+        ? Math.max(0, root.pad) : 4
+    readonly property int _pad2: root._pad * 2
     readonly property real _specW: Math.max(0,
         root.width - Theme.specularInset * 2)
     implicitWidth: row.implicitWidth + _pad2

@@ -35,6 +35,8 @@ Row {
     property bool fullScreenEnabled: !root.win
                                      || root.win.resizable !== false
     function activate(index) {
+        if (index === 2 && !root.zoomEnabled)
+            return // inert disc, every entry path (keys/a11y too)
         if (root.autoWindowActions && root.win) {
             if (index === 0) root.win.closeWindow()
             else if (index === 1) root.win.minimiseWindow()
@@ -88,6 +90,16 @@ Row {
         }
         }
     }
+    // Fullscreen disc follows the same auto contract as the
+    // other discs: auto = act, don't emit; custom = emit only.
+    // It used to do BOTH, so a custom handler toggled twice.
+    function activateFullScreen() {
+        if (!root.fullScreenEnabled) return
+        if (root.autoWindowActions && root.win)
+            root.win.toggleFullScreen()
+        else
+            root.fullScreenClicked()
+    }
     function openZoomMenu() {
         // GlassContextMenu fills its parent and takes window coords, so
         // it cannot stay a Row child (it filled the 72px cluster and
@@ -95,6 +107,14 @@ Row {
         if (!zoomLoader.item) zoomLoader.active = true
         const menu = zoomLoader.item
         if (!menu) return
+        // Menu honours the disc flags: Full Screen stayed live
+        // in the menu when fullScreenEnabled was false.
+        menu.model = [
+            { label: qsTr("Fill"), id: "fill" },
+            { label: qsTr("Full Screen"), id: "fullscreen",
+              shortcut: "F11", enabled: root.fullScreenEnabled },
+            { label: qsTr("Zoom"), id: "zoom" }
+        ]
         if (root.win && root.win.contentItem)
             menu.parent = root.win.contentItem
         const p = root.mapToItem(null, 40, 20)
@@ -216,8 +236,7 @@ Row {
             if (!root.fullScreenEnabled || event.isAutoRepeat) return
             if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                     || event.key === Qt.Key_Enter) {
-                root.fullScreenClicked()
-                if (root.win) root.win.toggleFullScreen()
+                root.activateFullScreen()
                 event.accepted = true
             }
         }
@@ -234,17 +253,11 @@ Row {
             name: fsDot._glyphOn ? "expand" : ""; color: "white" }
         MouseArea { id: fsArea; width: 12; height: 12 // no hoverEnabled (see dot MouseArea)
             enabled: root.fullScreenEnabled
-            onClicked: {
-                root.fullScreenClicked()
-                if (root.win) root.win.toggleFullScreen()
-            } }
+            onClicked: root.activateFullScreen() }
         Accessible.role: Accessible.Button
         Accessible.focusable: root.fullScreenEnabled
         Accessible.name: qsTr("Full Screen")
-        Accessible.onPressAction: if (root.fullScreenEnabled) {
-            root.fullScreenClicked()
-            if (root.win) root.win.toggleFullScreen()
-        }
+        Accessible.onPressAction: root.activateFullScreen()
         }
     }
     Rectangle { id: tip; parent: root.parent; z: 999

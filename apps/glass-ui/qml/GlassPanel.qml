@@ -12,9 +12,13 @@ Rectangle {
     property bool edgeOverlays: true
     // Rim geometry cached once: four margin bindings + two radius
     // bindings each recomputed the same Math.max per radius change.
+    // Finite radius: radius:NaN poisoned the rim inset/width
+    // (Math.max with NaN is NaN) and both rim strips vanished.
+    readonly property real _radius: isFinite(root.radius)
+        ? Math.max(0, root.radius) : Theme.radius
     readonly property real _rimInset:
-        Math.max(Theme.specularInset, root.radius) - 1
-    readonly property real _innerRadius: Math.max(0, root.radius - 1)
+        Math.max(Theme.specularInset, root._radius) - 1
+    readonly property real _innerRadius: Math.max(0, root._radius - 1)
     // Rim strip width shared: both strips recomputed it per resize
     // (inner rect is panel minus the 1px margin on each side).
     readonly property real _rimW: Math.max(0,

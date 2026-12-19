@@ -44,6 +44,14 @@ Item {
         }
         root._deferTries = 0
         const p = anchor.mapToItem(root, 0, 0)
+        // Anchor in another window / destroyed mid-defer maps to
+        // NaN and parked the panel at x:NaN, invisible but shown.
+        if (!isFinite(p.x) || !isFinite(p.y))
+            return
+        // Anchor in another window / destroyed mid-defer maps to
+        // NaN and parked the panel at x:NaN, invisible but shown.
+        if (!isFinite(p.x) || !isFinite(p.y))
+            return
         const cx = p.x + anchor.width / 2
         const pw = panel.width, ph = panel.height
         root.arrowAbove = (p.y + anchor.height + ph + 16 <= root.height)
@@ -51,8 +59,10 @@ Item {
                                        root.width - pw - 6))
         panel.y = root.arrowAbove ? p.y + anchor.height + 10
                                   : Math.max(6, p.y - ph - 10)
-        arrow.x = Math.max(panel.x + 14,
-                           Math.min(cx - 7, panel.x + pw - 28))
+        // Clamp inside the panel even when it is narrower than
+        // the arrow margins (inverted max/min pushed it out).
+        arrow.x = Math.max(panel.x + 4,
+                           Math.min(cx - 7, panel.x + pw - 18))
         arrow.y = root.arrowAbove ? panel.y - 6 : panel.y + ph - 8
         root._shown = true
         root.forceActiveFocus()
@@ -72,14 +82,20 @@ Item {
     }
     // Panel size cached: shadow + panel each re-ran the same
     // Math.min/max clamp on every window resize.
+    // Finite panel size: panelWidth:NaN made every clamp NaN
+    // and the panel vanished while shown.
+    readonly property real _wantW: isFinite(root.panelWidth)
+        ? Math.max(0, root.panelWidth) : 300
+    readonly property real _wantH: isFinite(root.panelHeight)
+        ? Math.max(0, root.panelHeight) : 200
     readonly property real _panelW: Math.max(0,
-        Math.min(root.panelWidth, Math.max(160, root.width - 12),
+        Math.min(root._wantW, Math.max(160, root.width - 12),
                  Math.max(0, root.width - 12)))
     readonly property real _panelH: Math.max(0,
-        Math.min(root.panelHeight, Math.max(120, root.height - 12),
+        Math.min(root._wantH, Math.max(120, root.height - 12),
                  Math.max(0, root.height - 12)))
     focus: root._shown
-    Keys.onEscapePressed: root.close()
+    Keys.onEscapePressed: if (root._shown) root.close()
     // Click-away catcher exists only while shown (every popover
     // used to carry a full-window MouseArea from startup).
     Loader { width: parent.width; height: parent.height
@@ -112,7 +128,8 @@ Item {
             duration: root._shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
         Item { id: contentHolder; x: 14; y: 14
-               width: parent.width - 28; height: parent.height - 28 }
+               width: Math.max(0, parent.width - 28)
+               height: Math.max(0, parent.height - 28) }
         Loader { width: parent.width; height: parent.height
                  z: -1; active: root._shown
                  sourceComponent: MouseArea { width: parent.width

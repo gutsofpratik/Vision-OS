@@ -61,7 +61,8 @@ QtObject {
         // then jumpTo notified them again with the same value.
         var vel = initialVelocity !== undefined
                 && isFinite(initialVelocity)
-                ? initialVelocity : spring.velocity
+                ? initialVelocity
+                : (isFinite(spring.velocity) ? spring.velocity : 0)
         // Already running to this exact target at this velocity:
         // retarget spam (segmented/slider re-syncs) re-wrote target
         // + velocity and re-synced the clock for no change.
@@ -110,6 +111,21 @@ QtObject {
     function step(dt) {
         if (!spring._running || !(dt > 0))
             return // NaN/negative/zero dt: no frame, no poison
+        // Direct writes can still poison value/velocity/target
+        // (bindings, QA hooks): a NaN x0 never passes the settle
+        // test and the frame clock would run forever. Land on a
+        // finite target, else stop where we are.
+        if (!isFinite(spring.value) || !isFinite(spring.velocity)
+                || !isFinite(spring.target)) {
+            if (isFinite(spring.target))
+                spring.jumpTo(spring.target)
+            else {
+                spring.velocity = 0
+                spring._running = false
+                spring._syncClock()
+            }
+            return
+        }
         var t = Math.min(dt, 0.1)
         var omega = spring._omega
         var zeta = spring._zeta

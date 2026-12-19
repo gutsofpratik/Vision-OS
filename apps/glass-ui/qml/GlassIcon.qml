@@ -28,12 +28,15 @@ Item {
     width: size; height: size
     readonly property bool _visionOriginal:
         name === "stage" || name === "backup" || name === "capslock"
+    // Level clamped: a caller 140 / -40 (percent math upstream)
+    // picked full/empty by accident of the comparisons, not intent.
+    readonly property int _level: Math.max(0, Math.min(100, level))
     readonly property string _effectiveName:
         name === "battery" && level >= 0
-            ? (level <= 5 ? "battery-empty"
-               : level <= 25 ? "battery-low"
-               : level <= 55 ? "battery-medium"
-               : level <= 85 ? "battery-high" : "battery-full")
+            ? (_level <= 5 ? "battery-empty"
+               : _level <= 25 ? "battery-low"
+               : _level <= 55 ? "battery-medium"
+               : _level <= 85 ? "battery-high" : "battery-full")
             : name
     readonly property string _glyph: IconMap.map[_effectiveName] || ""
     readonly property bool known: _visionOriginal || _glyph.length > 0
@@ -116,7 +119,8 @@ Item {
                 x: (parent.width - width) / 2
                 y: (parent.height - height) / 2; text: "?"
                 color: "#ff00ff"; font.bold: true
-                font.pixelSize: Math.max(10, parent.height * 0.8)
+                font.pixelSize: Math.max(10,
+                    (isFinite(parent.height) ? parent.height : 0) * 0.8)
             }
         }
     }

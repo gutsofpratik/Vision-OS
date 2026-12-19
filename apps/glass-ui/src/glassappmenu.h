@@ -28,6 +28,20 @@ public:
                                     const QString& title, const QString& menusJson,
                                     bool canBack, bool canUndo, bool canRedo);
     Q_INVOKABLE void resignFocused(const QString& appId);
+    // Token variants: GlassWindow passes itself, so a window
+    // deactivating/closing can resign ITS publish without
+    // clearing the menus a newer window of the same app (same
+    // appId) just published -- resignFocused(appId) cannot tell
+    // the two apart. Nobody resigned at all before: the menu
+    // bar kept a closed app's menus until another app published.
+    Q_INVOKABLE void publishFocusedFrom(QObject* publisher,
+                                        const QString& appId,
+                                        const QString& appName,
+                                        const QString& title,
+                                        const QString& menusJson,
+                                        bool canBack, bool canUndo,
+                                        bool canRedo);
+    Q_INVOKABLE void resignFocusedFrom(QObject* publisher);
 signals:
     void changed();
     void actionInvoked(const QString& actionId);
@@ -39,7 +53,12 @@ private slots:
             emit actionInvoked(actionId);
     }
 private:
+    void publishImpl(QObject* publisher, const QString& appId,
+                     const QString& appName, const QString& title,
+                     const QString& menusJson, bool canBack,
+                     bool canUndo, bool canRedo);
     QString m_appId, m_appName;
+    QObject* m_publisher = nullptr; // last token publisher
     // Last payload: publishFocused fires on every canUndo/canRedo
     // flip (i.e. while typing); re-sending an identical payload
     // each time was pure churn on the input path. Calls go out as

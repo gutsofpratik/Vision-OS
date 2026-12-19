@@ -24,14 +24,20 @@ Rectangle {
     // coordinates, ready for menu.openAt(x, y). Left click unchanged.
     signal rightClicked(real x, real y)
     width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
-    color: root.selected
+    // Disabled rows (Item.enabled): grey pill + disabledText
+    // below, no tab stop, no activation -- previously enabled:
+    // false only stopped the MouseArea; Tab+Space still fired
+    // clicked() and the row read as live.
+    color: !root.enabled
+         ? (root.selected ? Theme.disabledCapsule : "transparent")
+         : root.selected
          ? (root._hot ? Theme.sidebarSelectionHover
                       : Theme.sidebarSelection)
          : (area.pressed ? Theme.sidebarSelection
             : area.containsMouse ? Theme.hover : "transparent")
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     // Keyboard: Tab-focusable, Space/Return activate, inset focus ring.
-    activeFocusOnTab: true
+    activeFocusOnTab: root.enabled
     // Arrow nav (mac sidebar): Up/Down move + select sibling row,
     // Home/End jump; clamped, no wrap. Siblings found via marker
     // so section headers/dividers in the same Column are skipped.
@@ -44,7 +50,8 @@ Rectangle {
         var kids = root.parent.children
         for (var i = 0; i < kids.length; ++i) {
             var c = kids[i]
-            if (!c.isSidebarItem || !c.visible) continue
+            if (!c.isSidebarItem || !c.visible
+                    || c.enabled === false) continue
             if (!first) first = c
             last = c
             if (c === root) seenSelf = true
@@ -67,6 +74,7 @@ Rectangle {
     }
     // One key handler (was five).
     Keys.onPressed: event => {
+        if (!root.enabled) return // focus can outlive enabled
         if (event.key === Qt.Key_Up) root._move(-1)
         else if (event.key === Qt.Key_Down) root._move(1)
         else if (event.key === Qt.Key_Home) root._move(0)
@@ -82,7 +90,7 @@ Rectangle {
     // Focus ring direct rect: Loader creation on focus added a
     // frame of latency to keyboard navigation for one rectangle.
     Rectangle { width: root.width; height: root.height
-                visible: root.activeFocus
+                visible: root.activeFocus && root.enabled
                 radius: root.radius; color: "transparent"
                 border.width: 2; border.color: Theme.accentText }
     // Icon direct, visible+name gated: most rows HAVE an icon, so
@@ -94,7 +102,8 @@ Rectangle {
         width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
         name: root._hasIcon ? root.icon : ""
         weight: root.selected ? "fill" : "bold"
-        color: root.selected ? Theme.text : Theme.muted }
+        color: !root.enabled ? Theme.disabledText
+             : root.selected ? Theme.text : Theme.muted }
     Text { x: root._labelX
            // Reserve exactly the badge's width (+gap) when present;
            // the old fixed 28px elided labels early with no badge
@@ -102,7 +111,9 @@ Rectangle {
            width: Math.max(0, root.width - x - root._badgeReserve)
            elide: Text.ElideRight
            y: (root.height - height) / 2
-           text: root.label; color: Theme.text; font.family: Theme.font
+           text: root.label
+           color: root.enabled ? Theme.text : Theme.disabledText
+           font.family: Theme.font
            font.pixelSize: Theme.fontSize
            font.weight: root.selected ? Font.DemiBold : Font.Normal }
     // Badge direct, visible+text gated: Loader+Text was two
@@ -114,10 +125,12 @@ Rectangle {
         width: Math.min(implicitWidth, 64); elide: Text.ElideRight
         horizontalAlignment: Text.AlignRight
         text: root._hasBadge ? root.badge : ""
-        color: Theme.muted; font.family: Theme.font
+        color: root.enabled ? Theme.muted : Theme.disabledText
+        font.family: Theme.font
         font.pixelSize: Theme.subhead
         font.weight: root.selected ? Font.DemiBold : Font.Normal }
-    MouseArea { id: area; width: root.width; height: root.height; hoverEnabled: true
+    MouseArea { id: area; width: root.width; height: root.height
+        hoverEnabled: root.enabled; enabled: root.enabled
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {
             if (!root.activeFocus) root.forceActiveFocus()
@@ -127,6 +140,7 @@ Rectangle {
             } else root.clicked()
         } }
     Accessible.role: Accessible.ListItem; Accessible.name: root.label
-    Accessible.selected: root.selected; Accessible.focusable: true
-    Accessible.onPressAction: root.clicked()
+    Accessible.selected: root.selected
+    Accessible.focusable: root.enabled
+    Accessible.onPressAction: if (root.enabled) root.clicked()
 }

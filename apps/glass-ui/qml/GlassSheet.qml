@@ -21,11 +21,15 @@ Item {
     readonly property bool shown: _shown
     property bool _shown: false
     readonly property bool _hasTitle: root.title.length > 0
+    // Finite sheet size: sheetWidth:NaN made every clamp NaN
+    // and the sheet vanished while shown.
     readonly property real _panelW: Math.max(0,
-        Math.min(Math.max(240, root.sheetWidth),
+        Math.min(Math.max(240, isFinite(root.sheetWidth)
+                               ? root.sheetWidth : 460),
                  Math.max(0, root.width - 32)))
     readonly property real _panelH: Math.max(0,
-        Math.min(root.sheetHeight,
+        Math.min(isFinite(root.sheetHeight)
+                     ? Math.max(0, root.sheetHeight) : 300,
                  root.height - Theme.toolbarHeight - 24))
     signal cancelled()
     // Shared alive gate: visible, backdrop Loader and the square
@@ -53,7 +57,11 @@ Item {
     }
 
     focus: root._shown
-    Keys.onEscapePressed: { root.close(); root.cancelled() }
+    // Guarded: Esc with focus retained after close emitted a
+    // spurious cancelled() for a sheet that was not up.
+    Keys.onEscapePressed: if (root._shown) {
+                              root.close(); root.cancelled()
+                          }
 
     // Backdrop + shadow built only while the sheet is on screen;
     // the panel itself stays (it hosts the caller's content slot).
@@ -98,8 +106,8 @@ Item {
                     x: 1; y: 1; width: parent.width - 2
                     height: 12; color: root.panelColor }
         Column {
-            x: 20; y: 20; width: parent.width - 40
-            height: parent.height - 40; spacing: 12
+            x: 20; y: 20; width: Math.max(0, parent.width - 40)
+            height: Math.max(0, parent.height - 40); spacing: 12
             Text { id: sheetTitle; visible: root._hasTitle
                    width: parent.width; elide: Text.ElideRight
                    text: root._hasTitle ? root.title : ""
@@ -111,7 +119,7 @@ Item {
                    // height binding re-ran the ternary per resize.
                    readonly property real _titleSpace:
                        root._hasTitle ? sheetTitle.implicitHeight + 12 : 0
-                   height: parent.height - _titleSpace }
+                   height: Math.max(0, parent.height - _titleSpace) }
         }
     }
 }

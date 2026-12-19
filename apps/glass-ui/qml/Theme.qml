@@ -50,7 +50,9 @@ QtObject {
         var step = dark ? 0.02 : -0.02
         var c = Qt.hsla(h, s, l, 1)
         for (var i = 0; i < 60; ++i) {
-            var y = _lum(c)
+            // First pass is the accent itself: _accentLum already
+            // linearised it (three pows saved per accent flip).
+            var y = i === 0 ? _accentLum : _lum(c)
             var ratio = (Math.max(y, bg) + 0.05)
                       / (Math.min(y, bg) + 0.05)
             if (ratio >= target) break
@@ -202,6 +204,13 @@ QtObject {
     readonly property color hover: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(0,0,0,0.045)
     readonly property color selection: Qt.rgba(accent.r, accent.g, accent.b, 0.28)
     readonly property color danger: "#e5484d"
+    // Danger AS TEXT on panelColor: the fill red is ~3.7-4.0:1
+    // there. Appearance-stepped like mac systemRed (dark lighter,
+    // light deeper) clears 5:1 on both panels. Danger FILL with a
+    // white label needs the deeper red in both appearances
+    // (white on #e5484d is 3.9:1; on dangerFill 4.8:1).
+    readonly property color dangerText: dark ? "#ff6961" : "#d70015"
+    readonly property color dangerFill: "#d92d20"
     // Sub-dialog panel: near-opaque glassStrong (content must not ghost
     // through dialog/menu text). One token, was recomputed identically
     // in Dialog/Sheet/Popover/ContextMenu.

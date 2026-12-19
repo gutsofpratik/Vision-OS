@@ -70,6 +70,13 @@ function tintedSource(url, hex) {
             out = "data:image/svg+xml;utf8," + encodeURIComponent(
                       xhr.responseText.replace(_whiteRe, hex));
             ok = true;
+        } else if (xhr.responseText) {
+            // Readable file with no placeholder white (a future
+            // original that ships its own colours): definitive,
+            // so cache the plain url -- the uncached path re-ran
+            // a synchronous XHR on every delegate rebind. An
+            // EMPTY response stays uncached (transient failure).
+            ok = true;
         }
     } catch (e) {
         // Unreadable source: fall back to the white glyph rather

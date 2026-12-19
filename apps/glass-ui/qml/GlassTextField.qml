@@ -2,6 +2,10 @@ import QtQuick
 Rectangle {
     id: root
     property alias text: input.text
+    property alias echoMode: input.echoMode
+    property alias readOnly: input.readOnly
+    property alias inputMethodHints: input.inputMethodHints
+    property alias maximumLength: input.maximumLength
     property string placeholder: ""
     readonly property bool _hasPlaceholder: root.placeholder.length > 0
     readonly property bool _empty: input.text.length === 0
@@ -29,12 +33,20 @@ Rectangle {
     // 2 px accentText focus border, matching every other
     // control's focus ring (was 1 px raw accent: pale accents
     // vanished on the light capsule).
-    color: Theme.capsule; border.color: input.activeFocus ? Theme.accentText : Theme.hairline; border.width: input.activeFocus ? 2 : 1
+    color: root.enabled ? Theme.capsule : Theme.disabledCapsule
+    border.color: input.activeFocus && root.enabled ? Theme.accentText : Theme.hairline
+    border.width: input.activeFocus && root.enabled ? 2 : 1
     TextInput { id: input; x: Theme.space10; height: root.height
                 enabled: root.enabled
                 width: root._innerW
                 verticalAlignment: TextInput.AlignVCenter; clip: true
-                color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
+                // Disabled text drops to disabledText (was full
+                // Theme.text: a disabled field read as editable);
+                // cursor follows text (default black vanished on
+                // the dark capsule).
+                color: root.enabled ? Theme.text : Theme.disabledText
+                cursorColor: Theme.text
+                font.family: Theme.font; font.pixelSize: Theme.fontSize
                 selectionColor: Theme.selection
                 selectedTextColor: Theme.text
                 onAccepted: root.accepted() }
@@ -48,5 +60,5 @@ Rectangle {
            // Hidden placeholder carries no text: no layout/elide
            // work while the field has content.
            text: root._showPlaceholder ? root.placeholder : ""
-           color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.fontSize }
+           color: root.enabled ? Theme.muted : Theme.disabledText; font.family: Theme.font; font.pixelSize: Theme.fontSize }
 }

@@ -63,7 +63,9 @@ install(FILES "${GLASSUI_ICON_DIR}/LICENSE"
 install(TARGETS glass-ui EXPORT GlassUITargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES src/glasspreferences.h
+# Both public headers: glassappmenu.h was missing, so a consumer
+# including it from the install tree failed to compile.
+install(FILES src/glasspreferences.h src/glassappmenu.h
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/glass-ui)
 # QML module payload: without plugin + qmldir installed, `import GlassUI`
 # fails at runtime even though linking succeeds (found on first compile).

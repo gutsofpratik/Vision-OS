@@ -38,6 +38,31 @@ void callShell(const QString& method, const QVariantList& args) {
 void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
                                   const QString& title, const QString& menusJson,
                                   bool canBack, bool canUndo, bool canRedo) {
+    publishImpl(nullptr, appId, appName, title, menusJson,
+                canBack, canUndo, canRedo);
+}
+void GlassAppMenu::publishFocusedFrom(QObject* publisher,
+                                      const QString& appId,
+                                      const QString& appName,
+                                      const QString& title,
+                                      const QString& menusJson,
+                                      bool canBack, bool canUndo,
+                                      bool canRedo) {
+    publishImpl(publisher, appId, appName, title, menusJson,
+                canBack, canUndo, canRedo);
+}
+void GlassAppMenu::publishImpl(QObject* publisher,
+                               const QString& appId,
+                               const QString& appName,
+                               const QString& title,
+                               const QString& menusJson,
+                               bool canBack, bool canUndo, bool canRedo) {
+    if (appId.isEmpty())
+        return; // empty id can never be resigned or routed to
+    // Publisher identity updates even on an identical payload:
+    // the identical-check below must not leave the OLD window
+    // as the resign owner after a same-app window switch.
+    m_publisher = publisher;
     // Identity compares once, reused below: the identical-payload
     // check and identityChanged each re-compared both strings on
     // every canUndo flip while typing.
@@ -67,6 +92,11 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
                             canBack, canUndo, canRedo});
 }
 
+void GlassAppMenu::resignFocusedFrom(QObject* publisher) {
+    if (!publisher || publisher != m_publisher)
+        return; // a newer window owns the publish now
+    resignFocused(m_appId);
+}
 void GlassAppMenu::resignFocused(const QString& appId) {
     if (!m_published || appId != m_appId)
         return; // never published / already resigned / a newer
@@ -74,6 +104,7 @@ void GlassAppMenu::resignFocused(const QString& appId) {
                 // construction, no duplicate Clear, and a stale
                 // resign cannot clear the current app's menus
     m_published = false;
+    m_publisher = nullptr;
     // Clear identity: onShellAction matched the resigned appId
     // forever, and appId/appName properties stayed stale.
     m_appId.clear(); m_appName.clear();

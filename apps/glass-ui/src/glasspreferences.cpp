@@ -20,11 +20,33 @@ const QString kIncreaseContrast =
 // (row-kind dependent); QVariant::toBool on "false" is not the
 // contract to lean on for every appearance/a11y flag.
 bool readBool(const QSettings& s, const QString& key, bool fallback) {
-    const QVariant v = s.value(key, fallback);
-    if (v.toBool())
+    if (!s.contains(key))
+        return fallback;
+    const QVariant v = s.value(key);
+    if (v.typeId() == QMetaType::Bool)
+        return v.toBool();
+    // String/numeric forms the shared store writes, parsed
+    // honestly: "yes"/"on" used to read false, and a corrupt
+    // value silently overrode the fallback (dark default lost).
+    const QString t = v.toString().trimmed().toLower();
+    if (t == QLatin1String("true") || t == QLatin1String("1")
+            || t == QLatin1String("yes") || t == QLatin1String("on"))
         return true;
-    const QString t = v.toString();
-    return t == QLatin1String("true") || t == QLatin1String("1");
+    if (t == QLatin1String("false") || t == QLatin1String("0")
+            || t == QLatin1String("no") || t == QLatin1String("off"))
+        return false;
+    bool ok = false;
+    const double n = v.toDouble(&ok);
+    return ok ? n != 0.0 : fallback;
+}
+// Accent normalised to opaque #rrggbb: "transparent" and
+// #aarrggbb are valid colour names, and a translucent accent
+// washed every fill/selection/toggle in every app. Named
+// colours ("red") normalise too, so the setter's same-value
+// check is not fooled by format alone.
+QString normaliseAccent(const QString& v) {
+    const QColor c(v);
+    return c.isValid() ? c.name(QColor::HexRgb) : QString();
 }
 }
 GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
@@ -32,10 +54,10 @@ GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
                                            QStringLiteral("glass-ui"))) {
     QSettings& s = *m_settings;
     m_dark = readBool(s, kDark, true);
-    m_accent = s.value(kAccent, m_accent).toString();
     // Corrupt/hand-edited accent: an invalid colour string made
     // Theme.accent black/invalid in every app. Keep the default.
-    if (!QColor::isValidColorName(m_accent))
+    m_accent = normaliseAccent(s.value(kAccent, m_accent).toString());
+    if (m_accent.isEmpty())
         m_accent = QStringLiteral("#0a84ff");
     m_glassAlpha = s.value(kGlassAlpha, m_glassAlpha).toDouble();
     // A hand-edited/corrupt conf must not feed NaN into every
@@ -109,9 +131,10 @@ void GlassPreferences::writeNow() {
 }
 void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
 void GlassPreferences::setAccent(const QString& v) {
-    if (!QColor::isValidColorName(v))
+    const QString n = normaliseAccent(v);
+    if (n.isEmpty())
         return; // never persist an accent Theme cannot parse
-    if (m_accent != v) { m_accent = v; save(2); }
+    if (m_accent != n) { m_accent = n; save(2); }
 }
 void GlassPreferences::setGlassAlpha(double v) {
     if (!std::isfinite(v))

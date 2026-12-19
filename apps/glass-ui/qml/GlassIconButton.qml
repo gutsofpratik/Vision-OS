@@ -54,6 +54,9 @@ Rectangle {
                 onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button
     Accessible.name: root.label !== "" ? root.label : root.icon
+    // Longer tooltip hint is the description, not a second name.
+    Accessible.description: root.toolTip !== root.label
+                            ? root.toolTip : ""
     Accessible.focusable: root.enabled
     Accessible.onPressAction: if (root.enabled) root.clicked()
     // Tooltip (Dock pattern): 450 ms settle on hover so sweeping a

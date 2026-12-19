@@ -26,6 +26,10 @@ Item {
     Accessible.name: slider.label
     Accessible.focusable: slider.enabled
     Accessible.description: slider._a11yText
+    Accessible.onIncreaseAction: if (slider.enabled)
+        slider._setValue(slider.value + slider._step, false)
+    Accessible.onDecreaseAction: if (slider.enabled)
+        slider._setValue(slider.value - slider._step, false)
     onEnabledChanged: if (!slider.enabled) {
         slider._dragging = false
         slider._detentHeld = NaN
@@ -38,7 +42,10 @@ Item {
     // against lo/hi, not from/to, or every set pinned to `from`.
     readonly property real _lo: Math.min(slider.from, slider.to)
     readonly property real _hi: Math.max(slider.from, slider.to)
-    readonly property real _step: slider.step > 0 ? slider.step
+    // Finite step only: step:Infinity made every key/wheel set
+    // non-finite, _setValue refused it, and keys went dead.
+    readonly property real _step: slider.step > 0
+        && isFinite(slider.step) ? slider.step
         : Math.abs(slider._range) / 20
     // Displayed value: exact while dragging; spring tail for
     // keyboard/wheel/programmatic changes (90 ms, 27-C12).
@@ -69,24 +76,32 @@ Item {
     }
     // Track width + percent-format gate cached: both were
     // recomputed in bindings / _format on every drag tick.
-    readonly property bool _hasDetents: !!slider.detents
+    // Array only: a string detents has a length too and fed the
+    // Repeater one tick per character.
+    readonly property bool _hasDetents: Array.isArray(slider.detents)
                                      && slider.detents.length > 0
-    readonly property real _trackW: Math.max(0, slider.width - 20)
+    // Thumb/track geometry from tokens (was literal 20/6/10
+    // duplicated in six places; a token change desynced them).
+    readonly property real _inset: Theme.sliderThumb / 2
+    readonly property real _trackW: Math.max(0,
+        slider.width - Theme.sliderThumb)
+    // abs: a reversed range (-100) read as percent by <= alone.
     readonly property bool _percent: slider.suffix === "%"
-                                     && slider._range <= 1
+                                     && Math.abs(slider._range) <= 1
 
     function _frac(v) {
         return slider._range === 0 ? 0
             : Math.max(0, Math.min(1, (v - slider.from) / slider._range))
     }
     function _thumbX(v) {
-        return 10 + slider._frac(v) * slider._trackW
+        return slider._inset + slider._frac(v) * slider._trackW
     }
     // One cached centre per frame, arithmetic inlined: fill width,
     // thumb x and bubble x each used to re-run _thumbX(_display)
     // (two JS calls) on every spring tick.
-    readonly property real _thumbCentre: slider._range === 0 ? 10
-        : 10 + Math.max(0, Math.min(1,
+    readonly property real _thumbCentre: slider._range === 0
+        ? slider._inset
+        : slider._inset + Math.max(0, Math.min(1,
               (slider._display - slider.from) / slider._range))
               * slider._trackW
     // Cached a11y string, gated numerically: _format (toFixed +
@@ -151,8 +166,14 @@ Item {
             return
         for (var i = 0; i < slider.detents.length; ++i) {
             var tick = repeater.itemAt(i)
-            if (tick)
-                tick.x = slider._thumbX(slider.detents[i]) - 1
+            if (!tick) continue
+            // NaN/out-of-range detent: hide the tick instead of
+            // parking it at x:NaN / past the track end.
+            var d = slider.detents[i]
+            var ok = isFinite(d) && d >= slider._lo && d <= slider._hi
+            tick.visible = ok
+            if (ok)
+                tick.x = slider._thumbX(d) - 1
         }
     }
     property bool _detentQueued: false
@@ -175,19 +196,20 @@ Item {
 
     // Track + fill (fill ends at thumb centre, radius-capped).
     Rectangle {
-        y: (slider.height - 6) / 2
-        x: 10
+        y: (slider.height - Theme.sliderTrack) / 2
+        x: slider._inset
         width: slider._trackW
-        height: 6
-        radius: 3
+        height: Theme.sliderTrack
+        radius: Theme.sliderTrack / 2
         color: Theme.off
     }
     Rectangle {
-        y: (slider.height - 6) / 2
-        x: 10
-        width: Math.max(6, slider._thumbCentre - 10)
-        height: 6
-        radius: 3
+        y: (slider.height - Theme.sliderTrack) / 2
+        x: slider._inset
+        width: Math.max(Theme.sliderTrack,
+                        slider._thumbCentre - slider._inset)
+        height: Theme.sliderTrack
+        radius: Theme.sliderTrack / 2
         // Disabled fill is muted grey, still distinct from the
         // Theme.off track (disabledFill would match it).
         color: slider.enabled ? Theme.accent : Theme.muted
@@ -220,14 +242,14 @@ Item {
     }
     Rectangle {
         id: thumb
-        width: 20
-        height: 20
-        radius: 10
+        width: Theme.sliderThumb
+        height: Theme.sliderThumb
+        radius: Theme.sliderThumb / 2
         color: "white"
         border.width: 1
         border.color: slider.enabled ? Theme.hairline : Theme.muted
-        y: (slider.height - 20) / 2
-        x: slider._thumbCentre - 10
+        y: (slider.height - Theme.sliderThumb) / 2
+        x: slider._thumbCentre - slider._inset
         scale: slider._thumbScale.value
         transformOrigin: Item.Center
     }
@@ -246,7 +268,9 @@ Item {
                             bubbleText.implicitWidth + 16)
             height: 22
             radius: 11
-            color: Theme.glassStrong
+            // panelColor, not glassStrong: the bubble text
+            // ghosted over busy content (tooltip precedent).
+            color: Theme.panelColor
             border.width: 1
             border.color: Theme.hairline
             Text {
@@ -272,7 +296,7 @@ Item {
         x: -3; y: -3
         width: slider.width + 6; height: slider.height + 6
         visible: slider.activeFocus && slider.enabled
-        radius: 17
+        radius: Math.max(0, slider.height + 6) / 2
         color: "transparent"
         border.width: 2
         border.color: Theme.accentText
@@ -282,7 +306,7 @@ Item {
         width: parent.width; height: parent.height
         enabled: slider.enabled
         onPressed: mouse => {
-            slider.forceActiveFocus()
+            if (!slider.activeFocus) slider.forceActiveFocus()
             slider._dragging = true
             slider._thumbScale.setTarget(1.08)
             // Guarded: writing response re-derives the spring's
@@ -314,6 +338,9 @@ Item {
                 return
             var dir = delta > 0 ? 1 : -1
             slider._setValue(slider.value + dir * slider._step, false)
+            // Consumed: the page behind must not scroll while the
+            // slider under the pointer is being adjusted.
+            wheel.accepted = true
         }
     }
     // Release/cancel shared tail (was duplicated verbatim).
@@ -328,7 +355,7 @@ Item {
     function _dragTo(mx) {
         if (!slider.enabled) return
         var frac = Math.max(0, Math.min(1,
-            (mx - 10) / Math.max(1, slider._trackW)))
+            (mx - slider._inset) / Math.max(1, slider._trackW)))
         var v = slider.from + frac * slider._range
         // Magnetic detents: snap within 3 px, break free past 6 px
         // (hysteresis so hovering on a detent never flickers).

@@ -13,16 +13,21 @@ Column {
     property string title: ""
     property string subtitle: ""
     property int size: Theme.title1
+    // Finite size: size:0/negative/NaN broke the title's font
+    // metrics (invisible title, layout warnings per frame).
+    readonly property int _size: isFinite(root.size)
+        ? Math.max(8, Math.min(64, root.size)) : Theme.title1
     spacing: 2
     readonly property real _textWidth: root.width > 0 ? root.width : -1
     readonly property bool _hasSubtitle: root.subtitle.length > 0
     Text { width: root._textWidth > 0 ? root._textWidth : implicitWidth
            elide: Text.ElideRight
            text: root.title; color: Theme.text; font.family: Theme.font
-           font.pixelSize: root.size; font.weight: Font.DemiBold }
+           font.pixelSize: root._size; font.weight: Font.DemiBold }
     Text { visible: root._hasSubtitle
            width: root._textWidth > 0 ? root._textWidth : implicitWidth
            elide: Text.ElideRight
+           // Hidden subtitle carries no text (no layout work).
            text: root._hasSubtitle ? root.subtitle : ""
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout }
 }

@@ -25,7 +25,7 @@ Rectangle {
     scale: root._pressed && !Theme.reduceMotion ? Theme.pressScale : 1
     color: !root.enabled ? (root._prominent ? Theme.disabledFill
                                                            : Theme.disabledCapsule)
-         : root.danger ? Theme.danger
+         : root.danger ? Theme.dangerFill
          : root.primary ? Theme.accent
          : (area.containsMouse ? Theme.capsuleHover : Theme.capsule)
     border.color: root._focused ? Theme.accentText : Theme.hairline
@@ -77,5 +77,6 @@ Rectangle {
                 enabled: root.enabled
                 onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button; Accessible.name: root.label
+    Accessible.focusable: root.enabled
     Accessible.onPressAction: if (root.enabled) root.clicked()
 }

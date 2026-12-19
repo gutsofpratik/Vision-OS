@@ -48,7 +48,8 @@ Item {
         root._metrics = root._computeMetrics()
         // Model replaced under an open menu: a stale index past
         // the new end highlighted nothing and Enter was dead.
-        if (root.currentIndex >= (root.model ? root.model.length : 0))
+        if (root.currentIndex >= (Array.isArray(root.model)
+                                  ? root.model.length : 0))
             root.currentIndex = -1
     }
     readonly property bool hasGlyph: root._metrics.hasGlyph
@@ -64,13 +65,17 @@ Item {
         // 268px Calculator window (reference menu is ~60% of it).
         let glyph = false, labelled = false
         let w = 0, h = 12
-        const entries = root.model || []
+        // Array only: a string model has a length too and opened
+        // one blank row per character.
+        const entries = Array.isArray(root.model) ? root.model : []
+        const tops = [] // row y in column space, for tall menus
         // Type-select first letters cached in the same walk: the
         // key handler used to charAt+toLowerCase every label on
         // every keystroke.
         const firsts = []
         for (let i = 0; i < entries.length; ++i) {
             const e = entries[i]
+            tops[i] = h - 12
             h += (e && e.separator) ? 9 : rowHeight
             if (!e) continue
             if (e.glyph) glyph = true
@@ -90,7 +95,7 @@ Item {
         // adding 28 to the floored width widened short menus.
         w = Math.max(150, w)
         return { hasGlyph: glyph, width: Math.min(Math.ceil(w), 368),
-                 height: h, firsts: firsts }
+                 height: h, firsts: firsts, tops: tops }
     }
     // Panel geometry lives on root so the panel tree itself can be
     // Loader-built on first open (below) and destroyed after exit.
@@ -99,10 +104,35 @@ Item {
     property int _panelOrigin: Item.TopLeft
     readonly property real _panelOpacity:
         menuLoader.item ? menuLoader.item.panelOpacity : 0
+    // Effective window size (root may be unlaid-out at open) and
+    // panel size clamped to it: a 368px menu in a 320px window
+    // used to draw past the right edge, and a taller-than-window
+    // menu clipped rows the keyboard could still select blind.
+    readonly property real _effW: root.width > 0 ? root.width
+        : (Window.window ? Window.window.width : root.menuWidth)
+    readonly property real _effH: root.height > 0 ? root.height
+        : (Window.window ? Window.window.height : root.menuHeight)
+    readonly property real _panelW: Math.max(0,
+        Math.min(root.menuWidth, root._effW - 8))
+    readonly property real _panelH: Math.max(0,
+        Math.min(root.menuHeight, root._effH - 8))
+    // Column offset keeping the keyboard-current row on screen
+    // in a tall menu (centred where possible, clamped at ends).
+    readonly property real _colY: {
+        if (root.currentIndex < 0
+                || root.menuHeight <= root._panelH)
+            return 6
+        const top = root._metrics.tops[root.currentIndex] || 0
+        const off = Math.max(0, Math.min(
+            top - (root._panelH - 12 - root.rowHeight) / 2,
+            root.menuHeight - root._panelH))
+        return 6 - off
+    }
 
     function openAt(x, y) {
         if (!isFinite(x) || !isFinite(y)
-                || !root.model || root.model.length === 0)
+                || !Array.isArray(root.model)
+                || root.model.length === 0)
             return // empty menu used to open a blank panel + steal focus
         // root may not be laid out yet when opened from
         // Component.onCompleted (width 0 clamps every menu to x=4);
@@ -111,7 +141,7 @@ Item {
                  : (Window.window ? Window.window.width : 0)
         const rh = root.height > 0 ? root.height
                  : (Window.window ? Window.window.height : 0)
-        const mw = root.menuWidth, mh = root.menuHeight
+        const mw = root._panelW, mh = root._panelH
         root._panelX = Math.max(4, Math.min(x, rw - mw - 4))
         root._panelY = Math.max(4, Math.min(y, rh - mh - 4))
         // Scale out of the corner nearest the requested anchor point.
@@ -128,12 +158,13 @@ Item {
         if (root._shown) { root._shown = false; root.dismissed() }
     }
     function entryEnabled(i) {
-        if (!root.model) return false
+        if (!Array.isArray(root.model)) return false
         const e = root.model[i]
         return !!e && !e.separator && e.enabled !== false
     }
     function move(dir) {
-        if (!root.model || root.model.length === 0) return
+        if (!Array.isArray(root.model) || root.model.length === 0)
+            return
         const m = root.model, len = m.length
         let i = root.currentIndex
         for (let n = 0; n < len; ++n) {
@@ -155,6 +186,7 @@ Item {
     // One key handler (was six): Space must be claimed here before
     // the type-select branch below sees its " " text.
     Keys.onPressed: event => {
+        if (!root._shown) return // focus can outlive the menu
         if (event.key === Qt.Key_Escape) {
             root.close(); event.accepted = true
         } else if (event.key === Qt.Key_Up) {
@@ -172,10 +204,15 @@ Item {
             root.currentIndex = -1; root.move(1); event.accepted = true
         } else if (event.key === Qt.Key_End) {
             root.currentIndex = 0; root.move(-1); event.accepted = true
-        } else if (event.text.length === 1) { // type-select
+        } else if (event.text.length === 1
+                   && (event.modifiers === Qt.NoModifier
+                       || event.modifiers === Qt.ShiftModifier)) {
+            // type-select (Ctrl/Cmd+letter is a shortcut, not a
+            // jump: it used to move the highlight too)
             const ch = event.text.toLowerCase()
             const firsts = root._metrics.firsts
-            const m = root.model || [], len = m.length
+            const m = Array.isArray(root.model) ? root.model : []
+            const len = m.length
             for (let n = 1; n <= len; ++n) {
                 const i = (root.currentIndex + n) % len
                 const e = m[i]
@@ -224,11 +261,11 @@ Item {
             Rectangle {
                 id: panel
                 x: root._panelX; y: root._panelY
-                width: root.menuWidth
-                // Taller than the window: clamp + clip instead of
-                // drawing rows past the window edge.
-                height: Math.min(root.menuHeight,
-                                 Math.max(0, root.height - 8))
+                width: root._panelW
+                // Taller/wider than the window: clamp + clip
+                // instead of drawing past the window edge; the
+                // column follows the keyboard-current row.
+                height: root._panelH
                 clip: true
                 radius: Theme.radiusMenu
                 color: root.panelColor
@@ -243,7 +280,8 @@ Item {
                                                      NumberAnimation { duration: root._shown ? Theme.menuInMs : Theme.menuOutMs
                                                      easing.type: Easing.OutCubic } }
                 Column {
-            x: 0; y: 6; width: parent.width; height: parent.height - 12
+            x: 0; y: root._colY; width: parent.width
+            height: root.menuHeight - 12
             Repeater {
                 model: root.model
                 delegate: Item {
@@ -341,7 +379,8 @@ Item {
                         opacity: row.enabledRow ? 1 : 0.6
                         color: row._current && row.enabledRow
                                ? Theme.accentInk
-                               : (row._danger ? Theme.danger : Theme.text)
+                               : (row._danger ? Theme.dangerText
+                                              : Theme.text)
                     }
                     Text { id: tailText // shortcut / why-disabled
                         visible: row.hasTail
@@ -362,9 +401,19 @@ Item {
                         enabled: !row._sep
                         onEntered: if (row.enabledRow) root.currentIndex = row.index
                         onClicked: root.activate(row.index)
+                        // Wheel over the panel moves the highlight
+                        // (the click-away catcher only sees wheel
+                        // outside the panel; tall menus need this).
+                        onWheel: wheel => {
+                            root.move(wheel.angleDelta.y > 0 ? -1 : 1)
+                            wheel.accepted = true
+                        }
                     }
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: row._label
+                    Accessible.ignored: row._sep
+                    Accessible.checkable: row._checked
+                    Accessible.checked: row._checked
                     Accessible.onPressAction: root.activate(row.index)
                 }
             }

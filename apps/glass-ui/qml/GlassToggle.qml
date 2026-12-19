@@ -14,7 +14,7 @@ Rectangle {
     height: Theme.toggleH
     implicitWidth: Theme.toggleW
     implicitHeight: Theme.toggleH
-    radius: Theme.toggleH / 2
+    radius: Math.max(0, toggle.height) / 2
     // Disabled desaturates to the grey fill (Theme grammar);
     // the old blanket opacity 0.45 washed the accent track and
     // white knob toward the body in both appearances.
@@ -24,7 +24,8 @@ Rectangle {
     border.color: Theme.hairline
     activeFocusOnTab: toggle.enabled
     Accessible.role: Accessible.CheckBox
-    Accessible.name: toggle.label
+    Accessible.name: toggle.label !== "" ? toggle.label
+                                         : qsTr("Toggle")
     Accessible.checked: toggle.on
     Accessible.focusable: toggle.enabled
     Accessible.onPressAction: if (toggle.enabled) toggle._commit(!toggle.on)
@@ -106,7 +107,7 @@ Rectangle {
         visible: toggle._focused
         x: -3; y: -3
         width: toggle.width + 6; height: toggle.height + 6
-        radius: 16
+        radius: Math.max(0, toggle.height + 6) / 2
         color: "transparent"
         border.width: 2
         border.color: Theme.accentText
@@ -133,7 +134,9 @@ Rectangle {
             toggle._lastT = Date.now()
             toggle._velX = 0
             toggle._dragging = false
-            toggle._knobW.setTarget(24)
+            // Stretch is knob+4, not the literal 24: a token
+            // change left the press stretch behind.
+            toggle._knobW.setTarget(Theme.toggleKnob + 4)
         }
         onPositionChanged: mouse => {
             if (!pressed)

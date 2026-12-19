@@ -70,8 +70,16 @@ Item {
         if (t && t.visible && t.enabled !== false)
             t.forceActiveFocus()
     }
-    function doConfirm() { root.close(); root.confirmed() }
-    function doCancel() { root.close(); root.cancelled() }
+    // Guarded: a second confirm/cancel (double Enter, shortcut
+    // racing the button) emitted confirmed() twice.
+    function doConfirm() {
+        if (!root._shown) return
+        root.close(); root.confirmed()
+    }
+    function doCancel() {
+        if (!root._shown) return
+        root.close(); root.cancelled()
+    }
 
     Loader {
         id: dialogLoader
@@ -122,6 +130,8 @@ Item {
                 y: (parent.height - height) / 2
                 width: surface._panelW
                 height: surface._panelH; radius: Theme.radiusDialog
+                clip: true // short window: buttons clip, not spill
+                clip: true // short window: buttons clip, not spill
                 color: root.panelColor
                 border.color: Theme.hairline; border.width: 1
                 opacity: surface._in ? 1 : 0
@@ -136,8 +146,9 @@ Item {
                     duration: root._shown ? Theme.dialogInMs : Theme.dialogOutMs
                     easing.type: Easing.OutCubic } }
                 Column { id: col; x: 22; y: 22
-                         width: parent.width - 44
-                         height: parent.height - 44; spacing: 10
+                         width: Math.max(0, parent.width - 44)
+                         height: Math.max(0, parent.height - 44)
+                         spacing: 10
                     // Direct parts (visible toggles; Column ignores
                     // invisible children): the dialog tree is already
                     // built on first open, so inner Loaders for the
@@ -146,12 +157,17 @@ Item {
                     Rectangle { visible: root._hasGlyph
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 52; height: 52; radius: Theme.radiusCard
-                            color: root.destructive ? Theme.danger : Theme.accent
+                            color: root.destructive ? Theme.dangerFill
+                                                    : Theme.accent
                             border.color: Theme.hairline; border.width: 1
                             Text { x: (parent.width - width) / 2
                                    y: (parent.height - height) / 2
                                    text: root._hasGlyph ? root.glyph : ""
-                                   color: "white"; font.family: Theme.font
+                                   // accentInk: white vanished on a
+                                   // pale-yellow accent disc.
+                                   color: root.destructive ? "white"
+                                                           : Theme.accentInk
+                                   font.family: Theme.font
                                    font.pixelSize: 24; font.bold: true } }
                     Text { visible: root._hasTitle
                            width: parent.width; wrapMode: Text.Wrap

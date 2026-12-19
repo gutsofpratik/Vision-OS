@@ -8,7 +8,7 @@ Column {
     readonly property bool _hasTitle: root.title.length > 0
     readonly property bool _hasDetail: root.detail.length > 0
     spacing: 8; width: 340
-    Rectangle { x: (root.width - 64) / 2
+    Rectangle { x: Math.max(0, (root.width - 64) / 2)
         width: 64; height: 64; radius: 32; color: Theme.grouped
 // Direct parts, visible-toggled: two Loaders for one icon OR
         // one glyph was pure object overhead in every empty state.
@@ -24,13 +24,14 @@ Column {
             y: (parent.height - height) / 2
             text: root._hasGlyph ? root.glyph : ""; color: Theme.muted; font.pixelSize: Theme.largeTitle } }
     Text { visible: root._hasTitle
-           width: root.width; elide: Text.ElideRight
+           width: Math.max(0, root.width); elide: Text.ElideRight
            horizontalAlignment: Text.AlignHCenter
            text: root._hasTitle ? root.title : ""
            color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
            font.weight: Font.DemiBold }
     Text { visible: root._hasDetail
-           width: root.width; text: root._hasDetail ? root.detail : ""
+           width: Math.max(0, root.width)
+           text: root._hasDetail ? root.detail : ""
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout
            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
 }

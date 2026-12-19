@@ -10,8 +10,8 @@ Item {
     property bool expanded: false
     property color color: Theme.muted
     property bool reduceMotion: Theme.reduceMotion
-    implicitWidth: 13
-    implicitHeight: 13
+    implicitWidth: Theme.chevronSize
+    implicitHeight: Theme.chevronSize
     property GlassSpring _rot: GlassSpring {
         response: 0.18
         epsilon: 0.1
@@ -22,7 +22,12 @@ Item {
     Component.onCompleted: chev._rot.jumpTo(chev.expanded ? 90 : 0)
     GlassIcon {
         id: glyph
-        width: chev.width; height: chev.height
+        // Square glyph centred in a possibly non-square box: a
+        // stretched box used to stretch the caret with it.
+        readonly property real _side: Math.max(0,
+            Math.min(chev.width, chev.height))
+        x: (chev.width - _side) / 2; y: (chev.height - _side) / 2
+        width: _side; height: _side
         name: "chevron-right"
         color: chev.color
         // Declarative: was a JS onValueChanged handler per frame.

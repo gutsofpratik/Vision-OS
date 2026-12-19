@@ -149,10 +149,18 @@ Window {
                 win._menusJson = ""
             }
         }
-        GlassAppMenu.publishFocused(id, name, win.title, win._menusJson,
-            win.canBack, win.canUndo, win.canRedo)
+        GlassAppMenu.publishFocusedFrom(win, id, name, win.title,
+            win._menusJson, win.canBack, win.canUndo, win.canRedo)
     }
-    onActiveChanged: if (win.active) win._publishMenu()
+    // Deactivate/close resigns THIS window's publish (token-
+    // guarded in GlassAppMenu, so a newer same-app window that
+    // already published keeps its menus). Nobody resigned
+    // before: the menu bar kept a closed app's menus up.
+    onActiveChanged: {
+        if (win.active) win._publishMenu()
+        else GlassAppMenu.resignFocusedFrom(win)
+    }
+    Component.onDestruction: GlassAppMenu.resignFocusedFrom(win)
     // Standard menu actions every app gets for free (compat layer):
     // window actions, back/undo/redo signals, About dialog, and the
     // Edit menu (undo/redo/cut/copy/paste/select-all fall back to the
@@ -529,7 +537,9 @@ Window {
             property string label: ""
             function show(t) { label = t; opacity = 1; hintTimer.restart() }
             function hide() { hintTimer.stop(); opacity = 0 }
-            width: hintText.implicitWidth + 28; height: 30; radius: 15
+            width: Math.min(hintText.implicitWidth + 28,
+                            Math.max(0, win.width - 24))
+            height: 30; radius: 15
             color: Theme.glassStrong; border.color: Theme.hairline
             border.width: 1
             opacity: 0
@@ -538,6 +548,9 @@ Window {
                                              : Theme.fadeMs } }
             Text { id: hintText; x: (parent.width - width) / 2
                    y: (parent.height - height) / 2; text: parent.label
+                   width: Math.max(0, parent.width - 28)
+                   elide: Text.ElideRight
+                   horizontalAlignment: Text.AlignHCenter
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.fontSize }
             Timer { id: hintTimer; interval: 1600
@@ -659,7 +672,10 @@ Window {
     // --- Titlebar drag (under toolbar content: empty space only) -------
     MouseArea {
         width: parent.width
-        height: win.toolbarHeight
+        // Finite toolbar height: a caller NaN/negative made the
+        // drag strip vanish (window undraggable, no error).
+        height: isFinite(win.toolbarHeight)
+                ? Math.max(0, win.toolbarHeight) : Theme.toolbarHeight
         z: -2
         acceptedButtons: Qt.LeftButton
         onPressed: if (!win.isFullScreen) win.startSystemMove()
