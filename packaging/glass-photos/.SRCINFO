@@ -1,7 +1,7 @@
 pkgbase = glass-photos
 	pkgdesc = Vision OS Photos: Your pictures, in one quiet library
 	pkgver = 0.1.0
-	pkgrel = 10
+	pkgrel = 11
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -15,9 +15,11 @@ pkgbase = glass-photos
 	depends = qt6-declarative
 	depends = tesseract
 	depends = tesseract-data-eng
+	depends = xdg-utils
 	optdepends = tesseract-data-hin: Hindi Live Text OCR
 	optdepends = tesseract-data-mar: Marathi Live Text OCR
 	optdepends = speech-dispatcher: audio descriptions spoken output
 	optdepends = espeak-ng: audio descriptions fallback voice
+	optdepends = qt6-imageformats: WebP photos
 
 pkgname = glass-photos
