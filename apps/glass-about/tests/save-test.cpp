@@ -22,7 +22,7 @@ int main(int argc, char* argv[]) {
     AboutBackend b;
     check(!b.summaryText().isEmpty(), "report text is real and non-empty");
 
-    const QVariantMap first = b.saveSummary();
+    const QVariantMap first = b.saveSummary().toMap();
     check(first.value(QStringLiteral("ok")).toBool(),
           "first save succeeds: " + first.value(QStringLiteral("error")).toString());
     const QString p1 = first.value(QStringLiteral("path")).toString();
@@ -32,7 +32,7 @@ int main(int argc, char* argv[]) {
     check(body1.startsWith(b.summaryText()),
           "saved file is the same report Copy uses");
 
-    const QVariantMap second = b.saveSummary();
+    const QVariantMap second = b.saveSummary().toMap();
     const QString p2 = second.value(QStringLiteral("path")).toString();
     check(second.value(QStringLiteral("ok")).toBool() && p2 != p1
               && p2.endsWith(QStringLiteral("Vision OS System Report 2.txt")),
