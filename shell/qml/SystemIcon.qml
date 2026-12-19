@@ -134,6 +134,36 @@ Canvas {
         else if (n === "backup") { // circular arrow + clock hand
             A(12, 12, 7.5, -0.4, 4.6); P([19.2, 5.2, 19.6, 9.4, 15.6, 8.2])
             P([12, 8.8, 12, 12, 14.6, 13.6]) }
-        else { C(12, 12, 7) } // unknown name: quiet ring, never a letter
+        else if (n === "display") { // monitor, not brightness sun
+            RR(3, 5, 18, 12, 1.8); L(12, 17, 12, 20.2); L(8, 20.8, 16, 20.8) }
+        else if (n === "nearby") { // broadcast arcs from a point
+            D(12, 15.5, 1.4); A(12, 15.5, 5, Math.PI * 1.15, Math.PI * 1.85);
+            A(12, 15.5, 8.6, Math.PI * 1.15, Math.PI * 1.85) }
+        else if (n === "vpn") { // shield + keyhole
+            P([12, 3.5, 19, 6, 19, 12, 12, 20.5, 5, 12, 5, 6], true);
+            C(12, 10.5, 2.2); L(12, 12.4, 12, 15.5) }
+        else if (n === "calculator") { RR(6, 3.5, 12, 17, 2);
+            L(8.8, 7.5, 15.2, 7.5); D(9.2, 11.5, 0.9); D(12, 11.5, 0.9);
+            D(14.8, 11.5, 0.9); D(9.2, 15, 0.9); D(12, 15, 0.9);
+            D(14.8, 15, 0.9); D(9.2, 18.2, 0.9); D(12, 18.2, 0.9);
+            D(14.8, 18.2, 0.9) }
+        else if (n === "cloud") { A(9, 16.5, 4.2, Math.PI * 0.5, Math.PI * 1.5);
+            A(13.5, 11.5, 4.6, Math.PI * 0.95, Math.PI * 1.95);
+            L(17.8, 13.8, 17.8, 16.5); L(9, 20.7, 17.8, 20.7) }
+        else if (n === "rain") { A(9, 13.5, 4, Math.PI * 0.5, Math.PI * 1.5);
+            A(13.5, 9, 4.4, Math.PI * 0.95, Math.PI * 1.95);
+            L(17.6, 11.4, 17.6, 13.5); L(9, 17.5, 17.6, 17.5);
+            L(8.5, 19.8, 7.8, 21.8); L(12.5, 19.8, 11.8, 21.8);
+            L(16.5, 19.8, 15.8, 21.8) }
+        else if (n === "snow") { L(12, 4, 12, 20); L(5.5, 8, 18.5, 16);
+            L(18.5, 8, 5.5, 16); L(12, 4, 9.8, 6.2); L(12, 4, 14.2, 6.2);
+            L(12, 20, 9.8, 17.8); L(12, 20, 14.2, 17.8) }
+        else if (n === "storm") { P([13, 3, 6.5, 13.5, 11, 13.5, 9.5, 21, 17.5, 10, 12.8, 10], true) }
+        else if (n === "globe") { C(12, 12, 8.5);
+            ctx.beginPath(); ctx.ellipse(12, 12, 3.8, 8.5, 0, 0, Math.PI * 2); ctx.stroke();
+            L(3.8, 9.5, 20.2, 9.5); L(3.8, 14.5, 20.2, 14.5) }
+        else { // unknown name: loud in dev, warning glyph on screen
+            console.warn("SystemIcon: unknown name", n)
+            P([12, 4, 21, 19.5, 3, 19.5], true); L(12, 10, 12, 14.2); D(12, 17, 0.9) }
     }
 }
