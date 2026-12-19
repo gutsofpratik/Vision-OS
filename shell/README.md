@@ -263,3 +263,21 @@ qmllint against the built GlassShell module shows only the one
 pre-existing warning (line 79 join), full shell build + 4 s
 offscreen smoke clean. Not compositor-proven: real pointer
 dwell on Arch still owed, as for the rest of the shell.
+
+Dock/Launcher/scroll-bar Accessible (Dec 19, 2026): the Dock had no
+Accessible roles at all — app icons (recent/running in the
+name/description), Downloads/Trash stacks (Trash count in the name)
+and context-menu rows (disabled status rows readable, inert) now
+take Accessible press through the same activateEntry/activateStack/
+contextAction as click; no Tab stops, the surface takes no keyboard
+while idle (menu-bar grammar). Launcher cells are Accessible Buttons
+(press selects + opens, description announces Selected), the search
+field is named "Search applications", empty/status lines are
+StaticText. GlassScrollBar reports as an Accessible ScrollBar with
+percent-scrolled description and increase/decrease paging the target
+by the track-click page size, ignored when content does not
+overflow. Verified: structural lint 0 errors, qmllint no new
+warnings (Dock 3 + Launcher accessibleName are pre-existing classes),
+consumer harness 126 checks, shell build + 6 s offscreen smoke
+clean. Not compositor-proven: real screen-reader traversal on Arch
+still owed, as for the rest of the shell.
