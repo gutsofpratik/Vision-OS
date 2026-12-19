@@ -57,9 +57,13 @@ struct Parser {
         if (c == '*' || c == QChar(0x00D7)) { i++; ops++; v *= unary(); }
         else if (c == '/' || c == QChar(0x00F7)) { i++; ops++; double r = unary();
             if (r == 0) { fail(QStringLiteral("division by zero")); return 0; } v /= r; }
-        else if (c.isLetter()) { bool sub = false;
+        else if (c.isLetter()) { bool sub = false; bool divide = false;
             if (wordOperator(sub, false)) break; // expr() owns plus/minus
-            ops++; v *= unary(); }
+            if (wordMulDiv(divide)) { ops++; double r = unary();
+                if (divide && r == 0) {
+                    fail(QStringLiteral("division by zero")); return 0; }
+                v = divide ? v / r : v * r; }
+            else { ops++; v *= unary(); } }
         else if (c == '(' || c.isDigit() || c == QChar(0x03C0)) { ops++; v *= unary(); }
         else break; }
         if (ops > 0) pctFlag = false; // percent was part of a product
@@ -146,8 +150,17 @@ struct Parser {
                 && w != QStringLiteral("minus"))
             return false;
         if (vars.contains(w)) return false;
+        if (!operandFollows(we)) return false;
+        subtract = w == QStringLiteral("minus");
+        if (consume) i = we;
+        return true;
+    }
+    // Is there a real operand at/after pos? Shared gate for word
+    // operators, so prose ("five times a day" -- "a" alone is not an
+    // operand) never becomes arithmetic.
+    bool operandFollows(int pos) {
         const int save = i;
-        i = we;
+        i = pos;
         const QChar c = peek();
         bool operand = c.isDigit() || c == '(' || c == '-'
             || c == QChar(0x03C0);
@@ -156,6 +169,10 @@ struct Parser {
             int ne = 0;
             if (peekWord(nw, ne)) {
                 operand = startsSpelled(nw, ne) || vars.contains(nw)
+                    || fractionDenominator(nw) > 0
+                    || ((nw == QStringLiteral("a")
+                         || nw == QStringLiteral("an"))
+                        && fractionAfterArticle(ne))
                     || nw == QStringLiteral("pi")
                     || nw == QStringLiteral("tau")
                     || nw == QStringLiteral("phi")
@@ -172,10 +189,68 @@ struct Parser {
             }
         }
         i = save;
-        if (!operand) return false;
-        subtract = w == QStringLiteral("minus");
-        if (consume) i = we;
+        return operand;
+    }
+    // Word multiplication/division at term() precedence: "times",
+    // "multiplied by", "divided by", "over" ("five times three",
+    // "ten divided by four", "six over three"). Same honesty gates
+    // as plus/minus: a variable of that name wins, and a real
+    // operand must follow ("five times a day" stays prose).
+    bool wordMulDiv(bool& divide) {
+        QString w; int we = 0;
+        if (!peekWord(w, we) || vars.contains(w)) return false;
+        int end = we;
+        if (w == QStringLiteral("multiplied")
+                || w == QStringLiteral("divided")) {
+            const int save = i; i = we;
+            QString by; int be = 0;
+            const bool okBy = peekWord(by, be)
+                && by == QStringLiteral("by") && !vars.contains(by);
+            i = save;
+            if (!okBy) return false;
+            end = be;
+        } else if (w != QStringLiteral("times")
+                && w != QStringLiteral("over")) {
+            return false;
+        }
+        if (!operandFollows(end)) return false;
+        divide = w == QStringLiteral("divided")
+            || w == QStringLiteral("over");
+        i = end;
         return true;
+    }
+    // Fraction denominator words: "three quarters", "one third",
+    // "two fifths". Returns the denominator or 0.
+    static double fractionDenominator(const QString& w) {
+        static const QHash<QString, double> m{
+            {"half", 2}, {"halves", 2}, {"third", 3}, {"thirds", 3},
+            {"quarter", 4}, {"quarters", 4}, {"fourth", 4},
+            {"fourths", 4}, {"fifth", 5}, {"fifths", 5},
+            {"sixth", 6}, {"sixths", 6}, {"seventh", 7},
+            {"sevenths", 7}, {"eighth", 8}, {"eighths", 8},
+            {"ninth", 9}, {"ninths", 9}, {"tenth", 10},
+            {"tenths", 10}, {"hundredth", 100}, {"hundredths", 100}};
+        return m.value(w, 0);
+    }
+    bool fractionAfterArticle(int pos) {
+        const int save = i; i = pos;
+        QString w; int we = 0;
+        const bool r = peekWord(w, we)
+            && fractionDenominator(w) > 0 && !vars.contains(w);
+        i = save;
+        return r;
+    }
+    // "<fraction> of <operand>" scales the operand ("half of
+    // twenty", "three quarters of 100"); without "of" the fraction
+    // stands alone. "of" is consumed only before a real operand.
+    double fractionOf(double frac) {
+        QString w; int we = 0;
+        if (peekWord(w, we) && w == QStringLiteral("of")
+                && !vars.contains(w) && operandFollows(we)) {
+            i = we;
+            return frac * unary();
+        }
+        return frac;
     }
     // Consume a spelled number whose first word primary() already
     // read (i sits just past it). Continuation words are consumed
@@ -368,7 +443,32 @@ struct Parser {
             if (!hasAns) fail(QStringLiteral("no previous answer yet"));
             return ans; }
         if (vars.contains(name)) return vars.value(name);
-        if (startsSpelled(name, i)) return spelledNumber(name);
+        // Bare fraction word: "half", "quarter of 100". A variable
+        // of the same name already won above.
+        if (fractionDenominator(name) > 0)
+            return fractionOf(1.0 / fractionDenominator(name));
+        // "a half" / "an eighth of 40".
+        if ((name == QStringLiteral("a")
+             || name == QStringLiteral("an"))
+            && fractionAfterArticle(i)) {
+            QString w; int we = 0;
+            peekWord(w, we); i = we;
+            return fractionOf(1.0 / fractionDenominator(w));
+        }
+        if (startsSpelled(name, i)) {
+            const double n = spelledNumber(name);
+            // "three quarters (of 100)": a denominator word right
+            // after a whole spelled numerator makes a fraction.
+            // Decimals/scales ("one point five thirds") do not.
+            QString w; int we = 0;
+            if (n == std::floor(n) && n > 0 && peekWord(w, we)
+                    && fractionDenominator(w) > 0
+                    && !vars.contains(w)) {
+                i = we;
+                return fractionOf(n / fractionDenominator(w));
+            }
+            return n;
+        }
         if (name == QStringLiteral("minus")
                 || name == QStringLiteral("negative")) {
             // "minus forty C in F": only directly before a spelled
@@ -428,7 +528,8 @@ bool mentionsSpelledNumber(const QString& text) {
         if (Parser::smallWords().contains(w)
                 || Parser::tensWords().contains(w)
                 || Parser::scaleWords().contains(w)
-                || w == QStringLiteral("hundred"))
+                || w == QStringLiteral("hundred")
+                || Parser::fractionDenominator(w) > 0)
             return true;
         if ((w == QStringLiteral("a") || w == QStringLiteral("an"))
                 && k + 1 < words.size()
