@@ -11,7 +11,9 @@ import GlassShell
 // profile), plus injected back/undo custom controls. Tracking menus
 // (mac grammar): click a title to open,
 // hover across titles to track, click again / click away / Escape to close,
-// arrow keys + Return when the surface has keyboard focus. Every item runs
+// arrow keys + Return while open (main.cpp grants the surface keyboard
+// focus only while a menu is open; idle, keys stay with the app).
+// Every item runs
 // a real shell action or is honestly disabled with the reason on its right
 // (the shell cannot inject Edit/Window commands into foreign apps).
 // The surface grows downward while a menu is open; exclusive zone stays
@@ -466,19 +468,29 @@ Window {
                                 win.submenu = []; win.submenuFor = ""
                                 win.subHighlight = -1
                             } else win.trackTitle(-1) }
+    function activateHighlight() {
+        if (win.submenu.length > 0 && win.subHighlight >= 0) {
+            var sub = win.submenu[win.subHighlight]
+            if (sub && sub.enabled !== false && sub.action)
+                win.run(sub.action, sub.dbusId)
+            return
+        }
+        var it = win.itemsFor(win.openMenu)[win.highlight]
+        if (it && it.submenu) win.openSubmenu(it, win.highlight)
+        else if (it && it.enabled !== false && it.action)
+            win.run(it.action, it.dbusId)
+    }
     Shortcut { sequence: "Return"; enabled: win.openMenu !== ""
-               onActivated: {
-                   if (win.submenu.length > 0 && win.subHighlight >= 0) {
-                       var sub = win.submenu[win.subHighlight]
-                       if (sub && sub.enabled !== false && sub.action)
-                           win.run(sub.action, sub.dbusId)
-                       return
-                   }
-                   var it = win.itemsFor(win.openMenu)[win.highlight]
-                   if (it && it.submenu) win.openSubmenu(it, win.highlight)
-                   else if (it && it.enabled !== false && it.action)
-                       win.run(it.action, it.dbusId)
-               } }
+               onActivated: win.activateHighlight() }
+    // Keypad Enter is the same key to a menu (Launcher grammar).
+    Shortcut { sequence: "Enter"; enabled: win.openMenu !== ""
+               onActivated: win.activateHighlight() }
+    // While a menu is open the surface holds keyboard focus
+    // (main.cpp flips interactivity with openMenu); clicking
+    // into an app or a panel takes focus away, and the menu
+    // must not linger open over it with no way to Escape it.
+    onActiveChanged: if (!active && win.openMenu !== "")
+                         win.closeAll()
 
     // Settings > Menu Bar > Automatically hide and show the menu
     // bar (customize/menu-bar-automatically-*): Always (and In
