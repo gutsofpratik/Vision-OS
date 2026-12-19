@@ -4,11 +4,13 @@ set -euo pipefail
 
 # Live user: passwordless autologin via SDDM, sudo for rescue/testing.
 # This is a live session only — the future installer creates the real user.
-for g in wheel audio video storage network bluetooth lp scanner input; do
+# render: /dev/dri/renderD* for VAAPI/Vulkan compute (Camera/Music
+# ffmpeg backend, Store/Wine lanes) without relying on seat ACLs.
+for g in wheel audio video render storage network bluetooth lp scanner input; do
   getent group "$g" >/dev/null || groupadd "$g"
 done
 if ! id glass >/dev/null 2>&1; then
-  useradd -m -G wheel,audio,video,storage,network,bluetooth,lp,scanner,input -s /bin/bash glass
+  useradd -m -G wheel,audio,video,render,storage,network,bluetooth,lp,scanner,input -s /bin/bash glass
 fi
 passwd -d glass
 # Lock root: empty root password = passwordless TTY root login.
