@@ -119,4 +119,22 @@ subtask/smartlist/NL suites still green, targeted compile,
 qmllint clean apart from one pre-existing warning, offscreen
 screenshot. Still missing: notification daemon, sync, NL in the
 inspector title field, location phrases, subtask drag reorder
-(chevrons remain).
+(chevrons remain; landed below).
+
+Subtask drag reorder (Dec 19, 2026, app-depth pass): inspector
+subtask rows gain the main list's grip handle -- drag with a
+live insertion indicator (variable-height rows: the boundary
+is the count of row midpoints above the pointer), the dragged
+row dims, Esc cancels. Backend `reorderSubtask(parent, id,
+target, placeAfter)` mirrors `reorderItem` (empty target =
+start/end, self/current-slot drops are no-op successes,
+unknown parent/subtask/target refused with `error` set and
+the order untouched); due/flag/done travel with the subtask
+and the order is the stored list order, so it persists and a
+repeating parent's next occurrence inherits it. The hover
+chevrons remain as the keyboard/accessibility twin. QA state:
+GLASS_REM_STATE=subdrag (inspector open, drag in flight).
+Verified: tests/run-subtask-test.sh ALL PASS (26 checks, 8
+new). Still missing: notification daemon, sync, NL in the
+inspector title field, location phrases, subtasks on a
+not-yet-saved reminder (labelled).
