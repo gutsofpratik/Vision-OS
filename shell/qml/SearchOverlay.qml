@@ -1006,6 +1006,36 @@ Window {
                         Accessible.onPressAction: {
                             list.currentIndex = row.index
                             win.activate(row.modelData) }
+                        // Dwell control (Theme, live): the chips
+                        // dwell, the results did not -- resting on
+                        // a row now activates it after the same
+                        // 1.2 s pause, through the same activate()
+                        // as click/Enter/Accessible press. Moving
+                        // >8px restarts, leaving cancels, once per
+                        // entry; win.open guard so a pause that
+                        // outlives Search cannot fire into it.
+                        property real dwellProgress: 0
+                        property bool dwellDone: false
+                        property real dwellX: 0
+                        property real dwellY: 0
+                        NumberAnimation { id: rowDwellAnim
+                            target: row; property: "dwellProgress"
+                            from: 0; to: 1; duration: 1200
+                            onFinished: { row.dwellDone = true
+                                if (Theme.dwellControl && win.open) {
+                                    list.currentIndex = row.index
+                                    win.activate(row.modelData)
+                                } } }
+                        function dwellStart(x, y) {
+                            row.dwellX = x; row.dwellY = y
+                            if (Theme.dwellControl && !row.dwellDone)
+                                rowDwellAnim.restart()
+                        }
+                        function dwellCancel() {
+                            rowDwellAnim.stop()
+                            row.dwellProgress = 0
+                            row.dwellDone = false
+                        }
                         property real entered: win.primed ? 1 : 0
                         opacity: entered
                         transform: Translate {
@@ -1068,11 +1098,35 @@ Window {
                             color: row.index === list.currentIndex
                                    ? Qt.rgba(1,1,1,0.78) : Theme.muted
                             font.family: Theme.font; font.pixelSize: Theme.subhead }
+                        // Dwell pause filling along the row foot
+                        // (white on the accent selection pill, like
+                        // the active chip).
+                        Rectangle { height: 2; radius: 1
+                            color: row.index === list.currentIndex
+                                   ? "white" : Theme.accent
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 3
+                            width: (parent.width - 24)
+                                   * row.dwellProgress
+                            visible: row.dwellProgress > 0
+                                     && !row.dwellDone }
                         MouseArea { anchors.fill: parent; hoverEnabled: true
+                            // Arm coords only: a row scrolling under
+                            // a stationary cursor fires onEntered
+                            // with no pointer motion, and must not
+                            // dwell-activate while keyboarding.
+                            // Real motion (below) starts the pause.
+                            onEntered: { row.dwellX = mouseX
+                                         row.dwellY = mouseY }
+                            onExited: row.dwellCancel()
                             // Select on real pointer motion only:
                             // keyboard-scrolling the list under a
                             // stationary cursor fired onEntered and
                             // yanked the selection back to the mouse.
+                            // Dwell likewise restarts only on real
+                            // motion >8px, never on list scroll.
                             property real lastX: -1
                             property real lastY: -1
                             onPositionChanged: mouse => {
@@ -1080,7 +1134,17 @@ Window {
                                 if (Math.abs(p.x - lastX) > 2
                                         || Math.abs(p.y - lastY) > 2)
                                     list.currentIndex = row.index
-                                lastX = p.x; lastY = p.y }
+                                var realMotion =
+                                    Math.abs(p.x - lastX) > 2
+                                    || Math.abs(p.y - lastY) > 2
+                                lastX = p.x; lastY = p.y
+                                if (realMotion
+                                        && (row.dwellProgress === 0
+                                            || Math.abs(mouse.x
+                                                        - row.dwellX) > 8
+                                            || Math.abs(mouse.y
+                                                        - row.dwellY) > 8))
+                                    row.dwellStart(mouse.x, mouse.y) }
                             onClicked: win.activate(row.modelData) }
                     }
                 }
