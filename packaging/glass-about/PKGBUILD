@@ -2,13 +2,13 @@
 # Build on Arch:  cd packaging/glass-about && makepkg -f   (glass-ui first)
 pkgname=glass-about
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Vision OS About: Real system information about this Vision OS device"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
 
