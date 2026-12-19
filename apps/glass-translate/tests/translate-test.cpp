@@ -6,7 +6,11 @@
 // Plus Listen: the speech pure core (src/speech.*) and the
 // backend process handling against a fake spd-say on PATH —
 // no real speech tool or audio device needed.
+// Plus image OCR: the pure core (src/ocr.*) and the backend
+// process handling against a fake tesseract on PATH — no real
+// OCR tool or image needed.
 #include "backend.h"
+#include "ocr.h"
 #include "speech.h"
 #include <QElapsedTimer>
 #include <QFile>
@@ -322,6 +326,209 @@ int main(int argc, char** argv) {
     check(waitFor(app, [&] { return !b.speaking(); })
               && b.error().contains(QStringLiteral("code 3")),
           "nonzero exit reported with its code");
+
+    // --- Image OCR pure core ------------------------------------
+    check(GlassOcr::languageCode(QStringLiteral("en"))
+              == QStringLiteral("eng")
+              && GlassOcr::languageCode(QStringLiteral("HI"))
+                     == QStringLiteral("hin")
+              && GlassOcr::languageCode(QStringLiteral("mr"))
+                     == QStringLiteral("mar")
+              && GlassOcr::languageCode(QStringLiteral("fr")).isEmpty(),
+          "ocr language data codes eng/hin/mar only");
+    check(GlassOcr::isSupportedImage(QStringLiteral("sign.PNG"))
+              && GlassOcr::isSupportedImage(QStringLiteral("a.jpeg"))
+              && !GlassOcr::isSupportedImage(QStringLiteral("notes.txt"))
+              && !GlassOcr::isSupportedImage(QStringLiteral("noext")),
+          "ocr image extensions, case-insensitive");
+    {
+        const auto cmd = GlassOcr::commandFor(
+            QStringLiteral("/usr/bin/tesseract"),
+            QStringLiteral("/tmp/sign.png"), QStringLiteral("hi"));
+        check(cmd.isValid()
+                  && cmd.arguments
+                         == QStringList({QStringLiteral("/tmp/sign.png"),
+                                         QStringLiteral("stdout"),
+                                         QStringLiteral("-l"),
+                                         QStringLiteral("hin"),
+                                         QStringLiteral("--psm"),
+                                         QStringLiteral("6")}),
+              "tesseract reads to stdout with the language data");
+        const auto dash = GlassOcr::commandFor(
+            QStringLiteral("tesseract"), QStringLiteral("-sign.png"),
+            QStringLiteral("en"));
+        check(dash.isValid()
+                  && dash.arguments.first()
+                         == QStringLiteral("./-sign.png"),
+              "dash-leading image path guarded");
+        check(!GlassOcr::commandFor(QStringLiteral("ocrmypdf"),
+                                    QStringLiteral("a.png"),
+                                    QStringLiteral("en"))
+                   .isValid()
+              && !GlassOcr::commandFor(QStringLiteral("tesseract"),
+                                       QStringLiteral("a.txt"),
+                                       QStringLiteral("en"))
+                      .isValid()
+              && !GlassOcr::commandFor(QStringLiteral("tesseract"),
+                                       QStringLiteral("  "),
+                                       QStringLiteral("en"))
+                      .isValid(),
+              "unknown tool, non-image, empty path yield no command");
+    }
+    check(GlassOcr::cleanText(QStringLiteral(
+              "  hello   friend \r\n\r\n\r\n  नमस्ते  \n\f"))
+              == QStringLiteral("hello friend\n\nनमस्ते"),
+          "ocr text cleaned: spaces folded, blanks collapsed, "
+          "form feed gone");
+    check(GlassOcr::cleanText(QStringLiteral(" \n\f ")).isEmpty(),
+          "blank ocr output cleans to nothing");
+    check(GlassOcr::missingLanguage(QStringLiteral(
+              "Error opening data file\n"
+              "Failed loading language 'hin'\n"))
+              == QStringLiteral("hin")
+              && GlassOcr::missingLanguage(
+                     QStringLiteral("some other failure"))
+                     .isEmpty(),
+          "missing language data named from stderr");
+
+    // --- Image OCR backend, fake tesseract ----------------------
+    const QString ocrLogPath =
+        fakeDir.path() + QStringLiteral("/ocr.log");
+    qputenv("GLASS_OCR_LOG", ocrLogPath.toUtf8());
+    {
+        QFile script(fakeDir.path() + QStringLiteral("/tesseract"));
+        check(script.open(QIODevice::WriteOnly), "fake tesseract written");
+        script.write("#!/bin/sh\n"
+                     "printf '%s\\n' \"$@\" > \"$GLASS_OCR_LOG\"\n"
+                     "if [ -n \"$GLASS_OCR_SLEEP\" ]; then "
+                     "exec sleep 30; fi\n"
+                     "if [ -n \"$GLASS_OCR_STDERR\" ]; then "
+                     "printf '%s\\n' \"$GLASS_OCR_STDERR\" >&2; fi\n"
+                     "printf '%s' \"$GLASS_OCR_TEXT\"\n"
+                     "exit \"${GLASS_OCR_EXIT:-0}\"\n");
+        script.close();
+        script.setPermissions(QFileDevice::ReadOwner
+                              | QFileDevice::WriteOwner
+                              | QFileDevice::ExeOwner);
+    }
+    const QString imagePath =
+        fakeDir.path() + QStringLiteral("/sign.png");
+    {
+        QFile img(imagePath);
+        check(img.open(QIODevice::WriteOnly), "fake image written");
+        img.write("not really a png; the fake tool never reads it");
+    }
+    QString ocrText, ocrLang;
+    int ocrSignals = 0;
+    QObject::connect(&b, &TranslateBackend::ocrFinished,
+                     [&ocrText, &ocrLang, &ocrSignals](
+                         const QString& text, const QString& lang) {
+                         ocrText = text;
+                         ocrLang = lang;
+                         ++ocrSignals;
+                     });
+    auto readOcrLog = [&ocrLogPath] {
+        QFile f(ocrLogPath);
+        return f.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(f.readAll())
+            : QString();
+    };
+
+    // Bad inputs refuse before any tool runs.
+    check(!b.recognizeImage(fakeDir.path()
+                                + QStringLiteral("/gone.png"),
+                            QStringLiteral("en"))
+              && b.error().contains(QStringLiteral("could not be found")),
+          "missing image refused with the reason");
+    {
+        QFile txt(fakeDir.path() + QStringLiteral("/notes.txt"));
+        check(txt.open(QIODevice::WriteOnly), "fake text file written");
+        txt.write("hello");
+    }
+    check(!b.recognizeImage(QStringLiteral("file://") + fakeDir.path()
+                                + QStringLiteral("/notes.txt"),
+                            QStringLiteral("en"))
+              && b.error().contains(
+                     QStringLiteral("not an image format")),
+          "non-image file refused, file:// url understood");
+
+    // No tool on PATH: honest refusal, no fake busy state.
+    qputenv("PATH", fakeDir.path().toUtf8() + "/empty");
+    check(!b.ocrAvailable(), "no tool, ocr unavailable");
+    check(!b.recognizeImage(imagePath, QStringLiteral("en"))
+              && !b.ocrBusy()
+              && b.error().contains(QStringLiteral("No OCR tool")),
+          "ocr without a tool refuses with the reason");
+
+    // Fake tool: real process, args, cleaned text via signal.
+    qputenv("PATH", fakeDir.path().toUtf8());
+    qputenv("GLASS_OCR_SLEEP", "");
+    qputenv("GLASS_OCR_STDERR", "");
+    qputenv("GLASS_OCR_EXIT", "0");
+    qputenv("GLASS_OCR_TEXT",
+            "  नमस्ते   दोस्त \n\n\nधन्यवाद\n\f");
+    check(b.ocrAvailable(), "fake tesseract found");
+    check(b.recognizeImage(QStringLiteral("file://") + imagePath,
+                           QStringLiteral("hi")),
+          "ocr starts from a file:// url");
+    check(waitFor(app, [&] { return ocrSignals == 1; })
+              && ocrText == QStringLiteral("नमस्ते दोस्त\n\nधन्यवाद")
+              && ocrLang == QStringLiteral("hi")
+              && !b.ocrBusy() && b.error().isEmpty(),
+          "ocr text cleaned and delivered with its language");
+    check(readOcrLog()
+              == imagePath
+                     + QStringLiteral("\nstdout\n-l\nhin\n--psm\n6\n"),
+          "tool got image + stdout + language data + psm");
+
+    // Text-free image: error, and no text replaces the pane.
+    qputenv("GLASS_OCR_TEXT", "  \n\f");
+    check(b.recognizeImage(imagePath, QStringLiteral("en"))
+              && waitFor(app, [&] {
+                     return !b.ocrBusy()
+                         && b.error().contains(
+                                QStringLiteral("No text was found"));
+                 })
+              && ocrSignals == 1,
+          "text-free image errors, emits no text");
+
+    // Missing language data is named, not a bare exit code.
+    qputenv("GLASS_OCR_TEXT", "");
+    qputenv("GLASS_OCR_STDERR", "Failed loading language 'mar'");
+    qputenv("GLASS_OCR_EXIT", "1");
+    check(b.recognizeImage(imagePath, QStringLiteral("mr"))
+              && waitFor(app, [&] {
+                     return !b.ocrBusy()
+                         && b.error().contains(
+                                QStringLiteral("“mar” language data"));
+                 })
+              && ocrSignals == 1,
+          "missing mar data reported by name");
+    qputenv("GLASS_OCR_STDERR", "");
+
+    // Cancel: long read killed, no text, no error.
+    qputenv("GLASS_OCR_EXIT", "0");
+    qputenv("GLASS_OCR_SLEEP", "1");
+    check(b.recognizeImage(imagePath, QStringLiteral("en"))
+              && waitFor(app, [&] { return b.ocrBusy(); }),
+          "long ocr read busy");
+    b.cancelOcr();
+    check(waitFor(app, [&] { return !b.ocrBusy(); })
+              && ocrSignals == 1,
+          "cancel ends the read, emits no text");
+
+    // Replace: a second image supersedes a running read.
+    check(b.recognizeImage(imagePath, QStringLiteral("en"))
+              && waitFor(app, [&] { return b.ocrBusy(); }),
+          "replace: first read busy");
+    qputenv("GLASS_OCR_SLEEP", "");
+    qputenv("GLASS_OCR_TEXT", "hello friend\n");
+    check(b.recognizeImage(imagePath, QStringLiteral("en"))
+              && waitFor(app, [&] { return ocrSignals == 2; })
+              && ocrText == QStringLiteral("hello friend")
+              && ocrLang == QStringLiteral("en")
+              && !b.ocrBusy(),
+          "replace: second read delivers, first never does");
 
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
