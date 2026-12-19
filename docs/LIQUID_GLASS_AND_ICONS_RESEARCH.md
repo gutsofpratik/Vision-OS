@@ -86,3 +86,73 @@ Photos `org.gnome.Loupe` · Store `synaptic` · Activity Monitor
 `folder-download` · Trash `user-trash` (+full/dark variants).
 Pinned list lives in `shell/src/appsmodel.cpp` `AppsModel::dock()`;
 icon comes from each app's `.desktop` `Icon=org.glassos.*`.
+
+## 2. Broken-icon audit (shell + 20 apps)
+
+Pratik is right; it is systemic. Four parallel icon systems have
+drifted apart, unknown names silently render as an **empty ring**,
+and every app still ships a rejected in-house hicolor tile that
+surfaces whenever the theme does not resolve. Unicode-as-icon is
+mostly cleaned up; current breakage = missing names, wrong
+semantics, letter tiles, resolver gaps.
+
+### Systemic (~30)
+
+| Where | Problem | Fix |
+|---|---|---|
+| `assets/icon-theme-src/upstream/` | Absent (only README+aliases.tsv); alias targets unverifiable in-repo, local QA gets no theme → letter tiles | Fetch pinned upstream in dev too |
+| `scripts/check-icon-theme.sh` | Expects hicolor aliases `install-theme.sh` deliberately stopped creating → always fails; README still claims hicolor linking | Fix check + README to match installer; add Files/Launchpad assertions |
+| `apps/*/data/org.glassos.*.svg` ×20 + `.png` ×20 | Rejected in-house tiles in hicolor win whenever MacTahoe absent/not first; PNGs installed by no CMakeLists (dead); no metainfo `<icon>` → AppStream stock fallback | Delete tiles+PNGs; MacTahoe alias is the only app icon; add `<icon type="stock">org.glassos.*</icon>` |
+| `aliases.tsv` wrong category | About→`apps/info`, Clock→`preferences-system-time`, Disks→`devices/drive-harddisk`, Translate→`accessories-dictionary` | MacTahoe `apps/*` equivalents (verify in pinned tree) |
+| `aliases.tsv` third-party identity | Music→`elisa`, Notes→`org.gnome.Notes`, Photos→`org.gnome.Loupe`, Reminders→`gnome-todo`, Store→`synaptic`, Weather→`org.gnome.Weather`, Archive→`file-roller` | Generic MacTahoe `apps/*` category icons, not named-app icons |
+| `shell/src/appsmodel.cpp` `resolveIcon` | Only `apps/scalable`-style dirs → `places/devices/mimes/actions` names never resolve (letter tile); dark-first lets `apps/32` recolours beat full-colour; hard-coded `/usr/share`, no XDG/`~/.local`, no breeze inheritance; cache cleared only on reload | One freedesktop resolver (theme + inheritance + all contexts) or QIcon/KIconLoader |
+| `shell/data/glass-shell.desktop` | `Icon=glass-shell` — no such icon anywhere | MacTahoe alias or original Vision mark |
+| `shell/data/icons/{folder,trash,downloads}.svg` | Never referenced, rejected style | Delete; Dock stacks use MacTahoe `places/*` |
+| `assets/system-icons/` 58 SVGs + manifest | Never installed/loaded; manifest maps to MacTahoe symbolic (contradicts app-only lock); Canvas copies drifted | Replace with Phosphor (§3), repoint manifest |
+| `SystemIcon.qml` (44 names) vs `GlassIcon.qml` (80) | Diverged vocabularies; same name ≠ same glyph (`share`, `music`, `accessibility`, `stage`, `mirror`); unknown name → quiet ring, no warning. `globe` draws inner circle, not meridian | One shared Phosphor set; unknown name loud in dev |
+
+### Shell + glass-ui (~38 sites)
+
+Unicode leftovers: MenuBar/GlassWindow `‹ ↶ ↷` (redo coloured by
+`canUndo`, not `canRedo` — wrong state), menu `✓`, TrafficLights
+`× − +`, EmptyState `○`, GlassAlert `!`, GlassDialog `◉`.
+Wrong semantics: MenuBar Display=`brightness`, Nearby=`share`
+nodes, VPN has no icon, "Time Machine" tooltip (trademark);
+SearchOverlay calculator=`info`, files=folder; WidgetsPanel weather
+always `sun`. Duplicates: ControlCentre local `Glyph` set,
+LockScreen/MenuBar local Canvas, GlassChevron third chevron.
+Hard-broken: notification app icons (only absolute paths accepted;
+freedesktop `app_icon` is a name → everything shows `bell`), Stage
+recents blank tiles, Dock/Launcher letter tiles on resolver miss,
+Wallpaper stacks line-icons vs Dock colour stacks.
+
+### Per-app counts + worst offenders
+
+About 5 · Archive 3 · Calculator 9 · Calendar 5 · Camera 4 ·
+Clock 4 · Disks 7 · Files 10 · Monitor 4 · Music 8 · Notes 8 ·
+Photos 9 · Reminders 6 · Screenshot 5 · Settings 15 · Store 7 ·
+Terminal 5 · Text 5 · Translate 6 · Weather 5.
+
+- **Photos**: EmptyState `map/video/people/duplicates` don't exist
+  in GlassIcon → empty ring; 31-kind local `Icon` component.
+- **Music**: 28-kind local `Icon`; Artists=`mic`, Radio empty=`clock`.
+- **Files**: no mimetype icons (extension letters `PDF`, `</>`);
+  Open-With letter tiles despite backend `icon` field; Tags=`info`.
+- **Settings**: 9 of 31 panes fall through to generic gear
+  (General, VPN, Family, Apps, Passwords, Trackpad, Devices,
+  Security, Advanced); Notifications list = 18 letter tiles incl.
+  eliminated apps.
+- **Reminders**: flag = `star` everywhere. **Screenshot**:
+  undo/redo = chevrons. **Text**: Save = `check`. **Translate**:
+  Paste = `copy`, Listen stop = mute. **Disks**: First Aid =
+  `heart`, Unmount = `download`. **Calculator/Notes**: text-glyph
+  toolbars (`ƒ(x) 01 ⇄ ⇥`, `Aa ▦ B/I/U/S`).
+- **Store**: icon resolution hicolor-only → letter tiles; category
+  glyphs generic/wrong.
+
+Fix order: (1) one resolver + MacTahoe app/mime/places only, delete
+hicolor tiles/PNGs/dead SVGs, restore upstream, fix check script;
+(2) one Phosphor symbol set replacing SystemIcon + GlassIcon +
+ControlCentre Glyph + Music/Photos/Camera/About/Calculator/
+Calendar/Clock/Screenshot/PaneIcon local Canvases; (3) per-app
+semantic swaps above; (4) remaining unicode.
