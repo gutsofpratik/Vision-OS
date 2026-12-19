@@ -35,10 +35,12 @@ Rectangle {
             flick.contentY = r.y + area.y + r.height - flick.height + 24
     }
     function scrollToEnd() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
-    color: Theme.content
+    color: Theme.contentGlass
     radius: Theme.radiusCard
-    border.width: 1
-    border.color: Theme.separator
+    border.width: area.activeFocus ? 2 : 1
+    border.color: area.activeFocus ? Theme.accent : Theme.separator
+    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+    Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
     clip: true
     Flickable { id: flick; anchors.fill: parent; clip: true
         contentWidth: root.wrap ? width
@@ -53,7 +55,12 @@ Rectangle {
             width: root.wrap ? Math.min(flick.width - 96, 760)
                              : Math.max(flick.width - 96, implicitWidth)
             readOnly: root.readOnly
+            Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Document text")
+            lineHeight: 1.4
+            cursorDelegate: Rectangle {
+                width: 2; color: Theme.accent
+                visible: area.activeFocus }
             color: Theme.text
             selectionColor: Theme.selection
             selectedTextColor: Theme.text

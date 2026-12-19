@@ -114,19 +114,21 @@ GlassWindow {
              : (gbArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         scale: gbArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
-        Behavior on scale { NumberAnimation { duration: Theme.pressMs
-                                              easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
         GlassIcon { id: gbCanvas
             anchors.centerIn: parent
             width: Theme.iconGlyph; height: Theme.iconGlyph
             rotation: gb.spin
             Behavior on rotation { NumberAnimation {
                 duration: Theme.springMs; easing.type: Easing.OutCubic } }
-            name: gb.glyph === "save" ? "download" : gb.glyph
+            name: gb.glyph
             color: gb.selected ? Theme.accent : Theme.text }
         MouseArea { id: gbArea; anchors.fill: parent; hoverEnabled: true
-                    onClicked: gb.clicked() }
+                    onClicked: { gb.forceActiveFocus(); gb.clicked() } }
         Accessible.role: Accessible.Button; Accessible.name: gb.label
+        Accessible.onPressAction: gb.clicked()
     }
 
     // One tree row (category or child).
@@ -150,12 +152,13 @@ GlassWindow {
                                  tr.chevronClicked()
         border.width: tr.activeFocus ? 2 : 0
         border.color: Theme.accent
-        scale: trArea.pressed && !Theme.reduceMotion ? 0.98 : 1
-        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
-                                              easing.type: Easing.OutCubic } }
+        scale: trArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
         color: tr.selected ? Theme.accent
              : (trArea.containsMouse ? Theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         GlassIcon { visible: tr.isCategory
             anchors.left: parent.left; anchors.leftMargin: 5
             anchors.verticalCenter: parent.verticalCenter
@@ -177,8 +180,11 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: tr.isCategory ? Font.DemiBold : Font.Normal }
         MouseArea { id: trArea; anchors.fill: parent; hoverEnabled: true
-                    z: -1; onClicked: tr.clicked() }
+                    z: -1
+                    onClicked: { tr.forceActiveFocus(); tr.clicked() } }
         Accessible.role: Accessible.ListItem; Accessible.name: tr.label
+        Accessible.selected: tr.selected
+        Accessible.onPressAction: tr.clicked()
     }
 
     // Floating tree sidebar; traffic lights live inside it.
@@ -279,7 +285,7 @@ GlassWindow {
                           label: qsTr("Copy report"); selected: win.copied
                           onClicked: { win.copied = About.copySummary()
                                        if (win.copied) copiedTimer.restart() } }
-            GlyphButton { glyph: "save"
+            GlyphButton { glyph: "download"
                           label: qsTr("Save report to Documents")
                           onClicked: win.saveReport() } }
         Flickable { id: rowsFlick
@@ -355,6 +361,9 @@ GlassWindow {
                                        font.pixelSize: Theme.callout } }
                             Rectangle { width: parent.width; height: 6; radius: 3
                                         color: Theme.off
+                                        Accessible.role: Accessible.ProgressBar
+                                        Accessible.name: usage.modelData.label
+                                        Accessible.description: usage.modelData.detail
                                 Rectangle { height: parent.height; radius: 3
                                     color: Theme.accent
                                     width: usage.modelData.fraction > 0
@@ -390,13 +399,33 @@ GlassWindow {
                 GlassIcon { name: "chevron-right"; width: 11; height: 11
                        color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter }
-                Text { text: win.category ? win.category.name : ""
+                Text { id: crumbCategory
+                       text: win.category ? win.category.name : ""
                        color: win.childName.length === 0 ? Theme.text
-                                                         : Theme.muted
+                             : (crumbArea.containsMouse
+                                || crumbCategory.activeFocus
+                                ? Theme.accent : Theme.muted)
+                       Behavior on color { ColorAnimation {
+                           duration: Theme.hoverMs } }
                        font.family: Theme.font; font.pixelSize: Theme.callout
+                       font.underline: crumbCategory.activeFocus
                        anchors.verticalCenter: parent.verticalCenter
-                    MouseArea { anchors.fill: parent; anchors.margins: -4
+                       objectName: "localFocus"
+                       activeFocusOnTab: win.childName.length > 0
+                       Keys.onSpacePressed: win.select(win.catIndex, "")
+                       Keys.onReturnPressed: win.select(win.catIndex, "")
+                       Accessible.role: Accessible.Button
+                       Accessible.name: win.childName.length > 0
+                           ? qsTr("Back to %1 overview")
+                                 .arg(crumbCategory.text)
+                           : crumbCategory.text
+                       Accessible.onPressAction:
+                           if (win.childName.length > 0)
+                               win.select(win.catIndex, "")
+                    MouseArea { id: crumbArea; anchors.fill: parent
+                                anchors.margins: -4; hoverEnabled: true
                                 enabled: win.childName.length > 0
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: win.select(win.catIndex, "") } }
                 GlassIcon { visible: win.childName.length > 0
                        name: "chevron-right"; width: 11; height: 11

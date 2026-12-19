@@ -286,6 +286,8 @@ GlassWindow {
     property string editingId: ""    // "" = new alarm
     property var editDays: [true, true, true, true, true, true, true]
 
+    readonly property color success: Theme.dark ? "#30d158" : "#1a7f37"
+    readonly property color startGreen: "#147a34"
     readonly property var dayNames: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
     function fmtSw(ms) {
@@ -392,8 +394,8 @@ GlassWindow {
 
     // Pure content ground (white light / near-black dark); glass is
     // chrome only — floating sidebar + toolbar capsules float over it.
-    Rectangle { anchors.fill: parent; radius: Theme.windowRadius
-                color: Theme.content; z: -2 }
+    Rectangle { anchors.fill: parent; color: Theme.content; z: -2
+                radius: win.chromeActive ? Theme.windowRadius : 0 }
 
     // ---- Unified toolbar (ref): traffic lights, centred segmented,
     // + at the right (World/Alarms/Timers; none on Stopwatch).
@@ -445,8 +447,8 @@ GlassWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         visible: win.banner.length > 0
         width: Math.min(bannerRow.implicitWidth + 28, parent.width - 32)
-        height: 44; radius: 22
-        color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        height: 44; radius: height / 2
+        color: Theme.panelColor
         opacity: visible ? 1 : 0
         scale: visible || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
         transformOrigin: Item.Top
@@ -463,7 +465,7 @@ GlassWindow {
                    width: Math.min(implicitWidth, win.width - 340)
                    elide: Text.ElideRight
                    text: win.banner; color: Theme.text
-                   font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                   font.family: Theme.font; font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
             GlassButton { visible: win.bannerIsAlarm; label: qsTr("Snooze 9 min")
                           anchors.verticalCenter: parent.verticalCenter
                           onClicked: { Clock.snoozeLastAlarm(); win.banner = "" } }
@@ -567,7 +569,8 @@ GlassWindow {
                                anchors.verticalCenter: parent.verticalCenter
                                text: { win.minTick; return Clock.localTime().substring(0, 5) }
                                color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 30; font.weight: Font.Light }
+                               font.pixelSize: 30; font.weight: Font.Light
+                               font.features: { "tnum": 1 } }
                         Rectangle { anchors.bottom: parent.bottom
                                     anchors.left: parent.left; anchors.leftMargin: 20
                                     anchors.right: parent.right
@@ -597,23 +600,21 @@ GlassWindow {
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: cityRow.modelData.time
                                    color: Theme.text; font.family: Theme.font
-                                   font.pixelSize: 30; font.weight: Font.Light }
+                                   font.pixelSize: 30; font.weight: Font.Light
+                                   font.features: { "tnum": 1 } }
                             GlassIconButton { id: removeBtn
                                 anchors.right: parent.right; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 implicitWidth: 30; implicitHeight: 30
                                 icon: "x"
                                 label: qsTr("Remove %1").arg(cityRow.modelData.city)
-                                opacity: cityArea.containsMouse
-                                         || removeBtn.activeFocus
-                                         ? 1 : 0.5
-                                Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
                                 onClicked: Clock.removeZone(cityRow.modelData.id) }
                             MouseArea { id: cityArea; anchors.fill: parent; z: -1
                                         hoverEnabled: true }
                             Rectangle { anchors.bottom: parent.bottom
                                         anchors.left: parent.left; anchors.leftMargin: 20
                                         anchors.right: parent.right
+                                        anchors.rightMargin: 20
                                         height: 1; color: Theme.separator } } }
                     Text { visible: Clock.zones.length === 0
                            anchors.horizontalCenter: parent.horizontalCenter
@@ -632,7 +633,7 @@ GlassWindow {
         GlassPanel { visible: win.addCityOpen; z: 70
             anchors.top: parent.top; anchors.topMargin: 10
             anchors.right: parent.right; anchors.rightMargin: 16
-            width: 380; radius: Theme.radiusPopover; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+            width: 380; radius: Theme.radiusPopover; color: Theme.panelColor
             border.color: Theme.hairline; border.width: 1
             height: addCityCol.implicitHeight + 24
             opacity: win.addCityOpen ? 1 : 0
@@ -670,13 +671,25 @@ GlassWindow {
                            font.pixelSize: Theme.fontSize; leftPadding: 10 }
                     Repeater { id: suggRepeater
                         model: Clock.searchZones(zoneSearch.text)
-                        Rectangle { required property var modelData
+                        Rectangle { id: suggRow
+                            required property var modelData
                             width: addCityCol.width; height: 36
                             radius: Theme.radiusRow
-                            color: suggArea.containsMouse
+                            activeFocusOnTab: !modelData.added
+                            Keys.onSpacePressed: suggArea.clicked(null)
+                            Keys.onReturnPressed: suggArea.clicked(null)
+                            border.color: suggRow.activeFocus
+                                          ? Theme.accent : "transparent"
+                            border.width: suggRow.activeFocus ? 2 : 0
+                            color: suggArea.pressed && !modelData.added
+                                   ? Theme.selection
+                                   : suggArea.containsMouse
                                    && !modelData.added ? Theme.hover
                                                        : "transparent"
                             Text { anchors.left: parent.left; anchors.leftMargin: 10
+                                   anchors.right: parent.right
+                                   anchors.rightMargin: 76
+                                   elide: Text.ElideRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: parent.modelData.city
                                        + (parent.modelData.region
@@ -699,7 +712,14 @@ GlassWindow {
                                         onClicked: {
                                             Clock.addZone(parent.modelData.id)
                                             zoneSearch.text = ""
-                                            win.addCityOpen = false } } } } } } }
+                                            win.addCityOpen = false } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: suggRow.modelData.city
+                                + (suggRow.modelData.added
+                                   ? qsTr(", already added") : "")
+                            Accessible.onPressAction:
+                                if (!suggRow.modelData.added)
+                                    suggArea.clicked(null) } } } } }
 
         // ================= Alarms =================
         Column { visible: win.mode === "alarms"
@@ -721,7 +741,7 @@ GlassWindow {
             // rings it in the background); this card edits it.
             GlassPanel {
                 id: sleepCard
-                width: parent.width; radius: 16
+                width: parent.width; radius: Theme.radiusCard
                 color: Theme.grouped; border.width: 0
                 height: sleepCol.implicitHeight + 24
                 Column { id: sleepCol
@@ -737,7 +757,7 @@ GlassWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             Text { text: qsTr("Sleep Schedule")
                                    color: Theme.text; font.family: Theme.font
-                                   font.pixelSize: 14
+                                   font.pixelSize: Theme.title3
                                    font.weight: Font.DemiBold }
                             Text { width: parent.width
                                    elide: Text.ElideRight
@@ -775,16 +795,23 @@ GlassWindow {
                             onTextChanged: win.saveSleepLive() }
                         Item { width: 8; height: 1 }
                         Repeater { model: 7
-                            Rectangle {
+                            Rectangle { id: sleepDayChip
                                 required property int index
                                 width: 32; height: 28; radius: 14
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: win.toggleSleepDay(index)
+                                Keys.onReturnPressed: win.toggleSleepDay(index)
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: win.sleepDayOn(index) ? Theme.accent
+                                color: sleepDayArea.pressed
+                                       ? Qt.darker(Theme.accent, 1.15)
+                                     : win.sleepDayOn(index) ? Theme.accent
                                      : sleepDayArea.containsMouse
                                        ? Theme.selection : Theme.off
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
-                                border.color: Theme.hairline; border.width: 1
+                                border.color: sleepDayChip.activeFocus
+                                              ? Theme.accent : Theme.hairline
+                                border.width: sleepDayChip.activeFocus ? 2 : 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayNames[parent.index].charAt(0)
                                        color: win.sleepDayOn(parent.index)
@@ -812,6 +839,8 @@ GlassWindow {
                                                    ? qsTr(", off per-day")
                                                    : "")
                                 Accessible.checked: win.sleepDayOn(index)
+                                Accessible.onToggleAction:
+                                    win.toggleSleepDay(index)
                             } } }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            text: qsTr("Days are wake-up days — a 23:00 bedtime for Monday starts Sunday night. Wake Up rings like an alarm, in the background when the daemon is running.")
@@ -823,21 +852,28 @@ GlassWindow {
                                font.pixelSize: Theme.fontSize
                                anchors.verticalCenter: parent.verticalCenter }
                         Repeater { model: 7
-                            Rectangle {
+                            Rectangle { id: sleepEditChip
                                 required property int index
                                 readonly property int day: index + 1
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: win.selectSleepDay(day)
+                                Keys.onReturnPressed: win.selectSleepDay(day)
                                 readonly property string dayMode:
                                     win.sleepDayMode(day)
                                 width: 44; height: 28; radius: 14
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: win.sleepEditDay === day
+                                color: sleepEditArea.pressed
+                                           ? Qt.darker(Theme.accent, 1.15)
+                                           : win.sleepEditDay === day
                                            ? Theme.accent
                                            : sleepEditArea.containsMouse
                                                  ? Theme.selection
                                                  : Theme.off
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
-                                border.color: Theme.hairline; border.width: 1
+                                border.color: sleepEditChip.activeFocus
+                                              ? Theme.accent : Theme.hairline
+                                border.width: sleepEditChip.activeFocus ? 2 : 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayNames[parent.index]
                                        color: win.sleepEditDay === parent.day
@@ -869,6 +905,7 @@ GlassWindow {
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: win.selectSleepDay(parent.day) }
                                 Accessible.role: Accessible.Button
+                                Accessible.onPressAction: win.selectSleepDay(day)
                                 Accessible.name: qsTr("Edit %1 sleep times, %2")
                                     .arg(win.dayNames[index])
                                     .arg(dayMode === "custom"
@@ -997,7 +1034,7 @@ GlassWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.min(780, parent.width - 40)
                 radius: Theme.radiusPopover
-                color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+                color: Theme.panelColor
                 border.color: Theme.hairline; border.width: 1
                 opacity: win.editorOpen ? 1 : 0
                 scale: win.editorOpen || Theme.reduceMotion ? 1
@@ -1029,15 +1066,26 @@ GlassWindow {
                                font.pixelSize: Theme.fontSize
                                anchors.verticalCenter: parent.verticalCenter }
                         Repeater { model: 7
-                            Rectangle {
+                            Rectangle { id: editDayChip
                                 required property int index
                                 width: 34; height: 28; radius: 14
-                                color: win.editDays[index] ? Theme.accent
+                                function toggle() {
+                                    var d = win.editDays.slice()
+                                    d[index] = !d[index]
+                                    win.editDays = d }
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: toggle()
+                                Keys.onReturnPressed: toggle()
+                                color: dayArea.pressed
+                                     ? Qt.darker(Theme.accent, 1.15)
+                                     : win.editDays[index] ? Theme.accent
                                      : dayArea.containsMouse ? Theme.selection
                                                              : Theme.off
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
-                                border.color: Theme.hairline; border.width: 1
+                                border.color: editDayChip.activeFocus
+                                              ? Theme.accent : Theme.hairline
+                                border.width: editDayChip.activeFocus ? 2 : 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayNames[parent.index].charAt(0)
                                        color: win.editDays[parent.index]
@@ -1047,14 +1095,11 @@ GlassWindow {
                                        font.bold: win.editDays[parent.index] }
                                 MouseArea { id: dayArea; anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: {
-                                        var d = win.editDays.slice()
-                                        d[parent.index] = !d[parent.index]
-                                        win.editDays = d
-                                    } }
+                                    onClicked: editDayChip.toggle() }
                                 Accessible.role: Accessible.CheckBox
                                 Accessible.name: win.dayNames[index]
                                 Accessible.checked: win.editDays[index]
+                                Accessible.onToggleAction: editDayChip.toggle()
                             } }
                         GlassSegmented { id: repeatSeg
                             options: [
@@ -1075,23 +1120,32 @@ GlassWindow {
                                         ? [true,true,true,true,true,false,false]
                                         : [false,false,false,false,false,true,true]
                             } } }
-                    Row { spacing: 8
-                        GlassButton { label: win.editingId.length > 0
-                                          ? qsTr("Save") : qsTr("Add Alarm")
-                                      primary: true
-                                      onClicked: win.saveEditor() }
-                        GlassButton { label: qsTr("Cancel")
+                    Row { width: parent.width; spacing: 8
+                        GlassButton { id: editorCancel
+                                      label: qsTr("Cancel")
                                       onClicked: win.editorOpen = false }
-                        GlassButton { visible: win.editingId.length > 0
+                        GlassButton { id: editorDelete
+                                      visible: win.editingId.length > 0
                                       label: qsTr("Delete Alarm"); danger: true
                                       onClicked: {
                                           Clock.removeAlarm(win.editingId)
                                           win.editorOpen = false
                                       } }
                         Text { anchors.verticalCenter: parent.verticalCenter
+                               width: Math.max(0, parent.width
+                                   - editorCancel.width
+                                   - (editorDelete.visible
+                                      ? editorDelete.width + 8 : 0)
+                                   - editorSave.width - 24)
+                               elide: Text.ElideRight
                                text: qsTr("Repeat: Never rings once, then turns off.")
                                color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: 11 } } }
+                               font.pixelSize: Theme.subhead }
+                        GlassButton { id: editorSave
+                                      label: win.editingId.length > 0
+                                          ? qsTr("Save") : qsTr("Add Alarm")
+                                      primary: true
+                                      onClicked: win.saveEditor() } } }
             }
 
             Item { visible: Clock.alarms.length === 0
@@ -1103,7 +1157,7 @@ GlassWindow {
                              detail: qsTr("Tap + to add an alarm.") } }
             GlassPanel {
                 visible: Clock.alarms.length > 0
-                width: parent.width; radius: 16
+                width: parent.width; radius: Theme.radiusCard
                 color: Theme.grouped; border.width: 0
                 height: Math.max(96, parent.height - alarmFooter.height
                              - sleepCard.height - 84)
@@ -1117,7 +1171,10 @@ GlassWindow {
                                 required property var modelData
                                 required property int index
                                 width: alarmCol.width; height: 68
-                                Rectangle { anchors.fill: parent; radius: 12
+                                Rectangle { anchors.fill: parent
+                                    anchors.leftMargin: 6; anchors.rightMargin: 6
+                                    anchors.topMargin: 4; anchors.bottomMargin: 4
+                                    radius: Theme.radiusRow
                                     color: alarmArea.containsMouse ? Theme.hover
                                                                    : "transparent"
                                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } } }
@@ -1132,7 +1189,8 @@ GlassWindow {
                                        color: alarmRow.modelData.enabled
                                               ? Theme.text : Theme.muted
                                        font.family: Theme.font; font.pixelSize: 32
-                                       font.weight: Font.Light }
+                                       font.weight: Font.Light
+                                       font.features: { "tnum": 1 } }
                                 Column { anchors.left: parent.left
                                          anchors.leftMargin: 148
                                          anchors.verticalCenter: parent.verticalCenter
@@ -1145,7 +1203,7 @@ GlassWindow {
                                                   ? Theme.text
                                                   : Theme.muted
                                            font.family: Theme.font
-                                           font.pixelSize: 14
+                                           font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold
                                            width: parent.width
                                            elide: Text.ElideRight }
@@ -1167,6 +1225,8 @@ GlassWindow {
                                             implicitWidth: 30; implicitHeight: 26
                                             onClicked: win.openEditor(alarmRow.modelData) } }
                                     GlassToggle { on: alarmRow.modelData.enabled
+                                        label: qsTr("Enable alarm %1")
+                                                   .arg(alarmRow.modelData.time)
                                         anchors.verticalCenter: parent.verticalCenter
                                         onToggled: Clock.toggleAlarm(alarmRow.modelData.id) } }
                                 Rectangle { visible: parent.index < Clock.alarms.length - 1
@@ -1200,11 +1260,20 @@ GlassWindow {
                            anchors.verticalCenter: parent.verticalCenter }
                     Rectangle { id: alarmSoundBtn; width: 170; height: 28
                         radius: 14
-                        border.color: Theme.hairline; border.width: 1
-                        color: alarmSoundArea.containsMouse
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: alarmSoundPop.openAt(alarmSoundBtn)
+                        Keys.onReturnPressed: alarmSoundPop.openAt(alarmSoundBtn)
+                        border.color: alarmSoundBtn.activeFocus
+                                      ? Theme.accent : Theme.hairline
+                        border.width: alarmSoundBtn.activeFocus ? 2 : 1
+                        color: alarmSoundArea.pressed ? Theme.selection
+                             : alarmSoundArea.containsMouse
                                ? Theme.capsuleHover : Theme.capsule
                         anchors.verticalCenter: parent.verticalCenter
                         Text { anchors.left: parent.left; anchors.leftMargin: 12
+                               anchors.right: parent.right
+                               anchors.rightMargin: 28
+                               elide: Text.ElideRight
                                anchors.verticalCenter: parent.verticalCenter
                                text: win.alarmSoundLabel(Clock.alarmSound)
                                color: Theme.text; font.family: Theme.font
@@ -1219,7 +1288,10 @@ GlassWindow {
                                     hoverEnabled: true
                                     onClicked: alarmSoundPop.openAt(alarmSoundBtn) }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Alarm sound") }
+                        Accessible.onPressAction:
+                            alarmSoundPop.openAt(alarmSoundBtn)
+                        Accessible.name: qsTr("Alarm sound, %1")
+                            .arg(win.alarmSoundLabel(Clock.alarmSound)) }
                     GlassButton { label: qsTr("Preview")
                                   anchors.verticalCenter: parent.verticalCenter
                                   onClicked: Clock.previewAlarmSound() }
@@ -1238,6 +1310,7 @@ GlassWindow {
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                            anchors.verticalCenter: parent.verticalCenter }
                     GlassToggle { on: Clock.wakeFromSuspend
+                        label: qsTr("Wake from suspend")
                                   anchors.verticalCenter: parent.verticalCenter
                                   onToggled: function(v) { Clock.saveWakeFromSuspend(v) } } }
                 Timer { id: volSave; interval: 400
@@ -1245,7 +1318,7 @@ GlassWindow {
                 Row { width: parent.width; spacing: 6
                     Rectangle { width: 7; height: 7; radius: 3.5
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: Clock.daemonRunning ? "#34c759" : Theme.muted }
+                                color: Clock.daemonRunning ? win.success : Theme.muted }
                     Text { width: parent.width - 13; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font; font.pixelSize: 11
                            text: (Clock.daemonRunning
@@ -1267,7 +1340,8 @@ GlassWindow {
                 Text { anchors.centerIn: parent
                        text: win.fmtSw(win.swElapsed); color: Theme.text
                        font.family: Theme.font; font.pixelSize: 92
-                       font.weight: Font.Light } }
+                       font.weight: Font.Light
+                       font.features: { "tnum": 1 } } }
             Item { width: parent.width; height: 26
                 Row { anchors.horizontalCenter: parent.horizontalCenter
                       width: Math.min(620, parent.width - 80)
@@ -1300,7 +1374,7 @@ GlassWindow {
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: qsTr("Lap %1").arg(parent.modelData.n)
                                    color: parent.modelData.n === win.lapExtreme("fast")
-                                       ? (Theme.dark ? "#30d158" : "#1a7f37")
+                                       ? win.success
                                        : parent.modelData.n === win.lapExtreme("slow")
                                          ? Theme.danger : Theme.text
                                    font.family: Theme.font
@@ -1308,7 +1382,7 @@ GlassWindow {
                             Text { anchors.centerIn: parent
                                    text: win.fmtSw(parent.modelData.lap)
                                    color: parent.modelData.n === win.lapExtreme("fast")
-                                       ? (Theme.dark ? "#30d158" : "#1a7f37")
+                                       ? win.success
                                        : parent.modelData.n === win.lapExtreme("slow")
                                          ? Theme.danger : Theme.text
                                    font.family: Theme.monoFont
@@ -1324,13 +1398,19 @@ GlassWindow {
                                         color: Theme.separator } } } } }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 18
                   height: 56; bottomPadding: 8
-                Rectangle { width: 150; height: 40; radius: 20
+                Rectangle { id: lapBtn; width: 150; height: 40; radius: 20
                             anchors.verticalCenter: parent.verticalCenter
+                            activeFocusOnTab: win.swRunning || win.swElapsed > 0
+                            Keys.onSpacePressed: win.lapOrResetStopwatch()
+                            Keys.onReturnPressed: win.lapOrResetStopwatch()
                             color: !(win.swRunning || win.swElapsed > 0)
                                    ? Theme.disabledCapsule
+                                   : lapArea.pressed ? Theme.selection
                                    : lapArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
-                            border.color: Theme.hairline; border.width: 1
+                            border.color: lapBtn.activeFocus
+                                          ? Theme.accent : Theme.hairline
+                            border.width: lapBtn.activeFocus ? 2 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent
@@ -1344,19 +1424,33 @@ GlassWindow {
                         enabled: win.swRunning || win.swElapsed > 0
                         onClicked: win.lapOrResetStopwatch() }
                     Accessible.role: Accessible.Button
+                    Accessible.onPressAction:
+                        if (win.swRunning || win.swElapsed > 0)
+                            win.lapOrResetStopwatch()
                     Accessible.name: win.swRunning || win.swElapsed === 0 ? qsTr("Lap") : qsTr("Reset") }
-                Rectangle { width: 150; height: 40; radius: 20
+                Rectangle { id: swBtn; width: 150; height: 40; radius: 20
                             anchors.verticalCenter: parent.verticalCenter
-                            color: win.swRunning ? Theme.danger : "#1f9d43"
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: win.toggleStopwatch()
+                            Keys.onReturnPressed: win.toggleStopwatch()
+                            border.color: Theme.accent
+                            border.width: swBtn.activeFocus ? 2 : 0
+                            readonly property color base:
+                                win.swRunning ? Theme.danger : win.startGreen
+                            color: swArea.pressed ? Qt.darker(base, 1.25)
+                                 : swArea.containsMouse
+                                   ? Qt.darker(base, 1.1) : base
                             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent
                            text: win.swRunning ? qsTr("Stop") : qsTr("Start")
                            color: "white"; font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
-                    MouseArea { anchors.fill: parent
+                    MouseArea { id: swArea; anchors.fill: parent
+                        hoverEnabled: true
                         onClicked: win.toggleStopwatch() }
                     Accessible.role: Accessible.Button
+                    Accessible.onPressAction: win.toggleStopwatch()
                     Accessible.name: win.swRunning ? qsTr("Stop") : qsTr("Start") } }
         }
 
@@ -1386,6 +1480,10 @@ GlassWindow {
                        font.pixelSize: Theme.subhead } }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
                 TextInput { id: timerH; width: 100; height: 84
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Hours")
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    validator: IntValidator { bottom: 0; top: 99 }
                     horizontalAlignment: TextInput.AlignRight
                     verticalAlignment: TextInput.AlignVCenter
                     color: activeFocus ? Theme.accent : Theme.text
@@ -1393,6 +1491,7 @@ GlassWindow {
                     selectedTextColor: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 76; font.weight: Font.Light; clip: true
+                    font.features: { "tnum": 1 }
                     text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 3600))
                     enabled: !win.timerRunning
                     onEditingFinished: win.applyTimerFields() }
@@ -1402,6 +1501,10 @@ GlassWindow {
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: 76; font.weight: Font.Light }
                 TextInput { id: timerM; width: 100; height: 84
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Minutes")
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    validator: IntValidator { bottom: 0; top: 59 }
                     horizontalAlignment: TextInput.AlignHCenter
                     verticalAlignment: TextInput.AlignVCenter
                     color: activeFocus ? Theme.accent : Theme.text
@@ -1409,6 +1512,7 @@ GlassWindow {
                     selectedTextColor: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 76; font.weight: Font.Light; clip: true
+                    font.features: { "tnum": 1 }
                     text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 60) % 60)
                     enabled: !win.timerRunning
                     onEditingFinished: win.applyTimerFields() }
@@ -1418,6 +1522,10 @@ GlassWindow {
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: 76; font.weight: Font.Light }
                 TextInput { id: timerS; width: 100; height: 84
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: qsTr("Seconds")
+                    inputMethodHints: Qt.ImhDigitsOnly
+                    validator: IntValidator { bottom: 0; top: 59 }
                     horizontalAlignment: TextInput.AlignLeft
                     verticalAlignment: TextInput.AlignVCenter
                     color: activeFocus ? Theme.accent : Theme.text
@@ -1425,19 +1533,29 @@ GlassWindow {
                     selectedTextColor: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 76; font.weight: Font.Light; clip: true
+                    font.features: { "tnum": 1 }
                     text: win.pad2(Math.ceil(win.timerRemainingMs / 1000) % 60)
                     enabled: !win.timerRunning
                     onEditingFinished: win.applyTimerFields() } }
             Column { anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                       width: Math.min(implicitWidth, 420)
+                       elide: Text.ElideRight
+                       horizontalAlignment: Text.AlignHCenter
                        text: win.timerLabel.length > 0 ? win.timerLabel
                              : qsTr("Timer")
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 11 }
                 Rectangle { id: soundBtn; width: 190; height: 28; radius: 14
                             anchors.horizontalCenter: parent.horizontalCenter
-                            border.color: Theme.hairline; border.width: 1
-                            color: soundArea.containsMouse
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: soundPop.openAt(soundBtn)
+                            Keys.onReturnPressed: soundPop.openAt(soundBtn)
+                            border.color: soundBtn.activeFocus
+                                          ? Theme.accent : Theme.hairline
+                            border.width: soundBtn.activeFocus ? 2 : 1
+                            color: soundArea.pressed ? Theme.selection
+                                 : soundArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Row { anchors.centerIn: parent; spacing: 6
@@ -1451,7 +1569,9 @@ GlassWindow {
                         hoverEnabled: true
                         onClicked: soundPop.openAt(soundBtn) }
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Timer sound") }
+                    Accessible.onPressAction: soundPop.openAt(soundBtn)
+                    Accessible.name: qsTr("Timer sound, %1")
+                        .arg(win.alarmSoundLabel(win.timerSound)) }
                 GlassTextField { id: timerLabelField; width: 190
                     anchors.horizontalCenter: parent.horizontalCenter
                     placeholder: qsTr("Label (optional)")
@@ -1470,12 +1590,18 @@ GlassWindow {
                 Repeater { model: [1, 5, 10, 15, 30, 60]
                     Rectangle { id: presetChip; required property int modelData
                         width: 64; height: 28; radius: 14
+                        activeFocusOnTab: !win.timerRunning
+                        Keys.onSpacePressed: presetArea.clicked(null)
+                        Keys.onReturnPressed: presetArea.clicked(null)
                         color: win.timerRunning ? Theme.disabledCapsule
+                               : presetArea.pressed ? Theme.selection
                                : win.timerTotal === presetChip.modelData * 60
                                ? Theme.selection
                                : presetArea.containsMouse ? Theme.capsuleHover
                                                           : Theme.capsule
-                        border.color: Theme.hairline; border.width: 1
+                        border.color: presetChip.activeFocus
+                                      ? Theme.accent : Theme.hairline
+                        border.width: presetChip.activeFocus ? 2 : 1
                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                         Text { anchors.centerIn: parent
                                text: presetChip.modelData < 60 ? qsTr("%1 min").arg(presetChip.modelData)
@@ -1491,7 +1617,16 @@ GlassWindow {
                                 win.timerTotal = presetChip.modelData * 60
                                 win.timerRemainingMs = win.timerTotal * 1000
                                 win.timerFinished = false
-                                win.saveTimer() } } } } }
+                                win.saveTimer() } }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: presetChip.modelData < 60
+                            ? qsTr("%1 minute timer").arg(presetChip.modelData)
+                            : qsTr("1 hour timer")
+                        Accessible.selected:
+                            win.timerTotal === presetChip.modelData * 60
+                        Accessible.onPressAction:
+                            if (!win.timerRunning) presetArea.clicked(null)
+                        } } }
             // Recents: timers actually started before, newest first.
             // Tap restarts that exact duration + label; the x removes
             // one, Clear removes all. Nothing is seeded — a fresh
@@ -1505,7 +1640,12 @@ GlassWindow {
                            font.family: Theme.font; font.pixelSize: 11
                            font.weight: Font.DemiBold
                            anchors.verticalCenter: parent.verticalCenter }
-                    Text { text: qsTr("Clear"); color: Theme.accent
+                    Text { id: clearRecents; text: qsTr("Clear")
+                           color: win.timerRunning ? Theme.disabledText
+                                                   : Theme.accent
+                           activeFocusOnTab: !win.timerRunning
+                           Keys.onSpacePressed: Clock.clearTimerRecents()
+                           Keys.onReturnPressed: Clock.clearTimerRecents()
                            font.family: Theme.font; font.pixelSize: 11
                            anchors.verticalCenter: parent.verticalCenter
                            MouseArea { anchors.fill: parent
@@ -1514,6 +1654,9 @@ GlassWindow {
                                        cursorShape: Qt.PointingHandCursor
                                        onClicked: Clock.clearTimerRecents() }
                            Accessible.role: Accessible.Button
+                           Accessible.onPressAction:
+                               if (!win.timerRunning)
+                                   Clock.clearTimerRecents()
                            Accessible.name: qsTr("Clear recent timers") } }
                 Flow { anchors.horizontalCenter: parent.horizontalCenter
                        width: Math.min(parent.parent.width - 80, 760)
@@ -1566,6 +1709,11 @@ GlassWindow {
                                                    recentChip.modelData.seconds,
                                                    recentChip.modelData.label) }
                                    Accessible.role: Accessible.Button
+                                   Accessible.onPressAction:
+                                       if (!win.timerRunning)
+                                           Clock.removeTimerRecent(
+                                               recentChip.modelData.seconds,
+                                               recentChip.modelData.label)
                                    Accessible.name: qsTr("Remove recent timer") }
                             MouseArea { id: recentArea; anchors.fill: parent
                                         anchors.rightMargin: 28
@@ -1575,6 +1723,9 @@ GlassWindow {
                                         onClicked: win.startRecentTimer(
                                                        recentChip.modelData) }
                             Accessible.role: Accessible.Button
+                            Accessible.onPressAction:
+                                if (!win.timerRunning)
+                                    win.startRecentTimer(recentChip.modelData)
                             Accessible.name: qsTr("Start %1 timer%2")
                                 .arg(win.fmtTimer(recentChip.modelData.seconds * 1000))
                                 .arg(recentChip.modelData.label
@@ -1582,15 +1733,23 @@ GlassWindow {
             Item { width: parent.width; height: 24 }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 18
                   height: 56; bottomPadding: 8
-                Rectangle { width: 150; height: 40; radius: 20
+                Rectangle { id: cancelBtn; width: 150; height: 40; radius: 20
                             anchors.verticalCenter: parent.verticalCenter
+                            activeFocusOnTab: win.timerRemainingMs
+                                              < win.timerTotal * 1000
+                                              || win.timerRunning
+                            Keys.onSpacePressed: cancelArea.clicked(null)
+                            Keys.onReturnPressed: cancelArea.clicked(null)
                             color: !(win.timerRemainingMs
                                      < win.timerTotal * 1000
                                      || win.timerRunning)
                                    ? Theme.disabledCapsule
+                                   : cancelArea.pressed ? Theme.selection
                                    : cancelArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
-                            border.color: Theme.hairline; border.width: 1
+                            border.color: cancelBtn.activeFocus
+                                          ? Theme.accent : Theme.hairline
+                            border.width: cancelBtn.activeFocus ? 2 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent; text: qsTr("Cancel")
@@ -1609,10 +1768,21 @@ GlassWindow {
                                      win.timerRemainingMs = win.timerTotal * 1000
                                      win.saveTimer() } }
                     Accessible.role: Accessible.Button
+                    Accessible.onPressAction:
+                        if (cancelArea.enabled) cancelArea.clicked(null)
                     Accessible.name: qsTr("Cancel") }
-                Rectangle { width: 150; height: 40; radius: 20
+                Rectangle { id: timerBtn; width: 150; height: 40; radius: 20
                             anchors.verticalCenter: parent.verticalCenter
-                            color: win.timerRunning ? "#ff9f0a" : "#1f9d43"
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: win.startOrPauseTimer()
+                            Keys.onReturnPressed: win.startOrPauseTimer()
+                            border.color: Theme.accent
+                            border.width: timerBtn.activeFocus ? 2 : 0
+                            readonly property color base:
+                                win.timerRunning ? "#ff9f0a" : win.startGreen
+                            color: timerArea.pressed ? Qt.darker(base, 1.25)
+                                 : timerArea.containsMouse
+                                   ? Qt.darker(base, 1.1) : base
                             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent
                            text: win.timerRunning ? qsTr("Pause")
@@ -1623,9 +1793,11 @@ GlassWindow {
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
-                    MouseArea { anchors.fill: parent
+                    MouseArea { id: timerArea; anchors.fill: parent
+                        hoverEnabled: true
                         onClicked: win.startOrPauseTimer() }
                     Accessible.role: Accessible.Button
+                    Accessible.onPressAction: win.startOrPauseTimer()
                     Accessible.name: win.timerRunning ? qsTr("Pause") : qsTr("Start") } }
         }
     }
@@ -1635,7 +1807,15 @@ GlassWindow {
             Repeater { model: ["glass-dawn", "glass-chime", "glass-pulse", "none"]
                 Rectangle { id: alarmSndOpt; required property string modelData
                     width: parent.width; height: 30; radius: Theme.radiusRow
-                    color: alarmSndArea.containsMouse ? Theme.hover : "transparent"
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: alarmSndArea.clicked(null)
+                    Keys.onReturnPressed: alarmSndArea.clicked(null)
+                    border.color: alarmSndOpt.activeFocus
+                                  ? Theme.accent : "transparent"
+                    border.width: alarmSndOpt.activeFocus ? 2 : 0
+                    color: alarmSndArea.pressed ? Theme.selection
+                         : alarmSndArea.containsMouse ? Theme.hover
+                                                      : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
                            anchors.verticalCenter: parent.verticalCenter
@@ -1652,13 +1832,27 @@ GlassWindow {
                             Clock.saveAlarmSound(alarmSndOpt.modelData)
                             alarmSoundPop.close()
                             if (alarmSndOpt.modelData !== "none")
-                                Clock.previewAlarmSound() } } } } } }
+                                Clock.previewAlarmSound() } }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: win.alarmSoundLabel(alarmSndOpt.modelData)
+                    Accessible.checked:
+                        Clock.alarmSound === alarmSndOpt.modelData
+                    Accessible.onPressAction: alarmSndArea.clicked(null)
+                    } } } }
     GlassPopover { id: soundPop; panelWidth: 230; panelHeight: 152
         Column { anchors.fill: parent; spacing: 2
             Repeater { model: ["glass-dawn", "glass-chime", "glass-pulse", "none"]
                 Rectangle { id: sndOpt; required property string modelData
                     width: parent.width; height: 30; radius: Theme.radiusRow
-                    color: sndArea.containsMouse ? Theme.hover : "transparent"
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: sndArea.clicked(null)
+                    Keys.onReturnPressed: sndArea.clicked(null)
+                    border.color: sndOpt.activeFocus
+                                  ? Theme.accent : "transparent"
+                    border.width: sndOpt.activeFocus ? 2 : 0
+                    color: sndArea.pressed ? Theme.selection
+                         : sndArea.containsMouse ? Theme.hover
+                                                 : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
                            anchors.verticalCenter: parent.verticalCenter
@@ -1676,7 +1870,12 @@ GlassWindow {
                             Clock.saveTimerSound(win.timerSound)
                             soundPop.close()
                             if (sndOpt.modelData !== "none")
-                                Clock.previewTimerSound() } } } } } }
+                                Clock.previewTimerSound() } }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: win.alarmSoundLabel(sndOpt.modelData)
+                    Accessible.checked: win.timerSound === sndOpt.modelData
+                    Accessible.onPressAction: sndArea.clicked(null)
+                    } } } }
     // Space starts/stops the stopwatch and timer (macOS grammar).
     Shortcut { sequence: "Space"
                enabled: win.mode === "stopwatch" && !win.addCityOpen
@@ -1689,6 +1888,8 @@ GlassWindow {
     Text { anchors.bottom: parent.bottom; anchors.bottomMargin: 8
            anchors.left: parent.left; anchors.leftMargin: 20
            visible: Clock.error.length > 0
+           width: Math.min(implicitWidth, parent.width - 40)
+           wrapMode: Text.Wrap
            text: Clock.error; color: Theme.danger
            font.family: Theme.font; font.pixelSize: 12 }
 }

@@ -86,15 +86,20 @@ Item {
         } else rows = [row]
         selectedRows = rows; selectionChanged(rows)
     }
-    GridView {
+    function ensureVisible(row) {
+        if (!groupedGrid.grouped)
+            grid.positionViewAtIndex(row, GridView.Contain) }
+    function stride() {
+        return Math.max(1, Math.floor(grid.width / grid.cellWidth)) }
+    GridView { id: grid
         anchors.fill: parent; anchors.margins: 20; clip: true
         visible: !groupedGrid.grouped
-        cellWidth: 152; cellHeight: 138
+        cellWidth: 152; cellHeight: 150
         model: root.model; interactive: !root.dragging
         delegate: FileGridCell {
             required property int index
             view: root; row: index
-            width: 144; height: 130
+            width: 144; height: 142
             thumbHeight: 84; iconSize: 64
             contentMargin: 8; contentSpacing: 6
             imageFillMode: Image.PreserveAspectCrop
@@ -105,7 +110,7 @@ Item {
     // selection/drag/drop grammar through this view.
     GroupedGrid { id: groupedGrid; anchors.fill: parent
         view: root
-        itemWidth: 144; itemHeight: 130
+        itemWidth: 144; itemHeight: 142
         thumbHeight: 84; iconSize: 64
         contentMargin: 8; contentSpacing: 6
         imageFillMode: Image.PreserveAspectCrop
@@ -128,7 +133,11 @@ Item {
             detail: root.model.filter.length > 0
                     ? qsTr("Nothing matches “%1” here.")
                           .arg(root.model.filter)
-                    : qsTr("This folder is empty.") }
+                    : root.model.specialMode === "recents"
+                      ? qsTr("Files you open will appear here.")
+                      : root.model.tagFilter.length > 0
+                        ? qsTr("No files carry this tag.")
+                        : qsTr("This folder is empty.") }
         GlassButton { anchors.horizontalCenter: parent.horizontalCenter
             visible: root.model.filter.length === 0
                      && root.model.specialMode.length === 0

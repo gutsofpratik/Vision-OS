@@ -86,15 +86,20 @@ Item {
         } else rows = [row]
         selectedRows = rows; selectionChanged(rows)
     }
+    function ensureVisible(row) {
+        if (!groupedGrid.grouped)
+            grid.positionViewAtIndex(row, GridView.Contain) }
+    function stride() {
+        return Math.max(1, Math.floor(grid.width / grid.cellWidth)) }
     GridView {
         id: grid; anchors.fill: parent; anchors.margins: 20; clip: true
         visible: !groupedGrid.grouped
-        cellWidth: 112; cellHeight: 108; model: root.model
+        cellWidth: 112; cellHeight: 120; model: root.model
         interactive: !root.dragging
         delegate: FileGridCell {
             required property int index
             view: root; row: index
-            width: 104; height: 100 }
+            width: 104; height: 112 }
     }
     // Group by on: sectioned layout with Finder group headers
     // (GridView has no section delegates). Same cells, same
@@ -116,7 +121,11 @@ Item {
             detail: root.model.filter.length > 0
                     ? qsTr("Nothing matches “%1” here.")
                           .arg(root.model.filter)
-                    : qsTr("This folder is empty.") }
+                    : root.model.specialMode === "recents"
+                      ? qsTr("Files you open will appear here.")
+                      : root.model.tagFilter.length > 0
+                        ? qsTr("No files carry this tag.")
+                        : qsTr("This folder is empty.") }
         GlassButton { anchors.horizontalCenter: parent.horizontalCenter
             visible: root.model.filter.length === 0
                      && root.model.specialMode.length === 0

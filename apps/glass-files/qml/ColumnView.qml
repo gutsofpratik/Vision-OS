@@ -152,6 +152,19 @@ Item {
         interactive: !root.dragging
         contentWidth: row.implicitWidth; contentHeight: height
         flickableDirection: Flickable.HorizontalFlick
+        function scrollToEnd() {
+            const target = Math.max(0, contentWidth - width)
+            if (Theme.reduceMotion) { contentX = target; return }
+            scrollAnim.from = contentX; scrollAnim.to = target
+            scrollAnim.restart() }
+        NumberAnimation { id: scrollAnim; target: flick
+            property: "contentX"; duration: Theme.springMs
+            easing.type: Easing.OutCubic }
+        Connections { target: root
+            function onColumnsChanged() { Qt.callLater(flick.scrollToEnd) }
+            function onPreviewPathChanged() {
+                if (root.previewPath.length > 0)
+                    Qt.callLater(flick.scrollToEnd) } }
         Row { id: row; height: flick.height
             Repeater { model: root.columns
                 delegate: Rectangle { id: column
@@ -195,9 +208,25 @@ Item {
                                     || (column.colIndex === root.activeColumn
                                         && root.multiPaths.indexOf(
                                                entryRow.modelData.path) >= 0))
-                                   ? (root.paneActive ? Theme.selection
-                                                      : Theme.sidebarSelection)
-                                   : (area.containsMouse ? Theme.hover : "transparent")
+                                   ? (root.paneActive
+                                      ? (area.pressed || area.containsMouse
+                                         ? Qt.rgba(Theme.accent.r,
+                                                   Theme.accent.g,
+                                                   Theme.accent.b, 0.38)
+                                         : Theme.selection)
+                                      : Theme.sidebarSelection)
+                                   : area.pressed
+                                     ? Theme.sidebarSelection
+                                     : (area.containsMouse ? Theme.hover
+                                                           : "transparent")
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: entryRow.modelData.name
+                            Accessible.selected:
+                                root.selections[column.colIndex]
+                                === entryRow.modelData.path
+                            Accessible.onPressAction: root.select(
+                                column.colIndex, entryRow.modelData,
+                                0, entryRow.index)
                             border.width: folderDrop.containsDrag ? 2 : 0
                             border.color: Theme.accent
                             Behavior on color { ColorAnimation {
@@ -354,14 +383,16 @@ Item {
                         color: "transparent"
                 Column { anchors.fill: parent; anchors.margins: 20; spacing: 10
                     Item { width: parent.width; height: 150
-                        Image { anchors.fill: parent
+                        Image { id: previewImg; anchors.fill: parent
                                 visible: root.preview !== null && root.preview.isImage
                                 source: visible ? root.model.fileUrl(root.previewPath) : ""
                                 asynchronous: true; cache: true
                                 fillMode: Image.PreserveAspectFit
                                 sourceSize.width: 464; sourceSize.height: 300 }
                         FileIcon { anchors.centerIn: parent
-                               visible: root.preview === null || !root.preview.isImage
+                               visible: root.preview === null
+                                        || !root.preview.isImage
+                                        || previewImg.status === Image.Error
                                width: 96; height: 96
                                name: root.preview !== null ? root.preview.name : ""
                                suffix: root.preview !== null ? (root.preview.suffix || "") : ""
@@ -371,7 +402,8 @@ Item {
                            text: root.preview !== null ? root.preview.name : ""
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.title3; font.weight: Font.DemiBold
-                           wrapMode: Text.Wrap }
+                           wrapMode: Text.Wrap; maximumLineCount: 3
+                           elide: Text.ElideMiddle }
                     Text { width: parent.width
                            text: root.preview !== null
                                  ? root.preview.size + " · " + root.preview.modified
@@ -385,8 +417,29 @@ Item {
                                 required property string modelData
                                 width: Math.min(chipText.implicitWidth + 30, 220)
                                 height: 24
-                                radius: 12; color: Theme.capsule
-                                border.color: Theme.hairline; border.width: 1
+                                radius: height / 2
+                                activeFocusOnTab: true
+                                function remove() {
+                                    root.model.setTagsForPath(
+                                        root.previewPath,
+                                        root.previewTags.filter(
+                                            function(t) {
+                                                return t !== chip.modelData })) }
+                                Keys.onSpacePressed: remove()
+                                Keys.onReturnPressed: remove()
+                                Keys.onDeletePressed: remove()
+                                color: chipArea.pressed ? Theme.selection
+                                     : chipArea.containsMouse
+                                       ? Theme.capsuleHover : Theme.capsule
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.hoverMs } }
+                                border.color: chip.activeFocus
+                                              ? Theme.accent : Theme.hairline
+                                border.width: chip.activeFocus ? 2 : 1
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Remove tag %1")
+                                                      .arg(chip.modelData)
+                                Accessible.onPressAction: remove()
                                 Text { id: chipText; anchors.left: parent.left
                                        anchors.right: parent.right
                                        anchors.rightMargin: 22
@@ -400,17 +453,17 @@ Item {
                                        anchors.rightMargin: 7
                                        anchors.verticalCenter: parent.verticalCenter
                                        name: "x"; width: 10; height: 10
-                                       color: Theme.muted }
-                                MouseArea { anchors.fill: parent
-                                    onClicked: root.model.setTagsForPath(
-                                        root.previewPath,
-                                        root.previewTags.filter(
-                                            function(t) { return t !== chip.modelData })) } } } }
+                                       color: chipArea.containsMouse
+                                              ? Theme.text : Theme.muted }
+                                MouseArea { id: chipArea
+                                    anchors.fill: parent; hoverEnabled: true
+                                    onClicked: chip.remove() } } } }
                     Row { spacing: 8
                         GlassTextField { id: newTag; width: 150
                                          placeholder: qsTr("Add a tag")
                                          onAccepted: addTagButton.clicked() }
                         GlassButton { id: addTagButton; label: qsTr("Add")
+                            enabled: newTag.text.trim().length > 0
                             onClicked: {
                                 if (newTag.text.trim().length === 0) return
                                 root.model.setTagsForPath(root.previewPath,

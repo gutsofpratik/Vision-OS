@@ -32,6 +32,8 @@ GlassWindow {
     Timer { id: refreshTimer; interval: 2000; running: true; repeat: true
             onTriggered: Mon.refresh() }
 
+    readonly property color stripe: Theme.dark
+        ? Qt.rgba(1, 1, 1, 0.035) : Qt.rgba(0, 0, 0, 0.032)
     property string tab: "cpu"
     property string filter: ""
     property string sortKey: "cpu"
@@ -71,7 +73,7 @@ GlassWindow {
         if (win.tab === "network") {
             table.contentY = Math.max(0, Math.min(
                 table.contentHeight - table.height,
-                table.contentY + delta * 27)); return }
+                table.contentY + delta * 28)); return }
         var idx = -1
         for (var i = 0; i < list.length; i++)
             if (list[i].pid === win.selectedPid) { idx = i; break }
@@ -346,7 +348,7 @@ GlassWindow {
                 width: win.searchOpen ? 212 : 36; height: 36
                 hovered: searchArea.containsMouse
                 objectName: "localFocus"
-                activeFocusOnTab: true
+                activeFocusOnTab: !win.searchOpen
                 Keys.onSpacePressed: { win.searchOpen = true
                                        searchInput.forceActiveFocus() }
                 Keys.onReturnPressed: { win.searchOpen = true
@@ -375,25 +377,31 @@ GlassWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: win.searchOpen; clip: true
                     color: Theme.text; font.family: Theme.font
+                    selectionColor: Theme.selection
+                    selectedTextColor: Theme.text
                     font.pixelSize: Theme.fontSize
                     onTextChanged: win.filter = text
                     Keys.onEscapePressed: { text = ""; win.searchOpen = false
                                             searchCapsule.forceActiveFocus() }
                     Text { visible: searchInput.text.length === 0
+                           width: parent.width; elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: win.tab === "network" ? qsTr("Search interfaces")
                                                         : qsTr("Search processes")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
                 GlassIcon { visible: win.searchOpen && searchInput.text.length > 0
-                            name: "x"; width: 13; height: 13; color: Theme.muted
+                            name: "x"; width: 13; height: 13
+                            color: clearArea.containsMouse
+                                   ? Theme.text : Theme.muted
                             anchors.right: parent.right; anchors.rightMargin: 11
                             anchors.verticalCenter: parent.verticalCenter
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Clear search")
                     Accessible.onPressAction: { searchInput.text = ""
                                                 searchInput.forceActiveFocus() }
-                    MouseArea { anchors.fill: parent; anchors.margins: -7
+                    MouseArea { id: clearArea; anchors.fill: parent
+                                anchors.margins: -7; hoverEnabled: true
                                 onClicked: { searchInput.text = ""
                                              searchInput.forceActiveFocus() } } }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Search")
@@ -484,7 +492,7 @@ GlassWindow {
                             : "" } }
                 Rectangle { anchors.verticalCenter: parent.verticalCenter
                     width: stateText.implicitWidth + 22; height: 24
-                    radius: 12; color: Theme.grouped
+                    radius: height / 2; color: Theme.grouped
                     Text { id: stateText; anchors.centerIn: parent
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.callout
@@ -606,10 +614,7 @@ GlassWindow {
                         width: sampleList.width; height: 26
                         Rectangle { anchors.fill: parent; radius: Theme.radiusChip
                             color: srow.index % 2 === 1
-                                   ? (Theme.dark
-                                      ? Qt.rgba(1, 1, 1, 0.035)
-                                      : Qt.rgba(0, 0, 0, 0.032))
-                                   : "transparent" }
+                                   ? win.stripe : "transparent" }
                         Row { anchors.fill: parent
                               anchors.leftMargin: 10
                               anchors.rightMargin: 10; spacing: 8
@@ -630,14 +635,14 @@ GlassWindow {
                                    font.weight: srow.modelData.state === "R"
                                                 ? Font.DemiBold
                                                 : Font.Normal }
-                            Text { width: 52
+                            Text { width: 52; elide: Text.ElideRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    horizontalAlignment: Text.AlignRight
                                    text: srow.modelData.cpuTime
                                    color: Theme.muted
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.callout }
-                            Text { width: 44
+                            Text { width: 44; elide: Text.ElideRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    horizontalAlignment: Text.AlignRight
                                    text: srow.modelData.processor >= 0
@@ -686,6 +691,20 @@ GlassWindow {
         Row { anchors.fill: parent
             Repeater { model: win.columns()
                 delegate: Item { id: hcell; required property var modelData
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: win.sortBy(hcell.modelData)
+                    Keys.onReturnPressed: win.sortBy(hcell.modelData)
+                    Rectangle { anchors.fill: parent
+                        anchors.topMargin: 2; anchors.bottomMargin: 2
+                        radius: Theme.radiusChip
+                        color: hcellArea.pressed ? Theme.selection
+                             : hcellArea.containsMouse ? Theme.hover
+                                                       : "transparent"
+                        border.color: hcell.activeFocus
+                                      ? Theme.accent : "transparent"
+                        border.width: hcell.activeFocus ? 2 : 0
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.hoverMs } } }
                     width: hcell.modelData.w > 0 ? hcell.modelData.w
                         : Math.max(140, header.width - win.columns().reduce(
                               function(s, c) { return s + c.w }, 0))
@@ -720,9 +739,14 @@ GlassWindow {
                         GlassIcon { visible: win.sortKey === hcell.modelData.sort
                                     name: "chevron-down"; width: 11; height: 11
                                     rotation: win.sortAsc ? 180 : 0
+                                    Behavior on rotation { NumberAnimation {
+                                        duration: Theme.reduceMotion
+                                                  ? 0 : Theme.fadeMs
+                                        easing.type: Easing.OutCubic } }
                                     color: Theme.muted
                                     anchors.verticalCenter: parent.verticalCenter } }
-                    MouseArea { anchors.fill: parent
+                    MouseArea { id: hcellArea; anchors.fill: parent
+                        hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                         onClicked: function(mouse) {
                             if (mouse.button === Qt.RightButton) {
@@ -773,7 +797,7 @@ GlassWindow {
         model: win.rows()
         delegate: Item { id: row; required property var modelData
             required property int index
-            width: table.width; height: 27
+            width: table.width; height: 28
             readonly property bool selected: row.modelData.pid !== undefined
                                              && row.modelData.pid === win.selectedPid
             Accessible.role: Accessible.ListItem
@@ -790,11 +814,14 @@ GlassWindow {
                   .join(", ")
             Accessible.onPressAction: win.selectRow(row.modelData)
             Rectangle { anchors.fill: parent; radius: Theme.radiusChip
-                color: row.selected ? Theme.selection
+                color: row.selected
+                       ? (rowArea.pressed || rowArea.containsMouse
+                          ? Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                    Theme.accent.b, 0.38)
+                          : Theme.selection)
+                     : rowArea.pressed ? Theme.sidebarSelection
                      : rowArea.containsMouse ? Theme.hover
-                     : row.index % 2 === 1
-                       ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.035)
-                                     : Qt.rgba(0, 0, 0, 0.032))
+                     : row.index % 2 === 1 ? win.stripe
                        : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } } }
             Row { anchors.fill: parent
@@ -834,7 +861,8 @@ GlassWindow {
                          ? qsTr("Nothing matches “%1”.").arg(win.filter)
                          : qsTr("Figures appear after the second sample.") }
 
-    Rectangle { anchors.fill: table; radius: 6; color: "transparent"
+    Rectangle { anchors.fill: table; radius: Theme.radiusChip
+                color: "transparent"
                 border.color: Theme.accent; border.width: 2
                 visible: table.activeFocus; z: 2 }
     // ---- Bottom centred stats card ----------------------------------
@@ -898,7 +926,7 @@ GlassWindow {
                                 ctx.stroke() }
                             var h = win.graphData()
                             if (h.length < 2) {
-                                ctx.fillStyle = Theme.muted; ctx.font = "12px Inter"
+                                ctx.fillStyle = Theme.muted; ctx.font = "12px " + Theme.font
                                 ctx.fillText(qsTr("Sampling — the graph needs two samples"), 8, height / 2)
                                 return }
                             var maxV = (win.tab === "disk" || win.tab === "network")
@@ -942,7 +970,11 @@ GlassWindow {
                                                 width: parent.width; radius: 2
                                                 color: Theme.accent
                                                 height: Math.max(2, parent.height
-                                                    * Math.min(1, coreBar.modelData.percent / 100)) } } } } } }
+                                                    * Math.min(1, coreBar.modelData.percent / 100))
+                                                Behavior on height {
+                                                    NumberAnimation {
+                                                        duration: Theme.springMs
+                                                        easing.type: Easing.OutCubic } } } } } } } }
                 Rectangle { width: 1; height: parent.height - 16
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.separator }
@@ -985,7 +1017,10 @@ GlassWindow {
                                 Rectangle { height: parent.height; radius: 3
                                             color: Theme.accent
                                     width: parent.width * Math.min(1, memRow.modelData.kb
-                                        / Math.max(1, Mon.memBreakdown[0].kb)) } }
+                                        / Math.max(1, Mon.memBreakdown[0].kb))
+                                    Behavior on width { NumberAnimation {
+                                        duration: Theme.springMs
+                                        easing.type: Easing.OutCubic } } } }
                             Text { text: memRow.modelData.value; color: Theme.text
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.callout
@@ -995,9 +1030,13 @@ GlassWindow {
                                 height: 8; radius: 4; color: Theme.off
                                 anchors.verticalCenter: parent.verticalCenter
                         Rectangle { height: parent.height; radius: 4
-                                    color: Theme.accent
+                                    color: Mon.batteryPercent <= 20
+                                           ? Theme.danger : Theme.accent
                                     width: parent.width
-                                           * Math.max(0, Mon.batteryPercent) / 100 } }
+                                           * Math.max(0, Mon.batteryPercent) / 100
+                                    Behavior on width { NumberAnimation {
+                                        duration: Theme.springMs
+                                        easing.type: Easing.OutCubic } } } }
                     Text { width: Mon.batteryPresent ? 330 : 460
                            anchors.verticalCenter: parent.verticalCenter
                            wrapMode: Text.Wrap; maximumLineCount: 2
@@ -1041,7 +1080,11 @@ GlassWindow {
                                             color: volRow.modelData.percent > 90
                                                    ? Theme.danger : Theme.accent
                                             width: parent.width * Math.min(1,
-                                                   volRow.modelData.percent / 100) } } } } }
+                                                   volRow.modelData.percent / 100)
+                                            Behavior on width {
+                                                NumberAnimation {
+                                                    duration: Theme.springMs
+                                                    easing.type: Easing.OutCubic } } } } } } }
                 Text { visible: win.tab === "disk" && Mon.volumes.length === 0
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("No mounted volumes reported.")
@@ -1052,7 +1095,8 @@ GlassWindow {
     Item { id: statusBar; anchors.left: parent.left; anchors.right: parent.right
            anchors.bottom: parent.bottom; height: 36
         Text { anchors.left: parent.left; anchors.leftMargin: 20
-               anchors.right: parent.right; anchors.rightMargin: 170
+               anchors.right: parent.right
+               anchors.rightMargin: forceQuitBtn.visible ? 170 : 20
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: Mon.status ? Mon.status
@@ -1065,7 +1109,8 @@ GlassWindow {
                                 : qsTr("updates paused"))
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.callout }
-        GlassButton { anchors.right: parent.right; anchors.rightMargin: 20
+        GlassButton { id: forceQuitBtn
+                      anchors.right: parent.right; anchors.rightMargin: 20
                       anchors.verticalCenter: parent.verticalCenter
                       visible: win.selectedPid > 0 && win.tab !== "network"
                       label: qsTr("Force Quit"); danger: true

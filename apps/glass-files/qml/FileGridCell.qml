@@ -27,7 +27,11 @@ Rectangle {
     property int imageFillMode: Image.PreserveAspectFit
     property int sourceWidth: 192
     property int sourceHeight: 112
-    radius: 12
+    radius: Theme.radiusMedia
+    Accessible.role: Accessible.ListItem
+    Accessible.name: cell.name
+    Accessible.selected: view.selectedRows.indexOf(cell.row) >= 0
+    Accessible.onPressAction: view.clickRow(cell.row, 0)
     color: view.selectedRows.indexOf(cell.row) >= 0
            ? (view.paneActive ? Theme.selection
                               : Theme.sidebarSelection)
@@ -49,7 +53,8 @@ Rectangle {
             Rectangle { anchors.fill: parent; visible: cell.isImage
                         radius: Theme.radiusMedia; clip: true
                         color: "transparent"
-            Image { anchors.fill: parent
+                        border.width: 1; border.color: Theme.hairline
+            Image { id: thumb; anchors.fill: parent
                 source: cell.isImage
                         ? cell.view.model.fileUrl(cell.path) : ""
                 asynchronous: true; cache: true
@@ -57,7 +62,9 @@ Rectangle {
                 sourceSize.width: cell.sourceWidth
                 sourceSize.height: cell.sourceHeight } }
             FileIcon { anchors.centerIn: parent
-                visible: !cell.isImage
+                // A corrupt/undecodable image falls back to the
+                // drawn icon instead of an empty tile.
+                visible: !cell.isImage || thumb.status === Image.Error
                 width: cell.iconSize; height: cell.iconSize
                 name: cell.name; suffix: cell.suffix
                 kind: cell.kind; isDir: cell.isDir } }

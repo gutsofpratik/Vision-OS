@@ -126,7 +126,9 @@ GlassWindow {
     // Paper/Glass Light terminal never gets a navy slab over it.
     readonly property bool profileLight: win.profileId === "glass-light"
                                         || win.profileId === "paper"
-    readonly property color panelBg: win.profileLight
+    readonly property color panelBg: Theme.reduceTransparency
+        ? (win.profileLight ? "#ffffff" : "#161c30")
+        : win.profileLight
         ? Qt.rgba(1, 1, 1, 0.94) : Qt.rgba(0.10, 0.12, 0.20, 0.92)
     readonly property color panelText: win.profileLight
         ? "#1c1c20" : "#eef1f8"
@@ -138,7 +140,9 @@ GlassWindow {
         ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.20)
     // Hover capsule follows the profile too: a navy slab over a
     // Paper / Glass Light terminal read as a foreign window.
-    readonly property color capsuleBg: win.profileLight
+    readonly property color capsuleBg: Theme.reduceTransparency
+        ? (win.profileLight ? "#ffffff" : "#161c30")
+        : win.profileLight
         ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0.10, 0.12, 0.20, 0.86)
     readonly property color capsuleText: win.profileLight
         ? "#1c1c20" : "#eef1f8"
@@ -445,14 +449,18 @@ GlassWindow {
         activeFocusOnTab: true
         Keys.onSpacePressed: btn.clicked()
         Keys.onReturnPressed: btn.clicked()
+        Keys.onEnterPressed: btn.clicked()
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         color: btn.selected ? Qt.rgba(0.48, 0.63, 0.97, 0.38)
-             : btnArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14)
+             : btnArea.containsMouse
+               ? (win.profileLight ? Qt.rgba(0, 0, 0, 0.08)
+                                   : Qt.rgba(1, 1, 1, 0.14))
              : "transparent"
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        scale: btnArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        scale: btnArea.pressed && !Theme.reduceMotion
+               ? Theme.pressScaleIcon : 1
         Behavior on scale { NumberAnimation {
-            duration: Theme.reduceMotion ? 0 : 80
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
         GlassIcon { visible: btn.icon.length > 0
                     anchors.centerIn: parent; name: btn.icon
@@ -464,14 +472,18 @@ GlassWindow {
                     anchors.centerIn: parent; name: btn.glyph
                     width: 16; height: 16; color: btn.fg }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
-                    onClicked: btn.clicked() }
+                    onClicked: { btn.forceActiveFocus(); btn.clicked() } }
         Accessible.role: Accessible.Button
         Accessible.name: btn.label
+        Accessible.focusable: true
+        Accessible.checked: btn.selected
+        Accessible.onPressAction: btn.clicked()
     }
 
     // Navy content fills the window (rounded corners); the titlebar
     // slab sits over its top edge, panes run edge-to-edge below it.
     Rectangle { anchors.fill: parent; z: -1; color: win.profile.bg
+                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 radius: win.chromeActive ? Theme.windowRadius : 0 }
 
     // ---- Panes: edge-to-edge under the titlebar ----
@@ -524,6 +536,7 @@ GlassWindow {
                                    && paneItem.index < win.tab.panes.length - 1
                                 anchors.right: parent.right
                                 anchors.top: parent.top
+                                anchors.bottom: parent.bottom
                                 width: 1; opacity: 0.45
                                 color: win.profile.muted }
                     Rectangle { visible: paneItem.split && win.gridRows() > 1
@@ -618,7 +631,7 @@ GlassWindow {
                                 running: cmd.activeFocus && !Theme.reduceMotion
                                 // Rest visible, not mid-blink, unfocused.
                                 onRunningChanged: if (!running)
-                                    curRect.opacity = 0.55
+                                    curRect.opacity = 0.85
                                 loops: Animation.Infinite
                                 NumberAnimation { from: 0.85; to: 0.15; duration: 530 }
                                 NumberAnimation { from: 0.15; to: 0.85; duration: 530 } } }
@@ -711,6 +724,8 @@ GlassWindow {
            anchors.top: parent.top; anchors.left: parent.left
            anchors.right: parent.right; height: win.titlebarH
         Rectangle { anchors.fill: parent; color: win.titlebarBg
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
                     radius: win.chromeActive ? Theme.windowRadius : 0 }
         Rectangle { anchors.left: parent.left; anchors.right: parent.right
                     anchors.bottom: parent.bottom; height: 18
@@ -747,9 +762,12 @@ GlassWindow {
 
     // ---- Hover-reveal glass capsule, top-right over the content ----
     Rectangle { z: 29; anchors.fill: capsule
-                anchors.topMargin: 6; anchors.bottomMargin: -6
-                radius: capsule.radius; color: Theme.shadowSoft
-                opacity: capsule.opacity; visible: capsule.visible }
+                anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: capsule.radius + 2; color: Theme.shadowSoft
+                opacity: Theme.reduceTransparency ? 0
+                         : capsule.opacity * 0.55
+                visible: capsule.visible }
     Rectangle { id: capsule; z: 30
                 anchors.top: parent.top
                 anchors.topMargin: win.titlebarH + 8
@@ -767,8 +785,10 @@ GlassWindow {
                 Behavior on opacity { NumberAnimation {
                     duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
                 Behavior on scale { NumberAnimation {
-                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                    duration: Theme.reduceMotion ? 0 : Theme.fadeMs
+                    easing.type: Easing.OutCubic } }
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+                    visible: !Theme.reduceTransparency
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.leftMargin: 18; anchors.rightMargin: 18
                     height: 1; color: win.profileLight ? Qt.rgba(1, 1, 1, 0.85)
@@ -808,11 +828,32 @@ GlassWindow {
                         required property int index
                         width: tabLabel.width + 40; height: 26; radius: 13
                         anchors.verticalCenter: parent.verticalCenter
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: { win.current = tabPill.index
+                                               win.focusActive() }
+                        Keys.onReturnPressed: { win.current = tabPill.index
+                                                win.focusActive() }
+                        Keys.onEnterPressed: { win.current = tabPill.index
+                                               win.focusActive() }
+                        Accessible.role: Accessible.PageTab
+                        Accessible.name: tabLabel.text
+                        Accessible.checked: tabPill.index === win.current
+                        Accessible.focusable: true
+                        Accessible.onPressAction: {
+                            win.current = tabPill.index; win.focusActive() }
+                        scale: tabArea.pressed && !Theme.reduceMotion
+                               ? Theme.pressScale : 1
+                        Behavior on scale { NumberAnimation {
+                            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+                            easing.type: Easing.OutCubic } }
                         color: tabPill.index === win.current
                                ? Qt.rgba(0.48, 0.63, 0.97, 0.38)
-                               : win.capsuleChip
-                        border.width: 1
-                        border.color: tabPill.index === win.current
+                               : tabArea.containsMouse
+                                 ? Qt.rgba(0.48, 0.63, 0.97, 0.20)
+                                 : win.capsuleChip
+                        border.width: tabPill.activeFocus ? 2 : 1
+                        border.color: tabPill.activeFocus ? Theme.accent
+                               : tabPill.index === win.current
                                ? Qt.rgba(0.48, 0.63, 0.97, 0.65)
                                : win.capsuleHairline
                         Behavior on color { ColorAnimation {
@@ -845,17 +886,36 @@ GlassWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 20; height: 20; radius: 10
                                     color: tabCloseArea.containsMouse
-                                           ? Qt.rgba(1, 1, 1, 0.16)
+                                           ? (win.profileLight
+                                              ? Qt.rgba(0, 0, 0, 0.10)
+                                              : Qt.rgba(1, 1, 1, 0.16))
                                            : "transparent"
+                                    border.width: activeFocus ? 2 : 0
+                                    border.color: Theme.accent
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed:
+                                        win.closeTab(tabPill.index)
+                                    Keys.onReturnPressed:
+                                        win.closeTab(tabPill.index)
+                                    Keys.onEnterPressed:
+                                        win.closeTab(tabPill.index)
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Close tab %1")
+                                        .arg(tabLabel.text)
+                                    Accessible.focusable: true
+                                    Accessible.onPressAction:
+                                        win.closeTab(tabPill.index)
                                     Behavior on color { ColorAnimation {
-                                        duration: Theme.fadeMs } }
+                                        duration: Theme.hoverMs } }
                             GlassIcon { anchors.centerIn: parent; name: "x"
                                         width: 11; height: 11
                                         color: win.capsuleMuted }
                             MouseArea { id: tabCloseArea; anchors.fill: parent
+                                        anchors.margins: -3
                                         hoverEnabled: true
                                         onClicked: win.closeTab(tabPill.index) } }
-                        MouseArea { anchors.fill: parent; z: -1
+                        MouseArea { id: tabArea; anchors.fill: parent; z: -1
+                                    hoverEnabled: true
                                     onClicked: { win.current = tabPill.index
                                                  win.focusActive() } } } } }
             Rectangle { visible: win.tabs.length > 1
@@ -869,6 +929,7 @@ GlassWindow {
             ToolBtn { fg: win.capsuleText; glyph: "split-below"; label: qsTr("Split below (Ctrl+Shift+E)")
                       onClicked: win.splitPane("below") }
             ToolBtn { visible: win.tab && win.tab.panes.length > 1
+                      fg: win.capsuleText
                       icon: "x"; label: qsTr("Close pane (Ctrl+W)")
                       onClicked: win.closePaneAt(win.current, win.tab.active) }
             Rectangle { width: 1; height: 18
@@ -897,11 +958,14 @@ GlassWindow {
     // profile chips, then aligned label rows. Slides/fades in from
     // the capsule; Esc or Done closes and returns focus to the pane.
     Rectangle { z: 30; anchors.fill: profilePanel
-                anchors.topMargin: 6; anchors.bottomMargin: -6
-                radius: profilePanel.radius; color: Theme.shadowSoft
-                opacity: profilePanel.opacity
+                anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: profilePanel.radius + 2; color: Theme.shadowSoft
+                opacity: Theme.reduceTransparency ? 0
+                         : profilePanel.opacity * 0.55
                 visible: profilePanel.visible }
     Rectangle { id: profilePanel; z: 31
+                enabled: win.profileOpen
                 visible: opacity > 0.01
                 opacity: win.profileOpen ? 1 : 0
                 Behavior on opacity { NumberAnimation {
@@ -949,8 +1013,8 @@ GlassWindow {
                                : (chipArea.containsMouse
                                   ? Qt.rgba(0.48, 0.63, 0.97, 0.16)
                                   : win.panelChip)
-                        border.width: 1
-                        border.color: chip.chosen
+                        border.color: chip.activeFocus ? Theme.accent
+                               : chip.chosen
                                ? "#7aa2f7" : win.panelHairline
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
@@ -978,12 +1042,22 @@ GlassWindow {
                                font.family: Theme.font; font.pixelSize: Theme.callout
                                font.weight: chip.chosen
                                    ? Font.DemiBold : Font.Normal }
+                        border.width: chip.activeFocus ? 2 : 1
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: win.setProfile(chip.modelData.id)
+                        Keys.onReturnPressed: win.setProfile(chip.modelData.id)
+                        Keys.onEnterPressed: win.setProfile(chip.modelData.id)
                         MouseArea { id: chipArea; anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: win.setProfile(
-                                        chip.modelData.id) }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: chip.modelData.name } } }
+                                    onClicked: { chip.forceActiveFocus()
+                                                 win.setProfile(
+                                                     chip.modelData.id) } }
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: chip.modelData.name
+                        Accessible.checked: chip.chosen
+                        Accessible.focusable: true
+                        Accessible.onPressAction:
+                            win.setProfile(chip.modelData.id) } } }
             Rectangle { width: parent.width; height: 1
                         color: win.panelHairline }
             // Aligned preference rows: 76px label column, controls on
@@ -1015,8 +1089,20 @@ GlassWindow {
                                    : win.panelChip
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
-                            border.width: 1
-                            border.color: win.panelHairline
+                            border.width: activeFocus ? 2 : 1
+                            border.color: activeFocus ? Theme.accent
+                                                      : win.panelHairline
+                            activeFocusOnTab: true
+                            scale: fontChipArea.pressed
+                                   && !Theme.reduceMotion
+                                   ? Theme.pressScale : 1
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.reduceMotion ? 0
+                                          : Theme.pressMs
+                                easing.type: Easing.OutCubic } }
+                            Keys.onSpacePressed: fontChipArea.cycle()
+                            Keys.onReturnPressed: fontChipArea.cycle()
+                            Keys.onEnterPressed: fontChipArea.cycle()
                             anchors.verticalCenter: parent.verticalCenter
                     GlassIcon { anchors.right: parent.right
                                 anchors.rightMargin: 6
@@ -1029,13 +1115,20 @@ GlassWindow {
                            text: win.effectiveFont; color: win.panelText
                            font.family: win.effectiveFont; font.pixelSize: Theme.callout }
                     MouseArea { id: fontChipArea; anchors.fill: parent
-                                hoverEnabled: true; onClicked: {
-                        var fams = win.monoFamilies
-                        var at = fams.indexOf(win.effectiveFont)
-                        win.fontFamily = fams[(at + 1) % fams.length]
-                        Term.setSetting("fontFamily", win.fontFamily) } }
+                                hoverEnabled: true
+                                function cycle() {
+                                    var fams = win.monoFamilies
+                                    var at = fams.indexOf(win.effectiveFont)
+                                    win.fontFamily =
+                                        fams[(at + 1) % fams.length]
+                                    Term.setSetting("fontFamily",
+                                                    win.fontFamily) }
+                                onClicked: cycle() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Cycle monospace font") } }
+                    Accessible.name: qsTr("Cycle monospace font")
+                    Accessible.description: win.effectiveFont
+                    Accessible.focusable: true
+                    Accessible.onPressAction: fontChipArea.cycle() } }
             Row { spacing: 8
                 Text { text: qsTr("Cursor"); width: 76
                        color: win.panelMuted
@@ -1056,9 +1149,19 @@ GlassWindow {
                                   : win.panelChip)
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
-                        border.width: 1
-                        border.color: curChip.chosen
+                        border.width: curChip.activeFocus ? 2 : 1
+                        border.color: curChip.activeFocus ? Theme.accent
+                               : curChip.chosen
                                ? "#7aa2f7" : win.panelHairline
+                        activeFocusOnTab: true
+                        scale: curChipArea.pressed && !Theme.reduceMotion
+                               ? Theme.pressScale : 1
+                        Behavior on scale { NumberAnimation {
+                            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+                            easing.type: Easing.OutCubic } }
+                        Keys.onSpacePressed: curChipArea.pick()
+                        Keys.onReturnPressed: curChipArea.pick()
+                        Keys.onEnterPressed: curChipArea.pick()
                         Behavior on border.color { ColorAnimation {
                             duration: Theme.fadeMs } }
                         Text { id: curLabel; anchors.centerIn: parent
@@ -1069,10 +1172,19 @@ GlassWindow {
                                font.family: Theme.font; font.pixelSize: Theme.callout }
                         MouseArea { id: curChipArea
                                     anchors.fill: parent
-                                    hoverEnabled: true; onClicked: {
-                            win.cursorStyle = curChip.modelData
-                            Term.setSetting("cursorStyle",
-                                            win.cursorStyle) } } } } }
+                                    hoverEnabled: true
+                                    function pick() {
+                                        win.cursorStyle = curChip.modelData
+                                        Term.setSetting("cursorStyle",
+                                                        win.cursorStyle) }
+                                    onClicked: { curChip.forceActiveFocus()
+                                                 pick() } }
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: curLabel.text
+                        Accessible.checked: curChip.chosen
+                        Accessible.focusable: true
+                        Accessible.onPressAction: curChipArea.pick()
+                        } } }
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: win.panelMuted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35
@@ -1081,10 +1193,13 @@ GlassWindow {
 
     // ---- Find: floating glass capsule under the hover capsule ----
     Rectangle { z: 31; anchors.fill: findBar
-                anchors.topMargin: 6; anchors.bottomMargin: -6
-                radius: findBar.radius; color: Theme.shadowSoft
-                opacity: findBar.opacity; visible: findBar.visible }
+                anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: findBar.radius + 2; color: Theme.shadowSoft
+                opacity: Theme.reduceTransparency ? 0
+                         : findBar.opacity * 0.55; visible: findBar.visible }
     Rectangle { id: findBar; z: 32
+                enabled: win.findOpen
                 visible: opacity > 0.01
                 opacity: win.findOpen ? 1 : 0
                 Behavior on opacity { NumberAnimation {

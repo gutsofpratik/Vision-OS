@@ -301,6 +301,8 @@ GlassWindow {
     }
     // Condition-tinted hero gradient (still glassy, never neon).
     function heroTop() {
+        if (Theme.reduceTransparency)
+            return Theme.dark ? "#232323" : "#e8e8ec"
         if (!win.hasData) return Theme.dark ? "#2a2f3d" : "#7d8aa5"
         if (!win.place.isDay) return "#1d2440"
         switch (win.place.kind) {
@@ -313,6 +315,8 @@ GlassWindow {
         }
     }
     function heroBottom() {
+        if (Theme.reduceTransparency)
+            return Theme.dark ? "#1d1d1d" : "#f4f4f7"
         if (!win.hasData) return Theme.dark ? "#1b1e28" : "#5d6a84"
         if (!win.place.isDay) return "#11162a"
         switch (win.place.kind) {
@@ -443,24 +447,35 @@ GlassWindow {
         height: 104; radius: Theme.radiusCard
         // Static card: hover brightens only — growing cards overlap
         // neighbours and jitter the grid (mac Weather cards are still).
-        color: cardHover.containsMouse ? Qt.rgba(1, 1, 1, 0.22)
-                                       : Qt.rgba(1, 1, 1, 0.16)
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        color: Theme.reduceTransparency ? Theme.glass
+               : cardHover.containsMouse ? Qt.rgba(1, 1, 1, 0.22)
+               : Qt.rgba(1, 1, 1, 0.16)
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.22)
+        border.color: Theme.reduceTransparency ? Theme.hairline
+                                               : Qt.rgba(1, 1, 1, 0.22)
+        Accessible.role: Accessible.StaticText
+        Accessible.name: card.label + ": " + card.value
+                         + (card.sub.length > 0 ? ". " + card.sub : "")
         MouseArea { id: cardHover; anchors.fill: parent
                     hoverEnabled: true; z: -1 }
         Column { anchors.left: parent.left; anchors.leftMargin: 16
                  anchors.right: parent.right; anchors.rightMargin: 16
                  anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            Text { text: card.label; color: Qt.rgba(1,1,1,0.78)
+            Text { text: card.label; color: Theme.reduceTransparency
+                   ? Theme.muted : Qt.rgba(1,1,1,0.85)
                    width: parent.width; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
-            Text { text: card.value; color: "white"; elide: Text.ElideRight
+            Text { text: card.value
+                   color: Theme.reduceTransparency ? Theme.text : "white"
+                   elide: Text.ElideRight
                    width: parent.width
                    font.family: Theme.font; font.pixelSize: Theme.title1
                    font.weight: Font.Light }
-            Text { text: card.sub; color: Qt.rgba(1,1,1,0.8); width: parent.width
+            Text { text: card.sub
+                   color: Theme.reduceTransparency ? Theme.muted
+                                                   : Qt.rgba(1,1,1,0.88)
+                   width: parent.width
                    wrapMode: Text.Wrap; maximumLineCount: 2
                    elide: Text.ElideRight; lineHeight: Theme.lineHeightBody
                    font.family: Theme.font; font.pixelSize: Theme.subhead } }
@@ -473,10 +488,10 @@ GlassWindow {
                 gradient: Gradient {
                     GradientStop { position: 0; color: win.heroTop()
                         Behavior on color { ColorAnimation {
-                            duration: Theme.springMs } } }
+                            duration: Theme.fadeMs } } }
                     GradientStop { position: 1; color: win.heroBottom()
                         Behavior on color { ColorAnimation {
-                            duration: Theme.springMs } } } } }
+                            duration: Theme.fadeMs } } } } }
 
     // ---- Toolbar: transparent, grouped icon capsules ----------------
     GlassToolbar {
@@ -548,9 +563,11 @@ GlassWindow {
 
     // Transient copy feedback pill (never blocks clicks).
     Rectangle { z: 29; anchors.fill: copyPill
-                anchors.topMargin: 6; anchors.bottomMargin: -6
-                radius: copyPill.radius; color: Theme.shadowSoft
-                opacity: copyPill.opacity; visible: copyPill.visible }
+                anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: copyPill.radius + 2; color: Theme.shadowSoft
+                opacity: Theme.reduceTransparency ? 0
+                         : copyPill.opacity * 0.55; visible: copyPill.visible }
     GlassPanel { id: copyPill; z: 30; radius: 19; color: Theme.glassStrong
                  visible: opacity > 0.01
                  opacity: win.copyNote.length > 0 ? 1 : 0
@@ -559,17 +576,23 @@ GlassWindow {
                  anchors.bottom: parent.bottom; anchors.bottomMargin: 22
                  anchors.horizontalCenter: parent.horizontalCenter
                  anchors.horizontalCenterOffset: Theme.sidebarWidth / 2
-                 width: copyNoteText.implicitWidth + 32; height: 38
+                 width: Math.min(copyNoteText.implicitWidth + 32,
+                                parent.width - Theme.sidebarWidth - 48)
+                 height: 38
         Text { id: copyNoteText; anchors.centerIn: parent
+               width: parent.width - 32; elide: Text.ElideRight
+               horizontalAlignment: Text.AlignHCenter
                text: win.copyNote; color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: Font.DemiBold } }
 
     // ---- Search suggestions ------------------------------------------
     Rectangle { z: 15; anchors.fill: searchPanel
-                anchors.topMargin: 6; anchors.bottomMargin: -6
-                radius: searchPanel.radius; color: Theme.shadowSoft
-                opacity: searchPanel.opacity
+                anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: searchPanel.radius + 2; color: Theme.shadowSoft
+                opacity: Theme.reduceTransparency ? 0
+                         : searchPanel.opacity * 0.55
                 visible: searchPanel.visible }
     GlassPanel {
         id: searchPanel
@@ -605,8 +628,20 @@ GlassWindow {
                             required property var modelData
                             required property int index
                             width: searchCol.width; height: Theme.rowHeight; radius: Theme.radiusRow
-                            color: rowArea.containsMouse ? Theme.selection
-                                                         : "transparent"
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: win.addSearchRow(searchRow.index)
+                            Keys.onReturnPressed: win.addSearchRow(searchRow.index)
+                            Keys.onEnterPressed: win.addSearchRow(searchRow.index)
+                            scale: rowArea.pressed && !Theme.reduceMotion
+                                   ? 0.99 : 1
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.reduceMotion ? 0
+                                          : Theme.pressMs
+                                easing.type: Easing.OutCubic } }
+                            border.width: activeFocus ? 2 : 0
+                            border.color: Theme.accent
+                            color: rowArea.containsMouse || activeFocus
+                                   ? Theme.selection : "transparent"
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                     Column { anchors.left: parent.left; anchors.leftMargin: 12
@@ -628,6 +663,7 @@ GlassWindow {
                                 name: "plus"; width: 16; height: 16
                                 color: Theme.accent }
                     Accessible.role: Accessible.Button
+                    Accessible.focusable: true
                     Accessible.name: searchRow.modelData.name
                         + (searchRow.modelData.region
                            ? ", " + searchRow.modelData.region : "")
@@ -645,9 +681,11 @@ GlassWindow {
     Row { anchors.fill: parent
         // ---- Floating places sidebar ----------------------------------
         Item { width: Theme.sidebarWidth + 16; height: parent.height
-            Rectangle { anchors.fill: parent; anchors.margins: 8
-                        anchors.topMargin: 14; anchors.bottomMargin: 2
-                        radius: Theme.radiusCard; color: Theme.shadowSoft }
+            Rectangle { anchors.fill: parent; anchors.margins: 6
+                        anchors.topMargin: 12; anchors.bottomMargin: 0
+                        radius: Theme.radiusCard + 2
+                        color: Theme.shadowSoft
+                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                 color: "#0a2233"; border.color: Qt.rgba(1,1,1,0.14)
                 Flickable { anchors.fill: parent; clip: true
@@ -665,7 +703,7 @@ GlassWindow {
                                             onMinimiseClicked: win.showMinimized()
                                             onZoomClicked: win.toggleMaximised() } }
                         GlassTextField { id: sideSearchField
-                            width: parent.width; height: 34
+                            width: parent.width; height: Theme.searchHeight
                             placeholder: qsTr("Search")
                             onTextChanged: { searchField.text = text }
                             onAccepted: searchField.accepted() }
@@ -695,6 +733,13 @@ GlassWindow {
                             Accessible.onPressAction: {
                                 if (!Weather.locating)
                                     Weather.useCurrentLocation() }
+                            scale: locArea.pressed && !Weather.locating
+                                   && !Theme.reduceMotion
+                                   ? 0.99 : 1
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.reduceMotion ? 0
+                                          : Theme.pressMs
+                                easing.type: Easing.OutCubic } }
                             Row { anchors.left: parent.left
                                   anchors.leftMargin: 8
                                   anchors.verticalCenter: parent.verticalCenter
@@ -703,7 +748,10 @@ GlassWindow {
                                             height: 16; color: Theme.accent
                                             anchors.verticalCenter: parent.verticalCenter }
                                 Text { anchors.verticalCenter: parent.verticalCenter
-                                       color: "white"; font.family: Theme.font
+                                       color: Weather.locating
+                                              ? Qt.rgba(1, 1, 1, 0.55)
+                                              : "white"
+                                       font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        font.weight: Font.DemiBold
                                        text: Weather.locating
@@ -752,7 +800,7 @@ GlassWindow {
                                     || removeArea.containsMouse
                                     || moveUpArea.containsMouse
                                     || moveDownArea.containsMouse
-                                width: sideCol.width; height: 84; radius: 14; clip: true
+                                width: sideCol.width; height: 84; radius: Theme.radiusCard; clip: true
                                 // Still card; hover shows its buttons,
                                 // selection/focus is the border.
                                 border.width: placeCard.activeFocus ? 2
@@ -813,6 +861,20 @@ GlassWindow {
                                             ? "#a7b2ba" : "#5aa7d4" } }
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
+                                scale: cardArea.pressed
+                                       && !Theme.reduceMotion ? 0.99 : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion ? 0
+                                              : Theme.pressMs
+                                    easing.type: Easing.OutCubic } }
+                                Rectangle { anchors.fill: parent
+                                            radius: Theme.radiusCard
+                                            color: "white"
+                                            opacity: placeCard.hovered
+                                                     ? 0.08 : 0
+                                            Behavior on opacity {
+                                                NumberAnimation {
+                                                    duration: Theme.hoverMs } } }
                                 Column { anchors.left: parent.left
                                          anchors.leftMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter
@@ -916,7 +978,24 @@ GlassWindow {
                                             Behavior on opacity {
                                                 NumberAnimation {
                                                     duration: Theme.fadeMs } }
-                                            color: Qt.rgba(0,0,0,0.35)
+                                            color: removeArea.containsMouse
+                                                   ? Qt.rgba(0,0,0,0.55)
+                                                   : Qt.rgba(0,0,0,0.35)
+                                            Behavior on color {
+                                                ColorAnimation {
+                                                    duration: Theme.hoverMs } }
+                                            border.width: activeFocus ? 2 : 0
+                                            border.color: "white"
+                                            activeFocusOnTab: true
+                                            Keys.onSpacePressed:
+                                                win.requestRemovePlace(
+                                                    placeCard.index)
+                                            Keys.onReturnPressed:
+                                                win.requestRemovePlace(
+                                                    placeCard.index)
+                                            Keys.onEnterPressed:
+                                                win.requestRemovePlace(
+                                                    placeCard.index)
                                     GlassIcon { anchors.centerIn: parent
                                                 name: "x"; width: 11; height: 11
                                                 color: "white" }
@@ -941,7 +1020,25 @@ GlassWindow {
                                           NumberAnimation {
                                               duration: Theme.fadeMs } }
                                     Rectangle { width: 20; height: 20; radius: 10
-                                                color: Qt.rgba(0,0,0,0.35)
+                                                color: moveUpArea.containsMouse
+                                                       ? Qt.rgba(0,0,0,0.55)
+                                                       : Qt.rgba(0,0,0,0.35)
+                                                Behavior on color {
+                                                    ColorAnimation {
+                                                        duration: Theme.hoverMs } }
+                                                border.width: activeFocus ? 2 : 0
+                                                border.color: "white"
+                                                activeFocusOnTab:
+                                                    placeCard.index > 0
+                                                Keys.onSpacePressed:
+                                                    Weather.movePlaceBy(
+                                                        placeCard.index, -1)
+                                                Keys.onReturnPressed:
+                                                    Weather.movePlaceBy(
+                                                        placeCard.index, -1)
+                                                Keys.onEnterPressed:
+                                                    Weather.movePlaceBy(
+                                                        placeCard.index, -1)
                                                 opacity: placeCard.index > 0
                                                          ? 1 : 0.35
                                         Accessible.role: Accessible.Button
@@ -966,7 +1063,25 @@ GlassWindow {
                                             onClicked: Weather.movePlaceBy(
                                                            placeCard.index, -1) } }
                                     Rectangle { width: 20; height: 20; radius: 10
-                                                color: Qt.rgba(0,0,0,0.35)
+                                                color: moveDownArea.containsMouse
+                                                       ? Qt.rgba(0,0,0,0.55)
+                                                       : Qt.rgba(0,0,0,0.35)
+                                                Behavior on color {
+                                                    ColorAnimation {
+                                                        duration: Theme.hoverMs } }
+                                                border.width: activeFocus ? 2 : 0
+                                                border.color: "white"
+                                                activeFocusOnTab: placeCard.index
+                                                    < Weather.places.length - 1
+                                                Keys.onSpacePressed:
+                                                    Weather.movePlaceBy(
+                                                        placeCard.index, 1)
+                                                Keys.onReturnPressed:
+                                                    Weather.movePlaceBy(
+                                                        placeCard.index, 1)
+                                                Keys.onEnterPressed:
+                                                    Weather.movePlaceBy(
+                                                        placeCard.index, 1)
                                                 opacity: placeCard.index
                                                          < Weather.places.length - 1
                                                          ? 1 : 0.35
@@ -1019,7 +1134,8 @@ GlassWindow {
 
                 // Error / offline banner (honest, never hides stale data)
                 GlassPanel { width: parent.width; radius: Theme.radiusCard
-                             color: Theme.grouped
+                             color: Theme.reduceTransparency
+                                    ? Theme.glass : Theme.grouped
                              visible: Weather.error.length > 0
                              implicitHeight: errText.implicitHeight + 20
                              border.color: Theme.danger
@@ -1031,8 +1147,8 @@ GlassWindow {
 
                 // Severe-weather alerts (official NWS first, then
                 // derived Open-Meteo thresholds — each labelled).
-                GlassPanel { width: parent.width; radius: 14
-                             color: Qt.rgba(0.90, 0.28, 0.30, 0.20)
+                GlassPanel { width: parent.width; radius: Theme.radiusCard
+                             color: Qt.rgba(0.90, 0.28, 0.30, 0.34)
                              border.color: Theme.danger; border.width: 1
                              visible: win.place !== null
                                       && win.placeAlerts.length > 0
@@ -1207,8 +1323,10 @@ GlassWindow {
                                       onClicked: Weather.useCurrentLocation() } } }
 
                 // Place saved but no successful fetch yet
-                GlassPanel { width: parent.width; radius: 14
-                             color: Theme.grouped; border.width: 0
+                GlassPanel { width: parent.width; radius: Theme.radiusCard
+                             color: Theme.reduceTransparency
+                                    ? Theme.glass : Theme.grouped
+                             border.width: 0
                              visible: win.place !== null && !win.hasData
                              implicitHeight: 190
                     Column { anchors.centerIn: parent; spacing: 8; width: 380
@@ -1308,7 +1426,10 @@ GlassWindow {
                 // leaves an honest gap + note, never a fake map)
                 Row { width: parent.width; spacing: 12; visible: win.hasData
                     GlassPanel { width: (parent.width - 12) / 2; height: 186
-                                 radius: 16; color: Qt.rgba(1,1,1,0.16)
+                                 radius: Theme.radiusCard
+                                 color: Theme.reduceTransparency
+                                        ? Theme.glass
+                                        : Qt.rgba(1,1,1,0.16)
                                  border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 16; y: 14; width: parent.width - 32; spacing: 4
                             Text { text: qsTr("AIR QUALITY"); width: parent.width
@@ -1354,7 +1475,10 @@ GlassWindow {
                                          + qsTr(" µg/m³ (Open-Meteo)")
                                        : qsTr("Open-Meteo returned no air-quality data here.") } } }
                     GlassPanel { width: (parent.width - 12) / 2; height: 186
-                                 radius: 16; color: Qt.rgba(1,1,1,0.16)
+                                 radius: Theme.radiusCard
+                                 color: Theme.reduceTransparency
+                                        ? Theme.glass
+                                        : Qt.rgba(1,1,1,0.16)
                                  border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 12; y: 10; width: parent.width - 24
                                  spacing: 6
@@ -1368,10 +1492,21 @@ GlassWindow {
                                        font.pixelSize: Theme.subhead
                                        font.weight: Font.DemiBold }
                                 Rectangle { id: zoomOutBtn
-                                    width: 30; height: 22; radius: 7
-                                    color: Qt.rgba(0,0,0,0.28)
+                                    width: 30; height: 22; radius: 11
+                                    color: zoomOutBtnArea.containsMouse
+                                           ? Qt.rgba(0,0,0,0.45)
+                                           : Qt.rgba(0,0,0,0.28)
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.hoverMs } }
+                                    scale: zoomOutBtnArea.pressed
+                                           && !Theme.reduceMotion
+                                           ? Theme.pressScale : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.reduceMotion ? 0
+                                                  : Theme.pressMs
+                                        easing.type: Easing.OutCubic } }
                                     opacity: Weather.mapZoom > 3 ? 1 : 0.35
-                                    activeFocusOnTab: true
+                                    activeFocusOnTab: Weather.mapZoom > 3
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Zoom map out")
                                     Accessible.description:
@@ -1386,21 +1521,35 @@ GlassWindow {
                                             Weather.mapZoom = Weather.mapZoom - 1
                                             event.accepted = true } }
                                     Rectangle { anchors.fill: parent
-                                        radius: 7; color: "transparent"
+                                        radius: 11; color: "transparent"
                                         border.width: 2; border.color: "white"
                                         visible: zoomOutBtn.activeFocus }
                                     GlassIcon { anchors.centerIn: parent
                                                 name: "minus"
                                                 width: 13; height: 13
                                                 color: "white" }
-                                    MouseArea { anchors.fill: parent
+                                    MouseArea { id: zoomOutBtnArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: Weather.mapZoom > 3
                                         onClicked: Weather.mapZoom
                                                    = Weather.mapZoom - 1 } }
                                 Rectangle { id: zoomInBtn
-                                    width: 30; height: 22; radius: 7
-                                    color: Qt.rgba(0,0,0,0.28)
+                                    width: 30; height: 22; radius: 11
+                                    color: zoomInBtnArea.containsMouse
+                                           ? Qt.rgba(0,0,0,0.45)
+                                           : Qt.rgba(0,0,0,0.28)
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.hoverMs } }
+                                    scale: zoomInBtnArea.pressed
+                                           && !Theme.reduceMotion
+                                           ? Theme.pressScale : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.reduceMotion ? 0
+                                                  : Theme.pressMs
+                                        easing.type: Easing.OutCubic } }
                                     opacity: Weather.mapZoom < 16 ? 1 : 0.35
-                                    activeFocusOnTab: true
+                                    activeFocusOnTab: Weather.mapZoom < 16
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Zoom map in")
                                     Accessible.description:
@@ -1415,14 +1564,17 @@ GlassWindow {
                                             Weather.mapZoom = Weather.mapZoom + 1
                                             event.accepted = true } }
                                     Rectangle { anchors.fill: parent
-                                        radius: 7; color: "transparent"
+                                        radius: 11; color: "transparent"
                                         border.width: 2; border.color: "white"
                                         visible: zoomInBtn.activeFocus }
                                     GlassIcon { anchors.centerIn: parent
                                                 name: "plus"
                                                 width: 13; height: 13
                                                 color: "white" }
-                                    MouseArea { anchors.fill: parent
+                                    MouseArea { id: zoomInBtnArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: Weather.mapZoom < 16
                                         onClicked: Weather.mapZoom
                                                    = Weather.mapZoom + 1 } } }
                             Item { id: mapArea; width: parent.width
@@ -1537,8 +1689,19 @@ GlassWindow {
                                             font.pixelSize: Theme.subhead
                                             text: Weather.mapNote } }
                                     Rectangle { id: mapRetryBtn
-                                        width: 64; height: 22; radius: 7
-                                        color: Qt.rgba(0,0,0,0.55)
+                                        width: 64; height: 22; radius: 11
+                                        color: mapRetryArea.containsMouse
+                                               ? Qt.rgba(0,0,0,0.72)
+                                               : Qt.rgba(0,0,0,0.55)
+                                        Behavior on color { ColorAnimation {
+                                            duration: Theme.hoverMs } }
+                                        scale: mapRetryArea.pressed
+                                               && !Theme.reduceMotion
+                                               ? Theme.pressScale : 1
+                                        Behavior on scale { NumberAnimation {
+                                            duration: Theme.reduceMotion ? 0
+                                                      : Theme.pressMs
+                                            easing.type: Easing.OutCubic } }
                                         activeFocusOnTab: true
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Retry loading map tiles")
@@ -1551,7 +1714,7 @@ GlassWindow {
                                                 Weather.retryMap()
                                                 event.accepted = true } }
                                         Rectangle { anchors.fill: parent
-                                            radius: 7; color: "transparent"
+                                            radius: 11; color: "transparent"
                                             border.width: 2
                                             border.color: "white"
                                             visible: mapRetryBtn.activeFocus }
@@ -1561,7 +1724,9 @@ GlassWindow {
                                             font.family: Theme.font
                                             font.pixelSize: Theme.subhead
                                             font.weight: Font.DemiBold }
-                                        MouseArea { anchors.fill: parent
+                                        MouseArea { id: mapRetryArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
                                             onClicked: Weather.retryMap() } } }
                                 Rectangle { z: 2; radius: 6; height: 16
                                     width: mapAttrText.implicitWidth + 10
@@ -1669,6 +1834,15 @@ GlassWindow {
                                    required property var modelData
                                    required property int index
                                    width: dayCol.width; height: 38
+                                   Accessible.role: Accessible.StaticText
+                                   Accessible.name: dayRow.modelData.day
+                                       + ", " + dayRow.modelData.condition
+                                       + ", " + win.temp(dayRow.modelData.lo)
+                                       + " to " + win.temp(dayRow.modelData.hi)
+                                       + (dayRow.modelData.precipProb > 0
+                                          ? qsTr(", %1 percent precipitation")
+                                                .arg(dayRow.modelData.precipProb)
+                                          : "")
                                 Text { anchors.left: parent.left
                                        anchors.verticalCenter: parent.verticalCenter
                                        width: 58; elide: Text.ElideRight
@@ -1790,8 +1964,9 @@ GlassWindow {
                             ? qsTr("Last hour · ")
                               + win.precip(win.place.daily[0].precipSum)
                               + qsTr(" expected today") : "" }
-                    GlassPanel { width: parent.cardW; height: 104; radius: 16
-                        color: Qt.rgba(1,1,1,0.16)
+                    GlassPanel { width: parent.cardW; height: 104; radius: Theme.radiusCard
+                        color: Theme.reduceTransparency ? Theme.glass
+                                                       : Qt.rgba(1,1,1,0.16)
                         border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 14; y: 10; width: parent.width - 28; spacing: 2
                             Text { text: qsTr("PRESSURE")

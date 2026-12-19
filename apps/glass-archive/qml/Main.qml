@@ -141,6 +141,8 @@ GlassWindow {
         height: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule; border.width: 1
         border.color: pfInput.activeFocus ? Theme.accent : Theme.hairline
+        activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) pfInput.forceActiveFocus()
         TextInput { id: pfInput; anchors.fill: parent
                     anchors.leftMargin: Theme.space10
                     anchors.rightMargin: Theme.space10
@@ -151,9 +153,11 @@ GlassWindow {
                     Accessible.role: Accessible.EditableText
                     Accessible.name: pf.accessibleName }
         Text { visible: pfInput.text.length === 0
-               anchors.left: parent.left
+               anchors.left: parent.left; anchors.right: parent.right
                anchors.leftMargin: Theme.space10
+               anchors.rightMargin: Theme.space10
                anchors.verticalCenter: parent.verticalCenter
+               elide: Text.ElideRight
                text: pf.placeholder; color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
     }
@@ -177,7 +181,7 @@ GlassWindow {
     // ---- Open / inspect ----
     Item { visible: opacity > 0.01; enabled: win.mode === "open"
            opacity: win.mode === "open" ? 1 : 0
-           scale: win.mode === "open" ? 1 : 0.995
+           scale: win.mode === "open" || Theme.reduceMotion ? 1 : 0.995
            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
            Behavior on scale { NumberAnimation { duration: Theme.springMs
                                                 easing.type: Easing.OutCubic } }
@@ -359,7 +363,15 @@ GlassWindow {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 42
                                         anchors.right: parent.right; height: 1
-                                        color: Theme.separator; opacity: 0.55 } } } } }
+                                        color: Theme.separator; opacity: 0.55 }
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: row.modelData.name
+                            Accessible.description: row.modelData.unsafe
+                                ? qsTr("%1, %2, unsafe path")
+                                      .arg(row.modelData.kind)
+                                      .arg(row.modelData.sizeText)
+                                : qsTr("%1, %2").arg(row.modelData.kind)
+                                      .arg(row.modelData.sizeText) } } } }
         }
     }
 
@@ -380,7 +392,7 @@ GlassWindow {
     // ---- Create ----
     Column { visible: opacity > 0.01; enabled: win.mode === "create"
              opacity: win.mode === "create" ? 1 : 0
-             scale: win.mode === "create" ? 1 : 0.995
+             scale: win.mode === "create" || Theme.reduceMotion ? 1 : 0.995
              Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
              Behavior on scale { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
@@ -406,6 +418,7 @@ GlassWindow {
             GlassGroup { id: addGroup
                          anchors.verticalCenter: parent.verticalCenter
                 GlassIconButton { icon: "plus"; label: qsTr("Add")
+                                  enabled: addPath.text.trim().length > 0
                                   onClicked: { Arc.addSources([addPath.text])
                                                addPath.text = "" } } }
             GlassButton { id: clearBtn; label: qsTr("Clear")
@@ -471,7 +484,9 @@ GlassWindow {
                                  + srow.modelData.sizeText
                            color: Theme.muted; font.family: Theme.monoFont
                            font.pixelSize: Theme.callout }
-                    GlassIconButton { icon: "x"; label: qsTr("Remove")
+                    GlassIconButton { icon: "x"
+                                      label: qsTr("Remove %1")
+                                                 .arg(srow.modelData.name)
                                       anchors.right: parent.right
                                       anchors.rightMargin: 10
                                       anchors.verticalCenter: parent.verticalCenter
@@ -480,7 +495,12 @@ GlassWindow {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 42
                                 anchors.right: parent.right; height: 1
-                                color: Theme.separator; opacity: 0.55 } } }
+                                color: Theme.separator; opacity: 0.55 }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: srow.modelData.name
+                    Accessible.description: qsTr("%1, %2")
+                        .arg(srow.modelData.kind)
+                        .arg(srow.modelData.sizeText) } }
             EmptyState { anchors.centerIn: parent
                          visible: Arc.sources.length === 0
                          icon: "archive"; title: qsTr("Nothing to archive yet")
@@ -502,7 +522,9 @@ GlassWindow {
                    anchors.verticalCenter: parent.verticalCenter }
             GlassToggle { on: win.encrypt
                           anchors.verticalCenter: parent.verticalCenter
-                          onToggled: v => win.encrypt = v }
+                          onToggled: v => { win.encrypt = v
+                              if (!v) { createPw.text = ""
+                                        createPw2.text = "" } } }
             PasswordField { id: createPw
                             visible: win.encrypt
                             width: 190
@@ -537,6 +559,7 @@ GlassWindow {
             GlassButton { id: createBtn
                           label: qsTr("Create Archive"); primary: true
                           enabled: !Arc.busy && Arc.sources.length > 0
+                                   && destPath.text.trim().length > 0
                                    && win.passwordReady
                                    && !Arc.destinationExists(destPath.text)
                           anchors.verticalCenter: parent.verticalCenter
@@ -579,11 +602,21 @@ GlassWindow {
                               onClicked: Arc.cancel() } }
             Rectangle { width: parent.width; height: 5; radius: 3
                         visible: Arc.busy; color: Theme.off; clip: true
+                        Accessible.role: Accessible.ProgressBar
+                        Accessible.name: Arc.jobLabel
+                        Accessible.description: Arc.progressPercent >= 0
+                            ? qsTr("%1%").arg(Arc.progressPercent)
+                            : qsTr("Working")
                 Rectangle { id: progressFill; height: parent.height; radius: 3
-                            color: Theme.accent
+                            color: Arc.progressPercent < 0
+                                   && Theme.reduceMotion
+                                   ? Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                             Theme.accent.b, 0.35)
+                                   : Theme.accent
                             width: Arc.progressPercent >= 0
                                    ? parent.width * Arc.progressPercent / 100
-                                   : parent.width * 0.28
+                                   : Theme.reduceMotion ? parent.width
+                                                        : parent.width * 0.28
                             x: Arc.progressPercent >= 0 ? 0 : progressAnim.value
                             Behavior on width { NumberAnimation {
                                 duration: Theme.fadeMs } } }
@@ -619,7 +652,7 @@ GlassWindow {
         onShownChanged: if (shown) skipBtn.forceActiveFocus()
         Accessible.role: Accessible.Dialog
         Accessible.name: conflictTitle.text
-        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.35)
+        Rectangle { anchors.fill: parent; color: Theme.backdrop
                     opacity: conflictDlg.shown ? 1 : 0
                     Behavior on opacity { NumberAnimation {
                         duration: Theme.reduceMotion
@@ -635,9 +668,7 @@ GlassWindow {
                     height: Math.min(col.implicitHeight + 44,
                                      Math.max(200, win.height - 40))
                     radius: Theme.radiusDialog
-                    color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g,
-                                   Theme.glassStrong.b,
-                                   Math.max(0.96, Theme.glassStrong.a))
+                    color: Theme.panelColor
                     border.color: Theme.hairline; border.width: 1
                     opacity: conflictDlg.shown ? 1 : 0
                     scale: conflictDlg.shown || Theme.reduceMotion
@@ -753,7 +784,7 @@ GlassWindow {
                                      pwField.forceActiveFocus() }
         Accessible.role: Accessible.Dialog
         Accessible.name: pwTitle.text
-        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.35)
+        Rectangle { anchors.fill: parent; color: Theme.backdrop
                     opacity: pwDlg.shown ? 1 : 0
                     Behavior on opacity { NumberAnimation {
                         duration: Theme.reduceMotion
@@ -769,9 +800,7 @@ GlassWindow {
                     height: Math.min(pwCol.implicitHeight + 44,
                                      Math.max(200, win.height - 40))
                     radius: Theme.radiusDialog
-                    color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g,
-                                   Theme.glassStrong.b,
-                                   Math.max(0.96, Theme.glassStrong.a))
+                    color: Theme.panelColor
                     border.color: Theme.hairline; border.width: 1
                     opacity: pwDlg.shown ? 1 : 0
                     scale: pwDlg.shown || Theme.reduceMotion
@@ -845,8 +874,10 @@ GlassWindow {
                                                Arc.cancelPassword() } }
                     GlassButton { label: qsTr("Unlock"); primary: true
                                   width: Math.max(96, implicitWidth)
+                                  enabled: pwField.text.length > 0
                                   onClicked: pwDlg.submit() } } } }
         function submit() {
+            if (pwField.text.length === 0) return
             var pw = pwField.text
             pwField.text = ""
             Arc.submitPassword(pw)
@@ -863,7 +894,7 @@ GlassWindow {
         Rectangle { anchors.fill: parent; anchors.margins: 12; radius: Theme.radiusPanel
                     visible: opacity > 0.01
                     opacity: parent.containsDrag ? 1 : 0
-                    scale: parent.containsDrag ? 1 : 0.99
+                    scale: parent.containsDrag || Theme.reduceMotion ? 1 : 0.99
                     Behavior on opacity { NumberAnimation {
                         duration: Theme.fadeMs } }
                     Behavior on scale { NumberAnimation {

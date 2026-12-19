@@ -35,7 +35,9 @@ Rectangle {
     Rectangle { anchors.top: parent.top; anchors.topMargin: 1
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: 6; anchors.rightMargin: 6
-        height: 1; color: Qt.rgba(1, 1, 1, 0.45) }
+        height: 1; radius: 0.5
+        color: Theme.reduceTransparency ? "transparent"
+                                        : Qt.rgba(1, 1, 1, 0.45) }
     readonly property string iconName: ({
         "Appearance": "appearance", "Accessibility": "accessibility",
         "Wi-Fi": "wifi", "Bluetooth": "bluetooth", "Sound": "sound",

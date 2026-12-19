@@ -239,14 +239,16 @@ GlassWindow {
         Accessible.role: Accessible.Button
         Accessible.name: chip.label
         Accessible.description: chip.sub
+        Accessible.focusable: true
         Accessible.onPressAction: chip.tapped()
         color: chipArea.containsMouse ? Theme.selection : Theme.grouped
         border.width: chip.activeFocus ? 2 : 1
         border.color: chip.activeFocus ? Theme.accent : Theme.separator
         scale: chipArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
-                                              easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
         Text { id: chipText; anchors.centerIn: parent
                width: parent.width - 22; elide: Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
@@ -254,7 +256,7 @@ GlassWindow {
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.callout }
         MouseArea { id: chipArea; anchors.fill: parent; hoverEnabled: true
-                    onClicked: chip.tapped() }
+                    onClicked: { chip.forceActiveFocus(); chip.tapped() } }
     }
     component SectionLabel: Text {
         color: Theme.muted; font.family: Theme.font
@@ -265,7 +267,7 @@ GlassWindow {
     // chrome only — floating sidebar + toolbar capsules float over it.
     Rectangle { anchors.fill: parent; z: -2
                 radius: win.chromeActive ? Theme.windowRadius : 0
-                color: Theme.content }
+                color: Theme.contentGlass }
 
     // ================= unified toolbar =================
     GlassToolbar {
@@ -279,9 +281,11 @@ GlassWindow {
         Column { anchors.left: parent.left; anchors.leftMargin: 96
                  anchors.verticalCenter: parent.verticalCenter; spacing: 0
             Text { text: qsTr("Translate"); color: Theme.text
+                   width: 180; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold }
             Text { text: qsTr("Offline dictionary")
+                   width: 180; elide: Text.ElideRight
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead } }
         GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
@@ -325,8 +329,10 @@ GlassWindow {
                         // translate globe.
                         Rectangle { anchors.centerIn: parent
                                     anchors.verticalCenterOffset: 3
-                                    width: 40; height: 40; radius: 20
-                                    color: Theme.shadowSoft }
+                                    width: 42; height: 42; radius: 21
+                                    color: Theme.shadowSoft
+                                    opacity: Theme.reduceTransparency
+                                             ? 0 : 0.55 }
                         Rectangle { id: swapDisc; anchors.centerIn: parent
                                     width: 40; height: 40; radius: 20
                                     color: swapArea.containsMouse
@@ -334,15 +340,14 @@ GlassWindow {
                                            : Theme.accent
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.hoverMs } }
-                                    border.width: swapDisc.activeFocus ? 2 : 0
-                                    border.color: Theme.text
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed: win.swap()
                                     Keys.onReturnPressed: win.swap()
                                     Keys.onEnterPressed: win.swap()
                                     scale: swapArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
                                     Behavior on scale { NumberAnimation {
-                                        duration: Theme.fadeMs
+                                        duration: Theme.reduceMotion ? 0
+                                                  : Theme.pressMs
                                         easing.type: Easing.OutCubic } }
                             Rectangle { anchors.fill: parent; radius: 20
                                         color: "white"
@@ -366,6 +371,7 @@ GlassWindow {
                                         hoverEnabled: true
                                         onClicked: win.swap() }
                             Accessible.role: Accessible.Button
+                            Accessible.focusable: true
                             Accessible.name: qsTr("Swap languages")
                             Accessible.description: qsTr("%1 to %2")
                                 .arg(win.langName(win.fromLang))
@@ -382,7 +388,9 @@ GlassWindow {
                           height: Math.max(258, sourceCol.implicitHeight + 32,
                                            targetCol.implicitHeight + 32)
                         GlassPanel { width: (parent.width - 12) / 2; height: paneRow.height
-                                     radius: Theme.radiusCard; color: Theme.grouped
+                                     radius: Theme.radiusCard
+                                     color: Theme.reduceTransparency
+                                            ? Theme.glass : Theme.grouped
                                      border.width: 1; border.color: Theme.separator
                             Column { id: sourceCol; anchors.fill: parent
                                      anchors.margins: 16; spacing: 8
@@ -415,6 +423,106 @@ GlassWindow {
                                         GlassIconButton { icon: "paste"
                                             label: qsTr("Paste")
                                             onClicked: { input.text = Translator.clipboardText(); win.run() } }
+                                        GlassIconButton { icon: "x"
+                                            label: qsTr("Clear")
+                                            enabled: input.text.length > 0
+                                            onClicked: { input.text = ""; win.run(); input.forceActiveFocus() } } } }
+                                // Same height as the result pane so
+                                // the two cards' text baselines align.
+                                Item { width: parent.width; height: 124
+                                    Flickable { id: inputFlick
+                                        anchors.fill: parent; clip: true
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        contentHeight: Math.max(height,
+                                            input.implicitHeight)
+                                    TextEdit { id: input; width: inputFlick.width
+                                               height: Math.max(inputFlick.height,
+                                                   implicitHeight)
+                                               color: Theme.text; font.family: Theme.font
+                                               font.pixelSize: 20; wrapMode: TextEdit.Wrap
+                                               lineHeight: 1.3
+                                               selectByMouse: true
+                                               selectionColor: Theme.selection
+                                               selectedTextColor: Theme.text
+                                               Accessible.role: Accessible.EditableText
+                                               Accessible.name: qsTr("Source text")
+                                               cursorDelegate: Rectangle {
+                                                   width: 2; color: Theme.accent
+                                                   visible: input.activeFocus }
+                                               onTextChanged: win.run()
+                                               onCursorPositionChanged: {
+                                                   var r = positionToRectangle(cursorPosition)
+                                                   if (r.y < inputFlick.contentY)
+                                                       inputFlick.contentY = Math.max(0, r.y - 8)
+                                                   else if (r.y + r.height > inputFlick.contentY + inputFlick.height)
+                                                       inputFlick.contentY = r.y + r.height - inputFlick.height + 8
+                                               }
+                                               Keys.onEscapePressed: { input.text = ""; win.run() } } }
+                                    Text { visible: input.text.length === 0
+                                           width: parent.width
+                                           wrapMode: Text.Wrap
+                                           text: win.fromLang === "en" ? qsTr("Type English words or a phrase…")
+                                               : win.fromLang === "hi" ? "हिंदी शब्द लिखें… (romanised works too)"
+                                               : "मराठी शब्द लिहा… (romanised works too)"
+                                           color: Theme.muted; font.family: Theme.font; font.pixelSize: 20
+                                           lineHeight: 1.3 } }
+                                // Wraps at narrow widths instead of
+                                // squeezing the buttons off the pane.
+                                Flow { width: parent.width; spacing: 8
+                                    Text { id: charCount
+                                           text: qsTr("%1 characters").arg(input.text.length)
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.subhead
+                                           height: 30
+                                           verticalAlignment: Text.AlignVCenter }
+                                    // Dictation: tap to record in the
+                                    // source language, tap again to
+                                    // stop and transcribe (appended
+                                    // to the pane), tap while
+                                    // transcribing to cancel. The
+                                    // label is the real backend state;
+                                    // failures land in the error line
+                                    // and never wipe the typed text.
+                                    GlassButton { id: dictateButton
+                                        label: Translator.dictationState === "recording"
+                                               ? qsTr("Listening… Stop")
+                                               : Translator.dictationState === "transcribing"
+                                               ? qsTr("Transcribing… Cancel")
+                                               : qsTr("Dictate…")
+                                        onClicked: win.dictate() }
+                                    // Image OCR: picker here, or drop
+                                    // an image on the pane. While a
+                                    // read runs the button cancels it;
+                                    // failures land in the error line
+                                    // and never wipe the typed text.
+                                    GlassButton { id: imageButton
+                                        label: Translator.ocrBusy
+                                               ? qsTr("Reading image… Cancel")
+                                               : qsTr("From image…")
+                                        onClicked: Translator.ocrBusy
+                                            ? Translator.cancelOcr()
+                                            : imageDialog.open() } } }
+                            // Drop an image anywhere on the source
+                            // pane to read its text in the source
+                            // language; the ring shows the target.
+                            DropArea { anchors.fill: parent
+                                onDropped: drop => {
+                                    if (drop.hasUrls && drop.urls.length > 0) {
+                                        Translator.recognizeImage(
+                                            String(drop.urls[0]),
+                                            win.fromLang)
+                                        drop.acceptProposedAction()
+                                    } }
+                                Rectangle { anchors.fill: parent
+                                    radius: Theme.radiusCard; color: "transparent"
+                                    visible: parent.containsDrag
+                                    border.width: 2
+                                    border.color: Theme.accent } } }
+                        GlassPanel { width: (parent.width - 12) / 2
+                                     height: paneRow.height
+                                     radius: Theme.radiusCard
+                                     color: Theme.reduceTransparency
+                                            ? Theme.glass : Theme.grouped
                                      border.width: 1; border.color: Theme.separator
                             Column { id: targetCol; anchors.fill: parent
                                      anchors.margins: 16; spacing: 8
@@ -476,20 +584,30 @@ GlassWindow {
                                                readOnly: true
                                                selectByMouse: true; textFormat: TextEdit.RichText
                                                text: win.resultRich
+                                               lineHeight: 1.3
+                                               selectionColor: Theme.selection
+                                               selectedTextColor: Theme.text
+                                               Accessible.role: Accessible.StaticText
+                                               Accessible.name: win.result.length > 0
+                                                   ? win.result
+                                                   : qsTr("Translation appears here")
                                                color: Theme.text; font.family: Theme.font
                                                font.pixelSize: 20; wrapMode: TextEdit.Wrap } }
                                     Text { visible: win.result.length === 0
                                            width: parent.width
                                            wrapMode: Text.Wrap
                                            text: qsTr("Translation appears here")
-                                           color: Theme.muted; font.family: Theme.font; font.pixelSize: 20 } }
+                                           color: Theme.muted; font.family: Theme.font; font.pixelSize: 20
+                                           lineHeight: 1.3 } }
                                 Text { width: parent.width; elide: Text.ElideRight
                                        visible: win.roman.length > 0 && win.toLang !== "en"
                                        text: win.roman; color: Theme.accent
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.italic: true }
                                 Flow { width: parent.width; spacing: 8
-                                    Rectangle { width: covText.implicitWidth + 20
+                                    Rectangle { width: Math.min(
+                                                    covText.implicitWidth + 20,
+                                                    parent.width)
                                                 height: 24; radius: 12
                                                 visible: win.total > 0
                                                 color: win.known === win.total
@@ -501,6 +619,9 @@ GlassWindow {
                                                     duration: Theme.springMs
                                                     easing.type: Easing.OutCubic } }
                                         Text { id: covText; anchors.centerIn: parent
+                                               width: parent.width - 20
+                                               elide: Text.ElideRight
+                                               horizontalAlignment: Text.AlignHCenter
                                                text: (win.known === win.total
                                                    ? qsTr("All %1 known").arg(win.total)
                                                    : qsTr("%1 of %2 known — unknown marked [?word]")
@@ -635,10 +756,12 @@ GlassWindow {
         }
         // ================= floating sidebar =================
         Item { width: 296; height: parent.height
-            Rectangle { anchors.fill: parent; anchors.margins: 8
-                        anchors.leftMargin: 0; anchors.topMargin: 14
-                        anchors.bottomMargin: 2
-                        radius: Theme.radiusCard; color: Theme.shadowSoft }
+            Rectangle { anchors.fill: parent; anchors.margins: 6
+                        anchors.leftMargin: -2; anchors.topMargin: 12
+                        anchors.bottomMargin: 0
+                        radius: Theme.radiusCard + 2
+                        color: Theme.shadowSoft
+                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                            anchors.leftMargin: 0
                 Column { anchors.fill: parent; anchors.margins: 12; spacing: 8
@@ -730,7 +853,15 @@ GlassWindow {
                                     win.sideTab === "history"
                                     ? Translator.removeHistory(sideRow.index)
                                     : Translator.removeFavourite(sideRow.index)
+                                scale: sideArea.pressed
+                                       && !Theme.reduceMotion
+                                       ? 0.99 : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion ? 0
+                                              : Theme.pressMs
+                                    easing.type: Easing.OutCubic } }
                                 Accessible.role: Accessible.ListItem
+                                Accessible.focusable: true
                                 Accessible.name: sideRow.modelData.source
                                 Accessible.description:
                                     sideRow.modelData.target + ". "

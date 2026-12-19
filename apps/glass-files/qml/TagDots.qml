@@ -22,7 +22,7 @@ Row {
     }
     Repeater { model: root.tags
         delegate: Rectangle { id: dot; required property string modelData
-            width: 9; height: 9; radius: 5
+            width: 9; height: 9; radius: 4.5
             color: root.tagColor(dot.modelData)
             border.color: Theme.hairline; border.width: 1 } }
 }

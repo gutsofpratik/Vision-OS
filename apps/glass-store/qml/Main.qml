@@ -121,6 +121,9 @@ GlassWindow {
         width: badgeText.implicitWidth + 14; height: 18; radius: 9
         color: Qt.rgba(win.laneColor(lane).r, win.laneColor(lane).g,
                        win.laneColor(lane).b, 0.16)
+        border.width: 1
+        border.color: Qt.rgba(win.laneColor(lane).r, win.laneColor(lane).g,
+                              win.laneColor(lane).b, 0.38)
         Text { id: badgeText; anchors.centerIn: parent
                text: parent.lane + (parent.score >= 0 ? " · " + parent.score + "/100" : "")
                color: Theme.text; font.family: Theme.font
@@ -173,26 +176,32 @@ GlassWindow {
         signal clicked()
         width: Math.max(64, pillText.implicitWidth + 28)
         height: Theme.buttonH; radius: Theme.radiusButton
-        border.width: activeFocus ? 2 : 0; border.color: Theme.accent
+        border.width: activeFocus && enabled ? 2 : 1
+        border.color: activeFocus && enabled ? Theme.accent : Theme.separator
         activeFocusOnTab: enabled
         Keys.onSpacePressed: if (enabled) clicked()
         Keys.onReturnPressed: if (enabled) clicked()
+        Keys.onEnterPressed: if (enabled) clicked()
         // Disabled desaturates (Theme tokens), never blanket opacity.
         color: !enabled ? Theme.disabledCapsule
-               : pillArea.containsMouse
-               ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10))
-               : (Theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.06))
+               : pillArea.containsMouse ? Theme.capsuleHover
+               : Theme.capsule
         Text { id: pillText; anchors.centerIn: parent; text: parent.label
                color: parent.enabled ? Theme.accent : Theme.disabledText
                font.family: Theme.font
                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
         scale: pillArea.pressed && enabled && !Theme.reduceMotion
                ? Theme.pressScale : 1
-        Behavior on scale { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         MouseArea { id: pillArea; anchors.fill: parent; hoverEnabled: true
-                    enabled: parent.enabled; onClicked: parent.clicked() }
+                    enabled: parent.enabled
+                    onClicked: { parent.forceActiveFocus(); parent.clicked() } }
         Accessible.role: Accessible.Button; Accessible.name: label
+        Accessible.focusable: enabled
+        Accessible.onPressAction: if (enabled) clicked()
     }
     component InfoRow: Item {
         property string label: ""
@@ -236,15 +245,17 @@ GlassWindow {
     }
 
     // ---- Content ground: white in light, near-black in dark ----
-    Rectangle { anchors.fill: parent; color: Theme.content
+    Rectangle { anchors.fill: parent; color: Theme.contentGlass
                 radius: win.chromeActive ? Theme.windowRadius : 0 }
 
     // ---- Floating inset sidebar ----
     // Soft shadow under the floating sidebar (GlassSidebar itself
     // carries only hairline + specular; floating chrome casts).
     Rectangle { z: 1; anchors.fill: sidebar
-                anchors.topMargin: 6; anchors.bottomMargin: -6
-                radius: Theme.radiusCard; color: Theme.shadowSoft }
+                anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: Theme.radiusCard + 2; color: Theme.shadowSoft
+                opacity: Theme.reduceTransparency ? 0 : 0.55 }
     GlassSidebar { id: sidebar; z: 2
         anchors.left: parent.left; anchors.leftMargin: Theme.sidebarInset
         anchors.top: parent.top; anchors.topMargin: Theme.sidebarInset
@@ -264,29 +275,59 @@ GlassWindow {
                                       onClicked: Store.refresh() } } }
             Item { width: 1; height: 8 }
             // Search capsule
-            Rectangle { width: parent.width; height: Theme.searchHeight; radius: 10
+            Rectangle { width: parent.width; height: Theme.searchHeight; radius: Theme.radiusCapsule
                 color: Theme.dark ? Qt.rgba(1, 1, 1, 0.09)
                                   : Qt.rgba(0, 0, 0, 0.055)
-                border.width: 1
+                border.width: query.activeFocus ? 2 : 1
                 border.color: query.activeFocus ? Theme.accent : Theme.hairline
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassIcon { name: "search"; width: 14; height: 14
                             anchors.left: parent.left; anchors.leftMargin: 9
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.muted }
                 TextInput { id: query; anchors.fill: parent
-                            anchors.leftMargin: 30; anchors.rightMargin: 10
+                            anchors.leftMargin: 30
+                            anchors.rightMargin: query.text.length > 0 ? 34 : 10
                             verticalAlignment: TextInput.AlignVCenter; clip: true
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.fontSize
+                            selectionColor: Theme.selection
+                            selectedTextColor: Theme.text
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: qsTr("Search apps")
+                            Keys.onEscapePressed: query.text = ""
                             onAccepted: { win.page = "discover"
                                           win.currentCategory = ""
                                           win.selected = null
                                           Store.search(query.text) } }
                 Text { visible: query.text.length === 0
                        anchors.left: parent.left; anchors.leftMargin: 30
+                       anchors.right: parent.right; anchors.rightMargin: 10
+                       elide: Text.ElideRight
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Search"); color: Theme.muted
-                       font.family: Theme.font; font.pixelSize: Theme.fontSize } }
+                       font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                Rectangle { visible: query.text.length > 0
+                            anchors.right: parent.right; anchors.rightMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 22; height: 22; radius: 11
+                            color: clearArea.containsMouse ? Theme.hover : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                            scale: clearArea.pressed && !Theme.reduceMotion
+                                   ? Theme.pressScaleIcon : 1
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.reduceMotion ? 0 : Theme.pressMs
+                                easing.type: Easing.OutCubic } }
+                    GlassIcon { anchors.centerIn: parent; name: "x"
+                                width: 11; height: 11; color: Theme.muted }
+                    MouseArea { id: clearArea; anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: { query.text = ""
+                                             query.forceActiveFocus() } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Clear search")
+                    Accessible.onPressAction: query.text = "" } }
             Item { width: 1; height: 10 }
             Repeater { model: [
                     { id: "discover", label: qsTr("Discover"), icon: "star" },
@@ -377,9 +418,17 @@ GlassWindow {
                              subtitle: win.pageSubtitle
                              width: parent.width - (Store.busy ? 210 : 0) }
                 Rectangle { visible: Store.busy; width: 120; height: 6; radius: 3
+                            Accessible.role: Accessible.ProgressBar
+                            Accessible.name: qsTr("Store activity")
+                            Accessible.description: Store.progress >= 0
+                                ? qsTr("%1 percent").arg(Store.progress)
+                                : qsTr("Working")
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.off; clip: true
                     Rectangle { height: parent.height; radius: 3; color: Theme.accent
+                                Behavior on width { NumberAnimation {
+                                    duration: Theme.fadeMs
+                                    easing.type: Easing.OutCubic } }
                                 width: Store.progress >= 0
                                        ? parent.width * Store.progress / 100
                                        : parent.width * 0.35 } }
@@ -460,7 +509,7 @@ GlassWindow {
 
                 // ---------- Discover hero ----------
                 Rectangle { id: hero; visible: win.page === "discover"
-                    width: parent.width; height: 300; radius: 18; clip: true
+                    width: parent.width; height: 300; radius: Theme.radiusPanel; clip: true
                     gradient: Gradient { orientation: Gradient.Horizontal
                         GradientStop { position: 0; color: "#1b1b4d" }
                         GradientStop { position: 0.55; color: "#4a2a8f" }
@@ -489,7 +538,7 @@ GlassWindow {
                                width: 54; height: 54; radius: 14
                                x: parent.width - 110; y: 36; rotation: -12 }
                     HeroTile { icon: "store"; from: "#64d2ff"; to: "#30d158"
-                               width: 48; height: 48; radius: 12
+                               width: 48; height: 48; radius: Theme.radiusMedia
                                x: parent.width - 92; y: 206; rotation: 8 }
                     Column { x: 32; anchors.verticalCenter: parent.verticalCenter
                              width: Math.min(460, parent.width - 400); spacing: 8
@@ -509,7 +558,18 @@ GlassWindow {
                         Item { width: 1; height: 6 }
                         Rectangle { id: heroBrowseBtn
                                     width: heroBtn.implicitWidth + 32; height: 32
-                                    radius: 16; color: "white"
+                                    radius: Theme.radiusCapsule
+                                    color: heroArea.containsMouse
+                                           ? Qt.rgba(1, 1, 1, 0.88) : "white"
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.hoverMs } }
+                                    scale: heroArea.pressed
+                                           && !Theme.reduceMotion
+                                           ? Theme.pressScale : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.reduceMotion ? 0
+                                                  : Theme.pressMs
+                                        easing.type: Easing.OutCubic } }
                                     objectName: "localFocus"
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed: win.page = "categories"
@@ -521,25 +581,38 @@ GlassWindow {
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize
                                    font.weight: Font.DemiBold }
-                            MouseArea { anchors.fill: parent
+                            MouseArea { id: heroArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.page = "categories" }
                             Accessible.role: Accessible.Button
-                            Accessible.name: heroBtn.text } } }
+                            Accessible.name: heroBtn.text
+                            Accessible.focusable: true
+                            Accessible.onPressAction: win.page = "categories" } } }
 
                 // ---------- Editorial cards ----------
                 Row { visible: win.page === "discover"
                       width: parent.width; spacing: 20
                     Rectangle { id: createCard
                                 width: (parent.width - 20) / 2; height: 196
-                                radius: 18; clip: true
+                                radius: Theme.radiusPanel; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: win.openCategory("create", "Create")
                                 Keys.onReturnPressed: win.openCategory("create", "Create")
-                                border.width: createCard.activeFocus ? 2 : 0
-                                border.color: Theme.accent
-                                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.06)
-                                                  : Qt.rgba(0, 0, 0, 0.035)
+                                Keys.onEnterPressed: win.openCategory("create", "Create")
+                                border.width: createCard.activeFocus ? 2 : 1
+                                border.color: createCard.activeFocus
+                                              ? Theme.accent : Theme.separator
+                                color: createArea.containsMouse ? Theme.hover
+                                       : Theme.grouped
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.hoverMs } }
+                                scale: createArea.pressed && !Theme.reduceMotion
+                                       ? 0.99 : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion ? 0
+                                              : Theme.pressMs
+                                    easing.type: Easing.OutCubic } }
                         Rectangle { width: 190; height: 190; radius: 95
                                     x: parent.width - 130; y: 58
                             gradient: Gradient { orientation: Gradient.Horizontal
@@ -564,21 +637,34 @@ GlassWindow {
                                    text: qsTr("Photo, design and media tools, straight from your remotes.")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35 } }
-                        MouseArea { anchors.fill: parent
+                        MouseArea { id: createArea; anchors.fill: parent
+                                    hoverEnabled: true
                                     onClicked: win.openCategory("create", "Create") }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Create") }
+                        Accessible.name: qsTr("Create")
+                        Accessible.focusable: true
+                        Accessible.onPressAction: win.openCategory("create", "Create") }
                     Rectangle { id: compatCard
                                 width: (parent.width - 20) / 2; height: 196
-                                radius: 18; clip: true
+                                radius: Theme.radiusPanel; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: win.page = "compat"
                                 Keys.onReturnPressed: win.page = "compat"
-                                border.width: compatCard.activeFocus ? 2 : 0
-                                border.color: Theme.accent
-                                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.06)
-                                                  : Qt.rgba(0, 0, 0, 0.035)
+                                Keys.onEnterPressed: win.page = "compat"
+                                border.width: compatCard.activeFocus ? 2 : 1
+                                border.color: compatCard.activeFocus
+                                              ? Theme.accent : Theme.separator
+                                color: compatArea.containsMouse ? Theme.hover
+                                       : Theme.grouped
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.hoverMs } }
+                                scale: compatArea.pressed && !Theme.reduceMotion
+                                       ? 0.99 : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion ? 0
+                                              : Theme.pressMs
+                                    easing.type: Easing.OutCubic } }
                         Rectangle { width: 190; height: 190; radius: 95
                                     x: parent.width - 130; y: 58
                             gradient: Gradient { orientation: Gradient.Horizontal
@@ -603,10 +689,13 @@ GlassWindow {
                                    text: qsTr("Check a Windows, Android or macOS file before you open it.")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35 } }
-                        MouseArea { anchors.fill: parent
+                        MouseArea { id: compatArea; anchors.fill: parent
+                                    hoverEnabled: true
                                     onClicked: win.page = "compat" }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Compatibility") } }
+                        Accessible.name: qsTr("Compatibility")
+                        Accessible.focusable: true
+                        Accessible.onPressAction: win.page = "compat" } }
 
                 // ---------- Categories chips ----------
                 Flow { visible: win.page === "categories"
@@ -666,10 +755,30 @@ GlassWindow {
                             Behavior on height {
                                 NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
-                            Rectangle { anchors.fill: parent; radius: 12
-                                color: row.expanded ? Theme.hover
-                                       : (rowArea.containsMouse ? Theme.hover
-                                                                : "transparent") }
+                            Rectangle { anchors.fill: parent
+                                        radius: Theme.radiusMedia
+                                color: rowArea.pressed ? Theme.selection
+                                       : (row.expanded || rowArea.containsMouse
+                                          ? Theme.hover : "transparent")
+                                border.width: row.activeFocus ? 2 : 0
+                                border.color: Theme.accent
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.hoverMs } } }
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: win.selected =
+                                row.expanded ? null : row.modelData
+                            Keys.onReturnPressed: win.selected =
+                                row.expanded ? null : row.modelData
+                            Keys.onEnterPressed: win.selected =
+                                row.expanded ? null : row.modelData
+                            Accessible.role: Accessible.Button
+                            Accessible.name: row.modelData.name
+                            Accessible.description: row.expanded
+                                ? qsTr("Expanded. Press to collapse.")
+                                : qsTr("Press to expand details.")
+                            Accessible.focusable: true
+                            Accessible.onPressAction: win.selected =
+                                row.expanded ? null : row.modelData
                             AppTile { x: 8; y: 12; name: row.modelData.name
                                       iconSource: row.modelData.iconSource || "" }
                             Column { anchors.left: parent.left; anchors.leftMargin: 64
@@ -813,7 +922,7 @@ GlassWindow {
                                         onClicked: Store.dryRunApp(row.modelData.source || "Flatpak",
                                                                    win.remoteOf(row.modelData),
                                                                    row.modelData.appId) } }
-                                Rectangle { width: parent.width; radius: 12
+                                Rectangle { width: parent.width; radius: Theme.radiusMedia
                                             color: Theme.grouped
                                             height: Math.min(220,
                                                 outText.implicitHeight + 28)
@@ -987,7 +1096,7 @@ GlassWindow {
                                font.pixelSize: Theme.callout
                                text: qsTr("Verbatim flatpak history, below.") } }
                     Rectangle { visible: Store.jobOutput.length > 0
-                                width: parent.width; radius: 12; color: Theme.grouped
+                                width: parent.width; radius: Theme.radiusMedia; color: Theme.grouped
                                 height: Math.min(200, histText.implicitHeight + 28)
                         Flickable { anchors.fill: parent; anchors.margins: 14
                                     clip: true; contentWidth: width
@@ -1217,7 +1326,7 @@ GlassWindow {
                                                 ? qsTr("This is the cached list — check again when you're online to be sure.")
                                                 : qsTr("Arch system packages are checked read-only (checkupdates). App updates are under Updates.") } } }
                     Rectangle { visible: Store.jobOutput.length > 0
-                                width: parent.width; radius: 12; color: Theme.grouped
+                                width: parent.width; radius: Theme.radiusMedia; color: Theme.grouped
                                 height: Math.min(220, sysOutText.implicitHeight + 28)
                         Flickable { anchors.fill: parent; anchors.margins: 14
                                     clip: true; contentWidth: width
@@ -1446,7 +1555,7 @@ GlassWindow {
         sheetHeight: installCol.implicitHeight + 92
         Column { id: installCol; spacing: 16; width: parent.width
             Row { width: parent.width; spacing: 16
-                AppTile { width: 56; height: 56; radius: 14
+                AppTile { width: 56; height: 56; radius: Theme.radiusCard
                     anchors.verticalCenter: parent.verticalCenter
                     name: win.pendingInstall ? win.pendingInstall.name : ""
                     iconSource: win.pendingInstall
@@ -1476,7 +1585,7 @@ GlassWindow {
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.fontSize; lineHeight: 1.35
                 maximumLineCount: 3; elide: Text.ElideRight }
-            Rectangle { width: parent.width; height: 150; radius: 12
+            Rectangle { width: parent.width; height: 150; radius: Theme.radiusMedia
                         clip: true; color: Theme.grouped
                         visible: !!(win.pendingInstall
                                     && win.pendingInstall.screenshot)
@@ -1497,7 +1606,7 @@ GlassWindow {
                             win.pendingInstall.developer || ""]
                            .filter(function(x) { return !!x }).join(" — ")
                          : "" }
-            Rectangle { width: parent.width; radius: 12
+            Rectangle { width: parent.width; radius: Theme.radiusMedia
                 color: Theme.grouped
                 height: installNoteText.implicitHeight + 24
                 Text { id: installNoteText
@@ -1660,7 +1769,7 @@ GlassWindow {
                                         anchors.leftMargin: 22
                                         anchors.right: parent.right; height: 1
                                         color: Theme.separator } } }
-                    Rectangle { width: parent.width; radius: 12
+                    Rectangle { width: parent.width; radius: Theme.radiusMedia
                                 visible: !!(Store.permissions.raw)
                                 color: Theme.grouped
                                 height: Math.min(180,

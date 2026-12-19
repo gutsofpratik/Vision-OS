@@ -249,6 +249,9 @@ GlassWindow {
         Text { id: countdownText
                visible: win.countdown > 0; anchors.centerIn: parent
                text: win.countdown; color: "white"
+               Accessible.role: Accessible.StaticText
+               Accessible.name: qsTr("Photo in %1 seconds")
+                                    .arg(win.countdown)
                font.family: Theme.font; font.pixelSize: 96
                font.weight: Font.Light
                onTextChanged: countdownPulse.restart() }
@@ -279,7 +282,7 @@ GlassWindow {
                     anchors.topMargin: Theme.toolbarHeight + 12
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: capRow.implicitWidth + 28; height: 30; radius: Theme.radiusButton
-                    color: Theme.glassStrong
+                    color: Theme.panelColor
                     border.color: Theme.hairline; border.width: 1
             Row { id: capRow; anchors.centerIn: parent; spacing: 10
                 Text { id: capText
@@ -292,21 +295,35 @@ GlassWindow {
                        font.family: Theme.font
                        font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
-                Text { visible: Camera.burstActive
-                       text: qsTr("Cancel"); color: Theme.accent
+                Text { id: burstCancel; visible: Camera.burstActive
+                       text: qsTr("Cancel")
+                       color: burstCancelArea.containsMouse
+                              || burstCancel.activeFocus
+                              ? Theme.text : Theme.accent
+                       Behavior on color { ColorAnimation {
+                           duration: Theme.hoverMs } }
                        font.family: Theme.font
                        font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
+                       font.underline: burstCancel.activeFocus
                        anchors.verticalCenter: parent.verticalCenter
-                       MouseArea { anchors.fill: parent
-                                   anchors.margins: -6
+                       objectName: "localFocus"; activeFocusOnTab: true
+                       Keys.onSpacePressed: Camera.cancelBurst()
+                       Keys.onReturnPressed: Camera.cancelBurst()
+                       Accessible.role: Accessible.Button
+                       Accessible.name: qsTr("Cancel burst")
+                       Accessible.onPressAction: Camera.cancelBurst()
+                       MouseArea { id: burstCancelArea
+                                   anchors.fill: parent
+                                   anchors.margins: -6; hoverEnabled: true
+                                   cursorShape: Qt.PointingHandCursor
                                    onClicked: Camera.cancelBurst() } } } }
         Rectangle { visible: Camera.recording
                     anchors.top: parent.top
                     anchors.topMargin: Theme.toolbarHeight + 12
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: recRow.implicitWidth + 28; height: 30
-                    radius: Theme.radiusButton; color: Theme.glassStrong
+                    radius: Theme.radiusButton; color: Theme.panelColor
                     border.color: Theme.hairline; border.width: 1
             Row { id: recRow; anchors.centerIn: parent; spacing: 8
                 Rectangle { width: 10; height: 10; radius: 5
@@ -322,15 +339,30 @@ GlassWindow {
                        font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
-                Text { text: Camera.recordingPaused
+                Text { id: pauseAction
+                       text: Camera.recordingPaused
                              ? qsTr("Resume") : qsTr("Pause")
-                       color: Theme.accent
+                       color: pauseArea.containsMouse
+                              || pauseAction.activeFocus
+                              ? Theme.text : Theme.accent
+                       Behavior on color { ColorAnimation {
+                           duration: Theme.hoverMs } }
                        font.family: Theme.font
                        font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
+                       font.underline: pauseAction.activeFocus
                        anchors.verticalCenter: parent.verticalCenter
-                       MouseArea { anchors.fill: parent
-                                   anchors.margins: -6
+                       objectName: "localFocus"; activeFocusOnTab: true
+                       Keys.onSpacePressed: Camera.togglePauseRecording()
+                       Keys.onReturnPressed: Camera.togglePauseRecording()
+                       Accessible.role: Accessible.Button
+                       Accessible.name: Camera.recordingPaused
+                           ? qsTr("Resume recording")
+                           : qsTr("Pause recording")
+                       Accessible.onPressAction: Camera.togglePauseRecording()
+                       MouseArea { id: pauseArea; anchors.fill: parent
+                                   anchors.margins: -6; hoverEnabled: true
+                                   cursorShape: Qt.PointingHandCursor
                                    onClicked: Camera.togglePauseRecording() } } } }
         Rectangle { visible: opacity > 0.01
                opacity: Camera.status.length > 0 && !win.panelOpen
@@ -411,7 +443,9 @@ GlassWindow {
                     onClicked: { refreshSpin.restart(); Camera.refresh()
                                  win.pickDefaultDevice() } }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Refresh devices") }
+                Accessible.name: qsTr("Refresh devices")
+                Accessible.onPressAction: { refreshSpin.restart()
+                    Camera.refresh(); win.pickDefaultDevice() } }
             GlassIconButton { icon: "folder"; label: qsTr("Open Pictures")
                 onClicked: Camera.openPictures() }
             GlassIconButton { icon: "gear"; label: qsTr("Camera settings")
@@ -474,7 +508,16 @@ GlassWindow {
                            font.weight: Font.DemiBold } }
                     MouseArea { id: recentArea; anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: win.viewing = recentCard.modelData } } } } }
+                        onClicked: { recentCard.forceActiveFocus()
+                                     win.viewing = recentCard.modelData } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("View %1")
+                        .arg(recentCard.modelData.name
+                             || recentCard.modelData.path)
+                    Accessible.selected: win.viewing !== null
+                        && win.viewing.path === recentCard.modelData.path
+                    Accessible.onPressAction:
+                        win.viewing = recentCard.modelData } } } }
 
     // ---- floating control capsule -------------------------------------
     Rectangle { // soft shadow under the floating capsule
@@ -488,7 +531,7 @@ GlassWindow {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 20
         width: Math.min(560, parent.width - 40); height: 76
         radius: 38; z: 10
-        color: Qt.rgba(0.08, 0.08, 0.11, 0.74)
+        color: Qt.rgba(0.08, 0.08, 0.11, Theme.reduceTransparency ? 1 : 0.74)
         border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
@@ -505,7 +548,28 @@ GlassWindow {
                             duration: Theme.reduceMotion ? 0 : 80
                             easing.type: Easing.OutCubic } }
                         color: Qt.rgba(1, 1, 1, 0.10)
-                        border.color: Qt.rgba(1, 1, 1, 0.28); border.width: 1
+                        border.color: lastThumb.activeFocus ? Theme.accent
+                                      : lastArea.containsMouse
+                                        && Camera.recentPhotos.length > 0
+                                        ? Qt.rgba(1, 1, 1, 0.55)
+                                        : Qt.rgba(1, 1, 1, 0.28)
+                        border.width: lastThumb.activeFocus ? 2 : 1
+                        Behavior on border.color { ColorAnimation {
+                            duration: Theme.hoverMs } }
+                        objectName: "localFocus"
+                        activeFocusOnTab: Camera.recentPhotos.length > 0
+                        Keys.onSpacePressed:
+                            if (Camera.recentPhotos.length > 0)
+                                win.viewing = Camera.recentPhotos[0]
+                        Keys.onReturnPressed:
+                            if (Camera.recentPhotos.length > 0)
+                                win.viewing = Camera.recentPhotos[0]
+                        Accessible.role: Accessible.Button
+                        Accessible.name: Camera.recentPhotos.length > 0
+                            ? qsTr("View last capture") : qsTr("No captures yet")
+                        Accessible.onPressAction:
+                            if (Camera.recentPhotos.length > 0)
+                                win.viewing = Camera.recentPhotos[0]
                 Image { anchors.fill: parent
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true; cache: false
@@ -523,8 +587,10 @@ GlassWindow {
                             color: Qt.rgba(1, 1, 1, 0.72)
                             visible: Camera.recentPhotos.length === 0 }
                 MouseArea { id: lastArea; anchors.fill: parent
+                            hoverEnabled: true
                             enabled: Camera.recentPhotos.length > 0
-                            onClicked: win.viewing = Camera.recentPhotos[0] } }
+                            onClicked: { lastThumb.forceActiveFocus()
+                                         win.viewing = Camera.recentPhotos[0] } } }
             GlassSegmented {
                 id: timerSeg; equalWidths: false
                 anchors.right: shutter.left; anchors.rightMargin: 18
@@ -564,12 +630,16 @@ GlassWindow {
                                       || Camera.burstActive
                                       ? "white" : Qt.rgba(1, 1, 1, 0.35)
                         border.width: 4
-                        opacity: win.shutterLive || win.countdown > 0
-                                 || Camera.burstActive ? 1 : 0.45
                 Rectangle { anchors.centerIn: parent
                             width: shutterArea.pressed ? 42 : 48
                             height: width; radius: width / 2
-                            color: win.mode === "video" ? Theme.danger : "white"
+                            color: !(win.shutterLive || win.countdown > 0
+                                     || Camera.burstActive)
+                                   ? Qt.rgba(1, 1, 1, 0.35)
+                                   : win.mode === "video" ? Theme.danger
+                                                          : "white"
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } }
                             border.color: Theme.hairline; border.width: 1
                             Behavior on width { NumberAnimation {
                                 duration: Theme.fadeMs } } }
@@ -582,6 +652,9 @@ GlassWindow {
                                          ? win.cancelCountdown()
                                          : win.shoot() }
                 Accessible.role: Accessible.Button
+                Accessible.onPressAction: Camera.burstActive
+                    ? Camera.cancelBurst()
+                    : win.countdown > 0 ? win.cancelCountdown() : win.shoot()
                 Accessible.name: Camera.recording
                     ? qsTr("Stop recording")
                     : Camera.burstActive
@@ -615,10 +688,14 @@ GlassWindow {
     }
 
     // ---- settings, floating glass panel (no side slab) ----------------
-    Rectangle { visible: opacity > 0.01
+    Rectangle { id: panelShadow; visible: opacity > 0.01
         opacity: win.panelOpen ? 1 : 0
         Behavior on opacity { NumberAnimation {
             duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+        transform: Translate {
+            x: win.panelOpen || Theme.reduceMotion ? 0 : 24
+            Behavior on x { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } } }
         anchors.top: parent.top
         anchors.topMargin: Theme.toolbarHeight + 14
         anchors.right: parent.right; anchors.rightMargin: 20
@@ -631,15 +708,14 @@ GlassWindow {
         Behavior on opacity { NumberAnimation {
             duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
         transform: Translate {
-            x: win.panelOpen ? 0 : 24
+            x: win.panelOpen || Theme.reduceMotion ? 0 : 24
             Behavior on x { NumberAnimation { duration: Theme.springMs
                                               easing.type: Easing.OutCubic } } }
         anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 8
         anchors.right: parent.right; anchors.rightMargin: 20
         anchors.bottom: parent.bottom; anchors.bottomMargin: 20
         width: 300; z: 20
-        color: Theme.dark ? Qt.rgba(0.13, 0.13, 0.16, 0.90)
-                          : Qt.rgba(0.97, 0.97, 0.98, 0.94)
+        color: Theme.panelColor
         Flickable { anchors.fill: parent; anchors.margins: 20; clip: true
                     contentHeight: panelCol.implicitHeight
             Column { id: panelCol; width: parent.width; spacing: 18
@@ -931,7 +1007,7 @@ GlassWindow {
                         visible: win.viewing
                                  && win.viewing.kind !== "video"
                         scale: win.viewing !== null
-                               && !Theme.reduceMotion ? 1 : 0.99
+                               || Theme.reduceMotion ? 1 : 0.99
                         Behavior on scale { NumberAnimation {
                             duration: Theme.springMs
                             easing.type: Easing.OutCubic } }

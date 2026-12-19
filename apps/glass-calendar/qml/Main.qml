@@ -701,16 +701,24 @@ GlassWindow {
         color: Theme.capsule
         border.color: input.activeFocus ? Theme.accent : Theme.hairline
         border.width: 1
+        activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
         TextInput { id: input; anchors.fill: parent
-                    anchors.leftMargin: 10; anchors.rightMargin: 10
+                    anchors.leftMargin: Theme.space10
+                    anchors.rightMargin: Theme.space10
                     verticalAlignment: TextInput.AlignVCenter; clip: true
                     echoMode: field.echoMode
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.fontSize
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: field.placeholder
                     onAccepted: field.accepted() }
         Text { visible: input.text.length === 0
-               anchors.left: parent.left; anchors.leftMargin: 10
+               anchors.left: parent.left; anchors.right: parent.right
+               anchors.leftMargin: Theme.space10
+               anchors.rightMargin: Theme.space10
                anchors.verticalCenter: parent.verticalCenter
+               elide: Text.ElideRight
                text: field.placeholder; color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
     }
@@ -726,6 +734,8 @@ GlassWindow {
         color: Theme.capsule
         border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
         border.width: 1
+        activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) pillInput.forceActiveFocus()
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             name: "search"; width: 14; height: 14; color: Theme.muted }
@@ -734,6 +744,8 @@ GlassWindow {
             verticalAlignment: TextInput.AlignVCenter; clip: true
             color: Theme.text; font.family: Theme.font
             font.pixelSize: Theme.fontSize
+            Accessible.role: Accessible.EditableText
+            Accessible.name: qsTr("Search events")
             }
         Text { visible: pillInput.text.length === 0
             anchors.left: parent.left; anchors.leftMargin: 30
@@ -742,8 +754,6 @@ GlassWindow {
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
     }
 
-    Rectangle { anchors.fill: parent; radius: Theme.windowRadius
-                color: Theme.content; z: -2 }
     // ---- floating sidebar (8px inset, lights inside) ------------------
     // Width animates (interruptible Behavior) so the switch states
     // slide instead of popping; content clips inside.
@@ -768,22 +778,52 @@ GlassWindow {
                     onMinimiseClicked: win.showMinimized()
                     onZoomClicked: win.toggleMaximised() }
             GlassGroup {
-                Rectangle { width: Theme.iconButtonW
+                Rectangle { id: swBtn_calendars; width: Theme.iconButtonW
                     height: Theme.iconButtonH; radius: Theme.radiusCard
                     color: win.sidebarMode === "calendars" ? Theme.sidebarSelection
                         : (swArea_calendars.containsMouse ? Theme.hover : "transparent")
-                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                    border.color: swBtn_calendars.activeFocus ? Theme.accent
+                                                            : "transparent"
+                    border.width: swBtn_calendars.activeFocus ? 2 : 0
+                    objectName: "localFocus"; activeFocusOnTab: true
+                    scale: swArea_calendars.pressed && !Theme.reduceMotion
+                           ? Theme.pressScaleIcon : 1
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0 : Theme.pressMs
+                        easing.type: Easing.OutCubic } }
+                    Keys.onSpacePressed: win.sidebarMode =
+                        win.sidebarMode === "calendars" ? "hidden" : "calendars"
+                    Keys.onReturnPressed: win.sidebarMode =
+                        win.sidebarMode === "calendars" ? "hidden" : "calendars"
                     GlassIcon { anchors.centerIn: parent; name: "calendar"
                         width: Theme.iconGlyph; height: Theme.iconGlyph
                         color: Theme.text }
                     MouseArea { id: swArea_calendars; anchors.fill: parent; hoverEnabled: true
-                        onClicked: win.sidebarMode = win.sidebarMode === "calendars" ? "hidden" : "calendars" }
-                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Calendars") }
-                Rectangle { width: Theme.iconButtonW
+                        onClicked: { swBtn_calendars.forceActiveFocus()
+                            win.sidebarMode = win.sidebarMode === "calendars" ? "hidden" : "calendars" } }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Calendars")
+                    Accessible.selected: win.sidebarMode === "calendars"
+                    Accessible.onPressAction: win.sidebarMode =
+                        win.sidebarMode === "calendars" ? "hidden" : "calendars" }
+                Rectangle { id: swBtn_invitations; width: Theme.iconButtonW
                     height: Theme.iconButtonH; radius: Theme.radiusCard
                     color: win.sidebarMode === "invitations" ? Theme.sidebarSelection
                         : (swArea_invitations.containsMouse ? Theme.hover : "transparent")
-                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                    border.color: swBtn_invitations.activeFocus ? Theme.accent
+                                                            : "transparent"
+                    border.width: swBtn_invitations.activeFocus ? 2 : 0
+                    objectName: "localFocus"; activeFocusOnTab: true
+                    scale: swArea_invitations.pressed && !Theme.reduceMotion
+                           ? Theme.pressScaleIcon : 1
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0 : Theme.pressMs
+                        easing.type: Easing.OutCubic } }
+                    Keys.onSpacePressed: win.sidebarMode =
+                        win.sidebarMode === "invitations" ? "hidden" : "invitations"
+                    Keys.onReturnPressed: win.sidebarMode =
+                        win.sidebarMode === "invitations" ? "hidden" : "invitations"
                     GlassIcon { anchors.centerIn: parent; name: "invitations"
                                 width: Theme.iconGlyph; height: Theme.iconGlyph
                                 color: Theme.text }
@@ -797,8 +837,12 @@ GlassWindow {
                                font.family: Theme.font; font.pixelSize: Theme.caption
                                font.weight: Font.Bold } }
                     MouseArea { id: swArea_invitations; anchors.fill: parent; hoverEnabled: true
-                        onClicked: win.sidebarMode = win.sidebarMode === "invitations" ? "hidden" : "invitations" }
-                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Invitations") } }
+                        onClicked: { swBtn_invitations.forceActiveFocus()
+                            win.sidebarMode = win.sidebarMode === "invitations" ? "hidden" : "invitations" } }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Invitations")
+                    Accessible.selected: win.sidebarMode === "invitations"
+                    Accessible.onPressAction: win.sidebarMode =
+                        win.sidebarMode === "invitations" ? "hidden" : "invitations" } }
             GlassGroup {
                 GlassIconButton { icon: "plus"; label: qsTr("New Event")
                     onClicked: { win.editorType = "event"; win.openNew(win.selected, "") } } } }
@@ -839,7 +883,7 @@ GlassWindow {
         anchors.right: parent.right; anchors.rightMargin: 14
         width: 380; radius: Theme.radiusPopover; z: 70
         height: Math.min(searchCol.implicitHeight + 20, 420)
-        color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        color: Theme.panelColor
         opacity: visible ? 1 : 0
         scale: visible || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
         transformOrigin: Item.TopRight
@@ -863,6 +907,23 @@ GlassWindow {
                     Rectangle { id: hit; required property var modelData
                         width: searchCol.width; height: Theme.rowHeight; radius: Theme.radiusRow
                         color: hitArea.containsMouse ? Theme.hover : "transparent"
+                        border.color: hit.activeFocus ? Theme.accent
+                                                      : "transparent"
+                        border.width: hit.activeFocus ? 2 : 0
+                        objectName: "localFocus"; activeFocusOnTab: true
+                        function activate() {
+                            win.selectDate(hit.modelData.date)
+                            win.query = ""; searchField.text = ""
+                            win.openEdit(hit.modelData) }
+                        Keys.onSpacePressed: hit.activate()
+                        Keys.onReturnPressed: hit.activate()
+                        Accessible.role: Accessible.Button
+                        Accessible.name: hit.modelData.title
+                        Accessible.description:
+                            Calendar.dateLabel(hit.modelData.date,
+                                               "ddd d MMM yyyy")
+                            + "  ·  " + win.timeRange(hit.modelData)
+                        Accessible.onPressAction: hit.activate()
                         Rectangle { width: 4; height: 28; radius: 2
                                     anchors.left: parent.left; anchors.leftMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
@@ -888,10 +949,7 @@ GlassWindow {
                                    width: parent.width } }
                         MouseArea { id: hitArea; anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: {
-                                        win.selectDate(hit.modelData.date)
-                                        win.query = ""; searchField.text = ""
-                                        win.openEdit(hit.modelData) } } } }
+                                    onClicked: hit.activate() } } }
             } }
     }
 
@@ -935,9 +993,10 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                elide: Text.ElideRight; width: parent.width - 38 }
         MouseArea { id: crowArea; anchors.fill: parent; hoverEnabled: true
-                    onClicked: crow.toggled() }
+                    onClicked: { crow.forceActiveFocus(); crow.toggled() } }
         Accessible.role: Accessible.CheckBox; Accessible.name: crow.label
         Accessible.checked: crow.checked
+        Accessible.onPressAction: crow.toggled()
     }
     component MiniMonth: Column {
         id: mini
@@ -948,6 +1007,7 @@ GlassWindow {
         activeFocusOnTab: true
         Accessible.role: Accessible.Grouping
         Accessible.name: qsTr("Mini month")
+        Accessible.description: qsTr("Arrow keys move the selected day. Return opens it.")
         Keys.onLeftPressed: win.selectDate(Calendar.addDays(win.selected, -1))
         Keys.onRightPressed: win.selectDate(Calendar.addDays(win.selected, 1))
         Keys.onUpPressed: win.selectDate(Calendar.addDays(win.selected, -7))
@@ -1011,6 +1071,7 @@ GlassWindow {
     }
     Item {
         anchors.fill: sidebar; z: 5; clip: true
+        enabled: win.sidebarMode !== "hidden"
         opacity: win.sidebarMode === "hidden" ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
         // --- Invitations switch state ---
@@ -1025,6 +1086,25 @@ GlassWindow {
                                        {label: qsTr("Replied"), value: "replied"}]
                         Rectangle { id: invSeg; required property var modelData
                             width: (parent.width - 2) / 2; height: parent.height; radius: 12
+                            border.color: invSeg.activeFocus ? Theme.accent
+                                                             : "transparent"
+                            border.width: invSeg.activeFocus ? 2 : 0
+                            objectName: "localFocus"; activeFocusOnTab: true
+                            scale: invSegArea.pressed && !Theme.reduceMotion
+                                   ? Theme.pressScale : 1
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.reduceMotion ? 0 : Theme.pressMs
+                                easing.type: Easing.OutCubic } }
+                            Keys.onSpacePressed:
+                                win.inviteTab = invSeg.modelData.value
+                            Keys.onReturnPressed:
+                                win.inviteTab = invSeg.modelData.value
+                            Accessible.role: Accessible.Button
+                            Accessible.name: invSeg.modelData.label
+                            Accessible.selected:
+                                win.inviteTab === invSeg.modelData.value
+                            Accessible.onPressAction:
+                                win.inviteTab = invSeg.modelData.value
                             color: win.inviteTab === invSeg.modelData.value
                                    ? (invSeg.modelData.value === "new" ? win.calRed
                                       : (Theme.dark ? Qt.rgba(1,1,1,0.22) : "white"))
@@ -1038,7 +1118,8 @@ GlassWindow {
                                 font.weight: Font.DemiBold }
                             MouseArea { id: invSegArea; anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: win.inviteTab = invSeg.modelData.value } } } } }
+                                onClicked: { invSeg.forceActiveFocus()
+                                    win.inviteTab = invSeg.modelData.value } } } } } }
             // Real invitations: ORGANIZER is someone else and the
             // account identity is an ATTENDEE. RSVP writes PARTSTAT
             // and pushes; offline it stays queued and labelled.
@@ -1116,8 +1197,31 @@ GlassWindow {
                                                  : rsvpBtn.chosen ? Theme.accent
                                                  : (rsvpArea.containsMouse ? Theme.capsuleHover
                                                                            : Theme.capsule)
-                                            border.color: Theme.hairline; border.width: 1
-                                            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                            border.color: rsvpBtn.activeFocus
+                                                          ? Theme.accent
+                                                          : Theme.hairline
+                                            border.width: rsvpBtn.activeFocus
+                                                          ? 2 : 1
+                                            objectName: "localFocus"
+                                            activeFocusOnTab: !Calendar.syncing
+                                            scale: rsvpArea.pressed
+                                                   && !Theme.reduceMotion
+                                                   ? Theme.pressScale : 1
+                                            Behavior on scale { NumberAnimation {
+                                                duration: Theme.reduceMotion
+                                                          ? 0 : Theme.pressMs
+                                                easing.type: Easing.OutCubic } }
+                                            Keys.onSpacePressed:
+                                                if (!Calendar.syncing)
+                                                    Calendar.respondToInvitation(
+                                                        invCard.modelData.id,
+                                                        rsvpBtn.modelData.value)
+                                            Keys.onReturnPressed:
+                                                if (!Calendar.syncing)
+                                                    Calendar.respondToInvitation(
+                                                        invCard.modelData.id,
+                                                        rsvpBtn.modelData.value)
+                                            Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                                             Text { anchors.centerIn: parent
                                                    width: parent.width - 12
                                                    horizontalAlignment: Text.AlignHCenter
@@ -1132,11 +1236,21 @@ GlassWindow {
                                             MouseArea { id: rsvpArea; anchors.fill: parent
                                                 hoverEnabled: true
                                                 enabled: !Calendar.syncing
-                                                onClicked: Calendar.respondToInvitation(
-                                                    invCard.modelData.id,
-                                                    rsvpBtn.modelData.value) }
+                                                onClicked: {
+                                                    rsvpBtn.forceActiveFocus()
+                                                    Calendar.respondToInvitation(
+                                                        invCard.modelData.id,
+                                                        rsvpBtn.modelData.value) } }
                                             Accessible.role: Accessible.Button
-                                            Accessible.name: rsvpBtn.modelData.label } } } } } }
+                                            Accessible.name: qsTr("%1: %2")
+                                                .arg(rsvpBtn.modelData.label)
+                                                .arg(invCard.modelData.title)
+                                            Accessible.selected: rsvpBtn.chosen
+                                            Accessible.onPressAction:
+                                                if (!Calendar.syncing)
+                                                    Calendar.respondToInvitation(
+                                                        invCard.modelData.id,
+                                                        rsvpBtn.modelData.value) } } } } } }
                     Item { width: parent.width; height: 150
                         visible: Calendar.invitations.filter(function(inv) {
                             var isNew = !inv.selfPartstat
@@ -1178,7 +1292,23 @@ GlassWindow {
         Column { visible: win.sidebarMode === "calendars"
             anchors.top: parent.top; anchors.left: parent.left
             anchors.right: parent.right; anchors.margins: 12; spacing: 10
-            Item { width: parent.width; height: 24
+            Item { id: onMyVisionHead; width: parent.width; height: 24
+                objectName: "localFocus"; activeFocusOnTab: true
+                Keys.onSpacePressed: win.onMyMacOpen = !win.onMyMacOpen
+                Keys.onReturnPressed: win.onMyMacOpen = !win.onMyMacOpen
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("On My Vision")
+                Accessible.description: win.onMyMacOpen
+                    ? qsTr("Expanded") : qsTr("Collapsed")
+                Accessible.onPressAction: win.onMyMacOpen = !win.onMyMacOpen
+                Rectangle { anchors.fill: parent; radius: Theme.radiusRow
+                            color: onMyVisionArea.containsMouse
+                                   ? Theme.hover : "transparent"
+                            border.color: onMyVisionHead.activeFocus
+                                          ? Theme.accent : "transparent"
+                            border.width: onMyVisionHead.activeFocus ? 2 : 0
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } } }
                 Text { text: qsTr("On My Vision"); color: Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.subhead
                        font.weight: Font.DemiBold; leftPadding: 8; y: 4
@@ -1189,8 +1319,10 @@ GlassWindow {
                     rotation: win.onMyMacOpen ? 0 : -90
                     Behavior on rotation { NumberAnimation {
                         duration: Theme.fadeMs; easing.type: Easing.OutCubic } } }
-                MouseArea { anchors.fill: parent
-                    onClicked: win.onMyMacOpen = !win.onMyMacOpen } }
+                MouseArea { id: onMyVisionArea; anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: { onMyVisionHead.forceActiveFocus()
+                                 win.onMyMacOpen = !win.onMyMacOpen } } }
             Column { width: parent.width; spacing: 2
                      visible: win.onMyMacOpen
                 CheckRow { label: qsTr("Calendar"); checkColor: "#0a84ff"
@@ -1206,18 +1338,26 @@ GlassWindow {
                             opacity: win.hiddenColors[csw.modelData.key] ? 0.25 : 1
                             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
                             border.color: cswArea.containsMouse
+                                          || csw.activeFocus
                                           ? Theme.accent : Theme.hairline
-                            border.width: cswArea.containsMouse ? 2 : 1
+                            border.width: cswArea.containsMouse
+                                          || csw.activeFocus ? 2 : 1
+                            objectName: "localFocus"; activeFocusOnTab: true
+                            function toggle() {
+                                var h = win.hiddenColors
+                                h[csw.modelData.key] = !h[csw.modelData.key]
+                                win.hiddenColors = h
+                                win.rev = Calendar.events }
+                            Keys.onSpacePressed: csw.toggle()
+                            Keys.onReturnPressed: csw.toggle()
                             MouseArea { id: cswArea; anchors.fill: parent
                                 anchors.margins: -3; hoverEnabled: true
-                                onClicked: {
-                                    var h = win.hiddenColors
-                                    h[csw.modelData.key] = !h[csw.modelData.key]
-                                    win.hiddenColors = h
-                                    win.rev = Calendar.events } }
+                                onClicked: { csw.forceActiveFocus()
+                                             csw.toggle() } }
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: csw.modelData.name
-                            Accessible.checked: !win.hiddenColors[csw.modelData.key] } } } }
+                            Accessible.checked: !win.hiddenColors[csw.modelData.key]
+                            Accessible.onPressAction: csw.toggle() } } } }
             Column { width: parent.width; spacing: 2
                 SectionLabel { text: qsTr("Other"); leftPadding: 8
                                bottomPadding: 4 }
@@ -1248,6 +1388,14 @@ GlassWindow {
                         width: parent.width; height: 28; radius: Theme.radiusRow
                         color: remoteCalArea.containsMouse ? Theme.hover
                                                            : "transparent"
+                        border.color: remoteCal.activeFocus ? Theme.accent
+                                                            : "transparent"
+                        border.width: remoteCal.activeFocus ? 2 : 0
+                        objectName: "localFocus"; activeFocusOnTab: true
+                        Keys.onSpacePressed: Calendar.setDefaultCalendar(
+                                                 remoteCal.modelData.href)
+                        Keys.onReturnPressed: Calendar.setDefaultCalendar(
+                                                  remoteCal.modelData.href)
                         Rectangle { width: 12; height: 12; radius: 6
                             anchors.left: parent.left; anchors.leftMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
@@ -1269,10 +1417,17 @@ GlassWindow {
                                      === remoteCal.modelData.href }
                         MouseArea { id: remoteCalArea; anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: Calendar.setDefaultCalendar(
-                                           remoteCal.modelData.href) }
+                            onClicked: { remoteCal.forceActiveFocus()
+                                Calendar.setDefaultCalendar(
+                                    remoteCal.modelData.href) } }
                         Accessible.role: Accessible.Button
-                        Accessible.name: remoteCal.modelData.name } }
+                        Accessible.name: remoteCal.modelData.name
+                        Accessible.description: qsTr("Make default calendar")
+                        Accessible.selected: Calendar.defaultCalendarHref
+                                             === remoteCal.modelData.href
+                        Accessible.onPressAction:
+                            Calendar.setDefaultCalendar(
+                                remoteCal.modelData.href) } }
                 Text { width: parent.width - 16; x: 8; topPadding: 4
                        wrapMode: Text.Wrap
                        visible: Calendar.accountConfigured
@@ -1341,17 +1496,33 @@ GlassWindow {
                             GlassIconButton { icon: "chevron-left"; label: qsTr("Previous")
                                 onClicked: win.shiftPeriod(-1) } }
                         GlassGroup {
-                            Rectangle { width: todayText.implicitWidth + 22
+                            Rectangle { id: todayBtn
+                                width: todayText.implicitWidth + 22
                                 height: Theme.iconButtonH; radius: Theme.radiusCard
                                 color: todayArea.containsMouse ? Theme.hover : "transparent"
+                                border.color: todayBtn.activeFocus
+                                              ? Theme.accent : "transparent"
+                                border.width: todayBtn.activeFocus ? 2 : 0
+                                objectName: "localFocus"; activeFocusOnTab: true
+                                scale: todayArea.pressed && !Theme.reduceMotion
+                                       ? Theme.pressScale : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion
+                                              ? 0 : Theme.pressMs
+                                    easing.type: Easing.OutCubic } }
+                                Keys.onSpacePressed: win.goToday()
+                                Keys.onReturnPressed: win.goToday()
                                 Text { id: todayText; anchors.centerIn: parent
                                     text: qsTr("Today"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.callout
                                     font.weight: Font.DemiBold }
                                 MouseArea { id: todayArea; anchors.fill: parent
-                                    hoverEnabled: true; onClicked: win.goToday() }
+                                    hoverEnabled: true
+                                    onClicked: { todayBtn.forceActiveFocus()
+                                                 win.goToday() } }
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("Today") } }
+                                Accessible.name: qsTr("Today")
+                                Accessible.onPressAction: win.goToday() } }
                         GlassGroup {
                             GlassIconButton { icon: "chevron-right"; label: qsTr("Next")
                                 onClicked: win.shiftPeriod(1) } } } }
@@ -1544,7 +1715,8 @@ GlassWindow {
                                         Text { anchors.centerIn: parent
                                                text: dh.modelData.day
                                                color: dh.modelData.isToday ? "white" : Theme.text
-                                               font.family: Theme.font; font.pixelSize: 14
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.title3
                                                font.weight: dh.modelData.isToday
                                                             ? Font.DemiBold : Font.Normal } } }
                                 MouseArea { id: dhArea; anchors.fill: parent
@@ -1779,7 +1951,22 @@ GlassWindow {
                                 width: agendaCol.width; radius: Theme.radiusCard
                                 color: cardArea.containsMouse
                                        ? Theme.capsuleHover : Theme.capsule
-                                border.width: 0
+                                border.color: card.activeFocus ? Theme.accent
+                                                               : "transparent"
+                                border.width: card.activeFocus ? 2 : 0
+                                objectName: "localFocus"; activeFocusOnTab: true
+                                scale: cardArea.pressed && !Theme.reduceMotion
+                                       ? 0.99 : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion
+                                              ? 0 : Theme.pressMs
+                                    easing.type: Easing.OutCubic } }
+                                Keys.onSpacePressed: win.openEdit(card.modelData)
+                                Keys.onReturnPressed: win.openEdit(card.modelData)
+                                Accessible.role: Accessible.Button
+                                Accessible.name: card.modelData.title
+                                Accessible.description: win.timeRange(card.modelData)
+                                Accessible.onPressAction: win.openEdit(card.modelData)
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
                                 height: cardCol.implicitHeight + 22
@@ -1794,7 +1981,7 @@ GlassWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 2
                                     Text { text: card.modelData.title; color: Theme.text
-                                           font.family: Theme.font; font.pixelSize: 14
+                                           font.family: Theme.font; font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold; wrapMode: Text.Wrap
                                            maximumLineCount: 2
                                            elide: Text.ElideRight
@@ -1835,7 +2022,8 @@ GlassWindow {
                                            width: parent.width } }
                                 MouseArea { id: cardArea; anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: win.openEdit(card.modelData) } } }
+                                    onClicked: { card.forceActiveFocus()
+                                                 win.openEdit(card.modelData) } } } }
                     } }
             }
         }
@@ -1879,13 +2067,32 @@ GlassWindow {
                                     implicitWidth: 26; implicitHeight: 24
                                     onClicked: win.shiftPeriod(-1) } }
                             GlassGroup { pad: 2
-                                Rectangle { width: 52; height: 24; radius: 12
+                                Rectangle { id: insTodayBtn; width: 52; height: 24; radius: 12
                                     color: insTodayArea.containsMouse ? Theme.hover : "transparent"
+                                    border.color: insTodayBtn.activeFocus
+                                                  ? Theme.accent : "transparent"
+                                    border.width: insTodayBtn.activeFocus ? 2 : 0
+                                    objectName: "localFocus"
+                                    activeFocusOnTab: true
+                                    scale: insTodayArea.pressed
+                                           && !Theme.reduceMotion
+                                           ? Theme.pressScale : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.reduceMotion
+                                                  ? 0 : Theme.pressMs
+                                        easing.type: Easing.OutCubic } }
+                                    Keys.onSpacePressed: win.goToday()
+                                    Keys.onReturnPressed: win.goToday()
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Today")
+                                    Accessible.onPressAction: win.goToday()
                                     Text { anchors.centerIn: parent; text: qsTr("Today")
                                         color: Theme.text; font.family: Theme.font
                                         font.pixelSize: Theme.callout; font.weight: Font.DemiBold }
                                     MouseArea { id: insTodayArea; anchors.fill: parent
-                                        hoverEnabled: true; onClicked: win.goToday() } } }
+                                        hoverEnabled: true
+                                        onClicked: { insTodayBtn.forceActiveFocus()
+                                                     win.goToday() } } } }
                             GlassGroup { pad: 2
                                 GlassIconButton { icon: "chevron-right"; label: qsTr("Next")
                                     implicitWidth: 26; implicitHeight: 24
@@ -1899,6 +2106,27 @@ GlassWindow {
                                            {label: qsTr("Reminder"), value: "reminder"}]
                             Rectangle { id: typeSeg; required property var modelData
                                 width: (parent.width - 2) / 2; height: parent.height; radius: 12
+                                border.color: typeSeg.activeFocus
+                                              ? Theme.accent : "transparent"
+                                border.width: typeSeg.activeFocus ? 2 : 0
+                                objectName: "localFocus"; activeFocusOnTab: true
+                                scale: typeSegArea.pressed
+                                       && !Theme.reduceMotion
+                                       ? Theme.pressScale : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion
+                                              ? 0 : Theme.pressMs
+                                    easing.type: Easing.OutCubic } }
+                                Keys.onSpacePressed:
+                                    win.editorType = typeSeg.modelData.value
+                                Keys.onReturnPressed:
+                                    win.editorType = typeSeg.modelData.value
+                                Accessible.role: Accessible.Button
+                                Accessible.name: typeSeg.modelData.label
+                                Accessible.selected:
+                                    win.editorType === typeSeg.modelData.value
+                                Accessible.onPressAction:
+                                    win.editorType = typeSeg.modelData.value
                                 color: win.editorType === typeSeg.modelData.value ? win.calRed
                                      : typeSegArea.containsMouse ? Theme.hover
                                                                  : "transparent"
@@ -1909,7 +2137,8 @@ GlassWindow {
                                     font.weight: Font.DemiBold }
                                 MouseArea { id: typeSegArea; anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: win.editorType = typeSeg.modelData.value } } } } }
+                                    onClicked: { typeSeg.forceActiveFocus()
+                                        win.editorType = typeSeg.modelData.value } } } } } }
                 // Title / calendar picker / location card
                 GlassPanel { width: parent.width; radius: Theme.radiusCard; color: Theme.capsule; border.width: 0
                     height: titleCol.implicitHeight + 24
@@ -2431,6 +2660,19 @@ GlassWindow {
             Repeater { model: win.pickerOptions
                 Rectangle { id: pickOpt; required property var modelData
                     width: parent.width; height: 30; radius: Theme.radiusRow
+                    border.color: pickOpt.activeFocus ? Theme.accent
+                                                      : "transparent"
+                    border.width: pickOpt.activeFocus ? 2 : 0
+                    objectName: "localFocus"; activeFocusOnTab: true
+                    function activate() {
+                        win[win.pickerProp] = pickOpt.modelData.value
+                        pickerPop.close() }
+                    Keys.onSpacePressed: pickOpt.activate()
+                    Keys.onReturnPressed: pickOpt.activate()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: pickOpt.modelData.label
+                    Accessible.selected: pickOpt.current
+                    Accessible.onPressAction: pickOpt.activate()
                     readonly property bool current:
                         win.pickerProp === "editorColor"
                             ? win.editorColor === pickOpt.modelData.value
@@ -2455,9 +2697,7 @@ GlassWindow {
                         anchors.verticalCenter: parent.verticalCenter }
                     MouseArea { id: pickOptArea; anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: {
-                            win[win.pickerProp] = pickOpt.modelData.value
-                            pickerPop.close() } } } } } }
+                        onClicked: pickOpt.activate() } } } } }
 
     // ---- time-zone picker popover (searchable IANA list) --------------
     GlassPopover { id: tzPop; panelWidth: 320; panelHeight: 430
@@ -2479,6 +2719,19 @@ GlassWindow {
                 delegate: Rectangle { id: tzOpt
                     required property var modelData
                     width: tzList.width; height: 30; radius: Theme.radiusRow
+                    border.color: tzOpt.activeFocus ? Theme.accent
+                                                    : "transparent"
+                    border.width: tzOpt.activeFocus ? 2 : 0
+                    objectName: "localFocus"; activeFocusOnTab: true
+                    function activate() {
+                        win.setEditingZone(tzOpt.modelData.id)
+                        tzPop.close() }
+                    Keys.onSpacePressed: tzOpt.activate()
+                    Keys.onReturnPressed: tzOpt.activate()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: tzOpt.modelData.label
+                    Accessible.selected: tzOpt.current
+                    Accessible.onPressAction: tzOpt.activate()
                     readonly property bool current:
                         win.editingTzid === tzOpt.modelData.id
                     color: tzOptArea.containsMouse ? Theme.hover
@@ -2501,9 +2754,7 @@ GlassWindow {
                         anchors.verticalCenter: parent.verticalCenter }
                     MouseArea { id: tzOptArea; anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: {
-                            win.setEditingZone(tzOpt.modelData.id)
-                            tzPop.close() } } } } } }
+                        onClicked: tzOpt.activate() } } } } }
 
     // ---- right-click context menu (FIRST; inspector only after click) ----
     MouseArea { anchors.fill: parent; z: 190; visible: win.ctxOpen
@@ -2527,7 +2778,7 @@ GlassWindow {
             easing.type: Easing.OutCubic } }
         x: Math.max(6, Math.min(win.ctxX, win.width - 196))
         y: Math.max(6, Math.min(win.ctxY, win.height - 150))
-        width: 188; height: 118; radius: Theme.radiusMenu; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        width: 188; height: 118; radius: Theme.radiusMenu; color: Theme.panelColor
         border.color: Theme.hairline; border.width: 1
         Column { anchors.fill: parent; anchors.margins: 6; spacing: 2
             Repeater { model: [
@@ -2540,19 +2791,31 @@ GlassWindow {
                     readonly property bool hot: ctxRow.modelData.enabled
                         && win.ctxHighlight === ctxRow.index
                     color: ctxRow.hot ? win.calRed : "transparent"
-                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: ctxRow.modelData.label
+                    Accessible.description: ctxRow.modelData.enabled
+                        ? "" : qsTr("Not available")
+                    Accessible.onPressAction: if (ctxRow.modelData.enabled) {
+                        win.ctxOpen = false
+                        win.editorType = ctxRow.modelData.id
+                        if (win.viewMode !== "day") win.viewMode = "day"
+                        win.selectDate(win.ctxDate)
+                        win.openNew(win.ctxDate, win.ctxTime) }
                     GlassIcon { name: ctxRow.modelData.icon; width: 15; height: 15
                         anchors.left: parent.left; anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         color: ctxRow.hot ? "white"
-                             : ctxRow.modelData.enabled ? Theme.text : Theme.muted }
+                             : ctxRow.modelData.enabled ? Theme.text
+                                                        : Theme.disabledText }
                     Text { anchors.left: parent.left; anchors.leftMargin: 32
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: ctxRow.modelData.label
                         color: ctxRow.hot ? "white"
-                             : ctxRow.modelData.enabled ? Theme.text : Theme.muted
+                             : ctxRow.modelData.enabled ? Theme.text
+                                                        : Theme.disabledText
                         font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     MouseArea { id: ctxArea; anchors.fill: parent; hoverEnabled: true
                         enabled: ctxRow.modelData.enabled

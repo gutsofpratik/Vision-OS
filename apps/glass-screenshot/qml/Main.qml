@@ -298,6 +298,8 @@ GlassWindow {
             Image { id: shotImg; anchors.fill: parent; anchors.margins: 1
                     fillMode: Image.PreserveAspectFit; asynchronous: true
                     source: Shot.lastFile ? "file://" + Shot.lastFile : ""
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: Shot.lastName
                     onSourceChanged: { win.strokes = []; win.redoStack = []
                                        win.textDraft = null
                                        win.cropSel = { x: 0, y: 0, w: 1, h: 1 }
@@ -310,7 +312,7 @@ GlassWindow {
                          detail: qsTr("Choose a mode and Capture, open an existing image, or pick a recent capture below.") }
             Rectangle { anchors.centerIn: parent; width: 92; height: 92
                         radius: 46; visible: Shot.busy && win.countdown > 0
-                        color: Theme.glassStrong
+                        color: Theme.panelColor
                         border.width: 1; border.color: Theme.hairline
                 Text { id: countdownNum
                        anchors.centerIn: parent; text: win.countdown
@@ -344,7 +346,7 @@ GlassWindow {
                             ctx.globalAlpha = 1
                             ctx.fillStyle = s.color
                             ctx.font = "600 " + (15 + s.width * 3)
-                                       + "px sans-serif"
+                                       + "px " + Theme.font
                             ctx.fillText(s.text, pts[0].x, pts[0].y)
                             continue
                         }
@@ -742,7 +744,7 @@ GlassWindow {
                          anchors.bottom: parent.bottom
                          anchors.bottomMargin: Shot.lastFile.length > 0 ? 14 : 4
                          Behavior on anchors.bottomMargin { NumberAnimation {
-                             duration: Theme.fadeMs
+                             duration: Theme.springMs
                              easing.type: Easing.OutCubic } }
                          pad: 6; implicitHeight: 44
                 GlassSegmented { id: toolSeg; equalWidths: false
@@ -761,22 +763,28 @@ GlassWindow {
                 Row { visible: win.tool !== "crop"
                     anchors.verticalCenter: parent.verticalCenter; spacing: 6
                     leftPadding: 6; rightPadding: 6
-                    Repeater { model: ["#e5484d", "#e8b93e", "#46b96a",
-                                       "#0a84ff", "#ffffff", "#1c1c20"]
+                    Repeater { model: [
+                            { hex: "#e5484d", name: qsTr("Red") },
+                            { hex: "#e8b93e", name: qsTr("Yellow") },
+                            { hex: "#46b96a", name: qsTr("Green") },
+                            { hex: "#0a84ff", name: qsTr("Blue") },
+                            { hex: "#ffffff", name: qsTr("White") },
+                            { hex: "#1c1c20", name: qsTr("Black") } ]
                         delegate: Rectangle { id: swatch
-                            required property string modelData
+                            required property var modelData
                             width: 20; height: 20; radius: 10
-                            color: swatch.modelData
+                            color: swatch.modelData.hex
                             objectName: "localFocus"
                             activeFocusOnTab: true
-                            Keys.onSpacePressed: win.ink = swatch.modelData
-                            Keys.onReturnPressed: win.ink = swatch.modelData
+                            Keys.onSpacePressed: win.ink = swatch.modelData.hex
+                            Keys.onReturnPressed: win.ink = swatch.modelData.hex
+                            Keys.onEnterPressed: win.ink = swatch.modelData.hex
                             border.width: swatch.activeFocus ? 3 : 1
                             border.color: swatch.activeFocus
                                           ? Theme.accent : Theme.hairline
                             scale: swatchArea.containsMouse
                                    && !Theme.reduceMotion ? 1.18
-                                   : (win.ink === swatch.modelData ? 1.1 : 1)
+                                   : (win.ink === swatch.modelData.hex ? 1.1 : 1)
                             Behavior on scale { NumberAnimation {
                                 duration: Theme.fadeMs
                                 easing.type: Easing.OutCubic } }
@@ -784,16 +792,19 @@ GlassWindow {
                                 width: 24; height: 24; radius: 12
                                 color: "transparent"; border.width: 2
                                 border.color: Theme.accent
-                                opacity: win.ink === swatch.modelData ? 1 : 0
+                                opacity: win.ink === swatch.modelData.hex ? 1 : 0
                                 Behavior on opacity { NumberAnimation {
                                     duration: Theme.fadeMs } } }
                             anchors.verticalCenter: parent.verticalCenter
                             MouseArea { id: swatchArea; anchors.fill: parent
                                         anchors.margins: -3; hoverEnabled: true
-                                        onClicked: win.ink = swatch.modelData }
+                                        onClicked: win.ink = swatch.modelData.hex }
                             Accessible.role: Accessible.RadioButton
-                            Accessible.name: swatch.modelData
-                            Accessible.checked: win.ink === swatch.modelData } } }
+                            Accessible.name: qsTr("%1 ink")
+                                .arg(swatch.modelData.name)
+                            Accessible.checked: win.ink === swatch.modelData.hex
+                            Accessible.onPressAction:
+                                win.ink = swatch.modelData.hex } } }
                 Rectangle { visible: win.tool !== "crop"
                             width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
@@ -808,12 +819,12 @@ GlassWindow {
                 Rectangle { visible: win.tool !== "crop"
                             width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
-GlassIconButton { id: undoBtn; icon: "undo"
+                GlassIconButton { id: undoBtn; icon: "undo"
                                   label: qsTr("Undo")
                                   anchors.verticalCenter: parent.verticalCenter
                                   enabled: win.strokes.length > 0
                                   onClicked: win.undoMark() }
-GlassIconButton { icon: "redo"; label: qsTr("Redo")
+                GlassIconButton { icon: "redo"; label: qsTr("Redo")
                                   anchors.verticalCenter: parent.verticalCenter
                                   enabled: win.redoStack.length > 0
                                   onClicked: win.redoMark() }
@@ -834,23 +845,9 @@ GlassIconButton { icon: "redo"; label: qsTr("Redo")
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
                 GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                    Rectangle { id: refreshRecentsBtn
-                        width: 34; height: 28; radius: 14
-                        objectName: "localFocus"
-                        activeFocusOnTab: true
-                        Keys.onSpacePressed: Shot.refreshRecents()
-                        Keys.onReturnPressed: Shot.refreshRecents()
-                        border.width: refreshRecentsBtn.activeFocus ? 2 : 0
-                        border.color: Theme.accent
-                        color: recentsArea.containsMouse ? Theme.hover : "transparent"
-                        GlassIcon { anchors.centerIn: parent; name: "refresh"
-                            width: Theme.iconGlyph; height: Theme.iconGlyph
-                            color: Theme.text }
-                        MouseArea { id: recentsArea; anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: Shot.refreshRecents() }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Refresh recents") } } }
+                    GlassIconButton { icon: "refresh"
+                        label: qsTr("Refresh recents")
+                        onClicked: Shot.refreshRecents() } } }
             Row { anchors.right: parent.right; spacing: 8
                   anchors.verticalCenter: parent.verticalCenter
                 GlassTextField { id: openField; width: 196
@@ -885,19 +882,32 @@ GlassIconButton { icon: "redo"; label: qsTr("Redo")
                                     recent.modelData.path)
                                 Keys.onReturnPressed: Shot.openExisting(
                                     recent.modelData.path)
+                                Keys.onEnterPressed: Shot.openExisting(
+                                    recent.modelData.path)
                                 Accessible.role: Accessible.Button
                                 Accessible.name: recent.modelData.name
+                                Accessible.checked: Shot.lastFile
+                                                    === recent.modelData.path
+                                Accessible.onPressAction: Shot.openExisting(
+                                    recent.modelData.path)
                                 border.width: recentCard.activeFocus
                                               || Shot.lastFile
                                               === recent.modelData.path ? 3 : 1
                                 border.color: recentCard.activeFocus
                                               || Shot.lastFile
                                               === recent.modelData.path
-                                              ? Theme.accent : Theme.hairline
-                                scale: recentArea.containsMouse
-                                       && !Theme.reduceMotion ? 0.98 : 1
+                                              ? Theme.accent
+                                              : recentArea.containsMouse
+                                              ? Theme.muted : Theme.hairline
+                                Behavior on border.color {
+                                    ColorAnimation {
+                                        duration: Theme.fadeMs } }
+                                scale: recentArea.pressed
+                                       && !Theme.reduceMotion
+                                       ? Theme.pressScale : 1
                                 Behavior on scale { NumberAnimation {
-                                    duration: Theme.fadeMs
+                                    duration: Theme.reduceMotion
+                                              ? 0 : Theme.pressMs
                                     easing.type: Easing.OutCubic } }
                         Image { anchors.fill: parent; anchors.margins: 1
                                 fillMode: Image.PreserveAspectCrop
@@ -1001,22 +1011,35 @@ GlassIconButton { icon: "redo"; label: qsTr("Redo")
                     Accessible.checked: locRow.modelData.checked
                     Keys.onSpacePressed: Shot.setSaveLocation(locRow.modelData.key)
                     Keys.onReturnPressed: Shot.setSaveLocation(locRow.modelData.key)
+                    Keys.onEnterPressed: Shot.setSaveLocation(locRow.modelData.key)
+                    Accessible.onPressAction:
+                        Shot.setSaveLocation(locRow.modelData.key)
                     border.width: locRow.activeFocus ? 2 : 0
                     border.color: Theme.accent
-                    color: locArea.containsMouse ? Theme.hover : "transparent"
+                    color: locArea.pressed ? Theme.selection
+                         : locArea.containsMouse ? Theme.hover
+                                                 : "transparent"
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
                     GlassIcon { visible: locRow.modelData.checked
                            anchors.left: parent.left; anchors.leftMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            name: "check"; width: 14; height: 14
                            color: Theme.accent }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 30
+                    Text { id: locLabel
+                           anchors.left: parent.left; anchors.leftMargin: 30
+                           anchors.right: locDir.left
+                           anchors.rightMargin: 8
+                           elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: locRow.modelData.label; color: Theme.text
                            font.family: Theme.font
                            font.pixelSize: Theme.callout }
-                    Text { anchors.right: parent.right; anchors.rightMargin: 8
+                    Text { id: locDir
+                           anchors.right: parent.right; anchors.rightMargin: 8
                            anchors.verticalCenter: parent.verticalCenter
-                           width: 150; elide: Text.ElideLeft
+                           width: Math.min(implicitWidth, 150)
+                           elide: Text.ElideLeft
                            horizontalAlignment: Text.AlignRight
                            text: locRow.modelData.dir; color: Theme.muted
                            font.family: Theme.font
@@ -1031,27 +1054,39 @@ GlassIconButton { icon: "redo"; label: qsTr("Redo")
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Other Folder…")
-                Keys.onSpacePressed: customFolderDialog.open()
-                Keys.onReturnPressed: customFolderDialog.open()
+                Keys.onSpacePressed: otherFolderRow.pick()
+                Keys.onReturnPressed: otherFolderRow.pick()
+                Keys.onEnterPressed: otherFolderRow.pick()
+                function pick() { optionsPopover.close()
+                                  customFolderDialog.open() }
+                Accessible.onPressAction: otherFolderRow.pick()
                 border.width: otherFolderRow.activeFocus ? 2 : 0
                 border.color: Theme.accent
-                color: otherArea.containsMouse ? Theme.hover : "transparent"
+                color: otherArea.pressed ? Theme.selection
+                     : otherArea.containsMouse ? Theme.hover
+                                               : "transparent"
+                Behavior on color { ColorAnimation {
+                    duration: Theme.fadeMs } }
                 Text { anchors.left: parent.left; anchors.leftMargin: 30
+                       anchors.right: otherDir.left
+                       anchors.rightMargin: 8
+                       elide: Text.ElideRight
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Other Folder…"); color: Theme.text
                        font.family: Theme.font
                        font.pixelSize: Theme.callout }
-                Text { anchors.right: parent.right; anchors.rightMargin: 8
+                Text { id: otherDir
+                       anchors.right: parent.right; anchors.rightMargin: 8
                        anchors.verticalCenter: parent.verticalCenter
-                       width: 150; elide: Text.ElideLeft
+                       width: Math.min(implicitWidth, 150)
+                       elide: Text.ElideLeft
                        horizontalAlignment: Text.AlignRight
                        text: Shot.customDir; color: Theme.muted
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead }
                 MouseArea { id: otherArea; anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: { optionsPopover.close()
-                                         customFolderDialog.open() } } }
+                            onClicked: otherFolderRow.pick() } }
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
             Item { width: parent.width; height: 38
@@ -1097,6 +1132,7 @@ GlassIconButton { icon: "redo"; label: qsTr("Redo")
                anchors.verticalCenter: parent.verticalCenter
                width: 7; height: 7; radius: 3.5
                color: Shot.isError ? Theme.danger : "#46b96a"
+               border.width: 1; border.color: Theme.hairline
                Behavior on color { ColorAnimation { duration: Theme.fadeMs } } }
         Text { anchors.left: statusDot.right; anchors.leftMargin: 8
                anchors.right: parent.right; anchors.rightMargin: 20

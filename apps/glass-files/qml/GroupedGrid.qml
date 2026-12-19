@@ -16,7 +16,7 @@ Item {
     id: root
     required property var view
     property int itemWidth: 104
-    property int itemHeight: 100
+    property int itemHeight: 112
     property int cellSpacing: 8
     property int thumbHeight: 56
     property int iconSize: 52
@@ -58,6 +58,7 @@ Item {
                     required property var modelData
                     Layout.fillWidth: true; spacing: 8
                     Text { text: sec.modelData.label
+                        Layout.fillWidth: true; elide: Text.ElideRight
                         leftPadding: 4
                         color: Theme.muted
                         font.family: Theme.font

@@ -658,7 +658,8 @@ GlassWindow {
                ? Theme.pressScale : 1
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80 } }
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        Rectangle { anchors.fill: parent; radius: parent.radius
+        Rectangle { anchors.fill: parent; anchors.margins: 1
+                    radius: Math.max(0, parent.radius - 1)
                     color: Theme.dark ? "white" : "black"
                     opacity: keyArea.containsMouse && !keyArea.pressed && key.keyEnabled
                              ? (Theme.dark ? 0.10 : 0.06) : 0
@@ -682,7 +683,14 @@ GlassWindow {
                     enabled: key.keyEnabled
                     onClicked: key.tapped(key.act) }
         Accessible.role: Accessible.Button
-        Accessible.name: key.act === "back" ? qsTr("Delete") : key.label
+        Accessible.name: key.act === "back" ? qsTr("Delete")
+            : key.act === "eq" ? qsTr("Equals")
+            : key.act === "ac" ? qsTr("All clear")
+            : key.act === "neg" ? qsTr("Plus or minus")
+            : key.act === "enter" ? qsTr("Enter") : key.label
+        Accessible.description: key.keyEnabled ? ""
+            : qsTr("Not available in this base")
+        Accessible.onPressAction: if (key.keyEnabled) key.tapped(key.act)
     }
 
     component UnitRow: Rectangle {
@@ -720,6 +728,10 @@ GlassWindow {
         MouseArea { id: unitArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: unitRow.tapped() }
         Accessible.role: Accessible.ListItem; Accessible.name: unitRow.name
+        Accessible.selected: unitRow.selected
+        Accessible.description: unitRow.symbol
+        Accessible.onPressAction: { unitRow.tapped()
+                                    convertInput.forceActiveFocus() }
     }
 
     // Small glass capsule button (sidebar toggle, programmer toggles).
@@ -754,6 +766,8 @@ GlassWindow {
         MouseArea { id: capArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: cap.tapped() }
         Accessible.role: Accessible.Button; Accessible.name: cap.label
+        Accessible.selected: cap.selected
+        Accessible.onPressAction: cap.activate()
     }
 
     // ================= top bar =================
@@ -792,9 +806,13 @@ GlassWindow {
                         width: Theme.iconGlyph; height: Theme.iconGlyph
                         color: win.showTape ? Theme.accent : Theme.text }
             MouseArea { id: sidebarArea; anchors.fill: parent; hoverEnabled: true
-                        onClicked: { win.showTape = !win.showTape
+                        onClicked: { sidebarBtn.forceActiveFocus()
+                                     win.showTape = !win.showTape
                                      win.applySize(); win.savePrefs() } }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("History")
+            Accessible.selected: win.showTape
+            Accessible.onPressAction: { win.showTape = !win.showTape
+                                        win.applySize(); win.savePrefs() }
         }
         Text { anchors.left: sidebarBtn.right; anchors.leftMargin: 12
                anchors.verticalCenter: parent.verticalCenter
@@ -827,9 +845,13 @@ GlassWindow {
                         width: Theme.iconGlyph; height: Theme.iconGlyph
                         color: modeMenu.shown ? Theme.accent : Theme.text }
             MouseArea { id: modeArea; anchors.fill: parent; hoverEnabled: true
-                        onClicked: modeMenu.shown ? modeMenu.close()
-                                                   : win.openMenu() }
+                        onClicked: { modeBtn.forceActiveFocus()
+                                     modeMenu.shown ? modeMenu.close()
+                                                    : win.openMenu() } }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Mode")
+            Accessible.selected: modeMenu.shown
+            Accessible.onPressAction: modeMenu.shown ? modeMenu.close()
+                                                      : win.openMenu()
         }
     }
 
@@ -877,6 +899,25 @@ GlassWindow {
                                 required property int index
                                 width: tapeList.width; height: 52; radius: Theme.radiusRow
                                 color: tapeArea.containsMouse ? Theme.hover : "transparent"
+                                border.color: tapeRow.activeFocus
+                                              ? Theme.accent : "transparent"
+                                border.width: tapeRow.activeFocus ? 2 : 0
+                                objectName: "localFocus"
+                                activeFocusOnTab: true
+                                function activate() {
+                                    win.setMode("basic")
+                                    win.expr = String(tapeRow.modelData.result)
+                                        .replace(/,/g, "").replace(/ [^0-9.]+$/, "")
+                                    win.justEvaluated = false
+                                    win.refreshPreview()
+                                    keyCatcher.forceActiveFocus() }
+                                Keys.onSpacePressed: tapeRow.activate()
+                                Keys.onReturnPressed: tapeRow.activate()
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Reuse result %1")
+                                    .arg(tapeRow.modelData.result)
+                                Accessible.description: tapeRow.modelData.expr
+                                Accessible.onPressAction: tapeRow.activate()
                                 Column { anchors.left: parent.left; anchors.leftMargin: 10
                                          anchors.right: parent.right; anchors.rightMargin: 30
                                          anchors.verticalCenter: parent.verticalCenter; spacing: 2
@@ -893,22 +934,46 @@ GlassWindow {
                                            font.weight: Font.Medium } }
                                 Rectangle { anchors.right: parent.right; anchors.rightMargin: 6
                                             anchors.top: parent.top; anchors.topMargin: 6
+                                            id: tapeDelete
                                             width: 20; height: 20; radius: 10; z: 2
-                                            color: Theme.capsule
+                                            color: tapeDeleteArea.containsMouse
+                                                   ? Theme.capsuleHover
+                                                   : Theme.capsule
+                                            border.color: tapeDelete.activeFocus
+                                                          ? Theme.accent
+                                                          : "transparent"
+                                            border.width: tapeDelete.activeFocus
+                                                          ? 2 : 0
                                             visible: tapeArea.containsMouse
+                                                     || tapeDelete.activeFocus
+                                            objectName: "localFocus"
+                                            activeFocusOnTab: true
+                                            scale: tapeDeleteArea.pressed
+                                                   && !Theme.reduceMotion
+                                                   ? Theme.pressScaleIcon : 1
+                                            Behavior on scale { NumberAnimation {
+                                                duration: Theme.reduceMotion
+                                                          ? 0 : Theme.pressMs
+                                                easing.type: Easing.OutCubic } }
+                                            Keys.onSpacePressed:
+                                                Calc.removeTape(tapeRow.index)
+                                            Keys.onReturnPressed:
+                                                Calc.removeTape(tapeRow.index)
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: qsTr("Remove %1 from history")
+                                                .arg(tapeRow.modelData.result)
+                                            Accessible.onPressAction:
+                                                Calc.removeTape(tapeRow.index)
                                     GlassIcon { anchors.centerIn: parent
                                            name: "x"; width: 11; height: 11
                                            color: Theme.muted }
-                                    MouseArea { anchors.fill: parent; anchors.margins: -4
+                                    MouseArea { id: tapeDeleteArea
+                                        anchors.fill: parent; anchors.margins: -4
+                                        hoverEnabled: true
                                         onClicked: Calc.removeTape(tapeRow.index) } }
                                 MouseArea { id: tapeArea; anchors.fill: parent
                                             hoverEnabled: true; z: -1
-                                    onClicked: {
-                                        win.setMode("basic")
-                                        win.expr = String(tapeRow.modelData.result)
-                                            .replace(/,/g, "").replace(/ [^0-9.]+$/, "")
-                                        win.justEvaluated = false; win.refreshPreview()
-                                        keyCatcher.forceActiveFocus() } } } } } } }
+                                    onClicked: tapeRow.activate() } } } } } }
         }
 
         Item {
@@ -1002,6 +1067,25 @@ GlassWindow {
                                                           + index)
                                                    width: (calcCol.width - 70) / 32
                                                    height: 17
+                                                Rectangle { anchors.fill: parent
+                                                    radius: Theme.radiusChip
+                                                    color: bitArea.containsMouse
+                                                           && bitCell.bit < 32
+                                                           ? Theme.hover
+                                                           : "transparent"
+                                                    Behavior on color {
+                                                        ColorAnimation {
+                                                            duration: Theme.hoverMs } } }
+                                                Accessible.role: Accessible.CheckBox
+                                                Accessible.name: qsTr("Bit %1")
+                                                    .arg(bitCell.bit)
+                                                Accessible.checked: bitCell.bit < 32
+                                                    && ((win.progValue >>> bitCell.bit) & 1) === 1
+                                                Accessible.description: bitCell.bit >= 32
+                                                    ? qsTr("Not used in 32-bit values") : ""
+                                                Accessible.onPressAction:
+                                                    if (bitCell.bit < 32)
+                                                        win.progToggleBit(bitCell.bit)
                                                 Text { anchors.centerIn: parent
                                                        text: bitCell.bit < 32
                                                            && ((win.progValue >>> bitCell.bit) & 1) ? "1" : "0"
@@ -1009,7 +1093,9 @@ GlassWindow {
                                                        opacity: bitCell.bit >= 32 ? 0.45
                                                               : text === "1" ? 1 : 0.75
                                                        font.family: Theme.monoFont; font.pixelSize: Theme.subhead }
-                                                MouseArea { anchors.fill: parent
+                                                MouseArea { id: bitArea
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
                                                             enabled: bitCell.bit < 32
                                                             onClicked: win.progToggleBit(bitCell.bit) } } } } }
                             }
@@ -1078,7 +1164,7 @@ GlassWindow {
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Rectangle { width: parent.width; height: 52; radius: Theme.radiusMedia
-                                        color: Theme.content
+                                        color: Theme.contentGlass
                                         border.color: convertInput.activeFocus
                                             ? Theme.accent : Theme.separator
                                         border.width: 1
@@ -1128,9 +1214,11 @@ GlassWindow {
                                 swapGlyph.spin += 180
                                 var t = win.fromUnit; win.fromUnit = win.toUnit
                                 win.toUnit = t; win.doConvert(false) }
-                            onClicked: doSwap() }
+                            onClicked: { parent.forceActiveFocus()
+                                         doSwap() } }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Swap units") }
+                        Accessible.name: qsTr("Swap units")
+                        Accessible.onPressAction: swapArea.doSwap() }
                     Rectangle { anchors.right: parent.right
                                 width: (parent.width - 56) / 2; height: parent.height
                                 radius: Theme.radiusCard; color: Theme.grouped
@@ -1139,7 +1227,7 @@ GlassWindow {
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Rectangle { width: parent.width; height: 52; radius: Theme.radiusMedia
-                                        color: Theme.content
+                                        color: Theme.contentGlass
                                         border.color: Theme.separator; border.width: 1
                                 Text { anchors.left: parent.left; anchors.leftMargin: 14
                                        anchors.verticalCenter: parent.verticalCenter
@@ -1291,11 +1379,29 @@ GlassWindow {
                                                // unit included ("3.106… mi",
                                                // "22.22… °C"); errors/notes
                                                // are not copyable results.
+                                               font.underline:
+                                                   answerArea.containsMouse
+                                                   || answerText.activeFocus
+                                               objectName: "localFocus"
+                                               activeFocusOnTab:
+                                                   modelData.startsWith("= ")
+                                               Keys.onSpacePressed:
+                                                   Calc.copyText(
+                                                       answerText.modelData.substring(2))
+                                               Keys.onReturnPressed:
+                                                   Calc.copyText(
+                                                       answerText.modelData.substring(2))
                                                Accessible.role: Accessible.Button
                                                Accessible.name: modelData.startsWith("= ")
                                                    ? qsTr("Copy answer %1").arg(modelData.substring(2))
                                                    : modelData
-                                               MouseArea { anchors.fill: parent
+                                               Accessible.onPressAction:
+                                                   if (answerText.modelData.startsWith("= "))
+                                                       Calc.copyText(
+                                                           answerText.modelData.substring(2))
+                                               MouseArea { id: answerArea
+                                                   anchors.fill: parent
+                                                   hoverEnabled: true
                                                    enabled: answerText.modelData.startsWith("= ")
                                                    cursorShape: Qt.PointingHandCursor
                                                    onClicked: Calc.copyText(
@@ -1352,6 +1458,7 @@ GlassWindow {
     GlassSheet { id: graphSheet; title: qsTr("Graph")
                  sheetWidth: 520; sheetHeight: 470
         Column { anchors.fill: parent; spacing: 10
+          // Opaque on purpose: this card is grabbed as the exported PNG.
           Rectangle { id: graphCard; width: parent.width
                       height: graphCol.implicitHeight + 28
                       radius: Theme.radiusCard; color: Theme.content

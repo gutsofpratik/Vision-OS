@@ -121,13 +121,16 @@ GlassWindow {
         property bool enabled: true
         property bool danger: false
         property bool selected: false
+        property string accessibleName: ""
+        property string why: ""
         signal clicked()
         width: 58; height: 62
         objectName: "localFocus"
         activeFocusOnTab: ta.enabled
         Keys.onSpacePressed: if (ta.enabled) ta.clicked()
         Keys.onReturnPressed: if (ta.enabled) ta.clicked()
-        Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
+        Rectangle { anchors.fill: parent; anchors.margins: 1
+                    radius: Theme.radiusCard
                     color: "transparent"
                     visible: ta.activeFocus
                     border.width: 2; border.color: Theme.accent }
@@ -137,9 +140,10 @@ GlassWindow {
         Behavior on scale { NumberAnimation { duration: Theme.pressMs
                                               easing.type: Easing.OutCubic } }
         Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter; y: 2
+            anchors.horizontalCenter: parent.horizontalCenter; y: 4
             width: 34; height: 34; radius: 17
             color: !ta.enabled ? Theme.disabledCapsule
+                 : taArea.pressed ? Theme.selection
                  : ta.selected ? Theme.selection
                  : (taArea.containsMouse ? Theme.capsuleHover
                                          : Theme.capsule)
@@ -151,7 +155,7 @@ GlassWindow {
                              : ta.danger ? Theme.danger
                              : ta.selected ? Theme.accent : Theme.text }
         }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 40
+        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 42
                width: parent.width; elide: Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
                text: ta.label
@@ -160,7 +164,11 @@ GlassWindow {
                font.pixelSize: Theme.subhead }
         MouseArea { id: taArea; anchors.fill: parent; hoverEnabled: true
                     enabled: ta.enabled; onClicked: ta.clicked() }
-        Accessible.role: Accessible.Button; Accessible.name: ta.label
+        Accessible.role: Accessible.Button
+        Accessible.name: ta.accessibleName.length > 0
+                         ? ta.accessibleName : ta.label
+        Accessible.description: !ta.enabled ? ta.why : ""
+        Accessible.onPressAction: if (ta.enabled) ta.clicked()
     }
     component Legend: Item {
         property color dot: Theme.accent
@@ -168,7 +176,8 @@ GlassWindow {
         property string value: ""
         height: 36
         Rectangle { width: 8; height: 8; radius: 4; y: 3
-                    color: parent.dot }
+                    color: parent.dot
+                    border.width: 1; border.color: Theme.hairline }
         Text { x: 14; width: parent.width - 18; elide: Text.ElideRight
                text: parent.label; color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
@@ -182,6 +191,7 @@ GlassWindow {
         property string label: ""
         property string value: ""
         property bool last: false
+        property bool middle: false
         height: 34
         Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                width: parent.width * 0.42; elide: Text.ElideRight
@@ -189,7 +199,8 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.callout }
         Text { anchors.right: parent.right
                anchors.verticalCenter: parent.verticalCenter
-               width: parent.width * 0.56; elide: Text.ElideMiddle
+               width: parent.width * 0.56
+               elide: parent.middle ? Text.ElideMiddle : Text.ElideRight
                horizontalAlignment: Text.AlignRight
                text: parent.value; color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -213,7 +224,7 @@ GlassWindow {
                      selected: win.sidebarVisible
                      onClicked: win.sidebarVisible = !win.sidebarVisible }
         Text { x: 172; anchors.top: parent.top; anchors.topMargin: 16
-               width: Math.max(80, parent.width - 172 - 478)
+               width: Math.max(80, parent.width - 172 - 492)
                elide: Text.ElideRight
                text: qsTr("Disk Utility"); color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.title3
@@ -222,6 +233,8 @@ GlassWindow {
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.top: parent.top; anchors.topMargin: 6; spacing: 2
             ToolAction { icon: "plus"; label: qsTr("Volume")
+                accessibleName: qsTr("Add Volume")
+                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: {
                     if (win.selected() && !win.selected().mounted)
@@ -229,6 +242,8 @@ GlassWindow {
                     else win.confirmDestructive(qsTr("Add Volume"))
                 } }
             ToolAction { icon: "minus"; label: qsTr("Volume")
+                accessibleName: qsTr("Delete Volume")
+                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: win.confirmDestructive(qsTr("Delete Volume")) }
             ToolAction { icon: "first-aid"; label: qsTr("First Aid")
@@ -244,6 +259,11 @@ GlassWindow {
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: win.confirmDestructive(qsTr("Restore")) }
             ToolAction { icon: "eject"; label: qsTr("Unmount")
+                why: Disks.busy ? qsTr("Busy")
+                     : win.selected() === null
+                       ? qsTr("No volume selected")
+                       : !win.selected().mounted ? qsTr("Not mounted")
+                       : qsTr("System volume")
                 enabled: !Disks.busy && win.selected() !== null
                          && win.selected().mounted
                          && win.selected().canUnmount
@@ -276,6 +296,11 @@ GlassWindow {
                     height: srow.modelData.kind === "header" ? 30
                           : srow.modelData.kind === "volume"
                             ? Theme.sidebarRow : 28
+                    Accessible.role: srow.modelData.kind === "volume"
+                                     ? Accessible.NoRole
+                                     : Accessible.StaticText
+                    Accessible.name: srow.modelData.kind === "volume"
+                                     ? "" : srow.modelData.label
                     Text { visible: srow.modelData.kind === "header"
                            x: Theme.groupHeaderLeft
                            anchors.bottom: parent.bottom
@@ -324,7 +349,9 @@ GlassWindow {
                                ? (sideArea.containsMouse
                                   ? Theme.sidebarSelectionHover
                                   : Theme.sidebarSelection)
-                               : (sideArea.containsMouse ? Theme.hover
+                               : sideArea.pressed
+                                 ? Theme.sidebarSelection
+                                 : (sideArea.containsMouse ? Theme.hover
                                                          : "transparent")
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
@@ -341,13 +368,12 @@ GlassWindow {
                                        ? Theme.text : Theme.muted }
                             Text { elide: Text.ElideRight
                                    width: parent.width - 24
+                                          - (ejectBtn.visible ? 28 : 0)
+                                          - (roleText.visible
+                                             ? roleText.implicitWidth + 6 : 0)
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: srow.modelData.kind === "volume"
-                                         ? srow.modelData.vol.name
-                                           + (srow.modelData.vol.role
-                                              ? "  " + srow.modelData.vol.role
-                                              : "")
-                                         : ""
+                                         ? srow.modelData.vol.name : ""
                                    color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize
@@ -356,7 +382,43 @@ GlassWindow {
                                        && win.selected() !== null
                                        && win.keyOf(srow.modelData.vol)
                                           === win.keyOf(win.selected())
-                                       ? Font.DemiBold : Font.Normal } }
+                                       ? Font.DemiBold : Font.Normal }
+                            Text { id: roleText
+                                   visible: srow.modelData.kind === "volume"
+                                            && !!srow.modelData.vol.role
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: visible ? srow.modelData.vol.role : ""
+                                   color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        GlassIcon { id: ejectBtn
+                            visible: srow.modelData.kind === "volume"
+                                     && srow.modelData.vol.removable
+                                     && srow.modelData.vol.mounted
+                                     && srow.modelData.vol.canUnmount
+                                     && (sideArea.containsMouse
+                                         || ejectArea.containsMouse)
+                            anchors.right: parent.right
+                            anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "eject"; width: 14; height: 14
+                            color: ejectArea.containsMouse
+                                   ? Theme.text : Theme.muted
+                            MouseArea { id: ejectArea
+                                        anchors.fill: parent
+                                        anchors.margins: -7
+                                        hoverEnabled: true
+                                        onClicked:
+                                            Disks.ejectVolume(
+                                                srow.modelData.vol.device) }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Eject %1").arg(
+                                srow.modelData.kind === "volume"
+                                ? srow.modelData.vol.name : "")
+                            Accessible.onPressAction:
+                                if (srow.modelData.kind === "volume")
+                                    Disks.ejectVolume(
+                                        srow.modelData.vol.device) }
                         MouseArea { id: sideArea; anchors.fill: parent
                                     hoverEnabled: true
                                     enabled: srow.modelData.kind === "volume"
@@ -384,7 +446,11 @@ GlassWindow {
                         Accessible.selected: srow.modelData.kind === "volume"
                             && win.selected() !== null
                             && win.keyOf(srow.modelData.vol)
-                               === win.keyOf(win.selected()) } } }
+                               === win.keyOf(win.selected())
+                        Accessible.onPressAction:
+                            if (srow.modelData.kind === "volume")
+                                win.selectedKey
+                                    = win.keyOf(srow.modelData.vol) } } }
         }
 
         // ---- Detail ----
@@ -418,7 +484,8 @@ GlassWindow {
                     // Header: drive icon, bold name, subtitle, capacity box
                     Item { width: parent.width; height: 76
                         Rectangle { id: driveIcon; width: 58; height: 58
-                                    radius: 12; color: Theme.grouped
+                                    radius: Theme.radiusMedia
+                                    color: Theme.grouped
                                     border.color: Theme.hairline
                                     border.width: 1
                             Rectangle { x: 10; y: 12; width: 38; height: 26
@@ -482,6 +549,7 @@ GlassWindow {
                             Text { width: 118; horizontalAlignment: Text.AlignHCenter
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.caption
+                                   font.letterSpacing: 0.8
                                    text: win.siblingCount(win.selected()) === 1
                                          ? qsTr("1 VOLUME")
                                          : qsTr("SHARED BY %1 VOLUMES")
@@ -489,7 +557,7 @@ GlassWindow {
                     // Usage bar + legend
                     Column { width: parent.width; spacing: 10
                         Rectangle { width: parent.width; height: 18
-                                    radius: Theme.radiusChip
+                                    radius: height / 2
                                     color: Theme.off; clip: true
                                     border.color: Theme.hairline; border.width: 1
                             Rectangle { height: parent.height; color: Theme.accent
@@ -507,8 +575,9 @@ GlassWindow {
                                    ? Math.min(1, win.selected().usedFraction) : 0)
                                 width: win.selected()
                                        && win.selected().otherFraction > 0
-                                       ? Math.max(3, parent.width
-                                           * Math.min(1, win.selected().otherFraction))
+                                       ? Math.min(parent.width - x,
+                                           Math.max(3, parent.width
+                                           * Math.min(1, win.selected().otherFraction)))
                                        : 0
                                 Behavior on x { NumberAnimation {
                                     duration: Theme.springMs
@@ -527,7 +596,7 @@ GlassWindow {
                                      value: win.selected()
                                             ? win.selected().otherText : "" }
                             Legend { width: parent.width / 3
-                                     dot: Theme.muted; label: qsTr("Free")
+                                     dot: Theme.off; label: qsTr("Free")
                                      value: win.selected()
                                             ? win.selected().availText : "" } }
                         Text { visible: win.selected() !== null
@@ -548,6 +617,7 @@ GlassWindow {
                              width: parent.width; spacing: 0
                         Row { width: parent.width; spacing: 24
                             DetailCell { width: (parent.width - 24) / 2
+                                middle: true
                                 label: qsTr("Mount Point")
                                 value: win.selected()
                                     ? (win.selected().mounted
@@ -586,18 +656,25 @@ GlassWindow {
                                           : qsTr("Internal"))) : "" } }
                         Row { width: parent.width; spacing: 24
                             DetailCell { width: (parent.width - 24) / 2
+                                last: !(win.selected() !== null
+                                        && win.selected().uuid.length > 0)
                                 label: qsTr("Used")
                                 value: win.selected() ? win.selected().usedText : "" }
                             DetailCell { width: (parent.width - 24) / 2
+                                middle: true
+                                last: !(win.selected() !== null
+                                        && win.selected().uuid.length > 0)
                                 label: qsTr("Device")
                                 value: win.selected() ? win.selected().device : "" } }
                         Row { width: parent.width; spacing: 24
                             visible: win.selected() !== null
                                      && win.selected().uuid.length > 0
                             DetailCell { width: (parent.width - 24) / 2
+                                middle: true; last: true
                                 label: qsTr("Volume UUID")
                                 value: win.selected() ? win.selected().uuid : "" }
                             DetailCell { width: (parent.width - 24) / 2
+                                last: true
                                 label: qsTr("Health")
                                 value: win.selected() !== null
                                        && Disks.smartDevice
@@ -642,14 +719,24 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                visible: Disks.busy || Disks.refreshing
                text: Disks.busy ? qsTr("Cancel") : qsTr("Refreshing…")
-               color: Disks.busy ? Theme.accent : Theme.muted
+               color: !Disks.busy ? Theme.muted
+                    : statusArea.pressed
+                      ? Qt.darker(Theme.accent, 1.25) : Theme.accent
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: Disks.busy ? Font.DemiBold : Font.Normal
-               MouseArea { anchors.fill: parent
+               font.underline: statusArea.containsMouse && Disks.busy
+               activeFocusOnTab: Disks.busy
+               Keys.onSpacePressed: Disks.cancelAction()
+               Keys.onReturnPressed: Disks.cancelAction()
+               MouseArea { id: statusArea; anchors.fill: parent
                            anchors.margins: -6
-                           enabled: Disks.busy
+                           enabled: Disks.busy; hoverEnabled: true
                            cursorShape: Qt.PointingHandCursor
-                           onClicked: Disks.cancelAction() } } }
+                           onClicked: Disks.cancelAction() }
+               Accessible.role: Accessible.Button
+               Accessible.name: qsTr("Cancel")
+               Accessible.onPressAction:
+                   if (Disks.busy) Disks.cancelAction() } }
 
     Shortcut { sequence: "Down"; enabled: !volumeMenu.shown
                onActivated: win.moveSelection(1) }

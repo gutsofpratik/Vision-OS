@@ -57,6 +57,12 @@ Rectangle {
             selectedTextColor: root.fgColor
             font.family: root.fontFamily.length > 0 ? root.fontFamily : (root.mono ? Theme.monoFont : Theme.font)
             font.pixelSize: root.fontSize
+            // Must match root.lineHeight (1.35em): the inline input
+            // and cursor cell math assume it; the default ~1.2em
+            // drifted the input off the prompt line by line.
+            lineHeight: 1.35
+            Accessible.role: Accessible.StaticText
+            Accessible.name: qsTr("Terminal output")
             wrapMode: root.richText.length > 0 ? TextEdit.NoWrap : TextEdit.Wrap
             onTextChanged: root.textEdited() } }
 }

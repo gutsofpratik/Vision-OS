@@ -43,6 +43,28 @@ Item {
         }
         return out
     }
+    // One arrow-key path for every view: columns move inside the
+    // Miller column, grids step by a row, list by one; the new
+    // selection is always scrolled into view.
+    function moveSelection(dir, horizontal) {
+        if (model.viewMode === "columns") {
+            if (!horizontal) columnView.moveSelection(dir)
+            return
+        }
+        if (model.count === 0) return
+        var step = dir
+        if (!horizontal && model.viewMode === "icons")
+            step = dir * iconView.stride()
+        else if (!horizontal && model.viewMode === "gallery")
+            step = dir * gallery.stride()
+        var cur = selected
+        var next = cur < 0 ? (dir > 0 ? 0 : model.count - 1)
+                   : Math.max(0, Math.min(model.count - 1, cur + step))
+        setSelection([next])
+        if (model.viewMode === "list") fileList.ensureVisible(next)
+        else if (model.viewMode === "icons") iconView.ensureVisible(next)
+        else if (model.viewMode === "gallery") gallery.ensureVisible(next)
+    }
     function selectAll() {
         if (model.viewMode === "columns") { columnView.selectAll(); return }
         let rows = []
@@ -104,8 +126,7 @@ Item {
         Rectangle { anchors.left: parent.left; anchors.leftMargin: 14
             anchors.verticalCenter: parent.verticalCenter
             width: 7; height: 7; radius: 3.5
-            color: root.active ? Theme.accent : Theme.muted
-            opacity: root.active ? 1 : 0.45 }
+            color: root.active ? Theme.accent : Theme.muted }
         Text { anchors.left: parent.left; anchors.leftMargin: 28
             anchors.verticalCenter: parent.verticalCenter
             text: root.title()
@@ -212,7 +233,7 @@ Item {
                     drop.accept(a === "move" ? Qt.MoveAction : Qt.CopyAction)
                 else drop.accepted = false }
             Rectangle { anchors.fill: parent; anchors.margins: 6
-                radius: 14; visible: opacity > 0.01
+                radius: Theme.radiusCard; visible: opacity > 0.01
                 opacity: paneDrop.containsDrag
                          && paneDrop.dropAction.length > 0 ? 1 : 0
                 Behavior on opacity { NumberAnimation {
@@ -222,10 +243,15 @@ Item {
                 border.width: 2; border.color: Theme.accent
                 Rectangle { anchors.top: parent.top; anchors.topMargin: 12
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: dropLabel.implicitWidth + 28; height: 30
-                    radius: 15; color: Theme.capsule
+                    width: Math.min(dropLabel.implicitWidth + 28,
+                                    parent.width - 32)
+                    height: 30
+                    radius: height / 2; color: Theme.panelColor
                     border.width: 1; border.color: Theme.hairline
                     Text { id: dropLabel; anchors.centerIn: parent
+                        width: Math.min(implicitWidth,
+                                        parent.parent.width - 60)
+                        elide: Text.ElideMiddle
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize
                         font.weight: Font.DemiBold
@@ -236,9 +262,9 @@ Item {
                               : qsTr("Move to %1").arg(root.title()) } } } }
     }
     // Keyboard-pane ring in dual mode (hairline, accent when active).
-    Rectangle { anchors.fill: parent; radius: 12; color: "transparent"
+    Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
+        color: "transparent"
         visible: root.dual; z: 20
         border.width: root.active ? 2 : 1
-        border.color: root.active ? Theme.accent : Theme.hairline
-        opacity: root.active ? 0.85 : 0.6 }
+        border.color: root.active ? Theme.accent : Theme.hairline }
 }

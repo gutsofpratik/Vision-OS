@@ -214,9 +214,10 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
         implicitHeight: 28
         radius: 14
-        color: pkArea.containsMouse || pk.activeFocus
+        color: pkArea.pressed ? Theme.selection
+             : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
-        border.width: 1
+        border.width: pk.activeFocus ? 2 : 1
         border.color: pk.activeFocus ? Theme.accent : Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
@@ -253,11 +254,19 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         activeFocusOnTab: true
         Keys.onSpacePressed: pk.openMenu()
         Keys.onReturnPressed: pk.openMenu()
-        Keys.onDownPressed: pk.picked(pk.options[
-            (pk.options.indexOf(pk.value) + 1) % pk.options.length])
-        Keys.onUpPressed: pk.picked(pk.options[
-            (pk.options.indexOf(pk.value) - 1 + pk.options.length)
-            % pk.options.length])
+        Keys.onEnterPressed: pk.openMenu()
+        scale: pkArea.pressed && !Theme.reduceMotion
+               ? Theme.pressScale : 1
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
+        Keys.onDownPressed: if (pk.options.length > 0)
+            pk.picked(pk.options[
+                (pk.options.indexOf(pk.value) + 1) % pk.options.length])
+        Keys.onUpPressed: if (pk.options.length > 0)
+            pk.picked(pk.options[
+                (pk.options.indexOf(pk.value) - 1 + pk.options.length)
+                % pk.options.length])
         Accessible.role: Accessible.ComboBox; Accessible.name: pk.value
         Accessible.onPressAction: pk.openMenu()
     }
@@ -283,6 +292,20 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         readonly property string target: rw.row[5] || ""
         width: parent ? parent.width : 520
         implicitHeight: Math.max(44, rwText.implicitHeight + 16)
+        readonly property bool navRow: rw.kind === "nav"
+                                       || rw.kind === "action"
+        activeFocusOnTab: rw.navRow
+        Keys.onSpacePressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
+        Keys.onReturnPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
+        Keys.onEnterPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
+        Rectangle { anchors.fill: parent; radius: Theme.radiusRow
+                    color: rwArea.pressed ? Theme.selection
+                         : rwArea.containsMouse ? Theme.hover
+                                                : "transparent"
+                    border.width: rw.activeFocus ? 2 : 0
+                    border.color: Theme.accent
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } } }
         // Rows the shell consumes live in the shared store
         // (customize/<key>); the rest stay Settings-local. A few
         // Users rows duplicate Lock Screen rows the shell already
@@ -720,19 +743,30 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                     Backend.setOutputBalance(v)
                                 else Backend.setInputVolume(v) } }
             Rectangle { visible: rw.kind === "check"
+                activeFocusOnTab: visible
+                Keys.onSpacePressed: checkArea.clicked(null)
+                Keys.onReturnPressed: checkArea.clicked(null)
+                Keys.onEnterPressed: checkArea.clicked(null)
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: rw.label
+                Accessible.checked: val
+                Accessible.onPressAction: checkArea.clicked(null)
                 width: 20; height: 20; radius: 6
                 anchors.verticalCenter: parent.verticalCenter
                 property bool val: { var rev = root.prefRev
                     return rw.kind === "check"
                     ? rw.getPref(rw.def) : false }
-                color: val ? Theme.accent : "transparent"
-                border.color: val ? Theme.accent : Theme.hairline
-                border.width: 1
+                color: val ? Theme.accent
+                       : activeFocus ? Theme.hover : "transparent"
+                border.color: activeFocus || val ? Theme.accent
+                                                 : Theme.hairline
+                border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
                     width: 12; height: 12; color: "white"
                     visible: parent.val }
-                MouseArea { anchors.fill: parent
+                MouseArea { id: checkArea; anchors.fill: parent
+                    anchors.margins: -6; hoverEnabled: true
                     onClicked: {
                         rw.setPref(!parent.val) } } }
             Rectangle { visible: rw.kind === "info"
@@ -776,6 +810,8 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: rw.navClicked(rw.label, rw.target) }
         Accessible.role: Accessible.ListItem; Accessible.name: rw.label
+        Accessible.onPressAction: if (rw.navRow)
+                                      rw.navClicked(rw.label, rw.target)
     }
 
     component T1Section: Column {
@@ -815,7 +851,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         transform: Translate { x: root.slide }
         // Back row (subpages only)
         Row { visible: root.sub.length > 0; spacing: 10
-            GlassButton { label: qsTr("‹ %1").arg(root.pane)
+            GlassButton { label: qsTr("Back to %1").arg(root.pane)
                           onClicked: root.goBack() }
             Text { text: root.subTitle; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title3

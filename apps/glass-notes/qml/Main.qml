@@ -366,7 +366,8 @@ GlassWindow {
         implicitHeight: Theme.fieldH; radius: implicitHeight / 2
         color: Theme.capsule
         border.color: input.activeFocus ? Theme.accent : Theme.hairline
-        border.width: 1
+        border.width: input.activeFocus ? 2 : 1
+        Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { visible: field.icon.length > 0; name: field.icon
                     anchors.left: parent.left; anchors.leftMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
@@ -380,13 +381,35 @@ GlassWindow {
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.fontSize
                     onAccepted: field.accepted() }
-        GlassIcon { visible: field.secret; name: "eye"
-                    anchors.right: parent.right; anchors.rightMargin: 10
+        Rectangle { id: eyeBtn; visible: field.secret
+                    anchors.right: parent.right; anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 16; height: 16
-                    color: field.revealed ? Theme.accent : Theme.muted
-                    MouseArea { anchors.fill: parent; anchors.margins: -6
-                        onClicked: field.revealed = !field.revealed } }
+                    width: 26; height: 26; radius: 13
+                    color: eyeArea.pressed ? Theme.selection
+                         : eyeArea.containsMouse ? Theme.hover
+                                                 : "transparent"
+                    border.width: eyeBtn.activeFocus ? 2 : 0
+                    border.color: Theme.accent
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
+                    activeFocusOnTab: field.secret
+                    Keys.onSpacePressed: field.revealed = !field.revealed
+                    Keys.onReturnPressed: field.revealed = !field.revealed
+                    Keys.onEnterPressed: field.revealed = !field.revealed
+                    GlassIcon { anchors.centerIn: parent
+                                name: field.revealed ? "eye-off" : "eye"
+                                width: 16; height: 16
+                                color: field.revealed ? Theme.accent
+                                                      : Theme.muted }
+                    MouseArea { id: eyeArea; anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: field.revealed
+                                           = !field.revealed }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: field.revealed
+                        ? qsTr("Hide password") : qsTr("Show password")
+                    Accessible.onPressAction:
+                        field.revealed = !field.revealed }
         Text { visible: input.text.length === 0
                anchors.left: parent.left
                anchors.leftMargin: field.icon.length > 0 ? 32 : 12
@@ -416,10 +439,18 @@ GlassWindow {
         activeFocusOnTab: tb.enabledBtn
         Keys.onSpacePressed: if (tb.enabledBtn) tb.clicked()
         Keys.onReturnPressed: if (tb.enabledBtn) tb.clicked()
+        Keys.onEnterPressed: if (tb.enabledBtn) tb.clicked()
         border.width: tb.activeFocus && tb.enabledBtn ? 2 : 0
         border.color: Theme.accent
-        color: tbArea.containsMouse && tb.enabledBtn
-               ? Theme.hover : "transparent"
+        scale: tbArea.pressed && tb.enabledBtn && !Theme.reduceMotion
+               ? Theme.pressScaleIcon : 1
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
+        color: !tb.enabledBtn ? "transparent"
+             : tbArea.pressed ? Theme.selection
+             : tbArea.containsMouse ? Theme.hover : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { visible: tb.icon.length > 0; name: tb.icon
                     anchors.centerIn: parent; width: 16; height: 16
                     color: tb.enabledBtn ? Theme.text : Theme.disabledText }
@@ -435,6 +466,7 @@ GlassWindow {
                     onClicked: tb.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: tb.tip.length > 0 ? tb.tip : tb.label
+        Accessible.onPressAction: if (tb.enabledBtn) tb.clicked()
     }
 
     // Sidebar row: accent-tint selection pill, blue text when selected.
@@ -449,9 +481,11 @@ GlassWindow {
         activeFocusOnTab: true
         Keys.onSpacePressed: sr.clicked()
         Keys.onReturnPressed: sr.clicked()
+        Keys.onEnterPressed: sr.clicked()
         border.width: sr.activeFocus ? 2 : 0
         border.color: Theme.accent
-        color: sr.selected ? Theme.sidebarSelection
+        color: srArea.pressed ? Theme.sidebarSelectionHover
+             : sr.selected ? Theme.sidebarSelection
              : (srArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { visible: sr.icon.length > 0; name: sr.icon
@@ -461,20 +495,22 @@ GlassWindow {
         Text { anchors.left: parent.left
                anchors.leftMargin: sr.icon.length > 0 ? 32 : 10
                anchors.right: parent.right
-               anchors.rightMargin: sr.badge.length > 0 ? 44 : 10
+               anchors.rightMargin: sr.badge.length > 0 ? badgeText.width + 18 : 10
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: sr.label
                color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: sr.selected ? Font.DemiBold : Font.Normal }
-        Text { visible: sr.badge.length > 0; anchors.right: parent.right
+        Text { id: badgeText
+               visible: sr.badge.length > 0; anchors.right: parent.right
                anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
                text: sr.badge; color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.subhead }
         MouseArea { id: srArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: sr.clicked() }
         Accessible.role: Accessible.ListItem; Accessible.name: sr.label
+        Accessible.onPressAction: sr.clicked()
     }
 
     component SectionLabel: Text {
@@ -493,13 +529,15 @@ GlassWindow {
         height: 26; radius: 13
         width: chipText.implicitWidth + 24
         activeFocusOnTab: true
-        color: chip.chosen ? Theme.sidebarSelection
+        color: chipArea.pressed ? Theme.selection
+             : chip.chosen ? Theme.sidebarSelection
              : (chipArea.containsMouse ? Theme.capsuleHover : Theme.hover)
         border.width: chip.activeFocus ? 2 : 1
         border.color: chip.activeFocus || chip.chosen
                       ? Theme.accent : Theme.hairline
         Keys.onSpacePressed: chip.picked()
         Keys.onReturnPressed: chip.picked()
+        Keys.onEnterPressed: chip.picked()
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Text { id: chipText; anchors.centerIn: parent
                text: chip.label
@@ -509,6 +547,8 @@ GlassWindow {
         MouseArea { id: chipArea; anchors.fill: parent
                     hoverEnabled: true; onClicked: chip.picked() }
         Accessible.role: Accessible.Button; Accessible.name: chip.label
+        Accessible.checked: chip.chosen
+        Accessible.onPressAction: chip.picked()
     }
 
     // Tag chips for the selected note + add field with suggestions
@@ -527,8 +567,18 @@ GlassWindow {
                     width: Math.min(tChipText.implicitWidth
                                     + (tChip.tagHex.length > 0 ? 56 : 42),
                                     tagChips.width)
-                    color: tChipArea.containsMouse ? Theme.capsuleHover
+                    color: tChipArea.pressed ? Theme.selection
+                         : tChipArea.containsMouse ? Theme.capsuleHover
                                                    : Theme.hover
+                    border.width: tChip.activeFocus ? 2 : 0
+                    border.color: Theme.accent
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed:
+                        win.folder = "tag:" + tChip.modelData
+                    Keys.onReturnPressed:
+                        win.folder = "tag:" + tChip.modelData
+                    Keys.onEnterPressed:
+                        win.folder = "tag:" + tChip.modelData
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     Rectangle { visible: tChip.tagHex.length > 0
@@ -554,19 +604,33 @@ GlassWindow {
                     MouseArea { id: tChipArea; anchors.fill: parent
                         hoverEnabled: true
                         onClicked: win.folder = "tag:" + tChip.modelData }
-                    GlassIcon { anchors.right: parent.right
+                    GlassIcon { id: tChipX
+                           anchors.right: parent.right
                            anchors.rightMargin: 9
                            anchors.verticalCenter: parent.verticalCenter
                            name: "x"; width: 11; height: 11
-                           color: Theme.muted
+                           color: tChipX.activeFocus ? Theme.accent
+                                                     : Theme.muted
+                           activeFocusOnTab: true
+                           Keys.onSpacePressed: tChipX.removeTag()
+                           Keys.onReturnPressed: tChipX.removeTag()
+                           Keys.onEnterPressed: tChipX.removeTag()
+                           function removeTag() {
+                               var r = Notes.removeTag(win.selectedId,
+                                                       tChip.modelData)
+                               if (!r.ok) win.showToast(r.error) }
                            MouseArea { anchors.fill: parent
                                        anchors.margins: -6
-                               onClicked: {
-                                   var r = Notes.removeTag(win.selectedId,
-                                                           tChip.modelData)
-                                   if (!r.ok) win.showToast(r.error) } } }
+                                       hoverEnabled: true
+                               onClicked: tChipX.removeTag() }
+                           Accessible.role: Accessible.Button
+                           Accessible.name: qsTr("Remove tag %1")
+                               .arg(tChip.modelData)
+                           Accessible.onPressAction: tChipX.removeTag() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Tag %1").arg(tChip.modelData) } }
+                    Accessible.name: qsTr("Tag %1").arg(tChip.modelData)
+                    Accessible.onPressAction:
+                        win.folder = "tag:" + tChip.modelData } }
             Rectangle { width: 122; height: 26; radius: 13
                 color: Theme.capsule
                 border.width: 1
@@ -599,8 +663,22 @@ GlassWindow {
                             && mine.indexOf(e.name.toLowerCase()) < 0 })
                         .slice(0, 6) }
                 Rectangle { id: sChip; required property var modelData
-                    height: 24; radius: 12; color: "transparent"
-                    border.width: 1; border.color: Theme.hairline
+                    height: 24; radius: 12
+                    color: sChipArea.pressed ? Theme.selection
+                         : sChipArea.containsMouse ? Theme.hover
+                                                   : "transparent"
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
+                    border.width: sChip.activeFocus ? 2 : 1
+                    border.color: sChip.activeFocus ? Theme.accent
+                                                    : Theme.hairline
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: sChip.pick()
+                    Keys.onReturnPressed: sChip.pick()
+                    Keys.onEnterPressed: sChip.pick()
+                    function pick() {
+                        if (win.addTagFromField(sChip.modelData.name))
+                            tagInput.text = "" }
                     width: sChipText.implicitWidth + 22
                     Text { id: sChipText; anchors.centerIn: parent
                            text: "#" + sChip.modelData.name
@@ -608,10 +686,13 @@ GlassWindow {
                                   ? sChip.modelData.color : Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.callout }
-                    MouseArea { anchors.fill: parent
-                        onClicked: if (win.addTagFromField(
-                                           sChip.modelData.name))
-                                       tagInput.text = "" } } } }
+                    MouseArea { id: sChipArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: sChip.pick() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Add tag %1")
+                        .arg(sChip.modelData.name)
+                    Accessible.onPressAction: sChip.pick() } } }
     }
 
     // Pure content ground (white light / near-black dark); glass is
@@ -636,9 +717,13 @@ GlassWindow {
         activeFocusOnTab: mrow.enabledRow
         Keys.onSpacePressed: if (mrow.enabledRow) mrow.picked()
         Keys.onReturnPressed: if (mrow.enabledRow) mrow.picked()
+        Keys.onEnterPressed: if (mrow.enabledRow) mrow.picked()
         border.width: mrow.activeFocus ? 2 : 0
         border.color: Theme.accent
-        color: mrowArea.containsMouse && mrow.enabledRow ? Theme.hover : "transparent"
+        color: !mrow.enabledRow ? "transparent"
+             : mrowArea.pressed ? Theme.selection
+             : mrowArea.containsMouse ? Theme.hover : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { visible: mrow.checked; name: "check"; width: 13; height: 13
             anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter; color: Theme.text }
@@ -660,6 +745,8 @@ GlassWindow {
                     enabled: mrow.enabledRow
                     onClicked: mrow.picked() }
         Accessible.role: Accessible.Button; Accessible.name: mrow.label
+        Accessible.checked: mrow.checked
+        Accessible.onPressAction: if (mrow.enabledRow) mrow.picked()
     }
     component MenuPop: GlassPanel {
         id: pop
@@ -668,7 +755,7 @@ GlassWindow {
         visible: win.menuOpen === pop.menuId
         anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 6
         anchors.right: parent.right; anchors.rightMargin: win.menuRight
-        width: 240; radius: Theme.radiusPopover; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a)); z: 90
+        width: 240; radius: Theme.radiusPopover; color: Theme.panelColor; z: 90
         border.color: Theme.hairline; border.width: 1
         height: Math.min(popCol.implicitHeight + 16, win.height - 76)
         opacity: visible ? 1 : 0
@@ -831,7 +918,17 @@ GlassWindow {
                 { label: qsTr("Monospaced"), kind: "monospaced", size: 12, bold: false, mono: true } ]
             Rectangle { id: styleRow; required property var modelData
                 width: parent.width; height: 34; radius: Theme.radiusRow
-                color: styleArea.containsMouse ? Theme.hover : "transparent"
+                color: styleArea.pressed ? Theme.selection
+                     : styleArea.containsMouse ? Theme.hover
+                                               : "transparent"
+                border.width: styleRow.activeFocus ? 2 : 0
+                border.color: Theme.accent
+                activeFocusOnTab: true
+                Keys.onSpacePressed: styleRow.pick()
+                Keys.onReturnPressed: styleRow.pick()
+                Keys.onEnterPressed: styleRow.pick()
+                function pick() { win.format(styleRow.modelData.kind)
+                                  win.menuOpen = "" }
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 Text { anchors.left: parent.left; anchors.leftMargin: 12
                        anchors.right: parent.right; anchors.rightMargin: 12
@@ -844,10 +941,10 @@ GlassWindow {
                        font.weight: styleRow.modelData.bold ? Font.Bold
                                                             : Font.Normal }
                 MouseArea { id: styleArea; anchors.fill: parent; hoverEnabled: true
-                    onClicked: { win.format(styleRow.modelData.kind)
-                                 win.menuOpen = "" } }
+                    onClicked: styleRow.pick() }
                 Accessible.role: Accessible.Button
-                Accessible.name: styleRow.modelData.label } }
+                Accessible.name: styleRow.modelData.label
+                Accessible.onPressAction: styleRow.pick() } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
         Row { width: parent.width; spacing: 2
             Repeater { model: [
@@ -1083,7 +1180,18 @@ GlassWindow {
                                         required property string modelData
                                         width: parent.width
                                         height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
-                                        color: win.folder === fRow.modelData
+                                        border.width: fRow.activeFocus ? 2 : 0
+                                        border.color: Theme.accent
+                                        activeFocusOnTab: true
+                                        Keys.onSpacePressed:
+                                            win.folder = fRow.modelData
+                                        Keys.onReturnPressed:
+                                            win.folder = fRow.modelData
+                                        Keys.onEnterPressed:
+                                            win.folder = fRow.modelData
+                                        color: fArea.pressed
+                                               ? Theme.sidebarSelectionHover
+                                               : win.folder === fRow.modelData
                                                ? Theme.sidebarSelection
                                                : (fArea.containsMouse
                                                   ? Theme.hover
@@ -1112,9 +1220,12 @@ GlassWindow {
                                               anchors.rightMargin: 4
                                               anchors.verticalCenter: parent.verticalCenter
                                               spacing: 0
-                                              visible: fArea.containsMouse
+                                              visible: (fArea.containsMouse
+                                                       || fRow.activeFocus
+                                                       || fRenameBtn.activeFocus
+                                                       || fDeleteBtn.activeFocus)
                                                        && fRow.modelData !== "Notes"
-                                            GlassIconButton {
+                                            GlassIconButton { id: fRenameBtn
                                                 icon: "edit"
                                                 label: qsTr("Rename folder")
                                                 implicitWidth: 26
@@ -1122,7 +1233,7 @@ GlassWindow {
                                                     win.renamingFolder = fRow.modelData
                                                     folderField.text = fRow.modelData
                                                     folderField.forceFocus() } }
-                                            GlassIconButton {
+                                            GlassIconButton { id: fDeleteBtn
                                                 icon: "trash"
                                                 label: qsTr("Delete folder")
                                                 implicitWidth: 26
@@ -1132,7 +1243,10 @@ GlassWindow {
                                         Text { anchors.right: parent.right
                                                anchors.rightMargin: 10
                                                anchors.verticalCenter: parent.verticalCenter
-                                               visible: !fArea.containsMouse
+                                               visible: (!fArea.containsMouse
+                                                        && !fRow.activeFocus
+                                                        && !fRenameBtn.activeFocus
+                                                        && !fDeleteBtn.activeFocus)
                                                         || fRow.modelData === "Notes"
                                                text: Notes.folderCount(fRow.modelData)
                                                color: Theme.muted
@@ -1141,7 +1255,11 @@ GlassWindow {
                                         MouseArea { id: fArea
                                                     anchors.fill: parent; z: -1
                                                     hoverEnabled: true
-                                                    onClicked: win.folder = fRow.modelData } } } } }
+                                                    onClicked: win.folder = fRow.modelData }
+                                        Accessible.role: Accessible.ListItem
+                                        Accessible.name: fRow.modelData
+                                        Accessible.onPressAction:
+                                            win.folder = fRow.modelData } } } }
                         Column { width: parent.width; spacing: 4
                             SectionLabel { text: qsTr("Smart Folders")
                                            leftPadding: 8 }
@@ -1158,7 +1276,18 @@ GlassWindow {
                                         required property var modelData
                                         width: parent.width
                                         height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
-                                        color: win.folder === "smart:" + smartRow.modelData.id
+                                        border.width: smartRow.activeFocus ? 2 : 0
+                                        border.color: Theme.accent
+                                        activeFocusOnTab: true
+                                        Keys.onSpacePressed: win.folder
+                                            = "smart:" + smartRow.modelData.id
+                                        Keys.onReturnPressed: win.folder
+                                            = "smart:" + smartRow.modelData.id
+                                        Keys.onEnterPressed: win.folder
+                                            = "smart:" + smartRow.modelData.id
+                                        color: smartArea.pressed
+                                               ? Theme.sidebarSelectionHover
+                                               : win.folder === "smart:" + smartRow.modelData.id
                                                ? Theme.sidebarSelection
                                                : (smartArea.containsMouse
                                                   ? Theme.hover
@@ -1188,13 +1317,16 @@ GlassWindow {
                                               anchors.verticalCenter: parent.verticalCenter
                                               spacing: 0
                                               visible: smartArea.containsMouse
-                                            GlassIconButton {
+                                                       || smartRow.activeFocus
+                                                       || smartEditBtn.activeFocus
+                                                       || smartDeleteBtn.activeFocus
+                                            GlassIconButton { id: smartEditBtn
                                                 icon: "edit"
                                                 label: qsTr("Edit smart folder")
                                                 implicitWidth: 26
                                                 onClicked: win.openSmartEditor(
                                                     smartRow.modelData, "") }
-                                            GlassIconButton {
+                                            GlassIconButton { id: smartDeleteBtn
                                                 icon: "trash"
                                                 label: qsTr("Delete smart folder")
                                                 implicitWidth: 26
@@ -1206,6 +1338,9 @@ GlassWindow {
                                                anchors.rightMargin: 10
                                                anchors.verticalCenter: parent.verticalCenter
                                                visible: !smartArea.containsMouse
+                                                        && !smartRow.activeFocus
+                                                        && !smartEditBtn.activeFocus
+                                                        && !smartDeleteBtn.activeFocus
                                                text: smartRow.modelData.count
                                                color: Theme.muted
                                                font.family: Theme.font
@@ -1213,7 +1348,11 @@ GlassWindow {
                                         MouseArea { id: smartArea
                                                     anchors.fill: parent; z: -1
                                                     hoverEnabled: true
-                                                    onClicked: win.folder = "smart:" + smartRow.modelData.id } } } }
+                                                    onClicked: win.folder = "smart:" + smartRow.modelData.id }
+                                        Accessible.role: Accessible.ListItem
+                                        Accessible.name: smartRow.modelData.name
+                                        Accessible.onPressAction: win.folder
+                                            = "smart:" + smartRow.modelData.id } } }
                             MenuRow { label: qsTr("New Smart Folder…")
                                       icon: "plus"
                                       onPicked: win.openSmartEditor(null, "") } }
@@ -1232,10 +1371,21 @@ GlassWindow {
                                     Column { id: tagRow
                                         required property var modelData
                                         width: parent.width; spacing: 2
-                                    Rectangle {
+                                    Rectangle { id: tagSideRow
                                         width: parent.width
                                         height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
-                                        color: win.folder === "tag:" + tagRow.modelData.name
+                                        border.width: tagSideRow.activeFocus ? 2 : 0
+                                        border.color: Theme.accent
+                                        activeFocusOnTab: true
+                                        Keys.onSpacePressed: win.folder
+                                            = "tag:" + tagRow.modelData.name
+                                        Keys.onReturnPressed: win.folder
+                                            = "tag:" + tagRow.modelData.name
+                                        Keys.onEnterPressed: win.folder
+                                            = "tag:" + tagRow.modelData.name
+                                        color: tagArea.pressed
+                                               ? Theme.sidebarSelectionHover
+                                               : win.folder === "tag:" + tagRow.modelData.name
                                                ? Theme.sidebarSelection
                                                : (tagArea.containsMouse
                                                   ? Theme.hover
@@ -1267,9 +1417,26 @@ GlassWindow {
                                               anchors.verticalCenter: parent.verticalCenter
                                               spacing: 0
                                               visible: tagArea.containsMouse
-                                            Rectangle {
+                                                       || tagSideRow.activeFocus
+                                                       || tagColourBtn.activeFocus
+                                                       || tagRenameBtn.activeFocus
+                                                       || tagDeleteBtn.activeFocus
+                                            Rectangle { id: tagColourBtn
                                                 width: 26; height: 26
-                                                color: "transparent"
+                                                radius: 13
+                                                color: tagColourArea.containsMouse
+                                                       ? Theme.hover
+                                                       : "transparent"
+                                                border.width: tagColourBtn.activeFocus ? 2 : 0
+                                                border.color: Theme.accent
+                                                activeFocusOnTab: true
+                                                Keys.onSpacePressed: tagColourBtn.toggle()
+                                                Keys.onReturnPressed: tagColourBtn.toggle()
+                                                Keys.onEnterPressed: tagColourBtn.toggle()
+                                                function toggle() {
+                                                    win.colorTag =
+                                                        win.colorTag === tagRow.modelData.name
+                                                        ? "" : tagRow.modelData.name }
                                                 Rectangle {
                                                     anchors.centerIn: parent
                                                     width: 13; height: 13
@@ -1281,16 +1448,16 @@ GlassWindow {
                                                     border.color: tagRow.modelData.color
                                                                   ? tagRow.modelData.color
                                                                   : Theme.muted }
-                                                MouseArea {
+                                                MouseArea { id: tagColourArea
                                                     anchors.fill: parent
-                                                    onClicked:
-                                                        win.colorTag =
-                                                            win.colorTag === tagRow.modelData.name
-                                                            ? "" : tagRow.modelData.name }
+                                                    hoverEnabled: true
+                                                    onClicked: tagColourBtn.toggle() }
                                                 Accessible.role: Accessible.Button
                                                 Accessible.name: qsTr("Colour for tag %1")
-                                                    .arg(tagRow.modelData.name) }
-                                            GlassIconButton {
+                                                    .arg(tagRow.modelData.name)
+                                                Accessible.onPressAction:
+                                                    tagColourBtn.toggle() }
+                                            GlassIconButton { id: tagRenameBtn
                                                 icon: "edit"
                                                 label: qsTr("Rename tag")
                                                 implicitWidth: 26
@@ -1298,7 +1465,7 @@ GlassWindow {
                                                     win.renamingTag = tagRow.modelData.name
                                                     tagField.text = tagRow.modelData.name
                                                     tagField.forceFocus() } }
-                                            GlassIconButton {
+                                            GlassIconButton { id: tagDeleteBtn
                                                 icon: "trash"
                                                 label: qsTr("Delete tag")
                                                 implicitWidth: 26
@@ -1309,6 +1476,10 @@ GlassWindow {
                                                anchors.rightMargin: 10
                                                anchors.verticalCenter: parent.verticalCenter
                                                visible: !tagArea.containsMouse
+                                                        && !tagSideRow.activeFocus
+                                                        && !tagColourBtn.activeFocus
+                                                        && !tagRenameBtn.activeFocus
+                                                        && !tagDeleteBtn.activeFocus
                                                text: tagRow.modelData.count
                                                color: Theme.muted
                                                font.family: Theme.font
@@ -1337,13 +1508,30 @@ GlassWindow {
                                                   width: 16; height: 16
                                                   radius: 8
                                                   color: swatch.modelData.hex
+                                                  scale: swatchArea.containsMouse
+                                                         && !Theme.reduceMotion
+                                                         ? 1.15 : 1
+                                                  Behavior on scale {
+                                                      NumberAnimation {
+                                                          duration: Theme.reduceMotion
+                                                                    ? 0 : Theme.pressMs
+                                                          easing.type: Easing.OutCubic } }
                                                   border.width:
-                                                      tagRow.modelData.colorName === swatch.modelData.name
+                                                      swatch.activeFocus ? 2
+                                                      : tagRow.modelData.colorName === swatch.modelData.name
                                                       ? 2 : 1
                                                   border.color:
-                                                      tagRow.modelData.colorName === swatch.modelData.name
+                                                      swatch.activeFocus ? Theme.accent
+                                                      : tagRow.modelData.colorName === swatch.modelData.name
                                                       ? Theme.text : Theme.hairline
-                                                  MouseArea { anchors.fill: parent
+                                                  activeFocusOnTab: true
+                                                  Keys.onSpacePressed: swatchArea.clicked(null)
+                                                  Keys.onReturnPressed: swatchArea.clicked(null)
+                                                  Keys.onEnterPressed: swatchArea.clicked(null)
+                                                  MouseArea { id: swatchArea
+                                                      anchors.fill: parent
+                                                      anchors.margins: -4
+                                                      hoverEnabled: true
                                                       onClicked: {
                                                           var r = Notes.setTagColor(
                                                               tagRow.modelData.name,
@@ -1354,19 +1542,36 @@ GlassWindow {
                                                                   .arg(swatch.modelData.name))
                                                               win.colorTag = "" }
                                                           else win.showToast(r.error) } }
-                                                  Accessible.role: Accessible.Button
+                                                  Accessible.role: Accessible.RadioButton
                                                   Accessible.name: qsTr("Colour %1")
-                                                      .arg(swatch.modelData.name) } }
-                                          Rectangle { width: 16; height: 16
+                                                      .arg(swatch.modelData.name)
+                                                  Accessible.checked:
+                                                      tagRow.modelData.colorName
+                                                      === swatch.modelData.name
+                                                  Accessible.onPressAction:
+                                                      swatchArea.clicked(null) } }
+                                          Rectangle { id: noColourSwatch
+                                              width: 16; height: 16
                                               radius: 8; color: "transparent"
-                                              border.width: tagRow.modelData.colorName ? 1 : 2
-                                              border.color: tagRow.modelData.colorName
+                                              border.width: noColourSwatch.activeFocus
+                                                            ? 2
+                                                            : tagRow.modelData.colorName ? 1 : 2
+                                              border.color: noColourSwatch.activeFocus
+                                                            ? Theme.accent
+                                                            : tagRow.modelData.colorName
                                                             ? Theme.hairline : Theme.text
+                                              activeFocusOnTab: true
+                                              Keys.onSpacePressed: noColourArea.clicked(null)
+                                              Keys.onReturnPressed: noColourArea.clicked(null)
+                                              Keys.onEnterPressed: noColourArea.clicked(null)
                                               GlassIcon { anchors.centerIn: parent
                                                      name: "x"
                                                      width: 10; height: 10
                                                      color: Theme.muted }
-                                              MouseArea { anchors.fill: parent
+                                              MouseArea { id: noColourArea
+                                                  anchors.fill: parent
+                                                  anchors.margins: -4
+                                                  hoverEnabled: true
                                                   onClicked: {
                                                       var r = Notes.setTagColor(
                                                           tagRow.modelData.name, "none")
@@ -1375,8 +1580,12 @@ GlassWindow {
                                                               .arg(tagRow.modelData.name))
                                                           win.colorTag = "" }
                                                       else win.showToast(r.error) } }
-                                              Accessible.role: Accessible.Button
-                                              Accessible.name: qsTr("No colour") } } } } }
+                                              Accessible.role: Accessible.RadioButton
+                                              Accessible.name: qsTr("No colour")
+                                              Accessible.checked:
+                                                  !tagRow.modelData.colorName
+                                              Accessible.onPressAction:
+                                                  noColourArea.clicked(null) } } } } }
                             Row { width: parent.width; spacing: 6
                                   visible: win.renamingTag.length > 0
                                 Field { id: tagField
@@ -1555,13 +1764,26 @@ GlassWindow {
                                 radius: Theme.radiusMedia
                                 height: win.viewMode === "gallery" ? 150
                                         : cardCol.implicitHeight + 20
-                                border.color: win.viewMode === "gallery"
+                                clip: true
+                                border.color: card.activeFocus ? Theme.accent
+                                              : win.viewMode === "gallery"
                                               ? Theme.hairline : "transparent"
-                                border.width: 1
-                                color: win.selectedId === card.modelData.id
+                                border.width: card.activeFocus ? 2 : 1
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: win.openNote(card.modelData)
+                                Keys.onReturnPressed: win.openNote(card.modelData)
+                                Keys.onEnterPressed: win.openNote(card.modelData)
+                                color: cardArea.pressed
+                                       ? Theme.sidebarSelectionHover
+                                       : win.selectedId === card.modelData.id
                                        ? Theme.selection
                                        : (cardArea.containsMouse ? Theme.hover
                                           : "transparent")
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: card.modelData.title.length > 0
+                                    ? card.modelData.title : qsTr("Untitled")
+                                Accessible.onPressAction:
+                                    win.openNote(card.modelData)
                                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                 Column { id: cardCol
                                     anchors.left: parent.left; anchors.leftMargin: 12
@@ -1725,8 +1947,22 @@ GlassWindow {
                             Repeater { model: win.selectedNote(win.rev).attachments || []
                                 Rectangle { id: chip; required property var modelData
                                     height: 28; radius: 14
-                                    color: chipArea.containsMouse
+                                    color: chipArea.pressed ? Theme.selection
+                                         : chipArea.containsMouse
                                            ? Theme.capsuleHover : Theme.hover
+                                    border.width: chip.activeFocus ? 2 : 0
+                                    border.color: Theme.accent
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed: chip.open()
+                                    Keys.onReturnPressed: chip.open()
+                                    Keys.onEnterPressed: chip.open()
+                                    function open() {
+                                        Qt.openUrlExternally(
+                                            "file://" + chip.modelData.path) }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Open attachment %1")
+                                        .arg(chip.modelData.name)
+                                    Accessible.onPressAction: chip.open()
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
                                     width: Math.min(chipText.implicitWidth + 44,
@@ -1742,14 +1978,31 @@ GlassWindow {
                                            elide: Text.ElideRight }
                                     MouseArea { id: chipArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: Qt.openUrlExternally("file://" + chip.modelData.path) }
-                                    GlassIcon { anchors.right: parent.right
+                                        onClicked: chip.open() }
+                                    GlassIcon { id: chipX
+                                           anchors.right: parent.right
                                            anchors.rightMargin: 10
                                            anchors.verticalCenter: parent.verticalCenter
                                            name: "x"; width: 12; height: 12
-                                           color: Theme.muted
-                                           MouseArea { anchors.fill: parent; anchors.margins: -6
-                                               onClicked: Notes.removeAttachment(win.selectedId, modelData.id) } } } } }
+                                           color: chipX.activeFocus
+                                                  ? Theme.accent : Theme.muted
+                                           activeFocusOnTab: true
+                                           Keys.onSpacePressed: chipX.remove()
+                                           Keys.onReturnPressed: chipX.remove()
+                                           Keys.onEnterPressed: chipX.remove()
+                                           function remove() {
+                                               Notes.removeAttachment(
+                                                   win.selectedId,
+                                                   chip.modelData.id) }
+                                           MouseArea { anchors.fill: parent
+                                               anchors.margins: -6
+                                               hoverEnabled: true
+                                               onClicked: chipX.remove() }
+                                           Accessible.role: Accessible.Button
+                                           Accessible.name: qsTr("Remove attachment %1")
+                                               .arg(chip.modelData.name)
+                                           Accessible.onPressAction:
+                                               chipX.remove() } } } }
                         Item { width: parent.width
                                height: Math.max(noteBody.implicitHeight, 320)
                             TextEdit { id: noteBody; anchors.fill: parent
@@ -2009,8 +2262,9 @@ GlassWindow {
         anchors.bottomMargin: win.toast.length > 0 ? 28 : 12
         width: Math.min(toastText.implicitWidth + 36, parent.width - 80)
         height: 36; radius: 18
-        color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g,
-                       Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        color: Theme.panelColor
+        Accessible.role: Accessible.Alert
+        Accessible.name: win.toast
         border.color: Theme.hairline; border.width: 1
         opacity: win.toast.length > 0 ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }

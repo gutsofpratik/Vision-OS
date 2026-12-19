@@ -648,34 +648,43 @@ GlassWindow {
         activeFocusOnTab: btn.btnEnabled
         Keys.onSpacePressed: if (btn.btnEnabled) btn.clicked()
         Keys.onReturnPressed: if (btn.btnEnabled) btn.clicked()
-        opacity: btn.btnEnabled ? 1 : 0.4
+        Keys.onEnterPressed: if (btn.btnEnabled) btn.clicked()
         scale: btnArea.pressed && btn.btnEnabled && !Theme.reduceMotion ? 0.92 : 1
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80
                                               easing.type: Easing.OutCubic } }
-        color: btn.active && btn.kind !== "heart" ? Theme.selection
+        color: !btn.btnEnabled
+               ? (btn.active ? Theme.disabledCapsule : "transparent")
+             : btn.active && btn.kind !== "heart" ? Theme.selection
+             : btnArea.pressed ? Theme.selection
              : (btnArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Icon { anchors.centerIn: parent; kind: btn.kind
-               stroke: btn.active && btn.kind === "heart"
+               stroke: !btn.btnEnabled ? Theme.disabledText
+                     : btn.active && btn.kind === "heart"
                        ? (Theme.dark ? "#ff5a6e" : "#d7002e")
                      : btn.active ? Theme.accent
                      : (btn.danger ? Theme.danger : Theme.text)
                filled: btn.active && btn.kind === "heart" }
         Rectangle {
             visible: opacity > 0.01
-            opacity: btnArea.containsMouse && btn.label.length > 0 ? 1 : 0
+            opacity: (btnArea.containsMouse || btn.activeFocus)
+                     && btn.label.length > 0 ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
             anchors.top: parent.bottom; anchors.topMargin: 6
             anchors.horizontalCenter: parent.horizontalCenter
-            width: tipText.implicitWidth + 16; height: 22; radius: 6; z: 50
-            color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
+            width: Math.min(tipText.implicitWidth + 16, 240)
+            height: 22; radius: 6; z: 50
+            color: Theme.panelColor; border.color: Theme.hairline; border.width: 1
             Text { id: tipText; anchors.centerIn: parent; text: btn.label
+                   width: Math.min(implicitWidth, 224); elide: Text.ElideRight
                    color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead }
         }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
                     enabled: btn.btnEnabled
                     onClicked: btn.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: btn.label
+        Accessible.checked: btn.active
+        Accessible.onPressAction: if (btn.btnEnabled) btn.clicked()
     }
     component SideRow: Rectangle {
         id: sideRow
@@ -693,7 +702,9 @@ GlassWindow {
         activeFocusOnTab: true
         Keys.onSpacePressed: sideRow.clicked()
         Keys.onReturnPressed: sideRow.clicked()
-        color: sideRow.active ? Theme.sidebarSelection
+        Keys.onEnterPressed: sideRow.clicked()
+        color: sideArea.pressed ? Theme.sidebarSelectionHover
+             : sideRow.active ? Theme.sidebarSelection
              : (sideArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Rectangle {
@@ -737,6 +748,7 @@ GlassWindow {
         MouseArea { id: sideArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: sideRow.clicked() }
         Accessible.role: Accessible.ListItem; Accessible.name: sideRow.label
+        Accessible.onPressAction: sideRow.clicked()
     }
     component InfoRow: Item {
         id: infoRow
@@ -746,7 +758,8 @@ GlassWindow {
         implicitHeight: Math.max(30, valueText.implicitHeight + 14)
         Text { anchors.left: parent.left; anchors.leftMargin: 12
                anchors.verticalCenter: parent.verticalCenter
-               width: 86; text: infoRow.label; color: Theme.muted
+               width: 86; elide: Text.ElideRight
+               text: infoRow.label; color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout }
         Text { id: valueText
                anchors.left: parent.left; anchors.leftMargin: 104
@@ -781,20 +794,35 @@ GlassWindow {
             }
         Text { visible: pillInput.text.length === 0
             anchors.left: parent.left; anchors.leftMargin: 30
+            anchors.right: parent.right; anchors.rightMargin: 12
+            elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Search"); color: Theme.muted
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
-        Rectangle { visible: pillInput.text.length > 0
+        Rectangle { id: clearBtn; visible: pillInput.text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
-            width: 18; height: 18; radius: 9; color: Theme.off
+            width: 18; height: 18; radius: 9
+            color: clearArea.pressed ? Theme.selection
+                 : clearArea.containsMouse ? Theme.capsuleHover
+                                           : Theme.off
+            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+            border.width: clearBtn.activeFocus ? 2 : 0
+            border.color: Theme.accent
+            activeFocusOnTab: clearBtn.visible
+            Keys.onSpacePressed: clearBtn.clear()
+            Keys.onReturnPressed: clearBtn.clear()
+            Keys.onEnterPressed: clearBtn.clear()
+            function clear() { pillInput.text = ""
+                               pillInput.forceActiveFocus() }
             Icon { anchors.centerIn: parent; kind: "x"; width: 11; height: 11
                    stroke: Theme.text }
-            MouseArea { anchors.fill: parent
-                        onClicked: { pillInput.text = ""
-                                     pillInput.forceActiveFocus() } }
+            MouseArea { id: clearArea; anchors.fill: parent
+                        anchors.margins: -6; hoverEnabled: true
+                        onClicked: clearBtn.clear() }
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Clear search") }
+            Accessible.name: qsTr("Clear search")
+            Accessible.onPressAction: clearBtn.clear() }
     }
     // ---- floating sidebar (8px inset, lights inside) -------------------
     GlassSidebar { id: sidebar
@@ -1097,7 +1125,7 @@ GlassWindow {
                         anchors.right: parent.right; anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
-                        GlassButton { label: qsTr("‹ Places")
+                        GlassButton { label: qsTr("Back to Places")
                             visible: win.section === "map"
                                      && win.placeKey.length > 0
                             onClicked: { win.placeKey = ""
@@ -1105,7 +1133,7 @@ GlassWindow {
                                          Photos.setAlbum("")
                                          win.clearSelection()
                                          win.rebuildRows() } }
-                        GlassButton { label: qsTr("‹ People")
+                        GlassButton { label: qsTr("Back to People")
                             visible: win.section === "people"
                                      && win.personId.length > 0
                             onClicked: win.backToPeople() }
@@ -1251,11 +1279,38 @@ GlassWindow {
                                          && collCard.modelData.path !== "favourites"
                                          && collCard.modelData.path !== "recents"
                                 width: visible ? collGrid.cellW : 0; spacing: 8
-                                Rectangle { width: parent.width
+                                Rectangle { id: collCover
+                                            width: parent.width
                                             height: parent.width * 0.745
                                             radius: 12
                                     clip: true; color: Theme.capsule
-                                    border.width: 1; border.color: Theme.hairline
+                                    border.width: collCover.activeFocus ? 2 : 1
+                                    border.color: collCover.activeFocus
+                                                  ? Theme.accent
+                                                  : collArea.containsMouse
+                                                  ? Theme.muted
+                                                  : Theme.hairline
+                                    Behavior on border.color {
+                                        ColorAnimation {
+                                            duration: Theme.fadeMs } }
+                                    scale: collArea.pressed
+                                           && !Theme.reduceMotion
+                                           ? Theme.pressScale : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.reduceMotion
+                                                  ? 0 : Theme.pressMs
+                                        easing.type: Easing.OutCubic } }
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed: collCover.open()
+                                    Keys.onReturnPressed: collCover.open()
+                                    Keys.onEnterPressed: collCover.open()
+                                    function open() {
+                                        win.setSection(
+                                            "album",
+                                            collCard.modelData.path) }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: collCard.modelData.name
+                                    Accessible.onPressAction: collCover.open()
                                     Image { anchors.fill: parent
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
@@ -1264,8 +1319,10 @@ GlassWindow {
                                     Icon { anchors.centerIn: parent; kind: "folder"
                                         visible: !collCard.modelData.cover
                                         width: 34; height: 34; stroke: Theme.muted }
-                                    MouseArea { anchors.fill: parent
-                                        onClicked: win.setSection("album", collCard.modelData.path) } }
+                                    MouseArea { id: collArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: collCover.open() } }
                                 Text { width: parent.width; elide: Text.ElideRight
                                     text: collCard.modelData.name; color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -1488,16 +1545,35 @@ GlassWindow {
                                 delegate: Column { id: placeCard
                                     required property var modelData
                                     width: placeGrid.cellW; spacing: 8
-                                    Rectangle { width: parent.width
+                                    Rectangle { id: placeCover
+                                                width: parent.width
                                                 height: parent.width * 0.745
                                                 radius: 12; clip: true
                                                 color: Theme.capsule
-                                                border.width: 1
-                                                border.color: Theme.hairline
+                                                border.width: placeCover.activeFocus ? 2 : 1
+                                                border.color: placeCover.activeFocus
+                                                              ? Theme.accent
+                                                              : placeArea.containsMouse
+                                                              ? Theme.muted
+                                                              : Theme.hairline
+                                                Behavior on border.color {
+                                                    ColorAnimation {
+                                                        duration: Theme.fadeMs } }
+                                                scale: placeArea.pressed
+                                                       && !Theme.reduceMotion
+                                                       ? Theme.pressScale : 1
+                                                Behavior on scale {
+                                                    NumberAnimation {
+                                                        duration: Theme.reduceMotion
+                                                                  ? 0 : Theme.pressMs
+                                                        easing.type: Easing.OutCubic } }
                                                 activeFocusOnTab: true
                                                 Accessible.role: Accessible.Button
                                                 Accessible.name: placeCard.modelData.label
+                                                Accessible.onPressAction:
+                                                    placeArea.clicked(null)
                                                 Keys.onReturnPressed: placeArea.clicked(null)
+                                                Keys.onEnterPressed: placeArea.clicked(null)
                                                 Keys.onSpacePressed: placeArea.clicked(null)
                                         Image { anchors.fill: parent
                                             fillMode: Image.PreserveAspectCrop
@@ -1506,6 +1582,7 @@ GlassWindow {
                                                 ? "file://" + placeCard.modelData.cover : "" }
                                         MouseArea { id: placeArea
                                             anchors.fill: parent
+                                            hoverEnabled: true
                                             onClicked: {
                                                 win.placeKey = placeCard.modelData.key
                                                 win.placeLabel = placeCard.modelData.label
@@ -1567,16 +1644,36 @@ GlassWindow {
                                 delegate: Column { id: personCard
                                     required property var modelData
                                     width: peopleGrid.cellW; spacing: 8
-                                    Rectangle { width: parent.width
+                                    Rectangle { id: personCover
+                                                width: parent.width
                                                 height: parent.width * 0.745
                                                 radius: 12; clip: true
                                                 color: Theme.capsule
-                                                border.width: 1
-                                                border.color: Theme.hairline
+                                                border.width: personCover.activeFocus ? 2 : 1
+                                                border.color: personCover.activeFocus
+                                                              ? Theme.accent
+                                                              : personArea.containsMouse
+                                                              ? Theme.muted
+                                                              : Theme.hairline
+                                                Behavior on border.color {
+                                                    ColorAnimation {
+                                                        duration: Theme.fadeMs } }
+                                                scale: personArea.pressed
+                                                       && !Theme.reduceMotion
+                                                       ? Theme.pressScale : 1
+                                                Behavior on scale {
+                                                    NumberAnimation {
+                                                        duration: Theme.reduceMotion
+                                                                  ? 0 : Theme.pressMs
+                                                        easing.type: Easing.OutCubic } }
                                                 activeFocusOnTab: true
                                                 Accessible.role: Accessible.Button
                                                 Accessible.name: personCard.modelData.name
+                                                Accessible.onPressAction:
+                                                    win.openPerson(personCard.modelData)
                                                 Keys.onReturnPressed:
+                                                    win.openPerson(personCard.modelData)
+                                                Keys.onEnterPressed:
                                                     win.openPerson(personCard.modelData)
                                                 Keys.onSpacePressed:
                                                     win.openPerson(personCard.modelData)
@@ -1592,6 +1689,7 @@ GlassWindow {
                                                stroke: Theme.muted }
                                         MouseArea { id: personArea
                                             anchors.fill: parent
+                                            hoverEnabled: true
                                             acceptedButtons:
                                                 Qt.LeftButton | Qt.RightButton
                                             onClicked: mouse => {
@@ -1610,11 +1708,15 @@ GlassWindow {
                                                         personCard.modelData)
                                                 }
                                             } }
-                                        GlassButton { label: "…"
-                                            width: 30
+                                        GlassGroup { pad: 2
                                             anchors.top: parent.top
                                             anchors.right: parent.right
                                             anchors.margins: 8
+                                          GlassIconButton { icon: "more"
+                                            label: qsTr("Options for %1")
+                                                .arg(personCard.modelData.name)
+                                            implicitWidth: 30
+                                            implicitHeight: 26
                                             onClicked: {
                                                 personMenu.personId =
                                                     personCard.modelData.id
@@ -1624,7 +1726,7 @@ GlassWindow {
                                                 var pt = mapToItem(
                                                     win, 0, height + 6)
                                                 personMenu.openAt(pt.x, pt.y)
-                                            } } }
+                                            } } } }
                                     Text { width: parent.width
                                            elide: Text.ElideRight
                                            text: personCard.modelData.name
@@ -1767,6 +1869,15 @@ GlassWindow {
                                                    width: 14; height: 14
                                                    kind: "check"
                                                    stroke: "white" } }
+                                        Accessible.role: Accessible.ListItem
+                                        Accessible.name: tile.modelData.item.name
+                                        Accessible.description:
+                                            win.isSelectedPath(
+                                                tile.modelData.item.path)
+                                            ? qsTr("Selected") : ""
+                                        Accessible.onPressAction:
+                                            win.openPhoto(
+                                                tile.modelData.item.path)
                                         MouseArea {
                                             id: tileArea
                                             anchors.fill: parent
@@ -1912,6 +2023,12 @@ GlassWindow {
                                             sourceSize.width: 192
                                             source: "file://" + thumb.modelData.path
                                         }
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: thumb.modelData.name
+                                        Accessible.checked:
+                                            thumb.modelData.path === win.current
+                                        Accessible.onPressAction:
+                                            win.openPhoto(thumb.modelData.path)
                                         MouseArea {
                                             id: thumbArea
                                             anchors.fill: parent; hoverEnabled: true
@@ -1933,7 +2050,7 @@ GlassWindow {
                 Behavior on opacity { NumberAnimation {
                     duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
                 transform: Translate {
-                    x: win.panel.length > 0 ? 0 : 24
+                    x: win.panel.length > 0 || Theme.reduceMotion ? 0 : 24
                     Behavior on x { NumberAnimation {
                         duration: Theme.springMs
                         easing.type: Easing.OutCubic } } }

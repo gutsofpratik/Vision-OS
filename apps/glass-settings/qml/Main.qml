@@ -90,12 +90,25 @@ GlassWindow {
                      anchors.leftMargin: Theme.sidebarPad
                      anchors.rightMargin: Theme.sidebarPad
                      y: 46; spacing: 1
-                Item { width: parent.width; height: 48
+                Item { id: profileRow; width: parent.width; height: 48
                 Rectangle { anchors.fill: parent; radius: Theme.radiusRow
-                    color: profileArea.containsMouse ? Theme.hover
+                    color: profileArea.pressed
+                           ? Theme.sidebarSelectionHover
+                           : profileArea.containsMouse ? Theme.hover
                                                      : "transparent"
+                    border.width: profileRow.activeFocus ? 2 : 0
+                    border.color: Theme.accent
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: win.goPane("Users")
+                Keys.onReturnPressed: win.goPane("Users")
+                Keys.onEnterPressed: win.goPane("Users")
+                Accessible.role: Accessible.Button
+                Accessible.name: Backend.userName.length > 0
+                    ? qsTr("%1, local account").arg(Backend.userName)
+                    : qsTr("Local account")
+                Accessible.onPressAction: win.goPane("Users")
                 Row { spacing: 10; height: 48; leftPadding: 8
                     Rectangle { width: 40; height: 40; radius: 20
                         anchors.verticalCenter: parent.verticalCenter
@@ -143,7 +156,9 @@ GlassWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         name: "search"; width: 14; height: 14; color: Theme.muted }
                     TextInput { id: searchInput; anchors.fill: parent
-                        anchors.leftMargin: 30; anchors.rightMargin: 12
+                        anchors.leftMargin: 30
+                        anchors.rightMargin: searchInput.text.length > 0
+                                             ? 32 : 12
                         verticalAlignment: TextInput.AlignVCenter; clip: true
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize
@@ -154,25 +169,58 @@ GlassWindow {
                         Keys.onEscapePressed: text = "" }
                     Text { visible: searchInput.text.length === 0
                         anchors.left: parent.left; anchors.leftMargin: 30
+                        anchors.right: parent.right; anchors.rightMargin: 12
+                        elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Search"); color: Theme.muted
                         font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                    Rectangle { visible: searchInput.text.length > 0
+                    Rectangle { id: clearSearchBtn
+                        visible: searchInput.text.length > 0
                         width: 18; height: 18; radius: 9
                         anchors.right: parent.right; anchors.rightMargin: 7
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.capsuleHover
+                        color: clearSearchArea.pressed ? Theme.selection
+                             : clearSearchArea.containsMouse
+                             ? Theme.capsuleHover : Theme.off
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
+                        border.width: clearSearchBtn.activeFocus ? 2 : 0
+                        border.color: Theme.accent
+                        activeFocusOnTab: clearSearchBtn.visible
+                        Keys.onSpacePressed: clearSearchBtn.clear()
+                        Keys.onReturnPressed: clearSearchBtn.clear()
+                        Keys.onEnterPressed: clearSearchBtn.clear()
+                        function clear() { searchInput.text = ""
+                                           searchInput.forceActiveFocus() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Clear search")
+                        Accessible.onPressAction: clearSearchBtn.clear()
                         GlassIcon { anchors.centerIn: parent; name: "x"
                                     width: 10; height: 10
-                                    color: Theme.muted }
-                        MouseArea { anchors.fill: parent
-                                    anchors.margins: -4
-                                    onClicked: searchInput.text = "" } } }
+                                    color: Theme.text }
+                        MouseArea { id: clearSearchArea
+                                    anchors.fill: parent
+                                    anchors.margins: -6
+                                    hoverEnabled: true
+                                    onClicked: clearSearchBtn.clear() } } }
                 Item { width: 1; height: 10 }
                 // Software Update row (no fake badge: checks live in
                 // General / Store, nothing claims an update exists).
-                Rectangle { width: parent.width; height: 44; radius: Theme.radiusRow
-                    color: updateArea.containsMouse ? Theme.hover : "transparent"
+                Rectangle { id: updateRow
+                    width: parent.width; height: 44; radius: Theme.radiusRow
+                    color: updateArea.pressed
+                           ? Theme.sidebarSelectionHover
+                           : updateArea.containsMouse ? Theme.hover
+                                                      : "transparent"
+                    border.width: updateRow.activeFocus ? 2 : 0
+                    border.color: Theme.accent
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: win.goPane("General")
+                    Keys.onReturnPressed: win.goPane("General")
+                    Keys.onEnterPressed: win.goPane("General")
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Software Update")
+                    Accessible.onPressAction: win.goPane("General")
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     PaneIcon { pane: "General"
@@ -236,7 +284,15 @@ GlassWindow {
                                 Keys.onReturnPressed: {
                                     win.goPane(item.modelData)
                                     search.text = "" }
-                                color: win.pane === item.modelData && search.text.length === 0
+                                Keys.onEnterPressed: {
+                                    win.goPane(item.modelData)
+                                    search.text = "" }
+                                color: area.pressed
+                                       ? (win.pane === item.modelData
+                                          && search.text.length === 0
+                                          ? Qt.darker(Theme.accent, 1.18)
+                                          : Theme.sidebarSelectionHover)
+                                       : win.pane === item.modelData && search.text.length === 0
                                        ? Theme.accent
                                        : (area.containsMouse ? Theme.hover : "transparent")
                                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -260,7 +316,12 @@ GlassWindow {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: { win.goPane(item.modelData); search.text = "" } }
                                 Accessible.role: Accessible.ListItem
-                                Accessible.name: item.modelData } } } } } } }
+                                Accessible.name: item.modelData
+                                Accessible.checked:
+                                    win.pane === item.modelData
+                                Accessible.onPressAction: {
+                                    win.goPane(item.modelData)
+                                    search.text = "" } } } } } } } }
     Item { id: content; anchors.top: parent.top; anchors.bottom: parent.bottom
            anchors.left: sidebar.right; anchors.leftMargin: 8
            anchors.right: parent.right
@@ -301,7 +362,21 @@ GlassWindow {
                         required property string modelData
                         width: parent ? parent.width : 520; height: 46
                         radius: Theme.radiusMedia
-                        color: hitArea.containsMouse ? Theme.hover : Theme.grouped
+                        color: hitArea.pressed ? Theme.selection
+                             : hitArea.containsMouse ? Theme.hover
+                                                     : Theme.grouped
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
+                        border.width: hit.activeFocus ? 2 : 0
+                        border.color: Theme.accent
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: win.openResult(hit.modelData)
+                        Keys.onReturnPressed: win.openResult(hit.modelData)
+                        Keys.onEnterPressed: win.openResult(hit.modelData)
+                        Accessible.role: Accessible.Button
+                        Accessible.name: hit.modelData
+                        Accessible.onPressAction:
+                            win.openResult(hit.modelData)
                         PaneIcon { pane: hit.modelData.split(" › ")[0]
                                    anchors.left: parent.left
                                    anchors.leftMargin: Theme.sidebarPad
@@ -319,6 +394,7 @@ GlassWindow {
                                name: "chevron-right"; width: 13; height: 13
                                color: Theme.muted }
                         MouseArea { id: hitArea; anchors.fill: parent; hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
                                     onClicked: win.openResult(hit.modelData) } } }
                 EmptyState { visible: Backend.search(search.text).length === 0
                              anchors.horizontalCenter: parent.horizontalCenter

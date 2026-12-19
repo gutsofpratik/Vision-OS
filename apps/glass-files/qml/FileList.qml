@@ -90,6 +90,8 @@ Item {
         } else rows = [row]
         selectedRows = rows; selectionChanged(rows)
     }
+    function ensureVisible(row) {
+        list.positionViewAtIndex(row, ListView.Contain) }
     Item {
         id: header; anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: 30
@@ -114,6 +116,34 @@ Item {
                      : colHead.modelData.x
                 width: colHead.modelData.w > 0 ? colHead.modelData.w : Math.max(80, header.width - 424)
                 height: header.height
+                activeFocusOnTab: true
+                function sort() {
+                    if (root.model.sortKey === modelData.key)
+                        root.model.sortAscending = !root.model.sortAscending
+                    else { root.model.sortKey = modelData.key
+                           root.model.sortAscending = true } }
+                Keys.onSpacePressed: sort()
+                Keys.onReturnPressed: sort()
+                Rectangle { anchors.fill: parent
+                    anchors.topMargin: 3; anchors.bottomMargin: 3
+                    anchors.leftMargin: -6; anchors.rightMargin: 2
+                    radius: Theme.radiusChip
+                    color: headArea.pressed ? Theme.selection
+                         : headArea.containsMouse ? Theme.hover
+                                                  : "transparent"
+                    border.color: colHead.activeFocus
+                                  ? Theme.accent : "transparent"
+                    border.width: colHead.activeFocus ? 2 : 0
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.hoverMs } } }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Sort by %1").arg(modelData.label)
+                Accessible.description:
+                    root.model.sortKey === modelData.key
+                    ? qsTr("Sorted %1").arg(root.model.sortAscending
+                                            ? qsTr("ascending")
+                                            : qsTr("descending")) : ""
+                Accessible.onPressAction: sort()
                 Text { id: headText; anchors.verticalCenter: parent.verticalCenter
                     width: colHead.modelData.key === "size"
                            ? parent.width - 18
@@ -122,7 +152,9 @@ Item {
                                          ? Text.AlignRight : Text.AlignLeft
                     elide: Text.ElideRight
                     text: colHead.modelData.label
-                    color: root.model.sortKey === colHead.modelData.key ? Theme.text : Theme.muted
+                    color: root.model.sortKey === colHead.modelData.key
+                           || headArea.containsMouse ? Theme.text
+                                                     : Theme.muted
                     font.family: Theme.font; font.pixelSize: Theme.subhead
                     font.weight: root.model.sortKey === colHead.modelData.key
                                  ? Font.DemiBold : Font.Normal }
@@ -131,11 +163,13 @@ Item {
                     visible: root.model.sortKey === colHead.modelData.key
                     name: "chevron-down"; width: 10; height: 10
                     color: Theme.muted
-                    rotation: root.model.sortAscending ? 180 : 0 }
-                MouseArea { anchors.fill: parent; onClicked: {
-                    if (root.model.sortKey === colHead.modelData.key)
-                        root.model.sortAscending = !root.model.sortAscending
-                    else { root.model.sortKey = colHead.modelData.key; root.model.sortAscending = true } } }
+                    rotation: root.model.sortAscending ? 180 : 0
+                    Behavior on rotation { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0 : Theme.fadeMs
+                        easing.type: Easing.OutCubic } } }
+                MouseArea { id: headArea; anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: colHead.sort() }
             }
         }
         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
@@ -174,9 +208,26 @@ Item {
             y: row.headerH; width: parent.width; height: 34
             radius: Theme.radiusRow
             color: root.selectedRows.indexOf(row.index) >= 0
-                   ? (root.paneActive ? Theme.selection
-                                      : Theme.sidebarSelection)
-                   : (area.containsMouse ? Theme.hover : "transparent")
+                   ? (root.paneActive
+                      ? (area.pressed || area.containsMouse
+                         ? Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                   Theme.accent.b, 0.38)
+                         : Theme.selection)
+                      : Theme.sidebarSelection)
+                   : area.pressed ? Theme.sidebarSelection
+                   : area.containsMouse ? Theme.hover
+                   : row.index % 2 === 1
+                     ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.035)
+                                   : Qt.rgba(0, 0, 0, 0.032))
+                     : "transparent"
+            Accessible.role: Accessible.ListItem
+            Accessible.name: row.name
+            Accessible.description: row.kind
+                + (row.tags.length > 0
+                   ? qsTr(", tagged %1").arg(row.tags.join(", ")) : "")
+            Accessible.selected:
+                root.selectedRows.indexOf(row.index) >= 0
+            Accessible.onPressAction: root.clickRow(row.index, 0)
             border.width: folderDrop.containsDrag ? 2 : 0
             border.color: Theme.accent
             opacity: dragHandler.active ? 0.55 : 1
@@ -307,7 +358,11 @@ Item {
                    : qsTr("Nothing here")
             detail: root.model.filter.length > 0
                     ? qsTr("Nothing matches “%1” here.").arg(root.model.filter)
-                    : qsTr("This folder is empty.") }
+                    : root.model.specialMode === "recents"
+                      ? qsTr("Files you open will appear here.")
+                      : root.model.tagFilter.length > 0
+                        ? qsTr("No files carry this tag.")
+                        : qsTr("This folder is empty.") }
         GlassButton { anchors.horizontalCenter: parent.horizontalCenter
             visible: root.model.filter.length === 0
                      && root.model.specialMode.length === 0

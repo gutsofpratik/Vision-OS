@@ -189,13 +189,14 @@ Flickable {
         property string valueId: ""
         property bool enabled: true
         signal picked(string v)
-        opacity: pk.enabled ? 1 : 0.45
         implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
         implicitHeight: 28
         radius: 14
-        color: pkArea.containsMouse || pk.activeFocus
+        color: !pk.enabled ? Theme.disabledCapsule
+             : pkArea.pressed ? Theme.selection
+             : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
-        border.width: 1
+        border.width: pk.activeFocus ? 2 : 1
         border.color: pk.activeFocus ? Theme.accent : Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
@@ -204,13 +205,15 @@ Flickable {
                anchors.left: parent.left; anchors.leftMargin: 12
                anchors.right: pkChev.left; anchors.rightMargin: 4
                anchors.verticalCenter: parent.verticalCenter
-               text: pk.value; color: Theme.text; elide: Text.ElideRight
+               text: pk.value; elide: Text.ElideRight
+                color: pk.enabled ? Theme.text : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
         GlassIcon { id: pkChev
                     anchors.right: parent.right; anchors.rightMargin: 9
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron-down"; width: 11; height: 11
-                    color: Theme.muted }
+                    color: pk.enabled ? Theme.muted
+                                      : Theme.disabledText }
         function currentIndex() {
             var list = pk.optionIds.length > 0 ? pk.optionIds : pk.options
             var want = pk.optionIds.length > 0 ? pk.valueId : pk.value
@@ -219,7 +222,7 @@ Flickable {
             return -1
         }
         function pickAt(i) {
-            if (pk.options.length === 0) return
+            if (!pk.enabled || pk.options.length === 0) return
             var n = pk.options.length
             var idx = ((i % n) + n) % n
             pk.picked(pk.optionIds.length > idx
@@ -252,6 +255,12 @@ Flickable {
         activeFocusOnTab: pk.enabled
         Keys.onSpacePressed: pk.openMenu()
         Keys.onReturnPressed: pk.openMenu()
+        Keys.onEnterPressed: pk.openMenu()
+        scale: pkArea.pressed && !Theme.reduceMotion
+               ? Theme.pressScale : 1
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
         Keys.onDownPressed: pk.pickAt(pk.currentIndex() + 1)
         Keys.onUpPressed: pk.pickAt(pk.currentIndex() - 1)
         Accessible.role: Accessible.ComboBox; Accessible.name: pk.value
@@ -273,6 +282,20 @@ Flickable {
         readonly property string target: rw.row[5] || ""
         width: parent ? parent.width : 520
         implicitHeight: Math.max(44, rwText.implicitHeight + 16)
+        readonly property bool navRow: rw.kind === "nav"
+                                       || rw.kind === "action"
+        activeFocusOnTab: rw.navRow
+        Keys.onSpacePressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
+        Keys.onReturnPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
+        Keys.onEnterPressed: if (rw.navRow) rw.navClicked(rw.label, rw.target)
+        Rectangle { anchors.fill: parent; radius: Theme.radiusRow
+                    color: rwArea.pressed ? Theme.selection
+                         : rwArea.containsMouse ? Theme.hover
+                                                : "transparent"
+                    border.width: rw.activeFocus ? 2 : 0
+                    border.color: Theme.accent
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } } }
         // Prefix families live in the shared customize/* store so
         // the shell/apps can enforce them; rows with no consumer
         // yet keep their honest "backend pending" detail. A few
@@ -614,19 +637,30 @@ Flickable {
                                     Backend.setDoubleClickSpeed(v)
                                 else Backend.setInputVolume(v) } }
             Rectangle { visible: rw.kind === "check"
+                activeFocusOnTab: visible
+                Keys.onSpacePressed: checkArea.clicked(null)
+                Keys.onReturnPressed: checkArea.clicked(null)
+                Keys.onEnterPressed: checkArea.clicked(null)
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: rw.label
+                Accessible.checked: val
+                Accessible.onPressAction: checkArea.clicked(null)
                 width: 20; height: 20; radius: 6
                 anchors.verticalCenter: parent.verticalCenter
                 property bool val: { var rev = root.prefRev
                     return rw.kind === "check"
                     ? rw.getPref(rw.def) : false }
-                color: val ? Theme.accent : "transparent"
-                border.color: val ? Theme.accent : Theme.hairline
-                border.width: 1
+                color: val ? Theme.accent
+                       : activeFocus ? Theme.hover : "transparent"
+                border.color: activeFocus || val ? Theme.accent
+                                                 : Theme.hairline
+                border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
                     width: 12; height: 12; color: "white"
                     visible: parent.val }
-                MouseArea { anchors.fill: parent
+                MouseArea { id: checkArea; anchors.fill: parent
+                    anchors.margins: -6; hoverEnabled: true
                     onClicked: {
                         rw.setPref(!parent.val) } } }
             // Form text (Add Account): the typed value is the
@@ -701,6 +735,8 @@ Flickable {
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: rw.navClicked(rw.label, rw.target) }
         Accessible.role: Accessible.ListItem; Accessible.name: rw.label
+        Accessible.onPressAction: if (rw.navRow)
+                                      rw.navClicked(rw.label, rw.target)
     }
 
     // Login items (Backend: ~/.config/autostart, system items from
@@ -980,7 +1016,7 @@ Flickable {
         y: 10; spacing: 22; x: root.slide
         // Back row (subpages only)
         Row { visible: root.sub.length > 0; spacing: 10
-            GlassButton { label: qsTr("‹ %1").arg(root.pane)
+            GlassButton { label: qsTr("Back to %1").arg(root.pane)
                           onClicked: root.goBack() }
             Text { text: root.subTitle; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title3

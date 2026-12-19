@@ -408,6 +408,7 @@ GlassWindow {
         Doc.setSetting("fontSize", String(win.fontSize)) }
 
     component SectionHeader: Text {
+        leftPadding: Theme.groupHeaderLeft
         color: Theme.muted; font.family: Theme.font
         font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
     }
@@ -436,7 +437,7 @@ GlassWindow {
                         scale: win.doc && win.doc.dirty ? 1 : 0
                         // Critically damped, no bounce on chrome.
                         Behavior on scale { NumberAnimation {
-                            duration: Theme.fadeMs
+                            duration: Theme.reduceMotion ? 0 : Theme.fadeMs
                             easing.type: Easing.OutCubic } }
                         width: 8; height: 8; radius: 4; color: Theme.accent
                         anchors.verticalCenter: parent.verticalCenter } }
@@ -458,11 +459,20 @@ GlassWindow {
                                                findField.forceActiveFocus() }
                         Keys.onReturnPressed: { win.findOpen = true
                                                 findField.forceActiveFocus() }
+                        Keys.onEnterPressed: { win.findOpen = true
+                                               findField.forceActiveFocus() }
+                        scale: searchArea.pressed && !Theme.reduceMotion
+                               ? Theme.pressScale : 1
+                        Behavior on scale { NumberAnimation {
+                            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+                            easing.type: Easing.OutCubic } }
                 GlassIcon { anchors.left: parent.left; anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             name: "search"; width: 15; height: 15
                             color: Theme.muted }
                 Text { anchors.left: parent.left; anchors.leftMargin: 34
+                       anchors.right: parent.right; anchors.rightMargin: 12
+                       elide: Text.ElideRight
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Search"); color: Theme.muted
                        font.family: Theme.font
@@ -498,9 +508,11 @@ GlassWindow {
                Behavior on width { NumberAnimation { duration: Theme.springMs
                                                      easing.type: Easing.OutCubic } }
                height: parent.height
-            Rectangle { x: 8; y: 14; width: 232
-                        height: parent.height - 16
-                        radius: Theme.radiusCard; color: Theme.shadowSoft }
+            Rectangle { x: 6; y: 12; width: 236
+                        height: parent.height - 14
+                        radius: Theme.radiusCard + 2
+                        color: Theme.shadowSoft
+                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassSidebar { width: Theme.sidebarWidth
                            height: parent.height - 16
                            x: 8; y: 8
@@ -539,8 +551,29 @@ GlassWindow {
                                                 width: 24; height: 24; radius: 12
                                                 visible: docItem.index === win.current
                                                     || docHover.hovered
+                                                    || activeFocus
                                                 color: docCloseArea.containsMouse
                                                     ? Theme.hover : Theme.capsule
+                                                Behavior on color {
+                                                    ColorAnimation {
+                                                        duration: Theme.hoverMs } }
+                                                border.width: activeFocus ? 2 : 0
+                                                border.color: Theme.accent
+                                                activeFocusOnTab: true
+                                                Keys.onSpacePressed:
+                                                    win.closeTab(docItem.index)
+                                                Keys.onReturnPressed:
+                                                    win.closeTab(docItem.index)
+                                                Keys.onEnterPressed:
+                                                    win.closeTab(docItem.index)
+                                                scale: docCloseArea.pressed
+                                                       && !Theme.reduceMotion
+                                                       ? Theme.pressScaleIcon : 1
+                                                Behavior on scale {
+                                                    NumberAnimation {
+                                                        duration: Theme.reduceMotion
+                                                            ? 0 : Theme.pressMs
+                                                        easing.type: Easing.OutCubic } }
                                         GlassIcon { anchors.centerIn: parent
                                                     name: "x"; width: 11; height: 11
                                                     color: docItem.index
@@ -551,11 +584,12 @@ GlassWindow {
                                                     hoverEnabled: true
                                             onClicked: win.closeTab(docItem.index) }
                                         Accessible.role: Accessible.Button
+                                        Accessible.focusable: true
                                         Accessible.name: qsTr("Close %1")
                                             .arg(win.baseName(
                                                 docItem.modelData.path))
                                         Accessible.onPressAction:
-                                            win.closeTab(docItem.index) } } } } }
+                                            win.closeTab(docItem.index) } } } }
                         Column { width: parent.width; spacing: Theme.sectionHeaderGap
                             SectionHeader { text: qsTr("Outline") }
                             Text { visible: win.outlineList.length === 0
@@ -612,7 +646,8 @@ GlassWindow {
                                 delegate: Rectangle {
                                     id: pill; required property var modelData
                                     required property int index
-                                    width: Math.min(pillLabel.implicitWidth + 56, 220)
+                                    width: Math.min(pillLabel.implicitWidth
+                                        + (pill.modelData.dirty ? 56 : 44), 220)
                                     height: 30; radius: 15
                                     color: pill.index === win.current
                                         ? Theme.capsuleHover
@@ -652,7 +687,8 @@ GlassWindow {
                                                 anchors.verticalCenter: parent.verticalCenter }
                                     Text { id: pillLabel
                                            anchors.left: parent.left
-                                           anchors.leftMargin: 24
+                                           anchors.leftMargin:
+                                               pill.modelData.dirty ? 24 : 12
                                            anchors.right: parent.right
                                            anchors.rightMargin: 30
                                            elide: Text.ElideRight
@@ -670,14 +706,38 @@ GlassWindow {
                                                 width: 22; height: 22; radius: 11
                                                 color: pillCloseArea.containsMouse
                                                     ? Theme.hover : "transparent"
+                                                Behavior on color {
+                                                    ColorAnimation {
+                                                        duration: Theme.hoverMs } }
+                                                border.width: activeFocus ? 2 : 0
+                                                border.color: Theme.accent
+                                                activeFocusOnTab: true
+                                                Keys.onSpacePressed:
+                                                    win.closeTab(pill.index)
+                                                Keys.onReturnPressed:
+                                                    win.closeTab(pill.index)
+                                                Keys.onEnterPressed:
+                                                    win.closeTab(pill.index)
+                                                scale: pillCloseArea.pressed
+                                                       && !Theme.reduceMotion
+                                                       ? Theme.pressScaleIcon : 1
+                                                Behavior on scale {
+                                                    NumberAnimation {
+                                                        duration: Theme.reduceMotion
+                                                            ? 0 : Theme.pressMs
+                                                        easing.type: Easing.OutCubic } }
                                         GlassIcon { anchors.centerIn: parent
                                                     name: "x"; width: 11; height: 11
-                                                    color: Theme.muted }
+                                                    color: pill.index
+                                                           === win.pendingClose
+                                                        ? Theme.danger
+                                                        : Theme.muted }
                                         MouseArea { id: pillCloseArea
                                                     anchors.fill: parent
                                                     hoverEnabled: true
                                             onClicked: win.closeTab(pill.index) }
                                         Accessible.role: Accessible.Button
+                                        Accessible.focusable: true
                                         Accessible.name: qsTr("Close %1")
                                             .arg(win.baseName(
                                                 pill.modelData.path))
@@ -737,11 +797,11 @@ GlassWindow {
                         Accessible.name: qsTr("Go to line")
                         Accessible.focusable: true
                         Accessible.onPressAction: win.openGoTo() }
-                    Text { visible: mainArea.width >= 560
+                    Text { visible: mainArea.width >= 760
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: win.language }
-                    Text { visible: mainArea.width >= 560
+                    Text { visible: mainArea.width >= 760
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: win.doc && win.doc.format
@@ -751,7 +811,8 @@ GlassWindow {
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            elide: Text.ElideRight
-                           width: Math.max(60, parent.width - 486)
+                           width: Math.max(60, parent.width
+                               - (mainArea.width >= 760 ? 486 : 300))
                            text: win.doc ? win.doc.status
                                          + (win.doc.dirty
                                             ? qsTr(" · unsaved") : "") : "" } } }
@@ -759,11 +820,13 @@ GlassWindow {
             // Find & replace — floating glass capsule.
             Rectangle { z: 29; anchors.fill: findCapsule
                         anchors.topMargin: 6; anchors.bottomMargin: -6
-                        radius: findCapsule.radius
+                        radius: findCapsule.radius + 2
                         color: Theme.shadowSoft
-                        opacity: findCapsule.opacity
+                        opacity: Theme.reduceTransparency ? 0
+                                 : findCapsule.opacity * 0.55
                         visible: findCapsule.visible }
             Rectangle { id: findCapsule
+                        enabled: win.findOpen
                         visible: opacity > 0.01; z: 30
                         opacity: win.findOpen ? 1 : 0
                         scale: win.findOpen || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
@@ -877,11 +940,13 @@ GlassWindow {
             // click Ln/Col). Same motion grammar as Find.
             Rectangle { z: 29; anchors.fill: gotoCapsule
                         anchors.topMargin: 6; anchors.bottomMargin: -6
-                        radius: gotoCapsule.radius
+                        radius: gotoCapsule.radius + 2
                         color: Theme.shadowSoft
-                        opacity: gotoCapsule.opacity
+                        opacity: Theme.reduceTransparency ? 0
+                                 : gotoCapsule.opacity * 0.55
                         visible: gotoCapsule.visible }
             Rectangle { id: gotoCapsule
+                        enabled: win.gotoOpen
                         visible: opacity > 0.01; z: 30
                         opacity: win.gotoOpen ? 1 : 0
                         scale: win.gotoOpen || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
@@ -941,9 +1006,11 @@ GlassWindow {
 
             // Format capsule — floating over the editor.
             Rectangle { z: 19; anchors.fill: formatCapsule
-                        anchors.topMargin: 6; anchors.bottomMargin: -6
-                        radius: formatCapsule.radius
-                        color: Theme.shadowSoft }
+                        anchors.margins: -2
+                        anchors.topMargin: 4; anchors.bottomMargin: -6
+                        radius: formatCapsule.radius + 2
+                        color: Theme.shadowSoft
+                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
             Rectangle { id: formatCapsule; z: 20
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom; anchors.bottomMargin: 40

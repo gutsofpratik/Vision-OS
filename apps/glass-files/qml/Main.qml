@@ -201,24 +201,37 @@ GlassWindow {
             anchors.rightMargin: pillInput.text.length > 0 ? 30 : 12
             verticalAlignment: TextInput.AlignVCenter; clip: true
             color: Theme.text; font.family: Theme.font
-            font.pixelSize: Theme.fontSize }
+            font.pixelSize: Theme.fontSize
+            selectionColor: Theme.selection
+            selectedTextColor: Theme.text
+            Accessible.role: Accessible.EditableText
+            Accessible.name: qsTr("Search") }
         function focusInput() { pillInput.forceActiveFocus() }
         Text { visible: pillInput.text.length === 0
             anchors.left: parent.left; anchors.leftMargin: 30
+            anchors.right: parent.right; anchors.rightMargin: 12
+            elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             text: pill.placeholder; color: Theme.muted
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
-        Rectangle { visible: pillInput.text.length > 0
+        Rectangle { id: clearBtn; visible: pillInput.text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
-            width: 18; height: 18; radius: 9; color: Theme.off
+            width: 18; height: 18; radius: 9
+            color: clearArea.pressed ? Theme.selection
+                 : clearArea.containsMouse ? Theme.capsuleHover
+                                           : Theme.off
+            Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
             GlassIcon { anchors.centerIn: parent; name: "x"
                         width: 10; height: 10; color: Theme.text }
-            MouseArea { anchors.fill: parent
+            MouseArea { id: clearArea; anchors.fill: parent
+                        hoverEnabled: true
                         onClicked: { pillInput.text = ""
                                      pillInput.forceActiveFocus() } }
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Clear search") }
+            Accessible.name: qsTr("Clear search")
+            Accessible.onPressAction: { pillInput.text = ""
+                                        pillInput.forceActiveFocus() } }
     }
     // ---- Floating sidebar (8px inset, traffic lights inside it) ----
     Sidebar { id: sidebar
@@ -296,6 +309,8 @@ GlassWindow {
                     onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
                                  bgMenu.openAt(p.x, p.y + 6) } } }
             SearchPill { id: searchField; width: win.width < 1100 ? 150 : 170
+                Behavior on width { NumberAnimation {
+                    duration: Theme.springMs; easing.type: Easing.OutCubic } }
                 onTextChanged: win.activeModel.filter = text } }
     }
     Item { id: content
@@ -322,12 +337,27 @@ GlassWindow {
         Item { id: divider; visible: win.dualPane; width: 9
             anchors.top: parent.top; anchors.bottom: parent.bottom
             anchors.left: pane1.right
+            activeFocusOnTab: win.dualPane
+            Keys.onLeftPressed:
+                win.paneRatio = Math.max(0.25, win.paneRatio - 0.02)
+            Keys.onRightPressed:
+                win.paneRatio = Math.min(0.75, win.paneRatio + 0.02)
+            Accessible.role: Accessible.Slider
+            Accessible.name: qsTr("Pane divider")
+            Accessible.onIncreaseAction:
+                win.paneRatio = Math.min(0.75, win.paneRatio + 0.02)
+            Accessible.onDecreaseAction:
+                win.paneRatio = Math.max(0.25, win.paneRatio - 0.02)
             Rectangle { anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top; anchors.bottom: parent.bottom
                 anchors.topMargin: 8; anchors.bottomMargin: 8
-                width: dividerDrag.active || dividerHover.hovered ? 3 : 1
+                width: dividerDrag.active || dividerHover.hovered
+                       || divider.activeFocus ? 3 : 1
+                Behavior on width { NumberAnimation {
+                    duration: Theme.reduceMotion ? 0 : Theme.hoverMs } }
                 radius: 1.5
-                color: dividerDrag.active ? Theme.accent : Theme.separator }
+                color: dividerDrag.active || divider.activeFocus
+                       ? Theme.accent : Theme.separator }
             HoverHandler { id: dividerHover
                 cursorShape: Qt.SplitHCursor }
             DragHandler { id: dividerDrag; target: null
@@ -371,18 +401,45 @@ GlassWindow {
         anchors.bottomMargin: 8
         anchors.left: sidebar.right; anchors.leftMargin: 8
         anchors.right: parent.right; anchors.rightMargin: 8
-        height: 32; radius: 16; color: Theme.capsule
-        Row { anchors.left: parent.left; anchors.leftMargin: 12
+        height: 32; radius: height / 2; color: Theme.capsule
+        // Deep paths scroll so the current folder (rightmost
+        // crumb) is always the one in view, never clipped away.
+        Flickable { id: crumbFlick
+            anchors.left: parent.left; anchors.leftMargin: 12
             anchors.right: pathStatus.left; anchors.rightMargin: 10
-            clip: true
-            anchors.verticalCenter: parent.verticalCenter; spacing: 2
+            anchors.verticalCenter: parent.verticalCenter
+            height: 22; clip: true
+            contentWidth: crumbRow.implicitWidth; contentHeight: height
+            flickableDirection: Flickable.HorizontalFlick
             visible: win.activeModel.tagFilter.length === 0 && win.activeModel.specialMode.length === 0
+            function scrollToEnd() {
+                contentX = Math.max(0, contentWidth - width) }
+            onContentWidthChanged: Qt.callLater(scrollToEnd)
+            onWidthChanged: Qt.callLater(scrollToEnd)
+        Row { id: crumbRow; spacing: 2
             Repeater { model: (win.activeModel.path, win.activeModel.pathParts())
                 delegate: Item { id: crumb
                     required property int index
                     required property string modelData
                     visible: crumb.index % 2 === 0
                     width: visible ? crumbText.width + 20 : 0; height: 22
+                    activeFocusOnTab: visible
+                    Keys.onSpacePressed: crumbArea.clicked(null)
+                    Keys.onReturnPressed: crumbArea.clicked(null)
+                    Accessible.role: Accessible.Button
+                    Accessible.name: crumb.modelData
+                    Accessible.onPressAction: crumbArea.clicked(null)
+                    Rectangle { anchors.fill: parent
+                        anchors.leftMargin: -6; anchors.rightMargin: 2
+                        radius: Theme.radiusChip
+                        color: crumbArea.pressed ? Theme.selection
+                             : crumbArea.containsMouse ? Theme.hover
+                                                       : "transparent"
+                        border.color: crumb.activeFocus
+                                      ? Theme.accent : "transparent"
+                        border.width: crumb.activeFocus ? 2 : 0
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.hoverMs } } }
                     Text { id: crumbText; anchors.left: parent.left
                         width: Math.min(implicitWidth, 160)
                         elide: Text.ElideMiddle
@@ -398,11 +455,13 @@ GlassWindow {
                         visible: crumb.index < win.activeModel.pathParts().length - 2
                         name: "chevron-right"; width: 10; height: 10
                         color: Theme.muted }
-                    Rectangle { anchors.fill: parent; radius: 6
+                    Rectangle { anchors.fill: parent
+                        radius: Theme.radiusChip
                         color: "transparent"
                         visible: crumbDrop.containsDrag
                         border.width: 2; border.color: Theme.accent }
-                    MouseArea { anchors.fill: parent
+                    MouseArea { id: crumbArea; anchors.fill: parent
+                        hoverEnabled: true
                         onClicked: win.activeModel.navigate(win.activeModel.pathParts()[crumb.index + 1]) }
                     SpringProgress {
                         anchors.left: parent.left
@@ -438,8 +497,10 @@ GlassWindow {
                             if (a.length > 0)
                                 drop.accept(a === "move" ? Qt.MoveAction
                                                           : Qt.CopyAction)
-                            else drop.accepted = false } } } } }
+                            else drop.accepted = false } } } } } }
         Text { anchors.left: parent.left; anchors.leftMargin: 14
+            anchors.right: pathStatus.left; anchors.rightMargin: 10
+            elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             visible: win.activeModel.tagFilter.length > 0 || win.activeModel.specialMode.length > 0
             text: win.activeModel.specialMode === "recents"
@@ -610,6 +671,8 @@ GlassWindow {
             onAccepted: sf.accepted() }
         Text { visible: sfInput.text.length === 0
             anchors.left: parent.left; anchors.leftMargin: 14
+            anchors.right: parent.right; anchors.rightMargin: 14
+            elide: Text.ElideRight
             anchors.verticalCenter: parent.verticalCenter
             text: sf.placeholder; color: Theme.muted
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
@@ -660,9 +723,13 @@ GlassWindow {
         sheetWidth: 440; sheetHeight: 244
         property string original: ""
         property string meta: ""
+        property string kind: ""
+        property bool isDir: false
         onVisibleChanged: if (visible && win.selected >= 0) {
             const m = win.activeModel.infoMap(win.selected)
             renameSheet.original = m.name ? String(m.name) : ""
+            renameSheet.kind = m.kind || ""
+            renameSheet.isDir = m.isDir === true
             renameSheet.meta = (m.kind || "") + " · " + (m.size || "")
             renameField.text = renameSheet.original
             renameField.focusBaseName() }
@@ -673,7 +740,7 @@ GlassWindow {
                     name: renameSheet.original
                     suffix: renameSheet.original.includes(".")
                         ? renameSheet.original.split(".").pop() : ""
-                    kind: ""; isDir: false }
+                    kind: renameSheet.kind; isDir: renameSheet.isDir }
                 Column { width: parent.width - 56; spacing: 2
                     anchors.verticalCenter: parent.verticalCenter
                     Text { width: parent.width; elide: Text.ElideMiddle
@@ -750,7 +817,7 @@ GlassWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.fontSize }
-                GlassButton { label: "−"; enabled: batchSheet.startAt > 1
+                GlassButton { label: "-"; enabled: batchSheet.startAt > 1
                     onClicked: batchSheet.startAt-- }
                 Text { text: batchSheet.startAt
                     anchors.verticalCenter: parent.verticalCenter
@@ -759,7 +826,7 @@ GlassWindow {
                     font.pixelSize: Theme.fontSize }
                 GlassButton { label: "+"
                     onClicked: batchSheet.startAt++ } }
-            Rectangle { width: parent.width; radius: 12
+            Rectangle { width: parent.width; radius: Theme.radiusMedia
                 color: Theme.grouped
                 height: batchPreview.implicitHeight + 24
                 Text { id: batchPreview
@@ -894,6 +961,38 @@ GlassWindow {
             open()
             savedNameField.focusField()
         }
+        component CriteriaButton: Rectangle {
+            id: critBtn
+            property string label: ""
+            signal clicked()
+            width: critText.implicitWidth + 44; height: Theme.buttonH
+            radius: Theme.radiusButton
+            activeFocusOnTab: true
+            Keys.onSpacePressed: clicked()
+            Keys.onReturnPressed: clicked()
+            color: critArea.pressed ? Theme.selection
+                 : critArea.containsMouse ? Theme.capsuleHover
+                                          : Theme.capsule
+            Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+            border.color: critBtn.activeFocus ? Theme.accent
+                                              : Theme.hairline
+            border.width: critBtn.activeFocus ? 2 : 1
+            Text { id: critText; anchors.left: parent.left
+                anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                text: critBtn.label; color: Theme.text
+                font.family: Theme.font; font.pixelSize: Theme.fontSize
+                font.weight: Font.DemiBold }
+            GlassIcon { name: "chevron-down"; width: 11; height: 11
+                anchors.right: parent.right; anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                color: Theme.muted }
+            MouseArea { id: critArea; anchors.fill: parent
+                hoverEnabled: true; onClicked: critBtn.clicked() }
+            Accessible.role: Accessible.Button
+            Accessible.name: critBtn.label
+            Accessible.onPressAction: critBtn.clicked()
+        }
         component CriteriaRow: Row {
             property string label: ""
             spacing: 10; width: parent ? parent.width : 480
@@ -923,22 +1022,22 @@ GlassWindow {
                     placeholder: qsTr("Optional")
                     onAccepted: savedSearchBtn.confirmed() } }
             CriteriaRow { label: qsTr("Kind")
-                GlassButton { id: savedKindBtn
-                    label: savedSearchSheet.kindLabel() + "  ⌄"
+                CriteriaButton { id: savedKindBtn
+                    label: savedSearchSheet.kindLabel()
                     onClicked: {
                         const p = savedKindBtn.mapToItem(
                             null, 0, savedKindBtn.height)
                         savedKindMenu.openAt(p.x, p.y + 6) } } }
             CriteriaRow { label: qsTr("Modified")
-                GlassButton { id: savedDaysBtn
-                    label: savedSearchSheet.daysLabel() + "  ⌄"
+                CriteriaButton { id: savedDaysBtn
+                    label: savedSearchSheet.daysLabel()
                     onClicked: {
                         const p = savedDaysBtn.mapToItem(
                             null, 0, savedDaysBtn.height)
                         savedDaysMenu.openAt(p.x, p.y + 6) } } }
             CriteriaRow { label: qsTr("Size")
-                GlassButton { id: savedSizeBtn
-                    label: savedSearchSheet.sizeLabel() + "  ⌄"
+                CriteriaButton { id: savedSizeBtn
+                    label: savedSearchSheet.sizeLabel()
                     onClicked: {
                         const p = savedSizeBtn.mapToItem(
                             null, 0, savedSizeBtn.height)
@@ -1132,7 +1231,8 @@ GlassWindow {
                 placeholder: qsTr("Filter applications")
                 onTextChanged: openWithSheet.filterText = text
                 onAccepted: openWithSheet.confirmChoice() }
-            Rectangle { width: parent.width; height: 252; radius: 12
+            Rectangle { width: parent.width; height: 252
+                radius: Theme.radiusMedia
                 color: Theme.grouped; clip: true
                 ListView { id: appList; anchors.fill: parent
                     property var sheet: openWithSheet
@@ -1145,13 +1245,30 @@ GlassWindow {
                         required property int index
                         required property var modelData
                         readonly property var view: ListView.view
-                        width: appRow.view.width; height: 48; radius: 9
+                        width: appRow.view.width; height: 48
+                        radius: Theme.radiusRow
                         color: appRow.view.currentIndex === appRow.index
-                               ? Theme.selection : "transparent"
+                               ? (appArea.pressed || appArea.containsMouse
+                                  ? Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                            Theme.accent.b, 0.38)
+                                  : Theme.selection)
+                               : appArea.pressed
+                                 ? Theme.sidebarSelection
+                                 : appArea.containsMouse ? Theme.hover
+                                                         : "transparent"
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.hoverMs } }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: appRow.modelData.name || ""
+                        Accessible.selected:
+                            appRow.view.currentIndex === appRow.index
+                        Accessible.onPressAction:
+                            appRow.view.currentIndex = appRow.index
                         Row { anchors.fill: parent
                             anchors.leftMargin: 8; anchors.rightMargin: 10
                             spacing: 10
-                            Rectangle { width: 34; height: 34; radius: 9
+                            Rectangle { width: 34; height: 34
+                                radius: Theme.radiusRow
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: Theme.capsule
                                 border.color: Theme.hairline; border.width: 1
@@ -1186,7 +1303,8 @@ GlassWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: appRow.view.currentIndex === appRow.index
                                 color: Theme.accent } }
-                        MouseArea { anchors.fill: parent
+                        MouseArea { id: appArea; anchors.fill: parent
+                            hoverEnabled: true
                             onClicked: { appRow.view.currentIndex = appRow.index
                                          appRow.view.forceActiveFocus() }
                             onDoubleClicked: {
@@ -1285,13 +1403,14 @@ GlassWindow {
         Keys.onSpacePressed: close()
         opacity: visible ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
-        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.55)
+        Rectangle { anchors.fill: parent; color: Theme.backdrop
             MouseArea { anchors.fill: parent; onClicked: quickLook.close() } }
         GlassPanel { anchors.centerIn: parent
             scale: quickLook.visible ? 1 : 0.97
             Behavior on scale { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } }
             width: Math.min(win.width - 120, 760)
-            height: Math.min(win.height - 120, 560); radius: 18
+            height: Math.min(win.height - 120, 560)
+            radius: Theme.radiusPanel; color: Theme.panelColor
             Column { anchors.fill: parent; anchors.margins: 20; spacing: 10
                 Row { width: parent.width; spacing: 10
                     Column { width: parent.width - 110; spacing: 2
@@ -1309,12 +1428,13 @@ GlassWindow {
                     GlassGroup { GlassIconButton { icon: "x"
                         label: qsTr("Close"); onClicked: quickLook.close() } } }
                 Item { width: parent.width; height: parent.height - 76
-                    Image { anchors.fill: parent
+                    Image { id: qlImg; anchors.fill: parent
                         visible: quickLook.info.isImage === true
                         source: visible ? win.activeModel.fileUrl(quickLook.info.path) : ""
                         asynchronous: true; fillMode: Image.PreserveAspectFit }
                     FileIcon { anchors.centerIn: parent
-                        visible: quickLook.info.isImage !== true
+                        visible: (quickLook.info.isImage !== true
+                                  || qlImg.status === Image.Error)
                                  && quickLook.textPreview.length === 0
                         width: 160; height: 160
                         name: quickLook.info.name || ""
@@ -1333,9 +1453,9 @@ GlassWindow {
         anchors.bottom: pathBar.top; anchors.bottomMargin: 16
         anchors.horizontalCenter: parent.horizontalCenter
         width: errorLabel.width + 28; height: errorLabel.implicitHeight + 18
-        radius: 12
+        radius: Theme.radiusMedia; color: Theme.panelColor
         Text { id: errorLabel; anchors.centerIn: parent
-            width: Math.min(win.width - 68, 520)
+            width: Math.min(implicitWidth, win.width - 68, 520)
             text: win.errorText; color: Theme.danger
             font.family: Theme.font; font.pixelSize: Theme.fontSize
             wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
@@ -1343,11 +1463,11 @@ GlassWindow {
         anchors.bottom: pathBar.top; anchors.bottomMargin: 16
         anchors.horizontalCenter: parent.horizontalCenter
         width: noticeLabel.width + 28; height: noticeLabel.implicitHeight + 18
-        radius: 12
+        radius: Theme.radiusMedia; color: Theme.panelColor
         opacity: visible ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
         Text { id: noticeLabel; anchors.centerIn: parent
-            width: Math.min(win.width - 68, 520)
+            width: Math.min(implicitWidth, win.width - 68, 520)
             text: win.noticeText; color: Theme.text
             font.family: Theme.font; font.pixelSize: Theme.fontSize
             wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
@@ -1402,11 +1522,15 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: goToSheet.open() }
     Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPathText(win.selectedPaths()) }
     Shortcut { sequence: "Down"; enabled: win.bareKeysLive
-               onActivated: {
-        const n = Math.min(win.activeModel.count - 1, win.selected + 1)
-        if (n >= 0) win.setSelection([n]) } }
+               onActivated: win.activePaneItem.moveSelection(1, false) }
     Shortcut { sequence: "Up"; enabled: win.bareKeysLive
-               onActivated: {
-        const n = Math.max(0, win.selected - 1)
-        if (win.activeModel.count > 0) win.setSelection([n]) } }
+               onActivated: win.activePaneItem.moveSelection(-1, false) }
+    Shortcut { sequence: "Right"; enabled: win.bareKeysLive
+               && (win.activeModel.viewMode === "icons"
+                   || win.activeModel.viewMode === "gallery")
+               onActivated: win.activePaneItem.moveSelection(1, true) }
+    Shortcut { sequence: "Left"; enabled: win.bareKeysLive
+               && (win.activeModel.viewMode === "icons"
+                   || win.activeModel.viewMode === "gallery")
+               onActivated: win.activePaneItem.moveSelection(-1, true) }
 }

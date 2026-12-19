@@ -153,10 +153,20 @@ GlassSidebar {
                     width: parent ? parent.width : 200
                     height: Theme.sidebarRow
                     radius: Theme.sidebarRowRadius
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed:
+                        root.model.navigate(volItem.modelData.mount)
+                    Keys.onReturnPressed:
+                        root.model.navigate(volItem.modelData.mount)
                     color: root.model.path === volItem.modelData.mount
-                           ? Theme.sidebarSelection
-                           : (volArea.containsMouse ? Theme.hover : "transparent")
-                    border.width: volDrop.containsDrag ? 2 : 0
+                           ? (volArea.containsMouse || volArea.pressed
+                              ? Theme.sidebarSelectionHover
+                              : Theme.sidebarSelection)
+                           : volArea.pressed ? Theme.sidebarSelection
+                           : (volArea.containsMouse ? Theme.hover
+                                                    : "transparent")
+                    border.width: volDrop.containsDrag
+                                  || volItem.activeFocus ? 2 : 0
                     border.color: Theme.accent
                     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                     GlassIcon { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
@@ -166,24 +176,39 @@ GlassSidebar {
                         color: root.model.path === volItem.modelData.mount
                                ? Theme.text : Theme.muted }
                     Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
-                        anchors.right: ejectBtn.left; anchors.rightMargin: 4
+                        anchors.right: freeText.left; anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
-                        text: volItem.modelData.name + "  ·  "
-                              + qsTr("%1 free").arg(volItem.modelData.avail)
+                        text: volItem.modelData.name
                         color: Theme.text; font.family: Theme.font
-                        font.pixelSize: Theme.fontSize }
+                        font.pixelSize: Theme.fontSize
+                        font.weight: root.model.path
+                                     === volItem.modelData.mount
+                                     ? Font.DemiBold : Font.Normal }
+                    Text { id: freeText
+                        anchors.right: ejectBtn.visible
+                                       ? ejectBtn.left : parent.right
+                        anchors.rightMargin: ejectBtn.visible ? 4 : 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("%1 free").arg(volItem.modelData.avail)
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.subhead }
                     GlassIcon { id: ejectBtn
                         visible: volItem.modelData.ejectable
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         name: "eject"; width: 14; height: 14
-                        color: Theme.muted
-                        MouseArea { anchors.fill: parent; anchors.margins: -7
+                        color: ejectArea.containsMouse
+                               ? Theme.text : Theme.muted
+                        MouseArea { id: ejectArea; anchors.fill: parent
+                            anchors.margins: -7; hoverEnabled: true
                             onClicked: root.model.ejectVolume(volItem.modelData.device) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Eject %1")
-                            .arg(volItem.modelData.name) }
+                            .arg(volItem.modelData.name)
+                        Accessible.onPressAction:
+                            root.model.ejectVolume(
+                                volItem.modelData.device) }
                     MouseArea { id: volArea; anchors.fill: parent; z: -1
                         hoverEnabled: true
                         onClicked: root.model.navigate(volItem.modelData.mount) }
@@ -232,7 +257,11 @@ GlassSidebar {
                                                           : Qt.CopyAction)
                             else drop.accepted = false } }
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: volItem.modelData.name } }
+                    Accessible.name: volItem.modelData.name
+                    Accessible.selected:
+                        root.model.path === volItem.modelData.mount
+                    Accessible.onPressAction:
+                        root.model.navigate(volItem.modelData.mount) } }
             Section { text: qsTr("Saved Searches") }
             Repeater { model: root.model.savedSearches
                 delegate: Rectangle { id: savedItem
@@ -244,8 +273,19 @@ GlassSidebar {
                     width: parent ? parent.width : 200
                     height: Theme.sidebarRow
                     radius: Theme.sidebarRowRadius
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed:
+                        root.model.showSavedSearch(savedItem.modelData.name)
+                    Keys.onReturnPressed:
+                        root.model.showSavedSearch(savedItem.modelData.name)
+                    border.color: savedItem.activeFocus
+                                  ? Theme.accent : "transparent"
+                    border.width: savedItem.activeFocus ? 2 : 0
                     color: savedItem.isActive
-                           ? Theme.sidebarSelection
+                           ? (savedArea.containsMouse || savedArea.pressed
+                              ? Theme.sidebarSelectionHover
+                              : Theme.sidebarSelection)
+                           : savedArea.pressed ? Theme.sidebarSelection
                            : (savedArea.containsMouse ? Theme.hover
                                                       : "transparent")
                     Behavior on color { ColorAnimation {
@@ -283,7 +323,11 @@ GlassSidebar {
                             } } }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: savedItem.modelData.name
-                    Accessible.description: savedItem.modelData.summary } }
+                    Accessible.description: savedItem.modelData.summary
+                    Accessible.selected: savedItem.isActive
+                    Accessible.onPressAction: root.model.showSavedSearch(
+                                                  savedItem.modelData.name)
+                    } }
             Text { visible: root.model.savedSearches.length === 0
                 text: qsTr("No saved searches yet. Open a folder and choose Save Search in the More menu.")
                 color: Theme.muted; font.family: Theme.font
@@ -297,15 +341,24 @@ GlassSidebar {
                     width: parent ? parent.width : 200
                     height: Theme.sidebarRow
                     radius: Theme.sidebarRowRadius
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: root.model.showTag(tagItem.modelData)
+                    Keys.onReturnPressed: root.model.showTag(tagItem.modelData)
                     color: root.model.tagFilter === tagItem.modelData
-                           ? Theme.sidebarSelection
-                           : (tagArea.containsMouse ? Theme.hover : "transparent")
-                    border.width: tagDrop.containsDrag ? 2 : 0
+                           ? (tagArea.containsMouse || tagArea.pressed
+                              ? Theme.sidebarSelectionHover
+                              : Theme.sidebarSelection)
+                           : tagArea.pressed ? Theme.sidebarSelection
+                           : (tagArea.containsMouse ? Theme.hover
+                                                    : "transparent")
+                    border.width: tagDrop.containsDrag
+                                  || tagItem.activeFocus ? 2 : 0
                     border.color: Theme.accent
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } }
                     TagDots { anchors.left: parent.left
-                        anchors.leftMargin: Theme.sidebarPad
+                        // centred in the 16px glyph column
+                        anchors.leftMargin: Theme.sidebarPad + 3
                         anchors.verticalCenter: parent.verticalCenter
                         tags: [tagItem.modelData] }
                     Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
@@ -356,7 +409,11 @@ GlassSidebar {
                             if (tagged > 0) drop.accept(Qt.CopyAction)
                             else drop.accepted = false } }
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: tagItem.modelData } }
+                    Accessible.name: tagItem.modelData
+                    Accessible.selected:
+                        root.model.tagFilter === tagItem.modelData
+                    Accessible.onPressAction:
+                        root.model.showTag(tagItem.modelData) } }
             Text { visible: root.model.tagScanRunning
                 text: qsTr("Searching for tagged items…")
                 color: Theme.muted; font.family: Theme.font
