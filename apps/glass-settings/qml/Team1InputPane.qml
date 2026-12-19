@@ -953,13 +953,15 @@ Flickable {
         property var rows: []
         property string ctx: ""
         signal navClicked(string title, string target)
-        width: parent ? parent.width : 520; spacing: 6
+        width: parent ? parent.width : 520; spacing: Theme.sectionHeaderGap
         Text { visible: sec.title.length > 0
                text: sec.title.replace("{app}", sec.ctx)
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
-               leftPadding: 14 }
-        Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+               width: parent.width; leftPadding: 14; rightPadding: 14
+               elide: Text.ElideRight }
+        Rectangle { width: parent.width; radius: Theme.radiusCard
+            color: Theme.grouped
             border.color: Theme.separator; border.width: 1
             implicitHeight: secCol.implicitHeight
             Column { id: secCol; width: parent.width
