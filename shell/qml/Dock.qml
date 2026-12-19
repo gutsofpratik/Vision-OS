@@ -600,10 +600,12 @@ Window {
                                    !== true) }
                     z: Math.round(iconRect.scale * 100)
                     Rectangle { id: iconRect; anchors.centerIn: parent
-                        width: win.iconSize; height: win.iconSize; radius: 12
-                        color: iconImg.status === Image.Error
-                               || !cell.modelData.icon
-                               ? Theme.off : "transparent"
+                        width: win.iconSize; height: win.iconSize
+                        radius: Theme.radiusMedia
+                        // Plate while the icon loads/errors: never
+                        // an empty hole in the Dock.
+                        color: iconImg.status === Image.Ready
+                               ? "transparent" : Theme.off
                         scale: win.scaleFor(win.cellCentre(cell.index))
                                * (cellMouse.pressed ? 0.96 : 1.0)
                         transformOrigin: win.vertical
@@ -787,9 +789,10 @@ Window {
                         win.activateStack(stackCell.modelData)
                     z: Math.round(stackRect.scale * 100)
                     Rectangle { id: stackRect; anchors.centerIn: parent
-                        width: win.iconSize; height: win.iconSize; radius: 12
-                        color: stackIcon.status === Image.Error
-                               ? Theme.off : "transparent"
+                        width: win.iconSize; height: win.iconSize
+                        radius: Theme.radiusMedia
+                        color: stackIcon.status === Image.Ready
+                               ? "transparent" : Theme.off
                         Image { id: stackIcon; anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIcon(stackCell.modelData)
@@ -798,7 +801,7 @@ Window {
                         // folder (Accent / Graphite; Automatic = none).
                         Rectangle { anchors.centerIn: parent
                             width: win.iconSize; height: win.iconSize
-                            radius: 12
+                            radius: Theme.radiusMedia
                             visible: stackCell.modelData === "Downloads"
                                 && win.folderColour !== "Automatic"
                             color: win.folderColour === "Accent"
