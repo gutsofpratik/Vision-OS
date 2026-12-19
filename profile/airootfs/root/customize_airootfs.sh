@@ -31,6 +31,24 @@ ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime
 systemctl enable NetworkManager.service
 systemctl enable bluetooth.service
 systemctl enable sddm.service
+# Settings firewall rows drive firewalld; enable it so they work live
+# and on the installed system (inherits this enablement).
+systemctl enable firewalld.service
+# First-party user daemons (Calendar alerts, Clock alarm/timer ring,
+# Reminders notifications): their packages ship user presets for new
+# accounts, but the live user is created here in the chroot, so enable
+# explicitly for that account (per-user symlink: `systemctl --user
+# disable` still opts out). Guarded: unit absent = app not in ISO.
+if id glass >/dev/null 2>&1; then
+  wants=/home/glass/.config/systemd/user/default.target.wants
+  mkdir -p "$wants"
+  for unit in glass-calendard.service glass-alarmd.service glass-remindd.service; do
+    if [ -f "/usr/lib/systemd/user/$unit" ]; then
+      ln -sf "/usr/lib/systemd/user/$unit" "$wants/$unit"
+    fi
+  done
+  chown -R glass:glass /home/glass/.config
+fi
 systemctl set-default graphical.target
 # Firmware metadata refresh (LVFS); applying updates stays a
 # deliberate user action in Settings/Store, never silent.
