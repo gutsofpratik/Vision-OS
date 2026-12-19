@@ -41,17 +41,18 @@ GlassPanel {
     // then Read/Write/Execute toggles (real chmod via the backend;
     // disabled with the reason shown when not editable).
     component PermRow: Column {
+        id: permRow
         property string who: ""      // owner | group | everyone
         property string cap: ""      // Owner | Group | Everyone
         property string label: ""
         width: parent ? parent.width : 232; spacing: 4
         Row { width: parent.width; spacing: 8
-            Text { width: 74; text: parent.parent.label
+            Text { width: 74; text: permRow.label
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
                    horizontalAlignment: Text.AlignRight }
             Text { width: parent.width - 82
-                   text: root.info["perm" + parent.parent.cap + "Label"] || "—"
+                   text: root.info["perm" + permRow.cap + "Label"] || "—"
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.subhead; elide: Text.ElideRight } }
         Row { x: 82; spacing: 6
@@ -61,7 +62,7 @@ GlassPanel {
                 delegate: Rectangle { id: permChip
                     required property var modelData
                     readonly property bool on:
-                        root.info["perm" + permChip.parent.parent.cap
+                        root.info["perm" + permRow.cap
                                   + permChip.modelData[0].charAt(0).toUpperCase()
                                   + permChip.modelData[0].slice(1)] === true
                     objectName: "localFocus"
@@ -71,7 +72,7 @@ GlassPanel {
                     function toggle() {
                         if (root.info.canEditPermissions === true)
                             root.model.setPermissionForRow(
-                                root.row, permChip.parent.parent.who,
+                                root.row, permRow.who,
                                 permChip.modelData[0], !permChip.on) }
                     width: permText.implicitWidth + 18; height: 22
                     radius: 11
@@ -93,7 +94,7 @@ GlassPanel {
                                 onClicked: permChip.toggle() }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: qsTr("%1 %2")
-                        .arg(permChip.parent.parent.label)
+                        .arg(permRow.label)
                         .arg(permChip.modelData[1])
                     Accessible.checked: permChip.on } } } }
     Flickable { anchors.fill: parent; clip: true
