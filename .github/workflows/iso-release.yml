@@ -61,7 +61,7 @@ jobs:
           pacman -Syu --noconfirm archiso base-devel git cmake ninja \
             qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin \
             layer-shell-qt extra-cmake-modules kconfig kcoreaddons \
-            vulkan-headers pam zlib openssl qtkeychain-qt6 python
+            vulkan-headers pam zlib openssl qtkeychain-qt6 python libepoxy
 
       - name: Build packages into local [glassos] repo
         env:
