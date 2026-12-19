@@ -87,3 +87,16 @@ sleepWakeTime/sleepDays. Harness: tests/run-sleep-schedule-test.sh
 backend sync/persistence/reconciliation). Still missing: a
 bedtime reminder notification (only the wake alarm rings),
 per-day different schedules, and Sleep Focus integration.
+
+Bedtime reminder (Dec 19, 2026): glass-alarmd notifies once,
+30 minutes before bedtime ("Bedtime soon · Bedtime is 23:00.
+Wake Up 07:00."), normal urgency, expires at bedtime, no sound
+and no RTC wake (waking the machine to say go to bed is
+backwards). Toggle in the Sleep Schedule card (sleepReminder in
+settings.json, default on); the daemon's fired-key ledger makes
+it once per night across restarts, and a daemon asleep through
+the window stays silent instead of nagging after bedtime.
+Harness: sleep-schedule suite now 57 checks (reminder window
+edges, non-schedule nights, off states, persistence + daemon
+loader). Still missing: per-day different schedules, Sleep Focus
+integration, stopwatch/timer in menu bar.
