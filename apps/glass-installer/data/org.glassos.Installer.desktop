@@ -2,7 +2,10 @@
 Type=Application
 Name=Install Vision
 Comment=Install Vision OS on this computer
-Exec=pkexec glass-installer
+# Via the polkit-authorised root wrapper: bare pkexec strips
+# WAYLAND_DISPLAY/XDG_RUNTIME_DIR and the live user has no
+# password for auth_admin, so the window never appeared.
+Exec=pkexec /usr/local/bin/glass-installer-root
 Icon=org.glassos.Installer
 Terminal=false
 Categories=System;

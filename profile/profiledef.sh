@@ -23,4 +23,6 @@ file_permissions=(
   ["/root/customize_airootfs.sh"]="0:0:755"
   ["/usr/local/bin/glass-session"]="0:0:755"
   ["/usr/local/bin/glass-session-shell"]="0:0:755"
+  ["/usr/local/bin/glass-installer-autostart"]="0:0:755"
+  ["/usr/local/bin/glass-installer-root"]="0:0:755"
 )

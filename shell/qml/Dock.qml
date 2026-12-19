@@ -554,7 +554,7 @@ Window {
             ? (Theme.light ? "user-trash" : "user-trash-dark")
             : "org.glassos.Downloads")
         return resolved !== "" ? "file://" + resolved
-            : "file:///usr/share/icons/MacTahoe/places/scalable/"
+            : "file:///usr/share/icons/" + (Theme.light ? "MacTahoe-light" : "MacTahoe-dark") + "/places/scalable/"
               + (name === "Trash"
                  ? (Theme.light ? "user-trash.svg" : "user-trash-dark.svg")
                  : "folder-download.svg")
@@ -570,7 +570,7 @@ Window {
         var resolved = Apps.resolveIconName(Theme.light
             ? "user-trash-full" : "user-trash-full-dark")
         return resolved !== "" ? "file://" + resolved
-            : "file:///usr/share/icons/MacTahoe/places/scalable/"
+            : "file:///usr/share/icons/" + (Theme.light ? "MacTahoe-light" : "MacTahoe-dark") + "/places/scalable/"
               + (Theme.light ? "user-trash-full.svg"
                              : "user-trash-full-dark.svg")
     }

@@ -1,10 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Install Vision
-# Live-only guard: if the installed system inherits this file,
-# the installer must not pop on every login post-install.
-Exec=sh -c 'grep -q archisolabel /proc/cmdline && exec pkexec glass-installer'
+# Fallback autostart path (primary: glass-installer-autostart.service
+# via glass-session.target). No OnlyShowIn: the wrapper's live-boot
+# guard (archisolabel) is the real gate, and OnlyShowIn matching
+# races the xdg-autostart generator against XDG_CURRENT_DESKTOP
+# import -- a lost race meant no installer at all on the Dec 18 ISO.
+# The wrapper flock-dedupes against the systemd service.
+Exec=/usr/local/bin/glass-installer-autostart
 Icon=org.glassos.Installer
 Terminal=false
 X-GNOME-Autostart-enabled=true
-OnlyShowIn=Glass;

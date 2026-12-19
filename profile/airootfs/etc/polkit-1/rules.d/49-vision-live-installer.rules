@@ -1,0 +1,16 @@
+// Vision OS live session only: the live user `glass` (created by
+// customize_airootfs.sh, empty password, autologin) may start the
+// installer without a password prompt -- there is no password to
+// type, so auth_admin could never succeed and the installer never
+// appeared (Dec 19 VM evidence). Scope is exactly one action for
+// exactly the live user; installed systems do not inherit profile
+// files and their account is created by the installer, so this
+// grants nothing post-install. Every other action falls through
+// to the stock defaults.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.glassos.Installer.run" &&
+        subject.user == "glass" &&
+        subject.active == true) {
+        return polkit.Result.YES;
+    }
+});

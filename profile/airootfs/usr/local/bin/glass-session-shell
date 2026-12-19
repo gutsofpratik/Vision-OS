@@ -5,12 +5,16 @@
 # KDE Connect) against a missing WAYLAND_DISPLAY.
 set -u
 systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY \
-  XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM 2>/dev/null || true
+  XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS \
+  XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME 2>/dev/null || true
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY \
-  XAUTHORITY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM \
+  XAUTHORITY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS \
+  XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM QT_QPA_PLATFORMTHEME \
   2>/dev/null || true
 systemctl --user daemon-reload 2>/dev/null || true
-systemctl --user start glass-session.target 2>/dev/null || true
+# --no-block: a slow/failed autostart unit (installer, polkit
+# agent) must never delay or block the shell itself painting.
+systemctl --user start --no-block glass-session.target 2>/dev/null || true
 # Restart loop: one shell crash must not end the KWin session and
   crashes=0
 while :; do

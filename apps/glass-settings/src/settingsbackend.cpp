@@ -2091,7 +2091,13 @@ static bool isCorePackage(const QString& n) {
 }
 void SettingsBackend::checkSystemUpdates() {
     if (m_sysBusy) return;
-    const QString cu = QStandardPaths::findExecutable(QStringLiteral("checkupdates"));
+    QString cu = QStandardPaths::findExecutable(QStringLiteral("checkupdates"));
+    // checkupdates needs fakeroot; if it is absent (older live
+    // image) fall back to pacman -Qu instead of surfacing
+    // "Cannot find the fakeroot binary" as the update status.
+    if (!cu.isEmpty()
+        && QStandardPaths::findExecutable(QStringLiteral("fakeroot")).isEmpty())
+        cu.clear();
     const QString pac = QStandardPaths::findExecutable(QStringLiteral("pacman"));
     if (cu.isEmpty() && pac.isEmpty()) {
         m_sysChecked = true; m_sysUpdates.clear();

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Live-session installer launcher (user side). Single entry point for
+# BOTH the systemd user service (primary) and the xdg-autostart
+# desktop file (fallback); flock makes double-launch impossible.
+#
+# Why not bare `pkexec glass-installer` (the Dec 18 ISO bug): the
+# live user `glass` has an EMPTY password, so the default polkit
+# action (auth_admin) can never authenticate, and if the polkit
+# agent has not registered yet pkexec exits immediately. The
+# installer window simply never appeared. Fix chain:
+#   org.glassos.Installer.policy  (exec.path = glass-installer-root)
+#   49-vision-live-installer.rules (YES only for live user `glass`)
+#   glass-installer-root           (restores Wayland env pkexec strips)
+set -u
+# Live-only guard: installed systems must never pop the installer.
+grep -q archisolabel /proc/cmdline || exit 0
+mkdir -p "$HOME/.local/state" 2>/dev/null || true
+exec >>"$HOME/.local/state/glass-installer-autostart.log" 2>&1
+echo "glass-installer-autostart $(date -Is) uid=$(id -u) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset}"
+# Single instance across service + xdg-autostart + manual relaunch.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/glass-installer-autostart.lock"
+if ! flock -n 9; then
+  echo "glass-installer-autostart: already running, exiting"
+  exit 0
+fi
+# Wait for the compositor socket (service can start before KWin
+# exports WAYLAND_DISPLAY into the user manager environment).
+for _ in $(seq 1 60); do
+  if [ -n "${WAYLAND_DISPLAY:-}" ] && \
+     { [ -S "$WAYLAND_DISPLAY" ] || \
+       [ -S "${XDG_RUNTIME_DIR:-}/$WAYLAND_DISPLAY" ]; }; then
+    break
+  fi
+  # Recover the display name from the runtime dir if env is stale.
+  for sock in "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"/wayland-*; do
+    [ -S "$sock" ] && WAYLAND_DISPLAY=$(basename "$sock") && break 2
+  done
+  sleep 0.5
+done
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+echo "glass-installer-autostart: launching via pkexec (display=$WAYLAND_DISPLAY)"
+exec pkexec /usr/local/bin/glass-installer-root

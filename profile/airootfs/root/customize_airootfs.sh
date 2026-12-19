@@ -93,6 +93,12 @@ if id glass >/dev/null 2>&1; then
   done
   chown -R glass:glass /home/glass/.config
 fi
+# VM guest agents (guarded: unit absent = package dropped).
+for unit in vmtoolsd.service qemu-guest-agent.service; do
+  if [ -f "/usr/lib/systemd/system/$unit" ]; then
+    systemctl enable "$unit"
+  fi
+done
 systemctl set-default graphical.target
 # Firmware metadata refresh (LVFS); applying updates stays a
 # deliberate user action in Settings/Store, never silent.

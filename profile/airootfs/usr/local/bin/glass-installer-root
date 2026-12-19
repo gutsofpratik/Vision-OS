@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Root side of the live installer launch; the ONLY program the
+# org.glassos.Installer polkit action authorises. pkexec clears the
+# environment (WAYLAND_DISPLAY/XDG_RUNTIME_DIR are not retained, even
+# with allow_gui, which only keeps DISPLAY/XAUTHORITY), so a root Qt
+# Wayland app started by bare pkexec cannot find the compositor and
+# dies before painting. Restore the live user's session env here.
+set -u
+live_uid=$(id -u glass 2>/dev/null || echo 1000)
+runtime="/run/user/$live_uid"
+export XDG_RUNTIME_DIR="$runtime"
+if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+  for sock in "$runtime"/wayland-*; do
+    [ -S "$sock" ] && WAYLAND_DISPLAY=$(basename "$sock") && break
+  done
+fi
+export WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}"
+export QT_QPA_PLATFORM=wayland
+export XDG_CURRENT_DESKTOP=Glass:KDE
+# Root has no session bus of its own; point at the live user's so
+# portals/notifications resolve instead of hanging on autolaunch.
+[ -S "$runtime/bus" ] && \
+  export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
+exec /usr/bin/glass-installer "$@"

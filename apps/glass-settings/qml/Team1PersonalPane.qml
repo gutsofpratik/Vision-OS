@@ -1717,7 +1717,7 @@ Flickable {
                            text: { var rev = root.prefRev
                                return Backend.prefGet("glass-settings-team1",
                                    "update-check-for-updates-automatically", true)
-                                   ? qsTr("Glass updates") : qsTr("Off") }
+                                   ? qsTr("Vision OS updates") : qsTr("Off") }
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
                     Rectangle { id: autoInfoBtn

@@ -334,4 +334,14 @@ fwupd
 snapper
 snap-pac
 pacman-contrib
+# checkupdates (pacman-contrib) shells out to fakeroot; without
+# it Settings > Software Update fails in the live session.
+fakeroot
 polkit-kde-agent
+# VM guest integration (Dec 19 VMware evidence: no resize/clipboard
+# sync, fixed small framebuffer). open-vm-tools = VMware,
+# qemu-guest-agent + spice-vdagent = QEMU/SPICE. All inert on
+# bare metal; services enabled guarded in customize_airootfs.sh.
+open-vm-tools
+qemu-guest-agent
+spice-vdagent

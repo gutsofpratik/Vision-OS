@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-settings && makepkg -f
 pkgname=glass-settings
 pkgver=0.1.0
-pkgrel=25
+pkgrel=26
 pkgdesc="Vision OS Settings: System-Settings-like panes with search-to-row"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -20,7 +20,7 @@ license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'kscreen' 'libpulse'
          'xdg-utils' 'orca' 'speech-dispatcher' 'keyd'
          'networkmanager' 'bluez-utils' 'bluez' 'wireplumber' 'brightnessctl'
-         'flatpak' 'pacman-contrib' 'polkit' 'snapper' 'kdeconnect'
+         'flatpak' 'pacman-contrib' 'fakeroot' 'polkit' 'snapper' 'kdeconnect'
          'cups' 'upower' 'power-profiles-daemon' 'fwupd'
          'baloo' 'iproute2' 'openssh' 'pipewire' 'pipewire-pulse' 'espeak-ng'
          'vdirsyncer' 'wtype' 'libsecret' 'udisks2' 'firewalld'

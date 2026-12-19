@@ -7,6 +7,11 @@
 # enable key is glassEnabled, same pattern as blurEnabled.
 [Plugins]
 glassEnabled=true
+# Stock blur explicitly on: it is the translucency floor under
+# shell surfaces. If the glass effect cannot load (VM GL), blur
+# still keeps the Dock/menu bar translucent instead of the
+# opaque black slab seen in the Dec 19 VMware shot.
+blurEnabled=true
 
 # Window chrome, macOS-first. First-party org.glassos.* apps get NO
 # server-side decoration at all (frameless GlassWindow + the force rule

@@ -1244,6 +1244,15 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         && window->frameGeometry().height() <= 40.0) {
         return false;
     }
+    // Grown menubar surface (dropdown open) with no published
+    // dropdown rects must paint NOTHING: whole-surface composite
+    // turned the transparent bar + dropdown area into an opaque
+    // black slab in Pratik's VMware session. QML veil only.
+    if (kind == SurfaceKind::MenuBar) {
+        refreshPillRects(kind);
+        if (m_pillRects.empty())
+            return false;
+    }
     if (!std::isfinite(opacity) || opacity <= 0.001f) {
         // Fully faded (exit transition done): capturing and
         // blurring a backdrop to composite at alpha 0 is pure

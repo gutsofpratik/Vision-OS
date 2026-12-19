@@ -1,0 +1,27 @@
+[Unit]
+Description=Install Vision (live session autostart)
+# Primary autostart path. The xdg-autostart desktop file is only a
+# fallback: its generator races XDG_CURRENT_DESKTOP import and
+# OnlyShowIn matching, which is how the Dec 18 ISO booted to a
+# desktop with no installer. This unit is pulled in by
+# glass-session.target (started by glass-session-shell once KWin's
+# socket exists) and conditioned on the live boot parameter, so it
+# can never fire on an installed system.
+ConditionKernelCommandLine=archisolabel
+After=graphical-session.target
+PartOf=graphical-session.target
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/glass-installer-autostart
+# pkexec/polkit may not be ready the instant the session target
+# starts; retry a few times instead of failing silently forever.
+# The wrapper's flock + live guard keep retries harmless, and a
+# clean installer exit (user closed it) is not restarted.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=glass-session.target

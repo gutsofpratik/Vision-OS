@@ -128,8 +128,11 @@ GlassWindow {
             if (/mono|code|courier|consol|menlo|jetbrains|fira|hack|source/i.test(all[i]))
                 out.push(all[i])
         return out.length > 0 ? out : [Theme.monoFont] }
+    // Installed mono family, not a guessed name: if the named
+    // family is absent Qt may render typed text invisibly in
+    // some VM font stacks (Enter worked, characters unseen).
     readonly property string effectiveFont: win.fontFamily.length > 0
-        ? win.fontFamily : Theme.monoFont
+        ? win.fontFamily : win.monoFamilies[0]
     // Preferences panel follows the profile's own light/dark, so a
     // Paper/Glass Light terminal never gets a navy slab over it.
     readonly property bool profileLight: win.profileId === "glass-light"
@@ -636,10 +639,16 @@ GlassWindow {
                                 ? (win.revision, paneItem.modelData.cursorCol || 0)
                                   * out.charWidth : out.endRect.x),
                                     Math.max(13, paneItem.width - 92))
-                        y: 10 + (out.richText.length > 0
+                        // Clamp inside the pane: a stale cursor
+                        // line/contentY in the live VM placed the
+                        // input outside the clipped pane, so typing
+                        // registered (Enter ran) but was invisible.
+                        y: Math.max(10, Math.min(10 + (out.richText.length > 0
                                 ? (win.revision, paneItem.modelData.cursorLine || 0)
                                   * out.lineHeight - out.contentY
-                                : out.endRect.y)
+                                : out.endRect.y),
+                                Math.max(10, paneItem.height - cmd.height - 10)))
+                        z: 5; opacity: 1
                         width: Math.max(40, paneItem.width - cmd.x - 12)
                         height: Math.round(win.fontSize * 1.35)
                         verticalAlignment: TextInput.AlignVCenter
