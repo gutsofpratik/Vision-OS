@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
     expectStr(symbolic(04755), "rwsr-xr-x", "symbolic setuid");
     expectStr(symbolic(04644), "rwSr--r--", "symbolic setuid no-exec");
     expectStr(symbolic(01777), "rwxrwxrwt", "symbolic sticky");
-    expectStr(symbolic(01766), "rwxrwxrwT", "symbolic sticky no-exec");
+    expectStr(symbolic(01766), "rwxrw-rwT", "symbolic sticky no-exec");
     expectStr(symbolic(0100644), "rw-r--r--", "file-type bits masked");
 
     expectStr(octal(0755), "755", "octal 755");
