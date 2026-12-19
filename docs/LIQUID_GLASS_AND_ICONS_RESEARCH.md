@@ -241,3 +241,101 @@ Keep original in-house only: `stage`, `backup`, `capslock`.
 5. Verify with contact sheet at 16/20/24 dark+light, menu-bar
    strip + CC tile mock, before calling done. Builder-clean is
    not Pratik's verdict.
+
+## 4. Liquid Glass material — recipes
+
+Current state: `Theme.qml` glassAlpha 0.55 → dark glass fill
+rgba(0.10,0.10,0.13, ~0.44), chrome ~0.42, wallpaper tint 0.22;
+`GlassPanel.qml` = translucent fill + diagonal sheen (white 0.07
+dark) + 1px specular top hairline + 3 layered offset shadows;
+Dock plate radius 20, panel radius 24 (chip 6, row 9, media 12,
+card 14, button 15, capsule 16, panel 18). KWin effect
+`effects/kwin-glass/shaders/glass_composite.frag` already implements
+SDF bezel displacement (bezelPx 10–18, rimShiftPx 6–14, dispersion
+≤1px rim-only, specular arc + 35% counter-arc + Fresnel, inner
+shadow) — but rim bend is **not proven** on device (renders stayed
+0 in VM; striped-wallpaper test never visibly passed). Screenshot
+diagnosis: Dock interior uniform charcoal, rim a uniform hairline
+(no specular arc/Fresnel/dark contour), no shadow separation,
+menu bar reads as dark strip (sampled ~RGB 30,31,49), wallpaper a
+soft low-contrast wash with no edge crossing the Dock — even
+correct refraction would be invisible over it.
+
+### P0 — prove the lens before polishing it
+
+1. Striped/edge-rich test wallpaper (original art, ≥2 luminance
+   edges ΔL ≥ ~0.18 crossing Dock zone) + DebugSolid magenta-stripe
+   pixel-diff. Acceptance: stripes visibly bend/compress inside a
+   10–14px rim band, centre sharp and undisplaced, bend follows
+   Dock magnification/resize without swimming. No bend = effect
+   not running; do not compensate by raising fill opacity.
+2. Remove double-tinting: if KWin effect applies tint/blur, QML
+   plate fill must drop to near-clear (alpha ≤0.10–0.18 dark) so
+   material is one layer, not grey slab over blurred slab. Judge
+   clear vs tinted as two named variants, not one muddy middle:
+   Clear = wallpaper colour/edges read through, text gets shadow/
+   scrim only where needed; Tinted = stronger fill for busy
+   backgrounds and Reduce Transparency path (near-opaque 0.97,
+   already in Theme — keep, plus firmer border, no sheen/specular).
+
+### Material recipe (per surface: Dock, menu bar, panels, CC, menus)
+
+- **Refraction:** SDF rounded-rect bezel 12px (Dock/panels),
+  8px (menus/CC modules); max rim displacement 10px Dock,
+  6–8px small surfaces; displacement profile smoothstep from rim
+  to centre, zero in centre; dispersion ≤1px at rim only; no
+  turbulence/wobble, no rainbow.
+- **Blur/saturation:** backdrop blur radius ~18–24px Dock/panels,
+  12–16px menus; saturation +15–25% inside glass so wallpaper
+  colour lives; brightness lift +2–4% dark, none light. Blur
+  must not erase the rim bend — sample displaced UV, then blur
+  with small kernel, or blur first and displace the blurred
+  result; A/B on stripes and record which.
+- **Fill/tint:** dark clear rgba(16,16,20,0.28–0.38) over effect;
+  light clear rgba(255,255,255,0.35–0.45); wallpaper-average tint
+  ≤0.15 (current 0.22 greys the material). Content cards inside
+  panels one step lighter, never opaque grey.
+- **Specular rim:** 1px top-left arc highlight white 0.35 dark /
+  0.6 light, fading along perimeter by normal·light; counter-arc
+  opposite at ~35% strength; Fresnel brightening at corners;
+  1px dark outer contour rgba(0,0,0,0.25) outside the highlight
+  so plate separates from bright wallpaper. Uniform hairline
+  all around = flat tray, fail.
+- **Inner shadow:** soft darkening 2–4px inside rim, alpha
+  0.10–0.16, sells thickness; stronger at bottom edge.
+- **Drop shadow:** one soft shadow, offset y +8–12px, blur
+  24–32px, alpha 0.28–0.38 dark; contact shadow y +2 blur 6
+  alpha 0.18. Current 3 stacked offset rects band — replace with
+  shader/MultiEffect shadow or single blurred plate copy.
+- **Corners:** concentric radii — outer = inner + padding
+  (Dock plate 20 with 10px padding → icon tile radius 10–12;
+  panel 24 → card 14 at 10px inset). Squircle-ish continuous
+  corners preferred over circular arcs where shader SDF allows;
+  never mix radius families on one surface.
+- **Menu bar:** transparent glass over wallpaper, no dark strip:
+  fill alpha ≤0.18 dark with blur, bottom hairline only where
+  wallpaper edge needs it, text shadow for legibility. Vision +
+  app menus left, status right (Phosphor fill 16px, §3).
+
+### Motion
+
+- Springs mostly without bounce (prior study): panel/CC/menu
+  present = scale 0.96→1 + fade, spring response ~0.35s damping
+  ~0.85; Dock magnification falloff tracks pointer with critically
+  damped icon scale, plate width animates same spring so rim bend
+  never lags icons; press = gel scale 0.97 + specular shift toward
+  press point; Reduce Motion = fades only (84 springs already
+  gated — keep audit at 0 ungated). Frame pacing judged on
+  Pratik's device, not sandbox.
+
+### Acceptance checklist (polish team, every corner)
+
+Stripes bend at Dock + panel + menu rims · clear/tinted variants
+distinct · specular arc moves correctly on light/dark wallpaper ·
+no uniform hairline, no grey slab, no banded shadow · concentric
+corners Dock/panel/CC/menus · menu bar transparent, Vision only ·
+icons: Files = file-manager face, Apps cell present position 2,
+system symbols Phosphor fill/bold, zero letter tiles/empty rings
+in shell+20 apps · Reduce Transparency/Motion paths intact ·
+screenshots dark+light over edge-rich wallpaper sent to Pratik —
+his screen is the verdict, builder-clean is not.
