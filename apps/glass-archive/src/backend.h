@@ -19,7 +19,8 @@
 // Jobs are async with line/percent progress and a real cancel; a failed
 // or cancelled create removes its partial archive, a failed extract
 // says partial files may remain. The extract safety/conflict probe
-// (listing, plus the zip symlink/encryption checks) is async too: it
+// (listing, plus the zip symlink/encryption checks and the 7z
+// symlink-target reads) is async too: it
 // runs as a child process off the UI thread with busy/probing set, a
 // listing-lines progress count and the same Cancel, and nothing is
 // written until it passes. Create stores entry paths relative to
@@ -138,8 +139,11 @@ private:
     enum class PwAction { None, List, Extract, Verify };
     // Extract probe stages, run one child process at a time: the
     // entry listing, then for zip the symlink scan and (when no
-    // password is stored) the encryption scan.
-    enum class ProbeStage { None, List, ZipLinks, ZipEncryption };
+    // password is stored) the encryption scan, or for 7z one
+    // target read per symbolic link (the listing shows the link
+    // but not where it points; the target is the entry's content).
+    enum class ProbeStage { None, List, ZipLinks, ZipEncryption,
+                            SevenZipLink };
     QString expand(const QString& p) const;
     QString formatOf(const QString& path) const; // zip | tar | 7z
     bool toolFor(const QString& path, QString& exe, QStringList& listArgs,
@@ -168,6 +172,10 @@ private:
     void finishProbeStage(int generation, int code,
                           QProcess::ExitStatus exitStatus,
                           const QString& startError = QString());
+    // Read the current 7z link's target to stdout (`7z e -so -spd`,
+    // wildcards off, `--` before the entry name; a stored password
+    // goes on stdin as everywhere else). Nothing is written.
+    void startSevenZipLinkStage();
     void finishProbeChecks();
     void endProbe();
     void clearConflict();
@@ -226,5 +234,8 @@ private:
     bool m_probeTimedOut = false;
     QString m_probePath, m_probeDest, m_probeExe;
     QByteArray m_probeOut, m_probeErr;
-    QVariantList m_probeRows; // parsed listing, kept across zip stages
+    QVariantList m_probeRows; // parsed listing, kept across stages
+    // 7z symbolic links still to verify, and the one being read.
+    QStringList m_probeLinkNames;
+    int m_probeLinkIndex = 0;
 };
