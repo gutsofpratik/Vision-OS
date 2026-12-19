@@ -13,8 +13,8 @@
 //     refinements "(17)Alt Rock", (RX)/(CR)), with an ID3v1 trailer
 //     (title/artist/album/genre) filling whichever field is missing,
 //   - Vorbis comments (TITLE / ARTIST / ALBUMARTIST / ALBUM / GENRE /
-//     COMPOSER, repeated entries) in FLAC blocks and Ogg Vorbis/Opus
-//     comment packets,
+//     COMPOSER, repeated entries) in FLAC blocks and Ogg Vorbis/Opus/
+//     Speex/FLAC-in-Ogg comment packets,
 //   - MP4/M4A ©nam / ©ART / aART / ©alb, ©gen (text) / gnre (ID3v1
 //     index) and ©wrt,
 //   - WAV ID3 chunks, LIST INFO INAM/IART/IPRD/IGNR/ICOM/IMUS
@@ -23,8 +23,7 @@
 // only the wanted frame/box bodies (capped), and every offset/length
 // is bounds-checked — a corrupt tag yields no values rather than a
 // crash or invented text, so the caller falls back to the filename/
-// folder facts per field (resolveDisplay). FLAC-in-Ogg and Speex
-// comments are not read; such tracks simply carry no tags here.
+// folder facts per field (resolveDisplay).
 namespace TrackTags {
 
 struct Tags {
