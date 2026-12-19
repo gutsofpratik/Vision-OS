@@ -163,7 +163,7 @@ Item {
         Rectangle { width: 27; height: 19; radius: 9.5
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: 2
-            x: knob.x; color: Theme.knobShadow; opacity: 0.55 }
+            x: knob.x; color: Theme.knobShadow; opacity: Theme.knobShadowOpacity }
         Rectangle { id: knob
             width: 27; height: 19; radius: 9.5
             anchors.verticalCenter: parent.verticalCenter
