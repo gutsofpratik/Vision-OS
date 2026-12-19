@@ -1,12 +1,14 @@
-pkgbase = 
+pkgbase = glass-shell
 	pkgdesc = Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock
 	pkgver = 0.1.0
-	pkgrel = 8
+	pkgrel = 9
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
 	makedepends = cmake
 	makedepends = ninja
+	makedepends = layer-shell-qt
+	makedepends = pam
 	depends = qt6-base
 	depends = qt6-declarative
 	depends = layer-shell-qt
@@ -28,4 +30,4 @@ pkgbase =
 	depends = procps-ng
 	optdepends = whisper.cpp: dictation speech-to-text (whisper-cli)
 
-pkgname = 
+pkgname = glass-shell
