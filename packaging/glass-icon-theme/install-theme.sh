@@ -140,10 +140,6 @@ dirs="$dirs,places/scalable"
   IFS=$oldifs
 } > "$DEST/MacTahoe-dark/index.theme"
 
-# icon cache where the tool exists (pacman hook also does this)
-if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-  for t in MacTahoe MacTahoe-light MacTahoe-dark; do
-    gtk-update-icon-cache -q -f "$DEST/$t" || true
-  done
-fi
+# No icon-theme.cache in the package: contents must not depend on
+# the build environment; the pacman hook regenerates it on install.
 echo "installed MacTahoe{,-light,-dark} + org.glassos aliases -> $DEST"
