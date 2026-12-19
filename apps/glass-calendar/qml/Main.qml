@@ -174,8 +174,8 @@ GlassWindow {
     property int ctxHighlight: 0
     readonly property color calRed: "#ff3b30"
     // #ff3b30 as 11-13px text is ~3.3:1 on light glass; text uses
-    // the deeper light / brighter dark red, fills keep calRed.
-    readonly property color calRedText: Theme.dark ? "#ff6961" : "#d70015"
+    // the shared dangerText step, fills keep calRed.
+    readonly property color calRedText: Theme.dangerText
     property string selected: Calendar.today
     property int year: parseInt(Calendar.today.substring(0, 4))
     property int month: parseInt(Calendar.today.substring(5, 7))
@@ -351,6 +351,20 @@ GlassWindow {
         win.month = parseInt(ds.substring(5, 7))
     }
     function goToday() { win.selectDate(Calendar.today) }
+    // Roving focus for event surfaces (month pills, all-day pills,
+    // timed blocks): only the selected day's events are Tab stops
+    // (42 cells x pills would bury Tab order, as in MiniMonth);
+    // Up/Down walk the sibling event surfaces in the same parent.
+    function focusEventSibling(item, dir) {
+        if (!item || !item.parent) return
+        var kids = item.parent.children, at = -1
+        for (var i = 0; i < kids.length; ++i)
+            if (kids[i] === item) at = i
+        if (at < 0) return
+        for (var j = at + dir; j >= 0 && j < kids.length; j += dir)
+            if (kids[j].objectName === "eventFocus") {
+                kids[j].forceActiveFocus(); return }
+    }
     function shiftMonth(dir) {
         var m = win.month + dir, y = win.year
         while (m < 1) { m += 12; y-- }
@@ -1660,9 +1674,36 @@ GlassWindow {
                                     Repeater { model: win.dayEvents(cell.modelData.date, win.rev).slice(0, win.monthPillsShown(win.dayEvents(cell.modelData.date, win.rev).length, monthGrid.cellH))
                                         Rectangle { id: pill; required property var modelData
                                             width: parent.width; height: 19; radius: Theme.radiusChip
-                                            border.width: 1
-                                            border.color: pillArea.containsMouse
-                                                ? Theme.hairline : "transparent"
+                                            objectName: "eventFocus"
+                                            activeFocusOnTab:
+                                                win.selected === cell.modelData.date
+                                            border.width: pill.activeFocus ? 2 : 1
+                                            border.color: pill.activeFocus
+                                                ? Theme.accentText
+                                                : pillArea.containsMouse
+                                                  ? Theme.hairline : "transparent"
+                                            Keys.onSpacePressed: pill.activate()
+                                            Keys.onReturnPressed: pill.activate()
+                                            Keys.onEnterPressed: pill.activate()
+                                            Keys.onUpPressed:
+                                                win.focusEventSibling(pill, -1)
+                                            Keys.onDownPressed:
+                                                win.focusEventSibling(pill, 1)
+                                            function activate() {
+                                                win.selectDate(cell.modelData.date)
+                                                win.openEdit(pill.modelData) }
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: pill.modelData.title
+                                            Accessible.description:
+                                                Calendar.dateLabel(
+                                                    cell.modelData.date,
+                                                    "dddd d MMMM")
+                                                + ", " + win.timeRange(
+                                                    pill.modelData)
+                                            Accessible.focusable:
+                                                pill.activeFocusOnTab
+                                            Accessible.onPressAction:
+                                                pill.activate()
                                             color: Qt.rgba(
                                                 Qt.color(win.colorFor(pill.modelData.color)).r,
                                                 Qt.color(win.colorFor(pill.modelData.color)).g,
@@ -1696,8 +1737,8 @@ GlassWindow {
                                             MouseArea { id: pillArea; anchors.fill: parent
                                                 hoverEnabled: true
                                                 onClicked: {
-                                                    win.selectDate(cell.modelData.date)
-                                                    win.openEdit(pill.modelData) } } } }
+                                                    pill.forceActiveFocus()
+                                                    pill.activate() } } } }
                                     Text { visible: win.dayEvents(cell.modelData.date, win.rev).length
                                                     > win.monthPillsShown(win.dayEvents(cell.modelData.date, win.rev).length, monthGrid.cellH)
                                            text: qsTr("+%1 more").arg(
@@ -1789,9 +1830,35 @@ GlassWindow {
                                                                                  || e.isMultiDay })
                                         Rectangle { id: adPill; required property var modelData
                                             width: parent.width - 4; height: 20; radius: 5
-                                            border.width: 1
-                                            border.color: adArea.containsMouse
-                                                ? Theme.hairline : "transparent"
+                                            objectName: "eventFocus"
+                                            activeFocusOnTab:
+                                                win.selected === ad.modelData
+                                            border.width: adPill.activeFocus ? 2 : 1
+                                            border.color: adPill.activeFocus
+                                                ? Theme.accentText
+                                                : adArea.containsMouse
+                                                  ? Theme.hairline : "transparent"
+                                            Keys.onSpacePressed:
+                                                win.openEdit(adPill.modelData)
+                                            Keys.onReturnPressed:
+                                                win.openEdit(adPill.modelData)
+                                            Keys.onEnterPressed:
+                                                win.openEdit(adPill.modelData)
+                                            Keys.onUpPressed:
+                                                win.focusEventSibling(adPill, -1)
+                                            Keys.onDownPressed:
+                                                win.focusEventSibling(adPill, 1)
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: adPill.modelData.title
+                                            Accessible.description:
+                                                Calendar.dateLabel(ad.modelData,
+                                                                   "dddd d MMMM")
+                                                + ", " + win.timeRange(
+                                                    adPill.modelData)
+                                            Accessible.focusable:
+                                                adPill.activeFocusOnTab
+                                            Accessible.onPressAction:
+                                                win.openEdit(adPill.modelData)
                                             color: Qt.rgba(
                                                 Qt.color(win.colorFor(adPill.modelData.color)).r,
                                                 Qt.color(win.colorFor(adPill.modelData.color)).g,
@@ -1814,7 +1881,9 @@ GlassWindow {
                                                    font.pixelSize: Theme.subhead; elide: Text.ElideRight }
                                             MouseArea { id: adArea; anchors.fill: parent
                                                 hoverEnabled: true
-                                                onClicked: win.openEdit(adPill.modelData) } } } }
+                                                onClicked: {
+                                                    adPill.forceActiveFocus()
+                                                    win.openEdit(adPill.modelData) } } } } }
                                 Rectangle { anchors.left: parent.left; width: 1
                                             height: parent.height; color: Theme.hairline }
                                 // Overflow count on its own capsule:
@@ -1909,8 +1978,42 @@ GlassWindow {
                                         Qt.color(win.colorFor(blk.modelData.ev.color)).g,
                                         Qt.color(win.colorFor(blk.modelData.ev.color)).b,
                                         Theme.dark ? 0.38 : 0.26)
-                                    border.color: blk.isReminder ? "#8e8e93" : win.colorFor(blk.modelData.ev.color)
-                                    border.width: blkArea.containsMouse ? 2 : 1
+                                    objectName: "eventFocus"
+                                    activeFocusOnTab: win.selected
+                                        === timeline.dates[blk.modelData.col]
+                                    // Arrow-roving across the week moves
+                                    // the selected day with the focus, so
+                                    // the Tab stop follows the block.
+                                    onActiveFocusChanged:
+                                        if (activeFocus)
+                                            win.selectDate(timeline.dates[
+                                                blk.modelData.col])
+                                    Keys.onSpacePressed:
+                                        win.openEdit(blk.modelData.ev)
+                                    Keys.onReturnPressed:
+                                        win.openEdit(blk.modelData.ev)
+                                    Keys.onEnterPressed:
+                                        win.openEdit(blk.modelData.ev)
+                                    Keys.onUpPressed:
+                                        win.focusEventSibling(blk, -1)
+                                    Keys.onDownPressed:
+                                        win.focusEventSibling(blk, 1)
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: blk.modelData.ev.title
+                                    Accessible.description:
+                                        Calendar.dateLabel(
+                                            timeline.dates[blk.modelData.col],
+                                            "dddd d MMMM")
+                                        + ", " + win.timeRange(blk.modelData.ev)
+                                    Accessible.focusable: blk.activeFocusOnTab
+                                    Accessible.onPressAction:
+                                        win.openEdit(blk.modelData.ev)
+                                    border.color: blk.activeFocus
+                                        ? Theme.accentText
+                                        : blk.isReminder ? "#8e8e93"
+                                          : win.colorFor(blk.modelData.ev.color)
+                                    border.width: blk.activeFocus
+                                                  || blkArea.containsMouse ? 2 : 1
                                     Rectangle { visible: blk.isReminder; width: 13; height: 13; radius: 6.5
                                         x: 7; y: 7; color: "transparent"
                                         border.color: Theme.muted; border.width: 1.5 }
@@ -1936,7 +2039,9 @@ GlassWindow {
                                                width: parent.width } }
                                     MouseArea { id: blkArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.openEdit(blk.modelData.ev) } } }
+                                        onClicked: {
+                                            blk.forceActiveFocus()
+                                            win.openEdit(blk.modelData.ev) } } } }
                             // now line
                             Item { visible: timeline.dates.indexOf(Calendar.today) >= 0
                                    property int tick: win.nowTick

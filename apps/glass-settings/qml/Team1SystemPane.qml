@@ -210,6 +210,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         id: pk
         property var options: []
         property string value: ""
+        // Row-label context for AT: the value alone ("On",
+        // "100%") does not say which setting this is.
+        property string label: ""
         signal picked(string v)
         implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
         implicitHeight: 28
@@ -267,7 +270,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
             pk.picked(pk.options[
                 (pk.options.indexOf(pk.value) - 1 + pk.options.length)
                 % pk.options.length])
-        Accessible.role: Accessible.ComboBox; Accessible.name: pk.value
+        Accessible.role: Accessible.ComboBox
+        Accessible.name: pk.label.length > 0
+            ? qsTr("%1, %2").arg(pk.label).arg(pk.value) : pk.value
         Accessible.onPressAction: pk.openMenu()
     }
 
@@ -618,6 +623,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 onToggled: v => { Backend.sharedSet("privacy/" + rw.key, v)
                                   root.prefRev++ } }
             Picker { visible: rw.kind === "focusPicker"
+                label: rw.label
                 options: rw.kind === "focusPicker" ? rw.def : []
                 value: rw.kind === "focusPicker"
                     ? Backend.focusOption(root.focusId(rw.ctx), rw.key,
@@ -627,6 +633,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 onPicked: v => Backend.setFocusOption(
                     root.focusId(rw.ctx), rw.key, v) }
             Picker { visible: rw.kind === "picker"
+                label: rw.label
                 options: rw.kind === "picker" ? rw.def : []
                 property string val: { var rev = root.prefRev
                     return rw.kind === "picker"
@@ -654,6 +661,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     Component.onCompleted: text = val
                     onEditingFinished: rw.setPref(text.trim()) } }
             Picker { visible: rw.kind === "realPicker"
+                label: rw.label
                 options: rw.kind === "realPicker" ? rw.def : []
                 value: rw.key === "journalStorage"
                     ? Backend.journalStorage
@@ -1446,6 +1454,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                 anchors.right: parent.right
                                 anchors.rightMargin: 14
                                 anchors.verticalCenter: parent.verticalCenter
+                                label: pe.modelData.app
                                 options: ["Allow", "Ask", "Deny"]
                                 // Effective choice: Deny while the
                                 // master switch blocks this capability,

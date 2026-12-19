@@ -158,6 +158,8 @@ GlassSidebar {
                         root.model.navigate(volItem.modelData.mount)
                     Keys.onReturnPressed:
                         root.model.navigate(volItem.modelData.mount)
+                    Keys.onEnterPressed:
+                        root.model.navigate(volItem.modelData.mount)
                     color: root.model.path === volItem.modelData.mount
                            ? (volArea.containsMouse || volArea.pressed
                               ? Theme.sidebarSelectionHover
@@ -167,7 +169,8 @@ GlassSidebar {
                                                     : "transparent")
                     border.width: volDrop.containsDrag
                                   || volItem.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: volItem.activeFocus
+                                  ? Theme.accentText : Theme.accent
                     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                     GlassIcon { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
                         anchors.verticalCenter: parent.verticalCenter
@@ -290,8 +293,10 @@ GlassSidebar {
                         root.model.showSavedSearch(savedItem.modelData.name)
                     Keys.onReturnPressed:
                         root.model.showSavedSearch(savedItem.modelData.name)
+                    Keys.onEnterPressed:
+                        root.model.showSavedSearch(savedItem.modelData.name)
                     border.color: savedItem.activeFocus
-                                  ? Theme.accent : "transparent"
+                                  ? Theme.accentText : "transparent"
                     border.width: savedItem.activeFocus ? 2 : 0
                     color: savedItem.isActive
                            ? (savedArea.containsMouse || savedArea.pressed
@@ -356,6 +361,7 @@ GlassSidebar {
                     activeFocusOnTab: true
                     Keys.onSpacePressed: root.model.showTag(tagItem.modelData)
                     Keys.onReturnPressed: root.model.showTag(tagItem.modelData)
+                    Keys.onEnterPressed: root.model.showTag(tagItem.modelData)
                     color: root.model.tagFilter === tagItem.modelData
                            ? (tagArea.containsMouse || tagArea.pressed
                               ? Theme.sidebarSelectionHover
@@ -365,7 +371,8 @@ GlassSidebar {
                                                     : "transparent")
                     border.width: tagDrop.containsDrag
                                   || tagItem.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: tagItem.activeFocus
+                                  ? Theme.accentText : Theme.accent
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } }
                     TagDots { anchors.left: parent.left

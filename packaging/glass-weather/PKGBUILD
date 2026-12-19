@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-weather && makepkg -f   (glass-ui first)
 pkgname=glass-weather
 pkgver=0.1.0
-pkgrel=11
+pkgrel=12
 pkgdesc="Vision OS Weather: Live weather for your saved places, from Open-Meteo"
 arch=('x86_64')
 url="https://openhorizonlab.org"

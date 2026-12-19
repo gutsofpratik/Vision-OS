@@ -113,6 +113,14 @@ GlassWindow {
     property string cursorStyle: "block" // block | bar | underline
     property bool broadcast: false
     property string statusText: ""
+    // ToolBtn tooltip state (window-level overlay below: the
+    // capsule/panels clip their contents, so a tooltip child of
+    // the button would be cut off -- label was AT-only before).
+    property string tipText: ""
+    property var tipOwner: null
+    property real tipX: 0
+    property real tipY: 0
+    property bool tipShown: false
     property var closedCwds: []
     readonly property var monoFamilies: {
         var all = Qt.fontFamilies(), out = []
@@ -483,6 +491,22 @@ GlassWindow {
                     width: 16; height: 16; color: btn.fg }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: { btn.forceActiveFocus(); btn.clicked() } }
+        // Tooltip: 450 ms settle on hover AND keyboard focus
+        // (GlassIconButton grammar), shown by the win overlay.
+        readonly property bool _tipWanted: btn.label.length > 0
+            && (btnArea.containsMouse || btn.activeFocus)
+        on_TipWantedChanged: {
+            if (btn._tipWanted) tipTimer.restart()
+            else { tipTimer.stop()
+                   if (win.tipOwner === btn) win.tipShown = false } }
+        onClicked: win.tipShown = false
+        Timer { id: tipTimer; interval: 450
+                onTriggered: if (btn._tipWanted) {
+                    var p = btn.mapToItem(null, btn.width / 2,
+                                          btn.height)
+                    win.tipText = btn.label; win.tipOwner = btn
+                    win.tipX = p.x; win.tipY = p.y
+                    win.tipShown = true } }
         Accessible.role: Accessible.Button
         Accessible.name: btn.label
         Accessible.focusable: true
@@ -974,7 +998,7 @@ GlassWindow {
             ToolBtn { fg: win.capsuleText; icon: "users"; label: qsTr("Broadcast input to all panes")
                       selected: win.broadcast
                       onClicked: win.broadcast = !win.broadcast }
-            ToolBtn { fg: win.capsuleText; icon: "share"; label: qsTr("Save transcript (Ctrl+Shift+S)")
+            ToolBtn { fg: win.capsuleText; icon: "save"; label: qsTr("Save transcript (Ctrl+Shift+S)")
                       onClicked: win.exportTranscript() }
             ToolBtn { fg: win.capsuleText; icon: "gear"; label: qsTr("Profile (Ctrl+Shift+P)")
                       selected: win.profileOpen
@@ -1271,6 +1295,31 @@ GlassWindow {
             ToolBtn { fg: win.panelText; icon: "x"; label: qsTr("Close find")
                       onClicked: { win.findOpen = false
                                    win.focusActive() } } } }
+
+    // ToolBtn tooltip pill (profile panel colours, clamped
+    // inside the window; resize dismisses rather than strands it).
+    Rectangle { id: toolTip; z: 60
+                visible: opacity > 0.01 && win.tipText.length > 0
+                opacity: win.tipShown ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs } }
+                width: Math.min(tipLabel.implicitWidth + 20, 280)
+                height: 24; radius: 12
+                x: Math.max(8, Math.min(win.width - width - 8,
+                                        win.tipX - width / 2))
+                y: Math.max(8, Math.min(win.height - height - 8,
+                                        win.tipY + 8))
+                color: win.panelBg
+                border.color: win.panelHairline; border.width: 1
+        Connections { target: win
+                      function onWidthChanged() { win.tipShown = false }
+                      function onHeightChanged() { win.tipShown = false } }
+        Text { id: tipLabel; anchors.centerIn: parent
+               width: Math.min(implicitWidth, 260)
+               elide: Text.ElideRight
+               text: toolTip.opacity > 0.01 ? win.tipText : ""
+               color: win.panelText; font.family: Theme.font
+               font.pixelSize: Theme.callout } }
 
     Rectangle { id: bellFlash; anchors.fill: parent; z: 40
                 color: win.profile.fg; opacity: 0; visible: opacity > 0.01

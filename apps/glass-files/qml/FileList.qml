@@ -124,6 +124,7 @@ Item {
                            root.model.sortAscending = true } }
                 Keys.onSpacePressed: sort()
                 Keys.onReturnPressed: sort()
+                Keys.onEnterPressed: sort()
                 Rectangle { anchors.fill: parent
                     anchors.topMargin: 3; anchors.bottomMargin: 3
                     anchors.leftMargin: -6; anchors.rightMargin: 2
@@ -132,7 +133,7 @@ Item {
                          : headArea.containsMouse ? Theme.hover
                                                   : "transparent"
                     border.color: colHead.activeFocus
-                                  ? Theme.accent : "transparent"
+                                  ? Theme.accentText : "transparent"
                     border.width: colHead.activeFocus ? 2 : 0
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } } }

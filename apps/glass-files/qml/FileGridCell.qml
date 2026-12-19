@@ -46,7 +46,8 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     scale: area.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
     Behavior on scale { NumberAnimation {
-        duration: Theme.pressMs; easing.type: Easing.OutCubic } }
+        duration: Theme.reduceMotion ? 0 : Theme.pressMs
+        easing.type: Easing.OutCubic } }
     Column { anchors.fill: parent
         anchors.margins: cell.contentMargin
         spacing: cell.contentSpacing

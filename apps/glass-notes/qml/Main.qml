@@ -68,11 +68,8 @@ GlassWindow {
     property string sortMode: "edited" // edited | title | created
     property string viewMode: "list"   // list | gallery
     readonly property color notesOrange: "#e8a13e"
-    // Theme.danger as small text misses 4.5:1 on both bodies
-    // (3.6:1 light / 4.3:1 dark); Music's local dangerText pattern,
-    // with the dark step lifted clear of 4.5:1 too.
-    readonly property color dangerText: Theme.dark ? "#ff7076"
-                                                   : "#c62f35"
+    // Danger as small text/glyph: Theme.dangerText (>=5:1 both
+    // bodies; the old local copy duplicated it at weaker steps).
     property string selectedId: ""
     property string query: ""
     property var rev: Notes.notes            // binding dependency token
@@ -370,7 +367,7 @@ GlassWindow {
         function forceFocus() { input.forceActiveFocus() }
         implicitHeight: Theme.fieldH; radius: implicitHeight / 2
         color: Theme.capsule
-        border.color: input.activeFocus ? Theme.accent : Theme.hairline
+        border.color: input.activeFocus ? Theme.accentText : Theme.hairline
         border.width: input.activeFocus ? 2 : 1
         Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { visible: field.icon.length > 0; name: field.icon
@@ -394,7 +391,7 @@ GlassWindow {
                          : eyeArea.containsMouse ? Theme.hover
                                                  : "transparent"
                     border.width: eyeBtn.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.accentText
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     activeFocusOnTab: field.secret
@@ -404,7 +401,7 @@ GlassWindow {
                     GlassIcon { anchors.centerIn: parent
                                 name: field.revealed ? "eye-off" : "eye"
                                 width: 16; height: 16
-                                color: field.revealed ? Theme.accent
+                                color: field.revealed ? Theme.accentText
                                                       : Theme.muted }
                     MouseArea { id: eyeArea; anchors.fill: parent
                                 hoverEnabled: true
@@ -446,7 +443,7 @@ GlassWindow {
         Keys.onReturnPressed: if (tb.enabledBtn) tb.clicked()
         Keys.onEnterPressed: if (tb.enabledBtn) tb.clicked()
         border.width: tb.activeFocus && tb.enabledBtn ? 2 : 0
-        border.color: Theme.accent
+        border.color: Theme.accentText
         scale: tbArea.pressed && tb.enabledBtn && !Theme.reduceMotion
                ? Theme.pressScaleIcon : 1
         Behavior on scale { NumberAnimation {
@@ -488,7 +485,7 @@ GlassWindow {
         Keys.onReturnPressed: sr.clicked()
         Keys.onEnterPressed: sr.clicked()
         border.width: sr.activeFocus ? 2 : 0
-        border.color: Theme.accent
+        border.color: Theme.accentText
         color: srArea.pressed ? Theme.sidebarSelectionHover
              : sr.selected ? Theme.sidebarSelection
              : (srArea.containsMouse ? Theme.hover : "transparent")
@@ -496,7 +493,7 @@ GlassWindow {
         GlassIcon { visible: sr.icon.length > 0; name: sr.icon
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            width: 16; height: 16; color: Theme.accent }
+            width: 16; height: 16; color: Theme.accentText }
         Text { anchors.left: parent.left
                anchors.leftMargin: sr.icon.length > 0 ? 32 : 10
                anchors.right: parent.right
@@ -541,7 +538,7 @@ GlassWindow {
              : (chipArea.containsMouse ? Theme.capsuleHover : Theme.hover)
         border.width: chip.activeFocus ? 2 : 1
         border.color: chip.activeFocus || chip.chosen
-                      ? Theme.accent : Theme.hairline
+                      ? Theme.accentText : Theme.hairline
         Keys.onSpacePressed: chip.picked()
         Keys.onReturnPressed: chip.picked()
         Keys.onEnterPressed: chip.picked()
@@ -580,7 +577,7 @@ GlassWindow {
                          : tChipArea.containsMouse ? Theme.capsuleHover
                                                    : Theme.hover
                     border.width: tChip.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.accentText
                     activeFocusOnTab: true
                     Keys.onSpacePressed:
                         win.folder = "tag:" + tChip.modelData
@@ -619,7 +616,7 @@ GlassWindow {
                            anchors.rightMargin: 9
                            anchors.verticalCenter: parent.verticalCenter
                            name: "x"; width: 11; height: 11
-                           color: tChipX.activeFocus ? Theme.accent
+                           color: tChipX.activeFocus ? Theme.accentText
                                                      : Theme.muted
                            activeFocusOnTab: true
                            Keys.onSpacePressed: tChipX.removeTag()
@@ -644,7 +641,7 @@ GlassWindow {
             Rectangle { width: 122; height: 26; radius: 13
                 color: Theme.capsule
                 border.width: 1
-                border.color: tagInput.activeFocus ? Theme.accent
+                border.color: tagInput.activeFocus ? Theme.accentText
                                                    : Theme.hairline
                 TextInput { id: tagInput; anchors.fill: parent
                     anchors.leftMargin: 11; anchors.rightMargin: 8
@@ -680,7 +677,7 @@ GlassWindow {
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     border.width: sChip.activeFocus ? 2 : 1
-                    border.color: sChip.activeFocus ? Theme.accent
+                    border.color: sChip.activeFocus ? Theme.accentText
                                                     : Theme.hairline
                     activeFocusOnTab: true
                     Keys.onSpacePressed: sChip.pick()
@@ -729,7 +726,7 @@ GlassWindow {
         Keys.onReturnPressed: if (mrow.enabledRow) mrow.picked()
         Keys.onEnterPressed: if (mrow.enabledRow) mrow.picked()
         border.width: mrow.activeFocus ? 2 : 0
-        border.color: Theme.accent
+        border.color: Theme.accentText
         color: !mrow.enabledRow ? "transparent"
              : mrowArea.pressed ? Theme.selection
              : mrowArea.containsMouse ? Theme.hover : "transparent"
@@ -742,14 +739,14 @@ GlassWindow {
             anchors.left: parent.left; anchors.leftMargin: 9
             anchors.verticalCenter: parent.verticalCenter
             color: !mrow.enabledRow ? Theme.disabledText
-                 : mrow.danger ? win.dangerText : Theme.muted }
+                 : mrow.danger ? Theme.dangerText : Theme.muted }
         Text { anchors.left: parent.left; anchors.leftMargin: 30
                anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: mrow.label
                color: !mrow.enabledRow ? Theme.disabledText
-                    : mrow.danger ? win.dangerText : Theme.text
+                    : mrow.danger ? Theme.dangerText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
         MouseArea { id: mrowArea; anchors.fill: parent; hoverEnabled: true
                     enabled: mrow.enabledRow
@@ -938,7 +935,7 @@ GlassWindow {
                      : styleArea.containsMouse ? Theme.hover
                                                : "transparent"
                 border.width: styleRow.activeFocus ? 2 : 0
-                border.color: Theme.accent
+                border.color: Theme.accentText
                 activeFocusOnTab: true
                 Keys.onSpacePressed: styleRow.pick()
                 Keys.onReturnPressed: styleRow.pick()
@@ -1207,7 +1204,7 @@ GlassWindow {
                                         width: parent.width
                                         height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
                                         border.width: fRow.activeFocus ? 2 : 0
-                                        border.color: Theme.accent
+                                        border.color: Theme.accentText
                                         activeFocusOnTab: true
                                         Keys.onSpacePressed:
                                             win.folder = fRow.modelData
@@ -1303,7 +1300,7 @@ GlassWindow {
                                         width: parent.width
                                         height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
                                         border.width: smartRow.activeFocus ? 2 : 0
-                                        border.color: Theme.accent
+                                        border.color: Theme.accentText
                                         activeFocusOnTab: true
                                         Keys.onSpacePressed: win.folder
                                             = "smart:" + smartRow.modelData.id
@@ -1324,7 +1321,7 @@ GlassWindow {
                                             anchors.leftMargin: 8
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: 16; height: 16
-                                            color: Theme.accent }
+                                            color: Theme.accentText }
                                         Text { anchors.left: parent.left
                                                anchors.leftMargin: 32
                                                anchors.right: parent.right
@@ -1401,7 +1398,7 @@ GlassWindow {
                                         width: parent.width
                                         height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
                                         border.width: tagSideRow.activeFocus ? 2 : 0
-                                        border.color: Theme.accent
+                                        border.color: Theme.accentText
                                         activeFocusOnTab: true
                                         Keys.onSpacePressed: win.folder
                                             = "tag:" + tagRow.modelData.name
@@ -1424,7 +1421,7 @@ GlassWindow {
                                             width: 16; height: 16
                                             color: tagRow.modelData.color
                                                    ? tagRow.modelData.color
-                                                   : Theme.accent }
+                                                   : Theme.accentText }
                                         Text { anchors.left: parent.left
                                                anchors.leftMargin: 32
                                                anchors.right: parent.right
@@ -1454,7 +1451,7 @@ GlassWindow {
                                                        ? Theme.hover
                                                        : "transparent"
                                                 border.width: tagColourBtn.activeFocus ? 2 : 0
-                                                border.color: Theme.accent
+                                                border.color: Theme.accentText
                                                 activeFocusOnTab: true
                                                 Keys.onSpacePressed: tagColourBtn.toggle()
                                                 Keys.onReturnPressed: tagColourBtn.toggle()
@@ -1547,7 +1544,7 @@ GlassWindow {
                                                       : tagRow.modelData.colorName === swatch.modelData.name
                                                       ? 2 : 1
                                                   border.color:
-                                                      swatch.activeFocus ? Theme.accent
+                                                      swatch.activeFocus ? Theme.accentText
                                                       : tagRow.modelData.colorName === swatch.modelData.name
                                                       ? Theme.text : Theme.hairline
                                                   activeFocusOnTab: true
@@ -1583,7 +1580,7 @@ GlassWindow {
                                                             ? 2
                                                             : tagRow.modelData.colorName ? 1 : 2
                                               border.color: noColourSwatch.activeFocus
-                                                            ? Theme.accent
+                                                            ? Theme.accentText
                                                             : tagRow.modelData.colorName
                                                             ? Theme.hairline : Theme.text
                                               activeFocusOnTab: true
@@ -1669,7 +1666,7 @@ GlassWindow {
                                             win.folder = folderField.text.trim()
                                             folderField.text = "" } } } } }
                         Text { visible: Notes.error.length > 0
-                               text: Notes.error; color: win.dangerText
+                               text: Notes.error; color: Theme.dangerText
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                width: parent.width; wrapMode: Text.Wrap }
@@ -1692,7 +1689,7 @@ GlassWindow {
                             Text { visible: Notes.syncError.length > 0
                                    width: parent.width; wrapMode: Text.Wrap
                                    leftPadding: 8; rightPadding: 8
-                                   text: Notes.syncError; color: win.dangerText
+                                   text: Notes.syncError; color: Theme.dangerText
                                    font.family: Theme.font
                                    font.pixelSize: Theme.caption
                                    lineHeight: Theme.lineHeightBody }
@@ -1796,7 +1793,7 @@ GlassWindow {
                                 height: win.viewMode === "gallery" ? 150
                                         : cardCol.implicitHeight + 20
                                 clip: true
-                                border.color: card.activeFocus ? Theme.accent
+                                border.color: card.activeFocus ? Theme.accentText
                                               : win.viewMode === "gallery"
                                               ? Theme.hairline : "transparent"
                                 border.width: card.activeFocus ? 2 : 1
@@ -1823,13 +1820,13 @@ GlassWindow {
                                     spacing: Theme.space4
                                     Row { width: parent.width; spacing: 6
                                         GlassIcon { visible: card.modelData.pinned
-                                               name: "star"; color: Theme.accent
+                                               name: "star"; color: Theme.accentText
                                                width: 12; height: 12
                                                anchors.verticalCenter: parent.verticalCenter }
                                         GlassIcon { visible: card.modelData.locked === true
                                                name: "lock"
                                                color: card.modelData.sessionUnlocked
-                                                      ? Theme.muted : Theme.accent
+                                                      ? Theme.muted : Theme.accentText
                                                width: 12; height: 12
                                                anchors.verticalCenter: parent.verticalCenter }
                                         Text { text: card.modelData.title.length > 0
@@ -1922,7 +1919,7 @@ GlassWindow {
                     width: 72; height: 72; radius: 36; color: Theme.capsule
                     border.color: Theme.hairline; border.width: 1
                     GlassIcon { anchors.centerIn: parent; name: "lock"
-                                width: 30; height: 30; color: Theme.accent } }
+                                width: 30; height: 30; color: Theme.accentText } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(implicitWidth, editorPane.width - 80)
                     elide: Text.ElideRight
@@ -1990,7 +1987,7 @@ GlassWindow {
                                          : chipArea.containsMouse
                                            ? Theme.capsuleHover : Theme.hover
                                     border.width: chip.activeFocus ? 2 : 0
-                                    border.color: Theme.accent
+                                    border.color: Theme.accentText
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed: chip.open()
                                     Keys.onReturnPressed: chip.open()
@@ -2024,7 +2021,7 @@ GlassWindow {
                                            anchors.verticalCenter: parent.verticalCenter
                                            name: "x"; width: 12; height: 12
                                            color: chipX.activeFocus
-                                                  ? Theme.accent : Theme.muted
+                                                  ? Theme.accentText : Theme.muted
                                            activeFocusOnTab: true
                                            Keys.onSpacePressed: chipX.remove()
                                            Keys.onReturnPressed: chipX.remove()
@@ -2203,7 +2200,7 @@ GlassWindow {
                               onToggled: value => win.sfAttachments = value } }
             Text { visible: win.sfError.length > 0; width: parent.width
                    wrapMode: Text.Wrap; text: win.sfError
-                   color: win.dangerText; font.family: Theme.font
+                   color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
@@ -2258,7 +2255,7 @@ GlassWindow {
                     onAccepted: win.submitPassword() }
             Text { visible: win.pwError.length > 0; width: parent.width
                    wrapMode: Text.Wrap; text: win.pwError
-                   color: win.dangerText; font.family: Theme.font
+                   color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel"); enabled: !win.pwBusy

@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-reminders && makepkg -f   (glass-ui first)
 pkgname=glass-reminders
 pkgver=0.1.0
-pkgrel=11
+pkgrel=12
 pkgdesc="Vision OS Reminders: Reminders with due dates and priorities"
 arch=('x86_64')
 url="https://openhorizonlab.org"

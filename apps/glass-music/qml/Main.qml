@@ -116,11 +116,10 @@ GlassWindow {
     readonly property var composersCache: win.facetsList("composers")
     readonly property var recentAlbums: win.recentAlbumsList()
     readonly property color musicRed: Theme.dark ? "#fa2d48" : "#d7002e"
-    // Theme.danger / accent as small text miss 4.5:1 on light.
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
-    readonly property color accentText: Theme.dark
-        ? Qt.lighter(Theme.accent, 1.4) : Qt.darker(Theme.accent, 1.4)
+    // Danger/accent as small text/glyph use Theme.dangerText /
+    // Theme.accentText (walked to >=4.5:1; the old local copies
+    // kept raw Theme.danger in dark, ~4.0:1, and a flat 1.4x
+    // accent step that pale accents could still miss).
     // Track-table columns drop out as the main area narrows
     // (queue/lyrics open at minimum width left the title column
     // 43px wide, artwork covering the text).
@@ -400,6 +399,7 @@ GlassWindow {
         activeFocusOnTab: btn.btnEnabled
         Keys.onSpacePressed: if (btn.btnEnabled) btn.clicked()
         Keys.onReturnPressed: if (btn.btnEnabled) btn.clicked()
+        Keys.onEnterPressed: if (btn.btnEnabled) btn.clicked()
         scale: btnArea.pressed && btn.btnEnabled && !Theme.reduceMotion
                ? Theme.pressScale : 1
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80
@@ -415,20 +415,23 @@ GlassWindow {
                weight: btn.active && btn.icon === "heart" ? "fill" : "bold"
                color: !btn.btnEnabled ? Theme.disabledText
                      : btn.active && btn.icon === "heart" ? win.musicRed
-                     : btn.active ? Theme.accent : Theme.text }
+                     : btn.active ? Theme.accentText : Theme.text }
         Rectangle {
             visible: opacity > 0.01
-            opacity: btnArea.containsMouse && btn.label.length > 0 ? 1 : 0
+            opacity: (btnArea.containsMouse || btn.activeFocus)
+                         && btn.label.length > 0 ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
             anchors.top: btn.tipBelow ? parent.bottom : undefined
             anchors.topMargin: 6
             anchors.bottom: btn.tipBelow ? undefined : parent.top
             anchors.bottomMargin: 6
             anchors.horizontalCenter: parent.horizontalCenter
-            width: tipText.implicitWidth + 16; height: 22
+            width: Math.min(tipText.implicitWidth + 16, 240); height: 22
             radius: Theme.radiusChip; z: 60
             color: Theme.panelColor; border.color: Theme.hairline; border.width: 1
             Text { id: tipText; anchors.centerIn: parent; text: btn.label
+                   width: Math.min(implicitWidth, 224)
+                   elide: Text.ElideRight
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.subhead }
         }
@@ -456,6 +459,7 @@ GlassWindow {
         activeFocusOnTab: true
         Keys.onSpacePressed: sideRow.clicked()
         Keys.onReturnPressed: sideRow.clicked()
+        Keys.onEnterPressed: sideRow.clicked()
         Keys.onUpPressed: sideRow._move(-1)
         Keys.onDownPressed: sideRow._move(1)
         function _move(dir) {
@@ -533,9 +537,11 @@ GlassWindow {
                                  win.toggleSort(hcell.sortKeyName)
         Keys.onReturnPressed: if (hcell.sortKeyName.length > 0)
                                   win.toggleSort(hcell.sortKeyName)
+        Keys.onEnterPressed: if (hcell.sortKeyName.length > 0)
+                                  win.toggleSort(hcell.sortKeyName)
         Rectangle { anchors.fill: parent; radius: 6; color: "transparent"
                     visible: hcell.activeFocus
-                    border.width: 2; border.color: Theme.accent }
+                    border.width: 2; border.color: Theme.accentText }
         Row { anchors.verticalCenter: parent.verticalCenter
               x: hcell.leftInset; spacing: 3
             Text { anchors.verticalCenter: parent.verticalCenter
@@ -579,7 +585,7 @@ GlassWindow {
         readonly property bool focused: pillInput.activeFocus
         implicitWidth: 210; implicitHeight: 32; radius: 16
         color: Theme.capsule
-        border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
+        border.color: pillInput.activeFocus ? Theme.accentText : Theme.hairline
         border.width: pillInput.activeFocus ? 2 : 1
         Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
@@ -611,16 +617,23 @@ GlassWindow {
                  : clearArea.containsMouse ? Theme.capsuleHover
                                            : Theme.off
             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+            border.width: clearBtn.activeFocus ? 2 : 0
+            border.color: Theme.accentText
+            activeFocusOnTab: clearBtn.visible
+            Keys.onSpacePressed: clearBtn.clear()
+            Keys.onReturnPressed: clearBtn.clear()
+            Keys.onEnterPressed: clearBtn.clear()
+            function clear() { pillInput.text = ""
+                               pillInput.forceActiveFocus() }
             GlassIcon { anchors.centerIn: parent; name: "x"
                         width: 10; height: 10; color: Theme.text }
             MouseArea { id: clearArea; anchors.fill: parent
-                        hoverEnabled: true
-                        onClicked: { pillInput.text = ""
-                                     pillInput.forceActiveFocus() } }
+                        anchors.margins: -6; hoverEnabled: true
+                        onClicked: clearBtn.clear() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Clear search")
-            Accessible.onPressAction: { pillInput.text = ""
-                                        pillInput.forceActiveFocus() } }
+            Accessible.focusable: clearBtn.visible
+            Accessible.onPressAction: clearBtn.clear() }
     }
     // ---- floating sidebar (8px inset, lights inside) -------------------
     GlassSidebar { id: sidebar; visible: !win.mini
@@ -929,6 +942,7 @@ GlassWindow {
                                             = modelData.albumArtist }
                                     Keys.onSpacePressed: open()
                                     Keys.onReturnPressed: open()
+                                    Keys.onEnterPressed: open()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("%1 by %2")
                                         .arg(modelData.name)
@@ -952,7 +966,7 @@ GlassWindow {
                                                 ? 2 : 1
                                             border.color: homeCard.activeFocus
                                                 || homeArea.containsMouse
-                                                ? Theme.accent
+                                                ? Theme.accentText
                                                 : Theme.hairline }
                                         MouseArea { id: homeArea
                                             anchors.fill: parent; hoverEnabled: true
@@ -990,8 +1004,9 @@ GlassWindow {
                                     win.playlistName = modelData.name }
                                 Keys.onSpacePressed: open()
                                 Keys.onReturnPressed: open()
+                                Keys.onEnterPressed: open()
                                 border.color: allPlRow.activeFocus
-                                              ? Theme.accent : "transparent"
+                                              ? Theme.accentText : "transparent"
                                 border.width: allPlRow.activeFocus ? 2 : 0
                                 color: allPlArea.pressed
                                        ? Theme.sidebarSelection
@@ -1173,9 +1188,11 @@ GlassWindow {
                                             win.selected = modelData.path
                                     Keys.onReturnPressed:
                                         win.play(modelData.path)
+                                    Keys.onEnterPressed:
+                                        win.play(modelData.path)
                                     Keys.onSpacePressed: win.togglePlay()
                                     border.color: trackRow.activeFocus
-                                                  ? Theme.accent
+                                                  ? Theme.accentText
                                                   : "transparent"
                                     border.width: trackRow.activeFocus
                                                   ? 2 : 0
@@ -1236,7 +1253,7 @@ GlassWindow {
                                                 Text {
                                                     visible: trackRow.modelData.path === win.nowPath
                                                     text: Music.playing ? qsTr("Playing") : qsTr("Paused")
-                                                    color: win.accentText
+                                                    color: Theme.accentText
                                                     font.family: Theme.font
                                                     font.pixelSize: Theme.subhead
                                                 }
@@ -1359,6 +1376,7 @@ GlassWindow {
                                         = modelData.albumArtist }
                                 Keys.onSpacePressed: open()
                                 Keys.onReturnPressed: open()
+                                Keys.onEnterPressed: open()
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("%1 by %2, %3 track(s)")
                                     .arg(modelData.name)
@@ -1383,7 +1401,7 @@ GlassWindow {
                                             || albumArea.containsMouse ? 2 : 1
                                         border.color: albumCard.activeFocus
                                             || albumArea.containsMouse
-                                            ? Theme.accent : Theme.hairline
+                                            ? Theme.accentText : Theme.hairline
                                     }
                                     MouseArea {
                                         id: albumArea
@@ -1441,8 +1459,9 @@ GlassWindow {
                                         win.artistFilter = modelData.name }
                                 Keys.onSpacePressed: open()
                                 Keys.onReturnPressed: open()
+                                Keys.onEnterPressed: open()
                                 border.color: artistRow.activeFocus
-                                              ? Theme.accent : "transparent"
+                                              ? Theme.accentText : "transparent"
                                 border.width: artistRow.activeFocus ? 2 : 0
                                 color: artistArea.pressed
                                        ? Theme.sidebarSelection
@@ -1565,10 +1584,12 @@ GlassWindow {
                                     activeFocusOnTab: true
                                     Keys.onReturnPressed:
                                         win.play(modelData)
+                                    Keys.onEnterPressed:
+                                        win.play(modelData)
                                     Keys.onSpacePressed:
                                         win.play(modelData)
                                     border.color: queueRow.activeFocus
-                                                  ? Theme.accent
+                                                  ? Theme.accentText
                                                   : "transparent"
                                     border.width: queueRow.activeFocus
                                                   ? 2 : 0
@@ -1695,6 +1716,7 @@ GlassWindow {
                             activeFocusOnTab: true
                             Keys.onSpacePressed: followArea.clicked(null)
                             Keys.onReturnPressed: followArea.clicked(null)
+                            Keys.onEnterPressed: followArea.clicked(null)
                             color: followArea.pressed ? Theme.selection
                                  : win.lyricsFollow ? Theme.selection
                                  : followArea.containsMouse ? Theme.hover
@@ -1703,7 +1725,7 @@ GlassWindow {
                                 duration: Theme.hoverMs } }
                             border.width: followChip.activeFocus ? 2 : 1
                             border.color: followChip.activeFocus
-                                          ? Theme.accent : Theme.hairline
+                                          ? Theme.accentText : Theme.hairline
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: qsTr("Follow lyrics")
                             Accessible.checked: win.lyricsFollow
@@ -1712,7 +1734,7 @@ GlassWindow {
                             Text { id: followText
                                    anchors.centerIn: parent
                                    text: qsTr("Follow")
-                                   color: win.lyricsFollow ? win.accentText
+                                   color: win.lyricsFollow ? Theme.accentText
                                                            : Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead
@@ -1890,7 +1912,7 @@ GlassWindow {
                                 .arg(Music.metaAlbum
                                      || win.trackByPath(win.nowPath).album)
                           : qsTr("Double-click a track to play it")
-                    color: Music.playbackError ? win.dangerText : Theme.muted
+                    color: Music.playbackError ? Theme.dangerText : Theme.muted
                     font.family: Theme.font
                     font.pixelSize: Theme.subhead }
                 // Seek: real position/duration; dim and inert until
@@ -1934,7 +1956,7 @@ GlassWindow {
                                     color: "transparent"
                                     visible: seekTrack.activeFocus
                                     border.width: 2
-                                    border.color: Theme.accent }
+                                    border.color: Theme.accentText }
                         Rectangle { anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width; height: 4; radius: 2
                                     color: Theme.separator }
@@ -2053,7 +2075,7 @@ GlassWindow {
                 Rectangle { anchors.fill: parent; radius: 14
                             color: "transparent"
                             visible: volumeTrack.activeFocus
-                            border.width: 2; border.color: Theme.accent }
+                            border.width: 2; border.color: Theme.accentText }
                 Rectangle { anchors.verticalCenter: parent.verticalCenter
                             width: parent.width; height: 4; radius: 2
                             color: Theme.separator }
@@ -2092,6 +2114,7 @@ GlassWindow {
                         objectName: "localFocus"; activeFocusOnTab: true
                         Keys.onSpacePressed: speedBtn.openMenu()
                         Keys.onReturnPressed: speedBtn.openMenu()
+                        Keys.onEnterPressed: speedBtn.openMenu()
                         function openMenu() {
                             var steps = [0.5, 0.75, 1, 1.25, 1.5, 2]
                             speedMenu.model = steps.map(function(r) {
@@ -2104,11 +2127,11 @@ GlassWindow {
                              : speedArea.containsMouse ? Theme.hover
                                                        : "transparent"
                         border.width: speedBtn.activeFocus ? 2 : 0
-                        border.color: Theme.accent
+                        border.color: Theme.accentText
                         Text { anchors.centerIn: parent
                                text: win.rateLabel(Music.playbackRate)
                                color: Music.playbackRate === 1
-                                      ? Theme.muted : win.accentText
+                                      ? Theme.muted : Theme.accentText
                                font.family: Theme.monoFont
                                font.pixelSize: Theme.callout
                                font.weight: Font.DemiBold }
@@ -2231,7 +2254,7 @@ GlassWindow {
                              onAccepted: if (createPlaylistBtn.enabled)
                                              createPlaylistBtn.clicked() }
             Text { height: 16; width: parent.width; elide: Text.ElideRight
-                   text: Music.error; color: win.dangerText
+                   text: Music.error; color: Theme.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Cancel")
@@ -2261,7 +2284,7 @@ GlassWindow {
                              onAccepted: if (renameBtn.enabled)
                                              renameBtn.clicked() }
             Text { height: 16; width: parent.width; elide: Text.ElideRight
-                   text: Music.error; color: win.dangerText
+                   text: Music.error; color: Theme.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Cancel")
@@ -2371,7 +2394,7 @@ GlassWindow {
                    text: tagSheet.playing
                        ? qsTr("That track is loaded in the player. Stop playback, then edit its tags.")
                        : tagSheet.reason
-                   color: win.dangerText; font.family: Theme.font
+                   color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.35 }
             TagFieldRow { id: tagTitle; label: qsTr("Title")
                           placeholder: qsTr("Title")
@@ -2411,7 +2434,7 @@ GlassWindow {
                    font.pixelSize: Theme.subhead; lineHeight: 1.35 }
             Text { width: parent.width; wrapMode: Text.Wrap
                    visible: tagSheet.error.length > 0
-                   text: tagSheet.error; color: win.dangerText
+                   text: tagSheet.error; color: Theme.dangerText
                    font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.35 }
             Row { anchors.right: parent.right; spacing: 8

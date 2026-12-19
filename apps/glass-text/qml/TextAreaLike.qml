@@ -70,7 +70,7 @@ Rectangle {
             Accessible.name: qsTr("Document text")
             lineHeight: 1.4
             cursorDelegate: Rectangle {
-                width: 2; color: Theme.accentTextText
+                width: 2; color: Theme.accentText
                 visible: area.activeFocus }
             color: Theme.text
             selectionColor: Theme.selection

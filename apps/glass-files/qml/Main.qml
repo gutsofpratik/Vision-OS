@@ -191,7 +191,7 @@ GlassWindow {
         property string placeholder: qsTr("Search")
         implicitWidth: 200; implicitHeight: 32; radius: 16
         color: Theme.capsule
-        border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
+        border.color: pillInput.activeFocus ? Theme.accentText : Theme.hairline
         border.width: pillInput.activeFocus ? 2 : 1
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
@@ -373,7 +373,7 @@ GlassWindow {
                     duration: Theme.reduceMotion ? 0 : Theme.hoverMs } }
                 radius: 1.5
                 color: dividerDrag.active || divider.activeFocus
-                       ? Theme.accent : Theme.separator }
+                       ? Theme.accentText : Theme.separator }
             HoverHandler { id: dividerHover
                 cursorShape: Qt.SplitHCursor }
             DragHandler { id: dividerDrag; target: null
@@ -442,6 +442,7 @@ GlassWindow {
                     activeFocusOnTab: visible
                     Keys.onSpacePressed: crumbArea.clicked(null)
                     Keys.onReturnPressed: crumbArea.clicked(null)
+                    Keys.onEnterPressed: crumbArea.clicked(null)
                     Accessible.role: Accessible.Button
                     Accessible.name: crumb.modelData
                     Accessible.onPressAction: crumbArea.clicked(null)
@@ -452,7 +453,7 @@ GlassWindow {
                              : crumbArea.containsMouse ? Theme.hover
                                                        : "transparent"
                         border.color: crumb.activeFocus
-                                      ? Theme.accent : "transparent"
+                                      ? Theme.accentText : "transparent"
                         border.width: crumb.activeFocus ? 2 : 0
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
@@ -676,7 +677,7 @@ GlassWindow {
         implicitHeight: 34; radius: 17
         color: Theme.capsule
         border.width: sfInput.activeFocus ? 2 : 1
-        border.color: sfInput.activeFocus ? Theme.accent : Theme.hairline
+        border.color: sfInput.activeFocus ? Theme.accentText : Theme.hairline
         Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
         TextInput { id: sfInput; anchors.fill: parent
             anchors.leftMargin: 14; anchors.rightMargin: 14
@@ -988,11 +989,12 @@ GlassWindow {
             activeFocusOnTab: true
             Keys.onSpacePressed: clicked()
             Keys.onReturnPressed: clicked()
+            Keys.onEnterPressed: clicked()
             color: critArea.pressed ? Theme.selection
                  : critArea.containsMouse ? Theme.capsuleHover
                                           : Theme.capsule
             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-            border.color: critBtn.activeFocus ? Theme.accent
+            border.color: critBtn.activeFocus ? Theme.accentText
                                               : Theme.hairline
             border.width: critBtn.activeFocus ? 2 : 1
             Text { id: critText; anchors.left: parent.left
@@ -1244,7 +1246,8 @@ GlassWindow {
                         text: openWithSheet.fileName; color: Theme.text
                         font.family: Theme.font; font.pixelSize: Theme.title3
                         font.weight: Font.DemiBold }
-                    Text { text: openWithSheet.kindLine
+                    Text { width: parent.width; elide: Text.ElideRight
+                        text: openWithSheet.kindLine
                         color: Theme.muted; font.family: Theme.font
                         font.pixelSize: Theme.subhead } } }
             SheetField { id: openWithFilter; width: parent.width
@@ -1295,7 +1298,7 @@ GlassWindow {
                                 Text { anchors.centerIn: parent
                                     text: String(appRow.modelData.name || "?")
                                               .charAt(0).toUpperCase()
-                                    color: Theme.accent
+                                    color: Theme.accentText
                                     font.family: Theme.font
                                     font.pixelSize: Theme.title3
                                     font.weight: Font.DemiBold } }
@@ -1316,13 +1319,13 @@ GlassWindow {
                                              ? qsTr("Runs in a terminal")
                                              : String(appRow.modelData.comment || ""))
                                     color: appRow.modelData.isDefault
-                                           ? Theme.accent : Theme.muted
+                                           ? Theme.accentText : Theme.muted
                                     font.family: Theme.font
                                     font.pixelSize: Theme.subhead } }
                             GlassIcon { name: "check"; width: 14; height: 14
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: appRow.view.currentIndex === appRow.index
-                                color: Theme.accent } }
+                                color: Theme.accentText } }
                         MouseArea { id: appArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: { appRow.view.currentIndex = appRow.index
@@ -1482,7 +1485,7 @@ GlassWindow {
         Text { id: errorLabel; anchors.centerIn: parent
             width: Math.min(implicitWidth, win.width - 68, 520)
             text: win.errorText
-            color: Theme.dark ? Theme.danger : "#c62f35"
+            color: Theme.dangerText
             font.family: Theme.font; font.pixelSize: Theme.fontSize
             wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
     GlassPanel { visible: win.noticeText.length > 0 && win.errorText.length === 0; z: 10

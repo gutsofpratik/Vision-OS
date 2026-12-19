@@ -188,6 +188,9 @@ Flickable {
         property string value: ""
         property string valueId: ""
         property bool enabled: true
+        // Row-label context for AT: the value alone ("On",
+        // "100%") does not say which setting this is.
+        property string label: ""
         signal picked(string v)
         implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
         implicitHeight: 28
@@ -263,7 +266,9 @@ Flickable {
             easing.type: Easing.OutCubic } }
         Keys.onDownPressed: pk.pickAt(pk.currentIndex() + 1)
         Keys.onUpPressed: pk.pickAt(pk.currentIndex() - 1)
-        Accessible.role: Accessible.ComboBox; Accessible.name: pk.value
+        Accessible.role: Accessible.ComboBox
+        Accessible.name: pk.label.length > 0
+            ? qsTr("%1, %2").arg(pk.label).arg(pk.value) : pk.value
         Accessible.onPressAction: pk.openMenu()
     }
 
@@ -508,6 +513,7 @@ Flickable {
                         Theme.reduceTransparency = v }
                     else Backend.setInputMuted(v) } }
             Picker { visible: rw.kind === "picker"
+                label: rw.label
                 options: rw.kind === "picker" ? rw.def : []
                 property string val: { var rev = root.prefRev
                     return rw.kind === "picker"
@@ -516,6 +522,7 @@ Flickable {
                 onPicked: v => {
                     rw.setPref(v) } }
             Picker { visible: rw.kind === "defaultApp"
+                label: rw.label
                 options: rw.kind === "defaultApp"
                     ? root.defaultAppsFor(rw.key).map(a => a.name) : []
                 optionIds: rw.kind === "defaultApp"
@@ -527,6 +534,7 @@ Flickable {
                 enabled: !Backend.defaultsBusy
                 onPicked: v => Backend.setDefaultApp(rw.key, v) }
             Picker { visible: rw.kind === "realPicker"
+                label: rw.label
                 options: rw.key === "dictationMic"
                     ? root.micNames()
                     : rw.key === "capsLock"
@@ -841,6 +849,7 @@ Flickable {
                     Picker { anchors.right: parent.right
                         anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
+                        label: qsTr("Add item")
                         options: loginSec.addable.map(a => a.name)
                         optionIds: loginSec.addable.map(a => a.id)
                         value: loginSec.addable.length > 0

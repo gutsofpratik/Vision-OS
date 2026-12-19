@@ -28,6 +28,22 @@ GlassWindow {
     // (Shortcut otherwise wins over the focused item's Keys).
     function focusIsBare() { return win.roleOf(win.activeFocusItem)
                                     === Accessible.NoRole }
+    // Tabbing through the settings panel used to walk focus below
+    // the Flickable fold, clipped and invisible; reveal it.
+    onActiveFocusItemChanged: {
+        if (!win.panelOpen || !win.activeFocusItem) return
+        var item = win.activeFocusItem, inside = false
+        for (var n = item; n; n = n.parent)
+            if (n === panelCol) { inside = true; break }
+        if (!inside) return
+        var y = item.mapToItem(panelCol, 0, 0).y
+        if (y < panelFlick.contentY)
+            panelFlick.contentY = Math.max(0, y - 8)
+        else if (y + item.height
+                 > panelFlick.contentY + panelFlick.height)
+            panelFlick.contentY = y + item.height
+                                  - panelFlick.height + 8
+    }
     function roleOf(item: Item): int {
         // qmllint disable plugin
         return item ? item.Accessible.role : Accessible.NoRole
@@ -47,10 +63,6 @@ GlassWindow {
                                       parseInt(parts[1]))
     }
 
-    // Theme.danger as small text is ~3.6:1 on the light panel;
-    // this darker step clears 4.5:1 (dark keeps the token).
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
     property string selectedDevice: "" // /dev/videoN, "" = Qt-only device
     property string selectedQtId: ""   // matched QCameraDevice id
     property string mode: "photo"      // photo | video
@@ -386,7 +398,7 @@ GlassWindow {
                        text: qsTr("Cancel")
                        color: burstCancelArea.containsMouse
                               || burstCancel.activeFocus
-                              ? Theme.text : Theme.accent
+                              ? Theme.text : Theme.accentText
                        Behavior on color { ColorAnimation {
                            duration: Theme.hoverMs } }
                        font.family: Theme.font
@@ -435,7 +447,7 @@ GlassWindow {
                              ? qsTr("Resume") : qsTr("Pause")
                        color: pauseArea.containsMouse
                               || pauseAction.activeFocus
-                              ? Theme.text : Theme.accent
+                              ? Theme.text : Theme.accentText
                        Behavior on color { ColorAnimation {
                            duration: Theme.hoverMs } }
                        font.family: Theme.font
@@ -512,6 +524,8 @@ GlassWindow {
                 onClicked: Camera.openPictures() }
             GlassIconButton { icon: "gear"; label: qsTr("Camera settings")
                 selected: win.panelOpen
+                Accessible.checkable: true
+                Accessible.checked: win.panelOpen
                 onClicked: win.panelOpen = !win.panelOpen } }
     }
 
@@ -774,7 +788,8 @@ GlassWindow {
                                 duration: Theme.hoverMs } }
                             border.color: Theme.hairline; border.width: 1
                             Behavior on width { NumberAnimation {
-                                duration: Theme.fadeMs } } }
+                                duration: Theme.reduceMotion
+                                          ? 0 : Theme.fadeMs } } }
                 MouseArea { id: shutterArea; anchors.fill: parent
                             enabled: win.shutterLive || win.countdown > 0
                                      || Camera.burstActive
@@ -818,6 +833,8 @@ GlassWindow {
                     GlassIconButton { icon: "grid"; label: qsTr("Composition grid")
                                       toolTipAbove: true
                                       selected: win.showGrid
+                                      Accessible.checkable: true
+                                      Accessible.checked: win.showGrid
                                       onClicked: win.showGrid = !win.showGrid } } }
         }
     }
@@ -851,7 +868,8 @@ GlassWindow {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 20
         width: 300; z: 20
         color: Theme.panelColor
-        Flickable { anchors.fill: parent; anchors.margins: 20; clip: true
+        Flickable { id: panelFlick; anchors.fill: parent
+                    anchors.margins: 20; clip: true
                     contentHeight: panelCol.implicitHeight
             Column { id: panelCol; width: parent.width; spacing: 18
                 Item { width: parent.width; height: 48
@@ -913,7 +931,7 @@ GlassWindow {
                                              .arg(devItem.modelData.formats.join(", "))
                                              .arg(devItem.modelData.bus || "")
                                    color: devItem.modelData.error
-                                          ? win.dangerText : Theme.muted
+                                          ? Theme.dangerText : Theme.muted
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.subhead
                                    lineHeight: 1.35 } } }
@@ -1023,7 +1041,7 @@ GlassWindow {
                                font.pixelSize: Theme.callout
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
-                        GlassToggle { on: win.mirror
+                        GlassToggle { on: win.mirror; label: qsTr("Mirror photo")
                                       anchors.right: parent.right
                                       anchors.verticalCenter: parent.verticalCenter
                                       onToggled: v => win.mirror = v } }
@@ -1398,6 +1416,8 @@ GlassWindow {
                                   toolTipAbove: true
                                   label: qsTr("Loop")
                                   selected: win.viewerLoop
+                                  Accessible.checkable: true
+                                  Accessible.checked: win.viewerLoop
                                   anchors.verticalCenter:
                                       parent.verticalCenter
                                   onClicked: win.viewerLoop
@@ -1426,8 +1446,9 @@ GlassWindow {
         }
     }
     Shortcut { sequence: "Escape"
-               enabled: win.viewing !== null || win.countdown > 0
-                        || win.panelOpen || Camera.burstActive
+               enabled: !trashDialog.shown
+                        && (win.viewing !== null || win.countdown > 0
+                        || win.panelOpen || Camera.burstActive)
                onActivated: Camera.burstActive ? Camera.cancelBurst()
                             : win.countdown > 0 ? win.cancelCountdown()
                             : win.viewing !== null ? (win.viewing = null)
@@ -1438,34 +1459,35 @@ GlassWindow {
                onActivated: win.countdown > 0 ? win.cancelCountdown()
                                               : win.shoot() }
     Shortcut { sequence: "Space"
-               enabled: win.viewingVideo && win.focusIsBare()
+               enabled: win.viewingVideo && !trashDialog.shown
+                        && win.focusIsBare()
                onActivated: win.toggleViewerPlayback() }
-    Shortcut { sequence: "K"; enabled: win.viewingVideo
+    Shortcut { sequence: "K"; enabled: win.viewingVideo && !trashDialog.shown
                onActivated: win.toggleViewerPlayback() }
-    Shortcut { sequence: "J"; enabled: win.viewingVideo
+    Shortcut { sequence: "J"; enabled: win.viewingVideo && !trashDialog.shown
                onActivated: win.skipViewer(-10000) }
-    Shortcut { sequence: "L"; enabled: win.viewingVideo
+    Shortcut { sequence: "L"; enabled: win.viewingVideo && !trashDialog.shown
                onActivated: win.skipViewer(10000) }
-    Shortcut { sequence: "M"; enabled: win.viewingVideo
+    Shortcut { sequence: "M"; enabled: win.viewingVideo && !trashDialog.shown
                onActivated: Camera.setViewerMuted(!Camera.viewerMuted) }
     // Arrow shortcuts must not steal keys from a focused seek /
     // volume slider (Left/Right there scrub, Up/Down set level);
     // everywhere else in the viewer they step / adjust as before.
-    Shortcut { sequence: "Up"; enabled: win.viewingVideo
+    Shortcut { sequence: "Up"; enabled: win.viewingVideo && !trashDialog.shown
                    && win.roleOf(win.activeFocusItem)
                       !== Accessible.Slider
                onActivated: win.setViewerVolume(
                    Camera.viewerVolume + 0.1) }
-    Shortcut { sequence: "Down"; enabled: win.viewingVideo
+    Shortcut { sequence: "Down"; enabled: win.viewingVideo && !trashDialog.shown
                    && win.roleOf(win.activeFocusItem)
                       !== Accessible.Slider
                onActivated: win.setViewerVolume(
                    Camera.viewerVolume - 0.1) }
-    Shortcut { sequence: "Left"; enabled: win.viewing !== null
+    Shortcut { sequence: "Left"; enabled: win.viewing !== null && !trashDialog.shown
                    && win.roleOf(win.activeFocusItem)
                       !== Accessible.Slider
                onActivated: win.stepViewing(-1) }
-    Shortcut { sequence: "Right"; enabled: win.viewing !== null
+    Shortcut { sequence: "Right"; enabled: win.viewing !== null && !trashDialog.shown
                    && win.roleOf(win.activeFocusItem)
                       !== Accessible.Slider
                onActivated: win.stepViewing(1) }

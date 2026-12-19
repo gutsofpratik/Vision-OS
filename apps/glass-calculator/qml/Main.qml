@@ -37,9 +37,6 @@ GlassWindow {
     property string lastRaw: "0"
     property string previewText: ""
     property string errorText: ""
-    // Theme.danger as small text is ~3.6:1 on the light body.
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
     property bool justEvaluated: false
     property string pendingOp: ""
     property var rpnStack: []
@@ -774,6 +771,7 @@ GlassWindow {
         MouseArea { id: unitArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: unitRow.tapped() }
         Accessible.role: Accessible.ListItem; Accessible.name: unitRow.name
+        Accessible.selectable: true
         Accessible.selected: unitRow.selected
         Accessible.description: unitRow.symbol
         Accessible.onPressAction: { unitRow.tapped()
@@ -785,6 +783,7 @@ GlassWindow {
         id: cap
         property string label: ""
         property bool selected: false
+        property bool checkable: false // selected-state capsules only
         // Keyboard activation normally returns focus to the editor
         // so typing continues; buttons that open a sheet/dialog
         // (or live inside one) must opt out or they steal focus
@@ -821,6 +820,8 @@ GlassWindow {
         MouseArea { id: capArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: cap.tapped() }
         Accessible.role: Accessible.Button; Accessible.name: cap.label
+        Accessible.checkable: cap.checkable
+        Accessible.checked: cap.selected
         Accessible.selected: cap.selected
         // Disabled capsules (Copy result with no result, …) must
         // not present as focusable/pressable to AT either.
@@ -846,6 +847,8 @@ GlassWindow {
             anchors.verticalCenter: parent.verticalCenter
             icon: "sidebar"; label: qsTr("History")
             selected: win.showTape
+            Accessible.checkable: true
+            Accessible.checked: win.showTape
             onClicked: { win.showTape = !win.showTape
                          win.applySize(); win.savePrefs() } }
         Text { anchors.left: sidebarBtn.right; anchors.leftMargin: 12
@@ -883,7 +886,8 @@ GlassWindow {
                                      modeMenu.shown ? modeMenu.close()
                                                     : win.openMenu() } }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Mode")
-            Accessible.selected: modeMenu.shown
+            Accessible.checkable: true
+            Accessible.checked: modeMenu.shown
             Accessible.onPressAction: modeMenu.shown ? modeMenu.close()
                                                       : win.openMenu()
         }
@@ -1043,7 +1047,7 @@ GlassWindow {
                                                        : Text.ElideLeft
                            text: win.errorText.length ? win.errorText
                                                       : win.displaySub()
-                           color: win.errorText.length ? win.dangerText
+                           color: win.errorText.length ? Theme.dangerText
                                                        : Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.callout }
                     Text { id: mainDisplay
@@ -1063,11 +1067,11 @@ GlassWindow {
 
                 // Programmer strip: ASCII/Unicode · Hide Binary · base
                 Row { visible: win.mode === "programmer"; spacing: 8
-                    CapsuleBtn { id: asciiBtn; label: qsTr("ASCII")
+                    CapsuleBtn { id: asciiBtn; label: qsTr("ASCII"); checkable: true
                                  selected: !win.progUnicode
                                  onTapped: { win.progUnicode = false
                                              win.savePrefs() } }
-                    CapsuleBtn { id: unicodeBtn; label: qsTr("Unicode")
+                    CapsuleBtn { id: unicodeBtn; label: qsTr("Unicode"); checkable: true
                                  selected: win.progUnicode
                                  onTapped: { win.progUnicode = true
                                              win.savePrefs() } }
@@ -1082,7 +1086,7 @@ GlassWindow {
                                              win.applySize(); win.savePrefs() } }
                     Row { id: baseRow; spacing: 2
                         Repeater { model: [8, 10, 16]
-                            CapsuleBtn { required property int modelData
+                            CapsuleBtn { required property int modelData; checkable: true
                                          label: String(modelData)
                                          selected: win.progBase === modelData
                                          onTapped: win.progSetBase(modelData) } } }
@@ -1233,7 +1237,7 @@ GlassWindow {
                 spacing: 14
                 Flow { width: parent.width; spacing: 6
                     Repeater { model: Calc.categories()
-                        CapsuleBtn { required property string modelData
+                        CapsuleBtn { required property string modelData; checkable: true
                                      label: modelData
                                      selected: win.category === modelData
                                      onTapped: win.setCategory(modelData) } } }
@@ -1278,7 +1282,7 @@ GlassWindow {
                                 radius: 22; z: 3
                                 color: swapArea.containsMouse ? "#f08c00"
                                                                : "#ff9f0a"
-                                border.color: activeFocus ? "#1c1c20"
+                                border.color: activeFocus ? Theme.accentText
                                                           : Theme.hairline
                                 border.width: activeFocus ? 2 : 1
                                 activeFocusOnTab: true
@@ -1361,6 +1365,7 @@ GlassWindow {
                                         clip: true; color: Theme.text
                                         font.family: Theme.font
                                         font.pixelSize: Theme.callout
+                                        Accessible.role: Accessible.EditableText
                                         Accessible.name: qsTr("Manual rate value") } }
                         Rectangle { width: 72; height: Theme.fieldH
                                     radius: Theme.radiusCapsule
@@ -1375,6 +1380,7 @@ GlassWindow {
                                         clip: true; color: Theme.text
                                         font.family: Theme.font
                                         font.pixelSize: Theme.callout
+                                        Accessible.role: Accessible.EditableText
                                         Accessible.name: qsTr("Currency code") }
                             Text { anchors.left: parent.left
                                    anchors.leftMargin: 10
@@ -1410,7 +1416,7 @@ GlassWindow {
                            text: win.convertFormula
                            color: win.convertResult === "—"
                                   && convertInput.text.trim().length > 0
-                                  ? win.dangerText : Theme.muted
+                                  ? Theme.dangerText : Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.callout }
                     // No result ("—": bad input / no rate) means
                     // there is nothing to copy or keep; these used
@@ -1747,20 +1753,24 @@ GlassWindow {
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Row { width: parent.width; spacing: 8
-                Text { anchors.verticalCenter: parent.verticalCenter
+                Text { id: xRangeLabel; anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("x range"); color: Theme.muted
                        font.family: Theme.font
                        font.pixelSize: Theme.callout }
+                Row { id: domainRow; spacing: 8
+                    anchors.verticalCenter: parent.verticalCenter
                 Repeater { model: [5, 10, 20]
-                    CapsuleBtn { required property int modelData
+                    CapsuleBtn { required property int modelData; checkable: true
                         returnFocus: false
                         label: "−" + modelData + " … " + modelData
                         selected: win.graphDomain === modelData
-                        onTapped: win.graphDomain = modelData } }
-                Item { width: Math.max(0, parent.width - 440); height: 1 }
-                GlassButton { label: qsTr("Save PNG")
+                        onTapped: win.graphDomain = modelData } } }
+                Item { width: Math.max(0, parent.width - xRangeLabel.width
+                           - domainRow.width - savePngBtn.width
+                           - graphDoneBtn.width - 32); height: 1 }
+                GlassButton { id: savePngBtn; label: qsTr("Save PNG")
                               onClicked: win.saveGraphPng() }
-                GlassButton { label: qsTr("Done"); primary: true
+                GlassButton { id: graphDoneBtn; label: qsTr("Done"); primary: true
                               onClicked: graphSheet.close() } } } }
     function nearestPoint(seriesData, hx) {
         var pts = seriesData.points, best = null, bestD = 1e18

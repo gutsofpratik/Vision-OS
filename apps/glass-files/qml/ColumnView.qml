@@ -434,6 +434,7 @@ Item {
                                                 return t !== chip.modelData })) }
                                 Keys.onSpacePressed: remove()
                                 Keys.onReturnPressed: remove()
+                                Keys.onEnterPressed: remove()
                                 Keys.onDeletePressed: remove()
                                 color: chipArea.pressed ? Theme.selection
                                      : chipArea.containsMouse
@@ -441,7 +442,7 @@ Item {
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.hoverMs } }
                                 border.color: chip.activeFocus
-                                              ? Theme.accent : Theme.hairline
+                                              ? Theme.accentText : Theme.hairline
                                 border.width: chip.activeFocus ? 2 : 1
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Remove tag %1")

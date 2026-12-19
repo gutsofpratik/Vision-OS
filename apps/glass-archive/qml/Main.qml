@@ -99,11 +99,6 @@ GlassWindow {
     property string filter: ""
     property string format: ".zip"
     property bool encrypt: false
-    // Theme.danger as small text is ~3.6:1 on the light body
-    // (About/Calculator already carry this darker step); icons,
-    // fills and tints keep the token, text uses this.
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
     // Encryption follows the destination name the user actually
     // typed, not just the format picker.
     readonly property bool encryptable: {
@@ -224,6 +219,7 @@ GlassWindow {
                         onZoomClicked: win.toggleMaximised() }
         GlassSegmented { anchors.horizontalCenter: parent.horizontalCenter
                          anchors.verticalCenter: parent.verticalCenter
+                         label: qsTr("Archive mode")
                          value: win.mode
                          options: [ { label: qsTr("Open"), value: "open" },
                                     { label: qsTr("Create"), value: "create" } ]
@@ -281,6 +277,7 @@ GlassWindow {
                          subtitle: Arc.archiveInfo }
             Row { id: extractRow; width: parent.width; spacing: 10
                 GlassSegmented { id: destSeg; equalWidths: false
+                                 label: qsTr("Extract destination")
                                  anchors.verticalCenter: parent.verticalCenter
                     value: win.extractNewFolder ? "new" : "beside"
                     options: [ { label: qsTr("New folder"), value: "new" },
@@ -321,7 +318,7 @@ GlassWindow {
                                                      win.extractNewFolder)) }
             Text { id: unsafeText; visible: Arc.unsafeCount > 0
                    width: parent.width; wrapMode: Text.Wrap
-                   color: win.dangerText; font.family: Theme.font
+                   color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout
                    text: qsTr("%1 entr(ies) point outside the destination and block extraction.")
                          .arg(Arc.unsafeCount) }
@@ -452,13 +449,13 @@ GlassWindow {
                                               ? "folder" : "file"
                                         width: 16; height: 16
                                         color: row.modelData.unsafe
-                                               ? Theme.danger : Theme.muted } }
+                                               ? Theme.dangerText : Theme.muted } }
                                 Text { width: row.width - 334; height: 30
                                        verticalAlignment: Text.AlignVCenter
                                        elide: Text.ElideMiddle
                                        text: row.modelData.name
                                        color: row.modelData.unsafe
-                                              ? win.dangerText : Theme.text
+                                              ? Theme.dangerText : Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
                                 Text { width: 130; height: 30
@@ -480,7 +477,7 @@ GlassWindow {
                                     GlassIcon { anchors.centerIn: parent
                                         visible: row.modelData.unsafe
                                         name: "warning"; width: 15; height: 15
-                                        color: Theme.danger } } }
+                                        color: Theme.dangerText } } }
                             Rectangle { anchors.bottom: parent.bottom
                                         anchors.left: parent.left
                                         anchors.leftMargin: 42
@@ -719,6 +716,7 @@ GlassWindow {
                 // would overflow the window.
                 GlassSegmented { anchors.verticalCenter: parent.verticalCenter
                     equalWidths: false
+                    label: qsTr("Format")
                     value: win.format
                     options: Arc.createFormats()
                     onChanged: function(v) { win.applyFormat(v) } } }
@@ -733,6 +731,7 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    anchors.verticalCenter: parent.verticalCenter }
             GlassToggle { id: pwToggle; on: win.encrypt
+                          label: qsTr("Password-protect")
                           anchors.verticalCenter: parent.verticalCenter
                           onToggled: v => { win.encrypt = v
                               if (!v) { createPw.text = ""
@@ -761,7 +760,7 @@ GlassWindow {
                           || (createPw.text.length > 0
                               && createPw2.text.length > 0
                               && createPw.text !== createPw2.text)
-                          ? win.dangerText : Theme.muted
+                          ? Theme.dangerText : Theme.muted
                    font.family: Theme.font
                    font.pixelSize: Theme.callout
                    text: !win.encryptable
@@ -794,7 +793,7 @@ GlassWindow {
                           } } }
         Text { id: createNote; width: parent.width; wrapMode: Text.Wrap
                color: Arc.destinationExists(destPath.text)
-                      ? win.dangerText : Theme.muted
+                      ? Theme.dangerText : Theme.muted
                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                font.family: Theme.font; font.pixelSize: Theme.callout
                text: Arc.destinationExists(destPath.text)
@@ -818,7 +817,7 @@ GlassWindow {
                 Text { width: parent.width - (Arc.busy ? 110 : 0)
                        wrapMode: Text.Wrap; maximumLineCount: 2
                        elide: Text.ElideRight; text: Arc.status
-                       color: Arc.isError ? win.dangerText : Theme.muted
+                       color: Arc.isError ? Theme.dangerText : Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 GlassButton { label: qsTr("Cancel"); visible: Arc.busy
@@ -853,6 +852,7 @@ GlassWindow {
                                            && Arc.progressPercent < 0
                                            && !Theme.reduceMotion } }
             Text { visible: Arc.busy; color: Theme.muted
+                   width: parent.width; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    text: Arc.progressPercent >= 0
                          ? qsTr("%1% · %2").arg(Arc.progressPercent)
@@ -912,7 +912,7 @@ GlassWindow {
                      spacing: 10
                 Rectangle { anchors.horizontalCenter: parent.horizontalCenter
                             width: 52; height: 52; radius: Theme.radiusCard
-                            color: Theme.danger
+                            color: Theme.dangerFill
                             border.color: Theme.hairline; border.width: 1
                     GlassIcon { anchors.centerIn: parent; name: "warning"
                                 width: 26; height: 26; color: "white" } }
@@ -1076,6 +1076,8 @@ GlassWindow {
                                 font.pixelSize: Theme.fontSize
                                 Accessible.role: Accessible.EditableText
                                 Accessible.name: qsTr("Archive password")
+                                KeyNavigation.tab: pwCancelBtn
+                                KeyNavigation.backtab: pwUnlockBtn
                                 onAccepted: pwDlg.submit() }
                     Text { visible: pwField.text.length === 0
                            anchors.left: parent.left
@@ -1088,18 +1090,22 @@ GlassWindow {
                 Text { visible: Arc.passwordError.length > 0
                        width: parent.width; wrapMode: Text.Wrap
                        horizontalAlignment: Text.AlignHCenter
-                       color: win.dangerText; font.family: Theme.font
+                       color: Theme.dangerText; font.family: Theme.font
                        font.pixelSize: Theme.callout
                        text: Arc.passwordError }
                 Item { width: 1; height: 4 }
                 Row { anchors.horizontalCenter: parent.horizontalCenter
                       spacing: 10
-                    GlassButton { label: qsTr("Cancel")
+                    GlassButton { id: pwCancelBtn; label: qsTr("Cancel")
                                   width: Math.max(96, implicitWidth)
+                                  KeyNavigation.tab: pwUnlockBtn
+                                  KeyNavigation.backtab: pwField
                                   onClicked: { pwField.text = ""
                                                Arc.cancelPassword() } }
-                    GlassButton { label: qsTr("Unlock"); primary: true
+                    GlassButton { id: pwUnlockBtn; label: qsTr("Unlock"); primary: true
                                   width: Math.max(96, implicitWidth)
+                                  KeyNavigation.tab: pwField
+                                  KeyNavigation.backtab: pwCancelBtn
                                   enabled: pwField.text.length > 0
                                   onClicked: pwDlg.submit() } } } }
         function submit() {

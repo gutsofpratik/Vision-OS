@@ -17,10 +17,8 @@ GlassWindow {
     width: 1180; height: 760; visible: true; title: qsTr("Store")
     minimumWidth: 980; minimumHeight: 640
     color: "transparent"
-    // Theme.danger as small text/glyph is ~3.6:1 on the light
-    // body; this darker step clears 4.5:1 (dark keeps token).
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
+    // Danger as small text/glyph: Theme.dangerText (>=5:1 both
+    // bodies; the old local copy kept raw Theme.danger in dark).
     property string page: "discover"
     property string currentCategory: ""
     property var selected: null
@@ -465,7 +463,7 @@ GlassWindow {
                                       onClicked: Store.cancel() } } }
             Text { width: parent.width; elide: Text.ElideRight
                    text: Store.status
-                   color: (Store.flatpakAvailable || Store.pacmanAvailable) ? Theme.muted : win.dangerText
+                   color: (Store.flatpakAvailable || Store.pacmanAvailable) ? Theme.muted : Theme.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             // Offline / cache / queue banner: cached data and queued
             // work are always labelled, never passed off as live.
@@ -1728,7 +1726,7 @@ GlassWindow {
                             Rectangle { width: 8; height: 8; radius: 4
                                         x: 2; y: 18
                                         color: permToggleItem.modelData.level === "broad"
-                                               ? Theme.danger
+                                               ? Theme.dangerFill
                                                : permToggleItem.modelData.level === "caution"
                                                  ? "#e8a13a" : "#2f9e6e" }
                             Column { id: permToggleText; spacing: 2
@@ -1777,7 +1775,7 @@ GlassWindow {
                             Rectangle { width: 8; height: 8; radius: 4
                                         x: 2; y: 16
                                         color: permRowItem.modelData.level === "broad"
-                                               ? Theme.danger
+                                               ? Theme.dangerFill
                                                : permRowItem.modelData.level === "caution"
                                                  ? "#e8a13a" : "#2f9e6e" }
                             Column { id: permTextCol; spacing: 2

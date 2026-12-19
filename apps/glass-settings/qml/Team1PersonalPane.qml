@@ -243,6 +243,9 @@ Flickable {
         property string value: ""
         property string valueId: ""
         property bool enabled: true
+        // Row-label context for AT: the value alone ("On",
+        // "100%") does not say which setting this is.
+        property string label: ""
         signal picked(string v)
         implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
         implicitHeight: 28
@@ -318,7 +321,9 @@ Flickable {
             easing.type: Easing.OutCubic } }
         Keys.onDownPressed: pk.pickAt(pk.currentIndex() + 1)
         Keys.onUpPressed: pk.pickAt(pk.currentIndex() - 1)
-        Accessible.role: Accessible.ComboBox; Accessible.name: pk.value
+        Accessible.role: Accessible.ComboBox
+        Accessible.name: pk.label.length > 0
+            ? qsTr("%1, %2").arg(pk.label).arg(pk.value) : pk.value
         Accessible.onPressAction: pk.openMenu()
     }
 
@@ -739,6 +744,7 @@ Flickable {
                 onToggled: v => { Backend.sharedSet(
                     "notifications/" + rw.key, v); root.prefRev++ } }
             Picker { visible: rw.kind === "sharedPicker"
+                label: rw.label
                 options: rw.kind === "sharedPicker" ? rw.def : []
                 value: rw.kind === "sharedPicker"
                     ? Backend.sharedGet("notifications/" + rw.key,
@@ -746,6 +752,7 @@ Flickable {
                 onPicked: v => { Backend.sharedSet(
                     "notifications/" + rw.key, v); root.prefRev++ } }
             Picker { visible: rw.kind === "picker"
+                label: rw.label
                 options: rw.kind === "picker" ? rw.def : []
                 property string val: { var rev = root.prefRev
                     return rw.kind === "picker"
@@ -754,6 +761,7 @@ Flickable {
                 onPicked: v => {
                     rw.setPref(v) } }
             Picker { visible: rw.kind === "defaultApp"
+                label: rw.label
                 options: rw.kind === "defaultApp"
                     ? root.defaultAppsFor(rw.key).map(a => a.name) : []
                 optionIds: rw.kind === "defaultApp"
@@ -765,6 +773,7 @@ Flickable {
                 enabled: !Backend.defaultsBusy
                 onPicked: v => Backend.setDefaultApp(rw.key, v) }
             Picker { visible: rw.kind === "realPicker"
+                label: rw.label
                 options: rw.key === "efiBootNext"
                     ? PersonalInput.efiBootOptions
                     : rw.key === "backupRestore"
@@ -1110,6 +1119,7 @@ Flickable {
                     Picker { anchors.right: parent.right
                         anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
+                        label: qsTr("Add item")
                         options: loginSec.addable.map(a => a.name)
                         optionIds: loginSec.addable.map(a => a.id)
                         value: loginSec.addable.length > 0
@@ -2276,6 +2286,7 @@ Flickable {
                         Picker { anchors.right: parent.right
                             anchors.rightMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
+                            label: qsTr("Fill")
                             options: ["Fill Screen", "Fit to Screen",
                                       "Stretch", "Centre"]
                             value: ({ fill: "Fill Screen",
@@ -2320,6 +2331,7 @@ Flickable {
                     Picker { anchors.right: parent.right
                         anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
+                        label: qsTr("Lock screen fill")
                         options: ["Fill Screen", "Fit to Screen",
                                   "Stretch", "Centre"]
                         value: ({ fill: "Fill Screen",
@@ -2336,9 +2348,7 @@ Flickable {
             Text { visible: root.wpError !== ""
                    width: parent.width; wrapMode: Text.WordWrap
                    leftPadding: 14; text: root.wpError
-                   // dangerText step: raw danger is ~3.6:1
-                   // as small text on the light body.
-                   color: Theme.dark ? Theme.danger : "#c62f35"
+                   color: Theme.dangerText
                    font.family: Theme.font
                    font.pixelSize: Theme.subhead }
             Text { width: parent.width; wrapMode: Text.WordWrap
@@ -2606,7 +2616,8 @@ Flickable {
                                 anchors.right: parent.right
                                 anchors.rightMargin: 14
                                 spacing: Theme.space8
-                                Picker { options: {
+                                Picker { label: qsTr("%1 resolution").arg(ks.out.name)
+                                    options: {
                                         var o = []
                                         for (var i = 0;
                                              i < ks.out.modes.length; i++)
@@ -2629,14 +2640,16 @@ Flickable {
                                                     ks.out.name, "mode",
                                                     ks.modeValue(
                                                         ks.out.modes[i])) } }
-                                Picker { options: ["100%", "125%",
+                                Picker { label: qsTr("%1 scale").arg(ks.out.name)
+                                    options: ["100%", "125%",
                                                    "150%", "175%", "200%"]
                                     value: Math.round(ks.out.scale * 100)
                                            + "%"
                                     onPicked: v => Backend.setKScreen(
                                         ks.out.name, "scale",
                                         String(parseInt(v) / 100)) }
-                                Picker { options: ["Standard", "90°",
+                                Picker { label: qsTr("%1 rotation").arg(ks.out.name)
+                                    options: ["Standard", "90°",
                                                    "180°", "270°"]
                                     value: ks.out.rotation === 2 ? "90°"
                                          : ks.out.rotation === 4 ? "180°"
@@ -2648,7 +2661,8 @@ Flickable {
                                         : v === "180°" ? "inverted"
                                         : v === "270°" ? "right"
                                         : "normal") }
-                                Picker { options: {
+                                Picker { label: qsTr("%1 mirror").arg(ks.out.name)
+                                    options: {
                                         var o = [qsTr("Mirror: Off")]
                                         for (var i = 0;
                                              i < Backend.kscreenOutputs.length;

@@ -209,7 +209,9 @@ GlassWindow {
     }
     property var expandedAlerts: ({})
     function severityColor(sev) {
-        return sev === "extreme" || sev === "severe" ? Theme.danger
+        // Badge FILL behind a white label: dangerFill, not the
+        // raw danger (white on #e5484d is 3.9:1 at caption size).
+        return sev === "extreme" || sev === "severe" ? Theme.dangerFill
              : sev === "warning" ? "#f28c3d"
              : sev === "watch" ? "#f2d13d" : Theme.accent
     }
@@ -521,6 +523,19 @@ GlassWindow {
                     GradientStop { position: 1; color: win.heroBottom()
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } } } } }
+    // Legibility scrim over the sky: white hero/card text on the
+    // pale stops (snow #a9bfd6 = 1.9:1, clear #57b6e8 = 2.3:1,
+    // 0.65-alpha subheads worse) failed WCAG before any card
+    // fill lightened it further. A black gradient (0.20 top ->
+    // 0.42 bottom) keeps the hue and lifts solid white past
+    // 4.5:1 on every stop; the sidebar plate is opaque over it.
+    Rectangle { anchors.fill: parent; z: -1
+                radius: win.chromeActive ? Theme.windowRadius : 0
+                gradient: Gradient {
+                    GradientStop { position: 0
+                                   color: Qt.rgba(0, 0, 0, 0.20) }
+                    GradientStop { position: 1
+                                   color: Qt.rgba(0, 0, 0, 0.42) } } }
 
     // ---- Toolbar: transparent, grouped icon capsules ----------------
     GlassToolbar {
@@ -1004,7 +1019,7 @@ GlassWindow {
                                             anchors.rightMargin: 56
                                             height: 18; radius: 9
                                             width: badgeRow.implicitWidth + 12
-                                            color: Theme.danger
+                                            color: Theme.dangerFill
                                             visible: placeCard.modelData.alerts
                                                 && placeCard.modelData.alerts.length > 0
                                     Row { id: badgeRow; anchors.centerIn: parent
@@ -1285,7 +1300,10 @@ GlassWindow {
                              width: parent.width - 32; spacing: 8
                         Row { spacing: 8
                             GlassIcon { name: "warning"; width: 18; height: 18
-                                        color: Theme.danger
+                                        // On the dark-red plate in both
+                                        // themes: raw danger / light
+                                        // dangerText both sink into it.
+                                        color: "white"
                                         anchors.verticalCenter: parent.verticalCenter }
                             Text { anchors.verticalCenter: parent.verticalCenter
                                    color: "white"; font.family: Theme.font
@@ -1321,9 +1339,21 @@ GlassWindow {
                                                     alertRow.modelData.severity)
                                                 anchors.verticalCenter: parent.verticalCenter
                                         Text { id: sevText; anchors.centerIn: parent
+                                               // Dark ink on the pale fills
+                                               // (watch yellow, warning
+                                               // orange ~2.4:1 under white);
+                                               // accentInk on an accent fill.
                                                color: alertRow.modelData.severity
                                                       === "watch"
-                                                      ? "#1c1c20" : "white"
+                                                      || alertRow.modelData.severity
+                                                         === "warning"
+                                                      ? "#1c1c20"
+                                                      : alertRow.modelData.severity
+                                                        === "extreme"
+                                                        || alertRow.modelData.severity
+                                                           === "severe"
+                                                        ? "white"
+                                                        : Theme.accentInk
                                                font.family: Theme.font
                                                font.pixelSize: Theme.caption
                                                font.weight: Font.DemiBold

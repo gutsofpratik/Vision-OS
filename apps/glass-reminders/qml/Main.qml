@@ -85,8 +85,8 @@ GlassWindow {
     // Small-text steps: Theme.danger (3.6:1 light) and raw orange
     // #ff9f0a (1.9:1 light) both miss 4.5:1 as text; fills/icons
     // on coloured discs keep the raw hues.
-    readonly property color dangerText: Theme.dark ? "#ff7076"
-                                                   : "#c62f35"
+    // Shared danger-as-text step (was a local #ff7076/#c62f35 copy).
+    readonly property color dangerText: Theme.dangerText
     readonly property color warningText: Theme.dark ? "#ff9f0a"
                                                     : "#a85b00"
     property bool creating: false
@@ -548,7 +548,7 @@ GlassWindow {
                                                      : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     border.width: pickOpt.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.accentText
                     activeFocusOnTab: true
                     Keys.onSpacePressed: pickOpt.pick()
                     Keys.onReturnPressed: pickOpt.pick()
@@ -569,7 +569,7 @@ GlassWindow {
                            text: pickOpt.modelData.label; color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: win[win.pickerProp] === pickOpt.modelData.value
-                        name: "check"; width: 13; height: 13; color: Theme.accent
+                        name: "check"; width: 13; height: 13; color: Theme.accentText
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
                     MouseArea { id: pickOptArea; anchors.fill: parent
@@ -589,7 +589,7 @@ GlassWindow {
                                                     : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     border.width: subDueOpt.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.accentText
                     activeFocusOnTab: true
                     Keys.onSpacePressed: subDueOpt.pick()
                     Keys.onReturnPressed: subDueOpt.pick()
@@ -609,7 +609,7 @@ GlassWindow {
                            text: subDueOpt.modelData.label; color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { name: "check"; width: 13; height: 13
-                        color: Theme.accent
+                        color: Theme.accentText
                         visible: subDueOpt.modelData.value.length === 0
                             ? win.subDueCurrent.length === 0
                             : win.subDueCurrent.substring(0, 10)
@@ -664,7 +664,7 @@ GlassWindow {
         Keys.onReturnPressed: sr.clicked()
         Keys.onEnterPressed: sr.clicked()
         border.width: sr.activeFocus ? 2 : 0
-        border.color: Theme.accent
+        border.color: Theme.accentText
         color: srArea.pressed ? Theme.sidebarSelectionHover
              : sr.selected ? Theme.selection
              : (srArea.containsMouse ? Theme.hover : "transparent")
@@ -672,7 +672,7 @@ GlassWindow {
         GlassIcon { visible: sr.icon.length > 0; name: sr.icon
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            width: 16; height: 16; color: Theme.accent }
+            width: 16; height: 16; color: Theme.accentText }
         Text { anchors.left: parent.left
                anchors.leftMargin: sr.icon.length > 0 ? 32 : 10
                anchors.right: parent.right
@@ -714,8 +714,8 @@ GlassWindow {
              : (chipArea.containsMouse ? Theme.hover : Theme.grouped)
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         border.width: chip.activeFocus ? 2 : 1
-        border.color: chip.activeFocus || chip.chosen
-                      ? Theme.accent : Theme.hairline
+        border.color: chip.activeFocus ? Theme.accentText
+                      : chip.chosen ? Theme.accent : Theme.hairline
         Keys.onSpacePressed: chip.picked()
         Keys.onReturnPressed: chip.picked()
         Keys.onEnterPressed: chip.picked()
@@ -808,7 +808,7 @@ GlassWindow {
                                     width: (sideCol.width - 8) / 2; height: 62
                                     radius: Theme.radiusCard
                                     border.width: smartCard.activeFocus ? 2 : 0
-                                    border.color: Theme.accent
+                                    border.color: Theme.accentText
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed: smartCard.pick()
                                     Keys.onReturnPressed: smartCard.pick()
@@ -893,7 +893,7 @@ GlassWindow {
                                     width: sideCol.width
                                     height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
                                     border.width: listRow.activeFocus ? 2 : 0
-                                    border.color: Theme.accent
+                                    border.color: Theme.accentText
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed: listRow.pick()
                                     Keys.onReturnPressed: listRow.pick()
@@ -997,7 +997,7 @@ GlassWindow {
                                                               ? 0 : Theme.pressMs
                                                     easing.type: Easing.OutCubic } }
                                             border.color: listSwatch.activeFocus
-                                                ? Theme.accent
+                                                ? Theme.accentText
                                                 : win.editListColor === modelData
                                                 ? Theme.text
                                                 : swatchArea.containsMouse
@@ -1086,7 +1086,7 @@ GlassWindow {
                                     height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
                                     activeFocusOnTab: true
                                     border.width: activeFocus ? 2 : 0
-                                    border.color: Theme.accent
+                                    border.color: Theme.accentText
                                     Keys.onSpacePressed: smartRowArea.clicked(null)
                                     Keys.onReturnPressed: smartRowArea.clicked(null)
                                     Keys.onEnterPressed: smartRowArea.clicked(null)
@@ -1186,7 +1186,7 @@ GlassWindow {
                                                               ? 0 : Theme.pressMs
                                                     easing.type: Easing.OutCubic } }
                                             border.color: smartSwatch.activeFocus
-                                                ? Theme.accent
+                                                ? Theme.accentText
                                                 : win.smartColor === modelData
                                                 ? Theme.text
                                                 : smartSwatchArea.containsMouse
@@ -1515,7 +1515,7 @@ GlassWindow {
                                                 ColorAnimation {
                                                     duration: Theme.fadeMs } }
                                             border.color: doneBox.activeFocus
-                                                ? Theme.accent
+                                                ? Theme.accentText
                                                 : remRow.modelData.listColor
                                             border.width: doneBox.activeFocus
                                                           ? 3 : 2
@@ -1694,7 +1694,7 @@ GlassWindow {
                                                             ColorAnimation {
                                                                 duration: Theme.fadeMs } }
                                                         border.width: flagBtn.activeFocus ? 2 : 0
-                                                        border.color: Theme.accent
+                                                        border.color: Theme.accentText
                                                         activeFocusOnTab: true
                                                         Keys.onSpacePressed:
                                                             Reminders.toggleFlag(remRow.modelData.id)
@@ -2015,7 +2015,7 @@ GlassWindow {
                                               ? Theme.hover : "transparent"
                                         Behavior on color { ColorAnimation {
                                             duration: Theme.fadeMs } }
-                                        border.color: Theme.accent
+                                        border.color: Theme.accentText
                                         border.width: subDoneBox.activeFocus
                                                       ? 3 : 1.5
                                         activeFocusOnTab: true
@@ -2580,7 +2580,7 @@ GlassWindow {
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     border.width: ctxRow.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.accentText
                     activeFocusOnTab: ctxRow.rowEnabled
                     Keys.onSpacePressed: if (ctxRow.rowEnabled)
                                              ctxArea.clicked(null)

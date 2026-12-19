@@ -21,10 +21,6 @@ GlassWindow {
     id: win
     width: 1080; height: 690; minimumWidth: 820; minimumHeight: 540; visible: true; title: qsTr("Translate")
     appId: "org.glassos.Translate"; appName: qsTr("Translate")
-    // Theme.danger as small text/glyph is ~3.6:1 on the light
-    // body; this darker step clears 4.5:1 (dark keeps token).
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
     // Clear History already has its destructive GlassDialog confirm
     // (clearDialog below); no second surface is forced.
     appMenus: [
@@ -684,7 +680,8 @@ GlassWindow {
                                        visible: win.detectedLang.length > 0
                                                 && win.detectedLang !== win.fromLang
                                                 && input.text.trim().length > 0
-                                    Chip { label: qsTr("Looks like %1 (%2%) — use as source")
+                                    Chip { maxWidth: parent.width
+                                           label: qsTr("Looks like %1 (%2%) — use as source")
                                                .arg(win.langName(win.detectedLang))
                                                .arg(win.detectedConfidence)
                                            sub: qsTr("heuristic guess")
@@ -1300,10 +1297,10 @@ GlassWindow {
                     Row { width: parent.width; spacing: 6
                           visible: Translator.error.length > 0
                         GlassIcon { name: "warning"; width: 15; height: 15
-                                    color: win.dangerText
+                                    color: Theme.dangerText
                                     anchors.verticalCenter: parent.verticalCenter }
-                        Text { width: parent.width - 57; wrapMode: Text.Wrap
-                               color: win.dangerText; font.family: Theme.font
+                        Text { width: parent.width - 61; wrapMode: Text.Wrap
+                               color: Theme.dangerText; font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                text: Translator.error }
                         GlassIconButton { icon: "x"
@@ -1423,6 +1420,13 @@ GlassWindow {
                                 border.width: sideRow.activeFocus ? 2 : 0
                                 border.color: Theme.accentText
                                 activeFocusOnTab: true
+                                // Up/Down/Tab focus must not sit
+                                // on a row scrolled out of view.
+                                onActiveFocusChanged:
+                                    if (activeFocus)
+                                        sideList.positionViewAtIndex(
+                                            sideRow.index,
+                                            ListView.Contain)
                                 Keys.onSpacePressed:
                                     win.restore(sideRow.modelData)
                                 Keys.onReturnPressed:
@@ -1474,7 +1478,9 @@ GlassWindow {
                                     Text { width: parent.width; elide: Text.ElideRight
                                            text: sideRow.modelData.target; color: Theme.muted
                                            font.family: Theme.font; font.pixelSize: Theme.callout }
-                                    Text { text: win.langName(sideRow.modelData.from) + " · "
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           text: win.langName(sideRow.modelData.from) + " · "
                                                + win.langName(sideRow.modelData.to)
                                                + (sideRow.modelData.at > 0
                                                   ? " · " + Qt.formatDateTime(

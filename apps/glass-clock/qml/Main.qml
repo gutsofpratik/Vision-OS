@@ -20,6 +20,27 @@ GlassWindow {
     // (Shortcut otherwise wins over the focused item's Keys).
     function focusIsBare() { return win.roleOf(win.activeFocusItem)
                                     === Accessible.NoRole }
+    // Tabbing a list used to walk focus below its Flickable fold
+    // (remove/edit/toggle buttons clipped); reveal the control.
+    function revealIn(flick, col) {
+        var item = win.activeFocusItem
+        if (!item) return
+        for (var n = item; n; n = n.parent)
+            if (n === col) {
+                var y = item.mapToItem(col, 0, 0).y
+                if (y < flick.contentY)
+                    flick.contentY = Math.max(0, y - 8)
+                else if (y + item.height
+                         > flick.contentY + flick.height)
+                    flick.contentY = y + item.height
+                                     - flick.height + 8
+                return
+            }
+    }
+    onActiveFocusItemChanged: {
+        win.revealIn(cityFlick, cityCol)
+        win.revealIn(alarmFlick, alarmCol)
+    }
     function roleOf(item: Item): int {
         // qmllint disable plugin
         return item ? item.Accessible.role : Accessible.NoRole
@@ -292,10 +313,6 @@ GlassWindow {
     // Two-letter chip labels: single letters made Tue/Thu and
     // Sat/Sun indistinguishable at a glance.
     readonly property var dayShort: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-    // Theme.danger as small text is ~3.9:1 on the light body;
-    // this darker step clears 4.5:1 (dark keeps the token).
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
 
     function fmtSw(ms) {
         var cs = Math.floor(ms / 10)
@@ -346,6 +363,7 @@ GlassWindow {
         }
         win.editDays = days
         win.editorOpen = true
+        alarmTimeField.forceActiveFocus()
         repeatSegSync.restart()
     }
     function saveEditor() {
@@ -562,7 +580,7 @@ GlassWindow {
                         if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy) }
                     ctx.stroke()
                 } }
-            Flickable { width: parent.width
+            Flickable { id: cityFlick; width: parent.width
                         height: parent.height - worldMap.height
                         clip: true
                         contentHeight: cityCol.implicitHeight + 16
@@ -938,6 +956,8 @@ GlassWindow {
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: win.selectSleepDay(parent.day) }
                                 Accessible.role: Accessible.Button
+                                Accessible.checkable: true
+                                Accessible.checked: win.sleepEditDay === day
                                 Accessible.onPressAction: win.selectSleepDay(day)
                                 Accessible.name: qsTr("Edit %1 sleep times, %2")
                                     .arg(win.dayNames[index])
@@ -1208,7 +1228,7 @@ GlassWindow {
                 border.color: Theme.hairline; border.width: 1
                 height: Math.max(96, parent.height - alarmFooter.height
                              - sleepCard.height - 84)
-                Flickable { anchors.fill: parent; clip: true
+                Flickable { id: alarmFlick; anchors.fill: parent; clip: true
                             visible: Clock.alarms.length > 0
                             contentHeight: alarmCol.implicitHeight
                     Column { id: alarmCol; width: parent.width
@@ -1296,7 +1316,7 @@ GlassWindow {
                 Row { width: parent.width; spacing: 8
                       visible: Clock.missedAlarms.length > 0
                     Text { width: parent.width - 90; wrapMode: Text.Wrap
-                           color: win.dangerText; font.family: Theme.font
+                           color: Theme.dangerText; font.family: Theme.font
                            font.pixelSize: 11
                            text: { var parts = []
                                for (var i = 0; i < Clock.missedAlarms.length; ++i) {
@@ -1434,7 +1454,7 @@ GlassWindow {
                                    color: parent.modelData.n === win.lapExtreme("fast")
                                        ? win.success
                                        : parent.modelData.n === win.lapExtreme("slow")
-                                         ? win.dangerText : Theme.text
+                                         ? Theme.dangerText : Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
                             Text { anchors.centerIn: parent
@@ -1442,7 +1462,7 @@ GlassWindow {
                                    color: parent.modelData.n === win.lapExtreme("fast")
                                        ? win.success
                                        : parent.modelData.n === win.lapExtreme("slow")
-                                         ? win.dangerText : Theme.text
+                                         ? Theme.dangerText : Theme.text
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.fontSize }
                             Text { anchors.right: parent.right
@@ -1467,7 +1487,7 @@ GlassWindow {
                                    : lapArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             border.color: lapBtn.activeFocus
-                                          ? Theme.accentTextText : Theme.hairline
+                                          ? Theme.accentText : Theme.hairline
                             border.width: lapBtn.activeFocus ? 2 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
@@ -1716,7 +1736,8 @@ GlassWindow {
                         Accessible.name: presetChip.modelData < 60
                             ? qsTr("%1 minute timer").arg(presetChip.modelData)
                             : qsTr("1 hour timer")
-                        Accessible.selected:
+                        Accessible.checkable: true
+                        Accessible.checked:
                             win.timerTotal === presetChip.modelData * 60
                         Accessible.onPressAction:
                             if (!win.timerRunning) presetArea.clicked(null)
@@ -1742,6 +1763,7 @@ GlassWindow {
                            Keys.onSpacePressed: Clock.clearTimerRecents()
                            Keys.onReturnPressed: Clock.clearTimerRecents()
                            font.family: Theme.font; font.pixelSize: 11
+                           font.underline: clearRecents.activeFocus
                            anchors.verticalCenter: parent.verticalCenter
                            MouseArea { anchors.fill: parent
                                        anchors.margins: -4
@@ -1821,6 +1843,7 @@ GlassWindow {
                             Accessible.onPressAction:
                                 if (!win.timerRunning)
                                     win.startRecentTimer(recentChip.modelData)
+                            Accessible.description: qsTr("Delete removes this recent timer.")
                             Accessible.name: qsTr("Start %1 timer%2")
                                 .arg(win.fmtTimer(recentChip.modelData.seconds * 1000))
                                 .arg(recentChip.modelData.label
@@ -1843,7 +1866,7 @@ GlassWindow {
                                    : cancelArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             border.color: cancelBtn.activeFocus
-                                          ? Theme.accentTextText : Theme.hairline
+                                          ? Theme.accentText : Theme.hairline
                             border.width: cancelBtn.activeFocus ? 2 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
@@ -1986,6 +2009,6 @@ GlassWindow {
            visible: Clock.error.length > 0
            width: Math.min(implicitWidth, parent.width - 40)
            wrapMode: Text.Wrap
-           text: Clock.error; color: win.dangerText
+           text: Clock.error; color: Theme.dangerText
            font.family: Theme.font; font.pixelSize: 12 }
 }

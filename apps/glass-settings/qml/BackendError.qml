@@ -17,7 +17,7 @@ Rectangle {
     GlassIcon { name: "warning"; width: 16; height: 16
                 // Danger red glyph on its own tint misses contrast
                 // in light mode (same fix as the message text).
-                color: Theme.dark ? Theme.danger : "#c62f35"
+                color: Theme.dangerText
                 anchors.left: parent.left; anchors.leftMargin: 12
                 anchors.top: parent.top; anchors.topMargin: 12 }
     Text { id: msg; anchors.fill: parent

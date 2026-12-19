@@ -228,6 +228,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         id: pk
         property var options: []
         property string value: ""
+        // Row-label context for AT: the value alone ("On",
+        // "100%") does not say which setting this is.
+        property string label: ""
         signal picked(string v)
         implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
         implicitHeight: 28
@@ -285,7 +288,9 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
             pk.picked(pk.options[
                 (pk.options.indexOf(pk.value) - 1 + pk.options.length)
                 % pk.options.length])
-        Accessible.role: Accessible.ComboBox; Accessible.name: pk.value
+        Accessible.role: Accessible.ComboBox
+        Accessible.name: pk.label.length > 0
+            ? qsTr("%1, %2").arg(pk.label).arg(pk.value) : pk.value
         Accessible.onPressAction: pk.openMenu()
     }
 
@@ -875,6 +880,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         Theme.reduceTransparency = v }
                     else Backend.setInputMuted(v) } }
             Picker { visible: rw.kind === "picker"
+                label: rw.label
                 options: rw.kind === "picker" ? rw.def : []
                 // Known-network order (both rows, one setting) is
                 // real: value settles on the order derived from
@@ -902,6 +908,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                         rw.key, v)
                     root.prefRev++ } }
             Picker { visible: rw.kind === "realPicker"
+                label: rw.label
                 // Power profile ids come from powerprofilesctl;
                 // discoverable timeout is BlueZ seconds. Labels are
                 // display text; the handler maps back to the real
@@ -1473,7 +1480,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                         color: net.modelData.signal >= 60
                                             ? Theme.text
                                             : net.modelData.signal >= 35
-                                              ? Theme.muted : Theme.danger }
+                                              ? Theme.muted : Theme.dangerText }
                                     GlassButton {
                                         visible: net.modelData.ssid.length > 0
                                         label: net.modelData.inUse

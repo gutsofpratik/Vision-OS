@@ -35,7 +35,7 @@ GlassWindow {
         { title: qsTr("Help"), items: [
             { label: qsTr("About System Information"), action: "app:about" } ] } ]
     onMenuAction: actionId => {
-        if (actionId === "refresh") { About.refresh(); win.copied = false }
+        if (actionId === "refresh") win.doRefresh()
         else if (actionId === "copy-report") {
             win.copied = About.copySummary()
             if (win.copied) copiedTimer.restart() }
@@ -48,10 +48,19 @@ GlassWindow {
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
     }
-    // Theme.danger as small text is ~3.6:1 on the light body;
-    // this darker step clears 4.5:1 (dark keeps the token).
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
+    // Shared danger-as-text step (was a local copy: raw danger
+    // in dark, #c62f35 in light).
+    readonly property color dangerText: Theme.dangerText
+    // Refresh feedback: the shared GlassIconButton exposes no
+    // glyph to spin, so the button takes the selected wash +
+    // "Refreshing" name briefly instead of acting silently.
+    property bool refreshing: false
+    Timer { id: refreshTimer; interval: 650
+            onTriggered: win.refreshing = false }
+    function doRefresh() {
+        About.refresh(); win.copied = false
+        win.refreshing = true; refreshTimer.restart()
+    }
     property bool copied: false
     property string saveStatus: ""
     property bool saveFailed: false
@@ -112,6 +121,7 @@ GlassWindow {
         activeFocusOnTab: true
         Keys.onSpacePressed: tr.clicked()
         Keys.onReturnPressed: tr.clicked()
+        Keys.onEnterPressed: tr.clicked()
         Keys.onLeftPressed: if (tr.isCategory && tr.isExpanded)
                                 tr.chevronClicked()
         Keys.onRightPressed: if (tr.isCategory && !tr.isExpanded)
@@ -261,9 +271,10 @@ GlassWindow {
                      anchors.top: parent.top; anchors.topMargin: 10
                      anchors.right: parent.right; anchors.rightMargin: 16
             GlassIconButton { icon: "refresh"
-                          label: qsTr("Refresh")
-                          onClicked: { About.refresh()
-                                       win.copied = false } }
+                          label: win.refreshing ? qsTr("Refreshing")
+                                                : qsTr("Refresh")
+                          selected: win.refreshing
+                          onClicked: win.doRefresh() }
             GlassIconButton { icon: win.copied ? "check" : "copy"
                           // The check + wash are visual only; the
                           // accessible name carries the outcome too.

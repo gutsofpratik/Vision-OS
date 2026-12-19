@@ -536,7 +536,7 @@ GlassWindow {
                             color: "transparent"
                             border.width: cropOverlay.activeFocus ? 2 : 1
                             border.color: cropOverlay.activeFocus
-                                          ? Theme.accent : "white"
+                                          ? Theme.accentText : "white"
                     Repeater { model: [1, 2]
                         delegate: Rectangle {
                             required property int modelData
@@ -918,7 +918,8 @@ GlassWindow {
                                               || Shot.lastFile
                                               === recent.modelData.path ? 3 : 1
                                 border.color: recentCard.activeFocus
-                                              || Shot.lastFile
+                                              ? Theme.accentText
+                                              : Shot.lastFile
                                               === recent.modelData.path
                                               ? Theme.accent
                                               : recentArea.containsMouse
@@ -1047,7 +1048,7 @@ GlassWindow {
                     Accessible.onPressAction:
                         Shot.setSaveLocation(locRow.modelData.key)
                     border.width: locRow.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.accentText
                     color: locArea.pressed ? Theme.selection
                          : locArea.containsMouse ? Theme.hover
                                                  : "transparent"
@@ -1057,7 +1058,7 @@ GlassWindow {
                            anchors.left: parent.left; anchors.leftMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            name: "check"; width: 14; height: 14
-                           color: Theme.accent }
+                           color: Theme.accentText }
                     Text { id: locLabel
                            anchors.left: parent.left; anchors.leftMargin: 30
                            anchors.right: locDir.left
@@ -1093,7 +1094,7 @@ GlassWindow {
                                   customFolderDialog.open() }
                 Accessible.onPressAction: otherFolderRow.pick()
                 border.width: otherFolderRow.activeFocus ? 2 : 0
-                border.color: Theme.accent
+                border.color: Theme.accentText
                 color: otherArea.pressed ? Theme.selection
                      : otherArea.containsMouse ? Theme.hover
                                                : "transparent"
@@ -1163,13 +1164,13 @@ GlassWindow {
                anchors.left: parent.left; anchors.leftMargin: 20
                anchors.verticalCenter: parent.verticalCenter
                width: 7; height: 7; radius: 3.5
-               color: Shot.isError ? Theme.danger : "#46b96a"
+               color: Shot.isError ? Theme.dangerFill : "#46b96a"
                border.width: 1; border.color: Theme.hairline
                Behavior on color { ColorAnimation { duration: Theme.fadeMs } } }
         Text { anchors.left: statusDot.right; anchors.leftMargin: 8
                anchors.right: parent.right; anchors.rightMargin: 20
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight; text: Shot.status
-               color: Shot.isError ? Theme.danger : Theme.muted
+               color: Shot.isError ? Theme.dangerText : Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout } }
 }

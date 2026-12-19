@@ -38,10 +38,8 @@ GlassWindow {
         // qmllint enable plugin
     }
     width: 1180; height: 760; minimumWidth: 900; minimumHeight: 600; visible: true; title: qsTr("Photos")
-    // Theme.danger as small text misses 4.5:1 on both bodies;
-    // Music's local dangerText pattern (dark step lifted too).
-    readonly property color dangerText: Theme.dark ? "#ff7076"
-                                                   : "#c62f35"
+    // Danger as small text/glyph: Theme.dangerText (>=5:1 both
+    // bodies; the old local copy duplicated it at weaker steps).
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -667,7 +665,7 @@ GlassWindow {
                      : btn.active && btn.kind === "heart"
                        ? (Theme.dark ? "#ff5a6e" : "#d7002e")
                      : btn.active ? Theme.accentText
-                     : (btn.danger ? win.dangerText : Theme.text)
+                     : (btn.danger ? Theme.dangerText : Theme.text)
                filled: btn.active && btn.kind === "heart" }
         Rectangle {
             visible: opacity > 0.01
@@ -701,7 +699,7 @@ GlassWindow {
         signal clicked()
         objectName: "localFocus"
         width: parent ? parent.width : 184; height: 30; radius: 9
-        border.color: sideRow.activeFocus ? Theme.accent : "transparent"
+        border.color: sideRow.activeFocus ? Theme.accentText : "transparent"
         border.width: sideRow.activeFocus ? 2 : 0
         activeFocusOnTab: true
         Keys.onSpacePressed: sideRow.clicked()
@@ -722,7 +720,7 @@ GlassWindow {
                     source: sideRow.cover ? "file://" + sideRow.cover : "" }
             Icon { anchors.centerIn: parent; kind: sideRow.iconKind
                    visible: !sideRow.cover
-                   stroke: sideRow.active ? Theme.accent : Theme.text }
+                   stroke: sideRow.active ? Theme.accentText : Theme.text }
         }
         Text { anchors.left: coverBox.right; anchors.leftMargin: 9
                anchors.right: countText.left; anchors.rightMargin: 6
@@ -783,7 +781,7 @@ GlassWindow {
         readonly property bool focused: pillInput.activeFocus
         implicitWidth: 200; implicitHeight: 32; radius: 16
         color: Theme.capsule
-        border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
+        border.color: pillInput.activeFocus ? Theme.accentText : Theme.hairline
         border.width: 1
         Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
@@ -812,7 +810,7 @@ GlassWindow {
                                            : Theme.off
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             border.width: clearBtn.activeFocus ? 2 : 0
-            border.color: Theme.accent
+            border.color: Theme.accentText
             activeFocusOnTab: clearBtn.visible
             Keys.onSpacePressed: clearBtn.clear()
             Keys.onReturnPressed: clearBtn.clear()
@@ -1311,7 +1309,7 @@ GlassWindow {
                                     clip: true; color: Theme.capsule
                                     border.width: collCover.activeFocus ? 2 : 1
                                     border.color: collCover.activeFocus
-                                                  ? Theme.accent
+                                                  ? Theme.accentText
                                                   : collArea.containsMouse
                                                   ? Theme.muted
                                                   : Theme.hairline
@@ -1577,7 +1575,7 @@ GlassWindow {
                                                 color: Theme.capsule
                                                 border.width: placeCover.activeFocus ? 2 : 1
                                                 border.color: placeCover.activeFocus
-                                                              ? Theme.accent
+                                                              ? Theme.accentText
                                                               : placeArea.containsMouse
                                                               ? Theme.muted
                                                               : Theme.hairline
@@ -1683,7 +1681,7 @@ GlassWindow {
                                                 color: Theme.capsule
                                                 border.width: personCover.activeFocus ? 2 : 1
                                                 border.color: personCover.activeFocus
-                                                              ? Theme.accent
+                                                              ? Theme.accentText
                                                               : personArea.containsMouse
                                                               ? Theme.muted
                                                               : Theme.hairline
@@ -1835,6 +1833,23 @@ GlassWindow {
                                         height: rowItem.modelData.height
                                         radius: 8; clip: true
                                         color: Theme.capsule
+                                        // Keyboard path (was mouse /
+                                        // Accessible-press only):
+                                        // Space selects like a click,
+                                        // Return/Enter opens.
+                                        activeFocusOnTab: true
+                                        Keys.onSpacePressed: {
+                                            win.anchorPath =
+                                                tile.modelData.item.path
+                                            win.applySelection(
+                                                [tile.modelData.item.path],
+                                                tile.modelData.item.path) }
+                                        Keys.onReturnPressed:
+                                            win.openPhoto(
+                                                tile.modelData.item.path)
+                                        Keys.onEnterPressed:
+                                            win.openPhoto(
+                                                tile.modelData.item.path)
                                         Image {
                                             id: tileImg
                                             anchors.fill: parent
@@ -1854,6 +1869,7 @@ GlassWindow {
                                         Rectangle {
                                             anchors.fill: parent
                                             opacity: tileArea.containsMouse
+                                                     || tile.activeFocus
                                                      || win.isSelectedPath(
                                                          tile.modelData.item.path)
                                                      ? 1 : 0
@@ -1866,6 +1882,7 @@ GlassWindow {
                                         }
                                         Text {
                                             opacity: tileArea.containsMouse
+                                                     || tile.activeFocus
                                                      || win.isSelectedPath(
                                                          tile.modelData.item.path)
                                                      ? 1 : 0
@@ -1904,6 +1921,14 @@ GlassWindow {
                                                 ? 1 : 0
                                             Behavior on opacity { NumberAnimation {
                                                 duration: Theme.fadeMs } } }
+                                        Rectangle { anchors.fill: parent
+                                            radius: 8; color: "transparent"
+                                            border.width: 3
+                                            border.color: Theme.accentText
+                                            opacity: tile.activeFocus
+                                                     ? 1 : 0
+                                            Behavior on opacity { NumberAnimation {
+                                                duration: Theme.fadeMs } } }
                                         // Check badge once more than one
                                         // photo is selected (macOS Photos).
                                         Rectangle {
@@ -1930,6 +1955,7 @@ GlassWindow {
                                             win.isSelectedPath(
                                                 tile.modelData.item.path)
                                             ? qsTr("Selected") : ""
+                                        Accessible.focusable: true
                                         Accessible.onPressAction:
                                             win.openPhoto(
                                                 tile.modelData.item.path)
@@ -2057,8 +2083,18 @@ GlassWindow {
                                         required property var modelData
                                         width: 72; height: 64; radius: 8
                                         clip: true; color: Theme.capsule
-                                        border.width: thumb.modelData.path === win.current ? 3 : 1
-                                        border.color: thumb.modelData.path === win.current
+                                        activeFocusOnTab: true
+                                        Keys.onSpacePressed:
+                                            win.openPhoto(thumb.modelData.path)
+                                        Keys.onReturnPressed:
+                                            win.openPhoto(thumb.modelData.path)
+                                        Keys.onEnterPressed:
+                                            win.openPhoto(thumb.modelData.path)
+                                        border.width: thumb.activeFocus
+                                                      || thumb.modelData.path === win.current ? 3 : 1
+                                        border.color: thumb.activeFocus
+                                                      ? Theme.accentText
+                                                      : thumb.modelData.path === win.current
                                                       ? Theme.accent : Theme.hairline
                                         Behavior on border.width {
                                             NumberAnimation {
@@ -2067,7 +2103,8 @@ GlassWindow {
                                         Behavior on border.color {
                                             ColorAnimation {
                                                 duration: Theme.fadeMs } }
-                                        opacity: thumb.modelData.path === win.current ? 1
+                                        opacity: thumb.modelData.path === win.current
+                                                 || thumb.activeFocus ? 1
                                                  : (thumbArea.containsMouse ? 0.92 : 0.72)
                                         Behavior on opacity { NumberAnimation {
                                             duration: Theme.fadeMs } }
@@ -2088,6 +2125,7 @@ GlassWindow {
                                         Accessible.name: thumb.modelData.name
                                         Accessible.checked:
                                             thumb.modelData.path === win.current
+                                        Accessible.focusable: true
                                         Accessible.onPressAction:
                                             win.openPhoto(thumb.modelData.path)
                                         MouseArea {
@@ -2257,7 +2295,7 @@ GlassWindow {
                                         border.width: personChip.activeFocus
                                                       ? 2 : 1
                                         border.color: personChip.activeFocus
-                                                      ? Theme.accent
+                                                      ? Theme.accentText
                                                       : Theme.hairline
                                         // Whole chip untags: it must be
                                         // reachable without a mouse too.
@@ -2460,7 +2498,7 @@ GlassWindow {
                                 visible: Photos.liveTextState === "error"
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: Photos.liveTextError
-                                color: win.dangerText; font.family: Theme.font
+                                color: Theme.dangerText; font.family: Theme.font
                                 font.pixelSize: Theme.fontSize
                                 lineHeight: 1.3
                             }
@@ -2728,7 +2766,7 @@ GlassWindow {
             Text { height: 16; width: parent.width; elide: Text.ElideRight
                    text: Photos.status.indexOf("photos") >= 0 ? ""
                          : Photos.status
-                   color: win.dangerText; font.family: Theme.font
+                   color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Cancel")
@@ -2813,7 +2851,7 @@ GlassWindow {
                                              personSheetBtn.clicked() }
             Text { height: 16; width: parent.width; elide: Text.ElideRight
                    text: win.personSheetError
-                   color: win.dangerText; font.family: Theme.font
+                   color: Theme.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Column { width: parent.width; spacing: 8
                 visible: win.personSheetMode === "create"

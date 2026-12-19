@@ -24,9 +24,6 @@ GlassWindow {
     property bool sidebarVisible: true
     property bool infoVisible: true
     property string pendingAction: ""
-    // Theme.danger as small text is ~3.9:1 on the light body.
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
     function keyOf(v) { return v.device + "|" + v.mountPoint }
     function selected() {
         var vols = Array.from(Disks.mounts), root = null
@@ -124,6 +121,7 @@ GlassWindow {
         property bool enabled: true
         property bool danger: false
         property bool selected: false
+        property bool toggle: false // View/Info only
         property string accessibleName: ""
         property string why: ""
         signal clicked()
@@ -156,7 +154,7 @@ GlassWindow {
             GlassIcon { anchors.centerIn: parent; name: ta.icon
                         width: Theme.iconGlyph; height: Theme.iconGlyph
                         color: !ta.enabled ? Theme.disabledText
-                             : ta.danger ? win.dangerText
+                             : ta.danger ? Theme.dangerText
                              : ta.selected ? Theme.accentText : Theme.text }
         }
         Text { anchors.horizontalCenter: parent.horizontalCenter; y: 42
@@ -171,6 +169,8 @@ GlassWindow {
         Accessible.role: Accessible.Button
         Accessible.name: ta.accessibleName.length > 0
                          ? ta.accessibleName : ta.label
+        Accessible.checkable: ta.toggle
+        Accessible.checked: ta.selected
         Accessible.description: !ta.enabled ? ta.why : ""
         Accessible.onPressAction: if (ta.enabled) ta.clicked()
     }
@@ -226,7 +226,7 @@ GlassWindow {
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
         ToolAction { x: 104; anchors.top: parent.top; anchors.topMargin: 6
-                     icon: "sidebar"; label: qsTr("View")
+                     icon: "sidebar"; label: qsTr("View"); toggle: true
                      selected: win.sidebarVisible
                      onClicked: win.sidebarVisible = !win.sidebarVisible }
         Text { x: 172; anchors.top: parent.top; anchors.topMargin: 16
@@ -253,15 +253,19 @@ GlassWindow {
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: win.confirmDestructive(qsTr("Delete Volume")) }
             ToolAction { icon: "first-aid"; label: qsTr("First Aid")
+                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: Disks.checkSmart(win.selected().device) }
             ToolAction { icon: "columns"; label: qsTr("Partition")
+                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: win.confirmDestructive(qsTr("Partition")) }
             ToolAction { icon: "trash"; label: qsTr("Erase"); danger: true
+                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: win.confirmDestructive(qsTr("Erase")) }
             ToolAction { icon: "refresh"; label: qsTr("Restore")
+                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: win.confirmDestructive(qsTr("Restore")) }
             ToolAction { icon: "eject"; label: qsTr("Unmount")
@@ -274,7 +278,7 @@ GlassWindow {
                          && win.selected().mounted
                          && win.selected().canUnmount
                 onClicked: Disks.unmountVolume(win.selected().device) }
-            ToolAction { icon: "info"; label: qsTr("Info")
+            ToolAction { icon: "info"; label: qsTr("Info"); toggle: true
                 selected: win.infoVisible
                 onClicked: win.infoVisible = !win.infoVisible }
         }
@@ -321,6 +325,8 @@ GlassWindow {
                            x: Theme.groupHeaderLeft
                            anchors.bottom: parent.bottom
                            anchors.bottomMargin: 5
+                           width: parent.width - Theme.groupHeaderLeft - 8
+                           elide: Text.ElideRight
                            text: srow.modelData.kind === "header"
                                  ? srow.modelData.label : ""
                            color: Theme.muted; font.family: Theme.font
@@ -403,6 +409,8 @@ GlassWindow {
                                    visible: srow.modelData.kind === "volume"
                                             && !!srow.modelData.vol.role
                                    anchors.verticalCenter: parent.verticalCenter
+                                   width: Math.min(implicitWidth, 90)
+                                   elide: Text.ElideRight
                                    text: visible ? srow.modelData.vol.role : ""
                                    color: Theme.muted
                                    font.family: Theme.font
@@ -502,6 +510,31 @@ GlassWindow {
                     width: parent.width - x - 20
                     anchors.top: parent.top; anchors.bottom: parent.bottom
                     clip: true; contentHeight: detailCol.implicitHeight + 48
+                    objectName: "localFocus"
+                    activeFocusOnTab: contentHeight > height
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: qsTr("Volume details")
+                    Accessible.description:
+                        qsTr("Arrow keys scroll the details.")
+                    function scrollBy(dy) {
+                        detailFlick.contentY = Math.max(0, Math.min(
+                            detailFlick.contentHeight - detailFlick.height,
+                            detailFlick.contentY + dy)) }
+                    Keys.onUpPressed: detailFlick.scrollBy(-48)
+                    Keys.onDownPressed: detailFlick.scrollBy(48)
+                    Keys.onPressed: function(event) {
+                        if (event.key === Qt.Key_PageUp) {
+                            detailFlick.scrollBy(-detailFlick.height)
+                            event.accepted = true }
+                        else if (event.key === Qt.Key_PageDown) {
+                            detailFlick.scrollBy(detailFlick.height)
+                            event.accepted = true }
+                        else if (event.key === Qt.Key_Home) {
+                            detailFlick.contentY = 0
+                            event.accepted = true }
+                        else if (event.key === Qt.Key_End) {
+                            detailFlick.scrollBy(1000000)
+                            event.accepted = true } }
             Column { id: detailCol; y: 22; width: parent.width; spacing: 20
                 // Gentle crossfade when the selection changes.
                 NumberAnimation { id: detailFade; target: detailCol
@@ -516,7 +549,7 @@ GlassWindow {
                         } } }
                 Text { visible: Disks.error.length > 0
                        width: parent.width; wrapMode: Text.Wrap
-                       color: win.dangerText; font.family: Theme.font
+                       color: Theme.dangerText; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; text: Disks.error }
                 EmptyState { visible: win.selected() === null
                              topPadding: 72
@@ -741,6 +774,10 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout; lineHeight: 1.35
                            text: Disks.smartDetail } } } }
+        Rectangle { anchors.fill: detailFlick; anchors.margins: 2
+                    radius: Theme.radiusCard; color: "transparent"
+                    border.width: 2; border.color: Theme.accentText
+                    visible: detailFlick.activeFocus; z: 3 }
     }
 
     Item { anchors.left: parent.left; anchors.right: parent.right
@@ -757,7 +794,7 @@ GlassWindow {
                text: Disks.status.length > 0 ? Disks.status
                      : qsTr("%1 volume(s) · system volumes are never modified here")
                            .arg(Disks.mounts.length)
-               color: Disks.isError ? win.dangerText : Theme.muted
+               color: Disks.isError ? Theme.dangerText : Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout }
         // Cancel a running job, or a quiet refreshing note while
         // lsblk merges in — the list itself never blocks on either.
@@ -773,6 +810,7 @@ GlassWindow {
                font.weight: Disks.busy ? Font.DemiBold : Font.Normal
                font.underline: (statusArea.containsMouse
                                 || statusAction.activeFocus) && Disks.busy
+               objectName: "localFocus"
                activeFocusOnTab: Disks.busy
                Keys.onSpacePressed: Disks.cancelAction()
                Keys.onReturnPressed: Disks.cancelAction()

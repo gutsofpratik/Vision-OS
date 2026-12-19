@@ -12,10 +12,6 @@ GlassWindow {
     id: win
     width: 980; height: 660; minimumWidth: 720; minimumHeight: 480
     visible: true; title: qsTr("Text Editor")
-    // Theme.danger as small text/glyph is ~3.6:1 on the light
-    // body; this darker step clears 4.5:1 (dark keeps token).
-    readonly property color dangerText: Theme.dark ? Theme.danger
-                                                   : "#c62f35"
     property bool closeArmed: false
     // closeGuard (not an onClosing override) so GlassWindow keeps
     // its animated-close interception: return false to veto.
@@ -1337,7 +1333,7 @@ GlassWindow {
                                                     name: "x"; width: 11; height: 11
                                                     color: docItem.index
                                                            === win.pendingClose
-                                                        ? win.dangerText : Theme.muted }
+                                                        ? Theme.dangerText : Theme.muted }
                                         MouseArea { id: docCloseArea
                                                     anchors.fill: parent
                                                     hoverEnabled: true
@@ -1415,6 +1411,9 @@ GlassWindow {
                                     Keys.onReturnPressed: {
                                         Doc.clearRecents()
                                         win.refreshSidebar() }
+                                    Keys.onEnterPressed: {
+                                        Doc.clearRecents()
+                                        win.refreshSidebar() }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Clear recent documents")
                                     Accessible.focusable: true
@@ -1448,7 +1447,8 @@ GlassWindow {
                      spacing: 8
                 // Tab pills + path
                 Row { width: parent.width; height: 32; spacing: 8
-                    Flickable { width: parent.width - pathField.width - 90; height: 32
+                    Flickable { id: tabFlick
+                                width: parent.width - pathField.width - 90; height: 32
                                 clip: true; contentWidth: tabRow.implicitWidth
                         Row { id: tabRow; spacing: 6
                             Repeater { model: win.docs
@@ -1468,8 +1468,26 @@ GlassWindow {
                                     border.color: pill.activeFocus
                                         ? Theme.accentText
                                         : (pill.index === win.pendingClose
-                                           ? win.dangerText : Theme.hairline)
+                                           ? Theme.dangerText : Theme.hairline)
                                     activeFocusOnTab: true
+                                    // Tab can land on a pill scrolled
+                                    // out of the strip: reveal it or
+                                    // the focus ring is invisible.
+                                    function reveal() {
+                                        var maxX = Math.max(0,
+                                            tabFlick.contentWidth
+                                            - tabFlick.width)
+                                        if (pill.x < tabFlick.contentX)
+                                            tabFlick.contentX =
+                                                Math.max(0, pill.x - 6)
+                                        else if (pill.x + pill.width
+                                                 > tabFlick.contentX
+                                                   + tabFlick.width)
+                                            tabFlick.contentX = Math.min(
+                                                maxX, pill.x + pill.width
+                                                      - tabFlick.width + 6) }
+                                    onActiveFocusChanged:
+                                        if (activeFocus) reveal()
                                     Keys.onSpacePressed:
                                         win.switchTo(pill.index)
                                     Keys.onReturnPressed:
@@ -1521,6 +1539,9 @@ GlassWindow {
                                                 border.width: activeFocus ? 2 : 0
                                                 border.color: Theme.accentText
                                                 activeFocusOnTab: true
+                                                onActiveFocusChanged:
+                                                    if (activeFocus)
+                                                        pill.reveal()
                                                 Keys.onSpacePressed:
                                                     win.closeTab(pill.index)
                                                 Keys.onReturnPressed:
@@ -1539,7 +1560,7 @@ GlassWindow {
                                                     name: "x"; width: 11; height: 11
                                                     color: pill.index
                                                            === win.pendingClose
-                                                        ? win.dangerText
+                                                        ? Theme.dangerText
                                                         : Theme.muted }
                                         MouseArea { id: pillCloseArea
                                                     anchors.fill: parent

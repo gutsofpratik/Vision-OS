@@ -359,7 +359,7 @@ GlassWindow {
                                   enabled: win.selectedPid > 0 && win.tab !== "network"
                                   onClicked: { win.inspector = Mon.processInfo(win.selectedPid)
                                                inspectorSheet.open() } }
-                GlassIconButton { icon: "power"; label: qsTr("Quit Process")
+                GlassIconButton { icon: "stop"; label: qsTr("Quit Process")
                                   enabled: win.selectedPid > 0 && win.tab !== "network"
                                   onClicked: { quitAlert.force = false
                                                quitAlert.open() } }
@@ -707,6 +707,8 @@ GlassWindow {
                             .arg(win.stateWord(srow.modelData.state)) } }
                 Text { visible: sampleList.count === 0
                        anchors.centerIn: parent
+                       width: parent.width - 40; wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
                        text: win.sample && win.sample.error
                              ? win.sample.error
                              : qsTr("No threads to sample")
@@ -733,6 +735,7 @@ GlassWindow {
                     activeFocusOnTab: true
                     Keys.onSpacePressed: win.sortBy(hcell.modelData)
                     Keys.onReturnPressed: win.sortBy(hcell.modelData)
+                    Keys.onEnterPressed: win.sortBy(hcell.modelData)
                     Rectangle { anchors.fill: parent
                         anchors.topMargin: 2; anchors.bottomMargin: 2
                         radius: Theme.radiusChip
@@ -1101,6 +1104,8 @@ GlassWindow {
                             delegate: Row { id: thRow; required property var modelData
                                 spacing: 6
                                 Text { text: thRow.modelData.name; color: Theme.muted
+                                       width: Math.min(implicitWidth, 150)
+                                       elide: Text.ElideRight
                                        font.family: Theme.font
                                        font.pixelSize: Theme.callout }
                                 Text { text: thRow.modelData.temp; color: Theme.text

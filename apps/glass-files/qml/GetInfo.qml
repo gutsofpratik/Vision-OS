@@ -75,6 +75,7 @@ GlassPanel {
                     activeFocusOnTab: root.info.canEditPermissions === true
                     Keys.onSpacePressed: permChip.toggle()
                     Keys.onReturnPressed: permChip.toggle()
+                    Keys.onEnterPressed: permChip.toggle()
                     function toggle() {
                         if (root.info.canEditPermissions === true)
                             root.model.setPermissionForRow(
@@ -91,7 +92,7 @@ GlassPanel {
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } }
                     border.width: permChip.activeFocus ? 2 : 1
-                    border.color: permChip.activeFocus ? Theme.accent
+                    border.color: permChip.activeFocus ? Theme.accentText
                                   : permChip.on ? Theme.accent
                                                 : Theme.hairline
                     Text { id: permText; anchors.centerIn: parent
@@ -146,6 +147,7 @@ GlassPanel {
                     activeFocusOnTab: root.info.canEditPermissions === true
                     Keys.onSpacePressed: aclChip.toggle()
                     Keys.onReturnPressed: aclChip.toggle()
+                    Keys.onEnterPressed: aclChip.toggle()
                     function toggle() {
                         if (root.info.canEditPermissions !== true)
                             return
@@ -171,7 +173,7 @@ GlassPanel {
                            ? Theme.disabledCapsule
                            : aclChip.on ? Theme.selection : Theme.capsule
                     border.width: aclChip.activeFocus ? 2 : 1
-                    border.color: aclChip.activeFocus ? Theme.accent
+                    border.color: aclChip.activeFocus ? Theme.accentText
                                   : aclChip.on ? Theme.accent
                                                : Theme.hairline
                     Text { id: aclText; anchors.centerIn: parent
@@ -316,10 +318,12 @@ GlassPanel {
                             root.aclPrincipalKind = kindChip.modelData[0]
                         Keys.onReturnPressed:
                             root.aclPrincipalKind = kindChip.modelData[0]
+                        Keys.onEnterPressed:
+                            root.aclPrincipalKind = kindChip.modelData[0]
                         color: kindChip.on ? Theme.selection
                                            : Theme.capsule
                         border.width: kindChip.activeFocus ? 2 : 1
-                        border.color: kindChip.activeFocus ? Theme.accent
+                        border.color: kindChip.activeFocus ? Theme.accentText
                                       : kindChip.on ? Theme.accent
                                                   : Theme.hairline
                         Text { id: kindText; anchors.centerIn: parent
@@ -455,6 +459,7 @@ GlassPanel {
                                         return t !== chip.modelData })) }
                         Keys.onSpacePressed: remove()
                         Keys.onReturnPressed: remove()
+                        Keys.onEnterPressed: remove()
                         Keys.onDeletePressed: remove()
                         color: chipArea.pressed ? Theme.selection
                              : chipArea.containsMouse
@@ -462,7 +467,7 @@ GlassPanel {
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } }
                         border.color: chip.activeFocus
-                                      ? Theme.accent : Theme.hairline
+                                      ? Theme.accentText : Theme.hairline
                         border.width: chip.activeFocus ? 2 : 1
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Remove tag %1")
@@ -493,6 +498,7 @@ GlassPanel {
                         function toggle() { presetArea.clicked(null) }
                         Keys.onSpacePressed: toggle()
                         Keys.onReturnPressed: toggle()
+                        Keys.onEnterPressed: toggle()
                         scale: presetArea.pressed && !Theme.reduceMotion
                                ? Theme.pressScaleIcon
                                : presetArea.containsMouse
@@ -504,7 +510,7 @@ GlassPanel {
                                       ? 0 : Theme.hoverMs
                             easing.type: Easing.OutCubic } }
                         color: dots.tagColor(preset.modelData)
-                        border.color: preset.activeFocus ? Theme.accent
+                        border.color: preset.activeFocus ? Theme.accentText
                             : root.currentTags.indexOf(preset.modelData) >= 0
                                       ? Theme.text : Theme.hairline
                         border.width: preset.activeFocus
