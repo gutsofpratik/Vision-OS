@@ -1,0 +1,101 @@
+name: Validate workflows
+
+# Workflow edits used to be first exercised by the full 26-package
+# build (packages.yml) or a release ISO build (iso-release.yml): a
+# YAML typo or broken run block surfaced only there. This checks
+# every workflow file in seconds whenever one changes.
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/**']
+  pull_request:
+    paths: ['.github/workflows/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install PyYAML if missing
+        shell: bash
+        run: |
+          python3 -c 'import yaml' 2>/dev/null \
+            || python3 -m pip install --quiet 'pyyaml==6.0.2' \
+            || python3 -m pip install --quiet --break-system-packages 'pyyaml==6.0.2'
+      - name: Validate workflow YAML and embedded scripts
+        shell: bash
+        run: |
+          python3 - <<'PYEOF'
+          import glob, re, subprocess, sys
+          import yaml
+
+          files = sorted(glob.glob('.github/workflows/*.yml')
+                         + glob.glob('.github/workflows/*.yaml'))
+          if not files:
+              print('::error::no workflow files found'); sys.exit(1)
+          docs, errors = {}, []
+          for path in files:
+              try:
+                  doc = yaml.safe_load(open(path))
+              except Exception as e:
+                  errors.append(f'{path}: YAML parse failed: {e}'); continue
+              if not isinstance(doc, dict) or not isinstance(doc.get('jobs'), dict) \
+                      or not doc['jobs']:
+                  errors.append(f'{path}: no jobs mapping'); continue
+              docs[path] = doc
+              # Unknown concurrency keys are silently ignored by GitHub
+              # (a stray id-token lived there unnoticed); reject them.
+              for where, conc in [('top-level', doc.get('concurrency'))] + \
+                      [(f'job {j}', (job or {}).get('concurrency'))
+                       for j, job in doc['jobs'].items()]:
+                  if isinstance(conc, dict):
+                      extra = set(conc) - {'group', 'cancel-in-progress'}
+                      if extra:
+                          errors.append(f'{path}: {where} concurrency has unknown keys {sorted(extra)}')
+              for job_name, job in doc['jobs'].items():
+                  for step in (job or {}).get('steps') or []:
+                      run = step.get('run')
+                      if not run:
+                          continue
+                      label = f"{path} job {job_name} step {step.get('name', '?')}"
+                      # Container jobs default to sh -e (no pipefail);
+                      # every run step there must opt into bash.
+                      if (job or {}).get('container') and step.get('shell') != 'bash':
+                          errors.append(f'{label}: container run step without shell: bash')
+                      script = re.sub(r'\$\{\{.*?\}\}', 'GH_EXPR', run, flags=re.S)
+                      r = subprocess.run(['bash', '-n'], input=script,
+                                         capture_output=True, text=True)
+                      if r.returncode:
+                          errors.append(f'{label}: bash -n failed: {r.stderr.strip()}')
+                      for m in re.finditer(r"<<'(PY\w*)'\n(.*?)\n\1\b", run, re.S):
+                          try:
+                              compile(m.group(2), label, 'exec')
+                          except SyntaxError as e:
+                              errors.append(f'{label}: embedded python syntax error: {e}')
+          # SHIPPED is duplicated across the two build workflows by
+          # necessity (no shared env); they must never drift apart.
+          try:
+              pkg = docs['.github/workflows/packages.yml']['jobs']['build']['env']['SHIPPED']
+              iso = docs['.github/workflows/iso-release.yml']['jobs']['iso']['env']['SHIPPED']
+              if not pkg or pkg != iso:
+                  errors.append('SHIPPED differs between packages.yml and iso-release.yml')
+          except (KeyError, TypeError) as e:
+              errors.append(f'SHIPPED env missing from a build workflow: {e}')
+          if errors:
+              for e in errors:
+                  print(f'::error::{e}')
+              sys.exit(1)
+          print(f'validated {len(files)} workflow files: {", ".join(files)}')
+          PYEOF
