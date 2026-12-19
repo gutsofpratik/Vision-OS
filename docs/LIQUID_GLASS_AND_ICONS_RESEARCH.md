@@ -156,3 +156,88 @@ hicolor tiles/PNGs/dead SVGs, restore upstream, fix check script;
 ControlCentre Glyph + Music/Photos/Camera/About/Calculator/
 Calendar/Clock/Screenshot/PaneIcon local Canvases; (3) per-app
 semantic swaps above; (4) remaining unicode.
+
+## 3. System icons — Phosphor (MIT), separate from MacTahoe
+
+Tahoe's system language is solid, rounded, medium-weight
+silhouettes (white glyph on blue circle in Control Centre, solid
+fan/battery/moon in menu bar, white glyph on coloured rounded
+square in Settings). Current in-house set is outline-only
+(24-grid, 2.0 stroke = 1.33px at 16px, no filled/selected variant,
+no level variants) — that thinness is part of why chrome reads flat.
+
+**Adopt Phosphor Icons** (github.com/phosphor-icons, **MIT**, all
+weights): 1,512 icons × thin/light/regular/bold/fill/duotone,
+designed at 16px, filled paths on a 256 grid, true fill+bold+
+regular of every glyph (state change = weight swap), wifi/battery/
+speaker/bluetooth level variants. Closest legal match to the solid
+rounded register. Runner-up Fluent UI (MIT, best optical sizes,
+but reads Windows instantly). Rejected: Lucide/Tabler (outline
+web language), Material Symbols (Google identity, no 16 optical),
+Papirus (GPL/CC-BY-SA/LGPL mix), Breeze (LGPL, KDE identity),
+SF Symbols and clones (Apple SDK licence, Apple platforms only —
+wrapper repos being MIT does not licence the glyphs; do not use).
+
+### Spec
+
+- Native 256 viewBox filled paths; never convert to strokes or
+  redraw. Effective weight: regular 1.0px@16, bold 1.5px@16.
+- **16px** menu bar / sidebar / Settings chip / menu items: `fill`
+  for status/selected/chips, `bold` resting. Never regular at 16.
+- **20px** toolbar / Control Centre tile (28–32px circle): `bold`
+  resting, `fill` ON (white on blue).
+- **24px** dialogs/empty states: `regular`, `fill` emphasis.
+- Single-colour tint via `color`; no duotone in system chrome.
+  Hit areas unchanged (glyph box ≠ hit box).
+- Levels are discrete files: wifi-none/low/medium/high/slash,
+  battery-empty/low/medium/high/full/charging/warning (+ % text),
+  speaker-simple-none/low/high/slash.
+
+### Mapping (Vision name → Phosphor; keep Vision names as API)
+
+search→magnifying-glass · control-centre→**sliders-horizontal**
+(replaces two-toggle Apple-feature glyph) · widgets→squares-four ·
+wifi→wifi-high/medium/low/none, wifi-off→wifi-slash ·
+bluetooth/-slash · battery→battery-full/high/medium/low/empty/
+charging · sound→speaker-simple-high/low, mute→speaker-simple-slash ·
+focus→moon · brightness→sun-dim · appearance→circle-half ·
+bell/-slash · gear→gear (Settings chip gear-six) · lock→lock ·
+privacy→shield-check · accessibility→person-arms-spread family
+(verify at vendor time) · home→house · recents→clock-counter-
+clockwise · downloads→download-simple · folder/file/image/music→
+folder/file/image/music-note · trash/star/tag · sidebar→
+sidebar-simple · list/grid/columns→list/squares-four/columns ·
+share→**export**, nearby→**broadcast** (replace nodes glyph) ·
+sort→sort-ascending/descending · filter→funnel · chevrons→caret-* ·
+check/x/plus/minus/more→check/x/plus/minus/dots-three ·
+edit→pencil-simple · copy · eye/-slash · expand→arrows-out ·
+refresh→arrows-clockwise · info/warning/help→info/warning/question ·
+user/users/globe · display→monitor · mirror→screencast (never
+"airplay" naming) · keyboard/mouse/printer/camera/mic→keyboard/
+mouse/printer/camera/microphone · clock/calendar/archive/disk→
+clock/calendar/archive/hard-drive · airplane/flashlight/power.
+Keep original in-house only: `stage`, `backup`, `capslock`.
+
+### Integration
+
+1. Pin a `@phosphor-icons/core` release; vendor only the mapped
+   subset (~46 symbols × bold+fill, +regular for 24px) into
+   `assets/system-icons/phosphor/` with its MIT LICENSE; record
+   version+hash in `manifest.json`. No npm in build.
+2. One component: rewrite glass-ui `GlassIcon.qml` as SVG Image
+   (Qt resource) with `name/weight/color/size`; tint via
+   MultiEffect colorization (Qt SVG ignores currentColor) or
+   placeholder-fill substitution at vendor time. Shell imports it;
+   **delete `shell/qml/SystemIcon.qml`** and all local Canvas icon
+   components. Keep `name/color` API; add `weight` with size-based
+   default. Unknown name = loud dev fallback, never quiet ring.
+3. Repoint `manifest.json` from MacTahoe symbolic to Phosphor;
+   keep a freedesktop-name column and install subset as a small
+   `Vision` symbolic theme `Inherits=MacTahoe` — foreign apps get
+   Vision system glyphs first, MacTahoe app icons as fallback.
+   Separation preserved at theme level.
+4. Finish unicode audit in same pass (Files sidebar, Settings
+   PaneIcon chips fill-white-on-colour, EmptyState, alerts).
+5. Verify with contact sheet at 16/20/24 dark+light, menu-bar
+   strip + CC tile mock, before calling done. Builder-clean is
+   not Pratik's verdict.
