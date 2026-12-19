@@ -6,9 +6,10 @@ import GlassShell
 // Widgets panel: clock, calendar, weather, battery. Edit mode (Edit
 // pill or long-press a card) drag-reorders via the grip, removes via
 // the minus badge / Remove pill, and resizes; order, removal and size
-// persist via QSettings (ShellPrefs). Honest data only: weather has
-// no provider configured yet
-// and says so (no invented temperature); battery appears only when the
+// persist via QSettings (ShellPrefs). Honest data only: weather
+// reads glass-weather's saved snapshot (selected place, labelled
+// with its updated stamp, never presented as live) and says so
+// when no place/forecast exists yet; battery appears only when the
 // machine actually has one, otherwise the card says that too.
 Window {
     id: win
@@ -51,6 +52,14 @@ Window {
     property var calendarCells: []
     property var cellBuffer: []
     property string monthText: ""
+    property var weather: ({})
+    function refreshWeather() { win.weather = System.weatherWidget() }
+    function weatherTemp(c) {
+        if (c === undefined || c === null) return "—"
+        return Math.round(win.weather.fahrenheit
+                          ? c * 9 / 5 + 32 : c) + "°"
+    }
+    onOpenChanged: if (win.open) win.refreshWeather()
 
     function defaults() {
         return [{ id: "clock", title: "Clock", visible: true, large: false },
@@ -245,9 +254,11 @@ Window {
         }
         win.calendarCells = win.cellBuffer
     }
-    Component.onCompleted: { win.refreshPrefs(); win.loadLayout(); win.refreshClock() }
+    Component.onCompleted: { win.refreshPrefs(); win.loadLayout()
+                             win.refreshClock(); win.refreshWeather() }
     Timer { interval: 10000; running: true; repeat: true
-            onTriggered: win.refreshClock() }
+            onTriggered: { win.refreshClock()
+                           if (win.open) win.refreshWeather() } }
 
     GlassPanel { id: panel
         // Settings > Mouse > Swipe between pages: horizontal
@@ -377,7 +388,25 @@ Window {
                                 // entry); drag/remove live there.
                                 MouseArea { anchors.fill: parent; z: -1
                                     enabled: !win.editing
-                                    onPressAndHold: win.editing = true }
+                                    onPressAndHold: win.editing = true
+                                    onClicked: if (card.modelData.id
+                                                   === "weather")
+                                                   Apps.launchExec(
+                                                       "glass-weather") }
+                                Accessible.role: card.modelData.id
+                                                 === "weather"
+                                                 ? Accessible.Button
+                                                 : Accessible.Pane
+                                Accessible.name: card.modelData.id
+                                                 === "weather"
+                                    ? (win.weather.available
+                                       ? "Weather, " + win.weather.name
+                                         + ", " + win.weatherTemp(
+                                             win.weather.temp)
+                                         + ", " + win.weather.condition
+                                         + ". Open Weather"
+                                       : "Weather. Open Weather to add a place")
+                                    : card.modelData.title
                                 Column { anchors.fill: parent; anchors.margins: 14
                                          spacing: 4
                                     Text { text: card.modelData.title; color: Theme.muted
@@ -417,13 +446,59 @@ Window {
                                                             : Theme.text
                                                        font.family: Theme.font; font.pixelSize: Theme.callout
                                                        font.bold: cell.modelData.today } } } }
-                                    // Weather: honest placeholder, no fake data.
+                                    // Weather: glass-weather's saved
+                                    // snapshot, labelled as-of; no
+                                    // snapshot = honest empty state.
+                                    Row { visible: card.modelData.id === "weather"
+                                                   && win.weather.available
+                                          spacing: 10
+                                        Text { text: win.weatherTemp(
+                                                         win.weather.temp)
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.weight: Font.Light
+                                               font.pixelSize: card.modelData.large
+                                                   ? 40 : 30 }
+                                        Column { anchors.verticalCenter:
+                                                     parent.verticalCenter
+                                                 spacing: 1
+                                            Text { text: win.weather.name || ""
+                                                   color: Theme.text
+                                                   font.family: Theme.font
+                                                   font.bold: true
+                                                   font.pixelSize: Theme.fontSize
+                                                   elide: Text.ElideRight
+                                                   width: 180 }
+                                            Text { text: win.weather.condition || ""
+                                                   color: Theme.muted
+                                                   font.family: Theme.font
+                                                   font.pixelSize: Theme.callout
+                                                   elide: Text.ElideRight
+                                                   width: 180 } } }
+                                    Text { visible: card.modelData.id === "weather"
+                                                   && win.weather.available
+                                                   && card.modelData.large
+                                           width: parent.width
+                                           elide: Text.ElideRight
+                                           text: "H:" + win.weatherTemp(win.weather.hi)
+                                               + "  L:" + win.weatherTemp(win.weather.lo)
+                                               + (win.weather.updated
+                                                  ? "  ·  as of "
+                                                    + win.weather.updated
+                                                  : "")
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.subhead }
                                     SystemIcon { visible: card.modelData.id === "weather"
+                                                   && !win.weather.available
                                            name: "sun"; width: 30; height: 30
                                            color: Theme.muted }
                                     Text { visible: card.modelData.id === "weather"
+                                                   && !win.weather.available
                                            width: parent.width; wrapMode: Text.Wrap
-                                           text: "Open Weather to add a place."
+                                           text: win.weather.hasPlace
+                                               ? "No forecast saved yet — open Weather to fetch one."
+                                               : "Open Weather to add a place."
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.callout }
                                     // Battery: only real readings.
