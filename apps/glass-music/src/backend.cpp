@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "glassa11y.h"
 #include "lyrics.h"
 #include "mpris.h"
 #include "tracktags.h"
@@ -11,6 +12,7 @@
 #include <QSettings>
 #include <QDesktopServices>
 #include <QDirIterator>
+#include <QFileSystemWatcher>
 #include <QFileInfo>
 #include <QUrl>
 #include <QDateTime>
@@ -111,6 +113,9 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
         if (!p.isEmpty() && !m_favourites.contains(p)) m_favourites << p;
     }
     m_playlists = loadList(QStringLiteral("playlists.json"));
+    m_captionsPreferred =
+        GlassA11y::readBool(GlassA11y::preferCaptionsKey(), false);
+    watchCaptionsPref();
     rescan();
 }
 QString MusicBackend::musicDir() const {
@@ -599,6 +604,42 @@ void MusicBackend::loadLyrics(const QString& path) {
 }
 void MusicBackend::reloadLyrics() {
     if (!m_currentPath.isEmpty()) loadLyrics(m_currentPath);
+}
+// Settings > Accessibility > Captions > Prefer closed captions:
+// the shared a11y pref, watched live (same pattern as Photos'
+// Live Text pref) so a Settings toggle reaches the playing track.
+void MusicBackend::refreshCaptionsPreferred() {
+    const bool on =
+        GlassA11y::readBool(GlassA11y::preferCaptionsKey(), false);
+    if (on == m_captionsPreferred) return;
+    m_captionsPreferred = on;
+    emit captionsPreferredChanged();
+}
+void MusicBackend::watchCaptionsPref() {
+    if (!m_prefWatcher) {
+        m_prefWatcher = new QFileSystemWatcher(this);
+        connect(m_prefWatcher, &QFileSystemWatcher::fileChanged, this,
+                [this](const QString&) {
+                    watchCaptionsPref(); // atomic writes drop watches
+                    refreshCaptionsPreferred();
+                });
+        connect(m_prefWatcher,
+                &QFileSystemWatcher::directoryChanged, this,
+                [this](const QString&) {
+                    watchCaptionsPref();
+                    refreshCaptionsPreferred();
+                });
+    }
+    const QString dir = QStandardPaths::writableLocation(
+                            QStandardPaths::ConfigLocation)
+                        + QStringLiteral("/GlassOS");
+    const QStringList paths{
+        dir + QStringLiteral("/glass-ui.conf"),
+        dir + QStringLiteral("/glass-settings.conf"), dir};
+    for (const QString& p : paths)
+        if (QFileInfo::exists(p) && !m_prefWatcher->files().contains(p)
+                && !m_prefWatcher->directories().contains(p))
+            m_prefWatcher->addPath(p);
 }
 int MusicBackend::lyricsIndexAt(qint64 positionMs) const {
     if (!m_lyricsSynced || m_lyricsTimes.isEmpty()) return -1;
