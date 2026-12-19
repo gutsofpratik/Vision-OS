@@ -969,9 +969,9 @@ Window {
                    height: parent.height - field.height - chipRow.height - 44
                 // Sliding selection pill behind the rows (own item:
                 // ListView highlight component proved unreliable here).
-                Rectangle { width: parent.width; height: 52; radius: 14
+                Rectangle { width: parent.width; height: 52; radius: Theme.radiusCard
                     color: Theme.accent
-                    GlassEdge { anchors.fill: parent; radius: 14; strong: true }
+                    GlassEdge { anchors.fill: parent; radius: Theme.radiusCard; strong: true }
                     y: list.currentIndex * 54 - list.contentY
                     opacity: list.currentIndex >= 0 ? 1 : 0
                     Behavior on y { enabled: !list.moving
@@ -987,7 +987,7 @@ Window {
                     spacing: 2; model: win.results
                     delegate: Rectangle { id: row; required property var modelData
                         required property int index
-                        width: list.width; height: 52; radius: 14
+                        width: list.width; height: 52; radius: Theme.radiusCard
                         color: "transparent"
                         // Screen-reader route to a result: keyboard
                         // focus stays in the field (arrows + Enter),
