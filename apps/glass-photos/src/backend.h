@@ -1,4 +1,5 @@
 #pragma once
+#include "people.h"
 #include <QHash>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
@@ -95,11 +96,25 @@ class PhotosBackend : public QObject {
     // by path+mtime+size so a refresh does not re-read headers.
     Q_PROPERTY(QVariantList places READ places NOTIFY changed)
     Q_PROPERTY(int locatedCount READ locatedCount NOTIFY changed)
+    // People & Pets: people the user named and tagged by hand
+    // (src/people.*) -- no face/pet recognition exists, nothing
+    // is scanned or uploaded. Each map {id, name, count,
+    // missingCount, cover, paths}: count/paths cover only tagged
+    // photos still in the library; missingCount is tagged paths
+    // no longer in it (trashed/moved -- the tag is kept, so
+    // restoring the file brings the photo back). Persisted as
+    // people.json beside favourites.json.
+    Q_PROPERTY(QVariantList people READ people NOTIFY changed)
+    // Distinct library photos tagged with at least one person.
+    Q_PROPERTY(int peoplePhotoCount READ peoplePhotoCount
+               NOTIFY changed)
 public:
     explicit PhotosBackend(QObject* parent = nullptr);
     QStringList photos() const { return m_photos; }
     QVariantList places() const { return m_places; }
     int locatedCount() const { return m_locatedCount; }
+    QVariantList people() const { return m_peopleCards; }
+    int peoplePhotoCount() const { return m_peoplePhotoCount; }
     QVariantList items() const { return m_items; }
     QVariantList albums() const { return m_albums; }
     QString album() const { return m_album; }
@@ -112,7 +127,8 @@ public:
     }
     Q_INVOKABLE void refresh();
     // "" = all, "favourites", "recents", "place:<key>" (a Map
-    // place from `places`), otherwise an album folder path.
+    // place from `places`), "person:<id>" (a person from
+    // `people`), otherwise an album folder path.
     Q_INVOKABLE void setAlbum(const QString& albumPath);
     Q_INVOKABLE QVariantMap metadata(const QString& path) const;
     Q_INVOKABLE bool isFavourite(const QString& path) const;
@@ -161,6 +177,26 @@ public:
     Q_INVOKABLE QVariantMap copyManyToAlbum(const QStringList& paths,
                                             const QString& albumPath);
     Q_INVOKABLE QVariantMap moveManyToTrash(const QStringList& paths);
+    // --- People & Pets (manual tags, src/people.*) ---------------
+    // Create a person; returns the new id, or "" with status
+    // explaining (blank/duplicate name, unwritable people.json,
+    // or an unreadable existing file that must not be clobbered).
+    Q_INVOKABLE QString createPerson(const QString& name);
+    Q_INVOKABLE bool renamePerson(const QString& id,
+                                  const QString& name);
+    // Remove the person and their tags; photo files untouched.
+    Q_INVOKABLE bool removePerson(const QString& id);
+    // Tag/untag a batch. Only photos in the library can be
+    // tagged; the rest count as `missing`, never claimed. Each
+    // returns {changed, unchanged, missing} and reports the same
+    // counts in status. Saves once; on save failure the change
+    // is rolled back and status says so.
+    Q_INVOKABLE QVariantMap tagPeople(const QStringList& paths,
+                                      const QString& personId);
+    Q_INVOKABLE QVariantMap untagPeople(const QStringList& paths,
+                                        const QString& personId);
+    // [{id, name}] tagged in one photo (Info inspector chips).
+    Q_INVOKABLE QVariantList peopleForPhoto(const QString& path) const;
     bool liveTextEnabled() const { return m_liveTextEnabled; }
     bool liveTextBusy() const {
         return m_liveTextState == QStringLiteral("running");
@@ -217,8 +253,18 @@ signals:
 private:
     void loadFavourites();
     bool saveFavourites();
+    void loadPeople();
+    bool savePeople();
+    // Persist a people mutation, rolling back to `before` on
+    // save failure; rebuilds cards + current view either way and
+    // leaves the outcome in status.
+    bool commitPeople(const QList<GlassPeople::Person>& before,
+                      const QString& message);
+    QVariantMap setPeopleTagged(const QStringList& paths,
+                                const QString& personId, bool tagged);
     void rebuildItems();
     void rebuildPlaces();
+    void rebuildPeople();
     bool readLiveTextEnabled() const;
     void watchLiveTextPref();
     void refreshAudioDescriptions();
@@ -228,8 +274,13 @@ private:
     void liveTextStartOcr(int generation, const QString& imagePath,
                           const QString& note);
     QStringList m_all, m_photos, m_favourites;
-    QVariantList m_albums, m_items, m_places;
+    QVariantList m_albums, m_items, m_places, m_peopleCards;
+    QList<GlassPeople::Person> m_people;
     int m_locatedCount = 0;
+    int m_peoplePhotoCount = 0;
+    // people.json exists but could not be read as people data:
+    // mutations refuse rather than overwrite it blind.
+    bool m_peopleUnreadable = false;
     // path -> {stamp, has, latitude, longitude}; stamp is
     // mtime+size, so an edited file is re-read, others are not.
     QHash<QString, QVariantMap> m_gpsCache;
