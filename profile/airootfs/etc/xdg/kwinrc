@@ -33,6 +33,14 @@ ButtonsOnRight=
 [Windows]
 BorderlessMaximizedWindows=true
 
+# No top-left hot corner (Pratik, Dec 19 2026 VM verdict):
+# KWin's default TopLeft electric border opens the grey
+# Overview when the pointer merely points at the corner.
+# Removed entirely; Overview stays on its keyboard shortcut
+# (Meta+W) and any corner the user sets in Settings.
+[ElectricBorders]
+TopLeft=None
+
 # Effect parameters read by GlassEffect::loadConfig (group Effect-glass).
 # Defaults are the study recipe; listed explicitly so the live session is
 # reproducible and VM A/B tests have a known starting point.

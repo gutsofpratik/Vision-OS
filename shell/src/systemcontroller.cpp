@@ -2465,6 +2465,33 @@ bool SystemController::applyHotCornerModifier(){
     const bool require=sharedPrefOn(
         "hot-corners-require-modifier-key",false);
     bool ok=true, dirty=false;
+    // One-time removal of the top-left hot corner (Pratik,
+    // Dec 19 2026 VM verdict: pointing at the top-left opened
+    // the grey KWin Overview). KWin defaults TopLeft to
+    // Overview and existing ~/.config/kwinrc may carry it, so
+    // clear it once -- including any parked saved value, or
+    // turning Require-modifier off would restore it -- then
+    // never touch the corner again: a corner the user later
+    // sets deliberately in Settings > Hot Corners stands.
+    // Overview itself is untouched (Meta+W shortcut).
+    const QString removedKey=QStringLiteral(
+        "customize/hot-corner-topleft-removed");
+    if(!GlassWallpaper::sharedGet(removedKey,QVariant())
+            .toBool()){
+        const QString current=iniGet(
+            kwin,QStringLiteral("ElectricBorders"),
+            QStringLiteral("TopLeft"));
+        if(current!=QLatin1String("None")){
+            ok=iniSet(kwin,QStringLiteral("ElectricBorders"),
+                      QStringLiteral("TopLeft"),
+                      QStringLiteral("None")) && ok;
+            dirty=true;
+        }
+        GlassWallpaper::sharedSet(
+            QStringLiteral("customize/hot-corners-saved-TopLeft"),
+            QString());
+        if(ok) GlassWallpaper::sharedSet(removedKey,true);
+    }
     for(const char* c:corners){
         const QString corner=QLatin1String(c);
         const QString savedKey=QStringLiteral(

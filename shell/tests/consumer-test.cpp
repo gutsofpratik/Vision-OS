@@ -778,8 +778,50 @@ int main(int argc, char** argv) {
            "slow Control presses are not a double");
     sharedSet("customize/keyboard-shortcut", "Off");
 
-    // Hot Corners > Require modifier key: park + restore.
+    // Top-left hot corner removed once (Dec 19 2026 verdict):
+    // a kwinrc carrying KWin's default TopLeft=Overview is
+    // cleared to None, other corners untouched, and a corner
+    // set deliberately afterwards is never re-cleared.
     const QString cornerRoot = conf + "/corner-fixture";
+    qputenv("GLASS_SHELL_CONFIG_ROOT", cornerRoot.toUtf8());
+    writeFile(cornerRoot + "/kwinrc",
+              "[ElectricBorders]\nTopLeft=Overview\n"
+              "TopRight=KRunner\n");
+    sharedSet("customize/hot-corner-topleft-removed", false);
+    sharedSet("customize/hot-corners-saved-TopLeft",
+              QString("Overview"));
+    expect(sys.applyHotCornerModifier(),
+           "top-left hot corner removal runs");
+    {
+        QFile f(cornerRoot + "/kwinrc");
+        const QString body = f.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(f.readAll()) : QString();
+        expect(body.contains("TopLeft=None")
+                   && body.contains("TopRight=KRunner"),
+               "TopLeft cleared, other corners untouched");
+        QSettings st(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-ui"));
+        expect(st.value("customize/hot-corners-saved-TopLeft")
+                       .toString().isEmpty()
+                   && st.value(
+                          "customize/hot-corner-topleft-removed")
+                          .toBool(),
+               "parked TopLeft cleared, removal marked done");
+    }
+    writeFile(cornerRoot + "/kwinrc",
+              "[ElectricBorders]\nTopLeft=Overview\n");
+    expect(sys.applyHotCornerModifier(),
+           "removal does not re-run");
+    {
+        QFile f(cornerRoot + "/kwinrc");
+        const QString body = f.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(f.readAll()) : QString();
+        expect(body.contains("TopLeft=Overview"),
+               "deliberately re-set TopLeft stands");
+    }
+    qunsetenv("GLASS_SHELL_CONFIG_ROOT");
+
+    // Hot Corners > Require modifier key: park + restore.
     qputenv("GLASS_SHELL_CONFIG_ROOT", cornerRoot.toUtf8());
     writeFile(cornerRoot + "/kwinrc",
               "[ElectricBorders]\nTopLeft=Overview\n"

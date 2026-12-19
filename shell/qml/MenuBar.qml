@@ -9,7 +9,7 @@ import GlassUI as GlassUI
 // full name lives only in About), then the app name
 // (About/Settings/Quit for THAT app), then its File/Edit/View/Window/
 // Help menus from FocusedApp (Glass publish / dbusmenu / first-run
-// profile), plus injected back/undo custom controls. Tracking menus
+// profile), plus an injected back custom control. Tracking menus
 // (mac grammar): click a title to open,
 // hover across titles to track, click again / click away / Escape to close,
 // arrow keys + Return while open (main.cpp grants the surface keyboard
@@ -1125,8 +1125,7 @@ Window {
             } }
     }
     Rectangle { // injected custom controls for the focused app
-        visible: FocusedApp.canBack || FocusedApp.canUndo
-                    || FocusedApp.canRedo
+        visible: FocusedApp.canBack
         anchors.left: titleRow.right; anchors.leftMargin: 10
         anchors.top: parent.top; anchors.topMargin: 3
         width: customRow.implicitWidth + 10; height: 22; radius: 11
@@ -1146,34 +1145,6 @@ Window {
                        onDwellActivated:
                            FocusedApp.invokeAction("app:back", -1)
                        onClicked: FocusedApp.invokeAction("app:back", -1) } }
-            Item { width: 24; height: 22
-                   GlassUI.GlassIcon { anchors.centerIn: parent; name: "undo"
-                       width: 15; height: 15
-                       color: FocusedApp.canUndo ? Theme.text : Theme.muted }
-                   Accessible.role: Accessible.Button
-                   Accessible.name: "Undo"
-                   Accessible.onPressAction:
-                       if (FocusedApp.canUndo) FocusedApp.invokeAction("app:undo", -1)
-                   DwellArea { anchors.fill: parent; anchors.margins: -5
-                       enabled: FocusedApp.canUndo
-                       dwellArmed: FocusedApp.canUndo
-                       onDwellActivated:
-                           FocusedApp.invokeAction("app:undo", -1)
-                       onClicked: FocusedApp.invokeAction("app:undo", -1) } }
-            Item { width: 24; height: 22
-                   GlassUI.GlassIcon { anchors.centerIn: parent; name: "redo"
-                       width: 15; height: 15
-                       color: FocusedApp.canRedo ? Theme.text : Theme.muted }
-                   Accessible.role: Accessible.Button
-                   Accessible.name: "Redo"
-                   Accessible.onPressAction:
-                       if (FocusedApp.canRedo) FocusedApp.invokeAction("app:redo", -1)
-                   DwellArea { anchors.fill: parent; anchors.margins: -5
-                       enabled: FocusedApp.canRedo
-                       dwellArmed: FocusedApp.canRedo
-                       onDwellActivated:
-                           FocusedApp.invokeAction("app:redo", -1)
-                       onClicked: FocusedApp.invokeAction("app:redo", -1) } }
         }
     }
         Row { anchors.right: parent.right; anchors.rightMargin: 8; anchors.top: parent.top; height: 28; spacing: 8
