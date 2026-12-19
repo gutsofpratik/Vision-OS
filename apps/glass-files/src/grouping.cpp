@@ -5,7 +5,8 @@ namespace grouping {
 QString normalisedKey(const QString& key) {
     const QString k = key.trimmed().toLower();
     if (k == QStringLiteral("name") || k == QStringLiteral("kind")
-        || k == QStringLiteral("modified") || k == QStringLiteral("size")
+        || k == QStringLiteral("modified") || k == QStringLiteral("added")
+        || k == QStringLiteral("size")
         || k == QStringLiteral("tags"))
         return k;
     return QStringLiteral("none");
@@ -21,20 +22,20 @@ static QString nameLabel(const QString& name) {
     return QString(c.toUpper());
 }
 
-static QString modifiedLabel(const QDateTime& modified,
+static QString dateLabel(const QDateTime& date,
                              const QDateTime& now) {
-    if (!modified.isValid()) return QStringLiteral("Unknown Date");
+    if (!date.isValid()) return QStringLiteral("Unknown Date");
     // Calendar-day distance, not 24-hour distance: a file touched
     // at 23:59 yesterday is "Yesterday" at 00:01 today (Finder
     // buckets by day, and a 24h window would call it "Today").
-    // Future mtimes (clock skew, extracted archives) count as
+    // Future dates (clock skew, extracted archives) count as
     // Today rather than falling off the end of the list.
-    const qint64 days = modified.date().daysTo(now.date());
+    const qint64 days = date.date().daysTo(now.date());
     if (days <= 0) return QStringLiteral("Today");
     if (days == 1) return QStringLiteral("Yesterday");
     if (days <= 7) return QStringLiteral("Previous 7 Days");
     if (days <= 30) return QStringLiteral("Previous 30 Days");
-    if (modified.date().year() == now.date().year())
+    if (date.date().year() == now.date().year())
         return QStringLiteral("This Year");
     return QStringLiteral("Earlier");
 }
@@ -84,15 +85,15 @@ static QString tagsLabel(const QStringList& tags) {
 
 QString labelFor(const QString& key, const QString& name,
                  const QString& kind, bool isDir, qint64 sizeBytes,
-                 const QDateTime& modified, const QDateTime& now,
+                 const QDateTime& date, const QDateTime& now,
                  const QStringList& tags) {
     const QString k = normalisedKey(key);
     if (k == QStringLiteral("tags")) return tagsLabel(tags);
     if (k == QStringLiteral("name")) return nameLabel(name);
     if (k == QStringLiteral("kind"))
         return kind.isEmpty() ? QStringLiteral("File") : kind;
-    if (k == QStringLiteral("modified"))
-        return modifiedLabel(modified, now);
+    if (k == QStringLiteral("modified") || k == QStringLiteral("added"))
+        return dateLabel(date, now);
     if (k == QStringLiteral("size")) return sizeLabel(isDir, sizeBytes);
     return {};
 }
@@ -103,7 +104,8 @@ int rankFor(const QString& key, const QString& label) {
         return label == QStringLiteral("#") ? 1 : 0;
     if (k == QStringLiteral("kind"))
         return label == QStringLiteral("Folder") ? 0 : 1;
-    if (k == QStringLiteral("modified")) {
+    if (k == QStringLiteral("modified")
+            || k == QStringLiteral("added")) {
         if (label == QStringLiteral("Today")) return 0;
         if (label == QStringLiteral("Yesterday")) return 1;
         if (label == QStringLiteral("Previous 7 Days")) return 2;
