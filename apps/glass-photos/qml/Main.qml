@@ -373,6 +373,9 @@ GlassWindow {
         }
         win.selected = path
         win.meta = Photos.metadata(path)
+        // Settings > Accessibility > Audio descriptions: speak the
+        // photo's description on open (backend gates on the row).
+        Photos.speakDescription(path)
         win.zoomScale = 0
         win.adjBright = 0; win.adjContrast = 0; win.adjSaturation = 0
         stripTimer.restart()
