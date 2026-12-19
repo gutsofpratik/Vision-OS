@@ -38,6 +38,28 @@ class ShellPrefs : public QObject {
     QML_SINGLETON
 public:
     explicit ShellPrefs(QObject* parent = nullptr) : QObject(parent) {
+        // Rect/marker files are live-session state, not prefs:
+        // a previous shell (crash, restart, resolution change)
+        // leaves pill rects and identity markers behind, and the
+        // effect would bend/mask the first frame of this session
+        // with them until each surface first publishes. The
+        // shell is their only writer, so clear them once per
+        // process before any surface can publish.
+        static bool staleCleared = false;
+        if (!staleCleared) {
+            staleCleared = true;
+            QDir dir(QStandardPaths::writableLocation(
+                         QStandardPaths::ConfigLocation)
+                     + QStringLiteral("/GlassOS"));
+            for (const QString& f : dir.entryList(
+                     {QStringLiteral("glass-rects-*.json"),
+                      QStringLiteral("glass-active-overlay.txt"),
+                      QStringLiteral("glass-active-centre.txt")},
+                     QDir::Files))
+                QFile::remove(dir.filePath(f));
+            m_markerKnown = true;       // cleared: known-empty
+            m_centreMarkerKnown = true;
+        }
         const QString path = GlassWallpaper::sharedConfigPath();
         // Watch the directory too: QSettings may replace the file
         // (temp + rename), which drops a file-only watch, and the file
@@ -179,17 +201,26 @@ public:
         if (centred.contains(name)) {
             const QString marker = dir
                 + QStringLiteral("/glass-active-centre.txt");
-            QString current;
-            QFile mf(marker);
-            if (mf.open(QIODevice::ReadOnly | QIODevice::Text))
-                current = QString::fromUtf8(mf.readAll()).trimmed();
+            // Same only-writer cache as the overlay marker: this
+            // used to open+read the file on every publish while
+            // the overlay path beside it was already cached.
+            if (!m_centreMarkerKnown) {
+                QFile mf(marker);
+                if (mf.open(QIODevice::ReadOnly | QIODevice::Text))
+                    m_centreMarkerCurrent =
+                        QString::fromUtf8(mf.readAll()).trimmed();
+                m_centreMarkerKnown = true;
+            }
             const QString want = arr.isEmpty()
-                ? (current == name ? QString() : current) : name;
-            if (want != current) {
+                ? (m_centreMarkerCurrent == name
+                       ? QString() : m_centreMarkerCurrent)
+                : name;
+            if (want != m_centreMarkerCurrent) {
                 QSaveFile out(marker);
                 if (out.open(QIODevice::WriteOnly)) {
                     out.write(want.toUtf8());
-                    out.commit();
+                    if (out.commit())
+                        m_centreMarkerCurrent = want;
                 }
             }
         }
@@ -198,13 +229,15 @@ public:
         // Write-on-change: timers re-publish identical rects, and
         // every rewrite churns the effect's mtime cache.
         if (m_lastRectJson.value(name) == json) return;
-        m_lastRectJson.insert(name, json);
         QSaveFile f(dir + QStringLiteral("/glass-rects-") + name
                     + QStringLiteral(".json"));
-        if (f.open(QIODevice::WriteOnly)) {
-            f.write(json);
-            f.commit();
-        }
+        // Cache only after the commit lands: caching first meant
+        // one failed write (full disk, transient IO) suppressed
+        // every later identical publish and the surface never
+        // got its rects until the layout changed.
+        if (f.open(QIODevice::WriteOnly)
+            && f.write(json) == json.size() && f.commit())
+            m_lastRectJson.insert(name, json);
     }
     // Clear<->Tinted + a11y glass flags must reach the compositor
     // effect too, not just the QML veil: Settings writes the shared
@@ -216,7 +249,12 @@ public:
                                      bool reduceTransparency,
                                      bool increaseContrast,
                                      bool darkAppearance) {
-        const double a = qBound(0.1, glassAlpha, 0.95);
+        // qBound passes NaN through, and a NaN alpha would
+        // write TintScale=nan into kwinrc (the effect sanitises
+        // on read, but the file stays poisoned and the want-map
+        // churns). Fall back to the Clear preset.
+        const double a = qBound(0.1,
+            std::isfinite(glassAlpha) ? glassAlpha : 0.2, 0.95);
         // Clear preset (0.2) = scale 1.0 (shipped recipe); clearer
         // thins the veil, Tinted (0.78) firms it to the cap.
         const double scale = a <= 0.2 ? 0.6 + 2.0 * a
@@ -528,6 +566,8 @@ private:
     bool m_rectDirReady = false;
     bool m_markerKnown = false;
     QString m_markerCurrent;
+    bool m_centreMarkerKnown = false;
+    QString m_centreMarkerCurrent;
     QMap<QString, QString> m_lastGlassWant;
     QString m_lastGlassStamp;
     mutable QString m_layoutsStamp;

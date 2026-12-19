@@ -895,7 +895,44 @@ int main(int argc, char** argv) {
         kwin.close();
         expect(body.contains(QStringLiteral("DarkTint=false")),
                "syncGlassEffect repairs external kwinrc edit");
+        // NaN alpha must not poison kwinrc with TintScale=nan.
+        prefs.syncGlassEffect(qQNaN(), false, false, true);
+        body = kwin.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(kwin.readAll()) : QString();
+        kwin.close();
+        expect(!body.contains(QStringLiteral("nan")),
+               "syncGlassEffect NaN alpha writes no nan");
         qunsetenv("GLASS_SHELL_CONFIG_ROOT");
+        // Centre identity marker: search/launcher claim and
+        // release, and one surface's close cannot erase the
+        // other's claim (cached-marker path).
+        const QString centreMarker =
+            conf + QStringLiteral("/GlassOS/glass-active-centre.txt");
+        auto readMarker = [&centreMarker] {
+            QFile mf(centreMarker);
+            return mf.open(QIODevice::ReadOnly)
+                ? QString::fromUtf8(mf.readAll()).trimmed()
+                : QStringLiteral("<missing>");
+        };
+        prefs.publishGlassRects(QStringLiteral("search"),
+            QVariantList{QVariantList{0, 0, 656, 400, 24}});
+        expect(readMarker() == QStringLiteral("search"),
+               "search claims centre marker");
+        prefs.publishGlassRects(QStringLiteral("launcher"),
+            QVariantList{QVariantList{0, 0, 896, 648, 24}});
+        expect(readMarker() == QStringLiteral("launcher"),
+               "launcher claims centre marker");
+        prefs.publishGlassRects(QStringLiteral("search"),
+                                QVariantList{});
+        expect(readMarker() == QStringLiteral("launcher"),
+               "search close keeps launcher centre marker");
+        prefs.publishGlassRects(QStringLiteral("launcher"),
+                                QVariantList{});
+        expect(readMarker().isEmpty(),
+               "launcher close releases centre marker");
+        expect(QFile::exists(conf + QStringLiteral(
+                   "/GlassOS/glass-rects-launcher.json")),
+               "launcher rect file published");
         // Wallpaper average colour: cached by stamp, re-reads on
         // file change.
         const QString pic = conf + QStringLiteral("/avg.png");

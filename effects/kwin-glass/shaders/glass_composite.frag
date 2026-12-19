@@ -189,25 +189,33 @@ void main()
     // slab's shaded inner wall), faint on the lit side. Amplitude
     // is host-scaled by appearance (glassparams innerShadowFor);
     // Tier A frost / solid surfaces arrive with 0, no dark band.
-    vec2 lightDir = vec2(cos(lightAngleRad), sin(lightAngleRad));
-    float shadeSide = 0.45 + 0.55 * max(dot(normal, -lightDir), 0.0);
-    float innerShadow = (1.0 - smoothstep(0.0, 6.0 * dscale, inset))
-                        * innerShadowAmp * shadeSide;
-    col *= 1.0 - innerShadow;
+    // Edge light only where the host asked for it: Tier A frost
+    // and solid surfaces arrive with both strengths at 0, and
+    // they are the LARGE surfaces (generic windows) -- skipping
+    // the arc/shade math there is a coherent uniform branch.
+    if (specStrength > 0.0 || innerShadowAmp > 0.0) {
+        vec2 lightDir = vec2(cos(lightAngleRad), sin(lightAngleRad));
+        float shadeSide = 0.45 + 0.55 * max(dot(normal, -lightDir), 0.0);
+        float innerShadow = (1.0 - smoothstep(0.0, 6.0 * dscale, inset))
+                            * innerShadowAmp * shadeSide;
+        col *= 1.0 - innerShadow;
 
-    // Specular: one arc where the rim normal faces the light, plus a
-    // 35% counter-arc opposite. Band sits on the rim (inset ~1.5px).
-    float rimBand = (1.0 - smoothstep(1.5 * dscale, 4.5 * dscale, inset))
-                  * smoothstep(0.0, 1.0 * dscale, inset);
-    float facing = pow(max(dot(normal, lightDir), 0.0), 3.0);
-    float counter = pow(max(dot(normal, -lightDir), 0.0), 3.0) * 0.35;
-    // Fresnel-ish boost at the very edge of the bezel.
-    float fresnel = pow(t, 3.0) * 0.20;
-    // Cap the combined arc so specular can never blow past white
-    // before the final clamp (facing+counter+fresnel peaks > 1).
-    float specular = min(rimBand * (facing + counter + fresnel)
-                         * specStrength, 0.75);
-    col += vec3(1.0) * specular;
+        // Specular: one arc where the rim normal faces the light,
+        // plus a 35% counter-arc opposite. Band sits on the rim
+        // (inset ~1.5px).
+        float rimBand = (1.0 - smoothstep(1.5 * dscale, 4.5 * dscale, inset))
+                      * smoothstep(0.0, 1.0 * dscale, inset);
+        float facing = pow(max(dot(normal, lightDir), 0.0), 3.0);
+        float counter = pow(max(dot(normal, -lightDir), 0.0), 3.0) * 0.35;
+        // Fresnel-ish boost at the very edge of the bezel.
+        float fresnel = pow(t, 3.0) * 0.20;
+        // Cap the combined arc so specular can never blow past
+        // white before the final clamp (facing+counter+fresnel
+        // peaks > 1).
+        float specular = min(rimBand * (facing + counter + fresnel)
+                             * specStrength, 0.75);
+        col += vec3(1.0) * specular;
+    }
 
     // Dither last, ~1/255, before masking.
     col += (ign(px) - 0.5) * (dither / 255.0);

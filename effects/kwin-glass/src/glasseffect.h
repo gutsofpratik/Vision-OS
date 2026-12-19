@@ -98,6 +98,7 @@ private:
         std::shared_ptr<KWin::BackgroundEffectItem> sceneItem;
         std::shared_ptr<KWin::ItemEffect> windowEffect;
         KWin::RectF localBounds; // last bounds given to sceneItem
+        float lastMargin = -1.0f; // last repaint-expansion margin set
         bool loggedNoWindowItem = false;
     };
 
@@ -167,6 +168,10 @@ private:
         std::vector<QRectF> rects;
         std::vector<float> radii;
         QDateTime mtime;
+        qint64 size = -1; // mtime alone has ms granularity: two
+                          // publishes inside one ms (entrance
+                          // settle) looked identical and the
+                          // stale set kept bending
         QSizeF geo;      // fit filter depends on surface size
         bool loaded = false; // file state known (even if empty)
     };
@@ -187,6 +192,7 @@ private:
     // mtime-cached like the rects. Mutable: kindForWindow is const.
     mutable QString m_activeOverlay;
     mutable QDateTime m_activeOverlayMtime;
+    mutable qint64 m_activeOverlaySize = -1;
     SurfaceKind activeOverlayKind() const;
     // Same identity problem, centred family: Search (656 wide) and
     // Launcher (896x648) both match the large-centred heuristic, so
@@ -197,6 +203,7 @@ private:
     // cannot steal centre identity while Search is open.
     mutable QString m_activeCentre;
     mutable QDateTime m_activeCentreMtime;
+    mutable qint64 m_activeCentreSize = -1;
     SurfaceKind activeCentreKind() const;
     bool m_loggedRender = false;   // one-shot diagnostics (VM evidence)
     bool m_loggedCoverageFail = false;

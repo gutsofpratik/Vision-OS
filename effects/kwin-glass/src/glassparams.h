@@ -76,6 +76,8 @@ inline GlassParams presetFor(SurfaceKind kind)
         // blur until/unless a private Glass protocol exists. Never fake
         // refraction we cannot shape correctly.
         return {0.0f, 0.0f, 12.0f, 1.28f, 0.07f, 0.0f, false, 0.0f}; // Clear frost, wallpaper colour
+    case SurfaceKind::Count:
+        break; // sentinel, never a real surface
     }
     return presetFor(SurfaceKind::GenericWindow);
 }
@@ -153,12 +155,84 @@ inline float marginFor(const GlassParams &p)
 // slider used to scale its 1.0 tint back to a translucent veil);
 // Increase Contrast keeps at least its firmed preset tint.
 inline float effectiveTint(const GlassParams &p, const GlassOverrides &o,
-                           float tintScale)
+                           float tintScale, bool darkAppearance = true)
 {
     if (o.reduceTransparency)
         return 1.0f;
-    const float scaled = std::clamp(p.tintStrength * tintScale, 0.0f, 1.0f);
-    return o.increaseContrast ? std::max(scaled, p.tintStrength) : scaled;
+    // The QML veil is firmer in light mode (glassBase alpha 0.20
+    // light vs 0.10 dark at Clear) because dark text must hold on
+    // bright wallpaper; the effect veil was appearance-blind, so
+    // light surfaces got the QML step but not the compositor one
+    // and read thinner than the tokens intend. Mirror the
+    // direction at a conservative 1.25x; dark is unchanged.
+    const float veil = p.tintStrength * (darkAppearance ? 1.0f : 1.25f);
+    const float scaled = std::clamp(veil * tintScale, 0.0f, 1.0f);
+    return o.increaseContrast ? std::max(scaled, veil) : scaled;
+}
+
+// The Clear<->Tinted slider drives the whole material, not just
+// the veil: Tinted on macOS is milkier (colour muted, frost
+// firmer), clearer-than-Clear is thinner frost with the colour
+// left vivid. The slider used to scale only tintStrength, so a
+// Tinted surface kept Clear's 1.38 saturation lift and 3px Dock
+// blur under a firmer white veil -- washed, not frosted.
+// Applied after applyOverrides; accessibility caps re-asserted
+// here so the slider can never undo them.
+inline GlassParams applyTintScale(GlassParams p, float tintScale,
+                                  const GlassOverrides &o)
+{
+    const float s = std::isfinite(tintScale)
+        ? std::clamp(tintScale, 0.0f, 2.0f) : 1.0f;
+    if (o.reduceTransparency) {
+        // Solid surface: the backdrop is invisible except the
+        // 1px AA mask edge, so blur beyond a token amount is
+        // pure capture cost. Saturation is already 1.
+        p.blurPx = std::min(p.blurPx, 2.0f);
+        return p;
+    }
+    if (s > 1.0f) { // toward Tinted (scale caps at 2.0)
+        const float t = std::min(s - 1.0f, 1.0f);
+        p.saturation = std::min(p.saturation, 1.38f - 0.23f * t);
+        p.blurPx = std::min(p.blurPx * (1.0f + 0.5f * t), 12.0f);
+    } else if (s < 1.0f) { // clearer than the Clear preset
+        p.blurPx *= 0.7f + 0.3f * s;
+    }
+    if (o.lowPower) { // Tier A caps are not slider-negotiable
+        p.blurPx = std::clamp(p.blurPx, 6.0f, 10.0f);
+        p.saturation = std::min(p.saturation, 1.25f);
+    }
+    if (o.increaseContrast)
+        p.saturation = std::min(p.saturation, 1.15f);
+    p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
+    p.blurPx = std::clamp(p.blurPx, 0.0f, 12.0f);
+    return p;
+}
+
+// Displaced-surface budget exemption. Draw order is bottom-up,
+// so the always-on Dock (and banners) consumed the budget first
+// and the surface the user just opened -- dropdown, Search, CC
+// -- degraded to frost exactly when it was most visible. User-
+// opened foreground panels/menus never lose the lens to
+// background surfaces; the budget still caps the counted kinds
+// (Dock, banners, capsules, generic), and the shell's mutual
+// exclusion bounds how many exempt panels coexist (one panel +
+// dropdown + banners + Dock is the realistic worst frame).
+inline bool budgetExemptKind(SurfaceKind kind)
+{
+    switch (kind) {
+    case SurfaceKind::Menu:
+    case SurfaceKind::MenuBar:
+    case SurfaceKind::Search:
+    case SurfaceKind::Launcher:
+    case SurfaceKind::ControlCentre:
+    case SurfaceKind::Widgets:
+    case SurfaceKind::Notifications:
+    case SurfaceKind::Accessibility:
+    case SurfaceKind::LockCapsule:
+        return true;
+    default:
+        return false;
+    }
 }
 
 // Tint veil colour. Normal Clear is a neutral WHITE veil in both

@@ -32,8 +32,12 @@ cat > "$tmp/test_params.cpp" <<'EOF'
 #include <cmath>
 using namespace Glass;
 int main() {
+    // Current Clear recipe (Dec 19): Dock bezel 12 / rim 10.
+    // These assertions once pinned the pre-Clear 18/12 values
+    // and a >=12px Tier A blur, so the script failed against
+    // the shipped presets -- keep them on the live recipe.
     auto dock = presetFor(SurfaceKind::Dock);
-    assert(dock.displaced && dock.bezelPx == 18.0f && dock.rimShiftPx == 12.0f);
+    assert(dock.displaced && dock.bezelPx == 12.0f && dock.rimShiftPx == 10.0f);
     auto generic = presetFor(SurfaceKind::GenericWindow);
     assert(!generic.displaced && generic.rimShiftPx == 0.0f);
     GlassOverrides rt; rt.reduceTransparency = true;
@@ -41,12 +45,59 @@ int main() {
     assert(!solid.displaced && solid.tintStrength == 1.0f);
     GlassOverrides lp; lp.lowPower = true;
     auto tierA = applyOverrides(dock, lp);
-    assert(!tierA.displaced && tierA.blurPx >= 12.0f);
+    assert(!tierA.displaced && tierA.blurPx >= 6.0f && tierA.blurPx <= 10.0f);
     GlassParams wild = dock; wild.dispersionPx = 9.0f; wild.rimShiftPx = 99.0f;
     auto capped = applyOverrides(wild, GlassOverrides{});
-    assert(capped.dispersionPx <= 1.0f && capped.rimShiftPx <= 16.0f);
+    assert(capped.dispersionPx <= 1.0f && capped.rimShiftPx <= 10.0f);
     assert(surfaceKindForRole("glass-dock") == SurfaceKind::Dock);
     assert(surfaceKindForRole("something-else") == SurfaceKind::GenericWindow);
+    // Foreground panels keep the lens; background kinds count.
+    assert(budgetExemptKind(SurfaceKind::ControlCentre));
+    assert(budgetExemptKind(SurfaceKind::Search));
+    assert(!budgetExemptKind(SurfaceKind::Dock));
+    assert(!budgetExemptKind(SurfaceKind::Banners));
+    // Slider drives material: Tinted milkier + firmer frost,
+    // clearer thins frost, a11y caps survive the slider.
+    GlassOverrides none{}, ic{};
+    ic.increaseContrast = true;
+    auto tinted = applyTintScale(dock, 2.0f, none);
+    assert(tinted.saturation <= 1.15f + 1e-6f && tinted.blurPx > dock.blurPx);
+    auto clearer = applyTintScale(dock, 0.8f, none);
+    assert(clearer.blurPx < dock.blurPx && clearer.saturation == dock.saturation);
+    assert(applyTintScale(solid, 2.0f, rt).blurPx <= 2.0f);
+    assert(applyTintScale(tierA, 0.8f, lp).blurPx >= 6.0f);
+    assert(applyTintScale(applyOverrides(dock, ic), 2.0f, ic).saturation
+           <= 1.15f + 1e-6f);
+    assert(applyTintScale(dock, NAN, none).blurPx == dock.blurPx);
+    // Veil floors + appearance direction.
+    assert(effectiveTint(dock, rt, 0.5f) == 1.0f);
+    assert(effectiveTint(dock, ic, 0.1f, true) >= dock.tintStrength);
+    assert(effectiveTint(dock, none, 1.0f, false)
+           > effectiveTint(dock, none, 1.0f, true));
+    // Edge light follows appearance; Tier A/solid stay zero.
+    assert(specularFor(dock, false) > specularFor(dock, true));
+    assert(specularFor(tierA, true) == 0.0f);
+    assert(innerShadowFor(dock, true) > innerShadowFor(dock, false));
+    assert(innerShadowFor(solid, true) == 0.0f);
+    // Tint colour: solid/firmed follows appearance, Clear neutral.
+    assert(tintColourFor(rt, true).r < 0.5f);
+    assert(tintColourFor(rt, false).r == 1.0f);
+    assert(tintColourFor(none, true).r == 1.0f);
+    // Identity tables + config sanity.
+    assert(rectDefinedKind(SurfaceKind::Dock));
+    assert(!rectDefinedKind(SurfaceKind::GenericWindow));
+    assert(rectFileStemFor(SurfaceKind::ControlCentre) == "controlcentre");
+    assert(rectFileStemFor(SurfaceKind::GenericWindow).empty());
+    assert(overlayKindForMarker("widgets") == SurfaceKind::Widgets);
+    assert(overlayKindForMarker("bogus") == SurfaceKind::GenericWindow);
+    assert(centreKindForMarker("launcher") == SurfaceKind::Launcher);
+    assert(clampTintScale(NAN) == 1.0f && clampTintScale(9.0) == 2.0f);
+    assert(clampCornerRadiusPx(-3.0) == 0.0f);
+    assert(std::isfinite(lightAngleRadFor(NAN)));
+    assert(marginFor(dock) == dock.rimShiftPx + dock.blurPx * 2.0f + 4.0f);
+    auto frost = frostFallback(dock);
+    assert(!frost.displaced && frost.blurPx == dock.blurPx
+           && frost.specular == 0.0f);
     return 0;
 }
 EOF

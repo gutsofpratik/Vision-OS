@@ -528,16 +528,23 @@ namespace {
 // whitelist parse itself is pure (glassparams) and logic-tested.
 template <typename Parse>
 SurfaceKind markerKind(const QString &path, QString &cached,
-                       QDateTime &cachedMtime, Parse parse)
+                       QDateTime &cachedMtime, qint64 &cachedSize,
+                       Parse parse)
 {
     const QFileInfo info(path);
     if (!info.exists()) {
         cached.clear();
         cachedMtime = QDateTime();
+        cachedSize = -1;
         return SurfaceKind::GenericWindow;
     }
-    if (info.lastModified() != cachedMtime) {
+    // mtime has ms granularity; a CC->widgets switch inside one
+    // ms kept the old identity. Marker names differ in length,
+    // so size in the key catches the fast switch.
+    if (info.lastModified() != cachedMtime
+        || info.size() != cachedSize) {
         cachedMtime = info.lastModified();
+        cachedSize = info.size();
         QFile f(path);
         cached = f.open(QIODevice::ReadOnly | QIODevice::Text)
             ? QString::fromUtf8(f.readAll()).trimmed() : QString();
@@ -551,7 +558,7 @@ SurfaceKind GlassEffect::activeOverlayKind() const
     return markerKind(glassConfigDir()
                           + QStringLiteral("/glass-active-overlay.txt"),
                       m_activeOverlay, m_activeOverlayMtime,
-                      overlayKindForMarker);
+                      m_activeOverlaySize, overlayKindForMarker);
 }
 
 SurfaceKind GlassEffect::activeCentreKind() const
@@ -559,7 +566,7 @@ SurfaceKind GlassEffect::activeCentreKind() const
     return markerKind(glassConfigDir()
                           + QStringLiteral("/glass-active-centre.txt"),
                       m_activeCentre, m_activeCentreMtime,
-                      centreKindForMarker);
+                      m_activeCentreSize, centreKindForMarker);
 }
 
 bool GlassEffect::isFullscreenShellSurface(KWin::EffectWindow *window) const
@@ -612,11 +619,21 @@ void GlassEffect::ensureSceneRegistration(KWin::EffectWindow *window,
     if (!state.sceneItem) {
         state.sceneItem =
             std::make_shared<KWin::BackgroundEffectItem>(item);
-        const GlassParams params =
-            applyOverrides(presetFor(state.kind), m_overrides);
-        state.sceneItem->setPixelsToExpandRepaintsBelowOpaqueRegions(
-            uint32_t(marginFor(params)));
         state.localBounds = KWin::RectF(); // force bounds set below
+        state.lastMargin = -1.0f; // force margin set below
+    }
+    // Repaint-expansion margin follows the CURRENT kind and
+    // slider: it used to be set once at creation, when geometry
+    // may not have settled and the cached kind was still
+    // GenericWindow -- and a Clear<->Tinted drag changes blur,
+    // hence margin, with no re-registration at all.
+    const float margin = marginFor(applyTintScale(
+        applyOverrides(presetFor(state.kind), m_overrides),
+        m_tintScale, m_overrides));
+    if (margin != state.lastMargin) {
+        state.lastMargin = margin;
+        state.sceneItem->setPixelsToExpandRepaintsBelowOpaqueRegions(
+            uint32_t(margin));
     }
     // WINDOW-LOCAL bounds. updateGeometry() intersects these with
     // windowContainer()->rect() == (0,0,w,h); global frameGeometry
@@ -749,8 +766,9 @@ void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
                 if (cache.loaded && cache.rects.empty())
                     continue;
             }
-            const GlassParams params = applyOverrides(
-                presetFor(kind), m_overrides);
+            const GlassParams params = applyTintScale(
+                applyOverrides(presetFor(kind), m_overrides),
+                m_tintScale, m_overrides);
             const qreal margin = marginFor(params);
             const KWin::RectF geo = w->frameGeometry();
             const KWin::Rect expanded(
@@ -898,7 +916,8 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
     const std::string_view stem = rectFileStemFor(kind);
     if (stem.empty()) {
         cache.rects.clear(); cache.radii.clear();
-        cache.mtime = QDateTime(); cache.geo = QSizeF();
+        cache.mtime = QDateTime(); cache.size = -1;
+        cache.geo = QSizeF();
         cache.loaded = true;
         return cache;
     }
@@ -913,7 +932,8 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
     const QFileInfo info(path);
     if (!info.exists()) {
         cache.rects.clear(); cache.radii.clear();
-        cache.mtime = QDateTime(); cache.geo = QSizeF();
+        cache.mtime = QDateTime(); cache.size = -1;
+        cache.geo = QSizeF();
         cache.loaded = true;
         return cache;
     }
@@ -925,9 +945,10 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
     // the surface resizes (Search height springs with results)
     // even if the file does not.
     if (cache.loaded && info.lastModified() == cache.mtime
-        && geoSize == cache.geo)
+        && info.size() == cache.size && geoSize == cache.geo)
         return cache;
     cache.mtime = info.lastModified();
+    cache.size = info.size();
     cache.geo = geoSize;
     cache.loaded = true;
     QFile f(path);
@@ -978,11 +999,25 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         && window->frameGeometry().height() <= 40.0) {
         return false;
     }
-    GlassParams params = applyOverrides(presetFor(kind), m_overrides);
-    if (params.displaced && m_displacedThisFrame >= m_maxDisplaced) {
-        // Perf budget: beyond N displaced surfaces, degrade this one
-        // to Tier A frost for this frame (preset blur kept: raising
-        // it made the fallback pricier than the lens).
+    if (opacity <= 0.001f) {
+        // Fully faded (exit transition done): capturing and
+        // blurring a backdrop to composite at alpha 0 is pure
+        // waste on the compositor thread.
+        return false;
+    }
+    GlassParams params = applyTintScale(
+        applyOverrides(presetFor(kind), m_overrides),
+        m_tintScale, m_overrides);
+    if (params.displaced && !budgetExemptKind(kind)
+        && m_displacedThisFrame >= m_maxDisplaced) {
+        // Perf budget: beyond N counted displaced surfaces,
+        // degrade this one to Tier A frost for this frame
+        // (preset blur kept: raising it made the fallback
+        // pricier than the lens). Foreground panels/menus are
+        // exempt (glassparams budgetExemptKind): draw order is
+        // bottom-up, so the Dock consumed the budget first and
+        // the dropdown/Search/CC the user just opened lost its
+        // lens to a background surface.
         params = frostFallback(params);
     }
 
@@ -1100,10 +1135,19 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         KWin::GLFramebuffer::popFramebuffer();
     };
 
+    // Slider scales the veil; RT/IC floors hold (glassparams).
+    // Computed before the Kawase chain: a solid tint (Reduce
+    // Transparency) hides the backdrop except the 1px AA mask
+    // edge, so blurring it first is pure cost -- composite
+    // straight from the capture.
+    const bool darkAppearance = m_darkAppearance || m_darkTint;
+    const float tint = effectiveTint(params, m_overrides,
+                                     m_tintScale, darkAppearance);
+    const bool solidTint = tint >= 0.999f;
     KWin::GLTexture *srcTex = capture->texture.get();
     QSize levelSize = captureSize;
     int usedLevels = 0;
-    for (int i = 0; i < levels; ++i) {
+    for (int i = 0; !solidTint && i < levels; ++i) {
         levelSize = QSize(std::max(1, levelSize.width() / 2),
                           std::max(1, levelSize.height() / 2));
         Target *level = acquireTarget(levelSize);
@@ -1119,7 +1163,11 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         runPass(m_kawaseUp.get(), srcTex, *levelTargets[i], offset);
         srcTex = levelTargets[i]->texture.get();
     }
-    runPass(m_kawaseUp.get(), srcTex, *blurred, offset);
+    KWin::GLTexture *compositeTex = capture->texture.get();
+    if (!solidTint) {
+        runPass(m_kawaseUp.get(), srcTex, *blurred, offset);
+        compositeTex = blurred->texture.get();
+    }
 
     // 3. Composite over the surface rect, clipped to the repaint region
     // so we never paint over windows above that aren't repainting.
@@ -1143,8 +1191,6 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                     ? m_cornerRadiusPx
                                     : cornerRadiusFor(kind))
             * float(scale);
-        // Slider scales the veil; RT/IC floors hold (glassparams).
-        const float tint = effectiveTint(params, m_overrides, m_tintScale);
         // Clear material: neutral white veil, wallpaper supplies
         // the colour. Only the firmed/solid legibility surfaces
         // (Increase Contrast / Reduce Transparency) take an
@@ -1153,7 +1199,6 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         // required legacy DarkTint, which the profile ships off
         // for Clear, so RT in dark mode composited solid white
         // behind the pills.
-        const bool darkAppearance = m_darkAppearance || m_darkTint;
         const TintColour tc = tintColourFor(m_overrides, darkAppearance);
         const QVector4D tintColor(tc.r, tc.g, tc.b, tint);
         shader->setUniform(
@@ -1264,7 +1309,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                        float(geo.y() + geo.height())),
              QVector2D(u1, v1)},
         }};
-        blurred->texture->bind();
+        compositeTex->bind();
         const QSize fbSize = renderTarget.transformedSize();
         glEnable(GL_SCISSOR_TEST);
         for (const KWin::Rect &rect : deviceRegion.rects()) {
@@ -1311,7 +1356,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
             vbo->render(GL_TRIANGLE_STRIP);
         }
         glDisable(GL_SCISSOR_TEST);
-        blurred->texture->unbind();
+        compositeTex->unbind();
     }
     KWin::GLFramebuffer::popFramebuffer();
 
@@ -1328,7 +1373,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     glViewport(viewportWas[0], viewportWas[1], viewportWas[2],
                viewportWas[3]);
 
-    if (params.displaced) {
+    if (params.displaced && !budgetExemptKind(kind)) {
         ++m_displacedThisFrame;
     }
     if (!m_loggedRender) {

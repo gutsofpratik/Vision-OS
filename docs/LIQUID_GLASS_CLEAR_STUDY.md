@@ -209,3 +209,26 @@ tint never reach uniforms), marker/rect paths + pill uniform
 names cached/static (per-frame QString allocs on the compositor
 thread gone), marker/rect-stem tables pure + logic-tested.
 VM/video verdict owed.
+Batch Dec 19 (next): foreground keeps the lens, slider drives
+material, stale identity hygiene. Draw order is bottom-up, so
+the always-on Dock consumed the displaced budget first and the
+dropdown/Search/CC the user just opened degraded to frost;
+user-opened panels/menus are now budget-exempt (budget still
+caps Dock/banners/capsules). The Clear<->Tinted slider scaled
+only the veil -- Tinted kept Clear saturation/blur under a
+firmer white wash; applyTintScale now mutes saturation toward
+1.15 and firms frost toward Tinted, thins frost clearer than
+Clear, and drops blur under Reduce Transparency (solid hides
+the backdrop; the Kawase chain is skipped entirely at solid
+tint, and a fully faded surface captures nothing). Light-mode
+veil firms 1.25x in the effect, mirroring the QML light veil.
+Shell clears stale glass-rects/marker files at startup (a
+crashed previous session bent/masked the first frame), centre
+marker cached like overlay, rect JSON cached only after a
+successful commit, NaN glassAlpha cannot poison kwinrc.
+Effect rect/marker cache keys gained file size (ms mtime hid
+fast switches), scene margin follows current kind/slider.
+scripts/check-effect.sh assertions were stale (pre-Clear
+bezel/rim, old Tier A blur) and failed against shipped
+presets; fixed and expanded to the new pure functions.
+VM/video verdict owed.
