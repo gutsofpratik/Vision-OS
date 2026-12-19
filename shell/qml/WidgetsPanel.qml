@@ -46,6 +46,10 @@ Window {
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 372; height: 720
     property bool editing: false
+    // Layout changes recreate card delegates (array model), so
+    // a keyboard-activated grip would lose focus on every move:
+    // remember which widget's grip to refocus on recreation.
+    property string pendingGripFocus: ""
     property var layout: []
     property string clockText: ""
     property string dateText: ""
@@ -384,18 +388,51 @@ Window {
                                 Component.onCompleted:
                                     win.enteredIds[card.modelData.id] = true
                                 radius: 22; color: Theme.card
-                                border.width: 1
-                                border.color: win.dragId === card.modelData.id
-                                              ? Theme.accent : Theme.hairline
+                                border.width: card.activeFocus ? 2 : 1
+                                border.color: card.activeFocus
+                                              ? Theme.focusRing
+                                              : win.dragId === card.modelData.id
+                                                ? Theme.accent
+                                                : Theme.hairline
                                 // Long-press enters edit mode (mac jiggle
                                 // entry); drag/remove live there.
+                                // The weather card is the panel's one
+                                // click-to-open card and was mouse-only
+                                // despite its Accessible.Button role:
+                                // Tab-focusable under Keyboard
+                                // navigation (not while editing, where
+                                // the mouse route is off too and the
+                                // pill buttons own the keys), Space/
+                                // Return/keypad-Enter and Accessible
+                                // press open Weather. Guarded on the
+                                // card's own activeFocus so a focused
+                                // edit pill inside cannot double-fire.
+                                activeFocusOnTab:
+                                    card.modelData.id === "weather"
+                                    && !win.editing
+                                    && Theme.keyboardNavigation
+                                function activate() {
+                                    if (card.modelData.id === "weather"
+                                            && !win.editing)
+                                        Apps.launchExec("glass-weather")
+                                }
+                                Accessible.onPressAction: card.activate()
+                                Keys.onSpacePressed: event => {
+                                    if (card.activeFocus) {
+                                        card.activate()
+                                        event.accepted = true } }
+                                Keys.onReturnPressed: event => {
+                                    if (card.activeFocus) {
+                                        card.activate()
+                                        event.accepted = true } }
+                                Keys.onEnterPressed: event => { // keypad
+                                    if (card.activeFocus) {
+                                        card.activate()
+                                        event.accepted = true } }
                                 MouseArea { anchors.fill: parent; z: -1
                                     enabled: !win.editing
                                     onPressAndHold: win.editing = true
-                                    onClicked: if (card.modelData.id
-                                                   === "weather")
-                                                   Apps.launchExec(
-                                                       "glass-weather") }
+                                    onClicked: card.activate() }
                                 Accessible.role: card.modelData.id
                                                  === "weather"
                                                  ? Accessible.Button
@@ -551,38 +588,97 @@ Window {
                                 // Remove badge (edit mode): removes the
                                 // widget from the panel, persisted;
                                 // re-add from "Removed widgets" below.
-                                Rectangle { visible: win.editing
+                                Rectangle { id: removeBadge
+                                    visible: win.editing
                                     anchors.left: parent.left
                                     anchors.top: parent.top
                                     anchors.leftMargin: -6
                                     anchors.topMargin: -6
                                     width: 22; height: 22; radius: 11
                                     color: Theme.glassStrong
-                                    border.color: Theme.hairline
-                                    border.width: 1
+                                    border.color: removeBadge.activeFocus
+                                                  ? Theme.focusRing
+                                                  : Theme.hairline
+                                    border.width: removeBadge.activeFocus
+                                                  ? 2 : 1
+                                    activeFocusOnTab:
+                                        Theme.keyboardNavigation
+                                    function activate() {
+                                        win.mutate(card.modelData.id,
+                                            function(w) {
+                                                w.visible = false })
+                                        // The card (and this badge)
+                                        // is recreated away; land
+                                        // focus on Edit/Done instead
+                                        // of stranding it.
+                                        Qt.callLater(function() {
+                                            editPill.forceActiveFocus()
+                                        }) }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: "Remove "
                                                      + card.modelData.title
+                                    Accessible.onPressAction:
+                                        removeBadge.activate()
+                                    Keys.onSpacePressed:
+                                        removeBadge.activate()
+                                    Keys.onReturnPressed:
+                                        removeBadge.activate()
+                                    Keys.onEnterPressed:
+                                        removeBadge.activate() // keypad
                                     SystemIcon { anchors.centerIn: parent
                                         name: "minus"; width: 12; height: 12
                                         color: Theme.text }
                                     MouseArea { anchors.fill: parent
                                         anchors.margins: -6
-                                        onClicked: win.mutate(
-                                            card.modelData.id,
-                                            function(w) {
-                                                w.visible = false }) } }
+                                        onClicked:
+                                            removeBadge.activate() } }
                                 // Drag grip (edit mode): drag vertically
                                 // to reorder; drop persists the layout.
-                                Item { visible: win.editing
+                                Item { id: grip
+                                    visible: win.editing
                                     anchors.right: parent.right
                                     anchors.top: parent.top
                                     anchors.rightMargin: 8
                                     anchors.topMargin: 8
                                     width: 34; height: 26
+                                    activeFocusOnTab:
+                                        Theme.keyboardNavigation
+                                    // Keyboard/Accessible press cannot
+                                    // drag: it moves the widget one
+                                    // slot down (a no-op at the end);
+                                    // the Up/Down pills move either
+                                    // way. Ring drawn as an outline
+                                    // since the grip has no plate.
+                                    function activate() {
+                                        if (card.index
+                                                >= win.shown().length - 1)
+                                            return // already last
+                                        win.pendingGripFocus =
+                                            card.modelData.id
+                                        win.move(card.modelData.id, 1) }
+                                    Component.onCompleted: {
+                                        if (win.pendingGripFocus
+                                                === card.modelData.id) {
+                                            win.pendingGripFocus = ""
+                                            grip.forceActiveFocus() } }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: "Drag to reorder "
                                                      + card.modelData.title
+                                    Accessible.description:
+                                        "Press to move down. "
+                                        + "Up and Down buttons "
+                                        + "also reorder."
+                                    Accessible.onPressAction:
+                                        grip.activate()
+                                    Keys.onSpacePressed: grip.activate()
+                                    Keys.onReturnPressed: grip.activate()
+                                    Keys.onEnterPressed:
+                                        grip.activate() // keypad
+                                    Rectangle { anchors.fill: parent
+                                        radius: 8; color: "transparent"
+                                        border.color: Theme.focusRing
+                                        border.width: 2
+                                        visible: grip.activeFocus }
                                     Column { anchors.centerIn: parent
                                              spacing: 3
                                         Repeater { model: 3
