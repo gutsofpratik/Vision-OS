@@ -87,6 +87,9 @@ VtGrid& VtGrid::operator=(const VtGrid& o) {
     m_scrollTop = o.m_scrollTop; m_scrollBottom = o.m_scrollBottom;
     m_alt = o.m_alt; m_wrapPending = o.m_wrapPending;
     m_wrapMode = o.m_wrapMode; m_cursorVisible = o.m_cursorVisible;
+    m_mouseMode = o.m_mouseMode; m_sgrMouse = o.m_sgrMouse;
+    m_bracketedPaste = o.m_bracketedPaste;
+    m_focusReporting = o.m_focusReporting;
     m_pen = o.m_pen; m_savedPen = o.m_savedPen;
     m_state = o.m_state; m_csi = o.m_csi; m_osc = o.m_osc;
     m_events = o.m_events; m_marks = o.m_marks;
@@ -450,9 +453,66 @@ void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
             if (v == 25) m_cursorVisible = on;
             else if (v == 7) m_wrapMode = on;
             else if (v == 1049 || v == 47 || v == 1047) setAlternate(on);
+            else if (v == 1000 || v == 1002 || v == 1003) {
+                // Highest tracking mode wins; turning one off only
+                // drops to off when it was the active mode (apps
+                // commonly reset 1002+1006 together on exit).
+                const int next = on ? qMax(m_mouseMode, v)
+                                    : (m_mouseMode == v ? 0 : m_mouseMode);
+                if (next != m_mouseMode) {
+                    m_mouseMode = next; m_events.modesChanged = true;
+                }
+            } else if (v == 1006) {
+                if (m_sgrMouse != on) {
+                    m_sgrMouse = on; m_events.modesChanged = true;
+                }
+            } else if (v == 2004) {
+                if (m_bracketedPaste != on) {
+                    m_bracketedPaste = on; m_events.modesChanged = true;
+                }
+            } else if (v == 1004) {
+                if (m_focusReporting != on) {
+                    m_focusReporting = on; m_events.modesChanged = true;
+                }
+            }
         } } break;
     default: break; // modes/reports we do not implement: consumed
     }
+}
+QByteArray VtGrid::encodeMouse(int button, bool pressed, bool motion,
+                               int col, int row, int modifiers) const {
+    if (m_mouseMode == 0) return QByteArray();
+    const bool wheel = button >= 64;
+    if (motion && !wheel) {
+        if (m_mouseMode == 1000) return QByteArray();
+        // 1002 reports motion only while a button is held; the
+        // caller passes pressed=true for drag, false for hover.
+        if (m_mouseMode == 1002 && !pressed) return QByteArray();
+    }
+    col = qBound(1, col, m_cols);
+    row = qBound(1, row, m_rows);
+    int b = button + (modifiers & 0x1c) + (motion ? 32 : 0);
+    if (m_sgrMouse) {
+        return QByteArray("\x1b[<") + QByteArray::number(b) + ';'
+            + QByteArray::number(col) + ';' + QByteArray::number(row)
+            + (pressed || wheel || motion ? 'M' : 'm');
+    }
+    // X10/normal encoding: single bytes offset by 32, release is
+    // button 3, coordinates saturate at 223 (255 - 32).
+    if (!pressed && !wheel && !motion) b = 3 + (modifiers & 0x1c);
+    QByteArray out("\x1b[M");
+    out.append(char(32 + qMin(b, 223)));
+    out.append(char(32 + qMin(col, 223)));
+    out.append(char(32 + qMin(row, 223)));
+    return out;
+}
+QByteArray VtGrid::encodePaste(const QString& text) const {
+    QString clean = text;
+    clean.remove(QStringLiteral("\x1b[201~"));
+    clean.remove(QStringLiteral("\x1b[200~"));
+    if (!m_bracketedPaste) return clean.toUtf8();
+    return QByteArray("\x1b[200~") + clean.toUtf8()
+        + QByteArray("\x1b[201~");
 }
 void VtGrid::oscDispatch(const QString& osc) {
     const int semi = osc.indexOf(QLatin1Char(';'));
