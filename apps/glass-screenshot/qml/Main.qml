@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
+import QtQuick.Dialogs
 import GlassUI
 import GlassScreenshot
 // Screenshot — full screen, window or region capture with an optional
@@ -9,7 +10,8 @@ import GlassScreenshot
 // Esc cancels — Preview grammar), each saved as a separate copy, and
 // recent captures from the save folder. The Options popover (macOS
 // Screenshot grammar) picks Save to (Pictures/Desktop/Documents/
-// Downloads), Include Mouse Pointer and Copy after capture — all
+// Downloads/Other Folder…), Include Mouse Pointer and Copy after
+// capture — all
 // persisted by the backend; annotated/cropped copies still land
 // beside their source. The original capture is never modified.
 GlassWindow {
@@ -978,7 +980,10 @@ GlassWindow {
                onActivated: win.startCapture() }
 
     // ---- Options popover (macOS Screenshot Options grammar) ----
-    GlassPopover { id: optionsPopover; panelWidth: 308; panelHeight: 330
+    FolderDialog { id: customFolderDialog
+        title: qsTr("Choose a folder for screenshots")
+        onAccepted: Shot.setCustomSaveFolder(selectedFolder) }
+    GlassPopover { id: optionsPopover; panelWidth: 308; panelHeight: 368
         Column { width: parent.width; spacing: 4
             Text { text: qsTr("Save to"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
@@ -1020,6 +1025,33 @@ GlassWindow {
                                 hoverEnabled: true
                                 onClicked: Shot.setSaveLocation(
                                     locRow.modelData.key) } } }
+            Rectangle { id: otherFolderRow
+                width: parent.width; height: 34; radius: 8
+                objectName: "localFocus"
+                activeFocusOnTab: true
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Other Folder…")
+                Keys.onSpacePressed: customFolderDialog.open()
+                Keys.onReturnPressed: customFolderDialog.open()
+                border.width: otherFolderRow.activeFocus ? 2 : 0
+                border.color: Theme.accent
+                color: otherArea.containsMouse ? Theme.hover : "transparent"
+                Text { anchors.left: parent.left; anchors.leftMargin: 30
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Other Folder…"); color: Theme.text
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout }
+                Text { anchors.right: parent.right; anchors.rightMargin: 8
+                       anchors.verticalCenter: parent.verticalCenter
+                       width: 150; elide: Text.ElideLeft
+                       horizontalAlignment: Text.AlignRight
+                       text: Shot.customDir; color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.subhead }
+                MouseArea { id: otherArea; anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: { optionsPopover.close()
+                                         customFolderDialog.open() } } }
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
             Item { width: parent.width; height: 38
