@@ -4,29 +4,26 @@ import QtQml
 import QtQuick.Window
 import GlassShell
 import GlassUI as GlassUI
-// Control Centre, composed to the reference: clear translucent glass
-// panel (~340px, wallpaper through, no grey slab). Row 1: Wi-Fi capsule
-// (blue circle + white glyph when ON, grey OFF, name + status) beside a
-// tall Now Playing card spanning rows 1-2 (artwork tile, title, artist,
-// prev/play/next). Row 2 under Wi-Fi: two large glyph-only circles
-// (Bluetooth, Nearby). Row 3: Focus capsule + Stage/Mirroring circles.
-// Display and Sound are cards with the label INSIDE top-left and the
-// slider (small glyph / thick filled track / oval knob / large glyph)
-// inside the same card; Sound adds a round AirPlay button at the right.
-// Then four glyph-only quick circles and a centred Edit Controls
-// capsule. Short click toggles; HOLD Wi-Fi/Bluetooth/Nearby(=Hotspot)/
-// Mirroring replaces the panel content with that control's settings
-// (everything else hidden, left-to-right slide, back/Esc returns) —
-// never a card inside the panel. Blue ON / grey OFF, white filled
-// circles for ON connectivity, thin white hairline, no coloured curve.
-// Missing backend = dimmed honest "Not available", never fake ON.
+// Control Centre, frame-measured (v1 1:30 + v2 2:34 light /
+// 3:06 dark, full-res crops): NO panel slab, pieces float on
+// wallpaper, clear glass + WHITE ink in BOTH modes (Dark does
+// not darken CC). Grid ~292 wide: left pills 150x60 (Wi-Fi /
+// Bluetooth / AirDrop, disc+name+Off), right Now Playing card
+// 132x130 spanning rows 1-2, Stage + Screen Mirroring circles
+// 60 under it aligned with AirDrop, then Dark Mode (white
+// disc when on) + Screenshot circles + Focus/Do Not Disturb
+// pill, Display + Sound slider cards 74 tall (label only, no
+// status text), centred Edit Controls pill. Nothing else:
+// no quick-circle row, no Open Music link, no Not-available
+// labels. Short click toggles; HOLD replaces panel content
+// with that control's settings (back/Esc returns).
 Window {
     id: win
     objectName: "controlcentre"; property bool open: ShellState.controlCentreOpen
     visible: open || panel.opacity > 0.01; color: "transparent"
     flags: Qt.FramelessWindowHint
     // Video block is ~15.6% of screen width; 324 (picker 640).
-    width: win.view === "add" ? 640 : 324
+    width: win.view === "add" ? 640 : 347
     Behavior on width { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
@@ -105,7 +102,7 @@ Window {
     readonly property var catalogue: [
         { key: "wifi", label: "Wi-Fi", icon: "wifi", cat: "Connectivity" },
         { key: "bluetooth", label: "Bluetooth", icon: "bluetooth", cat: "Connectivity" },
-        { key: "nearby", label: "Nearby", icon: "nearby", cat: "Connectivity" },
+        { key: "nearby", label: "AirDrop", icon: "nearby", cat: "Connectivity" },
         { key: "mirror", label: "Screen Mirroring", icon: "mirror", cat: "Connectivity" },
         { key: "focus", label: "Focus", icon: "focus", cat: "Focus" },
         { key: "dark", label: "Dark Mode", icon: "appearance", cat: "Display & Brightness" },
@@ -161,7 +158,7 @@ Window {
     // kind/tint API; rendering is MacTahoe symbolic via GlassUI.GlassIcon.
     component Glyph: GlassUI.GlassIcon {
         property string kind: "music"
-        property color tint: Theme.text
+        property color tint: Theme.ccInk
         name: kind
         color: tint
         width: 24; height: 24
@@ -173,10 +170,10 @@ Window {
         property string editKey: ""
         property string editName: ""
         visible: win.editing && editKey !== ""
-        z: 5; width: 22; height: 22; radius: 11
+        z: 5; width: 21; height: 21; radius: 11
         x: -6; y: -6
         color: Theme.glassStrong
-        border.color: activeFocus ? Theme.focusRing : Theme.hairline
+        border.color: activeFocus ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
         border.width: activeFocus ? 1 : 1
         activeFocusOnTab: Theme.keyboardNavigation && visible
         Accessible.role: Accessible.Button
@@ -186,7 +183,7 @@ Window {
         Keys.onReturnPressed: win.setShown(editKey, false)
         Keys.onEnterPressed: win.setShown(editKey, false)
         GlassUI.GlassIcon { anchors.centerIn: parent; name: "minus"
-            width: 12; height: 12; color: Theme.text }
+            width: 12; height: 12; color: Theme.ccInk }
         MouseArea { anchors.fill: parent; anchors.margins: -6
             onClicked: win.setShown(parent.editKey, false) }
     }
@@ -205,15 +202,18 @@ Window {
         property string name: ""
         property string description: ""
         property string editKey: ""
+        property bool whiteDisc: false
+        property bool bareDisc: false
         signal clicked()
         signal held()
-        width: 52; height: 52; radius: width / 2
+        width: 60; height: 60; radius: width / 2
         // Press/hover = full white inversion (video 01:15/01:30),
         // not a wash; ON keeps its blue/white-disc fill.
-        color: circ.on && circ.available ? Theme.accent
+        color: circ.on && circ.available
+               ? (circ.whiteDisc ? "white" : Theme.accent)
                : circArea.containsMouse && !win.editing
-                 ? "white" : Theme.card
-        border.color: circ.activeFocus ? Theme.focusRing : Theme.hairline
+                 ? "white" : Theme.ccGlass
+        border.color: circ.activeFocus ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
         border.width: circ.activeFocus ? 1 : 1
         opacity: circ.available ? 1.0 : 0.55
         scale: circArea.pressed ? Theme.pressScale : 1.0
@@ -277,10 +277,11 @@ Window {
             circDwellAnim.stop(); circ.dwellProgress = 0
             circ.dwellDone = false
         }
-        property color glyphColor: circ.on && circ.available ? "white"
+        property color glyphColor: circ.on && circ.available
+            ? (circ.whiteDisc ? "#1c1c20" : "white")
             : circArea.containsMouse && !win.editing
-              ? Theme.accent
-              : (circ.available ? Theme.text : Theme.muted)
+              ? "#1c1c20"
+              : (circ.available ? Theme.ccInk : Theme.ccMuted)
         Item { anchors.fill: parent
             scale: circ.on && circ.available ? 1.0 : 0.9
             Behavior on scale { enabled: !Theme.reduceMotion
@@ -356,9 +357,9 @@ Window {
         property bool whiteDisc: false
         signal clicked()
         signal held()
-        height: 52; radius: height / 2
-        color: tileArea.containsMouse ? Theme.cardHover : Theme.card
-        border.color: tile.activeFocus ? Theme.focusRing : Theme.hairline
+        height: 60; radius: height / 2
+        color: tileArea.containsMouse ? Theme.ccGlassHover : Theme.ccGlass
+        border.color: tile.activeFocus ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
         border.width: tile.activeFocus ? 1 : 1
         opacity: tile.available ? 1.0 : 0.62
         scale: tileArea.pressed ? Theme.pressScale : 1.0
@@ -409,35 +410,39 @@ Window {
             tileDwellAnim.stop(); tile.dwellProgress = 0
             tile.dwellDone = false
         }
-        Rectangle { id: circle; width: 36; height: 36; radius: 18
+        Rectangle { id: circle; width: 39; height: 39; radius: 20
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             color: tile.on && tile.available
                    ? (tile.whiteDisc ? "white" : Theme.accent)
-                   : Theme.off
-            border.color: Theme.hairline; border.width: 1
+                   : tile.bareDisc ? "transparent" : Theme.ccOffDisc
+            border.color: Qt.rgba(1,1,1,0.18); border.width: 1
             scale: tile.on && tile.available ? 1.0 : 0.92
             Behavior on scale { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+            Rectangle { visible: !tile.on && !tile.bareDisc
+                anchors.centerIn: parent; width: 26; height: 2
+                radius: 1; rotation: -45; color: Theme.ccInk; z: 2 }
             GlassUI.GlassIcon { anchors.centerIn: parent; name: tile.icon
                    weight: tile.on && tile.available ? "fill" : "bold"
                    width: 21; height: 21
                    color: tile.on && tile.available
-                          ? (tile.whiteDisc ? Theme.text : "white")
-                          : (tile.available ? Theme.text : Theme.muted) } }
+                          ? (tile.whiteDisc ? Theme.accent : "white")
+                          : (tile.available ? Theme.ccInk : Theme.ccMuted) } }
         Column { anchors.left: circle.right; anchors.leftMargin: 10
                  anchors.right: parent.right; anchors.rightMargin: 8
                  anchors.verticalCenter: parent.verticalCenter; spacing: 1
-            Text { text: tile.label; color: Theme.text; elide: Text.ElideRight
+            Text { text: tile.label; color: Theme.ccInk
+                   wrapMode: Text.Wrap; maximumLineCount: 2
                    Accessible.ignored: true // name/description on tile
                    width: parent.width
-                   font.family: Theme.font; font.pixelSize: 13; font.bold: true }
+                   font.family: Theme.font; font.pixelSize: 16; font.bold: true }
             Text { text: tile.subtitle; visible: tile.subtitle !== ""
                    Accessible.ignored: true
-                   color: Theme.muted; elide: Text.ElideRight; width: parent.width
-                   font.family: Theme.font; font.pixelSize: Theme.callout } }
+                   color: Theme.ccMuted; elide: Text.ElideRight; width: parent.width
+                   font.family: Theme.font; font.pixelSize: 14 } }
         Loader { width: 50; height: 50
             x: 6; anchors.verticalCenter: parent.verticalCenter
             active: tile.holdP > 0.01
@@ -461,7 +466,7 @@ Window {
         GlassUI.GlassIcon { name: "chevron-right"; width: 14; height: 14
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
-            color: Theme.muted
+            color: Theme.ccMuted
             opacity: tile.holdable && tileArea.containsMouse
                      && !win.editing ? 1 : 0
             Behavior on opacity { NumberAnimation {
@@ -515,7 +520,7 @@ Window {
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
-        anchors.fill: parent; anchors.margins: 6; anchors.topMargin: 34
+        anchors.fill: parent; anchors.margins: 6; anchors.topMargin: 39
 
         Item { id: viewport; anchors.fill: parent; clip: true
             // Main pane slides left out; detail slides in from the right.
@@ -539,14 +544,14 @@ Window {
                 Behavior on opacity { NumberAnimation {
                     duration: Theme.reduceMotion ? 0 : 240
                     easing.type: Easing.OutQuint } }
-                Column { id: mainCol; anchors.fill: parent; anchors.margins: 10; spacing: 8
+                Column { id: mainCol; anchors.fill: parent; anchors.margins: 10; spacing: 12
                     // Rows 1-2: Wi-Fi + Bluetooth/Nearby circles left,
                     // tall Now Playing card right spanning both rows.
-                    Row { id: rowTop; width: parent.width; spacing: 8
+                    Row { id: rowTop; width: parent.width; spacing: 15
                         opacity: win.stages[0]
                         transform: Translate { y: (1 - win.stages[0]) * 12 }
-                        Column { id: leftTop; spacing: 8
-                            width: 152
+                        Column { id: leftTop; spacing: 12
+                            width: 153
                             Capsule { width: parent.width
                                 visible: win.isShown("wifi")
                                 editKey: "wifi"
@@ -574,60 +579,33 @@ Window {
                                        : "Bluetooth couldn't change")
                                     : "Bluetooth isn't available"
                                 onHeld: win.view = "bluetooth" }
-                            // Nearby: no sharing backend yet — honest
+                            // AirDrop: no sharing backend yet — honest
                             // unavailable. HOLD opens Hotspot.
                             Capsule { width: parent.width
                                 visible: win.isShown("nearby")
                                 editKey: "nearby"
-                                label: "Nearby"; icon: "nearby"
+                                label: "AirDrop"; icon: "nearby"
                                 holdable: true
                                 on: false; available: false
                                 subtitle: "Off"
-                                onClicked: win.status =
-                                    "Nearby sharing isn't available yet"
+                                onClicked: win.view = "hotspot"
                                 onHeld: win.view = "hotspot" }
-                            Row { spacing: 8
-                                visible: win.isShown("stage")
-                                          || win.isShown("mirror")
-                                CircleBtn { width: 52; height: 52
-                                    visible: win.isShown("stage")
-                                    editKey: "stage"
-                                    glyph: "stage"
-                                    name: "Stage"
-                                    description: win.stageOn
-                                        ? "On. Recent-apps strip on the desktop."
-                                        : "Off"
-                                    on: win.stageOn
-                                    onClicked: {
-                                        ShellPrefs.sharedSet(
-                                            "customize/desktop-dock-stage-manager",
-                                            !win.stageOn)
-                                        win.loadPrefs() } }
-                                CircleBtn { width: 52; height: 52
-                                    visible: win.isShown("mirror")
-                                    editKey: "mirror"
-                                    glyph: "mirror"; holdable: true
-                                    name: "Screen mirroring"
-                                    description: "Not available. Hold, or press Right when focused, for Screen Cast."
-                                    on: false; available: false
-                                    onClicked: win.status =
-                                        "Screen mirroring isn't available yet"
-                                    onHeld: win.view = "cast" }
-                            }
                         }
                         // Now Playing: live MPRIS backend (src/mpris.*,
                         // org.mpris.MediaPlayer2.* on the session bus).
                         // No player = honest "Nothing playing" + Open
                         // Music; a player shows its real title/artist/
                         // artwork and transport drives that player.
+                        Column { id: rightTop; spacing: 12
+                            width: parent.width - leftTop.width - 10
                         Rectangle { id: nowPlaying
                             property bool glassPill: true
                             visible: win.isShown("nowplaying")
-                            width: parent.width - leftTop.width - 8
-                            height: leftTop.height
-                            radius: Theme.radiusControlCard; color: Theme.card
+                            width: parent.width
+                            height: 132
+                            radius: 27; color: Theme.ccGlass
                             border.color: nowPlaying.activeFocus
-                                ? Theme.focusRing : Theme.hairline
+                                ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
                             border.width: nowPlaying.activeFocus ? 1 : 1
                             Accessible.role: Accessible.Button
                             Accessible.name: Mpris.available
@@ -643,20 +621,21 @@ Window {
                             Keys.onReturnPressed: nowPlaying.activate()
                             Keys.onEnterPressed: nowPlaying.activate()
                             function activate() {
+                                if (win.editing) return
                                 if (Mpris.available) {
                                     if (Mpris.canPlayPause) Mpris.playPause()
                                     else win.status =
                                         "This player can't play or pause"
                                 } else { ShellState.closeOverlays()
                                          Apps.launchExec("glass-music") } }
-                            GlassEdge { anchors.fill: parent; radius: Theme.radiusControlCard }
+                            GlassEdge { anchors.fill: parent; radius: 21 }
                             MinusBadge { editKey: "nowplaying"
                                          editName: "Now Playing" }
                             Column { anchors.fill: parent; anchors.margins: 12
                                      spacing: 6
                                 Rectangle { width: 46; height: 46; radius: 11
-                                    color: Theme.off; clip: true
-                                    border.color: Theme.hairline; border.width: 1
+                                    color: Theme.ccOffDisc; clip: true
+                                    border.color: Qt.rgba(1,1,1,0.18); border.width: 1
                                     Image { id: artImg; anchors.fill: parent
                                         source: Mpris.artUrl
                                         fillMode: Image.PreserveAspectCrop
@@ -671,7 +650,7 @@ Window {
                                            ? "Not Playing"
                                            : Mpris.title !== "" ? Mpris.title
                                            : "Unknown title"
-                                       color: Theme.text; elide: Text.ElideRight
+                                       color: Theme.ccInk; elide: Text.ElideRight
                                        width: parent.width
                                        font.family: Theme.font; font.pixelSize: 13
                                        font.bold: Mpris.available }
@@ -680,7 +659,7 @@ Window {
                                            : Mpris.artist !== "" ? Mpris.artist
                                            : Mpris.album !== "" ? Mpris.album
                                            : Mpris.playerName
-                                       color: Theme.muted
+                                       color: Theme.ccMuted
                                        elide: Text.ElideRight
                                        width: parent.width
                                        font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -742,6 +721,7 @@ Window {
                                             Keys.onEnterPressed:
                                                 transport.activate()
                                             function activate() {
+                                                if (win.editing) return
                                                 if (!transport.usable) {
                                                     win.status = Mpris.available
                                                         ? "That control isn't available for this player"
@@ -770,7 +750,8 @@ Window {
                                                 width: transport.modelData === "play"
                                                        ? 24 : 21
                                                 height: width
-                                                tint: Theme.text }
+                                                weight: "fill"
+                                                tint: Theme.ccInk }
                                             MouseArea { id: transportArea
                                                 anchors.fill: parent
                                                 anchors.margins: -4
@@ -784,22 +765,51 @@ Window {
                                     ShellState.closeOverlays()
                                     Apps.launchExec("glass-music") } }
                         }
+                            Row { spacing: 15
+                                visible: win.isShown("stage")
+                                          || win.isShown("mirror")
+                                CircleBtn { width: 60; height: 60
+                                    visible: win.isShown("stage")
+                                    editKey: "stage"
+                                    glyph: "stage"
+                                    name: "Stage"
+                                    description: win.stageOn
+                                        ? "On. Recent-apps strip on the desktop."
+                                        : "Off"
+                                    on: win.stageOn
+                                    onClicked: {
+                                        ShellPrefs.sharedSet(
+                                            "customize/desktop-dock-stage-manager",
+                                            !win.stageOn)
+                                        win.loadPrefs() } }
+                                CircleBtn { width: 60; height: 60
+                                    visible: win.isShown("mirror")
+                                    editKey: "mirror"
+                                    glyph: "mirror"; holdable: true
+                                    name: "Screen mirroring"
+                                    description: "Not available. Hold, or press Right when focused, for Screen Cast."
+                                    on: false; available: false
+                                    onClicked: win.view = "cast"
+                                    onHeld: win.view = "cast" }
+                            }
+                        }
                     }
                     // Row: Dark Mode + Screenshot circles, Focus
                     // capsule on the right (video row 4).
-                    Row { id: rowFocus; width: parent.width; spacing: 8
+                    Row { id: rowFocus; width: parent.width; spacing: 15
                         opacity: win.stages[1]
                         transform: Translate { y: (1 - win.stages[1]) * 12 }
-                        CircleBtn { width: 52; height: 52
+                        CircleBtn { width: 60; height: 60
                             visible: win.isShown("dark")
                             editKey: "dark"
                             icon: "appearance"; name: "Dark Mode"
+                            whiteDisc: true
                             description: Theme.light ? "Off" : "On"
                             on: !Theme.light
                             onClicked: {
                                 Theme.light = !Theme.light
                                 ShellPrefs.setAppearanceLight(Theme.light) } }
-                        CircleBtn { width: 52; height: 52
+                        CircleBtn { width: 60; height: 60
                             visible: win.isShown("screenshot")
                             editKey: "screenshot"
                             icon: "screenshot"; name: "Screenshot"
@@ -809,8 +819,8 @@ Window {
                                 ShellState.closeOverlays()
                                 Apps.launchExec("glass-screenshot") } }
                         Capsule { width: parent.width
-                                - (win.isShown("dark") ? 60 : 0)
-                                - (win.isShown("screenshot") ? 60 : 0)
+                                - (win.isShown("dark") ? 75 : 0)
+                                - (win.isShown("screenshot") ? 75 : 0)
                             visible: win.isShown("focus")
                             editKey: "focus"
                             // Off: "Focus" one line. On: relabels
@@ -818,7 +828,7 @@ Window {
                             label: Notifications.focusMode
                                    ? Notifications.focusModeName : "Focus"
                             icon: "focus"; holdable: true
-                            whiteDisc: true
+                            whiteDisc: true; bareDisc: true
                             on: Notifications.focusMode
                             subtitle: Notifications.focusMode ? "On" : ""
                             onClicked: Notifications.setFocusMode(
@@ -826,30 +836,23 @@ Window {
                             onHeld: win.view = "focus" }
                     }
                     // Display card: label inside top-left, slider inside.
-                    Rectangle { id: displayCard; width: parent.width; height: 68
+                    Rectangle { id: displayCard; width: parent.width; height: 66
                         visible: win.isShown("display")
                         property bool glassPill: true
-                        radius: Theme.radiusControlCard; color: Theme.card
-                        border.color: Theme.hairline; border.width: 1
+                        radius: 21; color: Theme.ccGlass
+                        border.color: Qt.rgba(1,1,1,0.18); border.width: 1
                         opacity: win.stages[2]
                         transform: Translate { y: (1 - win.stages[2]) * 12 }
-                        GlassEdge { anchors.fill: parent; radius: Theme.radiusControlCard }
+                        GlassEdge { anchors.fill: parent; radius: 21 }
                         MinusBadge { editKey: "display"; editName: "Display" }
                         MouseArea { anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.right: parent.right; height: 34
                             enabled: !win.editing
                             onClicked: win.view = "display" }
-                        Text { anchors.right: parent.right
-                               anchors.rightMargin: 14
-                               anchors.top: parent.top; anchors.topMargin: 12
-                               visible: System.brightness < 0
-                               text: "Not available"; color: Theme.muted
-                               font.family: Theme.font
-                               font.pixelSize: Theme.subhead }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
-                               text: "Display"; color: Theme.text
+                               text: "Display"; color: Theme.ccInk
                                font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.bold: true }
                         SliderLike { anchors.left: parent.left
@@ -858,7 +861,7 @@ Window {
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 7
                             icon: "sun"; iconRight: "sun"
                             label: "Display brightness"
-                            enabled: System.brightness >= 0
+                            enabled: System.brightness >= 0 && !win.editing
                             value: System.brightness >= 0 ? System.brightness : 0
                             // Backend set*() runs CLIs synchronously;
                             // debounce drags, commit on release.
@@ -869,37 +872,26 @@ Window {
                                     ? "" : "Brightness couldn't change" } }
                     }
                     // Sound card: same, plus round AirPlay button right.
-                    Rectangle { id: soundCard; width: parent.width; height: 68
+                    Rectangle { id: soundCard; width: parent.width; height: 66
                         visible: win.isShown("sound")
                         property bool glassPill: true
                         // Mirror button nests a pill inside this
                         // card; Theme.glassRects must descend.
                         property bool glassPillContainer: true
-                        radius: Theme.radiusControlCard; color: Theme.card
-                        border.color: Theme.hairline; border.width: 1
+                        radius: 21; color: Theme.ccGlass
+                        border.color: Qt.rgba(1,1,1,0.18); border.width: 1
                         opacity: win.stages[3]
                         transform: Translate { y: (1 - win.stages[3]) * 12 }
-                        GlassEdge { anchors.fill: parent
-                                    radius: Theme.radiusControlCard }
+                        GlassEdge { anchors.fill: parent; radius: 21 }
                         MinusBadge { editKey: "sound"; editName: "Sound" }
                         MouseArea { anchors.top: parent.top
                             anchors.left: parent.left
                             anchors.right: parent.right; height: 34
                             enabled: !win.editing
                             onClicked: win.view = "sound" }
-                        Text { anchors.right: parent.right
-                               anchors.rightMargin: 14
-                               anchors.top: parent.top; anchors.topMargin: 12
-                               visible: System.volume < 0
-                                       || System.volumeMuted
-                               text: System.volume < 0
-                                     ? "Not available" : "Muted"
-                               color: Theme.muted
-                               font.family: Theme.font
-                               font.pixelSize: Theme.subhead }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
-                               text: "Sound"; color: Theme.text
+                               text: "Sound"; color: Theme.ccInk
                                font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.bold: true }
                         SliderLike { id: volSlider
@@ -910,7 +902,7 @@ Window {
                                                        : "Sound volume"
                             icon: System.volumeMuted ? "sound-mute" : "sound"
                             iconRight: ""
-                            enabled: System.volume >= 0
+                            enabled: System.volume >= 0 && !win.editing
                             value: System.volume >= 0 ? System.volume : 0
                             onMoved: v => { volTimer.pending = v; volTimer.restart() }
                             whiteFill: true
@@ -921,15 +913,15 @@ Window {
                             onLeadingClicked: win.status =
                                 System.setMuted(!System.volumeMuted)
                                 ? "" : "Sound couldn't change" }
-                        CircleBtn { id: mirrorBtn; width: 34; height: 34
+                        CircleBtn { id: mirrorBtn; width: 36; height: 36
                             anchors.right: parent.right; anchors.rightMargin: 12
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-                            glyph: "mirror"; checkable: false
-                            name: "Screen mirroring options"
+                            glyph: "nearby"; checkable: false
+                            name: "Sound output options"
                             description: "Screen mirroring isn't available yet"
-                            onClicked: win.view = "cast" }
+                            onClicked: win.view = "sound" }
                     }
-                    Text { text: win.status; color: Theme.muted
+                    Text { text: win.status; color: Theme.ccMuted
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
                            visible: win.status !== ""
@@ -943,11 +935,11 @@ Window {
                     // circles, + opens the Add Controls picker.
                     Grid { visible: win.view === "edit"
                         anchors.horizontalCenter: parent.horizontalCenter
-                        columns: 4; spacing: 8
+                        columns: 4; spacing: 1
                         Repeater { model: 8
-                            Rectangle { width: 52; height: 52; radius: 26
-                                color: Theme.card
-                                border.color: Theme.hairline
+                            Rectangle { width: 78; height: 78; radius: 39
+                                color: Theme.ccGlass
+                                border.color: Qt.rgba(1,1,1,0.18)
                                 border.width: 1
                                 opacity: 0.55
                                 Accessible.ignored: true } } }
@@ -959,10 +951,10 @@ Window {
                             visible: win.view === "edit"
                             property bool glassPill: true
                             width: 24; height: 24; radius: 12
-                            color: addHover.hovered ? Theme.cardHover
-                                                    : Theme.card
+                            color: addHover.hovered ? Theme.ccGlassHover
+                                                    : Theme.ccGlass
                             border.color: addBtn.activeFocus
-                                ? Theme.focusRing : Theme.hairline
+                                ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
                             border.width: addBtn.activeFocus ? 1 : 1
                             Accessible.role: Accessible.Button
                             Accessible.name: "Add Controls"
@@ -973,17 +965,17 @@ Window {
                             Keys.onEnterPressed: win.view = "add"
                             GlassUI.GlassIcon { anchors.centerIn: parent
                                 name: "plus"; width: 13; height: 13
-                                color: Theme.text }
+                                color: Theme.ccInk }
                             HoverHandler { id: addHover }
                             MouseArea { anchors.fill: parent
                                 anchors.margins: -6
                                 onClicked: win.view = "add" } }
                         Rectangle { id: editBtn
                             property bool glassPill: true
-                            width: editText.implicitWidth + 24; height: 24
-                            radius: 12
-                            color: editHover.hovered ? Theme.cardHover
-                                                     : Theme.card
+                            width: Math.max(87, editText.implicitWidth + 24)
+                            height: 23; radius: 12
+                            color: editHover.hovered ? Theme.ccGlassHover
+                                                     : Theme.ccGlass
                             border.color: editBtn.activeFocus
                                 ? Theme.focusRing : "transparent"
                             border.width: editBtn.activeFocus ? 1 : 1
@@ -1011,9 +1003,10 @@ Window {
                             Text { id: editText; anchors.centerIn: parent
                                    text: win.view === "edit" ? "Done"
                                          : "Edit Controls"
-                                   color: Theme.muted
+                                   color: Theme.ccInk
                                    font.family: Theme.font
-                                   font.pixelSize: Theme.callout }
+                                   font.pixelSize: 12
+                                   font.bold: true }
                             HoverHandler { id: editHover }
                             MouseArea { id: editArea; anchors.fill: parent
                                 onClicked: win.view =
@@ -1040,7 +1033,7 @@ Window {
                         opacity: win.detailStages[0]
                         transform: Translate { x: (1 - win.detailStages[0]) * 10 }
                         Rectangle { width: 30; height: 30; radius: 15
-                            color: backHover.hovered ? Theme.cardHover : Theme.card
+                            color: backHover.hovered ? Theme.ccGlassHover : Theme.ccGlass
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } }
                             scale: backArea.pressed ? Theme.pressScaleIcon : 1
@@ -1053,14 +1046,14 @@ Window {
                             Accessible.onPressAction: win.view = "main"
                             activeFocusOnTab: Theme.keyboardNavigation
                             border.color: activeFocus ? Theme.focusRing
-                                                      : Theme.hairline
+                                                      : Qt.rgba(1,1,1,0.18)
                             border.width: activeFocus ? 1 : 1
                             Keys.onSpacePressed: win.view = "main"
                             Keys.onReturnPressed: win.view = "main"
                             Keys.onEnterPressed: win.view = "main"
                             GlassUI.GlassIcon { anchors.centerIn: parent
                                 name: "chevron-left"; width: 16; height: 16
-                                color: Theme.text }
+                                color: Theme.ccInk }
                             HoverHandler { id: backHover }
                             MouseArea { id: backArea; anchors.fill: parent
                                 anchors.margins: -4
@@ -1068,7 +1061,7 @@ Window {
                         Text { anchors.verticalCenter: parent.verticalCenter
                                Accessible.role: Accessible.StaticText
                                Accessible.name: text
-                               color: Theme.text; font.family: Theme.font
+                               color: Theme.ccInk; font.family: Theme.font
                                font.pixelSize: Theme.title2; font.bold: true
                                opacity: win.detailStages[2]
                            transform: Translate { y: (1 - win.detailStages[2]) * 10 }
@@ -1112,7 +1105,7 @@ Window {
                                     || win.view === "cast"
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
-                           color: Theme.muted; font.family: Theme.font
+                           color: Theme.ccMuted; font.family: Theme.font
                            font.pixelSize: Theme.callout; lineHeight: 1.35
                            text: win.view === "hotspot"
                                ? "Hotspot isn't available on this device yet. Nothing is being shared."
@@ -1121,14 +1114,13 @@ Window {
                         visible: win.view === "display" || win.view === "sound"
                         opacity: win.detailStages[2]
                         transform: Translate { y: (1 - win.detailStages[2]) * 10 }
-                        radius: Theme.radiusControlCard; color: Theme.card
-                        border.color: Theme.hairline; border.width: 1
-                        GlassEdge { anchors.fill: parent
-                                    radius: Theme.radiusControlCard }
+                        radius: 21; color: Theme.ccGlass
+                        border.color: Qt.rgba(1,1,1,0.18); border.width: 1
+                        GlassEdge { anchors.fill: parent; radius: 21 }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: win.view === "display" ? "Brightness" : "Volume"
-                               color: Theme.text; font.family: Theme.font
+                               color: Theme.ccInk; font.family: Theme.font
                                font.pixelSize: Theme.fontSize; font.bold: true }
                         SliderLike { anchors.left: parent.left
                             anchors.leftMargin: 16
@@ -1165,7 +1157,7 @@ Window {
                     Row { visible: win.view === "display"; spacing: 18
                         anchors.horizontalCenter: parent.horizontalCenter
                         Column { spacing: 5
-                            CircleBtn { width: 52; height: 52
+                            CircleBtn { width: 60; height: 60
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 icon: "appearance"; name: "Dark Mode"
                                 on: !Theme.light
@@ -1175,27 +1167,26 @@ Window {
                                         Theme.light) } }
                             Text { text: "Dark Mode"
                                    anchors.horizontalCenter: parent.horizontalCenter
-                                   color: Theme.text; font.family: Theme.font
+                                   color: Theme.ccInk; font.family: Theme.font
                                    font.pixelSize: Theme.callout }
                             Text { text: Theme.light ? "Off" : "On"
                                    anchors.horizontalCenter: parent.horizontalCenter
-                                   color: Theme.muted; font.family: Theme.font
+                                   color: Theme.ccMuted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
                         Column { spacing: 5
-                            CircleBtn { width: 52; height: 52
+                            CircleBtn { width: 60; height: 60
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 icon: "night"; name: "Night Shift"
-                                available: false
-                                description: "Not available"
-                                onClicked: win.status =
-                                    "Night Shift isn't available yet" }
+                                whiteDisc: true
+                                description: "Open Display settings"
+                                onClicked: win.openSettings("Displays") }
                             Text { text: "Night Shift"
                                    anchors.horizontalCenter: parent.horizontalCenter
-                                   color: Theme.text; font.family: Theme.font
+                                   color: Theme.ccInk; font.family: Theme.font
                                    font.pixelSize: Theme.callout }
                             Text { text: "Off"
                                    anchors.horizontalCenter: parent.horizontalCenter
-                                   color: Theme.muted; font.family: Theme.font
+                                   color: Theme.ccMuted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
                     }
                     // Focus detail: state row only, no invented
@@ -1206,21 +1197,28 @@ Window {
                                  ? "Banners are held until you turn Focus off. "
                                    + Notifications.count + " waiting."
                                  : "Banners are shown."
-                           color: Theme.muted; font.family: Theme.font
+                           color: Theme.ccMuted; font.family: Theme.font
                            font.pixelSize: Theme.callout
                            wrapMode: Text.Wrap }
+                    Text { text: win.status; color: Theme.ccMuted
+                           Accessible.role: Accessible.StaticText
+                           Accessible.name: text
+                           visible: win.status !== ""
+                           width: parent.width; elide: Text.ElideRight
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead }
                     PillButton { opacity: win.detailStages[5]
                         label: (win.view === "wifi" ? "Wi-Fi"
                             : win.view === "bluetooth" ? "Bluetooth"
                             : win.view === "hotspot" ? "Network"
                             : win.view === "focus" ? "Focus"
                             : win.view === "sound" ? "Sound"
-                            : "Display") + " Settings…"
+                            : "Displays") + " Settings…"
                         onClicked: win.openSettings(
                             win.view === "wifi" ? "Wi-Fi"
                             : win.view === "bluetooth" ? "Bluetooth"
                             : win.view === "hotspot" ? "Network"
-                            : win.view === "focus" ? "Notifications"
+                            : win.view === "focus" ? "Focus"
                             : win.view === "sound" ? "Sound" : "Displays") }
                 }
             }

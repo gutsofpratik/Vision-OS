@@ -138,13 +138,13 @@ Item {
         width: 15; height: 15
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
-        color: Theme.text }
+        color: Theme.ccInk }
     GlassUI.GlassIcon { visible: root.iconRight !== ""
         name: root.iconRight
         width: 21; height: 21
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        color: Theme.text }
+        color: Theme.ccInk }
     Item { id: track
         anchors.left: parent.left
         anchors.leftMargin: root.icon !== "" ? 26 : 14
@@ -155,7 +155,7 @@ Item {
         Rectangle { id: rail
             anchors.left: parent.left; anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            height: area.pressed ? 8 : 6; radius: height / 2
+            height: 6; radius: height / 2
             Behavior on height { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.05 } }
@@ -175,12 +175,12 @@ Item {
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.1 } } } }
         // Oval white knob riding the fill end, clamped inside the track.
-        Rectangle { width: 22; height: 16; radius: 8
+        Rectangle { width: 21; height: 14; radius: 7
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: 2
             x: knob.x; color: Theme.knobShadow; opacity: Theme.knobShadowOpacity }
         Rectangle { id: knob
-            width: 22; height: 16; radius: 8
+            width: 21; height: 14; radius: 7
             anchors.verticalCenter: parent.verticalCenter
             x: Math.max(0, Math.min(track.width - width,
                 track.width * root.frac - width / 2))

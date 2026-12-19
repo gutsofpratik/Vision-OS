@@ -236,10 +236,10 @@ QtObject {
     // as in Light (2:33 vs 3:05) -- one veil, both modes.
     readonly property color ccGlass: _solid
         ? Qt.rgba(0.16, 0.16, 0.17, 0.97)
-        : Qt.rgba(0.13, 0.13, 0.15, 0.40 + _ga20)
+        : Qt.rgba(0.13, 0.13, 0.15, 0.26 + _ga20)
     readonly property color ccGlassHover: _solid
         ? Qt.rgba(0.20, 0.20, 0.21, 0.97)
-        : Qt.rgba(0.13, 0.13, 0.15, 0.46 + _ga20)
+        : Qt.rgba(0.13, 0.13, 0.15, 0.34 + _ga20)
     readonly property color ccInk: "white"
     readonly property color ccMuted: Qt.rgba(1, 1, 1, 0.72)
     readonly property color ccOffDisc: _solid
