@@ -9,15 +9,54 @@
 // has no camera, so nothing here claims a recording happened.
 namespace VideoRec {
 
+// Container choice (QMediaFormat::FileFormat in the backend).
+// The ladder is what the panel offers; the backend intersects
+// it with the formats this system can actually encode, so an
+// unsupported container is never offered and then failed.
+// Anything unknown -- a stale setting, a typo -- snaps to
+// MPEG-4, which is what recordings used before the choice
+// existed. The codec is the system's pick for the container.
+inline QString snapFormat(const QString& format) {
+    const QString f = format.trimmed().toLower();
+    if (f == QStringLiteral("mpeg4")
+            || f == QStringLiteral("quicktime")
+            || f == QStringLiteral("matroska")
+            || f == QStringLiteral("webm"))
+        return f;
+    return QStringLiteral("mpeg4");
+}
+inline QString formatLabel(const QString& format) {
+    const QString f = snapFormat(format);
+    if (f == QStringLiteral("quicktime"))
+        return QStringLiteral("MOV");
+    if (f == QStringLiteral("matroska"))
+        return QStringLiteral("MKV");
+    if (f == QStringLiteral("webm"))
+        return QStringLiteral("WebM");
+    return QStringLiteral("MP4");
+}
+inline QString formatExtension(const QString& format) {
+    const QString f = snapFormat(format);
+    if (f == QStringLiteral("quicktime"))
+        return QStringLiteral("mov");
+    if (f == QStringLiteral("matroska"))
+        return QStringLiteral("mkv");
+    if (f == QStringLiteral("webm"))
+        return QStringLiteral("webm");
+    return QStringLiteral("mp4");
+}
+
 // Same naming family as stills ("Glass Camera <stamp>.jpg"), so
 // photos and videos sort together by capture time. `n` is the
 // same-second dedupe counter: 1 = plain name, 2+ = " 2", " 3"…
 // (the backend picks the first name that does not exist; an
-// existing file is never overwritten).
-inline QString fileName(const QString& stamp, int n) {
+// existing file is never overwritten). The extension follows
+// the chosen container.
+inline QString fileName(const QString& stamp, int n,
+                        const QString& format = QString()) {
     QString name = QStringLiteral("Glass Camera ") + stamp;
     if (n > 1) name += QStringLiteral(" ") + QString::number(n);
-    return name + QStringLiteral(".mp4");
+    return name + QLatin1Char('.') + formatExtension(format);
 }
 
 // Elapsed recording time for the capsule/pill: "0:07", "12:34",
@@ -66,8 +105,11 @@ inline QString qualityLabel(const QString& quality) {
 // dressed up as sound).
 inline QString summaryText(const QString& fileName, qint64 durationMs,
                            bool withAudio,
-                           const QString& quality = QString()) {
+                           const QString& quality = QString(),
+                           const QString& format = QString()) {
     QString detail = durationText(durationMs);
+    if (!format.isEmpty())
+        detail += QStringLiteral(", ") + formatLabel(format);
     if (!quality.isEmpty())
         detail += QStringLiteral(", ") + qualityLabel(quality)
             + QStringLiteral(" quality");

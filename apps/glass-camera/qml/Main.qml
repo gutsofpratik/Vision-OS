@@ -13,7 +13,11 @@ import GlassCamera
 // for the selected node. Video mode records through QMediaRecorder
 // on the same session (microphone when one exists, honestly
 // video-only otherwise; it needs the live preview -- the V4L2
-// fallback is stills only). No camera / no preview match leaves
+// fallback is stills only; the container is a panel choice
+// among what this system can encode). Recorded videos play back
+// in the viewer (MediaPlayer below: play/pause, seek, skip,
+// mute, loop, rate; Open in Default Player stays as fallback).
+// No camera / no preview match leaves
 // the stage dark with the reason on it instead of a fake
 // viewfinder.
 GlassWindow {
@@ -51,6 +55,49 @@ GlassWindow {
     property bool showGrid: false
     property bool panelOpen: false
     property var viewing: null         // recent photo map or null
+    property bool viewerMuted: false
+    property bool viewerLoop: false
+    property real viewerRate: 1
+    property string viewerError: ""
+    readonly property bool viewingVideo: win.viewing !== null
+                                         && win.viewing.kind === "video"
+    function syncViewerPlayer() {
+        win.viewerError = ""
+        if (win.viewingVideo) {
+            var url = Camera.fileUrl(win.viewing.path)
+            if (String(viewerPlayer.source) !== url) {
+                viewerPlayer.stop()
+                viewerPlayer.source = url
+            }
+            // Autoplay on open -- but not into a live recording
+            // (the microphone would hear the playback).
+            if (!Camera.recording) viewerPlayer.play()
+        } else {
+            viewerPlayer.stop()
+            viewerPlayer.source = ""
+        }
+    }
+    function toggleViewerPlayback() {
+        if (!win.viewingVideo) return
+        if (Camera.playbackEnded(viewerPlayer.position,
+                                 viewerPlayer.duration)
+                && viewerPlayer.playbackState
+                   !== MediaPlayer.PlayingState) {
+            viewerPlayer.position = 0
+            viewerPlayer.play()
+        } else if (viewerPlayer.playbackState
+                   === MediaPlayer.PlayingState) {
+            viewerPlayer.pause()
+        } else {
+            viewerPlayer.play()
+        }
+    }
+    function skipViewer(deltaMs) {
+        if (!win.viewingVideo) return
+        viewerPlayer.position = Camera.skipPlaybackTarget(
+            viewerPlayer.position, deltaMs, viewerPlayer.duration)
+    }
+    onViewingChanged: win.syncViewerPlayer()
     property string resolution: "1280x720"
     property string saveFormat: "jpg"
     property bool mirror: false
@@ -153,6 +200,10 @@ GlassWindow {
     Connections {
         target: Camera
         function onChanged() {
+            if (Camera.recording
+                    && viewerPlayer.playbackState
+                       === MediaPlayer.PlayingState)
+                viewerPlayer.pause()
             if (!win.device) win.pickDefaultDevice()
             if (Camera.lastCapture.length > 0
                     && Camera.lastCapture !== win.seenCapture) {
@@ -820,6 +871,31 @@ GlassWindow {
                                : qsTr("Higher quality makes larger files.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
+                    Column { width: parent.width; spacing: 6
+                        Text { text: qsTr("Video Format")
+                               color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout }
+                        GlassSegmented { id: formatSeg
+                            equalWidths: false
+                            options: Camera.supportedRecordingFormats
+                                .map(function(f) {
+                                    return { label: Camera
+                                                 .recordingFormatLabel(f),
+                                             value: f } })
+                            value: Camera.recordingFormat
+                            onChanged: function(v) {
+                                Camera.setRecordingFormat(v)
+                                formatSeg.value = Qt.binding(
+                                    function() {
+                                        return Camera.recordingFormat })
+                            } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: Camera.recording
+                               ? qsTr("A format change applies to the next recording.")
+                               : qsTr("Only containers this system can record are listed; the codec is chosen by the system for the container.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                 }
                 Column { width: parent.width; spacing: 8
                     Text { text: qsTr("Capture"); color: Theme.muted
@@ -949,7 +1025,27 @@ GlassWindow {
             } }
     }
 
-    // ---- recent-photo viewer overlay ---------------------------------
+    // Viewer playback: a real MediaPlayer for recorded videos
+    // (the stage preview keeps its own capture session). Source
+    // is set/cleared by syncViewerPlayer on viewing changes, so
+    // closing or stepping to a photo stops playback and frees
+    // the file; errors land in viewerError verbatim.
+    MediaPlayer {
+        id: viewerPlayer
+        audioOutput: AudioOutput { muted: win.viewerMuted
+                                   volume: 0.9 }
+        videoOutput: viewerVideo
+        loops: win.viewerLoop ? MediaPlayer.Infinite : 1
+        playbackRate: win.viewerRate
+        onErrorOccurred: function(error, errorString) {
+            if (error !== MediaPlayer.NoError)
+                win.viewerError = errorString.length > 0
+                    ? errorString
+                    : qsTr("This video could not be played here.")
+        }
+    }
+
+    // ---- recent-photo/video viewer overlay ---------------------------
     Rectangle {
         visible: opacity > 0.01
         opacity: win.viewing !== null ? 1 : 0
@@ -996,11 +1092,15 @@ GlassWindow {
                                       label: qsTr("Move to Trash")
                         onClicked: trashDialog.open() }
                     GlassIconButton { icon: "expand"
-                                      label: qsTr("Open in viewer")
+                                      label: win.viewingVideo
+                                          ? qsTr("Open in Default Player")
+                                          : qsTr("Open in viewer")
                         onClicked: if (win.viewing) Camera.openPhoto(win.viewing.path) }
                     GlassIconButton { icon: "x"; label: qsTr("Close")
                         onClicked: win.viewing = null } } }
-            Item { width: parent.width; height: parent.height - 54
+            Item { width: parent.width
+                   height: parent.height - 54
+                           - (win.viewingVideo ? 58 : 0)
                 Image { anchors.fill: parent
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true; cache: false
@@ -1013,27 +1113,128 @@ GlassWindow {
                             easing.type: Easing.OutCubic } }
                         source: win.viewing
                                 && win.viewing.kind !== "video"
-                                ? "file://" + win.viewing.path : "" }
+                                ? Camera.fileUrl(win.viewing.path)
+                                : "" }
+                VideoOutput { id: viewerVideo
+                              anchors.fill: parent
+                              visible: win.viewingVideo
+                              fillMode: VideoOutput.PreserveAspectFit }
+                MouseArea { anchors.fill: parent
+                            enabled: win.viewingVideo
+                            onClicked: win.toggleViewerPlayback() }
+                // Centre play/replay affordance when not playing.
+                Rectangle { anchors.centerIn: parent
+                            width: 68; height: 68; radius: 34
+                            visible: win.viewingVideo
+                                     && win.viewerError.length === 0
+                                     && viewerPlayer.playbackState
+                                        !== MediaPlayer.PlayingState
+                            color: Qt.rgba(0, 0, 0, 0.45)
+                            border.color: Qt.rgba(1, 1, 1, 0.35)
+                            border.width: 1
+                    GlassIcon { anchors.centerIn: parent
+                                name: "play"; width: 30; height: 30
+                                color: "white" }
+                    MouseArea { anchors.fill: parent
+                                onClicked: win.toggleViewerPlayback() } }
                 Column { anchors.centerIn: parent; spacing: 10
-                         visible: win.viewing
-                                  && win.viewing.kind === "video"
-                    GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
-                           name: "play"; width: 40; height: 40; color: "white" }
+                         width: Math.min(480, parent.width - 48)
+                         visible: win.viewingVideo
+                                  && (win.viewerError.length > 0
+                                      || viewerPlayer.mediaStatus
+                                         === MediaPlayer.LoadingMedia
+                                      || viewerPlayer.mediaStatus
+                                         === MediaPlayer.BufferingMedia
+                                      || viewerPlayer.mediaStatus
+                                         === MediaPlayer.StalledMedia)
                     Text { anchors.horizontalCenter: parent.horizontalCenter
-                           text: qsTr("Video"); color: "white"
-                           font.family: Theme.font
-                           font.pixelSize: Theme.title2
-                           font.weight: Font.DemiBold }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter
-                           text: qsTr("Open it in your default player to watch.")
-                           color: Qt.rgba(1, 1, 1, 0.68)
-                           font.family: Theme.font
-                           font.pixelSize: Theme.fontSize }
+                           width: parent.width; wrapMode: Text.Wrap
+                           horizontalAlignment: Text.AlignHCenter
+                           text: win.viewerError.length > 0
+                               ? win.viewerError : qsTr("Loading\u2026")
+                           color: "white"; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           lineHeight: 1.35 }
                     GlassButton { anchors.horizontalCenter:
                                       parent.horizontalCenter
+                                  visible: win.viewerError.length > 0
                                   label: qsTr("Open in Default Player")
                                   onClicked: if (win.viewing)
-                                      Camera.openPhoto(win.viewing.path) } } } }
+                                      Camera.openPhoto(win.viewing.path) } } }
+            // Playback controls (videos only): transport, seek,
+            // elapsed/remaining, mute, loop, rate.
+            Row { width: parent.width; spacing: 8
+                  height: win.viewingVideo ? 44 : 0
+                  visible: win.viewingVideo
+                GlassIconButton { icon: viewerPlayer.playbackState
+                                        === MediaPlayer.PlayingState
+                                        ? "pause" : "play"
+                                  label: viewerPlayer.playbackState
+                                         === MediaPlayer.PlayingState
+                                         ? qsTr("Pause") : qsTr("Play")
+                                  anchors.verticalCenter:
+                                      parent.verticalCenter
+                                  onClicked: win.toggleViewerPlayback() }
+                GlassButton { label: qsTr("-10s")
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              onClicked: win.skipViewer(-10000) }
+                GlassButton { label: qsTr("+10s")
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              onClicked: win.skipViewer(10000) }
+                Text { text: Camera.formatPlaybackTime(
+                                 viewerPlayer.position)
+                       color: "white"; font.family: Theme.monoFont
+                       font.pixelSize: Theme.callout
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassSlider { id: viewerSeek
+                              width: Math.max(80, parent.width - 560)
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              from: 0
+                              to: Math.max(1, viewerPlayer.duration)
+                              value: viewerPlayer.position
+                              showBubble: false; suffix: ""
+                              enabled: viewerPlayer.seekable
+                                       && viewerPlayer.duration > 0
+                              label: qsTr("Seek")
+                              onMoved: function(v) {
+                                  viewerPlayer.position =
+                                      Camera.clampPlaybackSeek(
+                                          Math.round(v),
+                                          viewerPlayer.duration)
+                              } }
+                Text { text: viewerPlayer.duration > 0
+                           ? "-" + Camera.formatPlaybackTime(
+                                 viewerPlayer.duration
+                                 - viewerPlayer.position)
+                           : "--:--"
+                       color: Qt.rgba(1, 1, 1, 0.65)
+                       font.family: Theme.monoFont
+                       font.pixelSize: Theme.callout
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassIconButton { icon: win.viewerMuted
+                                        ? "mute" : "sound"
+                                  label: win.viewerMuted
+                                         ? qsTr("Unmute")
+                                         : qsTr("Mute")
+                                  anchors.verticalCenter:
+                                      parent.verticalCenter
+                                  onClicked: win.viewerMuted
+                                             = !win.viewerMuted }
+                GlassIconButton { icon: "repeat"
+                                  label: qsTr("Loop")
+                                  selected: win.viewerLoop
+                                  anchors.verticalCenter:
+                                      parent.verticalCenter
+                                  onClicked: win.viewerLoop
+                                             = !win.viewerLoop }
+                GlassButton { label: win.viewerRate + "\u00d7"
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              onClicked: win.viewerRate =
+                                  Camera.nextPlaybackRate(win.viewerRate) } } }
         MouseArea { anchors.fill: parent; z: -1
                     onClicked: win.viewing = null }
     }
@@ -1064,6 +1265,17 @@ GlassWindow {
                         && win.focusIsBare()
                onActivated: win.countdown > 0 ? win.cancelCountdown()
                                               : win.shoot() }
+    Shortcut { sequence: "Space"
+               enabled: win.viewingVideo && win.focusIsBare()
+               onActivated: win.toggleViewerPlayback() }
+    Shortcut { sequence: "K"; enabled: win.viewingVideo
+               onActivated: win.toggleViewerPlayback() }
+    Shortcut { sequence: "J"; enabled: win.viewingVideo
+               onActivated: win.skipViewer(-10000) }
+    Shortcut { sequence: "L"; enabled: win.viewingVideo
+               onActivated: win.skipViewer(10000) }
+    Shortcut { sequence: "M"; enabled: win.viewingVideo
+               onActivated: win.viewerMuted = !win.viewerMuted }
     Shortcut { sequence: "Left"; enabled: win.viewing !== null
                onActivated: win.stepViewing(-1) }
     Shortcut { sequence: "Right"; enabled: win.viewing !== null

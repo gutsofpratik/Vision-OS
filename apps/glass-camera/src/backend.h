@@ -92,6 +92,10 @@ class CameraBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(QString recordingQuality READ recordingQuality
                NOTIFY changed)
+    Q_PROPERTY(QString recordingFormat READ recordingFormat
+               NOTIFY changed)
+    Q_PROPERTY(QStringList supportedRecordingFormats
+               READ supportedRecordingFormats NOTIFY changed)
     Q_PROPERTY(QString lastVideo READ lastVideo NOTIFY changed)
 public:
     explicit CameraBackend(QObject* parent = nullptr);
@@ -117,6 +121,10 @@ public:
     bool recordingWithAudio() const { return m_recordingWithAudio; }
     bool recordingPaused() const { return m_recordingPaused; }
     QString recordingQuality() const { return m_recordingQuality; }
+    QString recordingFormat() const { return m_recordingFormat; }
+    QStringList supportedRecordingFormats() const {
+        return m_supportedFormats;
+    }
     QString lastVideo() const { return m_lastVideo; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPictures();
@@ -178,6 +186,26 @@ public:
     // Changed mid-recording it applies to the next recording;
     // the saved summary names the quality that actually ran.
     Q_INVOKABLE void setRecordingQuality(const QString& quality);
+    // Container for recordings (videorec.h ladder, persisted).
+    // A container this system cannot encode refuses in `status`
+    // and keeps the old one; changed mid-recording it applies
+    // to the next recording.
+    Q_INVOKABLE void setRecordingFormat(const QString& format);
+    Q_INVOKABLE QString recordingFormatLabel(
+        const QString& format) const;
+    // Viewer playback arithmetic (videoplay.h) + a correctly
+    // encoded file URL for the QML MediaPlayer (paths with
+    // spaces or # must not break the source).
+    Q_INVOKABLE QString formatPlaybackTime(qint64 ms) const;
+    Q_INVOKABLE qint64 clampPlaybackSeek(qint64 positionMs,
+                                         qint64 durationMs) const;
+    Q_INVOKABLE qint64 skipPlaybackTarget(qint64 positionMs,
+                                          qint64 deltaMs,
+                                          qint64 durationMs) const;
+    Q_INVOKABLE bool playbackEnded(qint64 positionMs,
+                                   qint64 durationMs) const;
+    Q_INVOKABLE double nextPlaybackRate(double rate) const;
+    Q_INVOKABLE QString fileUrl(const QString& path) const;
     // Move a recent photo to the system trash. True only if it moved.
     Q_INVOKABLE bool moveToTrash(const QString& path);
 signals: void changed();
@@ -222,6 +250,9 @@ private:
     bool m_recordingPaused = false;
     QString m_recordingQuality = QStringLiteral("very-high");
     QString m_activeQuality; // quality the running recording uses
+    QString m_recordingFormat = QStringLiteral("mpeg4");
+    QString m_activeFormat; // container the running recording uses
+    QStringList m_supportedFormats;
     bool m_recordingWithAudio = false;
     bool m_recordingFailed = false; // error text already in status
     qint64 m_recordingMs = 0;

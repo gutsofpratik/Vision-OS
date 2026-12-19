@@ -165,3 +165,45 @@ added), backend compile and qmllint are owed on the Arch build,
 and live pause/resume/quality on a real camera remains
 unproven here. Still missing: in-app video playback in the
 viewer, container/format choice (MPEG4 fixed).
+
+In-app video playback + container choice (Dec 19, 2026,
+app-depth chunk): the last two labelled video gaps are closed.
+The viewer now plays videos itself (QML MediaPlayer +
+AudioOutput + VideoOutput, src/videoplay.h rules bridged
+through the backend): autoplay on open -- except into a live
+recording, whose microphone would hear it, and a recording
+starting under the viewer pauses playback -- click/Space/K
+play-pause with a centre play affordance, seek bar with
+elapsed/remaining, -10s/+10s buttons and J/L, mute (M), loop
+toggle, 0.5/1/1.5/2x rate cycling, ended state replays from
+the start, loading/buffering stated, and a decode error shows
+the player's verbatim text with Open in Default Player as the
+fallback (the header button says so for videos now). Closing
+the viewer or stepping to a photo stops playback and clears
+the source; file URLs are encoded properly (spaces/# in names
+no longer break the viewer image either). Container is a real
+choice (panel Video Format MP4/MOV/MKV/WebM, persisted, ladder
+in src/videorec.h): the backend intersects the ladder with
+QMediaFormat's encodable formats so only containers this
+system can really record are offered, an unsupported stored
+choice falls back to an offered one, a mid-recording change
+applies to the next recording, the file extension follows the
+container, and the saved summary names it ("Saved … (1:05,
+MOV, High quality)"). The codec stays the system's pick for
+the container, stated in the panel. Verified:
+tests/run-videorec-test.sh 27/27 rules (container snap/label/
+extension/summary, seek/skip/fraction/ended/rate; backend
+cases still compile in only with QtMultimedia dev files),
+backend syntax-compile warning-free against stub QtMultimedia
+headers (no qt6-multimedia in this sandbox), effects suite
+unchanged, qmllint 127 warnings vs 82 at HEAD -- the delta is
+the unresolved-QtMultimedia/GlassCamera classes only (the new
+MediaPlayer surface; no new warning kinds). End-to-end
+playback and recording in each container remain unproven here
+(no /dev/video, no microphone, no QtMultimedia) -- needs the
+Arch build + a camera and a recorded file to prove
+play/seek/rate and each offered container. Still missing:
+burst interval is capped at the existing ladder, no trim/
+export of recordings, playback volume is mute-only (no level
+slider), and the filmstrip still shows a "Video" badge instead
+of a poster frame.

@@ -22,6 +22,11 @@ import GlassMusic
 // Genres / Composers group the embedded genre/composer tags the
 // backend reads at scan time (ID3/FLAC/Ogg/Opus/MP4/WAV);
 // untagged tracks stay out of those views and the empty state says where tags come from.
+// Tags are editable (right-click a track, Edit Tags): the sheet
+// shows the file's embedded values -- never the filename/folder
+// fallback -- and saving rewrites ID3v2 / FLAC Vorbis comments
+// atomically in the backend, preserving everything not edited;
+// MP4/Ogg/WAV are read-only and the sheet states why.
 // The library scan runs off the UI thread: the sidebar shows a
 // running count (no invented percentage -- the total is unknown
 // until the walk ends) with a cancel button; cancelling keeps the
@@ -2109,6 +2114,7 @@ GlassWindow {
                 items.push({ label: qsTr("Remove from This Playlist"),
                              id: "unpl" })
             items.push({ separator: true })
+            items.push({ label: qsTr("Edit Tags\u2026"), id: "tags" })
             items.push({ label: qsTr("Open in Default Player"),
                          id: "external" })
             items.push({ label: qsTr("Show in Folder"), id: "reveal" })
@@ -2124,6 +2130,7 @@ GlassWindow {
             else if (id === "unpl")
                 Music.removeFromPlaylist(win.playlistName, trackMenu.path)
             else if (id === "reveal") Music.revealInFolder(trackMenu.path)
+            else if (id === "tags") tagSheet.openFor(trackMenu.path)
             else if (id.indexOf("pl:") === 0)
                 Music.addToPlaylist(id.substring(3), trackMenu.path)
         }
@@ -2237,6 +2244,155 @@ GlassWindow {
             }
         }
     }
+
+    // Edit Tags: embedded values only (never the filename/folder
+    // fallback, so saving cannot bake a guess into the file).
+    // Unsupported formats open the same sheet with the reason
+    // stated and Save disabled -- never a silent no-op.
+    component TagFieldRow: Row {
+        id: tagRow
+        property string label: ""
+        property alias text: tagField.text
+        property string placeholder: ""
+        property bool fieldEnabled: true
+        signal accepted()
+        width: parent ? parent.width : 0
+        spacing: 10
+        Text { width: 104; text: tagRow.label
+               anchors.verticalCenter: parent.verticalCenter
+               horizontalAlignment: Text.AlignRight
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.callout }
+        GlassTextField { id: tagField
+                         width: tagRow.width - 114
+                         placeholder: tagRow.placeholder
+                         enabled: tagRow.fieldEnabled
+                         opacity: tagRow.fieldEnabled ? 1 : 0.45
+                         onAccepted: tagRow.accepted() }
+    }
+    GlassSheet {
+        id: tagSheet
+        property string path: ""
+        property bool supported: false
+        property bool playing: false
+        property string format: ""
+        property string reason: ""
+        property string error: ""
+        property var fileSize: -1
+        property var fileMtimeMs: -1
+        property string original: ""
+        title: qsTr("Edit Tags")
+        sheetWidth: 540
+        sheetHeight: 520
+        function snapshot() {
+            return tagTitle.text + "\u0001" + tagArtist.text
+                   + "\u0001" + tagAlbumArtist.text + "\u0001"
+                   + tagAlbum.text + "\u0001" + tagGenre.text
+                   + "\u0001" + tagComposer.text
+        }
+        function openFor(trackPath) {
+            var info = Music.tagEditInfo(trackPath)
+            tagSheet.path = trackPath
+            tagSheet.supported = info.supported
+            tagSheet.playing = info.playing
+            tagSheet.format = info.format
+            tagSheet.reason = info.reason
+            tagSheet.fileSize = info.size
+            tagSheet.fileMtimeMs = info.mtimeMs
+            tagSheet.error = ""
+            tagTitle.text = info.title
+            tagArtist.text = info.artist
+            tagAlbumArtist.text = info.albumArtist
+            tagAlbum.text = info.album
+            tagGenre.text = info.genre
+            tagComposer.text = info.composer
+            tagSheet.original = tagSheet.snapshot()
+            tagSheet.open()
+            tagFieldFocus.restart()
+        }
+        function save() {
+            var err = Music.saveTags(
+                tagSheet.path, tagTitle.text, tagArtist.text,
+                tagAlbumArtist.text, tagAlbum.text, tagGenre.text,
+                tagComposer.text, tagSheet.fileSize,
+                tagSheet.fileMtimeMs)
+            if (err.length > 0) tagSheet.error = err
+            else tagSheet.close()
+        }
+        Column { width: parent.width; spacing: 10
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: tagSheet.path.split("/").pop()
+                         + (tagSheet.supported
+                            ? qsTr(" \u00b7 %1").arg(tagSheet.format)
+                            : "")
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   font.weight: Font.DemiBold; elide: Text.ElideMiddle }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: !tagSheet.supported || tagSheet.playing
+                   text: tagSheet.playing
+                       ? qsTr("That track is loaded in the player. Stop playback, then edit its tags.")
+                       : tagSheet.reason
+                   color: Theme.danger; font.family: Theme.font
+                   font.pixelSize: Theme.callout; lineHeight: 1.35 }
+            TagFieldRow { id: tagTitle; label: qsTr("Title")
+                          placeholder: qsTr("Title")
+                          fieldEnabled: tagSheet.supported
+                          onAccepted: if (tagSaveBtn.enabled)
+                                          tagSheet.save() }
+            TagFieldRow { id: tagArtist; label: qsTr("Artist")
+                          placeholder: qsTr("Artist")
+                          fieldEnabled: tagSheet.supported
+                          onAccepted: if (tagSaveBtn.enabled)
+                                          tagSheet.save() }
+            TagFieldRow { id: tagAlbumArtist
+                          label: qsTr("Album Artist")
+                          placeholder: qsTr("Album Artist")
+                          fieldEnabled: tagSheet.supported
+                          onAccepted: if (tagSaveBtn.enabled)
+                                          tagSheet.save() }
+            TagFieldRow { id: tagAlbum; label: qsTr("Album")
+                          placeholder: qsTr("Album")
+                          fieldEnabled: tagSheet.supported
+                          onAccepted: if (tagSaveBtn.enabled)
+                                          tagSheet.save() }
+            TagFieldRow { id: tagGenre; label: qsTr("Genre")
+                          placeholder: qsTr("Genre")
+                          fieldEnabled: tagSheet.supported
+                          onAccepted: if (tagSaveBtn.enabled)
+                                          tagSheet.save() }
+            TagFieldRow { id: tagComposer; label: qsTr("Composer")
+                          placeholder: qsTr("Composer")
+                          fieldEnabled: tagSheet.supported
+                          onAccepted: if (tagSaveBtn.enabled)
+                                          tagSheet.save() }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: tagSheet.supported
+                   text: qsTr("Separate multiple artists, genres or composers with ; \u2014 clearing a field removes that tag from the file. Everything else in the file (cover art, lyrics, dates) is kept.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead; lineHeight: 1.35 }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: tagSheet.error.length > 0
+                   text: tagSheet.error; color: Theme.danger
+                   font.family: Theme.font
+                   font.pixelSize: Theme.callout; lineHeight: 1.35 }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: tagSheet.close() }
+                GlassButton { id: tagSaveBtn; label: qsTr("Save")
+                              primary: true
+                              enabled: tagSheet.supported
+                                       && !tagSheet.playing
+                                       && tagSheet.snapshot()
+                                          !== tagSheet.original
+                              onClicked: tagSheet.save() } }
+        }
+    }
+    Timer { id: tagFieldFocus; interval: 60
+            onTriggered: if (tagTitle.children.length > 1
+                             && tagTitle.children[1].children.length > 0)
+                             tagTitle.children[1].children[0]
+                                 .forceActiveFocus() }
     Connections { target: Music
         function onRaiseRequested() { win.show(); win.raise()
                                       win.requestActivate() }
@@ -2271,19 +2427,19 @@ GlassWindow {
     Shortcut { sequence: "Escape"
                enabled: (win.mini || win.query.length > 0)
                         && !newPlaylistSheet.visible
-                        && !renameSheet.visible
+                        && !renameSheet.visible && !tagSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: {
                    if (win.mini) win.toggleMini()
                    else searchPill.text = "" } }
     Shortcut { sequence: "Up"
                enabled: !searchPill.focused && !newPlaylistSheet.visible
-                        && !renameSheet.visible
+                        && !renameSheet.visible && !tagSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.moveSelection(-1) }
     Shortcut { sequence: "Down"
                enabled: !searchPill.focused && !newPlaylistSheet.visible
-                        && !renameSheet.visible
+                        && !renameSheet.visible && !tagSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.moveSelection(1) }
     Shortcut { sequence: "Space"
@@ -2291,6 +2447,7 @@ GlassWindow {
                         && win.focusIsBare()
                         && !searchPill.focused
                         && !newPlaylistSheet.visible && !renameSheet.visible
+                        && !tagSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.togglePlay() }
     Shortcut { sequence: "Ctrl+F"
@@ -2299,6 +2456,7 @@ GlassWindow {
                enabled: win.selected.length > 0 && !searchPill.focused
                         && win.focusIsBare()
                         && !newPlaylistSheet.visible && !renameSheet.visible
+                        && !tagSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.play(win.selected) }
 }

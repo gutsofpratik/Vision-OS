@@ -2,6 +2,7 @@
 #include "burst.h"
 #include "effects.h"
 #include "videorec.h"
+#include "videoplay.h"
 #include <QAudioDevice>
 #include <QAudioInput>
 #include <QCamera>
@@ -306,6 +307,38 @@ CameraBackend::CameraBackend(QObject* parent) : QObject(parent) {
         QSettings().value(QStringLiteral("camera/videoQuality"),
                           QStringLiteral("very-high")).toString());
     m_recorder->setQuality(QMediaRecorder::VeryHighQuality);
+    // Container choice, intersected with what this system can
+    // actually encode: the panel only offers containers that
+    // can really record. No encode list at all (no backend)
+    // keeps MPEG-4, the old fixed behaviour, and a recording
+    // attempt then reports the recorder's own error verbatim.
+    {
+        const QList<QMediaFormat::FileFormat> encodable =
+            QMediaFormat().supportedFileFormats(
+                QMediaFormat::Encode);
+        auto offered = [&encodable](QMediaFormat::FileFormat f,
+                                    const QString& name) {
+            return encodable.isEmpty() || encodable.contains(f)
+                ? name : QString();
+        };
+        for (const QString& name : {
+                 offered(QMediaFormat::MPEG4,
+                         QStringLiteral("mpeg4")),
+                 offered(QMediaFormat::QuickTime,
+                         QStringLiteral("quicktime")),
+                 offered(QMediaFormat::Matroska,
+                         QStringLiteral("matroska")),
+                 offered(QMediaFormat::WebM,
+                         QStringLiteral("webm"))})
+            if (!name.isEmpty()) m_supportedFormats << name;
+        if (m_supportedFormats.isEmpty())
+            m_supportedFormats << QStringLiteral("mpeg4");
+        m_recordingFormat = VideoRec::snapFormat(
+            QSettings().value(QStringLiteral("camera/videoFormat"),
+                              QStringLiteral("mpeg4")).toString());
+        if (!m_supportedFormats.contains(m_recordingFormat))
+            m_recordingFormat = m_supportedFormats.first();
+    }
     QMediaFormat videoFormat;
     videoFormat.setFileFormat(QMediaFormat::MPEG4);
     m_recorder->setMediaFormat(videoFormat);
@@ -910,7 +943,8 @@ void CameraBackend::startRecording() {
                                   "yyyy-MM-dd HH.mm.ss"));
     QString dest;
     for (int n = 1;; n++) {
-        dest = pics + QLatin1Char('/') + VideoRec::fileName(stamp, n);
+        dest = pics + QLatin1Char('/')
+            + VideoRec::fileName(stamp, n, m_recordingFormat);
         if (!QFileInfo::exists(dest)) break;
     }
     m_recordingPath = dest;
@@ -921,6 +955,19 @@ void CameraBackend::startRecording() {
     // stored for the next recording, never applied under a
     // running file) and remember what this recording runs at.
     m_activeQuality = m_recordingQuality;
+    m_activeFormat = m_recordingFormat;
+    {
+        QMediaFormat mediaFormat;
+        mediaFormat.setFileFormat(
+            m_activeFormat == QStringLiteral("quicktime")
+                ? QMediaFormat::QuickTime
+            : m_activeFormat == QStringLiteral("matroska")
+                ? QMediaFormat::Matroska
+            : m_activeFormat == QStringLiteral("webm")
+                ? QMediaFormat::WebM
+                : QMediaFormat::MPEG4);
+        m_recorder->setMediaFormat(mediaFormat);
+    }
     m_recorder->setQuality(
         m_activeQuality == QStringLiteral("low")
             ? QMediaRecorder::LowQuality
@@ -991,6 +1038,51 @@ void CameraBackend::setRecordingQuality(const QString& quality) {
             .arg(VideoRec::qualityLabel(snapped));
     emit changed();
 }
+void CameraBackend::setRecordingFormat(const QString& format) {
+    const QString snapped = VideoRec::snapFormat(format);
+    if (!m_supportedFormats.contains(snapped)) {
+        m_status = QStringLiteral(
+            "%1 recording is not supported on this system.")
+            .arg(VideoRec::formatLabel(snapped));
+        emit changed();
+        return;
+    }
+    if (snapped == m_recordingFormat) return;
+    m_recordingFormat = snapped;
+    QSettings().setValue(QStringLiteral("camera/videoFormat"),
+                         snapped);
+    if (m_recording)
+        m_status = QStringLiteral(
+            "%1 applies to the next recording.")
+            .arg(VideoRec::formatLabel(snapped));
+    emit changed();
+}
+QString CameraBackend::recordingFormatLabel(
+        const QString& format) const {
+    return VideoRec::formatLabel(format);
+}
+QString CameraBackend::formatPlaybackTime(qint64 ms) const {
+    return VideoRec::durationText(ms);
+}
+qint64 CameraBackend::clampPlaybackSeek(qint64 positionMs,
+                                        qint64 durationMs) const {
+    return VideoPlay::clampSeek(positionMs, durationMs);
+}
+qint64 CameraBackend::skipPlaybackTarget(qint64 positionMs,
+                                         qint64 deltaMs,
+                                         qint64 durationMs) const {
+    return VideoPlay::skipTarget(positionMs, deltaMs, durationMs);
+}
+bool CameraBackend::playbackEnded(qint64 positionMs,
+                                  qint64 durationMs) const {
+    return VideoPlay::isEnded(positionMs, durationMs);
+}
+double CameraBackend::nextPlaybackRate(double rate) const {
+    return VideoPlay::nextRate(rate);
+}
+QString CameraBackend::fileUrl(const QString& path) const {
+    return QUrl::fromLocalFile(path).toString();
+}
 void CameraBackend::finishRecording() {
     m_recording = false;
     m_recordingPaused = false;
@@ -1004,7 +1096,7 @@ void CameraBackend::finishRecording() {
         m_lastVideo = landed;
         m_status = VideoRec::summaryText(
             fi.fileName(), m_recordingMs, m_recordingWithAudio,
-            m_activeQuality);
+            m_activeQuality, m_activeFormat);
     } else if (!m_recordingFailed) {
         m_status = QStringLiteral(
             "Recording stopped, but no video file was written.");

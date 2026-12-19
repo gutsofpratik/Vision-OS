@@ -6,6 +6,7 @@
 // backend integration cases run only where those dev files
 // exist (see run-videorec-test.sh), like the burst harness.
 #include "videorec.h"
+#include "videoplay.h"
 #include <cstdio>
 #ifdef VIDEOREC_WITH_BACKEND
 #include "backend.h"
@@ -72,6 +73,68 @@ int main(int argc, char** argv) {
     check(!isVideoFile("a.jpg") && !isVideoFile("mp4")
               && !isVideoFile("a.mp4.png"),
           "stills and lookalikes are not videos");
+    check(snapFormat("quicktime") == QStringLiteral("quicktime")
+              && snapFormat(" Matroska ")
+                     == QStringLiteral("matroska")
+              && snapFormat("WEBM") == QStringLiteral("webm")
+              && snapFormat("mpeg4") == QStringLiteral("mpeg4"),
+          "container ladder snaps case/space-insensitively");
+    check(snapFormat("") == QStringLiteral("mpeg4")
+              && snapFormat("avi") == QStringLiteral("mpeg4")
+              && snapFormat("mov") == QStringLiteral("mpeg4"),
+          "unknown container falls back to MPEG-4");
+    check(formatLabel("mpeg4") == QStringLiteral("MP4")
+              && formatLabel("quicktime") == QStringLiteral("MOV")
+              && formatLabel("matroska") == QStringLiteral("MKV")
+              && formatLabel("webm") == QStringLiteral("WebM")
+              && formatLabel("bogus") == QStringLiteral("MP4"),
+          "container labels");
+    check(fileName("2026-12-19 08.30.00", 1, "quicktime")
+              == QStringLiteral(
+                     "Glass Camera 2026-12-19 08.30.00.mov")
+              && fileName("x", 3, "matroska")
+                     == QStringLiteral("Glass Camera x 3.mkv")
+              && fileName("x", 1, "webm")
+                     == QStringLiteral("Glass Camera x.webm")
+              && fileName("x", 1, "bogus")
+                     == QStringLiteral("Glass Camera x.mp4"),
+          "file extension follows the container");
+    check(summaryText("Glass Camera x.mov", 65000, true, "high",
+                      "quicktime")
+              == QStringLiteral("Saved Glass Camera x.mov "
+                                "(1:05, MOV, High quality)."),
+          "summary names the container that ran");
+    // Viewer playback arithmetic (videoplay.h).
+    check(VideoPlay::clampSeek(5000, 60000) == 5000
+              && VideoPlay::clampSeek(-100, 60000) == 0
+              && VideoPlay::clampSeek(999999, 60000) == 60000
+              && VideoPlay::clampSeek(5000, 0) == 0
+              && VideoPlay::clampSeek(5000, -1) == 0,
+          "seek clamps into the media, unknown duration to start");
+    check(VideoPlay::skipTarget(5000, 10000, 60000) == 15000
+              && VideoPlay::skipTarget(5000, -10000, 60000) == 0
+              && VideoPlay::skipTarget(55000, 10000, 60000)
+                     == 60000,
+          "skip lands on the ends, never beyond");
+    check(VideoPlay::fraction(30000, 60000) == 0.5
+              && VideoPlay::fraction(0, 0) == 0.0
+              && VideoPlay::fraction(90000, 60000) == 1.0,
+          "seek fraction");
+    check(VideoPlay::isEnded(60000, 60000)
+              && VideoPlay::isEnded(59800, 60000)
+              && !VideoPlay::isEnded(59000, 60000)
+              && !VideoPlay::isEnded(0, 60000)
+              && !VideoPlay::isEnded(0, 0),
+          "ended detection near the end only");
+    check(VideoPlay::snapRate(0.5) == 0.5
+              && VideoPlay::snapRate(1.5) == 1.5
+              && VideoPlay::snapRate(3.0) == 1.0
+              && VideoPlay::nextRate(0.5) == 1.0
+              && VideoPlay::nextRate(1.0) == 1.5
+              && VideoPlay::nextRate(1.5) == 2.0
+              && VideoPlay::nextRate(2.0) == 0.5
+              && VideoPlay::nextRate(99.0) == 1.5,
+          "playback rate ladder cycles, off-ladder snaps to 1x");
 #ifdef VIDEOREC_WITH_BACKEND
     // No camera in the harness environment: starting must refuse
     // honestly and leave no recording state behind; stopping an
@@ -94,6 +157,27 @@ int main(int argc, char** argv) {
     check(backend.recordingQuality()
               == QStringLiteral("very-high"),
           "bogus quality snaps to very-high");
+    check(!backend.supportedRecordingFormats().isEmpty()
+              && backend.supportedRecordingFormats().contains(
+                     backend.recordingFormat()),
+          "offered containers include the selected one");
+    backend.setRecordingFormat(QStringLiteral("bogus"));
+    check(backend.recordingFormat()
+              == backend.supportedRecordingFormats().first()
+              || backend.supportedRecordingFormats().contains(
+                     QStringLiteral("mpeg4")),
+          "bogus container snaps to an offered one");
+    check(backend.formatPlaybackTime(65000)
+              == QStringLiteral("1:05")
+              && backend.clampPlaybackSeek(999999, 60000) == 60000
+              && backend.skipPlaybackTarget(5000, -10000, 60000)
+                     == 0
+              && backend.playbackEnded(60000, 60000)
+              && backend.nextPlaybackRate(1.0) == 1.5
+              && backend.fileUrl(QStringLiteral("/tmp/a b#c.mp4"))
+                     == QStringLiteral(
+                            "file:///tmp/a%20b%23c.mp4"),
+          "viewer playback bridge arithmetic + file URL");
     backend.startRecording();
     if (!backend.previewActive()) {
         check(!backend.recording()

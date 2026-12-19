@@ -5,6 +5,7 @@
 #include "libraryscan.h"
 #include "lyrics.h"
 #include "mpris.h"
+#include "tageditor.h"
 #include "tracktags.h"
 #include <QAudioDevice>
 #include <QAudioOutput>
@@ -411,6 +412,60 @@ bool MusicBackend::openExternally(const QString& path) {
 bool MusicBackend::revealInFolder(const QString& path) {
     return QDesktopServices::openUrl(
         QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+}
+
+QVariantMap MusicBackend::tagEditInfo(const QString& path) const {
+    const TagEditor::Info info = TagEditor::inspect(path);
+    return {
+        {QStringLiteral("supported"), info.supported},
+        {QStringLiteral("format"), info.format},
+        {QStringLiteral("reason"), info.reason},
+        {QStringLiteral("title"), info.fields.title},
+        {QStringLiteral("artist"),
+         TagEditor::joinValues(info.fields.artists)},
+        {QStringLiteral("albumArtist"),
+         TagEditor::joinValues(info.fields.albumArtists)},
+        {QStringLiteral("album"), info.fields.album},
+        {QStringLiteral("genre"),
+         TagEditor::joinValues(info.fields.genres)},
+        {QStringLiteral("composer"),
+         TagEditor::joinValues(info.fields.composers)},
+        {QStringLiteral("size"), info.size},
+        {QStringLiteral("mtimeMs"), info.mtimeMs},
+        {QStringLiteral("playing"), path == m_currentPath
+                                        && !m_currentPath.isEmpty()},
+    };
+}
+
+QString MusicBackend::saveTags(const QString& path,
+                               const QString& title,
+                               const QString& artist,
+                               const QString& albumArtist,
+                               const QString& album,
+                               const QString& genre,
+                               const QString& composer,
+                               qint64 size, qint64 mtimeMs) {
+    if (!m_currentPath.isEmpty() && path == m_currentPath)
+        return QStringLiteral(
+            "That track is loaded in the player. Stop playback, "
+            "then edit its tags.");
+    TagEditor::Fields fields;
+    fields.title = title;
+    fields.artists = TagEditor::splitValues(artist);
+    fields.albumArtists = TagEditor::splitValues(albumArtist);
+    fields.album = album;
+    fields.genres = TagEditor::splitValues(genre);
+    fields.composers = TagEditor::splitValues(composer);
+    const TagEditor::Result result =
+        TagEditor::write(path, fields, size, mtimeMs);
+    if (!result.ok) return result.error;
+    // The row (and Albums/Artists/Genres/Composers) must show
+    // the tags just written: rescan. The file watcher will also
+    // notice the atomic replace and debounce a second rescan;
+    // the tag cache makes it cheap, and rescan() during a scan
+    // restarts it, so a stale publish cannot win.
+    rescan();
+    return QString();
 }
 bool MusicBackend::savePlaylists() {
     bool ok = saveList(QStringLiteral("playlists.json"), m_playlists);

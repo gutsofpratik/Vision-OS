@@ -55,7 +55,10 @@ class MprisPublisher;
 // the now-playing track when present. Failures are honest: no audio
 // output device or a decoder error lands in playbackError and nothing
 // pretends to play; opening in the system default player stays
-// available as the explicit fallback (openExternally).
+// available as the explicit fallback (openExternally). Tags are
+// editable in place (src/tageditor.*: ID3v2 and FLAC Vorbis
+// comments rewritten atomically, everything not edited preserved;
+// MP4/Ogg/WAV stay read-only and the sheet says so).
 class MusicBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Music)
@@ -146,6 +149,27 @@ public:
     Q_INVOKABLE void toggleFavourite(const QString& path);
     Q_INVOKABLE bool openExternally(const QString& path);
     Q_INVOKABLE bool revealInFolder(const QString& path);
+    // Tag editing (src/tageditor.*): tagEditInfo(path) is what
+    // the Edit Tags sheet shows -- {supported, format, reason,
+    // title, artist, albumArtist, album, genre, composer (multi
+    // values joined "; "), size, mtimeMs}. The fields are the
+    // file's embedded values, never the filename/folder fallback,
+    // so saving cannot bake a guess into the file. saveTags
+    // returns "" on success (the library rescans so the row,
+    // Albums and Artists pick the new tags up) or the refusal
+    // verbatim; size/mtimeMs from the sheet guard against the
+    // file changing on disk under it. The playing track refuses:
+    // the player may hold the file open, and its reported tags
+    // would fight the edit -- stop it first.
+    Q_INVOKABLE QVariantMap tagEditInfo(const QString& path) const;
+    Q_INVOKABLE QString saveTags(const QString& path,
+                                 const QString& title,
+                                 const QString& artist,
+                                 const QString& albumArtist,
+                                 const QString& album,
+                                 const QString& genre,
+                                 const QString& composer,
+                                 qint64 size, qint64 mtimeMs);
     // Playlists: [{name, paths:[...]}] persisted to playlists.json.
     Q_INVOKABLE bool createPlaylist(const QString& name);
     Q_INVOKABLE bool deletePlaylist(const QString& name);

@@ -345,3 +345,52 @@ their views (radio/store/heart/users), sort indicator is a drawn
 chevron, disabled transport desaturates, row/artwork radii on the
 canonical set, lyrics instrumental marker is words, now-bar shadow
 inset so it never reads as a second border.
+
+
+Tag editing itself (Dec 19, 2026, app-depth chunk): the last
+labelled library gap is closed. Right-click a track, Edit
+Tags: the sheet shows the file's embedded title / artist /
+album artist / album / genre / composer -- never the filename/
+folder fallback, so saving cannot bake a guess into the file
+-- multi-values separated by ";", clearing a field removes
+that tag, Save enables only on a real change, and a successful
+save rescans so the row, Albums, Artists, Genres and
+Composers pick the new tags up. The writer (src/tageditor.*,
+QtCore-only, magic-sniffed like the reader) is deliberately
+conservative: ID3v2.2/2.3/2.4 rewrites preserve every
+non-edited frame byte-for-byte (cover art, lyrics, TXXX),
+write edited frames in the tag's own version/encoding,
+de-stuff unsynchronised tags, drop the extended header/footer
+whose checksums would go stale, keep the audio offset when
+the new tag fits the old space, and sync an ID3v1 trailer so
+cleared fields are not refilled from it (inspect gap-fills
+from the trailer exactly like the reader); an untagged MPEG
+file gets a new ID3v2.4 tag; native FLAC rewrites the
+Vorbis-comment block (inserted after STREAMINFO when absent)
+preserving vendor, unknown entries (LYRICS/DATE/pictures) and
+every other metadata block, normalising ALBUM_ARTIST variants
+to ALBUMARTIST. Writes are atomic (QSaveFile rename,
+permissions carried over, symlinks edit their target), refuse
+when the file changed on disk since the sheet opened
+(size+mtime guard), refuse overlong/over-numerous values the
+reader would truncate, and re-read the file after committing
+-- success means the tags on disk are the tags asked for.
+The playing track refuses (stop it first). MP4/M4A, Ogg/Opus/
+Speex/FLAC-in-Ogg and WAV tags stay read-only, and the sheet
+opens with that reason stated and Save disabled instead of
+pretending; corrupt tags and compressed/encrypted edited
+frames likewise refuse rather than drop data. Verified:
+tests/run-tageditor-test.sh 62/62 (crafted ID3v2.2/2.3/2.4 +
+FLAC fixtures: preservation, clearing, growth, unsync,
+trailer sync, new tag, refusals, changed-on-disk, symlink,
+permissions), tracktags reader suite unchanged 185/185,
+backend syntax-compile warning-free against stub QtMultimedia
+headers (no qt6-multimedia in this sandbox), qmllint 92
+warnings vs 90 at HEAD, the +2 the same pre-existing
+unqualified-`Music` class. Still needs the Arch build + a real
+library to verify live (sheet in dark/light, a retag landing
+in Albums/Artists, playback of a retagged file). Honest gaps:
+MP4/Ogg/WAV writing, lyrics/cover-art/date/track-number
+editing (preserved, not editable), batch editing, and APE
+tags are neither read nor written (an APE-tagged MP3 may show
+the APE values in other players).

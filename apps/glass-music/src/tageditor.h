@@ -1,0 +1,110 @@
+#pragma once
+#include <QString>
+#include <QStringList>
+
+// Tag editing itself (the long-labelled gap): write the six fields
+// the library reads -- title / artist / album artist / album /
+// genre / composer -- back into the file's own embedded tags.
+// Dependency-free QtCore, sniffed by magic like src/tracktags.*,
+// and deliberately conservative: a format is only writable when
+// the rewrite can preserve everything it does not edit.
+//
+// Writable:
+//   - ID3v2.2 / v2.3 / v2.4 at the start of the file. Non-edited
+//     frames (cover art, lyrics, dates, custom TXXX, ...) are
+//     copied byte-for-byte; edited frames are rewritten in the
+//     tag's own version (UTF-8 for v2.4, UTF-16+BOM for v2.2/v2.3,
+//     NUL-separated multi-values). A global unsynchronisation
+//     flag is de-stuffed and written back without it (valid, and
+//     the logical frame bodies are unchanged); an extended header
+//     is dropped (its CRC/padding size would be stale) and a
+//     v2.4 footer is not rewritten. When the new tag fits the old
+//     tag's space the audio offset does not move. An ID3v1
+//     trailer, when present, is updated to match (title/artist/
+//     album truncated to its 30 Latin-1 bytes, genre byte only
+//     when a single genre names a table entry) so a cleared
+//     field is not refilled from the trailer on the next scan;
+//     inspect() gap-fills from the trailer the same way the
+//     reader does, so what the sheet shows is what saving keeps.
+//   - An untagged MPEG-audio file (valid frame header): a new
+//     ID3v2.4 tag is prepended, prefilled from an ID3v1 trailer
+//     when one exists.
+//   - Native FLAC: the Vorbis-comment block is rewritten in
+//     place in the metadata chain (inserted after STREAMINFO
+//     when absent). Vendor string, unknown comment entries
+//     (LYRICS, DATE, TRACKNUMBER, embedded pictures, ...) and
+//     every other metadata block are preserved byte-for-byte;
+//     ALBUM_ARTIST / "ALBUM ARTIST" variants are normalised to
+//     ALBUMARTIST.
+//
+// Not writable, refused with the reason stated (never a silent
+// no-op): MP4/M4A, Ogg/Opus/Speex/FLAC-in-Ogg and WAV tags are
+// read-only here; a corrupt/truncated tag, an unrecognised frame
+// or a compressed/encrypted edited frame refuses rather than
+// dropping data it cannot account for.
+//
+// Writes are atomic (QSaveFile: temp file in the same folder,
+// renamed over the original on commit; original permissions are
+// carried over, a symlink edits its target). inspect() reports
+// the file size + mtime it read; write() can require them, so a
+// file changed on disk between opening the sheet and saving is
+// refused instead of overwritten. After committing, the file is
+// re-read and the fields compared -- success means the tags on
+// disk are the tags that were asked for.
+namespace TagEditor {
+
+struct Fields {
+    QString title;            // "" = remove the tag
+    QStringList artists;      // empty = remove
+    QStringList albumArtists;
+    QString album;
+    QStringList genres;
+    QStringList composers;
+    bool operator==(const Fields& other) const {
+        return title == other.title && artists == other.artists
+            && albumArtists == other.albumArtists
+            && album == other.album && genres == other.genres
+            && composers == other.composers;
+    }
+    bool operator!=(const Fields& other) const {
+        return !(*this == other);
+    }
+};
+
+struct Info {
+    bool supported = false;
+    QString format; // "ID3v2.3", "FLAC Vorbis comment", ...
+    QString reason; // why not, when unsupported
+    Fields fields;  // current embedded values (supported only)
+    qint64 size = -1;
+    qint64 mtimeMs = -1;
+};
+
+struct Result {
+    bool ok = false;
+    QString error;  // stated verbatim in the sheet when !ok
+    QString format; // format actually written, when ok
+};
+
+// What the sheet shows: supported/format/reason + current values.
+Info inspect(const QString& path);
+
+// Write `fields` (normalised first: whitespace collapsed, values
+// deduped, genre refs like "(17)"/"17" resolved to names -- the
+// reader would display the name anyway). Empty fields remove
+// their tags. When expectedSize/expectedMtimeMs are >= 0 the
+// file must still match them or the write refuses.
+Result write(const QString& path, const Fields& fields,
+             qint64 expectedSize = -1, qint64 expectedMtimeMs = -1);
+
+// Sheet text <-> multi-value fields: "A; B" (semicolon, so names
+// containing commas survive). joinValues is splitValues' inverse
+// for normalised values.
+QStringList splitValues(const QString& text);
+QString joinValues(const QStringList& values);
+
+// The normalisation write() applies (exposed for the harness and
+// for the backend's unchanged-check).
+Fields normalize(const Fields& fields);
+
+} // namespace TagEditor
