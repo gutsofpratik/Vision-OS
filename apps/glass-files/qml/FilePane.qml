@@ -65,7 +65,21 @@ Item {
     }
     // Navigation in this pane clears only this pane's selection;
     // columns/tag/recents cannot combine (Miller needs a real folder).
+    // In-place reorder (tag edit while grouped by tags): capture
+    // the selected paths before the rows move, remap them after,
+    // so selection/inspector stay on the same files.
+    property var reorderPaths: []
     Connections { target: root.model as QtObject
+        function onEntriesWillReorder() {
+            root.reorderPaths = root.selectedPaths() }
+        function onEntriesReordered() {
+            if (root.model.viewMode === "columns") return
+            let rows = []
+            for (let i = 0; i < root.reorderPaths.length; ++i) {
+                const r = root.model.rowForPath(root.reorderPaths[i])
+                if (r >= 0) rows.push(r) }
+            root.reorderPaths = []
+            root.setSelection(rows) }
         function onPathChanged() {
             root.setSelection([])
             if ((root.model.tagFilter.length > 0
