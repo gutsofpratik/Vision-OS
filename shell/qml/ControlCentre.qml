@@ -216,7 +216,7 @@ Window {
         property real dwellX: 0
         property real dwellY: 0
         NumberAnimation { id: circDwellAnim; target: circ
-            property: "dwellProgress"; from: 0; to: 1; duration: 1200
+            property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
             onFinished: { circ.dwellDone = true
                 if (Theme.dwellControl
                         && ShellState.controlCentreOpen)
@@ -336,7 +336,7 @@ Window {
         property real dwellX: 0
         property real dwellY: 0
         NumberAnimation { id: tileDwellAnim; target: tile
-            property: "dwellProgress"; from: 0; to: 1; duration: 1200
+            property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
             onFinished: { tile.dwellDone = true
                 if (Theme.dwellControl
                         && ShellState.controlCentreOpen)
