@@ -57,6 +57,9 @@ class ClockBackend : public QObject {
     // "8 hr in bed · Bedtime 23:00 tonight · Wake Up 07:00 tomorrow",
     // or the same duration with "Wake alarm off" when disabled.
     Q_PROPERTY(QString sleepSummary READ sleepSummary NOTIFY changed)
+    // Bedtime reminder: daemon notifies 30 min before bedtime
+    // (sleepReminder in settings.json, default on).
+    Q_PROPERTY(bool sleepReminder READ sleepReminder NOTIFY changed)
 public:
     explicit ClockBackend(QObject* parent = nullptr);
     QVariantList alarms() const { return m_alarms; }
@@ -75,6 +78,8 @@ public:
     QString wakeTime() const { return m_wakeTime; }
     QString sleepDays() const { return m_sleepDays; }
     QString sleepSummary() const;
+    bool sleepReminder() const { return m_sleepReminder; }
+    Q_INVOKABLE void saveSleepReminder(bool on);
     // Validate + persist the schedule and sync the managed wake
     // alarm. Invalid input sets error and changes nothing.
     Q_INVOKABLE void saveSleepSchedule(bool enabled, const QString& bedtime,
@@ -161,6 +166,7 @@ private:
     QString m_bedtime = QStringLiteral("23:00");
     QString m_wakeTime = QStringLiteral("07:00");
     QString m_sleepDays = QStringLiteral("1,2,3,4,5");
+    bool m_sleepReminder = true;
     // settings.json fields this backend does not own (e.g.
     // alarmSoundFile) -- preserved verbatim on every persist instead
     // of being silently dropped, as before.
