@@ -371,12 +371,15 @@ Window {
                width: Math.min(520, win.width - 32)
                height: date.implicitHeight + 4
             Text { text: date.text; x: 1; y: 2; width: parent.width
+                   Accessible.ignored: true // shadow copy
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
                    color: win.light ? Qt.rgba(1,1,1,0.55) : Qt.rgba(0,0,0,0.35)
                    font.family: Theme.font; font.pixelSize: 23
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 }
             Text { id: date; width: parent.width
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
                    horizontalAlignment: Text.AlignHCenter
                    color: win.reduceTransparency ? win.ink
                         : win.light ? Qt.rgba(0.07,0.09,0.16,0.78)
@@ -391,6 +394,7 @@ Window {
                height: time.implicitHeight
             // Refraction ghost: displaced tinted copy under translucent fill.
             Text { text: time.text; x: 3; y: 3; width: parent.width
+                   Accessible.ignored: true // refraction ghost
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
                    color: win.light ? Qt.rgba(0.85,0.45,0.55,0.22)
@@ -401,6 +405,7 @@ Window {
                         : Font.Medium
                    font.letterSpacing: -clockCol.clockSize * 0.04 }
             Text { text: time.text; x: -2; y: -2; width: parent.width
+                   Accessible.ignored: true // refraction ghost
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
                    color: Qt.rgba(1,1,1, win.light ? 0.22 : 0.10)
@@ -410,6 +415,8 @@ Window {
                         : Font.Medium
                    font.letterSpacing: -clockCol.clockSize * 0.04 }
             Text { id: time; width: parent.width
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
                    horizontalAlignment: Text.AlignHCenter
                    color: win.reduceTransparency ? win.ink
                         : win.light ? Qt.rgba(0.10,0.12,0.24,0.16)
@@ -422,6 +429,8 @@ Window {
                         : Font.Medium
                    font.letterSpacing: -clockCol.clockSize * 0.04 } }
         Text { visible: win.showLockMessage
+               Accessible.role: Accessible.StaticText
+               Accessible.name: text
                anchors.horizontalCenter: parent.horizontalCenter
                width: Math.min(implicitWidth, parent.width - 80)
                horizontalAlignment: Text.AlignHCenter
@@ -478,12 +487,15 @@ Window {
                     width: 40; height: 21; radius: 10
                     color: Qt.rgba(1,1,1,0.22) }
                 Text { anchors.centerIn: parent; color: "white"
+                       Accessible.ignored: true // initial, name below
                        text: win.displayName !== "" ? win.displayName.charAt(0).toUpperCase() : "?"
                        font.family: Theme.font; font.pixelSize: 34; font.weight: Font.DemiBold } }
             MouseArea { anchors.fill: parent
                 onClicked: { win.revealed = true; win.focusAuth() } } }
         Text { visible: win.showNamePhoto !== "Hidden"
                         && !win.nameAndPassword
+               Accessible.role: Accessible.StaticText
+               Accessible.name: text
                text: win.displayName; color: win.ink
                style: Text.Outline
                styleColor: win.light ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.30)
@@ -509,6 +521,8 @@ Window {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "user"; width: 15; height: 15; color: win.inkSoft }
             TextInput { id: userNameInput; anchors.fill: parent
+                Accessible.role: Accessible.EditableText
+                Accessible.name: "Name"
                 anchors.leftMargin: 42; anchors.rightMargin: 42
                 horizontalAlignment: TextInput.AlignHCenter
                 onTextChanged: if (text !== "") win.revealed = true
@@ -518,6 +532,7 @@ Window {
                 enabled: !System.authenticating
                 onAccepted: password.forceActiveFocus() }
             Text { anchors.centerIn: parent
+                   Accessible.ignored: true // placeholder
                    visible: userNameInput.text === ""
                    text: "Name"
                    color: win.inkSoft; font.family: Theme.font; font.pixelSize: 14 } }
@@ -537,6 +552,10 @@ Window {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "lock"; width: 15; height: 15; color: win.inkSoft }
             TextInput { id: password; anchors.fill: parent
+                Accessible.role: Accessible.EditableText
+                Accessible.name: "Password"
+                Accessible.description: System.authenticating
+                    ? "Verifying" : "Enter password, then Return"
                 anchors.leftMargin: 42; anchors.rightMargin: 48
                 horizontalAlignment: TextInput.AlignHCenter
                 onTextChanged: if (text !== "") win.revealed = true
@@ -571,6 +590,7 @@ Window {
                     }
                 } }
             Text { anchors.centerIn: parent; visible: password.text === ""
+                   Accessible.ignored: true // placeholder
                    text: System.authenticating ? "Verifying…" : "Enter Password"
                    color: win.inkSoft; font.family: Theme.font; font.pixelSize: 14 }
             SystemIcon { id: eyeToggle
@@ -614,6 +634,8 @@ Window {
                Behavior on opacity { NumberAnimation {
                    duration: win.reduceMotion ? 0 : 200
                    easing.type: Easing.OutQuint } }
+               Accessible.role: Accessible.StaticText
+               Accessible.name: text
                text: "Click or press any key to log in"
                color: win.inkSoft; font.family: Theme.font; font.pixelSize: Theme.fontSize
                anchors.horizontalCenter: parent.horizontalCenter }
@@ -632,9 +654,13 @@ Window {
                color: win.panelGlass; border.color: Qt.rgba(1,0.62,0.04,0.55); border.width: 1
                anchors.horizontalCenter: parent.horizontalCenter
                Text { id: errText; anchors.centerIn: parent; text: win.error
+                      Accessible.role: Accessible.StaticText
+                      Accessible.name: text
                       color: win.light ? "#9a5a00" : "#ffb340"
                       font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
         Text { visible: win.showHints && win.attempts > 0
+               Accessible.role: Accessible.StaticText
+               Accessible.name: text
                         && System.passwordHint !== ""
                text: "Hint: " + System.passwordHint
                color: win.inkSoft; font.family: Theme.font
@@ -667,6 +693,8 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: System.capsLockKnown && System.capsLock }
                     Text { anchors.verticalCenter: parent.verticalCenter
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
                         text: System.capsLockKnown && System.capsLock
                               ? "Caps Lock is on"
                                 + (System.capsLockSource
@@ -696,6 +724,8 @@ Window {
                    font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Medium }
             MouseArea { anchors.fill: parent; onClicked: ShellState.locked = false } }
         Text { visible: !System.authAvailable && win.revealed
+               Accessible.role: Accessible.StaticText
+               Accessible.name: text
                text: "Password check isn't available in this build"
                color: win.inkSoft; font.family: Theme.font; font.pixelSize: Theme.callout
                anchors.horizontalCenter: parent.horizontalCenter }
@@ -725,6 +755,9 @@ Window {
                         easing.type: Easing.OutQuint }
                     running: true }
                 width: 330; height: 58; radius: 18
+                Accessible.role: Accessible.StaticText
+                Accessible.name: notifItem.modelData.app + ": "
+                    + notifItem.modelData.summary
                 color: win.panelGlass; border.color: win.glassEdge; border.width: 1
                 Rectangle { anchors.left: parent.left; anchors.leftMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
@@ -734,9 +767,11 @@ Window {
                 Column { anchors.left: parent.left; anchors.leftMargin: 58
                          anchors.verticalCenter: parent.verticalCenter; spacing: 1
                     Text { text: notifItem.modelData.app; color: win.inkSoft
+                           Accessible.ignored: true
                            width: 256; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
                     Text { text: notifItem.modelData.summary; color: win.ink; elide: Text.ElideRight
+                           Accessible.ignored: true
                            width: 256; font.family: Theme.font; font.pixelSize: Theme.fontSize } } } } }
     // Bottom-right: accessibility + power glass circles (mac corners),
     // expanding to Sleep / Restart / Shut Down / Accessibility pills.
