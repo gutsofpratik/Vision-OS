@@ -93,10 +93,15 @@ jobs:
           # necessity (no shared env); they must never drift apart.
           try:
               pkg = docs['.github/workflows/packages.yml']['jobs']['build']['env']['SHIPPED']
-              iso = docs['.github/workflows/iso-release.yml']['jobs']['iso']['env']['SHIPPED']
+              # iso-release split into preflight/build/publish (H3);
+              # SHIPPED lives on whichever job builds, so find it by
+              # env key rather than a hard-coded job name.
+              iso = next(job['env']['SHIPPED']
+                         for job in docs['.github/workflows/iso-release.yml']['jobs'].values()
+                         if isinstance(job, dict) and 'SHIPPED' in (job.get('env') or {}))
               if not pkg or pkg != iso:
                   errors.append('SHIPPED differs between packages.yml and iso-release.yml')
-          except (KeyError, TypeError) as e:
+          except (KeyError, TypeError, StopIteration) as e:
               errors.append(f'SHIPPED env missing from a build workflow: {e}')
           if errors:
               for e in errors:
