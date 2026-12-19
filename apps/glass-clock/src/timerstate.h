@@ -5,10 +5,11 @@
 // paused timer (session-only QML state, and the UI said so). The
 // state now lives in settings.json "timer" and a running timer
 // keeps counting while the app is closed, anchored to its
-// wall-clock end time (endAtMs, epoch milliseconds). There is no
-// background ringing yet -- a timer that expires while Clock is
-// closed is reported as finished on relaunch, never silently
-// dropped and never rung hours late. Pure logic, no I/O: the
+// wall-clock end time (endAtMs, epoch milliseconds). glass-alarmd
+// rings a running timer at its end even while Clock is closed
+// (same missed-window rules as alarms); without the daemon a
+// timer that expires while closed is reported as finished on
+// relaunch, never silently dropped and never rung hours late. Pure logic, no I/O: the
 // backend owns persistence, this owns the rules -- stored data is
 // never trusted, remaining can never exceed the total, and a
 // clock that moved backwards re-anchors instead of inventing
