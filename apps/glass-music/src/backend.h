@@ -1,5 +1,6 @@
 #pragma once
 #include "libraryscan.h"
+#include "librarywatch.h"
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
@@ -11,6 +12,7 @@
 
 class QAudioOutput;
 class QFileSystemWatcher;
+class QTimer;
 class QMediaPlayer;
 class MprisPublisher;
 
@@ -23,6 +25,13 @@ class MprisPublisher;
 // (otherwise the filename is the title and the artist is honestly
 // "Unknown Artist"), album = containing folder name. Format/size/mtime
 // come from the filesystem; untagged tracks carry no genre/composer.
+// The Music folder tree is watched (src/librarywatch.h owns the
+// rules): files added, removed or renamed schedule one debounced
+// rescan, so the library follows the folder without a manual
+// Rescan. A change during a scan rescans once it finishes instead
+// of cancelling it; a file retagged in place under the same name
+// is not a directory change and still needs Rescan -- watching
+// never claims otherwise.
 // The scan (src/libraryscan.*) runs on a worker thread: the window
 // is usable immediately, scanning/scanCount report honest progress
 // (a running count -- the total is unknowable until the walk ends,
@@ -64,6 +73,11 @@ class MusicBackend : public QObject {
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanChanged)
     Q_PROPERTY(int scanCount READ scanCount NOTIFY scanChanged)
     Q_PROPERTY(bool libraryLoaded READ libraryLoaded NOTIFY scanChanged)
+    // Filesystem watch state: watchingLibrary while the Music tree
+    // is watched for arrivals/departures, watchTruncated when the
+    // tree has more subdirectories than the watch cap covers.
+    Q_PROPERTY(bool watchingLibrary READ watchingLibrary NOTIFY scanChanged)
+    Q_PROPERTY(bool watchTruncated READ watchTruncated NOTIFY scanChanged)
     // Transport. playbackState: "playing" | "paused" | "stopped".
     Q_PROPERTY(QString playbackState READ playbackState NOTIFY playbackChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY playbackChanged)
@@ -112,6 +126,8 @@ public:
     bool scanning() const { return m_scanning; }
     int scanCount() const { return m_scanCount; }
     bool libraryLoaded() const { return m_libraryLoaded; }
+    bool watchingLibrary() const { return m_watchingLibrary; }
+    bool watchTruncated() const { return m_watchTruncated; }
     // Starts a scan on the worker thread and returns immediately.
     // Called while a scan is running, it cancels that scan and
     // restarts once it stops (the newest request wins).
@@ -205,6 +221,11 @@ signals:
 private:
     void startScan();
     void finishScan(quint64 generation, LibraryScan::Result result);
+    // (Re)build the watched directory set from the Music tree;
+    // called at startup and after every scan (new subfolders).
+    void refreshLibraryWatch();
+    void noteLibraryChange(); // a watched directory changed
+    void runWatchRescan();    // debounce timer fired
     bool savePlaylists();
     void startPlayback(const QString& path, bool fromHistory);
     void advance(bool manual); // end-of-track (manual=false) or Next
@@ -248,4 +269,10 @@ private:
     bool m_advancing = false; // end-of-track re-entrancy guard
     bool m_captionsPreferred = false;
     QFileSystemWatcher* m_prefWatcher = nullptr;
+    QFileSystemWatcher* m_libraryWatcher = nullptr;
+    QTimer* m_watchTimer = nullptr;
+    LibraryWatch::Debouncer m_watchDebounce;
+    bool m_watchingLibrary = false;
+    bool m_watchTruncated = false;
+    bool m_rescanAfterScan = false; // change landed mid-scan
 };
