@@ -1081,6 +1081,47 @@ void RemindersBackend::moveSubtask(const QString& parentId,
     });
     persist();
 }
+bool RemindersBackend::reorderSubtask(const QString& parentId,
+                                      const QString& subtaskId,
+                                      const QString& targetId,
+                                      bool placeAfter) {
+    QString problem;
+    const bool found = editSubtasks(m_items, parentId,
+        [&](QVariantList& subs) {
+            const int from = subtaskIndex(subs, subtaskId);
+            if (from < 0) {
+                problem = QStringLiteral(
+                    "That subtask no longer exists.");
+                return;
+            }
+            if (targetId == subtaskId) return; // onto itself: no-op
+            int insertAt;
+            if (targetId.isEmpty()) {
+                insertAt = placeAfter ? int(subs.size()) : 0;
+            } else {
+                const int target = subtaskIndex(subs, targetId);
+                if (target < 0) {
+                    problem = QStringLiteral(
+                        "That subtask no longer exists.");
+                    return;
+                }
+                insertAt = target + (placeAfter ? 1 : 0);
+            }
+            // Removing the subtask first shifts every slot after
+            // its old position down by one.
+            if (insertAt > from) --insertAt;
+            if (insertAt != from) subs.move(from, insertAt);
+        });
+    if (!found)
+        problem = QStringLiteral("That reminder no longer exists.");
+    if (!problem.isEmpty()) {
+        m_error = problem;
+        emit changed();
+        return false;
+    }
+    persist();
+    return m_error.isEmpty();
+}
 void RemindersBackend::setSubtaskDue(const QString& parentId,
                                      const QString& subtaskId,
                                      const QString& due) {
