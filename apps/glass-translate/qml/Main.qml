@@ -166,8 +166,11 @@ GlassWindow {
         activeFocusOnTab: true
         Keys.onSpacePressed: chip.tapped()
         Keys.onReturnPressed: chip.tapped()
+        Keys.onEnterPressed: chip.tapped() // keypad Enter
         Accessible.role: Accessible.Button
         Accessible.name: chip.label
+        Accessible.description: chip.sub
+        Accessible.onPressAction: chip.tapped()
         color: chipArea.containsMouse ? Theme.selection : Theme.grouped
         border.width: chip.activeFocus ? 2 : 1
         border.color: chip.activeFocus ? Theme.accent : Theme.separator
@@ -239,9 +242,15 @@ GlassWindow {
                                          anchors.verticalCenter: parent.verticalCenter
                             options: win.langOptions; value: win.fromLang
                             onChanged: function(v) { win.setFrom(v) } }
-                        Rectangle { anchors.centerIn: parent
+                        Rectangle { id: swapDisc; anchors.centerIn: parent
                                     width: 40; height: 40; radius: 20
                                     color: Theme.accent
+                                    border.width: swapDisc.activeFocus ? 2 : 0
+                                    border.color: "white"
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed: win.swap()
+                                    Keys.onReturnPressed: win.swap()
+                                    Keys.onEnterPressed: win.swap()
                                     scale: swapArea.pressed ? 0.93 : 1
                                     Behavior on scale { NumberAnimation {
                                         duration: Theme.fadeMs
@@ -257,7 +266,11 @@ GlassWindow {
                                         hoverEnabled: true
                                         onClicked: win.swap() }
                             Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Swap languages") }
+                            Accessible.name: qsTr("Swap languages")
+                            Accessible.description: qsTr("%1 to %2")
+                                .arg(win.langName(win.fromLang))
+                                .arg(win.langName(win.toLang))
+                            Accessible.onPressAction: win.swap() }
                         GlassSegmented { anchors.right: parent.right
                                          anchors.verticalCenter: parent.verticalCenter
                             options: win.langOptions; value: win.toLang
@@ -545,7 +558,40 @@ GlassWindow {
                                 required property int index
                                 width: sideList.width; height: 62; radius: 10
                                 color: sideArea.containsMouse
+                                       || sideRow.activeFocus
                                        ? Theme.selection : "transparent"
+                                border.width: sideRow.activeFocus ? 2 : 0
+                                border.color: Theme.accent
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed:
+                                    win.restore(sideRow.modelData)
+                                Keys.onReturnPressed:
+                                    win.restore(sideRow.modelData)
+                                Keys.onEnterPressed:
+                                    win.restore(sideRow.modelData)
+                                Keys.onUpPressed: {
+                                    var it = sideList.itemAtIndex(
+                                        Math.max(0, sideRow.index - 1))
+                                    if (it) it.forceActiveFocus() }
+                                Keys.onDownPressed: {
+                                    var it = sideList.itemAtIndex(Math.min(
+                                        sideList.count - 1,
+                                        sideRow.index + 1))
+                                    if (it) it.forceActiveFocus() }
+                                Keys.onDeletePressed:
+                                    win.sideTab === "history"
+                                    ? Translator.removeHistory(sideRow.index)
+                                    : Translator.removeFavourite(sideRow.index)
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: sideRow.modelData.source
+                                Accessible.description:
+                                    sideRow.modelData.target + ". "
+                                    + win.langName(sideRow.modelData.from)
+                                    + qsTr(" to ")
+                                    + win.langName(sideRow.modelData.to)
+                                    + qsTr(". Press to restore. Delete removes.")
+                                Accessible.onPressAction:
+                                    win.restore(sideRow.modelData)
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
                                 Column { anchors.left: parent.left; anchors.leftMargin: 11
@@ -568,9 +614,13 @@ GlassWindow {
                                     anchors.right: parent.right; anchors.rightMargin: 2
                                     anchors.top: parent.top; anchors.topMargin: 4
                                     implicitWidth: 28; implicitHeight: 24
-                                    icon: "x"; label: qsTr("Remove")
+                                    icon: "x"
+                                    label: qsTr("Remove %1")
+                                        .arg(sideRow.modelData.source)
                                     visible: opacity > 0.01
-                                    opacity: sideArea.containsMouse ? 1 : 0
+                                    opacity: sideArea.containsMouse
+                                             || sideRow.activeFocus
+                                             || activeFocus ? 1 : 0
                                     Behavior on opacity { NumberAnimation {
                                         duration: Theme.fadeMs } }
                                     onClicked: win.sideTab === "history"
