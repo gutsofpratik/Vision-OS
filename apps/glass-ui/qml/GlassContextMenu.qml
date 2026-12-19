@@ -548,18 +548,20 @@ Item {
                         x: root._labelX - 26; width: 16; height: 16
                         anchors.verticalCenter: parent.verticalCenter
                         name: row._icon
-                        opacity: row.enabledRow ? 1 : 0.6
+                        opacity: row._current && row.enabledRow ? 1
+                               : row.enabledRow ? 0.72 : 0.45
                         color: row._current && row.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.text
                     }
                     Rectangle { // dot fallback: glyph column never blank
                         visible: !row._sep && row._icon.length === 0
                                  && row._glyph.length === 0
                         x: root._labelX - 20; width: 5; height: 5; radius: 2.5
                         anchors.verticalCenter: parent.verticalCenter
-                        opacity: row.enabledRow ? 0.55 : 0.35
+                        opacity: row._current && row.enabledRow ? 0.9
+                               : row.enabledRow ? 0.5 : 0.3
                         color: row._current && row.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.text
                     }
                     Text { // glyph column (text fallback, muted)
                         visible: !row._sep && row._icon.length === 0
@@ -569,9 +571,10 @@ Item {
                         text: row._glyph
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
-                        opacity: row.enabledRow ? 1 : 0.6
+                        opacity: row._current && row.enabledRow ? 1
+                               : row.enabledRow ? 0.72 : 0.45
                         color: row._current && row.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.text
                     }
                     Text {
                         visible: !row._sep
@@ -607,9 +610,10 @@ Item {
                         width: 13; height: 13
                         anchors.verticalCenter: parent.verticalCenter
                         name: row._hasSub ? "chevron-right" : ""
-                        opacity: row.enabledRow ? 1 : 0.6
+                        opacity: row._current && row.enabledRow ? 1
+                               : row.enabledRow ? 0.72 : 0.45
                         color: row._current && row.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.text
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -777,18 +781,20 @@ Item {
                         x: root._subLabelX - 26; width: 16; height: 16
                         anchors.verticalCenter: parent.verticalCenter
                         name: subRow._icon
-                        opacity: subRow.enabledRow ? 1 : 0.6
+                        opacity: subRow._current && subRow.enabledRow ? 1
+                               : subRow.enabledRow ? 0.72 : 0.45
                         color: subRow._current && subRow.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.text
                     }
                     Rectangle { // dot fallback: glyph column never blank
                         visible: !subRow._sep && subRow._icon.length === 0
                                  && subRow._glyph.length === 0
                         x: root._subLabelX - 20; width: 5; height: 5; radius: 2.5
                         anchors.verticalCenter: parent.verticalCenter
-                        opacity: subRow.enabledRow ? 0.55 : 0.35
+                        opacity: subRow._current && subRow.enabledRow ? 0.9
+                               : subRow.enabledRow ? 0.5 : 0.3
                         color: subRow._current && subRow.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.text
                     }
                     Text { // glyph column (text fallback, muted)
                         visible: !subRow._sep && subRow._icon.length === 0
@@ -798,9 +804,10 @@ Item {
                         text: subRow._glyph
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
-                        opacity: subRow.enabledRow ? 1 : 0.6
+                        opacity: subRow._current && subRow.enabledRow ? 1
+                               : subRow.enabledRow ? 0.72 : 0.45
                         color: subRow._current && subRow.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.text
                     }
                     Text {
                         visible: !subRow._sep
@@ -836,9 +843,10 @@ Item {
                         width: 13; height: 13
                         anchors.verticalCenter: parent.verticalCenter
                         name: subRow._hasSub ? "chevron-right" : ""
-                        opacity: subRow.enabledRow ? 1 : 0.6
+                        opacity: subRow._current && subRow.enabledRow ? 1
+                               : subRow.enabledRow ? 0.72 : 0.45
                         color: subRow._current && subRow.enabledRow
-                               ? Theme.appAccentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.text
                     }
                     MouseArea {
                         anchors.fill: parent

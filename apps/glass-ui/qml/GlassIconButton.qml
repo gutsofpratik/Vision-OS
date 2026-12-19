@@ -47,7 +47,10 @@ Rectangle {
                 weight: root.selected ? "fill" : "bold"
                 width: Theme.iconGlyph; height: Theme.iconGlyph
                 color: !root.enabled ? Theme.disabledText
-                     : root.selected ? Theme.accentText : Theme.text }
+                     // appAccentText (contrast-walked), like sidebar/
+                     // menu/share: selected share/more glyphs follow
+                     // the app accent and stay readable in light.
+                     : root.selected ? Theme.appAccentText : Theme.text }
     MouseArea { id: area; anchors.fill: parent
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled

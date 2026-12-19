@@ -48,8 +48,18 @@ QString GlassIconTint::tintedSource(const QString& url, const QString& hex)
         QFile file(url.mid(3)); // qrc:/x -> :/x resource path
         if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
             QString svg = QString::fromUtf8(file.readAll());
-            if (svg.contains(QStringLiteral("#ffffff"))) {
+            // Placeholder spellings in the vendored set: #ffffff
+            // fills and currentColor paths whose .ColorScheme-Text
+            // class carries color:#ffffff. Replace both (plus the
+            // uppercase hex) so a glyph can never keep a white
+            // path the placeholder check happened to miss -- that
+            // is exactly how light-mode icons stayed near-white.
+            if (svg.contains(QStringLiteral("#ffffff"))
+                || svg.contains(QStringLiteral("#FFFFFF"))
+                || svg.contains(QStringLiteral("currentColor"))) {
                 svg.replace(QStringLiteral("#ffffff"), hex);
+                svg.replace(QStringLiteral("#FFFFFF"), hex);
+                svg.replace(QStringLiteral("currentColor"), hex);
                 out = QStringLiteral("data:image/svg+xml;utf8,")
                     + QString::fromLatin1(
                           QUrl::toPercentEncoding(svg));

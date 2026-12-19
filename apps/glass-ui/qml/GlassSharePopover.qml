@@ -104,15 +104,17 @@ GlassPopover {
                     x: 10; width: 18; height: 18
                     anchors.verticalCenter: parent.verticalCenter
                     name: row._icon
-                    opacity: row._enabled ? 1 : 0.5
-                    color: Theme.muted
+                    // Text at 0.72, not muted: muted (black 0.62)
+                    // read near-white/faint on the light panel.
+                    opacity: row._enabled ? 0.72 : 0.45
+                    color: Theme.text
                 }
                 Rectangle { // dot fallback, column never blank
                     visible: !row._sep && row._icon.length === 0
                     x: 16; width: 5; height: 5; radius: 2.5
                     anchors.verticalCenter: parent.verticalCenter
-                    opacity: row._enabled ? 0.55 : 0.35
-                    color: Theme.muted
+                    opacity: row._enabled ? 0.5 : 0.3
+                    color: Theme.text
                 }
                 Text {
                     visible: !row._sep

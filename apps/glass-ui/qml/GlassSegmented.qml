@@ -90,8 +90,20 @@ Rectangle {
     // Width/options/itemAdded fire in bursts (window resize, one
     // onItemAdded per delegate): coalesce to one sync per frame.
     property bool _syncQueued: false
+    // Reentrancy guard: a sync writes cell widths/labels, which can
+    // synchronously change seg.width (implicitWidth-sized parents)
+    // or seg.value (caller bindings/handlers) and re-enter sync
+    // from onWidthChanged/onValueChanged/onEnabledChanged. Without
+    // the guard those nested syncs recurse until the JS stack
+    // overflows ("Maximum call stack size exceeded"). Nested
+    // requests collapse into ONE queued follow-up sync instead.
+    property bool _syncing: false
     function _runSync() {
         seg._syncQueued = false
+        if (seg._syncing) {
+            seg._queueSync()
+            return
+        }
         seg._syncCells(); seg._retargetPill(true)
     }
     function _queueSync() {
@@ -168,6 +180,15 @@ Rectangle {
         return item.implicitCellWidth
     }
     function _syncCells() {
+        if (seg._syncing) {
+            seg._queueSync()
+            return
+        }
+        seg._syncing = true
+        seg._syncCellsNow()
+        seg._syncing = false
+    }
+    function _syncCellsNow() {
         var natural = 92
         for (var i = 0; i < seg._count; ++i) {
             var w = seg._syncCell(i)
@@ -181,9 +202,18 @@ Rectangle {
         seg._syncHover()
     }
     function _syncSelection() {
+        if (seg._syncing) {
+            seg._queueSync()
+            return
+        }
+        seg._syncing = true
+        seg._syncSelectionNow()
+        seg._syncing = false
+    }
+    function _syncSelectionNow() {
         var prev = seg._syncedIndex
         if (prev === seg._index || prev === -2) {
-            seg._syncCells()
+            seg._syncCellsNow()
             return
         }
         // Old/new cells change weight/opacity/width; the cell right
@@ -431,16 +461,42 @@ Rectangle {
             seg._retargetPill(false)
         }
     }
+    // Commit is iterative, never recursive: assigning seg.value
+    // fires onValueChanged synchronously, and a caller's changed()
+    // handler may legitimately redirect the selection (call
+    // _select/_step again, or set a bound property that feeds
+    // back). Nested commits queue as _pendingSelect and run in
+    // this loop; a handler that ping-pongs forever is capped
+    // instead of overflowing the JS stack.
+    property bool _committing: false
+    property int _pendingSelect: -1
     function _select(index) {
         // Guard here, not just in the MouseArea: keyboard input must
         // not commit while disabled (focus can outlive enabled).
         if (!seg.enabled || index < 0 || index >= seg._count)
             return
-        var v = seg.options[index].value
-        if (v !== seg.value) {
-            seg.value = v         // commits frame 1, pill tails
-            seg.changed(v)
+        if (seg._committing) {
+            seg._pendingSelect = index
+            return
         }
+        seg._committing = true
+        var next = index
+        for (var hops = 0; next >= 0 && hops < 8; ++hops) {
+            seg._pendingSelect = -1
+            if (seg.enabled && next < seg._count) {
+                var v = seg.options[next].value
+                if (v !== seg.value) {
+                    seg.value = v // commits frame 1, pill tails
+                    seg.changed(v)
+                }
+            }
+            next = seg._pendingSelect
+        }
+        if (next >= 0)
+            console.warn("GlassSegmented: selection redirect loop"
+                         + " capped at 8 hops, dropping", next)
+        seg._pendingSelect = -1
+        seg._committing = false
         seg._retargetPill(false)
     }
     function _step(dir) {

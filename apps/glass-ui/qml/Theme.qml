@@ -48,25 +48,32 @@ QtObject {
         return v <= 0.03928 ? v / 12.92
                             : Math.pow((v + 0.055) / 1.055, 2.4)
     }
-    readonly property color accentText: {
-        function lum(c) {
-            return 0.2126 * _lin(c.r) + 0.7152 * _lin(c.g)
-                 + 0.0722 * _lin(c.b)
-        }
+    function _lum(c) {
+        return 0.2126 * _lin(c.r) + 0.7152 * _lin(c.g)
+             + 0.0722 * _lin(c.b)
+    }
+    // Shared contrast walk for accent/appAccent AS TEXT: keep
+    // hue+saturation, walk HSL lightness until WCAG contrast
+    // against the nominal solid body clears the target.
+    function _readableText(src) {
         // Nominal solid body, NOT windowBody: windowBody alpha
         // follows glassAlpha, so a Clear/Tinted slider drag
         // re-ran this whole WCAG walk (<=60 iterations, pow per
         // channel) on every tick for an unchanged result.
-        var bg = lum(dark ? "#1d1d1d" : "#f4f4f7")
+        // Qt.color(): _lum reads .r/.g/.b, and a bare string has
+        // none -- bg was NaN, the ratio never cleared the target,
+        // and accent-as-text always walked to pure black (light)
+        // or pure white (dark) instead of a readable accent.
+        var bg = _lum(Qt.color(dark ? "#1d1d1d" : "#f4f4f7"))
         var target = increaseContrast ? 7.0 : 4.6
-        var h = accent.hslHue
+        var h = src.hslHue
         if (h < 0) h = 0 // achromatic: hue undefined, saturation is 0
-        var s = accent.hslSaturation
-        var l = accent.hslLightness
+        var s = src.hslSaturation
+        var l = src.hslLightness
         var step = dark ? 0.02 : -0.02
         var c = Qt.hsla(h, s, l, 1)
         for (var i = 0; i < 60; ++i) {
-            var y = lum(c)
+            var y = _lum(c)
             var ratio = (Math.max(y, bg) + 0.05)
                       / (Math.min(y, bg) + 0.05)
             if (ratio >= target) break
@@ -76,6 +83,7 @@ QtObject {
         }
         return c
     }
+    readonly property color accentText: _readableText(accent)
     // Foreground ON an accent fill (primary-button label, check on a
     // selected row): dark ink once the accent's relative luminance
     // is high enough that white washes out (yellow/orange/green/
@@ -97,10 +105,13 @@ QtObject {
     // washed; fills are solid, text walks for contrast).
     readonly property color appAccentFill: Qt.rgba(appAccent.r,
         appAccent.g, appAccent.b, 1)
+    // Same WCAG walk as accentText, NOT a fixed lighter/darker
+    // factor: Qt.darker(pale yellow/cyan, 1.35) stayed near-white
+    // on the light body, so app-accent glyphs/labels (Share header,
+    // selected sidebar rows) washed out in light mode.
     readonly property color appAccentText: appAccent === accent
         ? accentText
-        : (dark ? Qt.lighter(appAccent, 1.25)
-                : Qt.darker(appAccent, 1.35))
+        : _readableText(appAccent)
     property real glassAlpha: 0.2    // Clear default; Tinted preset is 0.78
     // Tahoe glass presets (macos-tahoe-liquid-kde Water/Normal/
     // Frosting grammar): Water = clearest, most refraction;
