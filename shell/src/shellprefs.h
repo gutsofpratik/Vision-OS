@@ -7,6 +7,9 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QSettings>
+#include <QSaveFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QVariant>
 #include <QColor>
 #include <QImage>
@@ -53,6 +56,35 @@ public:
         QSettings settings;
         settings.setValue(key, value);
         settings.sync();
+    }
+    // Per-pill refraction rects for the KWin glass effect: CC/Search
+    // publish their pill/card rects (window-local logical px
+    // [x,y,w,h,radius]) so displacement bends at each pill edge,
+    // not the whole overlay window. Atomic replace; effect caches
+    // by mtime. Surface name is sanitised to a filename.
+    Q_INVOKABLE void publishGlassRects(const QString& surface,
+                                       const QVariantList& rects) {
+        QString name;
+        for (QChar c : surface)
+            if (c.isLetterOrNumber() || c == QLatin1Char('-')) name += c;
+        if (name.isEmpty()) return;
+        const QString dir = QStandardPaths::writableLocation(
+            QStandardPaths::ConfigLocation) + QStringLiteral("/GlassOS");
+        QDir().mkpath(dir);
+        QJsonArray arr;
+        for (const QVariant& v : rects) {
+            const QVariantList r = v.toList();
+            if (r.size() != 5) continue;
+            QJsonArray row;
+            for (const QVariant& n : r) row.append(n.toDouble());
+            arr.append(row);
+        }
+        QSaveFile f(dir + QStringLiteral("/glass-rects-") + name
+                    + QStringLiteral(".json"));
+        if (f.open(QIODevice::WriteOnly)) {
+            f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+            f.commit();
+        }
     }
     // Shared personalisation store (glass-ui.conf). See header comment.
     Q_INVOKABLE QVariant sharedGet(const QString& key,

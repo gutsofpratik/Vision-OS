@@ -28,6 +28,10 @@ Studied behaviour only; no wallpaper/assets copied.
 Implemented: shell + glass-ui Theme Clear fills, transparent
 menu bar, panel-less CC, Dock radius 28, softer shadow stack,
 KWin effect presets (tint 0.05-0.07 Dock/CC, saturation to
-1.38). Honest gap: compositor displacement applies at the CC
-window edge, not per-pill; per-pill refraction needs the effect
-to know pill rects. VM screenshot is the verdict.
+1.38). Per-pill refraction: shell publishes CC pill/card rects
+(~/.config/GlassOS/glass-rects-controlcentre.json via
+ShellPrefs.publishGlassRects); effect mtime-caches them and the
+composite shader takes the nearest pill SDF (max 24), so
+displacement/specular/mask bend at each pill edge. Menu text
+carries a soft halo instead of a bar fill. VM screenshot is
+still the verdict (uniform-array + rect timing unproven live).

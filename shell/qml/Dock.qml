@@ -785,7 +785,7 @@ Window {
             }
             Rectangle { width: win.vertical ? win.iconSize - 6 : 1
                         height: win.vertical ? 1 : win.iconSize - 6
-                        color: Theme.hairline }
+                        color: Theme.hairline; opacity: 0.55 }
             Repeater { model: ["Downloads", "Trash"]
                 delegate: Item { id: stackCell; required property string modelData
                     required property int index

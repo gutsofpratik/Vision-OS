@@ -40,7 +40,10 @@ uniform float dispersionPx;        // 0..1, rim only
 uniform float ditherAmount;        // ~1.0 = 1/255 amplitude
 uniform float opacity;             // materialize/fade, host-driven
 uniform float flipBackdropY;
-uniform float debugSolid; // 1 = magenta (VM diag, config-gated)       // 1 = backdrop texture stored GL-upright
+uniform float debugSolid;
+uniform vec4 pillRects[24];  // xy=top-left zw=size, capture px
+uniform float pillRadii[24];
+uniform int pillCount;        // 0 = whole-surface SDF // 1 = magenta (VM diag, config-gated)       // 1 = backdrop texture stored GL-upright
 
 in vec2 texcoord0;
 out vec4 fragColor;
@@ -94,6 +97,21 @@ void main()
     float alpha = clamp(opacity, 0.0, 1.0);
 
     float d = sdRoundRect(p, halfSize, radius);
+    // Per-pill refraction: nearest pill SDF wins, so displacement,
+    // specular and mask bend at each pill edge (panel-less CC),
+    // not the overlay window edge. Gradient follows the winner.
+    vec2 gradP = p; vec2 gradHalf = halfSize; float gradR = radius;
+    if (pillCount > 0) {
+        d = 1e6;
+        for (int i = 0; i < 24; ++i) {
+            if (i >= pillCount) break;
+            vec2 hs = max(pillRects[i].zw * 0.5, vec2(1.0));
+            vec2 pp = px - (pillRects[i].xy + hs);
+            float rr = clamp(pillRadii[i], 0.0, min(hs.x, hs.y));
+            float dd = sdRoundRect(pp, hs, rr);
+            if (dd < d) { d = dd; gradP = pp; gradHalf = hs; gradR = rr; }
+        }
+    }
     // AA mask from the SDF itself: 1px feather, no hard clip edge.
     float mask = 1.0 - smoothstep(-0.5, 0.5, d);
     if (debugSolid > 0.5) { fragColor = vec4(1.0, 0.0, 1.0, mask); return; }
@@ -102,7 +120,7 @@ void main()
         return;
     }
 
-    vec2 normal = sdGradient(p, halfSize, radius); // points outward
+    vec2 normal = sdGradient(gradP, gradHalf, gradR); // points outward
     float inset = -d;                              // px inside the edge
     float t = clamp(1.0 - inset / bezel, 0.0, 1.0);
     float strength = pow(t, 2.2);                  // meniscus easing

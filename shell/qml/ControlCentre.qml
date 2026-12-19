@@ -50,9 +50,31 @@ Window {
     NumberAnimation { id: detailCascadeAnim; target: win
         property: "detailCascade"; from: 0; to: 1
         duration: Theme.cascadeMs; easing.type: Easing.OutQuint }
-    onViewChanged: if (win.open) {
+    onViewChanged: { pillTimer.restart(); if (win.open) {
         if (win.view === "main") cascadeAnim.restart()
-        else detailCascadeAnim.restart() }
+        else detailCascadeAnim.restart() } }
+    // Publish pill rects for per-pill refraction (effect reads
+    // glass-rects-controlcentre.json). Walk visible glassPill items.
+    function publishPills() {
+        if (!win.open) return
+        var out = []
+        function walk(item) {
+            for (var i = 0; i < item.children.length; ++i) {
+                var c = item.children[i]
+                if (c.glassPill && c.visible && c.width > 4) {
+                    var p = c.mapToItem(null, 0, 0)
+                    out.push([p.x, p.y, c.width, c.height,
+                              c.radius !== undefined ? c.radius : 20])
+                }
+                walk(c)
+            }
+        }
+        walk(panel)
+        ShellPrefs.publishGlassRects("controlcentre", out)
+    }
+    Timer { id: pillTimer; interval: 350; onTriggered: win.publishPills() }
+    onOpenChanged: if (win.open) pillTimer.restart()
+    onHeightChanged: pillTimer.restart()
     property bool showNearby: true
     property bool showStage: true
     property bool showMirror: true
@@ -104,6 +126,7 @@ Window {
     // ON = blue filled + white glyph; OFF/unavailable = grey + muted.
     component CircleBtn: Rectangle {
         id: circ
+        property bool glassPill: true
         property string icon: ""        // GlassIcon name, or…
         property string glyph: ""       // …original Glyph kind
         property bool on: false
@@ -241,6 +264,7 @@ Window {
     // filled circle left, bold name + muted status. Hold-aware.
     component Capsule: Rectangle {
         id: tile
+        property bool glassPill: true
         property string label: ""
         property string subtitle: ""
         property string icon: "check"
@@ -469,9 +493,10 @@ Window {
                         // Music; a player shows its real title/artist/
                         // artwork and transport drives that player.
                         Rectangle { id: nowPlaying
+                            property bool glassPill: true
                             width: parent.width - leftTop.width - 10
                             height: leftTop.height
-                            radius: Theme.radius; color: Theme.card
+                            radius: Theme.radiusControlCard; color: Theme.card
                             border.color: nowPlaying.activeFocus
                                 ? Theme.focusRing : Theme.hairline
                             border.width: nowPlaying.activeFocus ? 2 : 1
@@ -666,6 +691,7 @@ Window {
                     }
                     // Display card: label inside top-left, slider inside.
                     Rectangle { id: displayCard; width: parent.width; height: 74
+                        property bool glassPill: true
                         radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
                         opacity: win.stage(2)
@@ -727,6 +753,7 @@ Window {
                     }
                     // Sound card: same, plus round AirPlay button right.
                     Rectangle { id: soundCard; width: parent.width; height: 74
+                        property bool glassPill: true
                         radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
                         opacity: win.stage(3)
@@ -847,6 +874,7 @@ Window {
                            font.family: Theme.font; font.pixelSize: Theme.subhead }
                     // Edit Controls: small capsule, centred.
                     Rectangle { id: editBtn
+                        property bool glassPill: true
                         opacity: win.stage(5)
                         transform: Translate { y: (1 - win.stage(5)) * 12 }
                         anchors.horizontalCenter: parent.horizontalCenter

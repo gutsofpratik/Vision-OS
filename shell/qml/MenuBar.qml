@@ -810,6 +810,7 @@ Window {
                 color: "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Text { id: titleText; anchors.centerIn: parent; text: title.modelData
+                       style: Text.Raised; styleColor: Theme.menuTextHalo
                        color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
                        font.bold: title.modelData === "Vision" || title.modelData === FocusedApp.appName }
                 HoverHandler { id: titleHover

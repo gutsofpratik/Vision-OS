@@ -41,6 +41,8 @@
 #include "glassparams.h"
 
 #include <QHash>
+#include <QDateTime>
+#include <QRectF>
 #include <QObject>
 #include <QString>
 
@@ -144,6 +146,12 @@ private:
     bool m_flipBackdropY = true;
     bool m_debugSolid = false; // config DebugSolid: magenta composite (VM diag)     // VM-VERIFY: blit orientation
     int m_displacedThisFrame = 0;
+    // Per-pill rects published by shell (window-local logical px,
+    // radius in .z of m_pillRadii parallel vector), mtime-cached.
+    std::vector<QRectF> m_pillRects;
+    std::vector<float> m_pillRadii;
+    QDateTime m_pillRectsMtime;
+    void refreshPillRects(SurfaceKind kind);
     bool m_loggedRender = false;   // one-shot diagnostics (VM evidence)
     bool m_loggedCoverageFail = false;
 

@@ -303,6 +303,10 @@ QtObject {
         ? Qt.tint(menuBarGlassBase, Qt.rgba(tintColour.r, tintColour.g,
                                             tintColour.b, 0.15))
         : menuBarGlassBase
+    // Menu legibility on transparent bar: soft dark halo under
+    // white text/icons (screenshot: no fill, text still reads).
+    readonly property color menuTextHalo: light
+        ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45)
     readonly property color controlSpecular: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.22)

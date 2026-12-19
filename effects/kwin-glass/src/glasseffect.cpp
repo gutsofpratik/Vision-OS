@@ -71,6 +71,10 @@
 
 #include <QDebug>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QStandardPaths>
 #include <QMatrix4x4>
 #include <QVector2D>
 #include <QVector4D>
@@ -687,6 +691,34 @@ void GlassEffect::postPaintScreen()
     KWin::Effect::postPaintScreen();
 }
 
+void GlassEffect::refreshPillRects(SurfaceKind kind)
+{
+    const char *name = kind == SurfaceKind::ControlCentre
+        ? "controlcentre" : kind == SurfaceKind::Search ? "search"
+                                                        : nullptr;
+    if (!name) { m_pillRects.clear(); m_pillRadii.clear(); return; }
+    const QString path = QStandardPaths::writableLocation(
+        QStandardPaths::ConfigLocation)
+        + QStringLiteral("/GlassOS/glass-rects-")
+        + QLatin1String(name) + QStringLiteral(".json");
+    const QFileInfo info(path);
+    if (!info.exists()) { m_pillRects.clear(); m_pillRadii.clear(); return; }
+    if (info.lastModified() == m_pillRectsMtime && !m_pillRects.empty())
+        return;
+    m_pillRectsMtime = info.lastModified();
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonArray arr = QJsonDocument::fromJson(f.readAll()).array();
+    m_pillRects.clear(); m_pillRadii.clear();
+    for (const QJsonValue &v : arr) {
+        const QJsonArray r = v.toArray();
+        if (r.size() != 5 || m_pillRects.size() >= 24) continue;
+        m_pillRects.emplace_back(r[0].toDouble(), r[1].toDouble(),
+                                 r[2].toDouble(), r[3].toDouble());
+        m_pillRadii.push_back(float(r[4].toDouble()));
+    }
+}
+
 bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                       const KWin::RenderViewport &viewport,
                                       KWin::EffectWindow *window,
@@ -877,6 +909,25 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         shader->setUniform("opacity", std::clamp(opacity, 0.0f, 1.0f));
         shader->setUniform("flipBackdropY", m_flipBackdropY ? 1.0f : 0.0f);
         shader->setUniform("debugSolid", m_debugSolid ? 1.0f : 0.0f);
+        refreshPillRects(kind);
+        const int pillCount = params.displaced
+            ? int(m_pillRects.size()) : 0;
+        shader->setUniform("pillCount", pillCount);
+        for (int i = 0; i < pillCount; ++i) {
+            const QRectF &r = m_pillRects[i];
+            // window-local logical -> capture device px
+            shader->setUniform(
+                QStringLiteral("pillRects[%1]").arg(i).toUtf8().constData(),
+                QVector4D(float((windowDevice.x() - captureDevice.x())
+                                + r.x() * scale),
+                          float((windowDevice.y() - captureDevice.y())
+                                + r.y() * scale),
+                          float(r.width() * scale),
+                          float(r.height() * scale)));
+            shader->setUniform(
+                QStringLiteral("pillRadii[%1]").arg(i).toUtf8().constData(),
+                m_pillRadii[i] * float(scale));
+        }
 
         // Quad in logical coords; texcoords in capture space (y-down,
         // matching surfaceRectPx). Vertices: TL, TR, BL, BR strip order
