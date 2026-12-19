@@ -18,6 +18,20 @@ GlassWindow {
     property string selectedId: ""
     property string deletedId: ""
     property bool reveal: false
+    property int totpTick: 0
+    Timer { interval: 1000; repeat: true
+            running: !Passwords.locked
+                     && win.selectedId.length > 0
+            onTriggered: win.totpTick++ }
+    function totpText() {
+        const tick = win.totpTick // re-evaluate every second
+        if (win.selectedId.length === 0) return ""
+        const c = Passwords.totpCode(win.selectedId)
+        if (!c || !c.code) return ""
+        return "\n" + qsTr("Verification code: ") + c.code
+            + qsTr("  (new code in ") + c.secondsRemaining
+            + qsTr("s)")
+    }
     function tryUnlock() {
         const ok = Passwords.hasPassphrase ? Passwords.unlock(passInput.text)
                                          : Passwords.setPassphrase(passInput.text)
@@ -55,6 +69,7 @@ GlassWindow {
                 return e.title + "\n" + qsTr("Username: ") + e.username
                     + "\n" + qsTr("Secret: ")
                     + (win.reveal ? e.secret : "••••••••")
+                    + win.totpText()
                     + (e.notes.length > 0 ? "\n" + e.notes : "")
         }
         return ""
@@ -152,13 +167,21 @@ GlassWindow {
                              placeholder: qsTr("Password / secret") }
             GlassTextField { id: fNotes; x: 16; width: parent.width - 32
                              placeholder: qsTr("Notes (optional)") }
+            GlassTextField { id: fTotp; x: 16; width: parent.width - 32
+                             placeholder: qsTr("Verification code secret (base32 or otpauth:// URL, optional)") }
             Row { x: 16; spacing: 8
                 GlassButton { label: qsTr("＋ Add entry"); primary: true
-                    onClicked: { Passwords.addEntry(fTitle.text, fUser.text, fSecret.text, fNotes.text)
-                                 fTitle.text = ""; fUser.text = ""; fSecret.text = ""; fNotes.text = "" } }
+                    onClicked: { Passwords.addEntry(fTitle.text, fUser.text, fSecret.text, fNotes.text, fTotp.text)
+                                 if (Passwords.error.length === 0) {
+                                     fTitle.text = ""; fUser.text = ""
+                                     fSecret.text = ""; fNotes.text = ""
+                                     fTotp.text = "" } } }
                 GlassButton { label: win.reveal ? qsTr("Hide secret") : qsTr("Reveal secret")
                               enabled: win.selectedId.length > 0
                               onClicked: win.reveal = !win.reveal }
+                GlassButton { label: qsTr("Set code secret")
+                              enabled: win.selectedId.length > 0
+                              onClicked: { if (Passwords.setEntryTotp(win.selectedId, fTotp.text)) fTotp.text = "" } }
                 GlassButton { label: qsTr("Delete entry")
                               enabled: win.selectedId.length > 0
                               onClicked: deleteAlert.open() }
