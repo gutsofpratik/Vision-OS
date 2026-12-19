@@ -163,3 +163,53 @@ qmllint 0 + offscreen smoke. Still missing: nothing
 labelled; Phosphor system symbols remain the shell team's
 spec (docs/LIQUID_GLASS_AND_ICONS_RESEARCH.md §3), and the
 portal chooser still needs the VM session to prove.
+
+Depth batch (Dec 19, 2026): Transform menu (upper/lower/title/
+sentence case on selection or word at cursor, join lines,
+duplicate selection Alt+Shift+D, delete line Ctrl+Shift+K,
+select line Ctrl+L, insert date & time) and Cleanup menu (trim
+trailing whitespace, tabs↔spaces at the Preferences tab width
+2/4/8, remove duplicate lines, squeeze/remove blank lines,
+reverse lines, indent/outdent Ctrl+]/Ctrl+[ and Tab/Shift+Tab
+over a multi-line selection, ensure final newline) — pure
+backend logic (src/transform.h, `Doc.transformText`), one Undo
+step each, no phantom undo when nothing changes, scope named
+in the labels. Find gains regular expressions (multiline ^/$,
+Unicode classes; invalid patterns reported in the capsule,
+never silently literal), whole-word, and Find in Selection
+(scope captured by the Sel toggle, dropped after a scoped
+Replace All so stale offsets are never searched); count, find,
+preview and Replace All share one backend match engine, and
+with replacement text present the capsule previews the first
+match after replacement ($1–$9/$&/$$ expansion for regex, plain
+replace stays literal). Encoding menu converts UTF-8 / UTF-8
+BOM / UTF-16LE / UTF-16BE and LF/CRLF/CR for the next save,
+marking the tab dirty even when the text is untouched.
+Statistics sheet (words, characters with/without spaces,
+lines, paragraphs, sentences, longest line, reading time, plus
+selection counts; status bar shows the selected character
+count). Unsaved-changes recovery: dirty tabs snapshot to
+AppData/recovery.json (debounced, Preferences toggle, pure
+encode/decode in src/recovery.h) and return on launch marked
+"recovered unsaved changes"; a clean quit or confirmed discard
+clears the snapshot. Reopen Closed Tab Ctrl+Shift+T (text,
+saved text, format and dirty state), next/previous tab
+Ctrl+PageDown/PageUp, text-size reset Ctrl+0, Recent list
+prunes vanished files and gains a clear button. Verified:
+transform 36/36, recovery 9/9, replace 33/33 (incl. regex/
+whole-word/scope/preview), format/goto/history/linemove/
+linesort/file-dialog regressions all pass, cmake build of
+glass-ui + glass-text (qmlcachegen) passes, qmllint clean
+apart from the sandbox's missing QtQuick.Dialogs module.
+Offscreen runtime smoke is blocked in this sandbox by the
+missing QtQuick.Effects/Dialogs QML modules — VM session
+still owed for that and the portal chooser. Still missing: nothing
+labelled; the portal chooser still needs the VM session, and
+a format-only conversion (text untouched) is not part of the
+recovery snapshot.
+Also fixed here: Main.qml at eeb516c did not parse — the
+move/duplicate chunk closed the sidebar close-button MouseArea
+on its own line but kept the old five-brace delegate close,
+closing the root window before the Shortcuts (qmllint/build
+syntax error at the first Shortcut). One brace removed; the
+file parses and builds again.

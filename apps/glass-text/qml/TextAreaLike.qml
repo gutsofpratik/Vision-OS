@@ -21,6 +21,10 @@ Rectangle {
     property bool wrap: true
     property int fontSize: 15
     signal textEdited()
+    // Tab / Shift+Tab over a multi-line selection indent the
+    // block (handled by the window's transform); a plain Tab
+    // with no multi-line selection still inserts a tab.
+    signal indentRequested(bool outdent)
     function select(start, end) { area.forceActiveFocus(); area.select(start, end) }
     function selectAndShow(start, end) {
         area.forceActiveFocus(); area.select(start, end)
@@ -68,6 +72,14 @@ Rectangle {
             font.pixelSize: root.fontSize
             wrapMode: root.wrap ? TextEdit.Wrap : TextEdit.NoWrap
             onTextChanged: root.textEdited()
+            Keys.onTabPressed: function(event) {
+                if (area.selectedText.indexOf("\n") >= 0) {
+                    root.indentRequested(false)
+                    event.accepted = true
+                } else event.accepted = false }
+            Keys.onBacktabPressed: function(event) {
+                root.indentRequested(true)
+                event.accepted = true }
             onCursorPositionChanged: {
                 var r = area.positionToRectangle(area.cursorPosition)
                 if (r.y + area.y < flick.contentY)

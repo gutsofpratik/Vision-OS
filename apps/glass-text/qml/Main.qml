@@ -27,6 +27,10 @@ GlassWindow {
                     qsTr("unsaved changes — close again to discard"))
             return false
         }
+        // Clean quit, or the user confirmed discarding: either
+        // way the recovery snapshot must not resurrect these
+        // documents on the next launch.
+        Doc.clearRecovery()
         return true
     }
     color: "transparent"
@@ -52,7 +56,22 @@ GlassWindow {
         win.mono = Doc.setting("mono", "0") === "1"
         win.fontSize = Math.max(11, Math.min(20,
             parseInt(Doc.setting("fontSize", "15")) || 15))
-        win.newTab(win.untitledPath(), "")
+        win.tabWidth = [2, 4, 8].indexOf(
+            parseInt(Doc.setting("tabWidth", "4"))) >= 0
+            ? parseInt(Doc.setting("tabWidth", "4")) : 4
+        win.recoverUnsaved = Doc.setting("recoverUnsaved", "1") === "1"
+        // Unsaved-changes recovery: tabs that were dirty when
+        // the app last stopped come back, marked recovered,
+        // instead of a blank untitled document.
+        var recovered = win.recoverUnsaved ? Doc.readRecovery() : []
+        if (recovered.length > 0) {
+            for (var r = 0; r < recovered.length; r++)
+                win.newTab(recovered[r].path, recovered[r].text,
+                           recovered[r].format || qsTr("UTF-8 · LF"),
+                           recovered[r].savedText,
+                           qsTr("recovered unsaved changes"))
+            win.current = 0; win.syncEditor()
+        } else win.newTab(win.untitledPath(), "")
         win.refreshSidebar()
         // Open a file passed on the command line (desktop Exec %f).
         var args = Qt.application.arguments
@@ -76,6 +95,16 @@ GlassWindow {
     property bool gotoOpen: false
     property string gotoStatus: ""
     property bool matchCase: false
+    property bool useRegex: false
+    property bool wholeWord: false
+    property bool findInSelection: false
+    property int findScopeStart: 0
+    property int findScopeEnd: -1
+    property int tabWidth: 4
+    property bool recoverUnsaved: true
+    property var closedStack: [] // reopen-closed-tab (Ctrl+Shift+T)
+    property var statsData: null
+    property var selStatsData: null
     property string findStatus: ""
     property bool sidebarOpen: true
     property bool wrap: true
@@ -91,6 +120,8 @@ GlassWindow {
     property var outlineList: []
     Timer { id: outlineTimer; interval: 350
             onTriggered: win.outlineList = win.outline() }
+    Timer { id: recoveryTimer; interval: 2500
+            onTriggered: win.snapshotRecovery() }
     property var folderList: []
     readonly property var doc: (current >= 0 && current < docs.length) ? docs[current] : null
     function baseName(p) { var parts = String(p).split("/")
@@ -98,11 +129,15 @@ GlassWindow {
     function untitledPath() {
         if (win.docs.length === 0) return Doc.defaultPath()
         return "~/Documents/untitled-" + (win.docs.length + 1) + ".txt" }
-    function newTab(path, text, format) {
+    function newTab(path, text, format, savedText, status) {
+        var saved = savedText !== undefined ? savedText : text
         win.docs = win.docs.concat([{ id: win.nextDocId++,
                                        path: path, text: text,
-                                       savedText: text, dirty: false,
-                                       status: qsTr("new document"),
+                                       savedText: saved,
+                                       dirty: text !== saved,
+                                       formatDirty: false,
+                                       status: status
+                                           || qsTr("new document"),
                                        format: format || qsTr("UTF-8 · LF") }])
         win.current = win.docs.length - 1; win.syncEditor() }
     function syncEditor() {
@@ -167,18 +202,28 @@ GlassWindow {
         win.docs = copy; win.syncEditor() }
     function saveCurrent() {
         if (!win.doc) return
+        // A converted encoding/line-ending was registered for
+        // the path at conversion time; if the path field has
+        // since changed (Save As), register it for the new
+        // path too or the conversion would silently not apply.
+        if (win.doc.formatDirty) {
+            var parts = String(win.doc.format).split(" · ")
+            if (parts.length === 2)
+                Doc.setFileFormat(pathField.text, parts[0], parts[1])
+        }
         var r = Doc.saveFile(pathField.text, editor.text)
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current],
                                           { path: pathField.text, text: editor.text })
         if (r.ok) { copy[win.current].savedText = editor.text
                     copy[win.current].dirty = false
+                    copy[win.current].formatDirty = false
                     copy[win.current].format = r.format
                     copy[win.current].status = r.throughLink
                         ? qsTr("saved through link") : qsTr("saved")
                     Doc.noteRecent(pathField.text) }
         else copy[win.current].status = qsTr("could not save: %1").arg(r.error)
-        win.docs = copy; win.syncEditor() }
+        win.docs = copy; win.syncEditor(); win.snapshotRecovery() }
     // Open / Save As: platform file dialog (portal chooser where
     // the session provides one), seeded from the current tab.
     // The typed path field still works (Enter opens it).
@@ -225,11 +270,44 @@ GlassWindow {
             win.setStatus(idx, qsTr("unsaved changes — close again to discard"))
             return }
         Doc.historyForget(win.docs[idx].id)
+        // Reopen Closed Tab (Ctrl+Shift+T) restores text,
+        // saved text and format, dirty state included.
+        win.closedStack = win.closedStack.concat([{
+            path: win.docs[idx].path, text: win.docs[idx].text,
+            savedText: win.docs[idx].savedText,
+            format: win.docs[idx].format }]).slice(-10)
         var rest = win.docs.slice(); rest.splice(idx, 1); win.docs = rest
         win.pendingClose = -1
         win.current = Math.min(win.current, win.docs.length - 1)
         if (win.docs.length === 0) win.newTab(win.untitledPath(), "")
-        else win.syncEditor() }
+        else win.syncEditor()
+        win.snapshotRecovery() }
+    function reopenClosedTab() {
+        if (win.closedStack.length === 0) {
+            if (win.current >= 0)
+                win.setStatus(win.current,
+                              qsTr("no closed tab to reopen"))
+            return }
+        var stack = win.closedStack.slice()
+        var entry = stack.pop(); win.closedStack = stack
+        win.stash()
+        win.newTab(entry.path, entry.text, entry.format,
+                   entry.savedText, qsTr("reopened closed tab")) }
+    // Snapshot every dirty tab for unsaved-changes recovery.
+    // Debounced through recoveryTimer on edits; called
+    // directly after save/close/convert. An all-clean list
+    // clears the snapshot in the backend.
+    function snapshotRecovery() {
+        if (!win.recoverUnsaved) { Doc.clearRecovery(); return }
+        win.stash()
+        var dirty = []
+        for (var i = 0; i < win.docs.length; i++)
+            if (win.docs[i].dirty || win.docs[i].formatDirty)
+                dirty.push({ path: win.docs[i].path,
+                             text: win.docs[i].text,
+                             savedText: win.docs[i].savedText,
+                             format: win.docs[i].format })
+        Doc.writeRecovery(dirty) }
     function refreshSidebar() {
         win.recentsList = Doc.recents()
         win.folderList = win.doc ? Doc.folderFiles(win.doc.path) : [] }
@@ -247,47 +325,100 @@ GlassWindow {
                 if (f) items.push({ level: 2, title: f[1] + "()", pos: pos }) }
             pos += line.length + 1 }
         return items }
+    function findScope() {
+        return win.findInSelection
+            ? [win.findScopeStart, win.findScopeEnd] : [0, -1] }
     function matchCount() {
         if (!findField.text) return 0
-        return Doc.countMatches(editor.textDocument, findField.text,
-                                win.matchCase) }
+        var scope = win.findScope()
+        return Doc.countMatchesEx(editor.textDocument, findField.text,
+                                  win.matchCase, win.useRegex,
+                                  win.wholeWord, scope[0], scope[1]) }
+    function refreshFindStatus() {
+        if (!findField.text) { win.findStatus = ""; return }
+        var err = Doc.findError(findField.text, win.useRegex)
+        if (err) { win.findStatus = qsTr("bad pattern: %1").arg(err)
+                   return }
+        var scope = win.findScope()
+        // Replace preview: with replacement text present, show
+        // what the first match becomes ($1 etc. expanded for
+        // regex) before anything is replaced.
+        if (replaceField.text) {
+            var pv = Doc.replacePreview(editor.textDocument,
+                findField.text, replaceField.text, win.matchCase,
+                win.useRegex, win.wholeWord, scope[0], scope[1])
+            win.findStatus = pv.count === 0 ? qsTr("Not found")
+                : qsTr("%1 matches → %2").arg(pv.count).arg(pv.sample)
+            return }
+        var n = win.matchCount()
+        win.findStatus = n === 0 ? qsTr("Not found")
+            : win.findInSelection
+                ? qsTr("%1 in selection").arg(n)
+                : qsTr("%1 matches").arg(n) }
     function findNext(backwards) {
         var needle = findField.text
         if (!needle) { win.findStatus = qsTr("Type something to find"); return }
-        // Same backend search as the count and Replace All, so the
-        // highlighted match is always one of the counted matches.
-        var at = Doc.findMatch(editor.textDocument, needle,
+        var err = Doc.findError(needle, win.useRegex)
+        if (err) { win.findStatus = qsTr("bad pattern: %1").arg(err)
+                   return }
+        // Same backend search as the count, preview and
+        // Replace All, so the highlighted match is always one
+        // of the counted matches, scope included.
+        var scope = win.findScope()
+        var hit = Doc.findMatchRangeEx(editor.textDocument, needle,
                                backwards ? editor.selectionStart
                                          : editor.cursorPosition,
-                               backwards, win.matchCase)
-        if (at < 0) { win.findStatus = qsTr("Not found"); return }
-        editor.selectAndShow(at, at + needle.length)
-        win.findStatus = qsTr("%1 matches").arg(win.matchCount()) }
+                               backwards, win.matchCase, win.useRegex,
+                               win.wholeWord, scope[0], scope[1])
+        if (hit.start < 0) { win.findStatus = qsTr("Not found"); return }
+        editor.selectAndShow(hit.start, hit.start + hit.length)
+        win.refreshFindStatus() }
     function replaceOne() {
         if (!findField.text) return
-        var sel = editor.selectedText
-        var matches = win.matchCase ? sel === findField.text
-                                    : sel.toLowerCase() === findField.text.toLowerCase()
-        if (!matches) { win.findNext(false); return }
+        var err = Doc.findError(findField.text, win.useRegex)
+        if (err) { win.findStatus = qsTr("bad pattern: %1").arg(err)
+                   return }
+        // Replace inside the current selection only when it
+        // holds exactly one match; otherwise just find next,
+        // the classic find-bar behaviour.
+        var inSel = editor.selectionEnd > editor.selectionStart
+            ? Doc.countMatchesEx(editor.textDocument, findField.text,
+                                 win.matchCase, win.useRegex,
+                                 win.wholeWord,
+                                 editor.selectionStart,
+                                 editor.selectionEnd)
+            : 0
+        if (inSel !== 1) { win.findNext(false); return }
         var at = editor.selectionStart
         Doc.historyRecord(win.doc.id, editor.text,
                           editor.cursorPosition, true)
-        // Edit the document, never assign editor.text here: the
-        // snapshot above is the undo step for this replace.
-        var r = Doc.replaceRange(editor.textDocument, at,
-                                 editor.selectionEnd, replaceField.text)
+        var r = Doc.replaceAllEx(editor.textDocument, findField.text,
+                                 replaceField.text, win.matchCase,
+                                 win.useRegex, win.wholeWord,
+                                 editor.selectionStart,
+                                 editor.selectionEnd)
         if (!r.ok) { win.findStatus = qsTr("could not replace: %1").arg(r.error); return }
-        editor.selectAndShow(at, at + replaceField.text.length)
+        editor.selectAndShow(at, at)
         win.findNext(false) }
     function replaceAll() {
         if (!findField.text) { win.findStatus = qsTr("Type something to find"); return }
+        var err = Doc.findError(findField.text, win.useRegex)
+        if (err) { win.findStatus = qsTr("bad pattern: %1").arg(err)
+                   return }
         // One forced snapshot + one backend edit block: the whole
         // Replace All is a single Undo step (Edit menu / Ctrl+Z).
         Doc.historyRecord(win.doc.id, editor.text,
                           editor.cursorPosition, true)
-        var r = Doc.replaceAll(editor.textDocument, findField.text,
-                               replaceField.text, win.matchCase)
+        var scope = win.findScope()
+        var r = Doc.replaceAllEx(editor.textDocument, findField.text,
+                               replaceField.text, win.matchCase,
+                               win.useRegex, win.wholeWord,
+                               scope[0], scope[1])
         if (!r.ok) { win.findStatus = qsTr("could not replace: %1").arg(r.error); return }
+        // The scope offsets are stale after replacing inside
+        // it; drop Find in Selection rather than search the
+        // wrong range next time.
+        if (win.findInSelection) win.findInSelection = false
         win.findStatus = r.count === 0 ? qsTr("Not found")
             : r.count === 1 ? qsTr("replaced 1 occurrence — undo to revert")
             : qsTr("replaced %1 occurrences — undo to revert").arg(r.count) }
@@ -297,6 +428,7 @@ GlassWindow {
         // recomputed against savedText, never latched on.
         if (!win.doc) return
         var dirty = editor.text !== win.doc.savedText
+            || win.doc.formatDirty === true
         if (dirty === win.doc.dirty) return
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current],
@@ -395,6 +527,93 @@ GlassWindow {
             ? qsTr("%1 1 line — undo to revert").arg(what)
             : qsTr("%1 %2 lines — undo to revert")
                   .arg(what).arg(r.lineCount)) }
+    function applyTransform(op, doneLabel, unchangedLabel) {
+        if (!win.doc) return
+        // Pure backend transform (src/transform.h), applied
+        // via replaceRange under one forced snapshot: one
+        // Undo reverts it; unchanged records no phantom undo.
+        var r = Doc.transformText(editor.text, editor.selectionStart,
+                                  editor.selectionEnd, op, win.tabWidth)
+        if (!r.changed) {
+            win.setStatus(win.current, unchangedLabel)
+            return }
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var applied = Doc.replaceRange(editor.textDocument,
+                                       r.rangeStart, r.rangeEnd,
+                                       r.replacement)
+        if (!applied.ok) {
+            win.setStatus(win.current,
+                qsTr("could not transform: %1").arg(applied.error))
+            return }
+        editor.selectAndShow(r.selectionStart, r.selectionEnd)
+        win.setStatus(win.current,
+            qsTr("%1 — undo to revert").arg(doneLabel)) }
+    function duplicateSelection() {
+        if (!win.doc) return
+        var r = Doc.duplicateSelection(editor.text,
+                                       editor.selectionStart,
+                                       editor.selectionEnd)
+        if (!r.changed) {
+            win.setStatus(win.current,
+                          qsTr("nothing to duplicate — select text first"))
+            return }
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var applied = Doc.replaceRange(editor.textDocument,
+                                       r.rangeStart, r.rangeEnd,
+                                       r.replacement)
+        if (!applied.ok) {
+            win.setStatus(win.current,
+                qsTr("could not duplicate: %1").arg(applied.error))
+            return }
+        editor.selectAndShow(r.selectionStart, r.selectionEnd)
+        win.setStatus(win.current,
+                      qsTr("duplicated selection — undo to revert")) }
+    function selectLine() {
+        var r = Doc.selectLineRange(editor.text, editor.cursorPosition)
+        editor.selectAndShow(r.start, r.end) }
+    function insertDateTime() {
+        if (!win.doc) return
+        var stamp = Qt.formatDateTime(new Date(),
+                                      "yyyy-MM-dd HH:mm")
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var at = editor.selectionStart
+        var r = Doc.replaceRange(editor.textDocument, at,
+                                 editor.selectionEnd, stamp)
+        if (!r.ok) {
+            win.setStatus(win.current,
+                qsTr("could not insert: %1").arg(r.error))
+            return }
+        editor.selectAndShow(at + stamp.length, at + stamp.length)
+        win.setStatus(win.current,
+                      qsTr("inserted %1 — undo to revert").arg(stamp)) }
+    function convertFormat(encoding, lineEnding) {
+        if (!win.doc) return
+        var parts = String(win.doc.format).split(" · ")
+        var enc = encoding || parts[0]
+        var eol = lineEnding || parts[1]
+        if (enc === parts[0] && eol === parts[1]) {
+            win.setStatus(win.current,
+                qsTr("already %1").arg(win.doc.format))
+            return }
+        var label = Doc.setFileFormat(pathField.text, enc, eol)
+        if (!label) {
+            win.setStatus(win.current,
+                          qsTr("unknown encoding or line ending"))
+            return }
+        var copy = win.docs.slice()
+        copy[win.current] = Object.assign({}, copy[win.current],
+            { format: label, formatDirty: true, dirty: true,
+              status: qsTr("will save as %1").arg(label) })
+        win.docs = copy
+        win.snapshotRecovery() }
+    function openStats() {
+        win.statsData = Doc.textStats(editor.text)
+        win.selStatsData = editor.selectionEnd > editor.selectionStart
+            ? Doc.textStats(editor.selectedText) : null
+        statsSheet.open() }
     function cursorLineCol() {
         var before = editor.text.substring(0, editor.cursorPosition)
         var line = before.split("\n").length
@@ -406,6 +625,47 @@ GlassWindow {
     function setFontSize(n) {
         win.fontSize = Math.max(11, Math.min(20, n))
         Doc.setSetting("fontSize", String(win.fontSize)) }
+
+    // Find-bar toggle ("Aa" in mac find bars; same geometry
+    // and states as GlassIconButton, checkbox semantics).
+    component FindToggle: Rectangle {
+        id: toggle
+        property string label: ""
+        property bool checked: false
+        property string accessibleName: ""
+        signal toggled()
+        width: Theme.iconButtonW; height: Theme.iconButtonH
+        radius: Theme.radiusCard
+        anchors.verticalCenter: parent.verticalCenter
+        scale: toggleArea.pressed && !Theme.reduceMotion
+            ? Theme.pressScale : 1
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
+        color: toggle.checked ? Theme.selection
+            : (toggleArea.containsMouse ? Theme.hover : "transparent")
+        Behavior on color { ColorAnimation {
+            duration: Theme.hoverMs } }
+        border.width: activeFocus ? 2 : 0
+        border.color: Theme.accent
+        activeFocusOnTab: true
+        Keys.onSpacePressed: toggle.toggled()
+        Keys.onReturnPressed: toggle.toggled()
+        Keys.onEnterPressed: toggle.toggled()
+        Text { anchors.centerIn: parent
+               text: toggle.label
+               color: toggle.checked ? Theme.accent : Theme.text
+               font.family: Theme.font
+               font.pixelSize: Theme.callout
+               font.weight: Font.DemiBold }
+        MouseArea { id: toggleArea; anchors.fill: parent
+                    hoverEnabled: true
+            onClicked: { toggle.forceActiveFocus(); toggle.toggled() } }
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: toggle.accessibleName
+        Accessible.checked: toggle.checked
+        Accessible.focusable: true
+        Accessible.onPressAction: toggle.toggled() }
 
     component SectionHeader: Text {
         leftPadding: Theme.groupHeaderLeft
@@ -611,7 +871,39 @@ GlassWindow {
                                             outItem.modelData.pos) } } } }
                         Column { width: parent.width; spacing: Theme.sectionHeaderGap
                                  visible: win.recentsList.length > 0
-                            SectionHeader { text: qsTr("Recent") }
+                            Item { width: parent.width; height: 18
+                                SectionHeader { text: qsTr("Recent")
+                                    anchors.left: parent.left
+                                    anchors.verticalCenter: parent.verticalCenter }
+                                Rectangle { anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 22; height: 22; radius: 11
+                                            color: clearRecentsArea.containsMouse
+                                                ? Theme.hover : "transparent"
+                                            activeFocusOnTab: true
+                                            border.width: activeFocus ? 2 : 0
+                                            border.color: Theme.accent
+                                    GlassIcon { anchors.centerIn: parent
+                                                name: "x"; width: 11
+                                                height: 11
+                                                color: Theme.muted }
+                                    MouseArea { id: clearRecentsArea
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                        onClicked: { Doc.clearRecents()
+                                                     win.refreshSidebar() } }
+                                    Keys.onSpacePressed: {
+                                        Doc.clearRecents()
+                                        win.refreshSidebar() }
+                                    Keys.onReturnPressed: {
+                                        Doc.clearRecents()
+                                        win.refreshSidebar() }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Clear recent documents")
+                                    Accessible.focusable: true
+                                    Accessible.onPressAction: {
+                                        Doc.clearRecents()
+                                        win.refreshSidebar() } } }
                             Repeater { model: win.recentsList
                                 delegate: SidebarItem {
                                     required property var modelData
@@ -773,7 +1065,14 @@ GlassWindow {
                                    win.lastCursor = editor.cursorPosition
                                    win.historyRev++
                                    win.refreshDirty(); outlineTimer.restart()
-                               } }
+                                   recoveryTimer.restart()
+                               }
+                               onIndentRequested: function(outdent) {
+                                   win.applyTransform(
+                                       outdent ? "outdent" : "indent",
+                                       outdent ? qsTr("outdented")
+                                               : qsTr("indented"),
+                                       qsTr("nothing to outdent")) } }
                 Row { width: parent.width; height: 20; spacing: 16
                     Text { color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
@@ -781,6 +1080,13 @@ GlassWindow {
                                .arg(win.wordCount()).arg(editor.text.length)
                                .arg(editor.text.length
                                     ? editor.text.split("\n").length : 0) }
+                    Text { visible: editor.selectionEnd
+                                        > editor.selectionStart
+                           color: Theme.accent; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           text: qsTr("%1 selected")
+                               .arg(editor.selectionEnd
+                                    - editor.selectionStart) }
                     Text { id: lineColText
                            color: activeFocus ? Theme.accent : Theme.muted
                            font.family: Theme.monoFont
@@ -861,18 +1167,18 @@ GlassWindow {
                             opacity: Theme.reduceTransparency ? 0 : 0.55 }
                 Row { id: findRow; anchors.centerIn: parent; spacing: 8
                     GlassTextField { id: findField
-                                     width: mainArea.width < 640 ? 104 : 170
+                                     width: mainArea.width < 760 ? 92 : 132
                                      placeholder: qsTr("Find")
                                      anchors.verticalCenter: parent.verticalCenter
-                                     onTextChanged: win.findStatus = findField.text
-                                         ? qsTr("%1 matches").arg(win.matchCount()) : ""
+                                     onTextChanged: win.refreshFindStatus()
                                      onAccepted: win.findNext(false) }
                     GlassTextField { id: replaceField
-                                     width: mainArea.width < 640 ? 104 : 170
+                                     width: mainArea.width < 760 ? 92 : 132
                                      placeholder: qsTr("Replace with")
-                                     anchors.verticalCenter: parent.verticalCenter }
-                    Text { visible: mainArea.width >= 640
-                           width: 104; elide: Text.ElideRight
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onTextChanged: win.refreshFindStatus() }
+                    Text { visible: mainArea.width >= 860
+                           width: 150; elide: Text.ElideRight
                            horizontalAlignment: Text.AlignHCenter
                            text: win.findStatus; color: Theme.muted
                            font.family: Theme.font
@@ -890,49 +1196,39 @@ GlassWindow {
                         GlassIconButton { icon: "repeat"
                                           label: qsTr("Replace all")
                             onClicked: win.replaceAll() }
-                        // Match case is "Aa" in mac find bars; an
-                        // eye glyph promised show/hide instead.
-                        // Same geometry/states as GlassIconButton.
-                        Rectangle { id: matchCaseButton
-                                    width: Theme.iconButtonW
-                                    height: Theme.iconButtonH
-                                    radius: Theme.radiusCard
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    scale: matchCaseArea.pressed
-                                           && !Theme.reduceMotion
-                                        ? Theme.pressScale : 1
-                                    Behavior on scale { NumberAnimation {
-                                        duration: Theme.reduceMotion
-                                            ? 0 : Theme.pressMs
-                                        easing.type: Easing.OutCubic } }
-                                    color: win.matchCase ? Theme.selection
-                                        : (matchCaseArea.containsMouse
-                                           ? Theme.hover : "transparent")
-                                    Behavior on color { ColorAnimation {
-                                        duration: Theme.hoverMs } }
-                                    border.width: activeFocus ? 2 : 0
-                                    border.color: Theme.accent
-                                    activeFocusOnTab: true
-                            Keys.onSpacePressed: win.matchCase = !win.matchCase
-                            Keys.onReturnPressed: win.matchCase = !win.matchCase
-                            Keys.onEnterPressed: win.matchCase = !win.matchCase
-                            Text { anchors.centerIn: parent
-                                   text: qsTr("Aa")
-                                   color: win.matchCase ? Theme.accent
-                                                         : Theme.text
-                                   font.family: Theme.font
-                                   font.pixelSize: Theme.callout
-                                   font.weight: Font.DemiBold }
-                            MouseArea { id: matchCaseArea
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                onClicked: { matchCaseButton.forceActiveFocus()
-                                             win.matchCase = !win.matchCase } }
-                            Accessible.role: Accessible.CheckBox
-                            Accessible.name: qsTr("Match case")
-                            Accessible.checked: win.matchCase
-                            Accessible.onPressAction:
-                                win.matchCase = !win.matchCase }
+                        FindToggle { label: qsTr("Aa")
+                                     accessibleName: qsTr("Match case")
+                                     checked: win.matchCase
+                            onToggled: { win.matchCase = !win.matchCase
+                                         win.refreshFindStatus() } }
+                        FindToggle { label: ".*"
+                                     accessibleName: qsTr("Regular expression")
+                                     checked: win.useRegex
+                            onToggled: { win.useRegex = !win.useRegex
+                                         win.refreshFindStatus() } }
+                        FindToggle { label: qsTr("W")
+                                     accessibleName: qsTr("Whole word")
+                                     checked: win.wholeWord
+                            onToggled: { win.wholeWord = !win.wholeWord
+                                         win.refreshFindStatus() } }
+                        FindToggle { label: qsTr("Sel")
+                                     accessibleName: qsTr("Find in selection")
+                                     checked: win.findInSelection
+                            onToggled: {
+                                if (win.findInSelection) {
+                                    win.findInSelection = false
+                                } else if (editor.selectionEnd
+                                           > editor.selectionStart) {
+                                    win.findScopeStart =
+                                        editor.selectionStart
+                                    win.findScopeEnd =
+                                        editor.selectionEnd
+                                    win.findInSelection = true
+                                } else {
+                                    win.findStatus = qsTr(
+                                        "select text first, then Sel")
+                                    return }
+                                win.refreshFindStatus() } }
                         GlassIconButton { icon: "x"; label: qsTr("Close find")
                             onClicked: win.findOpen = false } } } }
 
@@ -1046,7 +1342,28 @@ GlassWindow {
                             onClicked: {
                                 var p = sortButton.mapToItem(null, 0, 0)
                                 sortMenu.openAt(p.x,
-                                    p.y - sortMenu.menuHeight - 6) } } }
+                                    p.y - sortMenu.menuHeight - 6) } }
+                        GlassIconButton { id: transformButton; icon: "edit"
+                                          label: qsTr("Transform")
+                            onClicked: {
+                                var p = transformButton.mapToItem(null, 0, 0)
+                                transformMenu.openAt(p.x,
+                                    p.y - transformMenu.menuHeight - 6) } }
+                        GlassIconButton { id: cleanupButton; icon: "wrench"
+                                          label: qsTr("Clean up")
+                            onClicked: {
+                                var p = cleanupButton.mapToItem(null, 0, 0)
+                                cleanupMenu.openAt(p.x,
+                                    p.y - cleanupMenu.menuHeight - 6) } }
+                        GlassIconButton { id: encodingButton; icon: "globe"
+                                          label: qsTr("Encoding and line endings")
+                            onClicked: {
+                                var p = encodingButton.mapToItem(null, 0, 0)
+                                encodingMenu.openAt(p.x,
+                                    p.y - encodingMenu.menuHeight - 6) } }
+                        GlassIconButton { icon: "note"
+                                          label: qsTr("Statistics")
+                            onClicked: win.openStats() } }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "minus"; label: qsTr("Smaller text")
                             onClicked: win.setFontSize(win.fontSize - 1) }
@@ -1083,6 +1400,28 @@ GlassWindow {
                onActivated: win.moveLines("duplicate-up") }
     Shortcut { sequence: "Alt+Shift+Down"
                onActivated: win.moveLines("duplicate-down") }
+    Shortcut { sequence: "Ctrl+Shift+T"
+               onActivated: win.reopenClosedTab() }
+    Shortcut { sequence: "Ctrl+PageDown"
+               onActivated: win.switchTo(
+                   (win.current + 1) % Math.max(1, win.docs.length)) }
+    Shortcut { sequence: "Ctrl+PageUp"
+               onActivated: win.switchTo(
+                   (win.current - 1 + win.docs.length)
+                   % Math.max(1, win.docs.length)) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: win.setFontSize(15) }
+    Shortcut { sequence: "Ctrl+L"; onActivated: win.selectLine() }
+    Shortcut { sequence: "Ctrl+Shift+K"
+               onActivated: win.applyTransform("delete-line",
+                   qsTr("deleted line"), qsTr("nothing to delete")) }
+    Shortcut { sequence: "Alt+Shift+D"
+               onActivated: win.duplicateSelection() }
+    Shortcut { sequence: "Ctrl+]"
+               onActivated: win.applyTransform("indent",
+                   qsTr("indented"), qsTr("nothing to indent")) }
+    Shortcut { sequence: "Ctrl+["
+               onActivated: win.applyTransform("outdent",
+                   qsTr("outdented"), qsTr("nothing to outdent")) }
     Shortcut { sequence: "Escape"; enabled: win.findOpen || win.gotoOpen
                onActivated: { win.findOpen = false; win.gotoOpen = false
                               editor.forceActiveFocus() } }
@@ -1133,11 +1472,121 @@ GlassWindow {
         onTriggered: (index, id) => (id === "asc" || id === "desc")
             ? win.sortLines(id === "desc") : win.moveLines(id) }
 
+    // Transform menu: case (selection, else word at cursor),
+    // join, duplicate selection, delete/select line, insert
+    // date & time. Labels name the scope the backend uses.
+    GlassContextMenu { id: transformMenu
+        model: [
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Make Uppercase") : qsTr("Make Word Uppercase"),
+              id: "upper" },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Make Lowercase") : qsTr("Make Word Lowercase"),
+              id: "lower" },
+            { label: qsTr("Title Case"), id: "title" },
+            { label: qsTr("Sentence Case"), id: "sentence" },
+            { separator: true },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Join Selected Lines")
+                  : qsTr("Join with Next Line"),
+              id: "join" },
+            { label: qsTr("Duplicate Selection"), id: "duplicate",
+              shortcut: "Alt+Shift+D" },
+            { label: qsTr("Delete Line"), id: "delete-line",
+              shortcut: "Ctrl+Shift+K" },
+            { label: qsTr("Select Line"), id: "select-line",
+              shortcut: "Ctrl+L" },
+            { separator: true },
+            { label: qsTr("Insert Date & Time"), id: "datetime" } ]
+        onTriggered: function(index, id) {
+            if (id === "duplicate") win.duplicateSelection()
+            else if (id === "select-line") win.selectLine()
+            else if (id === "datetime") win.insertDateTime()
+            else win.applyTransform(id,
+                { "upper": qsTr("made uppercase"),
+                  "lower": qsTr("made lowercase"),
+                  "title": qsTr("title case applied"),
+                  "sentence": qsTr("sentence case applied"),
+                  "join": qsTr("joined lines"),
+                  "delete-line": qsTr("deleted line") }[id]
+                    || qsTr("transformed"),
+                id === "join" ? qsTr("no next line to join")
+                    : qsTr("nothing to transform")) } }
+
+    // Cleanup menu: whitespace and line hygiene. No selection
+    // means the whole document; labels say so.
+    GlassContextMenu { id: cleanupMenu
+        model: [
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Trim Trailing Whitespace in Selection")
+                  : qsTr("Trim Trailing Whitespace"),
+              id: "trim-trailing" },
+            { label: qsTr("Tabs to Spaces (%1)").arg(win.tabWidth),
+              id: "tabs-to-spaces" },
+            { label: qsTr("Leading Spaces to Tabs (%1)").arg(win.tabWidth),
+              id: "spaces-to-tabs" },
+            { separator: true },
+            { label: qsTr("Remove Duplicate Lines"), id: "unique" },
+            { label: qsTr("Squeeze Blank Lines"), id: "squeeze-blank" },
+            { label: qsTr("Remove Blank Lines"), id: "remove-blank" },
+            { label: qsTr("Reverse Lines"), id: "reverse" },
+            { separator: true },
+            { label: qsTr("Indent"), id: "indent", shortcut: "Ctrl+]" },
+            { label: qsTr("Outdent"), id: "outdent", shortcut: "Ctrl+[" },
+            { label: qsTr("Ensure Final Newline"), id: "final-newline" } ]
+        onTriggered: function(index, id) {
+            win.applyTransform(id,
+                { "trim-trailing": qsTr("trimmed trailing whitespace"),
+                  "tabs-to-spaces": qsTr("converted tabs to spaces"),
+                  "spaces-to-tabs": qsTr("converted leading spaces to tabs"),
+                  "unique": qsTr("removed duplicate lines"),
+                  "squeeze-blank": qsTr("squeezed blank lines"),
+                  "remove-blank": qsTr("removed blank lines"),
+                  "reverse": qsTr("reversed lines"),
+                  "indent": qsTr("indented"),
+                  "outdent": qsTr("outdented"),
+                  "final-newline": qsTr("added final newline") }[id]
+                    || qsTr("cleaned up"),
+                qsTr("already clean — nothing changed")) } }
+
+    // Encoding / line-ending conversion: checked rows are the
+    // format the next save will write; picking another marks
+    // the tab dirty even when the text is untouched.
+    GlassContextMenu { id: encodingMenu
+        model: [
+            { label: qsTr("UTF-8"), id: "enc:UTF-8",
+              checked: win.doc
+                  && String(win.doc.format).indexOf("UTF-8 ·") === 0 },
+            { label: qsTr("UTF-8 with BOM"), id: "enc:UTF-8 BOM",
+              checked: win.doc
+                  && String(win.doc.format).indexOf("UTF-8 BOM") === 0 },
+            { label: qsTr("UTF-16LE"), id: "enc:UTF-16LE",
+              checked: win.doc
+                  && String(win.doc.format).indexOf("UTF-16LE") === 0 },
+            { label: qsTr("UTF-16BE"), id: "enc:UTF-16BE",
+              checked: win.doc
+                  && String(win.doc.format).indexOf("UTF-16BE") === 0 },
+            { separator: true },
+            { label: qsTr("Line Endings: LF (Unix)"), id: "eol:LF",
+              checked: win.doc
+                  && String(win.doc.format).slice(-2) === "LF"
+                  && String(win.doc.format).slice(-4) !== "CRLF" },
+            { label: qsTr("Line Endings: CRLF (Windows)"), id: "eol:CRLF",
+              checked: win.doc
+                  && String(win.doc.format).slice(-4) === "CRLF" },
+            { label: qsTr("Line Endings: CR (Classic Mac)"), id: "eol:CR",
+              checked: win.doc
+                  && String(win.doc.format).slice(-3) === "· CR" } ]
+        onTriggered: function(index, id) {
+            if (id.indexOf("enc:") === 0)
+                win.convertFormat(id.substring(4), null)
+            else win.convertFormat(null, id.substring(4)) } }
+
     // Preferences — a sheet is the mac grammar here (TextEdit
     // Settings); every control writes the same saved settings the
     // format capsule uses, so the two never disagree.
     GlassSheet { id: prefsSheet; title: qsTr("Preferences")
-                 sheetWidth: 480; sheetHeight: 330
+                 sheetWidth: 480; sheetHeight: 452
         Column { anchors.fill: parent; spacing: 16
             GroupedSection { width: parent.width
                 SettingsRow { label: qsTr("Wrap lines")
@@ -1148,10 +1597,29 @@ GlassWindow {
                     GlassToggle { on: win.mono
                         onToggled: function(v) { win.mono = v
                             Doc.setSetting("mono", v ? "1" : "0") } } }
-                SettingsRow { label: qsTr("Documents sidebar"); last: true
+                SettingsRow { label: qsTr("Documents sidebar")
                     GlassToggle { on: win.sidebarOpen
                         onToggled: function(v) { win.sidebarOpen = v
-                            Doc.setSetting("sidebar", v ? "1" : "0") } } } }
+                            Doc.setSetting("sidebar", v ? "1" : "0") } } }
+                SettingsRow { label: qsTr("Recover unsaved changes")
+                    GlassToggle { on: win.recoverUnsaved
+                        onToggled: function(v) {
+                            win.recoverUnsaved = v
+                            Doc.setSetting("recoverUnsaved",
+                                           v ? "1" : "0")
+                            if (v) win.snapshotRecovery()
+                            else Doc.clearRecovery() } } }
+                SettingsRow { label: qsTr("Tab width"); last: true
+                    GlassSegmented { equalWidths: false
+                                     label: qsTr("Tab width")
+                                     options: [
+                                         { label: "2", value: "2" },
+                                         { label: "4", value: "4" },
+                                         { label: "8", value: "8" } ]
+                                     value: String(win.tabWidth)
+                        onChanged: function(v) {
+                            win.tabWidth = parseInt(v)
+                            Doc.setSetting("tabWidth", v) } } } }
             GroupedSection { width: parent.width
                 SettingsRow { label: qsTr("Text size"); last: true
                     Text { text: win.fontSize + " px"; color: Theme.muted
@@ -1169,6 +1637,81 @@ GlassWindow {
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: prefsSheet.close() } } } }
+    // Statistics sheet: document counts from the backend
+    // (src/transform.h), plus the selection when there is one.
+    GlassSheet { id: statsSheet; title: qsTr("Statistics")
+                 sheetWidth: 440
+                 sheetHeight: win.selStatsData ? 520 : 430
+        Column { anchors.fill: parent; spacing: 16
+            GroupedSection { width: parent.width
+                SettingsRow { label: qsTr("Words")
+                    Text { text: win.statsData
+                               ? String(win.statsData.words) : "0"
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter } }
+                SettingsRow { label: qsTr("Characters")
+                    Text { text: win.statsData
+                               ? String(win.statsData.characters) : "0"
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter } }
+                SettingsRow { label: qsTr("Characters, no spaces")
+                    Text { text: win.statsData
+                               ? String(win.statsData.charactersNoSpaces)
+                               : "0"
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter } }
+                SettingsRow { label: qsTr("Lines")
+                    Text { text: win.statsData
+                               ? String(win.statsData.lines) : "0"
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter } }
+                SettingsRow { label: qsTr("Paragraphs")
+                    Text { text: win.statsData
+                               ? String(win.statsData.paragraphs) : "0"
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter } }
+                SettingsRow { label: qsTr("Sentences")
+                    Text { text: win.statsData
+                               ? String(win.statsData.sentences) : "0"
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter } }
+                SettingsRow { label: qsTr("Longest line")
+                    Text { text: win.statsData
+                               ? qsTr("%1 characters")
+                                     .arg(win.statsData.longestLine)
+                               : "0"
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter } }
+                SettingsRow { label: qsTr("Reading time"); last: true
+                    Text { text: win.statsData
+                               ? (win.statsData.readingMinutes < 1
+                                  ? qsTr("under a minute")
+                                  : qsTr("%1 min").arg(Math.round(
+                                        win.statsData.readingMinutes)))
+                               : "0"
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter } } }
+            Text { visible: win.selStatsData !== null
+                   width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: win.selStatsData
+                       ? qsTr("Selection: %1 words · %2 characters · %3 lines")
+                             .arg(win.selStatsData.words)
+                             .arg(win.selStatsData.characters)
+                             .arg(win.selStatsData.lines)
+                       : "" }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Done"); primary: true
+                              onClicked: statsSheet.close() } } } }
     Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
 }

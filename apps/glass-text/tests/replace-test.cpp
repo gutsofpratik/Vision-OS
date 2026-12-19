@@ -135,6 +135,72 @@ int main(int argc, char* argv[]) {
               "find: match-case honoured, absent/empty is -1");
     }
 
+
+    // Find options: regex with captures, whole word, selection
+    // scope, invalid pattern, preview sample. Count, find,
+    // preview and Replace All share the one match engine.
+    {
+        setText(QStringLiteral("item2 item10 item2x"));
+        check(doc.countMatchesEx(text, "item\\d+", true, true,
+                                 false, 0, -1) == 3,
+              "regex count: \\d+ matches 3");
+        check(doc.countMatchesEx(text, "item2", true, false,
+                                 true, 0, -1) == 1,
+              "whole word: item2x excluded");
+        check(doc.countMatchesEx(text, "item", true, false,
+                                 false, 6, 12) == 1,
+              "find in selection scope counts inside only");
+        QVariantMap pv = doc.replacePreview(
+            text, "(item)(\\d+)", "$2-$1 $$", true, true,
+            false, 0, -1).toMap();
+        check(pv.value("ok").toBool()
+                  && pv.value("count").toInt() == 3
+                  && pv.value("sample").toString()
+                         == QStringLiteral("2-item $"),
+              "regex preview: count + first expanded sample");
+        QVariantMap r = doc.replaceAllEx(
+            text, "(item)(\\d+)", "$2$1", true, true,
+            false, 0, -1).toMap();
+        check(r.value("count").toInt() == 3
+                  && text->toPlainText()
+                         == QStringLiteral("2item 10item 2itemx"),
+              "regex replace all expands $1/$2, got '"
+                  + text->toPlainText() + "'");
+        text->undo();
+        check(text->toPlainText()
+                  == QStringLiteral("item2 item10 item2x"),
+              "regex replace all is one undo step");
+        check(!doc.findError("(", true).isEmpty()
+                  && doc.findError("(", false).isEmpty()
+                  && doc.findError("a+", true).isEmpty(),
+              "invalid regex reported, plain text never errors");
+        r = doc.replaceAllEx(text, "(", "x", true, true,
+                             false, 0, -1).toMap();
+        check(!r.value("ok").toBool()
+                  && text->toPlainText()
+                         == QStringLiteral("item2 item10 item2x"),
+              "invalid regex replace refused, text untouched");
+        // Scoped replace touches only the scope.
+        setText(QStringLiteral("cat cat cat"));
+        r = doc.replaceAllEx(text, "cat", "fox", true, false,
+                             false, 4, 7).toMap();
+        check(r.value("count").toInt() == 1
+                  && text->toPlainText()
+                         == QStringLiteral("cat fox cat"),
+              "scoped replace all stays in selection");
+        // Plain replace never expands $.
+        setText(QStringLiteral("a a"));
+        doc.replaceAllEx(text, "a", "$1", true, false,
+                         false, 0, -1);
+        check(text->toPlainText() == QStringLiteral("$1 $1"),
+              "plain replacement keeps $1 literal");
+        // Multiline anchors.
+        setText(QStringLiteral("one\ntwo\nthree"));
+        check(doc.countMatchesEx(text, "^t", true, true,
+                                 false, 0, -1) == 2,
+              "regex ^ anchors at line starts");
+    }
+
     std::printf("%s (%d failure(s))\n",
                 failures == 0 ? "ALL PASS" : "FAILURES", failures);
     return failures == 0 ? 0 : 1;

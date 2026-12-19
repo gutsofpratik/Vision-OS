@@ -4,6 +4,8 @@
 #include "linemove.h"
 #include "history.h"
 #include "linesort.h"
+#include "recovery.h"
+#include "transform.h"
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -122,6 +124,82 @@ public:
     Q_INVOKABLE QVariant moveLines(const QString& text,
                                    int selectionStart, int selectionEnd,
                                    const QString& op) const;
+    // Transforms / cleanup / statistics (src/transform.h):
+    // case, trim, tabs<->spaces, join, unique, blank-line
+    // squeeze/remove, reverse, indent/outdent, delete line,
+    // ensure final newline. Same result shape as sortLines;
+    // changed=false means no phantom undo step. textStats
+    // feeds the Statistics sheet and the selection readout.
+    Q_INVOKABLE QVariant transformText(const QString& text,
+                                       int selectionStart,
+                                       int selectionEnd,
+                                       const QString& op,
+                                       int tabWidth) const;
+    Q_INVOKABLE QVariant duplicateSelection(const QString& text,
+                                            int selectionStart,
+                                            int selectionEnd) const;
+    Q_INVOKABLE QVariant selectLineRange(const QString& text,
+                                         int cursor) const;
+    Q_INVOKABLE QVariant textStats(const QString& text) const;
+    // Encoding / line-ending conversion: re-label the format
+    // saveFile will write for this path (UTF-8, UTF-8 BOM,
+    // UTF-16LE/BE x LF/CRLF/CR) and return the new label, ""
+    // for an unknown encoding/ending. The caller marks the
+    // tab dirty: the bytes on disk change on next save even
+    // when the text does not.
+    Q_INVOKABLE QString setFileFormat(const QString& path,
+                                      const QString& encoding,
+                                      const QString& lineEnding);
+    // Find options beyond plain text: regular expressions
+    // (multiline ^/$, Unicode classes), whole-word, and a
+    // scope range for Find in Selection (scopeEnd < 0 = whole
+    // document). The *Ex forms share one match engine with
+    // the plain forms above, so count, find, preview and
+    // Replace All always agree. Regex replacement expands
+    // $1..$9, $& (whole match) and $$ (literal $).
+    // findError returns "" or the regex compile error;
+    // replacePreview returns {ok, count, error, sample} where
+    // sample is the first match after replacement.
+    Q_INVOKABLE QString findError(const QString& needle,
+                                  bool useRegex) const;
+    Q_INVOKABLE int countMatchesEx(QObject* quickDocument,
+                                   const QString& needle,
+                                   bool matchCase, bool useRegex,
+                                   bool wholeWord, int scopeStart,
+                                   int scopeEnd);
+    Q_INVOKABLE int findMatchEx(QObject* quickDocument,
+                                const QString& needle, int from,
+                                bool backwards, bool matchCase,
+                                bool useRegex, bool wholeWord,
+                                int scopeStart, int scopeEnd);
+    // {start, length} of the next/previous match (regex
+    // matches vary in length; start is -1 when none).
+    Q_INVOKABLE QVariant findMatchRangeEx(QObject* quickDocument,
+                                          const QString& needle,
+                                          int from, bool backwards,
+                                          bool matchCase, bool useRegex,
+                                          bool wholeWord, int scopeStart,
+                                          int scopeEnd);
+    Q_INVOKABLE QVariant replaceAllEx(QObject* quickDocument,
+                                      const QString& needle,
+                                      const QString& replacement,
+                                      bool matchCase, bool useRegex,
+                                      bool wholeWord, int scopeStart,
+                                      int scopeEnd);
+    Q_INVOKABLE QVariant replacePreview(QObject* quickDocument,
+                                        const QString& needle,
+                                        const QString& replacement,
+                                        bool matchCase, bool useRegex,
+                                        bool wholeWord, int scopeStart,
+                                        int scopeEnd);
+    // Unsaved-changes recovery (src/recovery.h): the editor
+    // snapshots dirty tabs to AppData/recovery.json; launch
+    // reads them back. Writing an empty/clean list clears
+    // the snapshot, so a clean quit resurrects nothing.
+    Q_INVOKABLE void writeRecovery(const QVariantList& docs);
+    Q_INVOKABLE QVariantList readRecovery() const;
+    Q_INVOKABLE void clearRecovery();
+    Q_INVOKABLE void clearRecents();
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();

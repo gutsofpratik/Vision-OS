@@ -404,10 +404,22 @@ QVariant TextBackend::replaceRange(QObject* quickDocument, int start,
 }
 
 QVariantList TextBackend::recents() const {
+    // Prune entries whose file is gone: a Recent row that can
+    // only fail to open is clutter, not history. (Clearing the
+    // whole list is clearRecents(), from the sidebar header.)
     QVariantList out;
-    for (const QString& p : QSettings().value(QStringLiteral("recentFiles")).toStringList())
+    QStringList kept;
+    for (const QString& p : QSettings().value(QStringLiteral("recentFiles")).toStringList()) {
+        if (!QFileInfo::exists(expand(p))) continue;
+        kept.append(p);
         out.append(QVariantMap{{QStringLiteral("name"), QFileInfo(p).fileName()},
                                {QStringLiteral("path"), p}});
+    }
+    QSettings s;
+    if (kept != s.value(QStringLiteral("recentFiles")).toStringList()) {
+        s.setValue(QStringLiteral("recentFiles"), kept);
+        s.sync();
+    }
     return out;
 }
 void TextBackend::noteRecent(const QString& path) {
@@ -550,4 +562,392 @@ QString TextBackend::setting(const QString& key, const QString& fallback) const 
 }
 void TextBackend::setSetting(const QString& key, const QString& value) {
     QSettings s; s.setValue(key, value); s.sync();
+}
+
+// ---- Transforms / statistics / format conversion -------------------
+namespace {
+QVariant transformResult(const textxform::Result& r) {
+    return QVariant(QVariantMap{
+        {QStringLiteral("changed"), r.changed},
+        {QStringLiteral("lineCount"), r.lineCount},
+        {QStringLiteral("affected"), r.affected},
+        {QStringLiteral("rangeStart"), r.rangeStart},
+        {QStringLiteral("rangeEnd"), r.rangeEnd},
+        {QStringLiteral("replacement"), r.replacement},
+        {QStringLiteral("selectionStart"), r.selectionStart},
+        {QStringLiteral("selectionEnd"), r.selectionEnd}});
+}
+} // namespace
+
+QVariant TextBackend::transformText(const QString& text,
+                                    int selectionStart,
+                                    int selectionEnd,
+                                    const QString& op,
+                                    int tabWidth) const {
+    using textxform::Op;
+    static const QMap<QString, Op> ops = {
+        {QStringLiteral("trim-trailing"), Op::TrimTrailing},
+        {QStringLiteral("tabs-to-spaces"), Op::TabsToSpaces},
+        {QStringLiteral("spaces-to-tabs"), Op::SpacesToTabs},
+        {QStringLiteral("upper"), Op::Upper},
+        {QStringLiteral("lower"), Op::Lower},
+        {QStringLiteral("title"), Op::Title},
+        {QStringLiteral("sentence"), Op::Sentence},
+        {QStringLiteral("join"), Op::JoinLines},
+        {QStringLiteral("unique"), Op::UniqueLines},
+        {QStringLiteral("squeeze-blank"), Op::SqueezeBlank},
+        {QStringLiteral("remove-blank"), Op::RemoveBlank},
+        {QStringLiteral("reverse"), Op::ReverseLines},
+        {QStringLiteral("indent"), Op::Indent},
+        {QStringLiteral("outdent"), Op::Outdent},
+        {QStringLiteral("delete-line"), Op::DeleteLine},
+        {QStringLiteral("final-newline"), Op::EnsureFinalNewline}};
+    auto it = ops.constFind(op);
+    if (it == ops.constEnd())
+        return transformResult(textxform::Result{});
+    return transformResult(textxform::transform(
+        text, selectionStart, selectionEnd, it.value(), tabWidth));
+}
+
+QVariant TextBackend::duplicateSelection(const QString& text,
+                                         int selectionStart,
+                                         int selectionEnd) const {
+    return transformResult(textxform::duplicateSelection(
+        text, selectionStart, selectionEnd));
+}
+
+QVariant TextBackend::selectLineRange(const QString& text,
+                                      int cursor) const {
+    int start = 0, end = 0;
+    textxform::selectLineRange(text, cursor, start, end);
+    return QVariant(QVariantMap{{QStringLiteral("start"), start},
+                                {QStringLiteral("end"), end}});
+}
+
+QVariant TextBackend::textStats(const QString& text) const {
+    const textxform::Stats s = textxform::stats(text);
+    return QVariant(QVariantMap{
+        {QStringLiteral("words"), s.words},
+        {QStringLiteral("characters"), s.characters},
+        {QStringLiteral("charactersNoSpaces"), s.charactersNoSpaces},
+        {QStringLiteral("lines"), s.lines},
+        {QStringLiteral("paragraphs"), s.paragraphs},
+        {QStringLiteral("sentences"), s.sentences},
+        {QStringLiteral("longestLine"), s.longestLine},
+        {QStringLiteral("averageWordLength"), s.averageWordLength},
+        {QStringLiteral("readingMinutes"), s.readingMinutes}});
+}
+
+QString TextBackend::setFileFormat(const QString& path,
+                                   const QString& encoding,
+                                   const QString& lineEnding) {
+    static const QStringList encodings = {
+        QStringLiteral("UTF-8"), QStringLiteral("UTF-8 BOM"),
+        QStringLiteral("UTF-16LE"), QStringLiteral("UTF-16BE")};
+    if (!encodings.contains(encoding)) return QString();
+    FileFormat format;
+    format.encoding = encoding;
+    if (lineEnding == QStringLiteral("CRLF"))
+        format.lineEnding = QStringLiteral("\r\n");
+    else if (lineEnding == QStringLiteral("CR"))
+        format.lineEnding = QStringLiteral("\r");
+    else if (lineEnding == QStringLiteral("LF"))
+        format.lineEnding = QStringLiteral("\n");
+    else return QString();
+    const QString full = expand(path.trimmed());
+    if (full.isEmpty()) return QString();
+    bool throughLink = false;
+    m_formats.insert(formatKey(full), format);
+    m_formats.insert(formatKey(saveTarget(full, throughLink)), format);
+    return format.label();
+}
+
+// ---- Find options: regex / whole word / selection scope ------------
+// One match engine behind count, find, preview and Replace All
+// in their *Ex forms, so the four can never disagree about
+// what a match is. Matches are non-overlapping, left to right;
+// zero-length regex matches (e.g. ^) count and advance one
+// character, like every other editor's replace.
+namespace {
+struct FoundMatch {
+    int start = 0;
+    int length = 0;
+    QStringList groups; // [0] = whole match, then captures
+};
+
+bool isWordBoundaryChar(QChar c) {
+    return c.isLetterOrNumber() || c == QLatin1Char('_');
+}
+
+QRegularExpression buildRegex(const QString& needle, bool matchCase,
+                              bool wholeWord) {
+    const QString pattern = wholeWord
+        ? QStringLiteral("\\b(?:") + needle + QStringLiteral(")\\b")
+        : needle;
+    QRegularExpression::PatternOptions options =
+        QRegularExpression::UseUnicodePropertiesOption
+        | QRegularExpression::MultilineOption;
+    if (!matchCase)
+        options |= QRegularExpression::CaseInsensitiveOption;
+    return QRegularExpression(pattern, options);
+}
+
+QList<FoundMatch> findMatchesEx(const QString& haystack,
+                                const QString& needle, bool matchCase,
+                                bool useRegex, bool wholeWord,
+                                int scopeStart, int scopeEnd,
+                                QString* error) {
+    QList<FoundMatch> out;
+    if (error) error->clear();
+    if (needle.isEmpty()) return out;
+    const int size = int(haystack.size());
+    const int from = std::clamp(scopeStart, 0, size);
+    const int to = scopeEnd < 0 ? size
+                                : std::clamp(scopeEnd, from, size);
+    if (useRegex) {
+        const QRegularExpression re =
+            buildRegex(needle, matchCase, wholeWord);
+        if (!re.isValid()) {
+            if (error) *error = re.errorString();
+            return out;
+        }
+        auto it = re.globalMatch(haystack, from);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            const int start = int(m.capturedStart());
+            const int length = int(m.capturedLength());
+            if (start < from || start + length > to) {
+                if (start >= to) break;
+                continue;
+            }
+            FoundMatch f;
+            f.start = start;
+            f.length = length;
+            for (int g = 0; g <= m.lastCapturedIndex(); ++g)
+                f.groups.append(m.captured(g));
+            out.append(f);
+        }
+        return out;
+    }
+    const Qt::CaseSensitivity cs =
+        matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    for (int at = haystack.indexOf(needle, from, cs); at >= 0;
+         at = haystack.indexOf(needle, at + 1, cs)) {
+        if (at + needle.size() > to) break;
+        if (wholeWord) {
+            const bool leftOk = at == 0
+                || !isWordBoundaryChar(haystack.at(at - 1));
+            const int after = at + int(needle.size());
+            const bool rightOk = after >= size
+                || !isWordBoundaryChar(haystack.at(after));
+            if (!leftOk || !rightOk) continue;
+        }
+        FoundMatch f;
+        f.start = at;
+        f.length = int(needle.size());
+        f.groups = {haystack.mid(at, needle.size())};
+        out.append(f);
+        at += int(needle.size()) - 1; // non-overlapping
+    }
+    return out;
+}
+
+// $1..$9 captures, $& whole match, $$ literal $. Plain-text
+// replace never expands: a literal "$1" stays "$1".
+QString expandReplacement(const QString& replacement,
+                          const FoundMatch& match, bool useRegex) {
+    if (!useRegex) return replacement;
+    QString out;
+    for (int i = 0; i < replacement.size(); ++i) {
+        const QChar c = replacement.at(i);
+        if (c != QLatin1Char('$') || i + 1 >= replacement.size()) {
+            out += c;
+            continue;
+        }
+        const QChar next = replacement.at(i + 1);
+        if (next == QLatin1Char('$')) { out += QLatin1Char('$'); ++i; }
+        else if (next == QLatin1Char('&')) {
+            out += match.groups.value(0);
+            ++i;
+        } else if (next.isDigit() && next != QLatin1Char('0')) {
+            out += match.groups.value(next.digitValue());
+            ++i;
+        } else out += c;
+    }
+    return out;
+}
+} // namespace
+
+QString TextBackend::findError(const QString& needle,
+                               bool useRegex) const {
+    if (!useRegex || needle.isEmpty()) return QString();
+    const QRegularExpression re = buildRegex(needle, true, false);
+    return re.isValid() ? QString() : re.errorString();
+}
+
+int TextBackend::countMatchesEx(QObject* quickDocument,
+                                const QString& needle, bool matchCase,
+                                bool useRegex, bool wholeWord,
+                                int scopeStart, int scopeEnd) {
+    QTextDocument* doc = documentOf(quickDocument);
+    if (!doc) return 0;
+    return int(findMatchesEx(doc->toPlainText(), needle, matchCase,
+                             useRegex, wholeWord, scopeStart,
+                             scopeEnd, nullptr).size());
+}
+
+int TextBackend::findMatchEx(QObject* quickDocument,
+                             const QString& needle, int from,
+                             bool backwards, bool matchCase,
+                             bool useRegex, bool wholeWord,
+                             int scopeStart, int scopeEnd) {
+    QTextDocument* doc = documentOf(quickDocument);
+    if (!doc || needle.isEmpty()) return -1;
+    const QList<FoundMatch> matches = findMatchesEx(
+        doc->toPlainText(), needle, matchCase, useRegex, wholeWord,
+        scopeStart, scopeEnd, nullptr);
+    if (matches.isEmpty()) return -1;
+    if (!backwards) {
+        for (const FoundMatch& m : matches)
+            if (m.start >= from) return m.start;
+        return matches.first().start; // wrap within scope
+    }
+    for (int i = int(matches.size()) - 1; i >= 0; --i)
+        if (matches.at(i).start < from) return matches.at(i).start;
+    return matches.last().start;
+}
+
+QVariant TextBackend::replaceAllEx(QObject* quickDocument,
+                                   const QString& needle,
+                                   const QString& replacement,
+                                   bool matchCase, bool useRegex,
+                                   bool wholeWord, int scopeStart,
+                                   int scopeEnd) {
+    QTextDocument* doc = documentOf(quickDocument);
+    if (!doc) return replaceResult(false, 0, QStringLiteral("no document"));
+    if (needle.isEmpty())
+        return replaceResult(false, 0, QStringLiteral("nothing to find"));
+    QString error;
+    const QList<FoundMatch> matches = findMatchesEx(
+        doc->toPlainText(), needle, matchCase, useRegex, wholeWord,
+        scopeStart, scopeEnd, &error);
+    if (!error.isEmpty()) return replaceResult(false, 0, error);
+    if (matches.isEmpty()) return replaceResult(true, 0);
+    QTextCursor cursor(doc);
+    cursor.beginEditBlock();
+    for (int i = int(matches.size()) - 1; i >= 0; --i) {
+        cursor.setPosition(matches.at(i).start);
+        cursor.setPosition(matches.at(i).start + matches.at(i).length,
+                           QTextCursor::KeepAnchor);
+        cursor.insertText(expandReplacement(replacement,
+                                            matches.at(i), useRegex));
+    }
+    cursor.endEditBlock();
+    return replaceResult(true, int(matches.size()));
+}
+
+QVariant TextBackend::replacePreview(QObject* quickDocument,
+                                     const QString& needle,
+                                     const QString& replacement,
+                                     bool matchCase, bool useRegex,
+                                     bool wholeWord, int scopeStart,
+                                     int scopeEnd) {
+    QTextDocument* doc = documentOf(quickDocument);
+    if (!doc)
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("count"), 0},
+            {QStringLiteral("error"), QStringLiteral("no document")},
+            {QStringLiteral("sample"), QString()}});
+    QString error;
+    const QList<FoundMatch> matches = findMatchesEx(
+        doc->toPlainText(), needle, matchCase, useRegex, wholeWord,
+        scopeStart, scopeEnd, &error);
+    QString sample;
+    if (!matches.isEmpty()) {
+        sample = expandReplacement(replacement, matches.first(),
+                                   useRegex);
+        sample.replace(QLatin1Char('\n'), QLatin1Char(' '));
+        if (sample.size() > 60) sample = sample.left(59) + QStringLiteral("…");
+    }
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), error.isEmpty()},
+        {QStringLiteral("count"), int(matches.size())},
+        {QStringLiteral("error"), error},
+        {QStringLiteral("sample"), sample}});
+}
+
+// ---- Unsaved-changes recovery ---------------------------------------
+#include <QStandardPaths>
+namespace {
+QString recoveryFilePath() {
+    const QString dir =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return dir.isEmpty() ? QString()
+                         : dir + QStringLiteral("/recovery.json");
+}
+} // namespace
+
+void TextBackend::writeRecovery(const QVariantList& docs) {
+    const QString path = recoveryFilePath();
+    if (path.isEmpty()) return;
+    const QByteArray bytes = textrecovery::encode(
+        textrecovery::fromVariantList(docs));
+    // Nothing dirty: no snapshot at all, so the next launch
+    // cannot resurrect a document that was saved/discarded.
+    if (bytes == QByteArray("[]")) { clearRecovery(); return; }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    if (f.write(bytes) != bytes.size()) { f.cancelWriting(); return; }
+    f.commit();
+}
+
+QVariantList TextBackend::readRecovery() const {
+    const QString path = recoveryFilePath();
+    QFile f(path);
+    if (path.isEmpty() || !f.open(QIODevice::ReadOnly))
+        return QVariantList();
+    return textrecovery::toVariantList(textrecovery::decode(f.readAll()));
+}
+
+void TextBackend::clearRecovery() {
+    const QString path = recoveryFilePath();
+    if (!path.isEmpty()) QFile::remove(path);
+}
+
+void TextBackend::clearRecents() {
+    QSettings s;
+    s.remove(QStringLiteral("recentFiles"));
+    s.sync();
+}
+
+QVariant TextBackend::findMatchRangeEx(QObject* quickDocument,
+                                       const QString& needle, int from,
+                                       bool backwards, bool matchCase,
+                                       bool useRegex, bool wholeWord,
+                                       int scopeStart, int scopeEnd) {
+    auto none = QVariant(QVariantMap{{QStringLiteral("start"), -1},
+                                     {QStringLiteral("length"), 0}});
+    QTextDocument* doc = documentOf(quickDocument);
+    if (!doc || needle.isEmpty()) return none;
+    const QList<FoundMatch> matches = findMatchesEx(
+        doc->toPlainText(), needle, matchCase, useRegex, wholeWord,
+        scopeStart, scopeEnd, nullptr);
+    if (matches.isEmpty()) return none;
+    const FoundMatch* hit = nullptr;
+    if (!backwards) {
+        for (const FoundMatch& m : matches)
+            if (m.start >= from) { hit = &m; break; }
+        if (!hit) hit = &matches.first();
+    } else {
+        for (int i = int(matches.size()) - 1; i >= 0; --i)
+            if (matches.at(i).start < from) {
+                hit = &matches.at(i);
+                break;
+            }
+        if (!hit) hit = &matches.last();
+    }
+    return QVariant(QVariantMap{{QStringLiteral("start"), hit->start},
+                                {QStringLiteral("length"), hit->length}});
 }
