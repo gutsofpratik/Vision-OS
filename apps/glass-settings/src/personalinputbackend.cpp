@@ -606,6 +606,23 @@ static QString deviceSerial() {
         return QObject::tr("serial not reported by firmware");
     return QObject::tr("serial %1").arg(v);
 }
+static QString headphoneConfPath() {
+    return configDir() + QStringLiteral(
+        "/pipewire/pipewire.conf.d/99-vision-headphone.conf");
+}
+static QString screenTimeUnit(const QString& ext) {
+    return configDir()
+        + QStringLiteral("/systemd/user/glass-screen-time-share.")
+        + ext;
+}
+static QString screenTimeScriptPath() {
+    QString data = qEnvironmentVariable("XDG_DATA_HOME");
+    if (data.isEmpty())
+        data = QDir::homePath() + QStringLiteral("/.local/share");
+    const QString dir = data + QStringLiteral("/vision-os");
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/glass-screen-time-share.sh");
+}
 static QString airplayUnitPath() {
     return configDir()
         + QStringLiteral("/systemd/user/glass-airplay.service");
@@ -1622,6 +1639,29 @@ void PersonalInputBackend::readAll() {
                 {QStringLiteral("--user"),
                  QStringLiteral("is-enabled"),
                  QStringLiteral("glass-airplay.service")},
+                out, err, 3000)
+                && out == QStringLiteral("enabled");
+        }
+    }
+
+    // Headphone accommodations: the filter-chain conf file is
+    // the store (marker line distinguishes ours).
+    {
+        QFile conf(headphoneConfPath());
+        m_headphoneAccommodations = conf.open(QIODevice::ReadOnly)
+            && QString::fromUtf8(conf.readAll()).contains(
+                   QStringLiteral("vision.headphones"));
+    }
+    // Screen Time share: weekly timer enabled state.
+    {
+        m_screenTimeShare = false;
+        if (QFile::exists(screenTimeUnit(QStringLiteral("timer")))) {
+            QString out, err;
+            m_screenTimeShare = runCapture(
+                QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("is-enabled"),
+                 QStringLiteral("glass-screen-time-share.timer")},
                 out, err, 3000)
                 && out == QStringLiteral("enabled");
         }
@@ -4935,6 +4975,202 @@ void PersonalInputBackend::setAirplayRequirePin(bool on) {
                  "to the service journal (journalctl --user "
                  "-u glass-airplay).")
             : tr("No PIN required for AirPlay.");
+        emit changed();
+    }
+}
+
+// Headphone accommodations (see header): PipeWire filter-chain
+// sink with a presence-lift EQ. Toggling restarts the user
+// audio stack; if PipeWire does not come back active the conf
+// is rolled back and the stack restarted again, so a bad conf
+// can never leave the machine silent.
+void PersonalInputBackend::setHeadphoneAccommodations(bool on) {
+    m_error.clear(); m_status.clear();
+    if (QStandardPaths::findExecutable(
+            QStringLiteral("pipewire")).isEmpty()) {
+        fail(tr("PipeWire is not installed, so headphone "
+                "accommodations cannot be applied."));
+        return;
+    }
+    QString error, out;
+    const QString path = headphoneConfPath();
+    if (on) {
+        const QString conf = QStringLiteral(
+            "# Vision headphone accommodations (Settings >\n"
+            "# Accessibility). Presence-lift EQ sink; select\n"
+            "# \"Vision Headphones\" as the output device.\n"
+            "context.modules = [\n"
+            "  { name = libpipewire-module-filter-chain\n"
+            "    args = {\n"
+            "      node.description = \"Vision Headphones\"\n"
+            "      media.name = \"Vision Headphones\"\n"
+            "      filter.graph = {\n"
+            "        nodes = [\n"
+            "          { type = builtin name = shelf\n"
+            "            label = bq_highshelf\n"
+            "            control = { \"Freq\" = 4000.0\n"
+            "                        \"Q\" = 0.7\n"
+            "                        \"Gain\" = 4.0 } }\n"
+            "          { type = builtin name = warmth\n"
+            "            label = bq_peaking\n"
+            "            control = { \"Freq\" = 250.0\n"
+            "                        \"Q\" = 0.7\n"
+            "                        \"Gain\" = 2.0 } }\n"
+            "        ]\n"
+            "        links = [ { output = \"shelf:Out\"\n"
+            "                    input = \"warmth:In\" } ]\n"
+            "      }\n"
+            "      capture.props = {\n"
+            "        node.name = \"vision.headphones\"\n"
+            "        media.class = Audio/Sink\n"
+            "        audio.channels = 2\n"
+            "        audio.position = [ FL FR ]\n"
+            "      }\n"
+            "      playback.props = {\n"
+            "        node.name = \"vision.headphones.output\"\n"
+            "        node.passive = true\n"
+            "        audio.channels = 2\n"
+            "        audio.position = [ FL FR ]\n"
+            "      }\n"
+            "    }\n"
+            "  }\n"
+            "]\n");
+        if (!writeText(path, conf, error)) { fail(error); return; }
+    } else {
+        QFile::remove(path);
+    }
+    auto restartAudio = [&] {
+        return runTool(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             QStringLiteral("restart"),
+             QStringLiteral("pipewire.service"),
+             QStringLiteral("pipewire-pulse.service"),
+             QStringLiteral("wireplumber.service")}, out, 20000);
+    };
+    auto pipewireActive = [&] {
+        QString o, e;
+        return runCapture(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             QStringLiteral("is-active"),
+             QStringLiteral("pipewire.service")}, o, e, 5000)
+            && o == QStringLiteral("active");
+    };
+    if (!restartAudio() || !pipewireActive()) {
+        // Roll back to the previous state and restart again.
+        if (on) QFile::remove(path);
+        restartAudio();
+        readAll();
+        fail(tr("PipeWire did not come back after applying "
+                "headphone accommodations, so the change was "
+                "rolled back. %1").arg(out));
+        return;
+    }
+    readAll();
+    if (m_headphoneAccommodations != on)
+        fail(tr("Headphone accommodations did not re-read as "
+                "written."));
+    else {
+        m_status = on
+            ? tr("Vision Headphones output added; select it as "
+                 "the output device to hear the EQ.")
+            : tr("Vision Headphones output removed.");
+        emit changed();
+    }
+}
+
+// Screen Time share across devices (see header): weekly timer
+// pinging the usage summary to a paired phone.
+void PersonalInputBackend::setScreenTimeShare(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error, out;
+    if (on) {
+        if (QStandardPaths::findExecutable(
+                QStringLiteral("kdeconnect-cli")).isEmpty()) {
+            fail(tr("KDE Connect is not installed, so Screen "
+                    "Time cannot be shared to a phone."));
+            return;
+        }
+        const QString script = QStringLiteral(
+            "#!/bin/sh\n"
+            "# Vision Screen Time share (installed by Settings).\n"
+            "# Top CPU-time programs since boot, pinged to the\n"
+            "# first reachable paired phone. No phone = no send.\n"
+            "id=$(kdeconnect-cli --list-available 2>/dev/null \\\n"
+            "  | sed -n 's/^- [^:]*: \\([A-Za-z0-9_-]*\\).*/\\1/p' \\\n"
+            "  | head -n 1)\n"
+            "[ -n \"$id\" ] || exit 0\n"
+            "top=$(ps -eo comm=,times= --sort=-times 2>/dev/null \\\n"
+            "  | awk '{s[$1]+=$2} END {for (k in s) "
+            "print s[k], k}' \\\n"
+            "  | sort -rn | head -n 5 \\\n"
+            "  | awk '{printf \"%s %dm, \", $2, $1/60}')\n"
+            "[ -n \"$top\" ] || exit 0\n"
+            "kdeconnect-cli -d \"$id\" --ping-msg \\\n"
+            "  \"Screen Time (top programs by CPU time since "
+            "boot): $top\"\n");
+        const QString scriptPath = screenTimeScriptPath();
+        if (!writeText(scriptPath, script, error)
+            || !QFile::setPermissions(scriptPath,
+                    QFileDevice::ReadOwner
+                        | QFileDevice::WriteOwner
+                        | QFileDevice::ExeOwner)) {
+            fail(error.isEmpty()
+                ? tr("Could not make %1 executable.").arg(scriptPath)
+                : error);
+            return;
+        }
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision Screen Time share\n\n"
+            "[Service]\nType=oneshot\nExecStart=%1\n")
+            .arg(scriptPath);
+        const QString timer = QStringLiteral(
+            "[Unit]\nDescription=Vision Screen Time share "
+            "weekly\n\n[Timer]\nOnCalendar=weekly\n"
+            "Persistent=true\n\n[Install]\n"
+            "WantedBy=timers.target\n");
+        if (!writeText(screenTimeUnit(QStringLiteral("service")),
+                       service, error)
+            || !writeText(screenTimeUnit(QStringLiteral("timer")),
+                          timer, error)) {
+            fail(error); return;
+        }
+        if (!runTool(QStringLiteral("systemctl"),
+                     {QStringLiteral("--user"),
+                      QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral(
+                             "glass-screen-time-share.timer")},
+                        out)) {
+            QFile::remove(screenTimeUnit(QStringLiteral("service")));
+            QFile::remove(screenTimeUnit(QStringLiteral("timer")));
+            fail(tr("systemd could not enable the Screen Time "
+                    "share timer: %1").arg(out));
+            return;
+        }
+    } else {
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("disable"), QStringLiteral("--now"),
+                 QStringLiteral("glass-screen-time-share.timer")},
+                out);
+        QFile::remove(screenTimeUnit(QStringLiteral("service")));
+        QFile::remove(screenTimeUnit(QStringLiteral("timer")));
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out);
+    }
+    readAll();
+    if (m_screenTimeShare != on)
+        fail(tr("The Screen Time share timer did not re-read "
+                "as written."));
+    else {
+        m_status = on
+            ? tr("A weekly Screen Time summary will be sent to "
+                 "your paired phone when it is reachable.")
+            : tr("Screen Time sharing off.");
         emit changed();
     }
 }
