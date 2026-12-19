@@ -15,6 +15,9 @@
 #     failure is recorded honestly; wakeFromSuspend=false clears ours.
 #  7. missed-old raises a "Missed alarm" notification; clearing it
 #     (tombstone, as Clock does) is not resurrected on restart.
+#  8. persisted countdown timer rings in the background (dismiss-
+#     only notification, once across restart); a stale timer and a
+#     paused timer do not ring.
 # Alarm times are HH:mm (shared format), so scenario 1 waits for the
 # next minute boundary (<= ~70 s).
 set -u
@@ -56,7 +59,7 @@ HOME=$H DBUS_SESSION_BUS_ADDRESS=$ADDR FAKE_NOTIFICATIONS_SNOOZE=1 \
 wait_grep "$WORK/s1-fake.log" "ready" 10 "fake notifications ready"
 HOME=$H DBUS_SESSION_BUS_ADDRESS=$ADDR \
     "$DAEMON" > "$WORK/s1-daemon.log" 2>&1 & PIDS+=($!)
-wait_grep "$WORK/s1-daemon.log" "no upcoming alarm" 10 "daemon starts empty"
+wait_grep "$WORK/s1-daemon.log" "nothing upcoming" 10 "daemon starts empty"
 # Alarm at the next minute boundary at least 12 s away, one-time.
 python3 - "$D" <<'PY'
 import json, sys, datetime
@@ -70,7 +73,7 @@ alarm = {"id": "test-1", "time": target.strftime("%H:%M"), "label": "Logic test"
 json.dump([alarm], open(sys.argv[1] + "/alarms.json", "w"))
 print("alarm set for", target)
 PY
-wait_grep "$WORK/s1-daemon.log" "next alarm .*Logic test" 10 "watcher reschedules"
+wait_grep "$WORK/s1-daemon.log" "next Logic test at" 10 "watcher reschedules"
 wait_grep "$WORK/s1-fake.log" 'Notify .*summary="Logic test"' 90 "notification delivered"
 wait_grep "$WORK/s1-daemon.log" "notification delivered" 10 "daemon logs delivery"
 wait_grep "$WORK/s1-daemon.log" "one-time alarm test-1 disabled" 10 "one-time self-disable"
@@ -295,4 +298,53 @@ assert state["missedDismissed"], "tombstone lost"
 print("tombstone held")
 PYEOF
 echo "scenario 7 PASS"
+echo "== scenario 8: background timer ringing =="
+H=$(mkhome s8); D=$(datadir s8)
+python3 - "$D" <<'PYEOF'
+import json, sys, time
+end_ms = int((time.time() + 3) * 1000)
+json.dump([{"timerSound": "none",
+            "timer": {"running": True, "finished": False,
+                      "totalSeconds": 60, "remainingMs": 3000,
+                      "endAtMs": end_ms, "label": "Tea"}}],
+          open(sys.argv[1] + "/settings.json", "w"))
+PYEOF
+ADDR=$(start_bus)
+HOME=$H DBUS_SESSION_BUS_ADDRESS=$ADDR "$FAKE" > "$WORK/s8-fake.log" 2>&1 & PIDS+=($!)
+wait_grep "$WORK/s8-fake.log" "ready" 10 "fake notifications ready"
+HOME=$H DBUS_SESSION_BUS_ADDRESS=$ADDR "$DAEMON" > "$WORK/s8-daemon.log" 2>&1 & PIDS+=($!)
+wait_grep "$WORK/s8-daemon.log" "next timer: Tea at" 10 "timer scheduled"
+wait_grep "$WORK/s8-daemon.log" "FIRE timer" 10 "timer fires in background"
+wait_grep "$WORK/s8-fake.log" 'summary="Timer finished' 5 "timer notification"
+grep -q 'actions=dismiss,Dismiss' "$WORK/s8-fake.log" \
+    || fail "timer notification is dismiss-only (no snooze)"
+# Restart with the same (still "running", now past) timer record:
+# the fired ledger means it never rings twice.
+HOME=$H DBUS_SESSION_BUS_ADDRESS=$ADDR timeout 5 "$DAEMON" > "$WORK/s8b-daemon.log" 2>&1
+grep -q "FIRE timer" "$WORK/s8b-daemon.log" && fail "timer refired on restart"
+# Stale timer (ended 2 h ago): logged, not rung. Paused: silent.
+python3 - "$D" <<'PYEOF'
+import json, sys, time
+end_ms = int((time.time() - 7200) * 1000)
+json.dump([{"timerSound": "none",
+            "timer": {"running": True, "finished": False,
+                      "totalSeconds": 60, "remainingMs": 0,
+                      "endAtMs": end_ms, "label": "Stale"}}],
+          open(sys.argv[1] + "/settings.json", "w"))
+PYEOF
+HOME=$H DBUS_SESSION_BUS_ADDRESS=$ADDR timeout 5 "$DAEMON" > "$WORK/s8c-daemon.log" 2>&1
+wait_grep "$WORK/s8c-daemon.log" "not rung" 5 "stale timer not rung"
+grep -q "FIRE timer" "$WORK/s8c-daemon.log" && fail "stale timer rang"
+python3 - "$D" <<'PYEOF'
+import json, sys, time
+end_ms = int((time.time() - 60) * 1000)
+json.dump([{"timerSound": "none",
+            "timer": {"running": False, "finished": False,
+                      "totalSeconds": 60, "remainingMs": 30000,
+                      "endAtMs": end_ms, "label": "Paused"}}],
+          open(sys.argv[1] + "/settings.json", "w"))
+PYEOF
+HOME=$H DBUS_SESSION_BUS_ADDRESS=$ADDR timeout 5 "$DAEMON" > "$WORK/s8d-daemon.log" 2>&1
+grep -q "FIRE timer" "$WORK/s8d-daemon.log" && fail "paused timer rang"
+echo "scenario 8 PASS"
 echo "ALL PASS (logs: $WORK)"
