@@ -36,8 +36,10 @@ animate via a stable id-diffed model, no delegate-recreation jump),
 widgets panel (clock/calendar/
 weather/battery; Edit — or long-press a card — drag-reorders via the
 grip, removes, and resizes, layout persisted via
-QSettings `ShellPrefs`; weather is an honest no-provider placeholder, no
-invented temperature; battery only when present).
+QSettings `ShellPrefs`; weather reads glass-weather's saved
+snapshot — selected place, nickname-aware, its °C/°F pref, labelled
+"as of" its updated stamp, never presented as live and never
+invented, click opens Weather; battery only when present).
 Dependency outside `shell/`: `glass-files` must honour its argv
 (`trash://` or a folder path) for the Dock stacks to land on the
 right location; the shell passes it, Files currently ignores argv.
@@ -95,3 +97,12 @@ the ISO profile consumes.
 
 Design law: macOS-first, original artwork only, Inter + Noto Devanagari +
 JetBrains Mono, 13px density, interruptible no-bounce motion.
+
+Weather widget (Dec 19, 2026): the placeholder card now reads
+`System.weatherWidget()` — a read-only view of glass-weather's
+places.json (v1 array and v2 object formats, selected index
+clamped, nickname shown). No place / no forecast yet keeps the
+honest empty state with distinct wording; refreshes on panel
+open and every 10 s while open. Consumer harness: 114 checks
+(5 weather). Shell build + offscreen smoke verified; qmllint
+7 pre-existing warnings, none in the weather card.
