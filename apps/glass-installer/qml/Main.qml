@@ -277,42 +277,48 @@ GlassWindow {
                text: parent.placeholder; color: Theme.muted
                font.family: Theme.font; font.pixelSize: 14 }
     }
-    component Check: Row {
+    // Item root, not Row: the full-row MouseArea needs anchors.fill,
+    // which is illegal for a Row child ("Row will not function" and
+    // the row misplaces in its Column). Row carries box + label only.
+    component Check: Item {
+        id: checkRoot
         property string label: ""
         property bool checked: false
         signal toggled(bool value)
-        spacing: 12
-        Rectangle { width: 24; height: 24; radius: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: parent.checked ? Theme.accent
-                           : checkArea.containsMouse ? Theme.capsuleHover
-                                                     : Theme.capsule
-                    border.width: 1
-                    border.color: parent.checked ? "transparent"
-                                                 : Theme.hairline
-                    scale: checkArea.pressed && !Theme.reduceMotion
-                           ? Theme.pressScale : 1
-                    Behavior on color { ColorAnimation {
-                        duration: Theme.hoverMs } }
-                    Behavior on scale { NumberAnimation {
-                        duration: Theme.pressMs
-                        easing.type: Easing.OutCubic } }
-            Text { anchors.centerIn: parent; text: "✓"; color: "white"
-                   opacity: parent.parent.checked ? 1 : 0
-                   scale: parent.parent.checked || Theme.reduceMotion
-                          ? 1 : 0.6
-                   Behavior on opacity { NumberAnimation {
-                       duration: Theme.fadeMs } }
-                   Behavior on scale { NumberAnimation {
-                       duration: Theme.springMs
-                       easing.type: Easing.OutCubic } }
-                   font.pixelSize: 13; font.weight: Font.Bold } }
-        Text { text: parent.label; color: Theme.text
-               anchors.verticalCenter: parent.verticalCenter
-               font.family: Theme.font; font.pixelSize: 14 }
+        width: checkRow.implicitWidth; height: 24
+        Row { id: checkRow; spacing: 12
+              anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 24; height: 24; radius: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: checkRoot.checked ? Theme.accent
+                               : checkArea.containsMouse ? Theme.capsuleHover
+                                                         : Theme.capsule
+                        border.width: 1
+                        border.color: checkRoot.checked ? "transparent"
+                                                     : Theme.hairline
+                        scale: checkArea.pressed && !Theme.reduceMotion
+                               ? Theme.pressScale : 1
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.hoverMs } }
+                        Behavior on scale { NumberAnimation {
+                            duration: Theme.pressMs
+                            easing.type: Easing.OutCubic } }
+                Text { anchors.centerIn: parent; text: "✓"; color: "white"
+                       opacity: checkRoot.checked ? 1 : 0
+                       scale: checkRoot.checked || Theme.reduceMotion
+                              ? 1 : 0.6
+                       Behavior on opacity { NumberAnimation {
+                           duration: Theme.fadeMs } }
+                       Behavior on scale { NumberAnimation {
+                           duration: Theme.springMs
+                           easing.type: Easing.OutCubic } }
+                       font.pixelSize: 13; font.weight: Font.Bold } }
+            Text { text: checkRoot.label; color: Theme.text
+                   anchors.verticalCenter: parent.verticalCenter
+                   font.family: Theme.font; font.pixelSize: 14 } }
         MouseArea { id: checkArea; anchors.fill: parent; hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: parent.toggled(!parent.checked) }
+                    onClicked: checkRoot.toggled(!checkRoot.checked) }
     }
 
     // ---- centred frosted panel ----

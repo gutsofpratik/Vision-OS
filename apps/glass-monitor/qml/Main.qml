@@ -1339,11 +1339,15 @@ GlassWindow {
         flags: Qt.Tool | Qt.WindowStaysOnTopHint
         color: Theme.content
         Column { anchors.fill: parent; anchors.margins: 14; spacing: 6
+            // No anchors.right on the % Text: illegal inside Row
+            // ("Row will not function"). Width subtraction + AlignRight
+            // right-aligns it, same idiom as the disk volume row.
             Row { width: parent.width
-                Text { text: qsTr("CPU LOAD"); color: Theme.muted
+                Text { id: cpuLoadTitle; text: qsTr("CPU LOAD"); color: Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.subhead
                        font.weight: Font.DemiBold; font.letterSpacing: 0.8 }
-                Text { anchors.right: parent.right
+                Text { width: parent.width - cpuLoadTitle.implicitWidth
+                       horizontalAlignment: Text.AlignRight
                        text: Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : qsTr("sampling…")
                        color: Theme.text; font.family: Theme.monoFont
                        font.pixelSize: Theme.callout } }
