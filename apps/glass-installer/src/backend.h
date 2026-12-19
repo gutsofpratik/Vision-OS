@@ -12,7 +12,9 @@
 //  - A real install requires: root, an explicitly selected whole disk,
 //    the typed confirmation token, and a fresh re-check that the disk
 //    is not the live/system disk, not read-only, and >= 16 GiB.
-//  - Every command is an argv list (no shell), logged before it runs.
+//  - Every command is an argv list (no shell anywhere), logged
+//    before it runs; file contents and the password travel on
+//    stdin only. Input validation lives in safety.h.
 class InstallerBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Installer)
@@ -95,6 +97,7 @@ signals:
     void stateChanged();
 private:
     struct Step { QString label; QStringList argv; QString stdinData;
+                  QString stdoutPath; // genfstab > fstab, no shell
                   double weight = 1; };
     QList<Step> buildSteps(const QString& disk, const QString& fullName,
                            const QString& username, const QString& password,
@@ -103,6 +106,9 @@ private:
                            const QString& avatarColor = {},
                            const QString& keyboard = {}) const;
     QString diskRefusal(const QString& diskPath) const; // "" = allowed
+    QString accountError(const QString& fullName,
+                         const QString& username,
+                         const QString& password) const; // "" = ok
     void appendLog(const QString& line);
     void runNextStep();
     void finish(bool ok, const QString& message);

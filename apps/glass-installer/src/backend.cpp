@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "safety.h"
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -120,8 +121,29 @@ QStringList InstallerBackend::stepLabels() const {
     return out;
 }
 bool InstallerBackend::validUsername(const QString& u) const {
-    static const QRegularExpression re(R"(^[a-z_][a-z0-9_-]{0,31}$)");
-    return re.match(u).hasMatch() && u != "root";
+    return installer_safety::validUsername(u);
+}
+
+// Shared account validation for both install entry points.
+// Returns "" when acceptable. Password policy + newline/control
+// rejection live in safety.h (chpasswd line injection).
+QString InstallerBackend::accountError(const QString& fullName,
+                                       const QString& username,
+                                       const QString& password) const {
+    if (!validUsername(username)) return tr("Invalid account name.");
+    if (!fullName.trimmed().isEmpty()
+        && installer_safety::cleanFullName(fullName).isEmpty())
+        return tr("Full name cannot contain ':' or control characters.");
+    const QString err = installer_safety::passwordError(password, username);
+    if (err == "control")
+        return tr("Password cannot contain control characters.");
+    if (err == "short")
+        return tr("Password must be at least 8 characters.");
+    if (err == "long")
+        return tr("Password must be at most 128 characters.");
+    if (err == "username")
+        return tr("Password cannot be the account name.");
+    return {};
 }
 
 void InstallerBackend::refreshDisks() {
@@ -195,7 +217,7 @@ QStringList InstallerBackend::planFor(const QString& diskPath,
         tr("Install Vision OS system and apps"),
         tr("Create account “%1” (administrator)").arg(username),
         tr("Install systemd-boot with a Vision entry + recovery entry"),
-        tr("Enable display manager, networking and update services"),
+        tr("Enable display manager, networking, firewall and update services"),
     };
 }
 
@@ -206,8 +228,8 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     const QString& avatarColor, const QString& keyboard) const {
     const QString esp = partPath(disk, 1), root = partPath(disk, 2);
     // Language arrives as a locale code (hi_IN) from the picker;
-    // regex-validated before it ever reaches a script. Legacy display
-    // names still map for safety.
+    // regex-validated before it ever reaches a command. Legacy
+    // display names still map for safety.
     static const QRegularExpression codeRe(R"(^[a-z]{2,3}_[A-Z]{2}$)");
     const QString locale = codeRe.match(language).hasMatch()
         ? language + ".UTF-8"
@@ -219,50 +241,82 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // "en_IN.UTF-8" name matches nothing and LANG points at a locale
     // that was never generated. Match either spelling by base code.
     const QString localeBase = locale.section(QLatin1Char('.'), 0, 0);
-    // Timezone/fullName/avatar reach root shell scripts below, so
-    // they are validated here, never trusted from the QML caller:
-    // a full name like $(reboot) used to execute as root.
-    static const QRegularExpression tzRe(
-        R"(^(UTC|[A-Za-z]+/[A-Za-z_+-]+(/[A-Za-z_+-]+)?)$)");
-    const QString tz = tzRe.match(timezone).hasMatch()
+    // Timezone/avatar/fullName are validated here, never trusted
+    // from the QML caller (safety.h): commands below are argv-only
+    // (no shell anywhere), and the GECOS field additionally cannot
+    // carry ':' or control characters into /etc/passwd.
+    const QString tz = installer_safety::validTimezone(timezone)
+            && QFile::exists(QStringLiteral("/usr/share/zoneinfo/") + timezone)
         ? timezone : QStringLiteral("Asia/Kolkata");
-    static const QRegularExpression colorRe(R"(^#[0-9A-Fa-f]{6}$)");
-    const QString avatar = colorRe.match(avatarColor).hasMatch()
+    const QString avatar = installer_safety::validAvatarColor(avatarColor)
         ? avatarColor : QStringLiteral("#3a3a3c");
-    auto sh = [](const QString& script) {
-        return QStringList{"bash", "-c", script};
-    };
-    // NOTE: bash -c is used only with fixed scripts + validated values
-    // (username regex-checked, timezone/language from fixed lists,
-    // disk path matched against lsblk output). Password goes via stdin.
+    const QString gecos = installer_safety::cleanFullName(fullName);
+    // Every step is an argv list; file contents travel on stdin to
+    // `install -D /dev/stdin`, never through a shell redirect.
     QList<Step> s;
-    s << Step{tr("Erasing disk"), {"wipefs", "-a", disk}, {}};
-    s << Step{tr("Partitioning (GPT)"),
-              {"sgdisk", "--zap-all",
-               "-n", "1:0:+1GiB", "-t", "1:ef00", "-c", "1:VISION_EFI",
-               "-n", "2:0:0", "-t", "2:8304", "-c", "2:VISION_ROOT", disk}, {}};
-    s << Step{tr("Formatting EFI partition"), {"mkfs.fat", "-F", "32", "-n", "VISION_EFI", esp}, {}};
-    s << Step{tr("Formatting root (Btrfs)"), {"mkfs.btrfs", "-f", "-L", "VISION_ROOT", root}, {}};
-    s << Step{tr("Creating subvolumes"), sh(
-        "mount " + root + " /mnt && "
-        "for v in @ @home @snapshots @var_log @var_cache; do btrfs subvolume create /mnt/$v; done && "
-        "umount /mnt && "
-        "mount -o subvol=@,compress=zstd,noatime " + root + " /mnt && "
-        "mkdir -p /mnt/{home,.snapshots,var/log,var/cache,boot} && "
-        "mount -o subvol=@home,compress=zstd,noatime " + root + " /mnt/home && "
-        "mount -o subvol=@snapshots,compress=zstd,noatime " + root + " /mnt/.snapshots && "
-        "mount -o subvol=@var_log,compress=zstd,noatime " + root + " /mnt/var/log && "
-        "mount -o subvol=@var_cache,compress=zstd,noatime " + root + " /mnt/var/cache && "
-        "mount " + esp + " /mnt/boot"), {}};
-    // pacstrap from the live pacman config (includes [visionos] repo);
-    // offline fallback is a labelled failure, never a silent half-install.
-    s << Step{tr("Installing Vision OS (this takes a while)"), sh(
-        "pacstrap -K /mnt base linux linux-firmware systemd-boot "
-        "btrfs-progs networkmanager sddm sudo polkit pacman-contrib "
-        "fakeroot snapper snap-pac reflector archlinux-keyring "
-        "intel-ucode amd-ucode fwupd flatpak glass-shell glass-ui "
-        "glass-apps qt6-base qt6-declarative kwin layer-shell-qt mesa"), {}};
-    s << Step{tr("Writing fstab"), sh("genfstab -U /mnt > /mnt/etc/fstab"), {}};
+    auto add = [&s](const QString& label, const QStringList& argv,
+                    const QString& stdinData = {}, double weight = 1) {
+        Step st; st.label = label; st.argv = argv;
+        st.stdinData = stdinData; st.weight = weight; s << st;
+    };
+    auto fileStep = [&add](const QString& label, const QString& mode,
+                           const QString& path, const QString& content) {
+        add(label, {"install", "-Dm" + mode, "/dev/stdin", path}, content);
+    };
+    add(tr("Erasing disk"), {"wipefs", "-a", disk});
+    add(tr("Partitioning (GPT)"),
+        {"sgdisk", "--zap-all",
+         "-n", "1:0:+1GiB", "-t", "1:ef00", "-c", "1:VISION_EFI",
+         "-n", "2:0:0", "-t", "2:8304", "-c", "2:VISION_ROOT", disk});
+    add(tr("Formatting EFI partition"),
+        {"mkfs.fat", "-F", "32", "-n", "VISION_EFI", esp}, {}, 4);
+    add(tr("Formatting root (Btrfs)"),
+        {"mkfs.btrfs", "-f", "-L", "VISION_ROOT", root}, {}, 4);
+    add(tr("Creating subvolumes"), {"mount", root, "/mnt"});
+    for (const char* v : {"@", "@home", "@snapshots", "@var_log",
+                             "@var_cache"})
+        add(tr("Creating subvolumes"),
+            {"btrfs", "subvolume", "create", "/mnt/" + v});
+    add(tr("Creating subvolumes"), {"umount", "/mnt"});
+    const QString opts = QStringLiteral("compress=zstd,noatime");
+    add(tr("Mounting system"),
+        {"mount", "-o", "subvol=@," + opts, root, "/mnt"});
+    add(tr("Mounting system"),
+        {"mkdir", "-p", "/mnt/home", "/mnt/.snapshots", "/mnt/var/log",
+         "/mnt/var/cache", "/mnt/boot"});
+    add(tr("Mounting system"),
+        {"mount", "-o", "subvol=@home," + opts, root, "/mnt/home"});
+    add(tr("Mounting system"),
+        {"mount", "-o", "subvol=@snapshots," + opts, root,
+         "/mnt/.snapshots"});
+    add(tr("Mounting system"),
+        {"mount", "-o", "subvol=@var_log," + opts, root, "/mnt/var/log"});
+    add(tr("Mounting system"),
+        {"mount", "-o", "subvol=@var_cache," + opts, root,
+         "/mnt/var/cache"});
+    add(tr("Mounting system"), {"mount", esp, "/mnt/boot"});
+    // pacstrap from the live pacman config (includes [visionos]);
+    // offline fallback is a labelled failure, never a silent
+    // half-install. firewalld + the Settings service packages are
+    // named explicitly, not left to transitive glass-apps deps,
+    // because the enable list below must never reference a unit
+    // that is not installed.
+    add(tr("Installing Vision OS (this takes a while)"),
+        {"pacstrap", "-K", "/mnt", "base", "linux", "linux-firmware",
+         "systemd-boot", "btrfs-progs", "dosfstools", "networkmanager",
+         "sddm", "sudo", "polkit", "pacman-contrib", "fakeroot",
+         "snapper", "snap-pac", "reflector", "archlinux-keyring",
+         "intel-ucode", "amd-ucode", "fwupd", "flatpak", "firewalld",
+         "bluez", "cups", "power-profiles-daemon", "avahi", "udisks2",
+         "glass-shell", "glass-ui", "glass-apps", "qt6-base",
+         "qt6-declarative", "kwin", "layer-shell-qt", "mesa"},
+        {}, 62);
+    {
+        Step st; st.label = tr("Writing fstab");
+        st.argv = {"genfstab", "-U", "/mnt"};
+        st.stdoutPath = QStringLiteral("/mnt/etc/fstab");
+        s << st;
+    }
     // pacstrap leaves the STOCK pacman.conf/mirrorlist in the
     // target (every mirror commented, no [visionos] repo), no
     // snapper config, and no Glass session/SDDM config -- the
@@ -270,80 +324,165 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // and Store updates could never reach a repo. Carry the live
     // system's update/session configuration across (autologin
     // stripped: the installed account signs in with its password).
-    s << Step{tr("Configuring updates and session"), sh(
-        "install -Dm644 /etc/pacman.conf /mnt/etc/pacman.conf && "
-        "install -Dm644 /etc/pacman.d/mirrorlist /mnt/etc/pacman.d/mirrorlist && "
-        "install -Dm644 /etc/snapper/configs/root /mnt/etc/snapper/configs/root && "
-        "install -Dm644 /etc/conf.d/snapper /mnt/etc/conf.d/snapper && "
-        "install -Dm644 /etc/snap-pac.ini /mnt/etc/snap-pac.ini && "
-        "install -Dm755 /usr/local/bin/glass-session /mnt/usr/local/bin/glass-session && "
-        "install -Dm755 /usr/local/bin/glass-session-shell /mnt/usr/local/bin/glass-session-shell && "
-        "install -Dm644 /usr/share/wayland-sessions/glass.desktop /mnt/usr/share/wayland-sessions/glass.desktop && "
-        "mkdir -p /mnt/etc/sddm.conf.d && "
-        "printf '[General]\nDisplayServer=wayland\n\n[Wayland]\nCompositorCommand=kwin_wayland --no-lockscreen --no-global-shortcuts\n' "
-        "> /mnt/etc/sddm.conf.d/glass.conf && "
-        "mkdir -p /mnt/.snapshots && chmod 750 /mnt/.snapshots"), {}};
-    s << Step{tr("Configuring system"), sh(
-        "arch-chroot /mnt /bin/bash -c '"
-        "ln -sf /usr/share/zoneinfo/" + tz + " /etc/localtime && "
-        "hwclock --systohc && "
-        "sed -i -E \"s/^#(" + localeBase + "(\\.UTF-8)?[[:space:]])/\\1/\" /etc/locale.gen && "
-        "locale-gen && echo LANG=" + locale + " > /etc/locale.conf && "
-        "echo vision > /etc/hostname && "
-        "printf \"HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)\\n\" > /etc/mkinitcpio.conf.d/vision.conf && "
-        "mkinitcpio -P && "
-        "systemctl enable sddm NetworkManager systemd-resolved systemd-timesyncd fstrim.timer fwupd-refresh.timer reflector.timer paccache.timer snapper-timeline.timer snapper-cleanup.timer && "
-        "sed -i \"s/^# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/\" /etc/sudoers'"), {}};
-    // argv, not bash -c: the full name is free text and must never
-    // be shell-interpreted as root.
-    s << Step{tr("Creating your account"),
-              {"arch-chroot", "/mnt", "useradd", "-m", "-G", "wheel",
-               "-c", fullName.left(64), username}, {}};
+    // The target pacman.conf is composed in C++ (safety.h): any
+    // build-time [glassos] file:// section is dropped and
+    // [visionos] is guaranteed present, even if the live config
+    // was stock.
+    QString liveConf;
+    {
+        QFile f(QStringLiteral("/etc/pacman.conf"));
+        if (f.open(QIODevice::ReadOnly))
+            liveConf = QString::fromUtf8(f.readAll());
+    }
+    if (liveConf.isEmpty())
+        liveConf = QStringLiteral(
+            "[options]\nArchitecture = auto\nCheckSpace\n"
+            "ParallelDownloads = 10\n"
+            "SigLevel = Required DatabaseOptional\n"
+            "LocalFileSigLevel = Optional\n"
+            "[core]\nInclude = /etc/pacman.d/mirrorlist\n"
+            "[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
+            "[multilib]\nInclude = /etc/pacman.d/mirrorlist\n");
+    const QString confLabel = tr("Configuring updates and session");
+    fileStep(confLabel, "644", "/mnt/etc/pacman.conf",
+             installer_safety::targetPacmanConf(liveConf));
+    add(confLabel, {"install", "-Dm644", "/etc/pacman.d/mirrorlist",
+                    "/mnt/etc/pacman.d/mirrorlist"});
+    add(confLabel, {"install", "-Dm644", "/etc/snapper/configs/root",
+                    "/mnt/etc/snapper/configs/root"});
+    add(confLabel, {"install", "-Dm644", "/etc/conf.d/snapper",
+                    "/mnt/etc/conf.d/snapper"});
+    add(confLabel, {"install", "-Dm644", "/etc/snap-pac.ini",
+                    "/mnt/etc/snap-pac.ini"});
+    add(confLabel, {"install", "-Dm755", "/usr/local/bin/glass-session",
+                    "/mnt/usr/local/bin/glass-session"});
+    add(confLabel,
+        {"install", "-Dm755", "/usr/local/bin/glass-session-shell",
+         "/mnt/usr/local/bin/glass-session-shell"});
+    add(confLabel,
+        {"install", "-Dm644",
+         "/usr/share/wayland-sessions/glass.desktop",
+         "/mnt/usr/share/wayland-sessions/glass.desktop"});
+    fileStep(confLabel, "644", "/mnt/etc/sddm.conf.d/glass.conf",
+             QStringLiteral("[General]\nDisplayServer=wayland\n\n"
+                            "[Wayland]\nCompositorCommand=kwin_wayland "
+                            "--no-lockscreen --no-global-shortcuts\n"));
+    add(confLabel, {"mkdir", "-p", "/mnt/.snapshots"});
+    add(confLabel, {"chmod", "750", "/mnt/.snapshots"});
+    const QString sysLabel = tr("Configuring system");
+    add(sysLabel, {"ln", "-sf", "/usr/share/zoneinfo/" + tz,
+                   "/mnt/etc/localtime"});
+    add(sysLabel, {"arch-chroot", "/mnt", "hwclock", "--systohc"});
+    add(sysLabel,
+        {"sed", "-i", "-E",
+         "s/^#(" + localeBase + "(\\.UTF-8)?[[:space:]])/\\1/",
+         "/mnt/etc/locale.gen"});
+    add(sysLabel, {"arch-chroot", "/mnt", "locale-gen"}, {}, 3);
+    fileStep(sysLabel, "644", "/mnt/etc/locale.conf",
+             "LANG=" + locale + "\n");
+    fileStep(sysLabel, "644", "/mnt/etc/hostname",
+             QStringLiteral("vision\n"));
+    fileStep(sysLabel, "644", "/mnt/etc/mkinitcpio.conf.d/vision.conf",
+             QStringLiteral("HOOKS=(base systemd autodetect microcode "
+                            "modconf kms keyboard sd-vconsole block "
+                            "filesystems fsck)\n"));
+    add(sysLabel, {"arch-chroot", "/mnt", "mkinitcpio", "-P"}, {}, 6);
+    // firewalld included: Settings firewall rows drive it, and
+    // live-image enablement is NOT inherited by a pacstrapped
+    // target. bluetooth/cups/power-profiles/avahi/udisks2 mirror
+    // the live customize_airootfs.sh enable list.
+    add(sysLabel,
+        {"arch-chroot", "/mnt", "systemctl", "enable", "sddm",
+         "NetworkManager", "systemd-resolved", "systemd-timesyncd",
+         "firewalld", "bluetooth", "cups", "power-profiles-daemon",
+         "avahi-daemon", "udisks2", "fstrim.timer",
+         "fwupd-refresh.timer", "reflector.timer", "paccache.timer",
+         "snapper-timeline.timer", "snapper-cleanup.timer"});
+    // KDE Connect + mDNS/AirPrint are first-party features; the
+    // public zone would otherwise block both silently (mirrors
+    // the live image's firewall-offline-cmd rules).
+    add(sysLabel, {"arch-chroot", "/mnt", "firewall-offline-cmd",
+                   "--zone=public", "--add-service=kdeconnect"});
+    add(sysLabel, {"arch-chroot", "/mnt", "firewall-offline-cmd",
+                   "--zone=public", "--add-service=mdns"});
+    add(sysLabel,
+        {"sed", "-i", "s/^# %wheel ALL=(ALL:ALL) ALL/"
+                      "%wheel ALL=(ALL:ALL) ALL/",
+         "/mnt/etc/sudoers"});
+    add(sysLabel, {"visudo", "-c", "-f", "/mnt/etc/sudoers"});
+    // Root stays locked on the installed system; administration
+    // is via the wheel account + sudo.
+    add(sysLabel, {"arch-chroot", "/mnt", "passwd", "-l", "root"});
+    // argv, not a shell: the full name is free text and must never
+    // be shell-interpreted as root (b67f343e; kept + GECOS-cleaned).
+    add(tr("Creating your account"),
+        {"arch-chroot", "/mnt", "useradd", "-m", "-G", "wheel", "-c",
+         gecos.isEmpty() ? username : gecos, username});
     // Store works in --user scope: register Flathub for the new
     // account (a system remote alone is invisible to it). Offline
     // install must not fail here — remote-add only writes config,
     // no network needed.
-    s << Step{tr("Setting up app sources"), sh(
-        "arch-chroot /mnt runuser -u " + username + " -- env HOME=/home/"
-        + username + " flatpak remote-add --user --if-not-exists flathub "
-        "https://dl.flathub.org/repo/flathub.flatpakrepo"), {}};
-    s << Step{tr("Setting password"),
-              {"arch-chroot", "/mnt", "chpasswd"},
-              username + ":" + password + "\n"};
+    add(tr("Setting up app sources"),
+        {"arch-chroot", "/mnt", "runuser", "-u", username, "--", "env",
+         "HOME=/home/" + username, "flatpak", "remote-add", "--user",
+         "--if-not-exists", "flathub",
+         "https://dl.flathub.org/repo/flathub.flatpakrepo"});
+    // Password via stdin only, never argv/log. Newlines are
+    // rejected up front (safety.h): chpasswd reads user:password
+    // lines, so an embedded newline could set root's password.
+    add(tr("Setting password"),
+        {"arch-chroot", "/mnt", "chpasswd"},
+        username + ":" + password + "\n");
     if (!hint.isEmpty() || !avatarColor.isEmpty() || !keyboard.isEmpty()) {
         const QString keymap = keyboard.contains("UK") ? "uk"
-            : keyboard.startsWith("Hindi") || keyboard.startsWith("Marathi") ? "us"
+            : keyboard.startsWith("Hindi")
+                      || keyboard.startsWith("Marathi") ? "us"
             : keyboard.startsWith("Spanish") ? "es"
             : keyboard.startsWith("French") ? "fr"
             : keyboard.startsWith("German") ? "de"
             : keyboard.startsWith("Japanese") ? "jp106" : "us";
-        s << Step{tr("Personalising your account"), sh(
-            "mkdir -p /mnt/var/lib/AccountsService/users && "
-            "printf '[User]\nSession=glass\n' > /mnt/var/lib/AccountsService/users/" + username + " && "
-            "printf '%s' '" + avatar + "' > /mnt/home/" + username + "/.vision-avatar && "
-            "printf 'KEYMAP=" + keymap + "\n' > /mnt/etc/vconsole.conf"), {}};
-        if (!hint.isEmpty())
-            s << Step{tr("Saving password hint"),
-                      sh("cat > /mnt/home/" + username + "/.vision-hint"),
-                      hint + "\n"};
+        const QString persLabel = tr("Personalising your account");
+        fileStep(persLabel, "644",
+                 "/mnt/var/lib/AccountsService/users/" + username,
+                 QStringLiteral("[User]\nSession=glass\n"));
+        fileStep(persLabel, "644",
+                 "/mnt/home/" + username + "/.vision-avatar", avatar);
+        add(persLabel, {"chown", username + ":" + username,
+                        "/mnt/home/" + username + "/.vision-avatar"});
+        fileStep(persLabel, "644", "/mnt/etc/vconsole.conf",
+                 "KEYMAP=" + keymap + "\n");
+        if (!hint.isEmpty()) {
+            fileStep(tr("Saving password hint"), "600",
+                     "/mnt/home/" + username + "/.vision-hint",
+                     hint + "\n");
+            add(tr("Saving password hint"),
+                {"chown", username + ":" + username,
+                 "/mnt/home/" + username + "/.vision-hint"});
+        }
     }
-    s << Step{tr("Installing bootloader"), sh(
-        "arch-chroot /mnt bootctl install && "
-        "mkdir -p /mnt/boot/loader/entries && "
-        "printf 'default vision.conf\\ntimeout 3\\nconsole-mode max\\n' > /mnt/boot/loader/loader.conf && "
-        "ROOTUUID=$(blkid -s UUID -o value " + root + ") && "
-        "printf 'title Vision\\nlinux /vmlinuz-linux\\ninitrd /initramfs-linux.img\\noptions root=UUID=%s rootflags=subvol=@ rw quiet\\n' \"$ROOTUUID\" > /mnt/boot/loader/entries/vision.conf && "
-        "printf 'title Vision Recovery\\nlinux /vmlinuz-linux\\ninitrd /initramfs-linux-fallback.img\\noptions root=UUID=%s rootflags=subvol=@ rw\\n' \"$ROOTUUID\" > /mnt/boot/loader/entries/vision-recovery.conf"), {}};
-    s << Step{tr("Finishing up"), sh("sync && umount -R /mnt"), {}};
-    // Weighted progress: pacstrap dominates real time.
-    for (Step& st : s) {
-        if (st.label.contains("Installing Vision")) st.weight = 62;
-        else if (st.label.contains("Formatting")) st.weight = 4;
-        else if (st.label.contains("Configuring")) st.weight = 8;
-        else if (st.label.contains("bootloader")) st.weight = 3;
-        else st.weight = 2;
-    }
-    Q_UNUSED(hint); Q_UNUSED(avatarColor); Q_UNUSED(keyboard);
+    const QString bootLabel = tr("Installing bootloader");
+    add(bootLabel, {"arch-chroot", "/mnt", "bootctl", "install"}, {}, 3);
+    add(bootLabel, {"mkdir", "-p", "/mnt/boot/loader/entries"});
+    fileStep(bootLabel, "644", "/mnt/boot/loader/loader.conf",
+             QStringLiteral("default vision.conf\ntimeout 3\n"
+                            "console-mode max\n"));
+    // root=PARTLABEL (the sgdisk name above) instead of a blkid
+    // UUID lookup: no shell command substitution, and the entry
+    // stays correct if the filesystem is ever recreated.
+    fileStep(bootLabel, "644", "/mnt/boot/loader/entries/vision.conf",
+             QStringLiteral("title Vision\nlinux /vmlinuz-linux\n"
+                            "initrd /initramfs-linux.img\n"
+                            "options root=PARTLABEL=VISION_ROOT "
+                            "rootflags=subvol=@ rw quiet\n"));
+    fileStep(bootLabel, "644",
+             "/mnt/boot/loader/entries/vision-recovery.conf",
+             QStringLiteral("title Vision Recovery\n"
+                            "linux /vmlinuz-linux\n"
+                            "initrd /initramfs-linux-fallback.img\n"
+                            "options root=PARTLABEL=VISION_ROOT "
+                            "rootflags=subvol=@ rw\n"));
+    add(tr("Finishing up"), {"sync"});
+    add(tr("Finishing up"), {"umount", "-R", "/mnt"});
     return s;
 }
 
@@ -359,8 +498,8 @@ bool InstallerBackend::startInstall(const QString& diskPath,
     refreshDisks(); // fresh safety state, never trust a stale list
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
-    if (!validUsername(username)) { finish(false, tr("Invalid account name.")); return false; }
-    if (password.size() < 4) { finish(false, tr("Password is too short.")); return false; }
+    const QString acctErr = accountError(fullName, username, password);
+    if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
     if (!dryRun) {
         if (!isRoot()) { finish(false, tr("Real install needs root (pkexec).")); return false; }
         if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
@@ -397,7 +536,10 @@ void InstallerBackend::runNextStep() {
     }
     m_progress = totalW > 0 ? doneW / totalW : 0;
     appendLog("▸ " + step.label);
-    appendLog("  $ " + step.argv.join(' ')); // password never in argv
+    appendLog("  $ " + step.argv.join(' ')
+              + (step.stdoutPath.isEmpty()
+                     ? QString() : " > " + step.stdoutPath));
+    // password/stdin contents never in argv or log
     emit stateChanged();
     if (m_dryRun) {
         QTimer::singleShot(int(180 + step.weight * 55), this,
@@ -409,15 +551,26 @@ void InstallerBackend::runNextStep() {
     connect(m_proc, &QProcess::readyRead, this, [this] {
         appendLog(QString::fromUtf8(m_proc->readAll()).trimmed());
     });
+    connect(m_proc, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError err) {
+        if (err != QProcess::FailedToStart || !m_running) return;
+        m_proc->deleteLater(); m_proc = nullptr;
+        finish(false, tr("Step failed to start: %1")
+                          .arg(m_steps[m_stepIndex].label));
+    });
     connect(m_proc, &QProcess::finished, this,
             [this](int code, QProcess::ExitStatus) {
         m_proc->deleteLater(); m_proc = nullptr;
+        if (!m_running) return; // cancelled; finish() already ran
         if (code != 0) {
             finish(false, tr("Step failed: %1").arg(m_steps[m_stepIndex].label));
             return;
         }
         ++m_stepIndex; runNextStep();
     });
+    if (!step.stdoutPath.isEmpty())
+        m_proc->setStandardOutputFile(step.stdoutPath,
+                                      QIODevice::Truncate);
     m_proc->start(step.argv.first(), step.argv.mid(1));
     if (!step.stdinData.isEmpty()) m_proc->write(step.stdinData.toUtf8());
     m_proc->closeWriteChannel();
@@ -440,11 +593,15 @@ bool InstallerBackend::startInstall2(
     refreshDisks();
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
-    if (!validUsername(username)) { finish(false, tr("Invalid account name.")); return false; }
-    if (password.size() < 4) { finish(false, tr("Password is too short.")); return false; }
+    const QString acctErr = accountError(fullName, username, password);
+    if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
     if (!dryRun) {
         if (!isRoot()) { finish(false, tr("Real install needs root (pkexec).")); return false; }
         if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
+    }
+    if (!installer_safety::validHint(hint)) {
+        finish(false, tr("Password hint must be one line, at most 256 characters."));
+        return false;
     }
     m_steps = buildSteps(diskPath, fullName, username, password, timezone,
                          language, hint, avatarColor, keyboard);
@@ -471,60 +628,114 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
         if (!isRoot()) { finish(false, tr("Disk changes need root (pkexec).")); return false; }
         if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
     }
-    static const QRegularExpression devRe(R"(^/dev/[a-zA-Z0-9]+$)");
-    if (!partPath.isEmpty()
-        && (!devRe.match(partPath).hasMatch()
-            || !partPath.startsWith(diskPath))) {
+    // Partition-targeting ops require a partition of EXACTLY this
+    // disk (safety.h): a prefix check would accept /dev/sdab1 for
+    // /dev/sda, i.e. another disk's partition.
+    const bool needsPart = op == "delete" || op == "resize" || op == "merge";
+    if (needsPart
+        && !installer_safety::partitionBelongs(diskPath, partPath)) {
         finish(false, tr("Partition does not belong to the selected disk."));
         return false;
     }
-    auto sh = [](const QString& script) {
-        return QStringList{"bash", "-c", script};
+    // Runtime facts (partition number, start sector, fstype) are
+    // probed with argv QProcess calls and baked into argv steps --
+    // no shell pipelines, no command substitution. In dry-run a
+    // failed probe falls back to placeholders so the plan still
+    // renders; a real run refuses before touching anything.
+    auto probe = [](const QStringList& argv) -> QString {
+        QProcess p;
+        p.start(argv.first(), argv.mid(1));
+        if (!p.waitForFinished(5000) || p.exitCode() != 0) return {};
+        return QString::fromUtf8(p.readAllStandardOutput()).trimmed();
     };
-    const QString safeName = QString(name).replace(
-        QRegularExpression(R"([^A-Za-z0-9 _-])"), "_").left(32);
+    auto partNumber = [&]() -> int {
+        bool ok = false;
+        const int n = probe({"lsblk", "-no", "PARTN", partPath})
+                          .toInt(&ok);
+        return ok && n >= 1 ? n : (dryRun ? 1 : 0);
+    };
     QList<Step> s;
+    auto add = [&s](const QString& label, const QStringList& argv) {
+        Step st; st.label = label; st.argv = argv; s << st;
+    };
     if (op == "erase") {
-        s << Step{tr("Erasing %1").arg(diskPath), {"wipefs", "-a", diskPath}, {}};
-        s << Step{tr("Creating GPT"), {"sgdisk", "--zap-all", diskPath}, {}};
+        add(tr("Erasing %1").arg(diskPath), {"wipefs", "-a", diskPath});
+        add(tr("Creating GPT"), {"sgdisk", "--zap-all", diskPath});
     } else if (op == "add") {
-        if (sizeGiB < 1) { finish(false, tr("Partition must be at least 1 GiB.")); return false; }
-        s << Step{tr("Adding partition"),
-                  {"sgdisk", "-n", QString("0:0:+%1GiB").arg(sizeGiB),
-                   "-t", "0:8300", "-c", "0:" + safeName, diskPath}, {}};
-        s << Step{tr("Refreshing partition table"), {"partprobe", diskPath}, {}};
+        const QString size = installer_safety::sizeGiBArg(sizeGiB);
+        if (size.isEmpty()) {
+            finish(false, tr("Partition size must be between 1 GiB and 64 TiB."));
+            return false;
+        }
+        add(tr("Adding partition"),
+            {"sgdisk", "-n", "0:0:+" + size + "GiB", "-t", "0:8300",
+             "-c", "0:" + installer_safety::cleanPartitionName(name),
+             diskPath});
+        add(tr("Refreshing partition table"), {"partprobe", diskPath});
     } else if (op == "delete") {
-        s << Step{tr("Deleting %1").arg(partPath),
-                  sh("N=$(lsblk -no PARTN " + partPath + ") && sgdisk -d $N " + diskPath), {}};
-        s << Step{tr("Refreshing partition table"), {"partprobe", diskPath}, {}};
+        const int n = partNumber();
+        if (n < 1) { finish(false, tr("Could not read the partition number.")); return false; }
+        add(tr("Deleting %1").arg(partPath),
+            {"sgdisk", "-d", QString::number(n), diskPath});
+        add(tr("Refreshing partition table"), {"partprobe", diskPath});
     } else if (op == "resize") {
-        if (sizeGiB < 1) { finish(false, tr("Size must be at least 1 GiB.")); return false; }
-        // Grow/shrink partition end, then filesystem (btrfs/ext4/xfs).
-        s << Step{tr("Resizing %1").arg(partPath),
-                  sh("N=$(lsblk -no PARTN " + partPath + ") && "
-                     "START=$(sgdisk -i $N " + diskPath + " | awk '/First sector/{print $3}') && "
-                     "sgdisk -d $N -n $N:$START:+"
-                     + QString::number(sizeGiB) + "GiB " + diskPath), {}};
-        s << Step{tr("Resizing filesystem"),
-                  sh("partprobe " + diskPath + "; "
-                     "case $(blkid -s TYPE -o value " + partPath + ") in "
-                     "btrfs) btrfs filesystem resize max " + partPath + ";; "
-                     "ext*) resize2fs " + partPath + ";; "
-                     "xfs) xfs_growfs " + partPath + ";; "
-                     "*) echo 'Filesystem resize not supported for this type';; esac"), {}};
+        const QString size = installer_safety::sizeGiBArg(sizeGiB);
+        if (size.isEmpty()) {
+            finish(false, tr("Size must be between 1 GiB and 64 TiB."));
+            return false;
+        }
+        const int n = partNumber();
+        if (n < 1) { finish(false, tr("Could not read the partition number.")); return false; }
+        // Grow/shrink partition end, then filesystem (btrfs/ext/xfs).
+        // Unsupported fstype refuses BEFORE the partition is touched.
+        QString fstype = probe({"blkid", "-s", "TYPE", "-o", "value",
+                                partPath});
+        if (fstype.isEmpty() && dryRun) fstype = QStringLiteral("btrfs");
+        QStringList fsArgv;
+        if (fstype == "btrfs")
+            fsArgv = {"btrfs", "filesystem", "resize", "max", partPath};
+        else if (fstype.startsWith("ext"))
+            fsArgv = {"resize2fs", partPath};
+        else if (fstype == "xfs")
+            fsArgv = {"xfs_growfs", partPath};
+        else {
+            finish(false, tr("Filesystem resize is not supported for this type."));
+            return false;
+        }
+        QString start;
+        {
+            const QString info = probe({"sgdisk", "-i",
+                                        QString::number(n), diskPath});
+            static const QRegularExpression re(
+                R"(First sector:\s*(\d+))");
+            const auto m = re.match(info);
+            if (m.hasMatch()) start = m.captured(1);
+            else if (dryRun) start = QStringLiteral("2048");
+        }
+        if (start.isEmpty()) {
+            finish(false, tr("Could not read the partition start sector."));
+            return false;
+        }
+        add(tr("Resizing %1").arg(partPath),
+            {"sgdisk", "-d", QString::number(n), "-n",
+             QString::number(n) + ":" + start + ":+" + size + "GiB",
+             diskPath});
+        add(tr("Refreshing partition table"), {"partprobe", diskPath});
+        add(tr("Resizing filesystem"), fsArgv);
     } else if (op == "merge") {
-        // Delete selected, grow previous partition into freed space.
-        s << Step{tr("Merging %1 into previous partition").arg(partPath),
-                  sh("N=$(lsblk -no PARTN " + partPath + ") && "
-                     "sgdisk -d $N " + diskPath + " && partprobe " + diskPath), {}};
-        s << Step{tr("Growing previous partition"),
-                  sh("P=$(( $(lsblk -no PARTN " + partPath + " 2>/dev/null || echo 2) - 1 )); "
-                     "sgdisk -e " + diskPath), {}};
+        // Delete selected, then relocate the backup GPT header to
+        // the end of the disk (sgdisk -e). Growing the previous
+        // partition into the freed space is not done here.
+        const int n = partNumber();
+        if (n < 1) { finish(false, tr("Could not read the partition number.")); return false; }
+        add(tr("Merging %1 into previous partition").arg(partPath),
+            {"sgdisk", "-d", QString::number(n), diskPath});
+        add(tr("Refreshing partition table"), {"partprobe", diskPath});
+        add(tr("Growing previous partition"), {"sgdisk", "-e", diskPath});
     } else {
         finish(false, tr("Unknown disk operation."));
         return false;
     }
-    for (Step& st : s) st.weight = 1;
     m_steps = s; m_stepIndex = 0; m_dryRun = dryRun;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();

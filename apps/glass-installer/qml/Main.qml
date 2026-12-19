@@ -104,7 +104,7 @@ GlassWindow {
         return out
     }
     readonly property int strength: password.length === 0 ? 0
-        : password.length < 6 ? 1
+        : password.length < 8 ? 1
         : (/[0-9]/.test(password) && /[A-Z]/.test(password)
            && password.length >= 10) ? 3 : 2
     readonly property bool canContinue:
@@ -112,7 +112,7 @@ GlassWindow {
         : step === 1 ? agreed
         : step === 2 ? diskPath.length > 0
         : step === 3 ? fullName.length > 0 && Installer.validUsername(username)
-                       && password.length >= 4 && password === password2
+                       && password.length >= 8 && password === password2
         : step === 4 ? true
         : step === 5 ? (dryRun || confirmToken === "ERASE")
         : false
@@ -793,6 +793,11 @@ GlassWindow {
                        color: Theme.danger; font.family: Theme.font
                        font.pixelSize: 12
                        text: qsTr("Account name: lowercase letters, numbers, - and _ only.") }
+                Text { visible: win.password.length > 0
+                                && win.password.length < 8
+                       color: Theme.danger; font.family: Theme.font
+                       font.pixelSize: 12
+                       text: qsTr("Password must be at least 8 characters.") }
                 Text { visible: win.password2.length > 0
                                 && win.password !== win.password2
                        color: Theme.danger; font.family: Theme.font

@@ -36,8 +36,9 @@ ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime
 systemctl enable NetworkManager.service
 systemctl enable bluetooth.service
 systemctl enable sddm.service
-# Settings firewall rows drive firewalld; enable it so they work live
-# and on the installed system (inherits this enablement).
+# Settings firewall rows drive firewalld; enable it so they work
+# live. The installed system does NOT inherit this (pacstrapped
+# target): the installer pacstraps + enables firewalld itself.
 systemctl enable firewalld.service
 # KDE Connect pairing + mDNS/AirPrint discovery are first-party
 # features; the public zone would otherwise block both silently.
