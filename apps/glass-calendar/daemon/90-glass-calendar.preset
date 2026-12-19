@@ -1,0 +1,4 @@
+# Vision OS: calendar alerts must fire without Calendar open, so the
+# daemon is enabled by default in every user session. Users can still
+# opt out per-account: systemctl --user disable glass-calendard.service
+enable glass-calendard.service
