@@ -133,3 +133,17 @@ spelled-number checks). Still missing: currency conversion
 (rates source), derived compound units, implicit equations,
 word operators beyond plus/minus ("five times three" stays a
 note), "half"/fractions in words.
+
+Word operators + fractions (Dec 19, 2026, app-depth pass): the
+parser now reads "times", "multiplied by", "divided by" and "over"
+at term precedence ("two plus three times four" = 14, word division
+by zero is a named error), and fraction words — bare ("half"),
+article ("a quarter of 80"), and numerator/denominator ("three
+quarters of 100", "one third of nine", "two fifths + one fifth").
+"<fraction> of <operand>" scales; quantities inherit it ("half km
+in m", "three quarters km in m"). Same honesty gates as spelled
+numbers: a variable named half/times wins, a real operand must
+follow, and prose ("five times a day", "half day trip", "quarter
+past five") stays a note. Verified: tests/run-unit-test.sh 190/190
+PASS (18 new checks). Still missing: currency conversion (rates
+source), derived compound units, implicit equations.
