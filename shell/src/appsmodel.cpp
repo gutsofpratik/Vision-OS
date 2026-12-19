@@ -52,21 +52,50 @@ QString AppsModel::resolveIcon(const QString& icon){
         for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png"),QStringLiteral(".xpm")})
             if(base.endsWith(ext)) base.chop(ext.size());
         const QString home=QDir::homePath();
-        // MacTahoe (glass-icon-theme, locked Dec 18 2026) first,
-        // then hicolor (org.glassos.* aliases also live there).
-        const QStringList roots={QStringLiteral("/usr/share/icons/MacTahoe-dark"),
-            QStringLiteral("/usr/share/icons/MacTahoe"),
-            QStringLiteral("/usr/share/icons/MacTahoe-light"),
-            home+QStringLiteral("/.local/share/icons/hicolor"),
-            QStringLiteral("/usr/share/icons/hicolor"),
-            QStringLiteral("/var/lib/flatpak/exports/share/icons/hicolor"),
-            home+QStringLiteral("/.local/share/flatpak/exports/share/icons/hicolor")};
-        const QStringList sizes={QStringLiteral("apps/scalable"),QStringLiteral("scalable/apps"),
-            QStringLiteral("apps/32"),QStringLiteral("512x512/apps"),
-            QStringLiteral("256x256/apps"),QStringLiteral("128x128/apps"),QStringLiteral("96x96/apps"),
-            QStringLiteral("64x64/apps"),QStringLiteral("48x48/apps"),QStringLiteral("32x32/apps")};
-        for(const QString& root:roots){
-            for(const QString& size:sizes){
+        // MacTahoe (app icons, locked) first, then hicolor/flatpak,
+        // then breeze inheritance for foreign-app names MacTahoe
+        // lacks. XDG data dirs honoured, not only /usr/share.
+        QStringList roots;
+        const QString xdgHome=qEnvironmentVariable("XDG_DATA_HOME",
+            home+QStringLiteral("/.local/share"));
+        const QStringList xdgDirs=qEnvironmentVariable("XDG_DATA_DIRS",
+            QStringLiteral("/usr/local/share:/usr/share"))
+            .split(QLatin1Char(':'), Qt::SkipEmptyParts);
+        const QStringList themes={QStringLiteral("MacTahoe-dark"),
+            QStringLiteral("MacTahoe"),QStringLiteral("MacTahoe-light"),
+            QStringLiteral("hicolor"),QStringLiteral("breeze-dark"),
+            QStringLiteral("breeze")};
+        for(const QString& theme:themes){
+            roots << xdgHome+QStringLiteral("/icons/")+theme;
+            for(const QString& d:xdgDirs)
+                roots << d+QStringLiteral("/icons/")+theme;
+        }
+        roots << QStringLiteral("/var/lib/flatpak/exports/share/icons/hicolor")
+              << home+QStringLiteral("/.local/share/flatpak/exports/share/icons/hicolor");
+        roots.removeDuplicates();
+        // Every context, scalable before fixed sizes: a places/
+        // devices/mimes name must resolve, and a 32px recolour must
+        // never beat the full-colour scalable original.
+        const QStringList contexts={QStringLiteral("apps"),
+            QStringLiteral("places"),QStringLiteral("devices"),
+            QStringLiteral("mimes"),QStringLiteral("actions"),
+            QStringLiteral("categories"),QStringLiteral("status"),
+            QStringLiteral("preferences"),QStringLiteral("emblems")};
+        QStringList sizes;
+        for(const QString& c:contexts){
+            sizes << c+QStringLiteral("/scalable")
+                  << QStringLiteral("scalable/")+c;
+        }
+        for(const QString& px:{QStringLiteral("512x512"),QStringLiteral("256x256"),
+                QStringLiteral("128x128"),QStringLiteral("96x96"),
+                QStringLiteral("64x64"),QStringLiteral("48x48"),
+                QStringLiteral("32x32")})
+            for(const QString& c:contexts) sizes << px+QLatin1Char('/')+c;
+        for(const QString& c:contexts) sizes << c+QStringLiteral("/32");
+        // Size-major across roots: scalable anywhere beats fixed
+        // in the first root.
+        for(const QString& size:sizes){
+            for(const QString& root:roots){
                 for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png")}){
                     const QString candidate=root+QLatin1Char('/')+size+QLatin1Char('/')+base+ext;
                     if(QFile::exists(candidate)){ found=candidate; break; }
