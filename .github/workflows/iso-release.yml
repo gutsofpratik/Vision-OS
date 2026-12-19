@@ -230,7 +230,7 @@ jobs:
           # glass-* that failed to build here is fetched from the last green
           # packages-latest release so the test ISO still ships.
           python3 - <<'PYEOF'
-          import json,os,re,sys,time,urllib.request,urllib.error
+          import hashlib,json,os,re,sys,time,urllib.request,urllib.error
           need=[]
           for line in open('profile/packages.x86_64'):
               s=line.strip()
@@ -283,6 +283,16 @@ jobs:
                           time.sleep(2**attempt)
                   if os.path.getsize(dest+'.part')!=a['size']:
                       print(f"::error::size mismatch fetching {a['name']}"); sys.exit(1)
+                  # Size alone cannot catch a corrupted/truncated-then-
+                  # padded download; verify the API digest when present.
+                  digest=a.get('digest') or ''
+                  if digest.startswith('sha256:'):
+                      h=hashlib.sha256()
+                      with open(dest+'.part','rb') as fh:
+                          for chunk in iter(lambda: fh.read(1<<20), b''):
+                              h.update(chunk)
+                      if h.hexdigest()!=digest[7:]:
+                          print(f"::error::sha256 mismatch fetching {a['name']}"); sys.exit(1)
                   os.replace(dest+'.part',dest)
                   print('fetched',a['name'])
               if unfetched:
