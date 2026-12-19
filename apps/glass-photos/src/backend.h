@@ -55,6 +55,14 @@ class PhotosBackend : public QObject {
     // the UI never shows one photo's text under another.
     Q_PROPERTY(QString liveTextPath READ liveTextPath
                NOTIFY liveTextChanged)
+    // Audio descriptions (Settings > Accessibility, shared a11y/*
+    // pref accessibility-audio-descriptions, default off): ON
+    // means opening a photo speaks its embedded description, or
+    // name/date/dimensions/camera when it has none
+    // (src/audiodescription.h), via spd-say/espeak. Watched live
+    // through the same pref watcher as Live Text.
+    Q_PROPERTY(bool audioDescriptions READ audioDescriptions
+               NOTIFY audioDescriptionsChanged)
 public:
     explicit PhotosBackend(QObject* parent = nullptr);
     QStringList photos() const { return m_photos; }
@@ -137,15 +145,22 @@ public:
     Q_INVOKABLE void cancelLiveText();
     // Copy text (the selection, or all of it) to the clipboard.
     Q_INVOKABLE bool copyText(const QString& text);
+    bool audioDescriptions() const { return m_audioDescriptions; }
+    // Speak the description of `path` when the row is on. False
+    // when the row is off, the file carries nothing to say, or no
+    // speech tool (spd-say/espeak) is installed -- never faked.
+    Q_INVOKABLE bool speakDescription(const QString& path);
 signals:
     void changed();
     void liveTextChanged();
+    void audioDescriptionsChanged();
 private:
     void loadFavourites();
     bool saveFavourites();
     void rebuildItems();
     bool readLiveTextEnabled() const;
     void watchLiveTextPref();
+    void refreshAudioDescriptions();
     void liveTextFail(int generation, const QString& message);
     void liveTextCleanupProcess();
     void liveTextStartOcr(int generation, const QString& imagePath,
@@ -154,6 +169,7 @@ private:
     QVariantList m_albums, m_items;
     QString m_album, m_status;
     bool m_liveTextEnabled = true;
+    bool m_audioDescriptions = false;
     QString m_liveTextState = QStringLiteral("idle");
     QString m_liveTextText, m_liveTextError, m_liveTextDetail;
     QString m_liveTextPath;
