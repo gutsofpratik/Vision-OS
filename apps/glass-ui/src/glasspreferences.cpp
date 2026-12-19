@@ -68,7 +68,13 @@ void GlassPreferences::writeNow() {
 }
 void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
 void GlassPreferences::setAccent(const QString& v) { if (m_accent != v) { m_accent = v; save(2); } }
-void GlassPreferences::setGlassAlpha(double v) { if (m_glassAlpha != v) { m_glassAlpha = v; save(4); } }
+void GlassPreferences::setGlassAlpha(double v) {
+    // Slider ticks can repeat the same value at double precision;
+    // a fuzzy-equal write must not emit + reschedule a disk flush.
+    if (!qFuzzyCompare(m_glassAlpha + 1.0, v + 1.0)) {
+        m_glassAlpha = v; save(4);
+    }
+}
 void GlassPreferences::setReduceTransparency(bool v) { if (m_reduceTransparency != v) { m_reduceTransparency = v; save(8); } }
 void GlassPreferences::setReduceMotion(bool v) { if (m_reduceMotion != v) { m_reduceMotion = v; save(16); } }
 void GlassPreferences::setIncreaseContrast(bool v) { if (m_increaseContrast != v) { m_increaseContrast = v; save(32); } }

@@ -20,6 +20,7 @@ Item {
     readonly property color panelColor: Theme.panelColor
     readonly property bool shown: _shown
     property bool _shown: false
+    readonly property bool _hasTitle: root.title.length > 0
     signal cancelled()
     visible: root._shown || panel.opacity > 0.01
     anchors.fill: parent
@@ -87,7 +88,7 @@ Item {
                     height: 12; color: root.panelColor }
         Column {
             anchors.fill: parent; anchors.margins: 20; spacing: 12
-            Text { id: sheetTitle; visible: root.title.length > 0
+            Text { id: sheetTitle; visible: root._hasTitle
                    width: parent.width; elide: Text.ElideRight
                    text: root.title
                    color: Theme.text; font.family: Theme.font
@@ -95,7 +96,7 @@ Item {
             Item { id: contentHolder
                    width: parent.width
                    height: parent.height
-                           - (root.title.length > 0
+                           - (root._hasTitle
                               ? sheetTitle.implicitHeight + 12 : 0) }
         }
     }

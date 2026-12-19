@@ -22,7 +22,7 @@ Rectangle {
     // invisible items (and their gradient bindings) per panel.
     Loader {
         anchors.fill: parent
-        active: root.edgeOverlays && !Theme.reduceTransparency
+        active: root.edgeOverlays && Theme.edgesOn
         // Gradient rect is the content root (no wrapper Item per
         // panel); rim strips anchor to it, 1px inside the panel.
         sourceComponent: Rectangle {

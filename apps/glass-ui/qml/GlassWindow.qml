@@ -413,7 +413,7 @@ Window {
     // Sheen exists only with transparency on (Loader destroys it
     // under Reduce Transparency instead of an invisible gradient).
     Loader { anchors.fill: parent; z: -9
-        active: !Theme.reduceTransparency
+        active: Theme.edgesOn
         sourceComponent: Rectangle {
             radius: win._chromeRadius
             gradient: Gradient { orientation: Gradient.Horizontal
@@ -515,7 +515,7 @@ Window {
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         // Specular strip: direct rect (Loader+rect was two objects
         // for one strip; invisible under Reduce Transparency).
-        Rectangle { visible: !Theme.reduceTransparency
+        Rectangle { visible: Theme.edgesOn
                     anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.leftMargin: Theme.specularInset

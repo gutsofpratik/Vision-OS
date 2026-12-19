@@ -33,7 +33,8 @@ Rectangle {
                 width: Theme.iconGlyph; height: Theme.iconGlyph
                 color: !root.enabled ? Theme.disabledText
                      : root.selected ? Theme.accent : Theme.text }
-    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+    MouseArea { id: area; anchors.fill: parent
+                hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
                 onClicked: { root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button; Accessible.name: root.label

@@ -43,25 +43,33 @@ Item {
     readonly property int menuWidth: root._metrics.width
     readonly property int menuHeight: root._metrics.height
     function _computeMetrics() {
-        let glyph = false
-        for (let i = 0; i < model.length; ++i)
-            if (model[i] && model[i].glyph) { glyph = true; break }
-        // Check column (26) + optional glyph column (28) + label +
+        // ONE walk (was two: glyph scan + measure). The glyph
+        // column (28) is added once to the widest row at the end --
+        // max(need + 28) over rows equals max(need) + 28.
+        // Check column (26) + optional glyph column + label +
         // optional shortcut/why column + right padding. The old
         // 190+glyph floor made a 6-item mode menu 218px wide in a
         // 268px Calculator window (reference menu is ~60% of it).
-        let w = 150, h = 12
+        let glyph = false, labelled = false
+        let w = 0, h = 12
         for (let i = 0; i < model.length; ++i) {
             const e = model[i]
             h += (e && e.separator) ? 9 : rowHeight
-            if (!e || !e.label) continue
-            let need = 26 + (glyph ? 28 : 0) + e.label.length * 7.2 + 16
+            if (!e) continue
+            if (e.glyph) glyph = true
+            if (!e.label) continue
+            labelled = true
+            let need = 26 + e.label.length * 7.2 + 16
             const tail = e.shortcut !== undefined ? String(e.shortcut)
                        : (e.enabled === false && e.why !== undefined
                           ? String(e.why) : "")
             if (tail.length) need += tail.length * 6.8 + 20
-            w = Math.max(w, need)
+            if (need > w) w = need
         }
+        if (glyph && labelled) w += 28
+        // 150 floor applies AFTER the glyph column (as before):
+        // adding 28 to the floored width widened short menus.
+        w = Math.max(150, w)
         return { hasGlyph: glyph, width: Math.min(Math.ceil(w), 368),
                  height: h }
     }
@@ -283,7 +291,10 @@ Item {
                         }
                     }
                     MouseArea {
-                        anchors.fill: parent; hoverEnabled: true
+                        anchors.fill: parent
+                        // No hover delivery on separator/disabled rows:
+                        // onEntered only ever selects enabled rows.
+                        hoverEnabled: row.enabledRow
                         enabled: !row.modelData.separator
                         onEntered: if (row.enabledRow) root.currentIndex = row.index
                         onClicked: root.activate(row.index)

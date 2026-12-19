@@ -23,6 +23,10 @@ QtObject {
     readonly property real _zeta: spring.allowOvershoot
         ? Math.max(0.2, spring.dampingRatio)
         : Math.max(1.0, spring.dampingRatio)
+    // Settle thresholds + branch choice cached: step() runs per
+    // frame per spring and recomputed epsilon*8 / |zeta-1| each time.
+    readonly property real _epsVel: spring.epsilon * 8
+    readonly property bool _critical: Math.abs(_zeta - 1) < 1e-6
 
     function setTarget(newTarget, initialVelocity) {
         if (spring.reduceMotion) {
@@ -33,7 +37,7 @@ QtObject {
         if (initialVelocity !== undefined)
             spring.velocity = initialVelocity
         if (Math.abs(spring.value - spring.target) <= spring.epsilon
-                && Math.abs(spring.velocity) <= spring.epsilon * 8) {
+                && Math.abs(spring.velocity) <= spring._epsVel) {
             spring.jumpTo(newTarget)
             return
         }
@@ -68,7 +72,7 @@ QtObject {
         var x0 = spring.value - spring.target
         var v0 = spring.velocity
         var x, vel
-        if (Math.abs(zeta - 1) < 1e-6) {
+        if (spring._critical) {
             // Critically damped (all chrome): x=(A+Bt)e^-wt.
             var b = v0 + omega * x0
             var e = Math.exp(-omega * t)
@@ -94,7 +98,7 @@ QtObject {
                            - (x0 * wd + zeta * omega * k) * sin)
         }
         if (Math.abs(x) <= spring.epsilon
-                && Math.abs(vel) <= spring.epsilon * 8) {
+                && Math.abs(vel) <= spring._epsVel) {
             spring.velocity = 0
             spring.value = spring.target   // land pixel-exact
             spring._running = false
@@ -107,7 +111,7 @@ QtObject {
     }
 
     // QA: advance dtMs total in frame-sized slices (step() clamps
-    // a single dt to 33 ms as a spiral guard).
+    // a single dt to 100 ms as a hitch guard).
     function stepForTest(dtMs) {
         var remaining = dtMs
         while (remaining > 0) {

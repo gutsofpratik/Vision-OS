@@ -11,7 +11,7 @@ Rectangle {
     border.color: Theme.hairline; border.width: 1
     // Specular strip: direct rect, invisible under Reduce
     // Transparency (Loader+rect was two objects for one strip).
-    Rectangle { visible: !Theme.reduceTransparency
+    Rectangle { visible: Theme.edgesOn
         anchors.top: parent.top; anchors.topMargin: 1
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset

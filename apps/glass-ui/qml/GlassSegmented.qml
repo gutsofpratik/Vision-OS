@@ -51,17 +51,17 @@ Rectangle {
     property real _dragX: 0
     property int _hoverIndex: -1
 
+    // Pill geometry bound to the springs (drag jumpTo drives it
+    // too): was two JS onValueChanged handlers per frame.
     property GlassSpring _pillX: GlassSpring {
         response: Theme.responseSnap; epsilon: 0.05
         reduceMotion: seg.reduceMotion
         paused: seg.animationsPaused
-        onValueChanged: pill.x = value
     }
     property GlassSpring _pillW: GlassSpring {
         response: Theme.responseSnap; epsilon: 0.05
         reduceMotion: seg.reduceMotion
         paused: seg.animationsPaused
-        onValueChanged: pill.width = value
     }
 
     function _retargetPill(jump) {
@@ -75,8 +75,6 @@ Rectangle {
         if (jump || seg.reduceMotion) {
             seg._pillX.jumpTo(gx)
             seg._pillW.jumpTo(gw)
-            pill.x = gx
-            pill.width = gw
         } else if (!seg._dragging) {
             seg._pillX.setTarget(gx)
             seg._pillW.setTarget(gw)
@@ -102,7 +100,9 @@ Rectangle {
         var item = segRepeater.itemAt(i)
         if (!item)
             return -1
-        item.selected = i === seg._index
+        var sel = i === seg._index
+        if (item.selected !== sel)
+            item.selected = sel
         // Label state + a11y name are set imperatively: delegate
         // bindings to cell.selected / cell.modelData.label
         // corrupt the heap on Qt 6.4 unbound inline components
@@ -119,7 +119,9 @@ Rectangle {
                 label.font.weight = weight
             // Measure after the weight is set: DemiBold is wider,
             // measuring first sized the selected cell too narrow.
-            item.implicitCellWidth = label.implicitWidth + 22
+            var cellImplicit = label.implicitWidth + 22
+            if (item.implicitCellWidth !== cellImplicit)
+                item.implicitCellWidth = cellImplicit
             // Disabled labels stay legible (>= ~4.3:1 unselected,
             // >= ~5.6:1 selected) instead of a blanket 0.45 fade.
             var labelOpacity = seg.enabled
@@ -163,7 +165,9 @@ Rectangle {
             if (w > natural)
                 natural = w
         }
-        seg._naturalCell = natural
+        // Guarded: same-value writes still invalidate implicitWidth.
+        if (seg._naturalCell !== natural)
+            seg._naturalCell = natural
         seg._syncedIndex = seg._index
         seg._syncHover()
     }
@@ -190,7 +194,8 @@ Rectangle {
             if (item && item.implicitCellWidth > natural)
                 natural = item.implicitCellWidth
         }
-        seg._naturalCell = natural
+        if (seg._naturalCell !== natural)
+            seg._naturalCell = natural
         seg._syncedIndex = seg._index
         seg._syncHover()
     }
@@ -248,6 +253,8 @@ Rectangle {
     }
     Rectangle {
         id: pill
+        x: seg._pillX.value
+        width: seg._pillW.value
         y: (Theme.segmentedH - Theme.segmentedPillH) / 2
         height: Theme.segmentedPillH
         radius: Theme.segmentedPillH / 2
@@ -359,7 +366,6 @@ Rectangle {
                 var nx = Math.max(4, Math.min(seg.width - 4 - pill.width,
                     seg._dragX + (mouse.x - pressX)))
                 seg._pillX.jumpTo(nx)
-                pill.x = nx
             }
         }
         onReleased: mouse => {

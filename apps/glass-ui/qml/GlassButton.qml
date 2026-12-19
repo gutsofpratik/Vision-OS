@@ -37,13 +37,13 @@ Rectangle {
     // on); disabled / Reduce Transparency buttons carry neither rect.
     // Rim pair as direct rects (was Loader+Item+2 rects per button).
     Rectangle { // specular top rim, fades at corners via inset
-                visible: root.enabled && !Theme.reduceTransparency
+                visible: root.enabled && Theme.edgesOn
                 anchors.top: parent.top; anchors.topMargin: 1
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
                 height: 1; radius: 0.5; color: Theme.specular }
     Rectangle { // bottom rim shade
-                visible: root.enabled && !Theme.reduceTransparency
+                visible: root.enabled && Theme.edgesOn
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 1
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
@@ -55,7 +55,8 @@ Rectangle {
                 : (root.primary || root.danger) ? "white" : Theme.text
            font.family: Theme.font; font.pixelSize: Theme.fontSize
            font.weight: Font.DemiBold }
-    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+    MouseArea { id: area; anchors.fill: parent
+                hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
                 onClicked: { root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button; Accessible.name: root.label

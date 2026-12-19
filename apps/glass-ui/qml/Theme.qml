@@ -20,14 +20,21 @@ QtObject {
     // each re-evaluate `reduceTransparency || increaseContrast`
     // whenever dark/glassAlpha moved (slider drags repaint all).
     readonly property bool solidGlass: reduceTransparency || increaseContrast
+    // Edge overlays (specular/rim/sheen strips) exist only with
+    // transparency on: one gate instead of every token + component
+    // re-checking reduceTransparency on each appearance flip.
+    readonly property bool edgesOn: !reduceTransparency
+    // Shared solid fills: glass/glassStrong and capsule/grouped
+    // each recomputed the identical solid colour per flip.
+    readonly property color _solidPanel: dark ? "#232323" : "#f2f2f5"
+    readonly property color _solidCard: dark ? Qt.rgba(0.16,0.16,0.16,1)
+                                             : Qt.rgba(0.94,0.94,0.95,1)
     // CLEAR material mirror of shell Theme: neutral white low
     // alpha, colour comes from wallpaper behind, not own tint.
-    readonly property color glass: solidGlass
-        ? (dark ? "#232323" : "#f2f2f5")
+    readonly property color glass: solidGlass ? _solidPanel
         : Qt.rgba(1, 1, 1, dark ? 0.06 + glassAlpha * 0.20
                                  : 0.16 + glassAlpha * 0.22)
-    readonly property color glassStrong: solidGlass
-        ? (dark ? "#232323" : "#f2f2f5")
+    readonly property color glassStrong: solidGlass ? _solidPanel
         : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.26
                                  : 0.26 + glassAlpha * 0.30)
     readonly property color hairline: increaseContrast
@@ -57,8 +64,7 @@ QtObject {
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
     // unchanged; Reduce Transparency / Increase Contrast go solid.
-    readonly property color capsule: solidGlass
-        ? (dark ? Qt.rgba(0.16,0.16,0.16,1) : Qt.rgba(0.94,0.94,0.95,1))
+    readonly property color capsule: solidGlass ? _solidCard
         : Qt.rgba(1,1,1, dark ? 0.12 + glassAlpha * 0.20
                               : 0.34 + glassAlpha * 0.40)
     readonly property color capsuleHover: solidGlass
@@ -68,29 +74,28 @@ QtObject {
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
     // Reduce Transparency flattens all of them (opaque panel).
-    readonly property color specular: reduceTransparency
+    readonly property color specular: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.55 : 0.38)
                : Qt.rgba(1,1,1,increaseContrast ? 0.95 : 0.85)
-    readonly property color rimTop: reduceTransparency
+    readonly property color rimTop: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.42 : 0.30)
                : Qt.rgba(1,1,1,increaseContrast ? 0.75 : 0.55)
-    readonly property color rimBottom: reduceTransparency
+    readonly property color rimBottom: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.32) : Qt.rgba(0,0,0,0.10)
-    readonly property color innerGlow: reduceTransparency
+    readonly property color innerGlow: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.35)
-    readonly property color glassSheenTop: reduceTransparency
+    readonly property color glassSheenTop: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(1,1,1,0.22)
-    readonly property color glassShadeBottom: reduceTransparency
+    readonly property color glassShadeBottom: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
     readonly property color separator: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10)
-    readonly property color grouped: solidGlass
-        ? (dark ? Qt.rgba(0.16,0.16,0.16,1) : Qt.rgba(0.94,0.94,0.95,1))
+    readonly property color grouped: solidGlass ? _solidCard
         : Qt.rgba(1,1,1, dark ? 0.04 + glassAlpha * 0.10
                               : 0.58 + glassAlpha * 0.40)
     readonly property color content: dark ? "#1e1e1e" : "#ffffff"

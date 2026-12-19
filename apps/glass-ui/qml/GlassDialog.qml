@@ -78,6 +78,10 @@ Item {
                 surface._entered = true
             })
             function focusConfirm() { confirmBtn.forceActiveFocus() }
+            // Equal button width computed once (both buttons bound
+            // the identical Math.max over both implicit widths).
+            readonly property real _btnWidth: Math.max(96,
+                cancelBtn.implicitWidth, confirmBtn.implicitWidth)
 
             Rectangle { anchors.fill: parent; color: Theme.backdrop
                         opacity: root._shown && surface._entered ? 1 : 0
@@ -135,16 +139,14 @@ Item {
                     Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
                         GlassButton { id: cancelBtn; label: root.cancelLabel
                                       visible: root.showCancel
-                                      width: Math.max(96, cancelBtn.implicitWidth,
-                                                      confirmBtn.implicitWidth)
+                                      width: surface._btnWidth
                                       KeyNavigation.tab: confirmBtn
                                       KeyNavigation.backtab: confirmBtn
                                       onClicked: root.doCancel() }
                         GlassButton { id: confirmBtn; label: root.confirmLabel
                                       primary: !root.destructive
                                       danger: root.destructive
-                                      width: Math.max(96, cancelBtn.implicitWidth,
-                                                      confirmBtn.implicitWidth)
+                                      width: surface._btnWidth
                                       KeyNavigation.tab: root.showCancel ? cancelBtn : confirmBtn
                                       KeyNavigation.backtab: root.showCancel ? cancelBtn : confirmBtn
                                       onClicked: root.doConfirm() } } } }

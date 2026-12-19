@@ -46,6 +46,7 @@ var map = {
 // the exact tint. Shared process-wide via pragma library, so a
 // list of 100 muted icons reads each SVG once.
 var _tintCache = {};
+var _tintCount = 0;
 function tintedSource(url, hex) {
     var key = url + "|" + hex;
     var hit = _tintCache[key];
@@ -63,6 +64,10 @@ function tintedSource(url, hex) {
         // Unreadable source: fall back to the white glyph rather
         // than no glyph at all.
     }
+    // Bounded: a long session cycling accent colours would
+    // otherwise grow this cache (full SVG text per entry) forever.
+    if (_tintCount >= 512) { _tintCache = {}; _tintCount = 0; }
     _tintCache[key] = out;
+    _tintCount++;
     return out;
 }

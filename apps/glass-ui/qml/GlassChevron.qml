@@ -16,18 +16,16 @@ Item {
         response: 0.18
         epsilon: 0.1
         reduceMotion: chev.reduceMotion
-        onValueChanged: glyph.rotation = value
     }
     onExpandedChanged: chev._rot.setTarget(chev.expanded ? 90 : 0)
-    Component.onCompleted: {
-        chev._rot.jumpTo(chev.expanded ? 90 : 0)
-        glyph.rotation = chev.expanded ? 90 : 0
-    }
+    Component.onCompleted: chev._rot.jumpTo(chev.expanded ? 90 : 0)
     GlassIcon {
         id: glyph
         anchors.fill: parent
         name: "chevron-right"
         color: chev.color
+        // Declarative: was a JS onValueChanged handler per frame.
+        rotation: chev._rot.value
         transformOrigin: Item.Center
     }
     function stepForTest(dtMs) { chev._rot.stepForTest(dtMs) }

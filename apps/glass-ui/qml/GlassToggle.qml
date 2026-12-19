@@ -41,7 +41,9 @@ Rectangle {
     // Knob travel: inset 3, knob 20 (24 while pressed — the glass
     // stretch), so x in [3, 44-3-knobWidth]. Position is a spring
     // value in [0,1] so drag, flick and click share one retarget path.
-    property real _pos: toggle.on ? 1 : 0
+    // Bound to the spring (drag jumpTo drives it too): was a JS
+    // onValueChanged handler + imperative writes per frame.
+    readonly property real _pos: toggle._spring.value
     property bool _dragging: false
     property real _pressX: 0
     property real _lastX: 0
@@ -52,14 +54,16 @@ Rectangle {
         response: 0.18
         epsilon: 0.002
         reduceMotion: toggle.reduceMotion
-        onValueChanged: toggle._pos = value
     }
     property GlassSpring _knobW: GlassSpring {
         response: 0.12
         epsilon: 0.05
         reduceMotion: toggle.reduceMotion
-        onValueChanged: knob.width = value
+        value: Theme.toggleKnob
     }
+    // Knob travel cached: x binding re-ran width-6-knobWidth on
+    // every spring tick (knob width itself animates on press).
+    readonly property real _travel: toggle.width - 6 - knob.width
 
     onOnChanged: {
         if (!toggle._dragging)
@@ -67,20 +71,19 @@ Rectangle {
     }
     Component.onCompleted: {
         toggle._spring.jumpTo(toggle.on ? 1 : 0)
-        toggle._pos = toggle.on ? 1 : 0
         toggle._knobW.jumpTo(Theme.toggleKnob)
     }
 
     Rectangle {
         id: knob
-        width: Theme.toggleKnob
+        width: toggle._knobW.value
         height: Theme.toggleKnob
         radius: height / 2
         color: "white"
         border.width: 1
         border.color: Theme.hairline
         anchors.verticalCenter: parent.verticalCenter
-        x: 3 + toggle._pos * (toggle.width - 6 - width)
+        x: 3 + toggle._pos * toggle._travel
     }
     // Focus ring: instant, outside the track, never animated in.
     // Loader-built only while focused (Settings lists carry dozens).
@@ -136,7 +139,6 @@ Rectangle {
                 var p = (mouse.x - 3 - knob.width / 2) / 18
                 p = Math.max(0, Math.min(1, p))
                 toggle._spring.jumpTo(p)
-                toggle._pos = p
             }
         }
         onReleased: mouse => {

@@ -37,7 +37,9 @@ Item {
         : slider._range / 20
     // Displayed value: exact while dragging; spring tail for
     // keyboard/wheel/programmatic changes (90 ms, 27-C12).
-    property real _display: slider.value
+    // Bound to the spring (drag jumpTo drives it too): was a JS
+    // onValueChanged handler + imperative writes per frame.
+    readonly property real _display: slider._spring.value
     property bool _dragging: false
     property real _detentHeld: NaN
 
@@ -45,40 +47,46 @@ Item {
         response: 0.09
         epsilon: 0.0005
         reduceMotion: slider.reduceMotion
-        onValueChanged: slider._display = value
     }
     property GlassSpring _thumbScale: GlassSpring {
         response: 0.12
         epsilon: 0.002
         reduceMotion: slider.reduceMotion
-        onValueChanged: thumb.scale = value
+        value: 1
     }
-    // Bubble opacity as a plain property: the bubble item itself is
-    // Loader-built only while it is (fading) visible.
-    property real _bubbleOpacity: 0
+    // Bubble opacity bound to its spring: the bubble item itself
+    // is Loader-built only while it is (fading) visible.
+    readonly property real _bubbleOpacity: slider._bubbleO.value
     property GlassSpring _bubbleO: GlassSpring {
         response: 0.10
         epsilon: 0.002
         reduceMotion: false
-        onValueChanged: slider._bubbleOpacity = value
     }
+    // Track width + percent-format gate cached: both were
+    // recomputed in bindings / _format on every drag tick.
+    readonly property real _trackW: slider.width - 20
+    readonly property bool _percent: slider.suffix === "%"
+                                     && slider._range <= 1
 
     function _frac(v) {
         return slider._range === 0 ? 0
             : Math.max(0, Math.min(1, (v - slider.from) / slider._range))
     }
     function _thumbX(v) {
-        return 10 + slider._frac(v) * (slider.width - 20)
+        return 10 + slider._frac(v) * slider._trackW
     }
-    // One cached centre per frame: fill width, thumb x and bubble x
-    // each used to re-run _thumbX(_display) on every spring tick.
-    readonly property real _thumbCentre: slider._thumbX(slider._display)
+    // One cached centre per frame, arithmetic inlined: fill width,
+    // thumb x and bubble x each used to re-run _thumbX(_display)
+    // (two JS calls) on every spring tick.
+    readonly property real _thumbCentre: slider._range === 0 ? 10
+        : 10 + Math.max(0, Math.min(1,
+              (slider._display - slider.from) / slider._range))
+              * slider._trackW
     // Cached a11y string: _format (toFixed + concat) ran on every
     // drag tick even when the rounded text was unchanged.
     property string _a11yText: ""
     function _format(v) {
-        var shown = slider.suffix === "%" && slider._range <= 1
-            ? v * 100 : v
+        var shown = slider._percent ? v * 100 : v
         return shown.toFixed(slider.decimals) + slider.suffix
     }
     function _setValue(v, fromDrag) {
@@ -89,7 +97,6 @@ Item {
         }
         if (fromDrag || slider.reduceMotion) {
             slider._spring.jumpTo(v)
-            slider._display = v
         } else {
             slider._spring.setTarget(v)
         }
@@ -128,17 +135,15 @@ Item {
         slider._a11yText = slider._format(slider.value)
         slider._syncDetents()
         slider._spring.jumpTo(slider.value)
-        slider._display = slider.value
         slider._thumbScale.jumpTo(1)
         slider._bubbleO.jumpTo(0)
-        slider._bubbleOpacity = 0
     }
 
     // Track + fill (fill ends at thumb centre, radius-capped).
     Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         x: 10
-        width: parent.width - 20
+        width: slider._trackW
         height: 6
         radius: 3
         color: Theme.off
@@ -185,6 +190,7 @@ Item {
         border.color: Theme.hairline
         anchors.verticalCenter: parent.verticalCenter
         x: slider._thumbCentre - 10
+        scale: slider._thumbScale.value
         transformOrigin: Item.Center
     }
     // Value bubble: fades 100 ms in / 140 ms out, text is exact
@@ -266,7 +272,7 @@ Item {
     function _dragTo(mx) {
         if (!slider.enabled) return
         var frac = Math.max(0, Math.min(1,
-            (mx - 10) / Math.max(1, slider.width - 20)))
+            (mx - 10) / Math.max(1, slider._trackW)))
         var v = slider.from + frac * slider._range
         // Magnetic detents: snap within 3 px, break free past 6 px
         // (hysteresis so hovering on a detent never flickers).
@@ -276,7 +282,7 @@ Item {
             slider._setValue(v, true)
             return
         }
-        var pxPerUnit = (slider.width - 20) / Math.max(1e-9, slider._range)
+        var pxPerUnit = slider._trackW / Math.max(1e-9, slider._range)
         if (!isNaN(slider._detentHeld)) {
             if (Math.abs(v - slider._detentHeld) * pxPerUnit > 6)
                 slider._detentHeld = NaN
@@ -318,7 +324,6 @@ Item {
     // QA hook: show bubble without a pointer (screenshots).
     function showBubbleForTest() {
         slider._bubbleO.jumpTo(1)
-        slider._bubbleOpacity = 1
     }
 
 }

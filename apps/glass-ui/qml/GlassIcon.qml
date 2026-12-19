@@ -37,10 +37,13 @@ Item {
             : name
     readonly property string _glyph: IconMap.map[_effectiveName] || ""
     readonly property bool known: _visionOriginal || _glyph.length > 0
+    // One box measure shared by weight choice + raster size (both
+    // used to re-run Math.max(width, height) per resize tick).
+    readonly property real _box: Math.max(width, height)
     readonly property string _weight:
         weight === "bold" || weight === "fill" || weight === "regular"
             ? weight
-            : (Math.max(width, height) >= 24 ? "regular" : "bold")
+            : (_box >= 24 ? "regular" : "bold")
     readonly property string _source: !known ? ""
         : _visionOriginal
             ? "qrc:/glass-ui/system-icons/vision/" + name + ".svg"
@@ -60,15 +63,15 @@ Item {
     Component.onCompleted: root._warnUnknown()
 
     readonly property int _raster: Math.max(32,
-        Math.ceil(Math.max(root.width, root.height) * 2 / 16) * 16)
+        Math.ceil(root._box * 2 / 16) * 16)
     readonly property bool _white:
         color.r > 0.99 && color.g > 0.99 && color.b > 0.99
-    readonly property string _hex: "#" + [color.r, color.g, color.b]
-        .map(function(v) {
-            var h = Math.round(Math.max(0, Math.min(1, v)) * 255)
-                        .toString(16);
-            return h.length < 2 ? "0" + h : h;
-        }).join("")
+    // "#rrggbb" = last 6 of the colour's string form (opaque
+    // colours stringify as #rrggbb, translucent as #aarrggbb --
+    // verified Qt 6.4). The array+map+closure version allocated
+    // on every tint flip; white glyphs skip it entirely.
+    readonly property string _hex: root._white ? ""
+        : "#" + root.color.toString().slice(-6)
     Image {
         id: glyph
         anchors.fill: parent
