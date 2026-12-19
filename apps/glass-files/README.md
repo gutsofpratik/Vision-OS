@@ -33,8 +33,9 @@ Real now (Dec 18, 2026 Files-team pass):
   + verified QSettings index for sidebar/filter; preset colours +
   custom tags in inspector/column preview; dots in every view.
   Filesystems without user xattrs surface the exact OS error.
-  Limits: tags don't survive xattr-dropping copies; sidebar knows only
-  files tagged through Glass Files (no disk-wide scan).
+  Limits: tags don't survive xattr-dropping copies; the sidebar
+  index knows files tagged through Glass Files plus whatever
+  Find Tags on This Computer discovers (see below).
 - **Inspector**: preview (image or drawn icon), name/kind/size,
   Modified/Created/Where/Items/Access metadata rows, tag editing,
   Open / Quick Look / Move to Trash.
@@ -201,3 +202,34 @@ checkboxes. Harness: tests/run-permissions-test.sh (31 checks).
 Still missing: sharing, spring-loaded folders, disk-wide tag scan,
 group-by-tags/date-added, group headers in Icons/Gallery, ACLs
 (POSIX mode only).
+
+Disk-wide tag scan (Dec 19, 2026, app-depth chunk): More menu >
+Find Tags on This Computer closes the "disk-wide tag scan" gap —
+items tagged outside Files (copied in with xattrs intact, tagged
+by another tool, or known to a lost profile) now reach the
+sidebar. `src/tagscan.*` walks the home folder and mounted
+volumes (not the root filesystem — system folders cannot carry
+user tags, and the completion notice states the scope) off the UI
+thread, reading the real `user.glass.tags` xattr; hidden items
+count, symlinks are neither descended nor reported (tags belong
+to the target), Trash and `~/.cache` are excluded so trashed
+items stay gone, and the walk caps at 200,000 items examined /
+10,000 found with truncation, unreadable folders and missing
+roots named in the notice. Finds union into the QSettings index —
+a capped or cancelled scan never prunes known tags — and the
+sidebar shows "Searching for tagged items…" while it runs; one
+scan at a time across panes. Harnesses:
+`tests/run-tagscan-test.sh` (22 checks) and
+`tests/run-tagscan-model-test.sh` (20 checks, externally tagged
+file discovered + merged + listed, re-scan adds nothing, known
+out-of-scope tag survives). Verified against archroot Qt 6.12.1
+via its loader (host Qt absent after reboot): both harnesses
+pass, saved-search model harness still 26/26, qmllint on touched
+QML shows no warnings on the new lines (48 pre-existing, mostly
+the ungenerated GlassFiles module); full CMake build not run —
+archroot Qt host tools cannot execute under the host loader in
+this sandbox. Still missing: sharing, spring-loaded folders,
+group-by-tags/date-added, group headers in Icons/Gallery, ACLs;
+tag discovery is on-demand only (no background watcher), and
+volumes mounted outside /media, /mnt and /run/media are not
+walked.
