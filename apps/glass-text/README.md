@@ -79,3 +79,15 @@ saved text still clears the unsaved dot. Verified:
 tests/run-history-test.sh 20/20, format 17/17, replace 22/22,
 build + qmllint 0 + offscreen smoke. Still missing: portal
 file dialogs (path field).
+
+Go to Line (Dec 19, 2026, app-depth chunk): Ctrl+G, clicking
+Ln/Col in the status bar, or `--goto` opens a floating capsule
+prefilled with the current line. Accepts `12` (selects the whole
+line), `12:5` / `12,5` (places the cursor; columns count Unicode
+code points), and relative `+5` / `-2` from the cursor line.
+Out-of-range targets clamp to the document and the status bar
+says "(clamped)"; invalid input stays in the capsule with a
+reason. Resolution is pure backend logic (src/goto.h,
+`Doc.goToLineTarget`), not QML string math. Verified:
+tests/run-goto-test.sh 31/31 PASS. Still missing: portal file
+dialogs (path field).
