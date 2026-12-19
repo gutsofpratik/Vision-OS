@@ -34,6 +34,11 @@ systemctl enable sddm.service
 # Settings firewall rows drive firewalld; enable it so they work live
 # and on the installed system (inherits this enablement).
 systemctl enable firewalld.service
+# Printers pane expects cups.service running; power profiles pane
+# expects power-profiles-daemon (both socket/dbus activated otherwise
+# only on first use, which the panes report as not running).
+systemctl enable cups.service
+systemctl enable power-profiles-daemon.service
 # First-party user daemons (Calendar alerts, Clock alarm/timer ring,
 # Reminders notifications): their packages ship user presets for new
 # accounts, but the live user is created here in the chroot, so enable
