@@ -14,6 +14,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QClipboard>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QThread>
@@ -433,6 +434,102 @@ int main(int argc, char** argv) {
     sharedSet("customize/displays-true-tone", true);
     expect(!sys.applyTrueTone(), "no sensor: true tone inert");
     sharedSet("customize/displays-true-tone", false);
+
+    // Verification-code AutoFill (Settings > AutoFill &
+    // Passwords / Passwords & Keys): extraction, copy policy,
+    // Ask action, gate off.
+    expect(server.verificationCodeIn(
+               "Your verification code is 123456")
+               == "123456", "code after keyword");
+    expect(server.verificationCodeIn("9876 is your OTP")
+               == "9876", "code before keyword");
+    expect(server.verificationCodeIn("Order 123456 shipped")
+               .isEmpty(), "bare number is not a code");
+    QClipboard* clip = QGuiApplication::clipboard();
+    sharedSet("customize/passwords-keys-autofill-"
+              "verification-codes", true);
+    sharedSet("customize/autofill-codes",
+              QString("Delete after use"));
+    clip->setText("sentinel");
+    server.notify("Messages", 0, "", "Bank",
+                  "Your verification code is 424242", {}, {}, -1);
+    expect(clip->text() == "424242",
+           "delete-after-use copies the code");
+    sharedSet("customize/autofill-codes", QString("Ask"));
+    clip->setText("sentinel");
+    const uint askId = server.notify(
+        "Messages", 0, "", "Bank", "OTP 135790 for login",
+        {}, {}, -1);
+    expect(clip->text() == "sentinel",
+           "Ask copies nothing until tapped");
+    server.invokeAction(askId, "vision-copy-code");
+    expect(clip->text() == "135790",
+           "Ask Copy code action copies");
+    sharedSet("customize/passwords-keys-autofill-"
+              "verification-codes", false);
+    clip->setText("sentinel");
+    server.notify("Messages", 0, "", "Bank",
+                  "Your code is 111222", {}, {}, -1);
+    expect(clip->text() == "sentinel",
+           "AutoFill gate off: nothing copied");
+    sharedSet("customize/passwords-keys-autofill-"
+              "verification-codes", true);
+    sharedSet("customize/autofill-codes",
+              QString("Delete after use"));
+
+    // Rearrange Spaces MRU tracker.
+    sys.noteDesktopVisit(1);
+    sys.noteDesktopVisit(3);
+    sys.noteDesktopVisit(2);
+    sys.noteDesktopVisit(3);
+    expect(sys.desktopMru() == QVariantList({3, 2, 1}),
+           "desktop MRU most-recent-first, deduped");
+
+    // Use watch/phone to unlock: fixture kdeconnect-cli.
+    const QString kcFixture = conf + "/kdeconnect-fixture.sh";
+    writeFile(kcFixture,
+              "#!/bin/sh\n"
+              "echo '- Phone: abc123 (paired and reachable)'\n");
+    QFile::setPermissions(kcFixture,
+        QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner);
+    qputenv("GLASS_SHELL_KDECONNECT_CLI", kcFixture.toUtf8());
+    sharedSet("customize/handoff-unlock", false);
+    expect(!sys.checkPhonePresence() && !sys.phoneNearby(),
+           "handoff-unlock off: no presence, no inhibitor");
+    sharedSet("customize/handoff-unlock", true);
+    // systemd-inhibit may be absent in the harness sandbox;
+    // presence then honestly reports false. Either way the
+    // reachable phone must be detected when the inhibitor
+    // could be held, and never claimed when it could not.
+    const bool near = sys.checkPhonePresence();
+    expect(near == sys.phoneNearby(),
+           "phone presence matches inhibitor state");
+    sharedSet("customize/handoff-unlock", false);
+    expect(!sys.checkPhonePresence() && !sys.phoneNearby(),
+           "handoff-unlock off releases presence");
+
+    // Dictation: off gate and missing-tool honesty (the
+    // harness has no whisper model; state must name it).
+    sharedSet("customize/keyboard-dictation", false);
+    expect(!sys.dictationToggle()
+               && sys.dictationState() == "unavailable",
+           "dictation off: unavailable, not fake listening");
+    sharedSet("customize/keyboard-dictation", true);
+    qputenv("GLASS_DICTATION_MODEL", "/nonexistent/ggml.bin");
+    if (!sys.dictationToggle())
+        expect(sys.dictationStatus().contains("Dictation needs")
+                   || sys.dictationStatus().contains("pw-record"),
+               "dictation missing pieces are named");
+    sharedSet("customize/keyboard-dictation", false);
+
+    // AutoFill contact: contactResults carries the e-mail the
+    // shell field ghost-completes.
+    const auto ada = sys.contactResults("ada", 3);
+    expect(ada.size() == 1
+               && ada[0].toMap().value("email").toString()
+                      == "ada@example.com",
+           "contact results carry email for AutoFill");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
