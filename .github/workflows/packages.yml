@@ -24,7 +24,7 @@ jobs:
         with:
           enablement: true
       - name: Install build deps
-        run: pacman -Syu --noconfirm base-devel git cmake ninja qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib
+        run: pacman -Syu --noconfirm base-devel git cmake ninja qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python
       - name: Build packages
         run: |
           useradd -m builder || true
@@ -61,6 +61,43 @@ jobs:
         uses: actions/upload-pages-artifact@v3
         with:
           path: repo
+      - name: Prune old release assets
+        # packages-latest is a rolling release: versioned filenames differ every
+        # run, so assets accumulate until GitHub's 1000-asset-per-release cap
+        # fails the attach step (run 66). Delete every asset that is not part
+        # of this run's file set before uploading the fresh packages.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          repo = os.environ["GITHUB_REPOSITORY"]
+          keep = set(os.listdir("repo/x86_64"))
+          def call(method, url):
+              req = urllib.request.Request(url, method=method, headers={
+                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                  "Accept": "application/vnd.github+json",
+                  "User-Agent": "visionos-ci"})
+              with urllib.request.urlopen(req) as r:
+                  body = r.read()
+                  return json.loads(body) if body else None
+          try:
+              rel = call("GET", f"https://api.github.com/repos/{repo}/releases/tags/packages-latest")
+          except urllib.error.HTTPError as e:
+              if e.code == 404:
+                  print("no packages-latest release yet; nothing to prune"); raise SystemExit(0)
+              raise
+          assets, page = [], 1
+          while True:
+              batch = call("GET", f"{rel['assets_url']}?per_page=100&page={page}")
+              if not batch: break
+              assets += batch; page += 1
+          stale = [a for a in assets if a["name"] not in keep]
+          print(f"release assets={len(assets)} keep={len(assets)-len(stale)} deleting={len(stale)}")
+          for a in stale:
+              call("DELETE", f"https://api.github.com/repos/{repo}/releases/assets/{a['id']}")
+          print("prune done")
+          PY
       - name: Attach packages to release
         uses: softprops/action-gh-release@v2
         with:
