@@ -258,3 +258,57 @@ audio packet, Speex identity) and tests/run-lyrics-test.sh 94/94
 (synced FLAC-in-Ogg lyrics, Speex lyrics, header-only Speex
 honestly empty). Still missing: first scan remains synchronous
 (no async scan yet), no tag editing.
+
+Asynchronous library scan (Dec 19, 2026, app-depth chunk): the
+repeatedly labelled "first scan remains synchronous (no async
+scan yet)" gap is closed. The scan itself moved verbatim into a
+QtCore-only core (`src/libraryscan.*`: same extensions, same
+5,000 cap and wording, same tagged identity/genre/composer with
+per-field filename/folder fallback, same sorting, same
+path+size+mtime tag cache), and the backend runs it on a worker
+thread (QThread + QPointer + generation, the house pattern), so
+the window is usable immediately and stays responsive through
+the first scan and every rescan. The library already on screen
+stays up while a rescan runs; results publish atomically on
+completion, never row by row, so Albums/Artists/search/grouping
+never churn mid-scan. Progress is honest: the sidebar shows a
+running "Scanning… N songs" count with a cancel button (spin
+respects Reduce Motion) -- no percentage, because the total is
+unknowable until the walk ends. Cancel stops at the next file
+and keeps the previous library exactly as it was; a cancelled
+first scan leaves an honest "Library not scanned yet" state
+(`libraryLoaded`) instead of pretending the folder is empty, and
+the Home hero and empty states say scanning / not-scanned /
+genuinely empty as three different things. Rescan during a scan
+cancels and restarts it (toolbar reads "Restart Scan"); the tag
+cache travels to the worker by value and back -- pruned to the
+scanned set on completion as before, merged-but-unpruned after a
+cancel so cancelling never evicts the unscanned remainder's
+tags. A heart toggle no longer triggers a rescan at all: it
+flips the row in place, and a toggle made mid-scan is re-applied
+over the worker's snapshot at publish, so it is never
+overwritten. Lyrics and playback are untouched. Verified:
+`tests/run-libraryscan-test.sh` 49/49 (tagged identity/fallback
+preservation, favourite snapshot, sorting, cap + exact-cap,
+cache hit/stale/prune, cancel before the first file and
+mid-scan via progress, progress cadence 25/50/final, empty and
+missing folders, clean worker-thread run); existing suites
+unchanged (tracktags 185/185, lyrics 94/94, albumgroup 6/6,
+playbackrate 26/26); backend + libraryscan + lyrics + tracktags
++ mpris syntax-compile warning-free against stub QtMultimedia
+headers (still no qt6-multimedia in this sandbox -- cmake
+configure fails on that pre-existing missing package only), and
+a scratch event-loop run of the real backend against those
+stubs over a 4,000-file library passed 15/15 (scanning state,
+cancel first scan with no partial publish, rescan to 4,000
+rows, mid-scan heart surviving publish, restart-pending);
+qmllint with the GlassUI import path: 88 warnings vs 81 at HEAD,
+the +7 all the same pre-existing unqualified-`Music` class
+(GlassMusic module not built locally), no new warning kinds.
+Still needs the Arch build + a real large library to verify
+live (window responsiveness and cancel feel, scan row in
+dark/light). Honest gaps: no progress percentage (by design,
+above), results are not published row-by-row during the scan,
+tag reads stay serial on the one worker thread, there is still
+no filesystem watcher/auto-rescan when files change on disk,
+and tag editing is still missing.
