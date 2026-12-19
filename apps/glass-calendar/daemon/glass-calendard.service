@@ -1,0 +1,15 @@
+[Unit]
+Description=Glass Calendar alert daemon
+Documentation=file:///usr/share/doc/glass-calendar/daemon-README.md
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.glassos.CalendarDaemon
+ExecStart=/usr/bin/glass-calendard
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
