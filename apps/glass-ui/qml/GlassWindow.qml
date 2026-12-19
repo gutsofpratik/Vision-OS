@@ -103,6 +103,27 @@ Window {
     readonly property int _topRadius: win.chromeActive
                                       ? Theme.windowRadius : 0
     readonly property int _bottomRadius: win._chromeRadius
+    // Per-corner Rectangle radii (topLeftRadius & friends) are
+    // Qt 6.7+; assigning them on Qt 6.4 fails this whole type at
+    // load and every app dies at startup. They cannot hide in an
+    // inline Loader sourceComponent either -- the file compiles
+    // whole regardless of active (verified on 6.4) -- and QML has
+    // no Qt.version to gate on. So: feature-detect the property
+    // on a throwaway Rectangle (clean, no warnings) and let the
+    // chrome Loaders below pick between the native per-corner
+    // rect and the 6.4-safe shifted-rect fallback by source.
+    // The fallback file reproduces the exact same shape; see
+    // GlassWindowCornerRect.qml.
+    readonly property bool _perCornerRadius: {
+        const probe = Qt.createQmlObject(
+            "import QtQuick; Rectangle {}", win)
+        const ok = probe !== null && "topLeftRadius" in probe
+        if (probe) probe.destroy()
+        return ok
+    }
+    readonly property string _cornerRectSource: win._perCornerRadius
+        ? "GlassWindowCornerRectPerCorner.qml"
+        : "GlassWindowCornerRect.qml"
     // Menu-bar compatibility layer: this window publishes itself to the
     // shell menu bar on activation (app name + menus + back/undo), no
     // per-app wiring. Set appId/appName/appMenus to customise; standard
@@ -463,37 +484,48 @@ Window {
     }
 
     // --- Liquid Glass body: translucent, wallpaper through -------------
-    Rectangle { anchors.fill: parent; z: -10
-        topLeftRadius: win._topRadius; topRightRadius: win._topRadius
-        bottomLeftRadius: win._bottomRadius
-        bottomRightRadius: win._bottomRadius
-        gradient: Gradient { GradientStop { position: 0; color: Theme.windowBodyTop }
-            GradientStop { position: 0.18; color: Theme.windowBody }
-            GradientStop { position: 1; color: Theme.windowBody } } }
+    // Body/sheen/frame are GlassWindowCornerRect[PerCorner] via
+    // Loader source (see _perCornerRadius above): native
+    // per-corner radii on Qt >= 6.7, exact-shape fallback below.
+    // The rects read _topRadius/_bottomRadius off this window
+    // themselves; only fill/border are bound here. Gradients are
+    // window properties so the Binding can hand them over whole.
+    property Gradient _bodyGradient: Gradient {
+        GradientStop { position: 0; color: Theme.windowBodyTop }
+        GradientStop { position: 0.18; color: Theme.windowBody }
+        GradientStop { position: 1; color: Theme.windowBody } }
+    property Gradient _sheenGradient: Gradient {
+        orientation: Gradient.Horizontal
+        GradientStop { position: 0; color: Theme.windowSheen }
+        GradientStop { position: 0.45; color: "transparent" } }
+    Loader { id: bodyLoader; anchors.fill: parent; z: -10
+        source: win._cornerRectSource
+        Binding { target: bodyLoader.item; property: "gradient"
+                  value: win._bodyGradient } }
     // Sheen exists only with transparency on (Loader destroys it
     // under Reduce Transparency instead of an invisible gradient).
-    Loader { anchors.fill: parent; z: -9
+    Loader { id: sheenLoader; anchors.fill: parent; z: -9
         active: Theme.edgesOn
-        sourceComponent: Rectangle {
-            topLeftRadius: win._topRadius; topRightRadius: win._topRadius
-            bottomLeftRadius: win._bottomRadius
-            bottomRightRadius: win._bottomRadius
-            gradient: Gradient { orientation: Gradient.Horizontal
-                GradientStop { position: 0; color: Theme.windowSheen }
-                GradientStop { position: 0.45; color: "transparent" } } } }
+        source: win._cornerRectSource
+        Binding { target: sheenLoader.item; property: "gradient"
+                  value: win._sheenGradient } }
     // --- Rounded corners + hairline + inner shade (normal state) -------
-    Rectangle {
-        // Invisible in maximise/fullscreen (radius 0, border 0):
-        // visible:false drops the full-screen scene node there
-        // instead of repainting a transparent rect per resize.
+    Loader {
+        id: frameLoader
+        // Invisible in fullscreen: visible:false drops the
+        // full-screen scene node there instead of repainting a
+        // transparent rect per resize. Maximised keeps it: the
+        // bottom radius + hairline survive (see header spec).
         visible: !win.isFullScreen
-        anchors.fill: parent; z: 99990; color: "transparent"
-        topLeftRadius: win._topRadius; topRightRadius: win._topRadius
-        bottomLeftRadius: win._bottomRadius
-        bottomRightRadius: win._bottomRadius
-        border.color: win.active ? Theme.hairline : Theme.separator
-        border.width: 1
-        // No radius Behavior: border width already snaps with
+        anchors.fill: parent; z: 99990
+        source: win._cornerRectSource
+        Binding { target: frameLoader.item; property: "color"
+                  value: "transparent" }
+        Binding { target: frameLoader.item; property: "borderColor"
+                  value: win.active ? Theme.hairline : Theme.separator }
+        Binding { target: frameLoader.item; property: "borderWidth"
+                  value: 1 }
+        // No radius Behavior: the radius already snaps with
         // chromeActive, and the animation object sat idle for the
         // window's whole life to fade one maximise toggle.
     }

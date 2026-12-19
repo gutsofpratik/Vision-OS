@@ -20,6 +20,15 @@ target_include_directories(glass-ui PUBLIC
 # qmldir omits `singleton` and Theme is not a singleton at runtime.
 set_source_files_properties(qml/Theme.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# GlassWindow's chrome rects are internal (loaded by relative
+# Loader source, never imported as types): keep them out of the
+# qmldir. The PerCorner file uses Qt 6.7+ per-corner Rectangle
+# radii; it is only ever loaded after GlassWindow feature-detects
+# them at runtime, so Qt 6.4 builds/runs never parse it as a type
+# (qmlcachegen tolerates the unknown properties at build time).
+set_source_files_properties(qml/GlassWindowCornerRect.qml
+                            qml/GlassWindowCornerRectPerCorner.qml
+    PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
 qt_add_qml_module(glass-ui
     URI GlassUI VERSION 1.0
     # GlassWindow's root is QtQuick.Window's Window; without this the
@@ -33,7 +42,9 @@ qt_add_qml_module(glass-ui
     SOURCES src/glasspreferences.h src/glassappmenu.h
             src/glassicontint.h src/glassleading.h
     QML_FILES
-        qml/Theme.qml qml/GlassWindow.qml qml/GlassPanel.qml qml/GlassButton.qml
+        qml/Theme.qml qml/GlassWindow.qml
+        qml/GlassWindowCornerRect.qml qml/GlassWindowCornerRectPerCorner.qml
+        qml/GlassPanel.qml qml/GlassButton.qml
         qml/GlassToggle.qml qml/GlassSlider.qml qml/GlassTextField.qml
         qml/TrafficLights.qml qml/GroupedSection.qml qml/SettingsRow.qml
         qml/SidebarItem.qml qml/EmptyState.qml qml/GlassDialog.qml
