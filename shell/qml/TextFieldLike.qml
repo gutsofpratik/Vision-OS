@@ -5,6 +5,10 @@ Rectangle {
     id: root
     property alias text: input.text
     property string placeholder: "Search"
+    // Accessible name when the placeholder is an instruction
+    // rather than a name ("Type, then Enter"); empty keeps the
+    // placeholder as the name (Search/Launcher grammar).
+    property string accessibleName: ""
     property bool showIcon: true
     signal accepted()
     signal navigate(int dir)
@@ -213,7 +217,8 @@ Rectangle {
         selectionColor: Theme.selection
         selectedTextColor: Theme.text
         Accessible.role: Accessible.EditableText
-        Accessible.name: root.placeholder
+        Accessible.name: root.accessibleName !== ""
+            ? root.accessibleName : root.placeholder
         Accessible.description: root.ghost.length > 0
             ? qsTr("Suggestion: %1. Press Tab to accept.")
                   .arg(input.text + root.ghost) : ""
