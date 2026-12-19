@@ -754,7 +754,8 @@ Window {
                } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
                 anchors.top: parent.top; height: 28
-                color: win.showBackground ? Theme.chrome : "transparent"
+                color: win.showBackground ? Theme.menuBarGlass
+                                          : "transparent"
         // Liquid Glass bar material: light falloff from the top
         // edge, specular rim along the very top, hairline below.
         // Flat under Reduce Transparency / no-background mode.
