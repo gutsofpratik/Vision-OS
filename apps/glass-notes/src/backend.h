@@ -59,6 +59,19 @@
 // leak decrypted body content into them. Tags already on a note
 // stay visible when it is locked, manual and auto alike.
 //
+// Tag colours: each tag may carry one colour from a fixed palette
+// (red/orange/yellow/green/blue/purple/pink/gray -- Finder grammar),
+// stored in tagcolors.json as [{tag, color, updated}] where color
+// "" is an explicit clear. The clear entry is kept (not deleted)
+// so folder sync can tell "cleared here, later" from "never set":
+// sync union-merges by tag name (case-insensitive), newer `updated`
+// wins, a corrupt remote file is reported and left untouched.
+// Colours are metadata like tags themselves -- visible on a locked
+// note, never inside the ciphertext. Renaming a tag moves its
+// colour (merging onto an already-coloured tag keeps the target's);
+// deleting a tag clears its colour. A colour whose tag currently
+// has no notes is simply not shown; re-adding the tag revives it.
+//
 // Smart folders (saved searches, macOS Notes grammar): a named set
 // of criteria -- query text, tag, folder, pinned-only,
 // has-attachments, modified-within-days (0 = any, else 1/7/30/90/
@@ -93,9 +106,12 @@ class NotesBackend : public QObject {
     QML_SINGLETON
     Q_PROPERTY(QVariantList notes READ notes NOTIFY changed)
     Q_PROPERTY(QStringList folders READ folders NOTIFY changed)
-    // [{name, count}] for every tag on a non-deleted note, sorted
-    // alphabetically (case-insensitive).
+    // [{name, count, color, colorName}] for every tag on a
+    // non-deleted note, sorted alphabetically (case-insensitive);
+    // color is the palette hex or "" when the tag has no colour.
     Q_PROPERTY(QVariantList tags READ tags NOTIFY changed)
+    // [{name, hex}] -- the fixed tag-colour palette, in menu order.
+    Q_PROPERTY(QVariantList tagPalette READ tagPalette NOTIFY changed)
     // [{id, name, count, query, tag, folder, pinnedOnly,
     // hasAttachments, modifiedWithinDays}] in creation order.
     Q_PROPERTY(QVariantList smartFolders READ smartFolders NOTIFY changed)
@@ -113,6 +129,7 @@ public:
     QVariantList notes() const;
     QStringList folders() const { return m_folders; }
     QVariantList tags() const;
+    QVariantList tagPalette() const;
     QVariantList smartFolders() const;
     QString error() const { return m_error; }
     QString syncFolder() const { return m_syncFolder; }
@@ -159,6 +176,15 @@ public:
                                       const QString& newName);
     Q_INVOKABLE QVariantMap deleteTag(const QString& name);
     Q_INVOKABLE int tagCount(const QString& name) const;
+    // Tag colours (see header comment). setTagColor takes a palette
+    // name (any casing) or ""/"none" to clear, and returns
+    // {ok, error, color (hex), colorName}; the tag must exist on
+    // some note (Recently Deleted included). tagColor returns the
+    // hex or "", tagColorName the palette name or "".
+    Q_INVOKABLE QVariantMap setTagColor(const QString& name,
+                                        const QString& color);
+    Q_INVOKABLE QString tagColor(const QString& name) const;
+    Q_INVOKABLE QString tagColorName(const QString& name) const;
 
     // ---- smart folders --------------------------------------------------
     // criteria: {query, tag, folder, pinnedOnly, hasAttachments,
@@ -249,6 +275,9 @@ private:
     void persist();
     void persistFolders();
     void persistSmartFolders();
+    void persistTagColors();
+    // Upsert one tagcolors entry (empty color = explicit clear).
+    void storeTagColor(const QString& tag, const QString& colorName);
     // Validate + canonicalise one smart-folder map against the real
     // folders; empty map + *error set when it cannot be used. With
     // lenient=true (load/sync import) a criterion pointing at a
@@ -279,6 +308,7 @@ private:
     void recordTombstone(const QString& id);
     QVariantList m_notes; QStringList m_folders; QString m_error;
     QVariantList m_smartFolders;
+    QVariantList m_tagColors; // [{tag, color, updated}]
     QHash<QString, SessionUnlock> m_session;
     QString m_syncFolder, m_syncError, m_lastSync, m_lastSummary;
     QHash<QString, QString> m_syncBase, m_tombstones;
