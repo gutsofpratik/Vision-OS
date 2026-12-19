@@ -151,8 +151,90 @@ void VtGrid::resize(int cols, int rows) {
 VtGrid::Events VtGrid::takeEvents() {
     Events e = m_events; m_events = Events(); return e;
 }
+// Mark coordinates are "ever" lines: scrollback lines are
+// [0, m_scrolledTotal), screen row y is m_scrolledTotal + y.
+// Each stored coordinate (prompt line, command line) tracks one
+// line of text through a region shift, independently:
+//  - scrollback lines never move in ever coordinates;
+//  - a line shifted out of the region is gone (alive=false);
+//  - with top == 0 a scroll-up sends the region's top lines into
+//    scrollback and grows m_scrolledTotal by n, so region lines
+//    keep their ever coordinate (their screen row drops by n as
+//    the base grows by n) while lines below the region keep
+//    their row and so gain n in plainText()/ever coordinates.
+// Alternate-screen shifts touch only the alternate screen; the
+// main-screen marks (and the saved main screen) stay put.
+void VtGrid::adjustMarksForScrollUp(int n, int top, int bottom) {
+    if (m_alt || n <= 0 || m_marks.isEmpty()) return;
+    const qint64 base = m_scrolledTotal;
+    bool changed = false;
+    QVector<StoredMark> kept;
+    kept.reserve(m_marks.size());
+    for (StoredMark m : m_marks) {
+        auto map = [&](qint64 v, bool& alive) {
+            alive = true;
+            if (v < base) return v; // already in scrollback
+            const qint64 y = v - base; // screen row
+            if (top == 0) {
+                if (y > bottom) { changed = true; return v + n; }
+                return v; // into scrollback, or row drops as base grows
+            }
+            if (y < top || y > bottom) return v;
+            if (y < top + n) { alive = false; return v; }
+            changed = true;
+            return v - n;
+        };
+        bool alive = true;
+        m.line = map(m.line, alive);
+        if (!alive) { changed = true; continue; } // prompt text gone
+        if (m.commandLine >= 0) {
+            bool commandAlive = true;
+            const qint64 command = map(m.commandLine, commandAlive);
+            if (commandAlive) m.commandLine = command;
+            else { m.commandLine = -1; changed = true; }
+        }
+        kept.append(m);
+    }
+    if (changed) {
+        m_marks = kept;
+        m_events.marksChanged = true;
+    }
+}
+void VtGrid::adjustMarksForScrollDown(int n, int top, int bottom) {
+    if (m_alt || n <= 0 || m_marks.isEmpty()) return;
+    const qint64 base = m_scrolledTotal;
+    bool changed = false;
+    QVector<StoredMark> kept;
+    kept.reserve(m_marks.size());
+    for (StoredMark m : m_marks) {
+        auto map = [&](qint64 v, bool& alive) {
+            alive = true;
+            if (v < base) return v; // already in scrollback
+            const qint64 y = v - base; // screen row
+            if (y < top || y > bottom) return v;
+            if (y > bottom - n) { alive = false; return v; }
+            changed = true;
+            return v + n;
+        };
+        bool alive = true;
+        m.line = map(m.line, alive);
+        if (!alive) { changed = true; continue; } // prompt text gone
+        if (m.commandLine >= 0) {
+            bool commandAlive = true;
+            const qint64 command = map(m.commandLine, commandAlive);
+            if (commandAlive) m.commandLine = command;
+            else { m.commandLine = -1; changed = true; }
+        }
+        kept.append(m);
+    }
+    if (changed) {
+        m_marks = kept;
+        m_events.marksChanged = true;
+    }
+}
 void VtGrid::scrollUp(int n, int top, int bottom) {
     n = qMin(n, bottom - top + 1);
+    adjustMarksForScrollUp(n, top, bottom);
     if (m_lastValid && m_lastY >= top && m_lastY <= bottom) {
         m_lastY -= n;
         if (m_lastY < top) invalidateLast();
@@ -160,13 +242,15 @@ void VtGrid::scrollUp(int n, int top, int bottom) {
     if (!m_alt && top == 0) { // main screen: lines enter scrollback
         for (int i = 0; i < n; ++i) m_scrollback.append(m_screen[top + i]);
         m_scrolledTotal += n;
+        const qint64 trimmedBefore = m_trimmedTotal;
         while (m_scrollback.size() > 2000) {
             m_scrollback.removeFirst();
             m_trimmedTotal++;
         }
-        // Trimming shifts every surviving mark's plainText() index:
-        // tell the backend to re-emit them.
-        if (!m_marks.isEmpty() && m_marks.first().line < m_trimmedTotal)
+        // Trimming shifts every surviving mark's plainText() index
+        // (and drops the trimmed ones): tell the backend to
+        // re-emit them, even when no mark itself was trimmed.
+        if (m_trimmedTotal > trimmedBefore && !m_marks.isEmpty())
             m_events.marksChanged = true;
     }
     for (int y = top; y <= bottom - n; ++y) m_screen[y] = m_screen[y + n];
@@ -175,6 +259,7 @@ void VtGrid::scrollUp(int n, int top, int bottom) {
 }
 void VtGrid::scrollDown(int n, int top, int bottom) {
     n = qMin(n, bottom - top + 1);
+    adjustMarksForScrollDown(n, top, bottom);
     if (m_lastValid && m_lastY >= top && m_lastY <= bottom) {
         m_lastY += n;
         if (m_lastY > bottom) invalidateLast();
