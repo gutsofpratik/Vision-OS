@@ -2,6 +2,13 @@ name: Build packages and publish pacman repo
 on:
   push:
     branches: [main]
+    # Docs/screenshots/markdown cannot change built packages or the
+    # Pages landing (site/index.html is not ignored); skip the full
+    # 26-package build + asset prune for those pushes.
+    paths-ignore:
+      - 'docs/**'
+      - 'screenshots/**'
+      - '**/*.md'
   workflow_dispatch:
 concurrency:
   group: packages-main
