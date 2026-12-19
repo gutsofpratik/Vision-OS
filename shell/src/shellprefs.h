@@ -385,16 +385,25 @@ public:
             const QString line = raw.trimmed();
             if (line.startsWith(QLatin1Char('['))
                 && line.endsWith(QLatin1Char(']'))) {
-                if (section == QLatin1String("Effect-glass"))
+                if (section == QLatin1String("Effect-glass")) {
+                    // Accumulate: assigning raw per missing key
+                    // kept only the LAST one, so a kwinrc whose
+                    // [Effect-glass] lacked 2+ keys (followed by
+                    // another section) silently lost the rest on
+                    // every sync and never converged.
+                    QString insert;
                     for (auto it = want.cbegin(); it != want.cend();
                          ++it)
                         if (!done.value(it.key())) {
-                            raw = it.key() + QLatin1Char('=')
-                                + it.value() + QStringLiteral("\n[")
-                                + line.mid(1, line.size() - 2)
-                                + QLatin1Char(']');
+                            insert += it.key() + QLatin1Char('=')
+                                + it.value() + QLatin1Char('\n');
                             done[it.key()] = true;
                         }
+                    if (!insert.isEmpty())
+                        raw = insert + QLatin1Char('[')
+                            + line.mid(1, line.size() - 2)
+                            + QLatin1Char(']');
+                }
                 section = line.mid(1, line.size() - 2);
                 continue;
             }

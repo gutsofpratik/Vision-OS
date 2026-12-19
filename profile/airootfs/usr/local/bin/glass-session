@@ -21,7 +21,11 @@ if [[ -e /dev/nvidiactl ]]; then
 fi
 # Session log: SDDM wayland-session.log is hard to reach; keep our own.
 mkdir -p "$HOME/.local/state" 2>/dev/null || true
-exec >>"$HOME/.local/state/glass-session.log" 2>&1
+# A failed log redirect must not take the session down with it
+# (unwritable HOME / full disk): only redirect when it opens.
+if (exec >>"$HOME/.local/state/glass-session.log") 2>/dev/null; then
+  exec >>"$HOME/.local/state/glass-session.log" 2>&1
+fi
 echo "glass-session $(date -Is) uid=$(id -u) dri=$(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
 
 # Session services that must exist before the shell paints.

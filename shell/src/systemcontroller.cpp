@@ -20,6 +20,7 @@
 #include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
+#include <QDBusConnection>
 #include <QFileInfo>
 #ifdef __linux__
 #include <cerrno>
@@ -119,6 +120,29 @@ SystemController::SystemController(QObject* p):QObject(p){
     connect(&m_fnSingleTimer,&QTimer::timeout,this,
             [this]{ runFnAction(); });
     pollModifierKeys(); // seed pref state + discovery
+    // logind lock bridge: kscreenlocker is disabled (it cannot
+    // load in this ISO), so the shell itself must answer
+    // org.freedesktop.login1 Session Lock signals -- otherwise
+    // loginctl lock-session / lid-close lock policy silently
+    // does nothing. "session/auto" is logind's alias for the
+    // caller's own session object.
+    QDBusConnection sys = QDBusConnection::systemBus();
+    if (sys.isConnected())
+        sys.connect(QStringLiteral("org.freedesktop.login1"),
+                    QStringLiteral("/org/freedesktop/login1/session/auto"),
+                    QStringLiteral("org.freedesktop.login1.Session"),
+                    QStringLiteral("Lock"), this,
+                    SLOT(onLogindLock()));
+}
+void SystemController::onLogindLock(){ emit lockRequested(); }
+void SystemController::setLockedHint(bool locked){
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.login1"),
+        QStringLiteral("/org/freedesktop/login1/session/auto"),
+        QStringLiteral("org.freedesktop.login1.Session"),
+        QStringLiteral("SetLockedHint"));
+    call << locked;
+    QDBusConnection::systemBus().asyncCall(call);
 }
 SystemController::~SystemController(){
     qDeleteAll(m_keyNotifiers);
@@ -1704,7 +1728,14 @@ QVariantList SystemController::mailMessageResults(const QString& term,
     }
     return out;
 }
-bool SystemController::lockSession(){ return run(QStringLiteral("loginctl"),{QStringLiteral("lock-session")}); }
+bool SystemController::lockSession(){
+    emit lockRequested();
+    // Also tell logind (LockedHint + Lock signal for other
+    // listeners); our own signal above already raised the lock
+    // surface, so a missing loginctl is not a failed lock.
+    run(QStringLiteral("loginctl"),{QStringLiteral("lock-session")});
+    return true;
+}
 QString SystemController::userName() const {
 #ifdef GLASS_HAVE_PAM
     if(const passwd* pw=getpwuid(getuid()); pw&&pw->pw_name)

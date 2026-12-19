@@ -43,7 +43,8 @@ public slots:
                                 actions, hints, expire_timeout);
     }
     void CloseNotification(uint id) { m_server->closeNotification(id); }
-    QStringList GetCapabilities() { return {QStringLiteral("body"), QStringLiteral("actions")}; }
+    QStringList GetCapabilities() { return {QStringLiteral("body"), QStringLiteral("actions"),
+                                QStringLiteral("icon-static")}; }
     QString GetServerInformation(QString& vendor, QString& version, QString& spec_version) {
         vendor = QStringLiteral("Vision");
         version = QStringLiteral("0.1.0");
@@ -140,6 +141,13 @@ NotificationServer::NotificationServer(QObject* parent) : QObject(parent) {
     scheduleTick();
 }
 
+uint NotificationServer::nextId() {
+    // Id 0 is invalid in the spec ("no notification"); after
+    // 2^32 notifications the counter must skip it, not hand it
+    // out and collide with every replaces_id=0 sender.
+    if (m_nextId == 0) m_nextId = 1;
+    return m_nextId++;
+}
 NotificationServer::Item* NotificationServer::find(uint id) {
     for (Item& it : m_items) if (it.id == id) return &it;
     return nullptr;
@@ -342,7 +350,7 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
         // replaced item is withdrawn.
         if (replacesId != 0) removeItem(replacesId, 3);
         scheduleTick();
-        return replacesId != 0 ? replacesId : m_nextId++;
+        return replacesId != 0 ? replacesId : nextId();
     }
     item.showDesktop = pol.desktop && pol.style != QLatin1String("None");
     item.showCentre = pol.centre;
@@ -352,17 +360,22 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
     item.grouping = pol.grouping;
     item.badge = pol.badge;
     item.sound = pol.sound;
-    const int timeout = expireTimeoutMs < 0 ? 6000 : expireTimeoutMs;
+    // freedesktop spec: expire_timeout 0 = never expire, -1 =
+    // server default. The old code mapped 0 to the 6 s default,
+    // so a sender asking for a persistent banner (and our own
+    // demo seeding, which passes 0) got a 6 s toast.
     item.bannerDeadlineMs = pol.style == QLatin1String("Persistent")
+            || expireTimeoutMs == 0
         ? 0
-        : item.createdMs + (timeout == 0 ? 6000 : timeout);
+        : item.createdMs + (expireTimeoutMs < 0 ? 6000
+                                                : expireTimeoutMs);
 
     Item* existing = replacesId != 0 ? find(replacesId) : nullptr;
     if (existing) {
         item.id = replacesId;
         *existing = item;
     } else {
-        item.id = m_nextId++;
+        item.id = nextId();
         m_items.prepend(item);
         while (m_items.size() > 100) { // drop oldest, centre is not an archive
             removeBanner(m_items.last().id);

@@ -181,6 +181,43 @@ void AppsModel::reload(){
             s.beginGroup(QStringLiteral("Desktop Entry"));
             if(s.value(QStringLiteral("Type")).toString()!=QLatin1String("Application")) continue;
             if(s.value(QStringLiteral("NoDisplay")).toBool()||s.value(QStringLiteral("Hidden")).toBool()) continue;
+            // Desktop-environment scoping: an entry that says
+            // OnlyShowIn=KDE (or NotShowIn=Glass) is not ours to
+            // list -- ignoring it filled Launcher/Search with
+            // other desktops' settings modules and helpers.
+            // XDG_CURRENT_DESKTOP is Glass:KDE in our session.
+            {
+                const QStringList desktops =
+                    qEnvironmentVariable("XDG_CURRENT_DESKTOP",
+                                         QStringLiteral("Glass:KDE"))
+                        .split(QLatin1Char(':'), Qt::SkipEmptyParts);
+                const QStringList only = listValue(
+                    s.value(QStringLiteral("OnlyShowIn")))
+                    .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                const QStringList notIn = listValue(
+                    s.value(QStringLiteral("NotShowIn")))
+                    .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                bool scopedOut = false;
+                if (!only.isEmpty()) {
+                    scopedOut = true;
+                    for (const QString& d : desktops)
+                        if (only.contains(d)) scopedOut = false;
+                }
+                for (const QString& d : desktops)
+                    if (notIn.contains(d)) scopedOut = true;
+                if (scopedOut) continue;
+            }
+            // TryExec: the spec's "only list if this binary
+            // exists" gate. Without it, entries for uninstalled
+            // apps listed fine and silently failed on click.
+            {
+                const QString tryExec =
+                    s.value(QStringLiteral("TryExec")).toString();
+                if (!tryExec.isEmpty()
+                    && QStandardPaths::findExecutable(tryExec).isEmpty()
+                    && !QFileInfo(tryExec).isExecutable())
+                    continue;
+            }
             AppEntry a; a.name=s.value(QStringLiteral("Name")).toString();
             a.exec=s.value(QStringLiteral("Exec")).toString();
             a.icon=resolveIcon(s.value(QStringLiteral("Icon")).toString());
@@ -387,6 +424,11 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
             || now-m_fileIndexBuiltMs>=15000){
         QVector<FileIndexEntry> index;
         index.reserve(1024);
+        // Roots overlap by construction (Home plus Documents/
+        // Desktop/Downloads/... under it), so the same file was
+        // indexed once per containing root and Search showed
+        // every home file two or more times. First root wins.
+        QSet<QString> indexedPaths;
         int scanned=0;
         const std::function<void(const QString&,int)> walk=
             [&](const QString& dir,int depth){
@@ -400,6 +442,9 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
                 ++scanned;
                 if(item.fileName().startsWith(QLatin1Char('.')))
                     continue;
+                if(indexedPaths.contains(item.absoluteFilePath()))
+                    continue;
+                indexedPaths.insert(item.absoluteFilePath());
                 index.push_back({item.fileName(),
                                  item.fileName().toLower(),
                                  item.absoluteFilePath(),

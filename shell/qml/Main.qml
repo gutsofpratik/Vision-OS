@@ -141,11 +141,18 @@ Item {
     property bool colourFiltersOn: false
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { applyShared() } }
+    Connections { target: ShellState
+                  function onLockedChanged() {
+                      System.setLockedHint(ShellState.locked) } }
     // fn key (Settings > Keyboard > Press fn key to, and
     // Accessibility > Press fn for accessibility controls):
     // System watches the key and emits; the panels are QML's.
     // Emoji opens Search on its emoji results (copy on pick).
     Connections { target: System
+        // logind / voice lock requests raise the lock surface;
+        // ShellState flips mirror back into logind LockedHint.
+        function onLockRequested() {
+            ShellState.closeOverlays(); ShellState.locked = true }
         function onColourFiltersChanged(on) {
             if (on !== root.colourFiltersOn) root.applyShared() }
         function onAccessibilityRequested() {

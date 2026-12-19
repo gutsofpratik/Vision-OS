@@ -67,6 +67,10 @@ public slots:
                                    const QString& title, const QString& menusJson,
                                    bool canBack, bool canUndo, bool canRedo);
     void ClearFocusedApp(const QString& appId);
+    // KWin reporter: no window is active any more (last window
+    // closed / desktop focused). Without this the menu bar kept
+    // showing the closed app's name and menus indefinitely.
+    void ClearFocusedWindow();
     // Called by the KWin focus-reporter script on windowActivated.
     void SetFocusedWindow(const QString& caption,
                                       const QString& resourceClass,
@@ -77,6 +81,8 @@ public:
     Q_INVOKABLE bool invokeAction(const QString& actionId, int dbusMenuId);
     // com.canonical.AppMenu.Registrar target (via adaptor below)
     void registerAppMenu(uint windowId, const QString& service, const QString& path);
+    void unregisterAppMenu(uint windowId);
+    QString menuPathForWindow(uint windowId) const;
 signals:
     void changed();
     // Broadcast on the session bus; Glass apps filter by appId.
@@ -95,6 +101,11 @@ private:
     bool m_canBack = false, m_canUndo = false, m_canRedo = false;
     QString m_dbusService, m_dbusPath;
     QVariantList m_dbusMenus;
+    // Registrar bookkeeping: windowId -> "service\npath", so
+    // UnregisterWindow can drop a dead app's menu and
+    // GetMenuForWindow answers for the window asked about,
+    // not whichever app registered last.
+    QHash<uint, QString> m_registeredMenus;
     bool m_isGlass = true; // org.glassos.desktop, cached for bindings
     // Last published menusJson: Glass apps republish on title /
     // canUndo flips while typing, and re-parsing identical JSON
@@ -122,5 +133,4 @@ public slots:
     QDBusObjectPath GetMenuForWindow(uint windowId);
 private:
     FocusedApp* m_owner;
-    QDBusObjectPath m_lastPath{QStringLiteral("/")};
 };

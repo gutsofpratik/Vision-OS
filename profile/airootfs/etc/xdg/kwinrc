@@ -12,6 +12,10 @@ glassEnabled=true
 # still keeps the Dock/menu bar translucent instead of the
 # opaque black slab seen in the Dec 19 VMware shot.
 blurEnabled=true
+# Menu-bar focus reporter: without this the script is installed
+# but never loaded, so the menu bar never follows the focused
+# foreign window (Glass apps self-report, everything else stale).
+glass-focus-reporterEnabled=true
 
 # Window chrome, macOS-first. First-party org.glassos.* apps get NO
 # server-side decoration at all (frameless GlassWindow + the force rule

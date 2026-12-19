@@ -151,8 +151,11 @@ void FocusedApp::writeFirstRunProfile(const QString& appId, const QString& name,
     const QJsonObject profile{
         {"appId", appId}, {"name", name}, {"menuSource", source},
         {"decoration", "glass"},          // KWin rule: buttons-left, glass frame
-        {"trafficLights", true}, {"fullscreenDisc", true},
-        {"customControls", QJsonArray{"back", "undo", "redo"}},
+        // 3 traffic discs only (Dec 19 verdict; the 4th blue
+        // fullscreen disc was reverted) and no menu-bar
+        // undo/redo controls -- back only.
+        {"trafficLights", true}, {"fullscreenDisc", false},
+        {"customControls", QJsonArray{"back"}},
         {"created", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
     f.write(QJsonDocument(profile).toJson(QJsonDocument::Indented));
     m_profileKnown.insert(appId);
@@ -208,6 +211,12 @@ void FocusedApp::ClearFocusedApp(const QString& appId) {
     m_menus = genericMenus(m_appId, m_appName);
     m_canBack = m_canUndo = m_canRedo = false;
     emit changed();
+}
+
+void FocusedApp::ClearFocusedWindow() {
+    // Reuse the desktop reset; ClearFocusedApp only acts when
+    // the id matches, so pass the current one.
+    ClearFocusedApp(m_appId);
 }
 
 void FocusedApp::SetFocusedWindow(const QString& caption,
@@ -277,13 +286,36 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
     return true;
 }
 
-void FocusedApp::registerAppMenu(uint /*windowId*/, const QString& service,
+void FocusedApp::registerAppMenu(uint windowId, const QString& service,
                                  const QString& path) {
+    m_registeredMenus.insert(windowId,
+                             service + QLatin1Char('\n') + path);
     if (service == m_dbusService && path == m_dbusPath
         && !m_dbusMenus.isEmpty())
         return; // same menu re-registered; layout already fetched
     m_dbusService = service; m_dbusPath = path;
     fetchDbusMenu(service, path);
+}
+
+void FocusedApp::unregisterAppMenu(uint windowId) {
+    const QString gone = m_registeredMenus.take(windowId);
+    if (gone.isEmpty()) return;
+    // The app that owned the live dbusmenu went away: its menu
+    // must not stay in the menu bar (or be dispatched to).
+    if (gone == m_dbusService + QLatin1Char('\n') + m_dbusPath) {
+        m_dbusService.clear(); m_dbusPath.clear();
+        m_dbusMenus.clear();
+        if (m_source == QLatin1String("dbusmenu")) {
+            m_source = QStringLiteral("profile");
+            m_menus = genericMenus(m_appId, m_appName);
+            emit changed();
+        }
+    }
+}
+
+QString FocusedApp::menuPathForWindow(uint windowId) const {
+    return m_registeredMenus.value(windowId)
+        .section(QLatin1Char('\n'), 1);
 }
 
 // com.canonical.dbusmenu GetLayout -> [{title, items:[{label,action,
@@ -312,8 +344,12 @@ void FocusedApp::fetchDbusMenu(const QString& service, const QString& path) {
     auto* watcher = new QDBusPendingCallWatcher(
         QDBusConnection::sessionBus().asyncCall(msg), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, watcher] {
+            [this, watcher, service, path] {
         watcher->deleteLater();
+        // A slower fetch for an app that has since unregistered
+        // (or been replaced by another registration) must not
+        // overwrite the current menu.
+        if (service != m_dbusService || path != m_dbusPath) return;
         if (watcher->isError()) return;
         const QVariantList rargs = watcher->reply().arguments();
         if (rargs.size() < 2) return;
@@ -344,8 +380,14 @@ void FocusedApp::fetchDbusMenu(const QString& service, const QString& path) {
         }
         if (menus.isEmpty()) return;
         m_dbusMenus = menus;
-        // If this app is the focused one, swap menus in live.
-        if (m_source != QStringLiteral("glass")) {
+        // Swap in live ONLY if this app is the focused one: any
+        // background app registering its menu used to hijack the
+        // menu bar of whatever foreign app was actually focused.
+        // Same identity heuristic SetFocusedWindow already uses.
+        if (m_source != QStringLiteral("glass")
+            && m_dbusService.contains(
+                   m_appId.section(QLatin1Char('.'), -1),
+                   Qt::CaseInsensitive)) {
             m_source = QStringLiteral("dbusmenu"); m_menus = menus;
             emit changed();
         }
@@ -374,9 +416,14 @@ void FocusedApp::applyQaFixture(const QString& which) {
 
 void AppMenuRegistrar::RegisterWindow(uint windowId,
                                       const QDBusObjectPath& menuObjectPath) {
-    m_lastPath = menuObjectPath;
     const QDBusMessage msg = QDBusContext::message();
     m_owner->registerAppMenu(windowId, msg.service(), menuObjectPath.path());
 }
-void AppMenuRegistrar::UnregisterWindow(uint) {}
-QDBusObjectPath AppMenuRegistrar::GetMenuForWindow(uint) { return m_lastPath; }
+void AppMenuRegistrar::UnregisterWindow(uint windowId) {
+    m_owner->unregisterAppMenu(windowId);
+}
+QDBusObjectPath AppMenuRegistrar::GetMenuForWindow(uint windowId) {
+    const QString path = m_owner->menuPathForWindow(windowId);
+    return QDBusObjectPath(path.isEmpty() ? QStringLiteral("/")
+                                          : path);
+}

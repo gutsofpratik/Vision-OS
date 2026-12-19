@@ -176,6 +176,7 @@ private:
     AppPolicy appPolicy(const QString& appName,
                         const QString& desktopEntry) const;
     Item* find(uint id);
+    uint nextId(); // never 0 (spec-invalid)
     QVariantMap toMap(const Item& it, bool forLock = false) const;
     void addBanner(uint id);
     void removeBanner(uint id);

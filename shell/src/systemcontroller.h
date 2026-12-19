@@ -239,7 +239,16 @@ public:
     // The password copy is wiped after use; a second call while one is in
     // flight is refused through authFinished(false, ...), not queued.
     Q_INVOKABLE void authenticate(const QString& password);
+    // Lock now: emits lockRequested (Main.qml raises the lock
+    // surface) and asks logind to lock the session so other
+    // apps see LockedHint. Previously this ONLY ran loginctl,
+    // whose Lock signal nobody listened to -- voice "lock" and
+    // every external lock request did nothing at all.
     Q_INVOKABLE bool lockSession();
+    // Mirror the shell's lock state into logind LockedHint
+    // (called by Main.qml on ShellState.locked flips) so media
+    // players / chat apps know the session is locked.
+    Q_INVOKABLE void setLockedHint(bool locked);
     // Settings > Sound earcons, gated by the shared customize/*
     // prefs read at play time. kind: alert|volume|startup.
     // Returns false when disabled, set to None, or no player/tone.
@@ -288,6 +297,9 @@ public:
                                     const QString& modeId);
 signals:
     void changed();
+    // logind asked us to lock (loginctl lock-session, lid/idle
+    // policy, another session tool) or lockSession() was called.
+    void lockRequested();
     void colourFiltersChanged(bool on);
     void authFinished(bool ok, const QString& message);
     // fn-key actions the QML surfaces own (Main.qml listens):
@@ -295,6 +307,8 @@ signals:
     // results. Emitted only from noteModifierKey's fn path.
     void accessibilityRequested();
     void emojiRequested();
+private slots:
+    void onLogindLock();
 private:
     bool run(const QString& prog,const QStringList& args,QString* out=nullptr,
              int timeoutMs=3000) const;

@@ -207,8 +207,8 @@ int main(int argc, char** argv) {
     // File index: first search walks, typing filters the cache
     // (a file created inside the 15 s TTL is not indexed yet).
     writeFile(QDir::homePath() + "/Documents/needle-alpha.txt", "x");
-    expect(!apps.searchFiles("needle-alpha", 8).isEmpty(),
-           "file search finds indexed file");
+    expect(apps.searchFiles("needle-alpha", 8).size() == 1,
+           "file search finds indexed file once (no root dupes)");
     writeFile(QDir::homePath() + "/Documents/needle-beta.txt", "x");
     expect(apps.searchFiles("needle-beta", 8).isEmpty(),
            "file search reuses index inside TTL");
@@ -238,6 +238,23 @@ int main(int argc, char** argv) {
     expect(!recentInDock, "recent off hides dock recents");
     sharedSet("customize/desktop-dock-show-suggested-and-recent-apps-in-dock",
               true);
+    // OnlyShowIn / TryExec scoping: other desktops' entries and
+    // entries whose binary is missing never list.
+    writeFile(data + "/applications/onlygnome.desktop",
+        "[Desktop Entry]\nType=Application\nName=OnlyGnomeApp\n"
+        "Exec=/bin/true\nOnlyShowIn=GNOME;\n");
+    writeFile(data + "/applications/missingbin.desktop",
+        "[Desktop Entry]\nType=Application\nName=MissingBinApp\n"
+        "Exec=glass-no-such-binary-xyz\n"
+        "TryExec=glass-no-such-binary-xyz\n");
+    apps.reload();
+    entries = apps.entries();
+    expect(indexOf(entries, "OnlyGnomeApp") < 0,
+           "OnlyShowIn=GNOME entry not listed");
+    expect(indexOf(entries, "MissingBinApp") < 0,
+           "TryExec missing entry not listed");
+    expect(indexOf(entries, "Alpha") >= 0,
+           "unscoped entry still listed after reload");
 
     // Scheduled summary: normal held, critical banners, off releases.
     sharedSet("notifications/notifications-scheduled-summary", true);
@@ -261,6 +278,20 @@ int main(int argc, char** argv) {
     spin(500);
     expect(server.banners().size() == 2,
            "short banner expires at its deadline");
+    // expire_timeout=0 is spec for "never expire": the banner
+    // must outlive the 6 s server-default window.
+    server.notify("Mail", 0, "", "Persistent please", "body", {},
+                  {{"urgency", 1}}, 0);
+    expect(server.banners().size() == 3,
+           "never-expire banner shows");
+    spin(6500);
+    bool persistentAlive = false;
+    for (const QVariant& v : server.banners())
+        if (v.toMap().value("summary").toString()
+                == "Persistent please")
+            persistentAlive = true;
+    expect(persistentAlive,
+           "expire_timeout=0 banner outlives default window");
 
     // Login-item banner on new autostart entry.
     const int before = server.count();
@@ -969,6 +1000,23 @@ int main(int argc, char** argv) {
         kwin.close();
         expect(body.contains(QStringLiteral("DarkTint=false")),
                "syncGlassEffect repairs external kwinrc edit");
+        // [Effect-glass] missing several keys AND followed by
+        // another section: every missing key must be inserted
+        // (the old code kept only the last one).
+        writeFile(root + QStringLiteral("/kwinrc"),
+                  "[Effect-glass]\nTintScale=1.000\n"
+                  "[Plugins]\nglassEnabled=true\n");
+        spin(50);
+        prefs.syncGlassEffect(0.2, false, false, true);
+        body = kwin.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(kwin.readAll()) : QString();
+        kwin.close();
+        expect(body.contains(QStringLiteral("ReduceTransparency=false"))
+               && body.contains(QStringLiteral("IncreaseContrast=false"))
+               && body.contains(QStringLiteral("DarkTint=false"))
+               && body.contains(QStringLiteral("DarkAppearance=true"))
+               && body.contains(QStringLiteral("glassEnabled=true")),
+               "syncGlassEffect inserts all missing keys mid-file");
         // NaN alpha must not poison kwinrc with TintScale=nan.
         prefs.syncGlassEffect(qQNaN(), false, false, true);
         body = kwin.open(QIODevice::ReadOnly)

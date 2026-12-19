@@ -18,10 +18,16 @@ systemctl --user start --no-block glass-session.target 2>/dev/null || true
 # Restart loop: one shell crash must not end the KWin session and
   crashes=0
 while :; do
+  started=$(date +%s)
   glass-shell; rc=$?
   [ "$rc" -eq 0 ] && break
+  # A shell that ran stably for a minute before dying is a new
+  # incident, not the fifth strike of a crash loop from days
+  # ago: only rapid-fire crashes count toward giving up (which
+  # ends the whole KWin session).
+  if [ $(( $(date +%s) - started )) -ge 60 ]; then crashes=0; fi
   crashes=$((crashes+1))
   echo "glass-session-shell: shell exited rc=$rc (crash $crashes)" >&2
   [ "$crashes" -ge 5 ] && break
-  sleep 1
+  sleep "$crashes"
 done
