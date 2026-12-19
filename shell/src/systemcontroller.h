@@ -3,6 +3,10 @@
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QTimer>
+#include <QFileSystemWatcher>
+#include <QHash>
+#include <QJsonDocument>
+#include <QSocketNotifier>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
@@ -84,6 +88,10 @@ public:
     QString dictationStatus() const { return m_dictStatus; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void refreshCapsLock();
+    // Caps state is only displayed by the lock screen. Poll the
+    // LED only while that surface is active instead of waking
+    // every 400 ms for the whole session; enabling refreshes now.
+    Q_INVOKABLE void setCapsLockPolling(bool active);
     // QML typing inference (letter case XOR Shift, CapsLock key flip).
     // Ignored while a real LED source is reporting -- LED wins.
     Q_INVOKABLE void noteCapsLockInference(bool on);
@@ -279,6 +287,7 @@ public:
                                     const QString& modeId);
 signals:
     void changed();
+    void colourFiltersChanged(bool on);
     void authFinished(bool ok, const QString& message);
     // fn-key actions the QML surfaces own (Main.qml listens):
     // open the Accessibility panel, or Search on the emoji
@@ -289,6 +298,23 @@ private:
     bool run(const QString& prog,const QStringList& args,QString* out=nullptr,
              int timeoutMs=3000) const;
     QString backlightDir() const;
+    // Targeted refreshes: a volume/brightness/Wi-Fi/Bluetooth
+    // setter must not synchronously spawn every other backend
+    // probe on the UI thread. refresh() remains the full panel-
+    // open refresh and emits once after all five slices.
+    void refreshWifi();
+    void refreshBluetooth();
+    void refreshVolume();
+    void refreshBrightness();
+    void refreshBattery();
+    void watchColourFilters();
+    bool refreshColourFilters(bool force = false);
+    // Search/widget JSON sources are parsed once per on-disk
+    // stamp (size + mtime + birth time), not once per keystroke
+    // or widget tick. A changed file is re-read on next use.
+    QJsonDocument cachedJson(const QString& path) const;
+    QVariantList glassAppList(const QString& app,
+                              const QString& file) const;
     void setCapsLock(bool on,bool known,const QString& source);
     void noteClipboard();
     void pollDesktop();       // MRU Spaces tracker (2s, pref-gated)
@@ -296,7 +322,10 @@ private:
     void setDictation(const QString& state, const QString& status);
     void finishDictation();   // recorder stopped -> transcribe
     bool startRecording(bool voice); // dictation/voice shared
-    void pollModifierKeys();  // evdev fn/Control drain (50ms)
+    void pollModifierKeys();  // pref/discovery check (1s stat)
+    void drainModifierKeys(); // QSocketNotifier evdev drain
+    void closeModifierKeys();
+    void watchModifierKey(int fd);
     QString runFnAction();    // Press-fn-key-to choice, executed
     // 30s network poll: VPN state for the menu bar + the Settings >
     // Wi-Fi > Notify when a known network is available consumer.
@@ -348,6 +377,22 @@ private:
     bool m_netSeeded = false;
     QVector<int> m_desktopMru; // most-recent-first Space numbers
     QTimer m_spaceTimer;
+    bool m_desktopPollBusy = false;
+    QFileSystemWatcher m_kwinWatcher;
+    mutable bool m_colourFilters = false;
+    mutable QString m_colourFiltersPath;
+    mutable QString m_colourFiltersStamp;
+    mutable QString m_backlightRoot;
+    mutable QString m_backlightDir;
+    mutable QString m_batteryCapacityPath;
+    struct CachedJson {
+        QString stamp;
+        QJsonDocument doc;
+    };
+    mutable QHash<QString, CachedJson> m_jsonCache;
+    mutable QString m_clipboardHistoryRaw;
+    mutable QStringList m_clipboardHistoryCache;
+    mutable bool m_clipboardHistoryCached = false;
     QTimer m_phoneTimer;
     QProcess* m_inhibit = nullptr; // systemd-inhibit while phone near
     bool m_phoneNearby = false;
@@ -359,14 +404,16 @@ private:
     QVector<int> m_evdevFds;   // readable keyboards with a Caps LED
     int m_capsPolls=0;
     // fn/Control watcher: own fds (keyboards with fn or Control
-    // in their EV_KEY bits), a 50ms drain that only runs while
-    // a fn/dictation-shortcut row needs it, and the last press
+    // in their EV_KEY bits) drained by QSocketNotifier only
+    // while a fn/dictation-shortcut row needs it, and the last press
     // times the double-press decision compares against. The
     // pending single-fn action waits out the double window.
     QVector<int> m_keyFds;
+    QVector<QSocketNotifier*> m_keyNotifiers;
+    QString m_keyPrefStamp;
+    qint64 m_keyDiscoveryAtMs = 0;
     QTimer m_keyTimer;
     QTimer m_fnSingleTimer;
-    int m_keyPolls = 0;
     bool m_keyWatchActive = false;
     bool m_optionHeld = false;
     qint64 m_lastFnMs = -1, m_lastCtrlMs = -1;

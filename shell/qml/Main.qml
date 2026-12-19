@@ -118,14 +118,10 @@ Item {
                   ShellPrefs.wallpaperAverageColour(Theme.light))
             : "transparent"
     }
-    // Colour filters lives in kwinrc, not the shared store, so
-    // the watcher above never sees its toggle: poll the one bool
-    // and re-apply only when it actually flips.
+    // Colour filters lives in kwinrc, not the shared store:
+    // System watches that file and emits only on a real flip,
+    // so there is no 4 s poll re-reading kwinrc forever.
     property bool colourFiltersOn: false
-    Timer { interval: 4000; repeat: true; running: true
-            onTriggered: if (System.colourFiltersEnabled()
-                             !== root.colourFiltersOn)
-                             root.applyShared() }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { applyShared() } }
     // fn key (Settings > Keyboard > Press fn key to, and
@@ -133,6 +129,8 @@ Item {
     // System watches the key and emits; the panels are QML's.
     // Emoji opens Search on its emoji results (copy on pick).
     Connections { target: System
+        function onColourFiltersChanged(on) {
+            if (on !== root.colourFiltersOn) root.applyShared() }
         function onAccessibilityRequested() {
             if (!ShellState.locked)
                 ShellState.toggleAccessibility() }

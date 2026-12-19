@@ -108,6 +108,17 @@ int main(int argc, char** argv) {
                "weather widget: place without forecast, index clamped");
     }
     expect(sys.contactResults("ada", 3).size() == 1, "contact hit");
+    // JSON source cache invalidates on file change (new stamp).
+    writeFile(data + "/GlassOS/glass-contacts/contacts.json",
+        "[{\"name\":\"Grace Hopper\",\"email\":\"grace@example.com\","
+        "\"phone\":\"\",\"org\":\"Compilers\"}]");
+    expect(sys.contactResults("grace", 3).size() == 1,
+           "contact cache re-reads changed file");
+    writeFile(data + "/GlassOS/glass-contacts/contacts.json",
+        "[{\"name\":\"Ada Lovelace\",\"email\":\"ada@example.com\","
+        "\"phone\":\"\",\"org\":\"Analytical Engines\"}]");
+    expect(sys.contactResults("ada", 3).size() == 1,
+           "contact cache re-reads restored file");
     expect(sys.contactResults("zzz", 3).isEmpty(), "contact miss");
     expect(sys.contactResults("a", 3).isEmpty(), "contact short term");
     auto dict = sys.dictionaryResults("seren", 3);
@@ -126,7 +137,8 @@ int main(int argc, char** argv) {
     // Apps sort-by + recent Dock.
     writeFile(data + "/applications/aaa.desktop",
         "[Desktop Entry]\nType=Application\nName=Alpha\n"
-        "Exec=/bin/true\n");
+        "Exec=/bin/true\nKeywords=alpha test\n"
+        "Categories=Utility;\n");
     writeFile(data + "/applications/zzz.desktop",
         "[Desktop Entry]\nType=Application\nName=Zeta\n"
         "Exec=/bin/false\n");
@@ -155,6 +167,28 @@ int main(int argc, char** argv) {
     expect(indexOf(entries, "Alpha") >= 0
            && indexOf(entries, "Alpha") < indexOf(entries, "Zeta"),
            "sort by name");
+    {
+        QVariantMap alpha;
+        for (const QVariant& v : entries)
+            if (v.toMap().value("name").toString() == "Alpha"
+                    && v.toMap().value("exec").toString()
+                           == "/bin/true")
+                alpha = v.toMap();
+        expect(alpha.value("nameLower").toString() == "alpha"
+                   && alpha.value("searchText").toString()
+                          .contains("test")
+                   && alpha.value("categoryList").toStringList()
+                          .contains("Utility"),
+               "entries carry precomputed search fields");
+    }
+    // File index: first search walks, typing filters the cache
+    // (a file created inside the 15 s TTL is not indexed yet).
+    writeFile(QDir::homePath() + "/Documents/needle-alpha.txt", "x");
+    expect(!apps.searchFiles("needle-alpha", 8).isEmpty(),
+           "file search finds indexed file");
+    writeFile(QDir::homePath() + "/Documents/needle-beta.txt", "x");
+    expect(apps.searchFiles("needle-beta", 8).isEmpty(),
+           "file search reuses index inside TTL");
     expect(apps.launchExec("/bin/false"), "launch records recent");
     spin(100);
     bool recentInDock = false;
@@ -186,6 +220,14 @@ int main(int argc, char** argv) {
     spin(600);
     expect(server.banners().size() == 2,
            "summary off releases held banner");
+    // Deadline timer: a 100 ms banner expires on schedule
+    // without waiting for a minute-boundary tick.
+    server.notify("Mail", 0, "", "Short lived", "body", {},
+                  {{"urgency", 1}}, 100);
+    expect(server.banners().size() == 3, "short banner shows");
+    spin(500);
+    expect(server.banners().size() == 2,
+           "short banner expires at its deadline");
 
     // Login-item banner on new autostart entry.
     const int before = server.count();
@@ -214,7 +256,7 @@ int main(int argc, char** argv) {
     sharedSet("notifications/notifications-when-mirroring-or-sharing-the-display",
               false);
     qputenv("GLASS_SHELL_SHARING_FIXTURE", "1");
-    spin(1200); // fixture is read on the 1s tick
+    spin(5600); // fixture is read on the 5s sharing cadence
     const int bannersBeforeShare = server.banners().size();
     server.notify("Mail", 0, "", "Secret subject", "secret body", {},
                   {{"urgency", 1}}, -1);
@@ -239,7 +281,7 @@ int main(int argc, char** argv) {
     // Allow row on: held banner delivers even mid-share.
     sharedSet("notifications/notifications-when-mirroring-or-sharing-the-display",
               true);
-    spin(1200);
+    spin(800); // watcher reload releases held banner
     bool heldDelivered = false;
     for (const QVariant& v : server.banners())
         if (v.toMap().value("summary").toString() == "Secret subject")
@@ -247,7 +289,7 @@ int main(int argc, char** argv) {
     expect(heldDelivered, "allow-while-sharing releases held banner");
     // Sharing ends: previews come back.
     qputenv("GLASS_SHELL_SHARING_FIXTURE", "0");
-    spin(1200);
+    spin(5600); // next 5s sharing probe sees the fixture flip
     bool previewBack = false;
     for (const QVariant& v : server.items())
         if (v.toMap().value("summary").toString() == "Secret subject")
@@ -318,8 +360,19 @@ int main(int argc, char** argv) {
     // Settings row writes).
     qputenv("GLASS_SHELL_CONFIG_ROOT", a11yRoot.toUtf8());
     expect(!sys.colourFiltersEnabled(), "colour filters start off");
+    int colourSignals = 0;
+    bool colourSignalValue = false;
+    QObject::connect(&sys, &SystemController::colourFiltersChanged,
+                     &app, [&](bool on) {
+                         ++colourSignals;
+                         colourSignalValue = on;
+                     });
     expect(sys.setColourFilters(true) && sys.colourFiltersEnabled(),
            "colour filters toggle writes kwinrc");
+    expect(colourSignals >= 1 && colourSignalValue,
+           "colour filters change signal fires");
+    sys.setCapsLockPolling(true);
+    sys.setCapsLockPolling(false);
     QFile kwinrc2(a11yRoot + "/kwinrc");
     expect(kwinrc2.open(QIODevice::ReadOnly)
                && QString::fromUtf8(kwinrc2.readAll()).contains(

@@ -97,7 +97,8 @@ Window {
                       win.light = ShellPrefs.appearanceLight()
                       win.refreshWallpaper()
                       win.refreshLockPrefs() } }
-    Component.onCompleted: win.refreshLockPrefs()
+    Component.onCompleted: { win.refreshLockPrefs()
+        System.setCapsLockPolling(ShellState.locked) }
     // Mirrors Theme (shared a11y/* applied in Main.qml); the lock's own
     // accessibility toggles write the shared keys back below.
     property bool reduceMotion: Theme.reduceMotion
@@ -161,6 +162,11 @@ Window {
     }
     Connections { target: Notifications
                   function onItemsChanged() { win.refreshNotifs() } }
+    // Caps Lock LED polling runs only while locked; the state
+    // is refreshed immediately on lock (System.setCapsLockPolling).
+    Connections { target: ShellState
+                  function onLockedChanged() {
+                      System.setCapsLockPolling(ShellState.locked) } }
     function focusAuth() {
         if (win.nameAndPassword && System.authAvailable)
             userNameInput.forceActiveFocus()

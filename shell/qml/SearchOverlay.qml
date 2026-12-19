@@ -195,12 +195,16 @@ Window {
         var scored = []
         for (i = 0; i < win.appEntries.length; ++i) {
             a = win.appEntries[i]
-            var name = a.name.toLowerCase()
-            var hay = (a.name + " " + a.keywords + " " + a.comment + " " + a.categories).toLowerCase()
+            // Apps.entries() precomputes these per scan; the
+            // fallback covers the QA fixture entries only.
+            var name = a.nameLower || a.name.toLowerCase()
+            var hay = a.searchText || (a.name + " " + a.keywords
+                    + " " + a.comment + " " + a.categories).toLowerCase()
             var score = 0
             if (name.indexOf(t) === 0) score = 100
             else if (name.indexOf(t) >= 0) score = 80
-            else if ((a.keywords || "").toLowerCase().indexOf(t) >= 0) score = 60
+            else if ((a.keywordsLower
+                      || (a.keywords || "").toLowerCase()).indexOf(t) >= 0) score = 60
             else if (hay.indexOf(t) >= 0) score = 50
             var alias = win.aliases[t]
             if (alias && hay.indexOf(alias) >= 0) score = Math.max(score, 95)
@@ -310,8 +314,9 @@ Window {
         var cats = []
         for (var j = 0; j < win.appEntries.length; ++j)
             if (win.appEntries[j].index === top.index)
-                cats = (win.appEntries[j].categories || "")
-                    .split(/\s+/).filter(function(c) {
+                cats = (win.appEntries[j].categoryList
+                        || (win.appEntries[j].categories || "")
+                            .split(/\s+/)).filter(function(c) {
                         return c.length > 2 })
         if (cats.length === 0) return []
         var out = []
@@ -319,7 +324,8 @@ Window {
              && out.length < limit; ++k) {
             var a = win.appEntries[k]
             if (seen[a.index]) continue
-            var ac = (a.categories || "").split(/\s+/)
+            var ac = a.categoryList
+                     || (a.categories || "").split(/\s+/)
             var shared = ""
             for (var m = 0; m < cats.length; ++m)
                 if (ac.indexOf(cats[m]) >= 0) { shared = cats[m]; break }

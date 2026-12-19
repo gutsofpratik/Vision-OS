@@ -7,6 +7,7 @@
 #include <QVariantList>
 #include <QVector>
 #include <QSet>
+#include <QHash>
 class NotificationAdaptor;
 // Notification centre + banner store, and the shell's
 // org.freedesktop.Notifications D-Bus server (via NotificationAdaptor).
@@ -176,8 +177,12 @@ private:
     void removeBanner(uint id);
     void removeItem(uint id, uint reason);
     void tick();
+    // One-shot deadline timer: banner/snooze deadlines, the
+    // next Focus/summary minute, sleep-held checks and the 5 s
+    // sharing probe schedule the next wakeup. No 1 s idle tick.
+    void scheduleTick();
     void seedDemoIfRequested();
-    void reloadFocus();          // shared store -> effective mode
+    void reloadFocus(bool force = false); // shared store -> mode
     bool displaySleeping() const;
     void releaseHeld(bool summary, bool sleep, bool sharing = false);
     // Sharing/mirroring detection (see header note): async poll,
@@ -213,8 +218,42 @@ private:
     bool m_allowWhileSharing = false;
     bool m_sharingActive = false;
     bool m_sharingPollBusy = false;
-    int m_tickCount = 0;
+    qint64 m_nextSharingPollMs = 0;
     int m_lastSummaryHour = -1;
+    // Parsed shared-store snapshot. reloadFocus() stats the
+    // file and only re-parses QSettings when its stamp changes;
+    // minute-boundary schedule evaluation uses this snapshot.
+    struct FocusModePrefs {
+        QStringList allowedApps, allowedPeople, filteredApps;
+        bool timeSensitive = true;
+        bool hideBadges = false, dimLock = false;
+        bool shareStatus = true;
+        bool scheduleEnabled = false;
+        QString scheduleDays = QStringLiteral("everyday");
+        QString scheduleStart = QStringLiteral("22:00");
+        QString scheduleEnd = QStringLiteral("07:00");
+    };
+    bool m_focusParsed = false;
+    QString m_focusStamp;
+    qint64 m_focusMinute = -1;
+    QString m_focusActiveMode;
+    QString m_focusManualOverrideUntil;
+    QStringList m_focusCustomModes;
+    QHash<QString, FocusModePrefs> m_focusModes;
+    QString m_focusStatusMode;
+    QString m_notifPreviews = QStringLiteral("When unlocked");
+    bool m_notifOnLock = true;
+    bool m_notifScheduledSummary = false;
+    QString m_notifSummarySchedule = QStringLiteral("Every hour");
+    bool m_notifAllowSleeping = false;
+    bool m_notifHidePreviewsSharing = true;
+    bool m_notifAllowSharing = false;
+    // Per-app policy cache, invalidated by shared-store stamp:
+    // appPolicy() used to construct/parse QSettings for every
+    // notification and again for every stored item on each
+    // Settings change.
+    mutable QString m_policyStamp;
+    mutable QHash<QString, AppPolicy> m_policyCache;
     QFileSystemWatcher m_autostartWatcher;
     QSet<QString> m_knownAutostart;
     QFileSystemWatcher m_focusWatcher;

@@ -21,8 +21,9 @@ Window {
         var q = t.trim().toLowerCase(), out = []
         for (var i = 0; i < win.appEntries.length; ++i) {
             var a = win.appEntries[i]
-            if (q === "" || (a.name + " " + a.keywords + " " + a.comment
-                    + " " + a.categories).toLowerCase().indexOf(q) >= 0)
+            if (q === "" || (a.searchText || (a.name + " "
+                    + a.keywords + " " + a.comment + " "
+                    + a.categories).toLowerCase()).indexOf(q) >= 0)
                 out.push(a)
         }
         return out

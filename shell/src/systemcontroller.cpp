@@ -17,6 +17,8 @@
 #include <cmath>
 #include <QDBusInterface>
 #include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QFileInfo>
 #ifdef __linux__
 #include <cerrno>
 #include <fcntl.h>
@@ -34,12 +36,14 @@
 #endif
 SystemController::SystemController(QObject* p):QObject(p){
     refresh();
-    // Caps LED poll: sysfs reads are trivial; 400ms keeps the lock
-    // indicator honest without a busy loop. Runs always (not only
-    // while locked) so the state is already known when lock appears.
+    watchColourFilters();
+    // Caps LED poll: 400 ms only while the lock screen is active
+    // (setCapsLockPolling from LockScreen). The indicator is not
+    // displayed anywhere else, so polling it for the whole
+    // session was a permanent idle wakeup; enabling refreshes
+    // immediately, so the state is known when the lock appears.
     connect(&m_capsTimer,&QTimer::timeout,this,
             &SystemController::refreshCapsLock);
-    m_capsTimer.start(400);
     refreshCapsLock();
     if (QClipboard* clip = QGuiApplication::clipboard()) {
         connect(clip, &QClipboard::dataChanged, this,
@@ -78,9 +82,10 @@ SystemController::SystemController(QObject* p):QObject(p){
     m_phoneTimer.start(20000);
     checkPhonePresence();
     // fn/Control watcher (Settings fn + dictation-shortcut
-    // rows): adaptive cadence -- 1s pref re-check while no row
-    // needs it (was a 50ms wakeup forever, 20/s idle), 50ms
-    // drain only while a row is actually watching keys.
+    // rows): evdev fds are drained by QSocketNotifier, so key
+    // watching costs no periodic wakeup at all. This 1s timer
+    // only stats the shared store for pref changes (parse only
+    // on stamp change) and retries keyboard discovery.
     connect(&m_keyTimer,&QTimer::timeout,this,
             &SystemController::pollModifierKeys);
     m_keyTimer.start(1000);
@@ -89,6 +94,8 @@ SystemController::SystemController(QObject* p):QObject(p){
             [this]{ runFnAction(); });
 }
 SystemController::~SystemController(){
+    qDeleteAll(m_keyNotifiers);
+    m_keyNotifiers.clear();
     if(m_inhibit){ m_inhibit->kill(); m_inhibit->waitForFinished(500); }
     if(m_dictProc){ m_dictProc->kill(); m_dictProc->waitForFinished(500); }
 #ifdef __linux__
@@ -107,6 +114,14 @@ void SystemController::noteCapsLockInference(bool on){
     if(m_capsKnown && m_capsSource!=QLatin1String("inferred from typing"))
         return;
     setCapsLock(on,true,QStringLiteral("inferred from typing"));
+}
+void SystemController::setCapsLockPolling(bool active){
+    if(active){
+        refreshCapsLock();
+        if(!m_capsTimer.isActive()) m_capsTimer.start(400);
+    }else{
+        m_capsTimer.stop();
+    }
 }
 void SystemController::refreshCapsLock(){
     ++m_capsPolls;
@@ -463,8 +478,8 @@ QString iniGet(const QString& path,const QString& section,
     QFile f(path);
     if(!f.open(QIODevice::ReadOnly|QIODevice::Text)) return QString();
     QString current;
-    // Streamed, not readAll+split: this backs the 4s colour-filters
-    // poll, and kwinrc can be large. Bail once our section ends.
+    // Streamed, not readAll+split: kwinrc can be large.
+    // Bail once our section ends.
     while(!f.atEnd()){
         const QString line=QString::fromUtf8(f.readLine()).trimmed();
         if(line.startsWith(QLatin1Char('['))
@@ -612,11 +627,71 @@ bool SystemController::setZoomEffect(bool on){
     kwinReconfigure();
     return zoomEffectEnabled()==on;
 }
+namespace {
+QString fileStamp(const QString& path){
+    const QFileInfo fi(path);
+    if(!fi.exists()) return QStringLiteral("missing");
+    return QString::number(fi.size())+QLatin1Char('/')
+        +QString::number(fi.lastModified().toMSecsSinceEpoch())
+        +QLatin1Char('/')
+        +QString::number(fi.birthTime().toMSecsSinceEpoch());
+}
+} // namespace
+void SystemController::watchColourFilters(){
+    // Event-driven replacement for Main.qml's old 4 s kwinrc
+    // poll: watch kwinrc and its directory (the file may be
+    // replaced by rename, or not exist until first written).
+    const QString path=a11yConfigRoot()+QStringLiteral("/kwinrc");
+    const QString dir=QFileInfo(path).absolutePath();
+    QDir().mkpath(dir); // watchable even before kwinrc exists
+    if(QFileInfo::exists(dir)) m_kwinWatcher.addPath(dir);
+    if(QFileInfo::exists(path)) m_kwinWatcher.addPath(path);
+    auto poke=[this,path]{
+        if(QFileInfo::exists(path)
+                && !m_kwinWatcher.files().contains(path))
+            m_kwinWatcher.addPath(path);
+        refreshColourFilters();
+    };
+    connect(&m_kwinWatcher,&QFileSystemWatcher::fileChanged,
+            this,[poke](const QString&){ poke(); });
+    connect(&m_kwinWatcher,&QFileSystemWatcher::directoryChanged,
+            this,[poke](const QString&){ poke(); });
+    refreshColourFilters(true);
+}
+bool SystemController::refreshColourFilters(bool force){
+    const QString path=a11yConfigRoot()+QStringLiteral("/kwinrc");
+    const QString stamp=fileStamp(path);
+    if(!force && path==m_colourFiltersPath
+            && stamp==m_colourFiltersStamp)
+        return m_colourFilters;
+    const bool on=iniGet(path,QStringLiteral("Plugins"),
+                         QStringLiteral(
+                             "colorblindnesscorrectionEnabled"))
+                      .toLower()==QLatin1String("true");
+    const bool changed=on!=m_colourFilters
+        || m_colourFiltersPath.isEmpty();
+    m_colourFilters=on;
+    m_colourFiltersPath=path;
+    m_colourFiltersStamp=stamp;
+    if(changed) emit colourFiltersChanged(on);
+    return on;
+}
 bool SystemController::colourFiltersEnabled() const{
-    return iniGet(a11yConfigRoot()+QStringLiteral("/kwinrc"),
-                  QStringLiteral("Plugins"),
-                  QStringLiteral("colorblindnesscorrectionEnabled"))
-               .toLower()==QLatin1String("true");
+    // Stamp-cached: repeated reads stat the file instead of
+    // streaming/parsing kwinrc. The watcher above emits the
+    // change signal; this getter also self-heals if the config
+    // root moved (harness fixture) without a watch event.
+    const QString path=a11yConfigRoot()+QStringLiteral("/kwinrc");
+    const QString stamp=fileStamp(path);
+    if(path==m_colourFiltersPath && stamp==m_colourFiltersStamp)
+        return m_colourFilters;
+    m_colourFilters=iniGet(path,QStringLiteral("Plugins"),
+                           QStringLiteral(
+                               "colorblindnesscorrectionEnabled"))
+                        .toLower()==QLatin1String("true");
+    m_colourFiltersPath=path;
+    m_colourFiltersStamp=stamp;
+    return m_colourFilters;
 }
 bool SystemController::setColourFilters(bool on){
     if(!iniSet(a11yConfigRoot()+QStringLiteral("/kwinrc"),
@@ -625,7 +700,7 @@ bool SystemController::setColourFilters(bool on){
                on?QStringLiteral("true"):QStringLiteral("false")))
         return false;
     kwinReconfigure();
-    return colourFiltersEnabled()==on;
+    return refreshColourFilters(true)==on;
 }
 // Primary (priority 1) enabled+connected output from
 // kscreen-doctor -j, else the first enabled+connected one;
@@ -765,52 +840,132 @@ bool SystemController::speakText(const QString& text){
 QString SystemController::backlightDir() const {
     // GLASS_SHELL_BACKLIGHT_ROOT is the harness fixture hook
     // (inert when unset), same pattern as the settings hooks.
+    // The chosen device is cached per root: listing
+    // /sys/class/backlight on every refresh is pure waste, and
+    // a vanished device clears the cache in refreshBrightness().
     QString root=qEnvironmentVariable("GLASS_SHELL_BACKLIGHT_ROOT");
     if(root.isEmpty()) root=QStringLiteral("/sys/class/backlight");
+    if(root==m_backlightRoot && !m_backlightDir.isEmpty())
+        return m_backlightDir;
     const QStringList entries=QDir(root)
         .entryList(QDir::Dirs|QDir::NoDotAndDotDot);
-    return entries.isEmpty() ? QString() : root+QLatin1Char('/')+entries.first();
+    m_backlightRoot=root;
+    m_backlightDir=entries.isEmpty() ? QString()
+        : root+QLatin1Char('/')+entries.first();
+    return m_backlightDir;
 }
-void SystemController::refresh(){
+void SystemController::refreshWifi(){
     QString o;
-    m_wifiAvail=run(QStringLiteral("nmcli"),{QStringLiteral("radio"),QStringLiteral("wifi")},&o);
-    if(m_wifiAvail) m_wifi=(o==QLatin1String("enabled")); else m_wifi=false;
-    m_btAvail=run(QStringLiteral("bluetoothctl"),{QStringLiteral("show")},&o);
-    if(m_btAvail) m_bt=o.contains(QStringLiteral("Powered: yes")); else m_bt=false;
+    m_wifiAvail=run(QStringLiteral("nmcli"),
+                    {QStringLiteral("radio"),
+                     QStringLiteral("wifi")},&o);
+    m_wifi=m_wifiAvail && o==QLatin1String("enabled");
+}
+void SystemController::refreshBluetooth(){
+    QString o;
+    m_btAvail=run(QStringLiteral("bluetoothctl"),
+                  {QStringLiteral("show")},&o);
+    m_bt=m_btAvail && o.contains(QStringLiteral("Powered: yes"));
+}
+void SystemController::refreshVolume(){
+    QString o;
     m_vol=-1; m_muted=false;
-    if(run(QStringLiteral("wpctl"),{QStringLiteral("get-volume"),QStringLiteral("@DEFAULT_AUDIO_SINK@")},&o)){
+    if(run(QStringLiteral("wpctl"),
+           {QStringLiteral("get-volume"),
+            QStringLiteral("@DEFAULT_AUDIO_SINK@")},&o)){
         const QStringList p=o.split(QLatin1Char(' '));
-        if(p.size()>=2) m_vol=qBound(0,qRound(p[1].toDouble()*100),100);
+        if(p.size()>=2)
+            m_vol=qBound(0,qRound(p[1].toDouble()*100),100);
         m_muted=o.contains(QStringLiteral("[MUTED]"));
     }
+}
+void SystemController::refreshBrightness(){
     m_bright=-1;
     const QString bl=backlightDir();
-    if(!bl.isEmpty()){
-        QFile cur(bl+QStringLiteral("/brightness")), max(bl+QStringLiteral("/max_brightness"));
-        if(cur.open(QIODevice::ReadOnly)&&max.open(QIODevice::ReadOnly)){
-            const int maxVal=QString::fromUtf8(max.readAll()).trimmed().toInt();
-            const int curVal=QString::fromUtf8(cur.readAll()).trimmed().toInt();
-            if(maxVal>0) m_bright=qBound(0,qRound(100.0*curVal/maxVal),100);
+    if(bl.isEmpty()) return;
+    QFile cur(bl+QStringLiteral("/brightness")),
+          max(bl+QStringLiteral("/max_brightness"));
+    if(cur.open(QIODevice::ReadOnly)
+            && max.open(QIODevice::ReadOnly)){
+        const int maxVal=QString::fromUtf8(max.readAll())
+                             .trimmed().toInt();
+        const int curVal=QString::fromUtf8(cur.readAll())
+                             .trimmed().toInt();
+        if(maxVal>0)
+            m_bright=qBound(0,qRound(100.0*curVal/maxVal),100);
+    }else{
+        m_backlightDir.clear(); // device vanished: rediscover
+    }
+}
+void SystemController::refreshBattery(){
+    m_batt=-1;
+    // Cache the battery capacity path; the full power_supply
+    // scan (type+capacity reads per supply) runs only until a
+    // battery is found or the cached path stops reading.
+    if(!m_batteryCapacityPath.isEmpty()){
+        QFile c(m_batteryCapacityPath);
+        if(c.open(QIODevice::ReadOnly)){
+            m_batt=QString::fromUtf8(c.readAll()).trimmed().toInt();
+            return;
+        }
+        m_batteryCapacityPath.clear();
+    }
+    for(const QString& e: QDir(QStringLiteral(
+            "/sys/class/power_supply"))
+            .entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
+        QFile t(QStringLiteral("/sys/class/power_supply/%1/type")
+                    .arg(e));
+        const QString capacity=QStringLiteral(
+            "/sys/class/power_supply/%1/capacity").arg(e);
+        QFile c(capacity);
+        if(t.open(QIODevice::ReadOnly)
+                && QString::fromUtf8(t.readAll()).trimmed()
+                       ==QLatin1String("Battery")
+                && c.open(QIODevice::ReadOnly)){
+            m_batt=QString::fromUtf8(c.readAll()).trimmed().toInt();
+            m_batteryCapacityPath=capacity;
+            break;
         }
     }
-    m_batt=-1;
-    for(const QString& e: QDir(QStringLiteral("/sys/class/power_supply")).entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
-        QFile t(QStringLiteral("/sys/class/power_supply/%1/type").arg(e)), c(QStringLiteral("/sys/class/power_supply/%1/capacity").arg(e));
-        if(t.open(QIODevice::ReadOnly)&&QString::fromUtf8(t.readAll()).trimmed()==QLatin1String("Battery")
-           &&c.open(QIODevice::ReadOnly)){ m_batt=QString::fromUtf8(c.readAll()).trimmed().toInt(); break; }
-    }
+}
+void SystemController::refresh(){
+    // Full refresh for panel open / startup. Setters below use
+    // the targeted slices so one slider commit no longer spawns
+    // nmcli + bluetoothctl + wpctl synchronously on the UI
+    // thread and re-scans backlight/battery sysfs.
+    refreshWifi();
+    refreshBluetooth();
+    refreshVolume();
+    refreshBrightness();
+    refreshBattery();
     emit changed();
 }
-bool SystemController::setWifi(bool on){ bool ok=run(QStringLiteral("nmcli"),{QStringLiteral("radio"),QStringLiteral("wifi"),on?QStringLiteral("on"):QStringLiteral("off")}); refresh(); return ok; }
-bool SystemController::setBluetooth(bool on){ bool ok=run(QStringLiteral("bluetoothctl"),{QStringLiteral("power"),on?QStringLiteral("on"):QStringLiteral("off")}); refresh(); return ok; }
+bool SystemController::setWifi(bool on){
+    bool ok=run(QStringLiteral("nmcli"),
+                {QStringLiteral("radio"),QStringLiteral("wifi"),
+                 on?QStringLiteral("on"):QStringLiteral("off")});
+    refreshWifi(); emit changed(); return ok;
+}
+bool SystemController::setBluetooth(bool on){
+    bool ok=run(QStringLiteral("bluetoothctl"),
+                {QStringLiteral("power"),
+                 on?QStringLiteral("on"):QStringLiteral("off")});
+    refreshBluetooth(); emit changed(); return ok;
+}
 bool SystemController::setVolume(int pct){
     pct=qBound(0,pct,100);
-    bool ok=run(QStringLiteral("wpctl"),{QStringLiteral("set-volume"),QStringLiteral("@DEFAULT_AUDIO_SINK@"),QStringLiteral("%1%").arg(pct)});
-    refresh(); return ok;
+    bool ok=run(QStringLiteral("wpctl"),
+                {QStringLiteral("set-volume"),
+                 QStringLiteral("@DEFAULT_AUDIO_SINK@"),
+                 QStringLiteral("%1%").arg(pct)});
+    refreshVolume(); emit changed(); return ok;
 }
 bool SystemController::setMuted(bool muted){
-    bool ok=run(QStringLiteral("wpctl"),{QStringLiteral("set-mute"),QStringLiteral("@DEFAULT_AUDIO_SINK@"),muted?QStringLiteral("1"):QStringLiteral("0")});
-    refresh(); return ok;
+    bool ok=run(QStringLiteral("wpctl"),
+                {QStringLiteral("set-mute"),
+                 QStringLiteral("@DEFAULT_AUDIO_SINK@"),
+                 muted?QStringLiteral("1"):QStringLiteral("0")});
+    refreshVolume(); emit changed(); return ok;
 }
 bool SystemController::setBrightness(int pct){
     pct=qBound(5,pct,100); // floor: never drive the panel fully black from here
@@ -831,7 +986,7 @@ bool SystemController::setBrightness(int pct){
             }
         }
     }
-    refresh(); return ok;
+    refreshBrightness(); emit changed(); return ok;
 }
 bool SystemController::copyText(const QString& text){
     QClipboard* clip=QGuiApplication::clipboard();
@@ -892,11 +1047,31 @@ static int kwinCurrentDesktop(){
     return reply.arguments().first().toInt();
 }
 void SystemController::pollDesktop(){
-    if(!sharedPrefOn("desktop-dock-automatically-rearrange-"
-                     "spaces-based-on-most-recent-use",true))
+    if(m_desktopPollBusy
+            || !sharedPrefOn("desktop-dock-automatically-rearrange-"
+                             "spaces-based-on-most-recent-use",true))
         return;
-    const int cur=kwinCurrentDesktop();
-    if(cur>0) noteDesktopVisit(cur);
+    // Async D-Bus: the old synchronous call blocked the UI
+    // thread every 2 s for as long as KWin took to answer.
+    // switchDesktop() still reads synchronously at action time,
+    // where the answer decides the target Space.
+    QDBusInterface kwin(QStringLiteral("org.kde.KWin"),
+        QStringLiteral("/KWin"),QStringLiteral("org.kde.KWin"),
+        QDBusConnection::sessionBus());
+    if(!kwin.isValid()) return;
+    m_desktopPollBusy=true;
+    auto* watcher=new QDBusPendingCallWatcher(
+        kwin.asyncCall(QStringLiteral("currentDesktop")),this);
+    connect(watcher,&QDBusPendingCallWatcher::finished,this,
+            [this,watcher]{
+        m_desktopPollBusy=false;
+        const QDBusMessage reply=watcher->reply();
+        watcher->deleteLater();
+        if(reply.type()==QDBusMessage::ErrorMessage
+                || reply.arguments().isEmpty()) return;
+        const int cur=reply.arguments().first().toInt();
+        if(cur>0) noteDesktopVisit(cur);
+    });
 }
 bool SystemController::switchDesktop(int dir){
     // Rearrange Spaces by most recent use: go to the most
@@ -972,7 +1147,7 @@ bool SystemController::applyAutoBrightness(){
     // Log curve: dark room ~20%, office ~70%, daylight 100%.
     const int pct=qBound(20,
         int(20+25*std::log10(lux+1.0)),100);
-    refresh();
+    refreshBrightness();
     if(m_bright<0) return false; // no backlight to drive
     // Hysteresis + manual override respect: if the user moved
     // brightness away from our last setting, leave it alone
@@ -1072,23 +1247,62 @@ void SystemController::noteClipboard(){
     while(hist.size()>20) hist.removeLast();
     QJsonArray arr;
     for(const QString& h:hist) arr.append(h);
+    const QString raw=QString::fromUtf8(
+        QJsonDocument(arr).toJson(QJsonDocument::Compact));
     QSettings settings;
-    settings.setValue(QStringLiteral("search/clipboardHistory"),
-        QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+    settings.setValue(QStringLiteral("search/clipboardHistory"),raw);
     settings.sync();
+    m_clipboardHistoryRaw=raw;
+    m_clipboardHistoryCache=hist;
+    m_clipboardHistoryCached=true;
 }
 QStringList SystemController::clipboardHistory() const {
+    // Search calls this per keystroke: parse the stored JSON
+    // only when the raw value actually changed.
     const QString raw=QSettings().value(
         QStringLiteral("search/clipboardHistory")).toString();
+    if(m_clipboardHistoryCached && raw==m_clipboardHistoryRaw)
+        return m_clipboardHistoryCache;
     QStringList out;
     for(const QJsonValue& v:QJsonDocument::fromJson(raw.toUtf8()).array())
         if(v.isString() && !v.toString().isEmpty()) out.append(v.toString());
+    m_clipboardHistoryRaw=raw;
+    m_clipboardHistoryCache=out;
+    m_clipboardHistoryCached=true;
     return out;
 }
 void SystemController::clearClipboardHistory(){
     QSettings settings;
     settings.remove(QStringLiteral("search/clipboardHistory"));
     settings.sync();
+    m_clipboardHistoryRaw.clear();
+    m_clipboardHistoryCache.clear();
+    m_clipboardHistoryCached=true;
+}
+QJsonDocument SystemController::cachedJson(const QString& path) const {
+    const QString stamp=fileStamp(path);
+    const auto it=m_jsonCache.constFind(path);
+    if(it!=m_jsonCache.constEnd() && it->stamp==stamp)
+        return it->doc;
+    QJsonDocument doc;
+    QFile f(path);
+    if(f.open(QIODevice::ReadOnly))
+        doc=QJsonDocument::fromJson(f.readAll());
+    m_jsonCache.insert(path,{stamp,doc});
+    return doc;
+}
+QVariantList SystemController::glassAppList(const QString& app,
+                                            const QString& file) const {
+    // Read-only JSON list from a Glass app's data folder
+    // (<GenericData>/GlassOS/<app>/<file>), [] when
+    // absent/corrupt; parsed once per on-disk stamp.
+    const QString path = QStandardPaths::writableLocation(
+                             QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/GlassOS/") + app + QLatin1Char('/')
+        + file;
+    const QJsonDocument doc = cachedJson(path);
+    return doc.isArray() ? doc.array().toVariantList()
+                         : QVariantList();
 }
 QVariantList SystemController::calendarEvents(const QString& term,
                                               int limit) const {
@@ -1100,9 +1314,7 @@ QVariantList SystemController::calendarEvents(const QString& term,
     const QString path = QStandardPaths::writableLocation(
                              QStandardPaths::GenericDataLocation)
         + QStringLiteral("/GlassOS/glass-calendar/events.json");
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return out;
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    const QJsonDocument doc = cachedJson(path);
     if (!doc.isArray()) return out;
     struct Row { QString date, time; QVariantMap map; };
     QList<Row> rows;
@@ -1143,9 +1355,8 @@ QVariantMap SystemController::weatherWidget() const {
     const QString path = QStandardPaths::writableLocation(
                              QStandardPaths::GenericDataLocation)
         + QStringLiteral("/GlassOS/glass-weather/places.json");
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return out;
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    const QJsonDocument doc = cachedJson(path);
+    if (doc.isNull()) return out;
     QJsonArray places;
     bool fahrenheit = false;
     int selected = 0;
@@ -1187,19 +1398,6 @@ QVariantMap SystemController::weatherWidget() const {
     return out;
 }
 namespace {
-// Read-only JSON list from a Glass app's data folder
-// (<GenericData>/GlassOS/<app>/<file>), [] when absent/corrupt.
-QVariantList glassAppList(const QString& app, const QString& file) {
-    const QString path = QStandardPaths::writableLocation(
-                             QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/GlassOS/") + app + QLatin1Char('/')
-        + file;
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-    return doc.isArray() ? doc.array().toVariantList()
-                         : QVariantList();
-}
 bool termIn(const QVariantMap& m, const QStringList& keys,
             const QString& needle) {
     for (const QString& k : keys)
@@ -1219,9 +1417,10 @@ QVariantList SystemController::contactResults(const QString& term,
         if (out.size() >= limit) break;
         const QVariantMap m = v.toMap();
         const QString name = m.value(QStringLiteral("name")).toString();
-        if (name.isEmpty() || !termIn(m, {QStringLiteral("name"),
-                QStringLiteral("email"), QStringLiteral("phone"),
-                QStringLiteral("org")}, needle))
+        static const QStringList keys = {
+            QStringLiteral("name"), QStringLiteral("email"),
+            QStringLiteral("phone"), QStringLiteral("org")};
+        if (name.isEmpty() || !termIn(m, keys, needle))
             continue;
         QString detail = m.value(QStringLiteral("org")).toString();
         if (detail.isEmpty())
@@ -1269,9 +1468,10 @@ QVariantList SystemController::mailMessageResults(const QString& term,
              QStringLiteral("drafts.json"))) {
         if (out.size() >= limit) break;
         const QVariantMap m = v.toMap();
-        if (!termIn(m, {QStringLiteral("subject"),
-                        QStringLiteral("to"),
-                        QStringLiteral("body")}, needle))
+        static const QStringList keys = {
+            QStringLiteral("subject"), QStringLiteral("to"),
+            QStringLiteral("body")};
+        if (!termIn(m, keys, needle))
             continue;
         const QString subject =
             m.value(QStringLiteral("subject")).toString();
@@ -1292,15 +1492,11 @@ QVariantList SystemController::mailMessageResults(const QString& term,
                                  QStandardPaths::GenericDataLocation)
             + QStringLiteral("/GlassOS/glass-messages/"
                              "conversations.json");
-        QFile f(path);
-        if (f.open(QIODevice::ReadOnly)) {
-            const QJsonDocument doc =
-                QJsonDocument::fromJson(f.readAll());
-            if (doc.isObject())
-                convs = doc.object()
-                            .value(QStringLiteral("conversations"))
-                            .toArray().toVariantList();
-        }
+        const QJsonDocument doc = cachedJson(path);
+        if (doc.isObject())
+            convs = doc.object()
+                        .value(QStringLiteral("conversations"))
+                        .toArray().toVariantList();
     }
     for (const QVariant& v : convs) {
         if (out.size() >= limit) break;
@@ -1933,60 +2129,31 @@ QString SystemController::noteModifierKey(const QString& key,
     m_lastFnMs=atMs;
     return runFnAction();
 }
-void SystemController::pollModifierKeys(){
+void SystemController::closeModifierKeys(){
 #ifdef __linux__
-    // Pref re-check once a second either way: every tick at the
-    // 1s idle cadence, every 20th tick at the 50ms drain cadence.
-    if(!m_keyWatchActive || (++m_keyPolls%20)==1){
-        const QString fnChoice=GlassWallpaper::sharedGet(
-            QStringLiteral("customize/keyboard-press-fn-key-to"),
-            QStringLiteral("Show Emoji & Symbols")).toString();
-        const QString shortcut=GlassWallpaper::sharedGet(
-            QStringLiteral("customize/keyboard-shortcut"),
-            QStringLiteral("Press fn Twice")).toString();
-        const QVariant a11y=GlassWallpaper::sharedGet(
-            QStringLiteral("a11y/a11y-keyboard-press-the-fn-key-"
-                           "to-show-accessibility-controls"),
-            QVariant());
-        m_keyWatchActive=
-            fnChoice!=QLatin1String("Do Nothing")
-            || shortcut!=QLatin1String("Off")
-            || a11y.toBool()
-            || a11y.toString()==QLatin1String("true")
-            || sharedPrefOn(
-                   "desktop-dock-hold-option-while-"
-                   "dragging-to-tile",false);
-        if(!m_keyWatchActive){
-            for(int fd:m_keyFds) ::close(fd);
-            m_keyFds.clear();
-            if(m_keyTimer.interval()!=1000) m_keyTimer.start(1000);
-            return;
-        }
-        if(m_keyTimer.interval()!=50) m_keyTimer.start(50);
-        if(m_keyFds.isEmpty()){
-            for(const QString& e:QDir(QStringLiteral("/dev/input"))
-                    .entryList({QStringLiteral("event*")},
-                               QDir::AllEntries|QDir::System
-                               |QDir::NoDotAndDotDot)){
-                const int fd=::open(
-                    (QStringLiteral("/dev/input/")+e)
-                        .toUtf8().constData(),
-                    O_RDONLY|O_NONBLOCK|O_CLOEXEC);
-                if(fd<0) continue;
-                unsigned char keyBits[(KEY_MAX+7)/8]={};
-                const bool keys=
-                    ::ioctl(fd,EVIOCGBIT(EV_KEY,sizeof(keyBits)),
-                            keyBits)>=0
-                    && (((keyBits[KEY_FN/8]>>(KEY_FN%8))&1)
-                        || ((keyBits[KEY_LEFTCTRL/8]
-                             >>(KEY_LEFTCTRL%8))&1)
-                        || ((keyBits[KEY_LEFTALT/8]
-                             >>(KEY_LEFTALT%8))&1));
-                if(keys) m_keyFds.push_back(fd);
-                else ::close(fd);
-            }
-        }
+    for(QSocketNotifier* notifier:m_keyNotifiers){
+        notifier->setEnabled(false);
+        notifier->deleteLater();
     }
+    m_keyNotifiers.clear();
+    for(int fd:m_keyFds) ::close(fd);
+    m_keyFds.clear();
+#endif
+}
+void SystemController::watchModifierKey(int fd){
+#ifdef __linux__
+    m_keyFds.push_back(fd);
+    auto* notifier=new QSocketNotifier(
+        fd,QSocketNotifier::Read,this);
+    m_keyNotifiers.push_back(notifier);
+    connect(notifier,&QSocketNotifier::activated,this,
+            [this]{ drainModifierKeys(); });
+#else
+    Q_UNUSED(fd);
+#endif
+}
+void SystemController::drainModifierKeys(){
+#ifdef __linux__
     if(!m_keyWatchActive) return;
     for(int i=m_keyFds.size()-1;i>=0;--i){
         struct input_event ev;
@@ -2014,8 +2181,80 @@ void SystemController::pollModifierKeys(){
                 noteModifierKey(QStringLiteral("control"),atMs);
         }
         if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK) dead=true;
-        if(dead){ ::close(m_keyFds[i]); m_keyFds.removeAt(i); }
+        if(dead){
+            if(i<m_keyNotifiers.size()){
+                m_keyNotifiers[i]->setEnabled(false);
+                m_keyNotifiers[i]->deleteLater();
+                m_keyNotifiers.removeAt(i);
+            }
+            ::close(m_keyFds[i]);
+            m_keyFds.removeAt(i);
+        }
     }
+#endif
+}
+void SystemController::pollModifierKeys(){
+#ifdef __linux__
+    // Pref/discovery check only; key events arrive through
+    // QSocketNotifier. The shared store is parsed only when
+    // its stamp changes (the old code parsed it every second
+    // and drained evdev every 50 ms -- 20 idle wakeups/s in
+    // the default configuration).
+    const QString stamp=fileStamp(
+        GlassWallpaper::sharedConfigPath());
+    const qint64 now=QDateTime::currentMSecsSinceEpoch();
+    if(stamp!=m_keyPrefStamp){
+        m_keyPrefStamp=stamp;
+        const QString fnChoice=GlassWallpaper::sharedGet(
+            QStringLiteral("customize/keyboard-press-fn-key-to"),
+            QStringLiteral("Show Emoji & Symbols")).toString();
+        const QString shortcut=GlassWallpaper::sharedGet(
+            QStringLiteral("customize/keyboard-shortcut"),
+            QStringLiteral("Press fn Twice")).toString();
+        const QVariant a11y=GlassWallpaper::sharedGet(
+            QStringLiteral("a11y/a11y-keyboard-press-the-fn-key-"
+                           "to-show-accessibility-controls"),
+            QVariant());
+        m_keyWatchActive=
+            fnChoice!=QLatin1String("Do Nothing")
+            || shortcut!=QLatin1String("Off")
+            || a11y.toBool()
+            || a11y.toString()==QLatin1String("true")
+            || sharedPrefOn(
+                   "desktop-dock-hold-option-while-"
+                   "dragging-to-tile",false);
+        if(!m_keyWatchActive){
+            closeModifierKeys();
+            return;
+        }
+    }
+    if(!m_keyWatchActive || !m_keyFds.isEmpty()) return;
+    // No readable keyboard yet: retry discovery at most every
+    // 10 s instead of listing/opening /dev/input every second.
+    if(now-m_keyDiscoveryAtMs<10000) return;
+    m_keyDiscoveryAtMs=now;
+    for(const QString& e:QDir(QStringLiteral("/dev/input"))
+            .entryList({QStringLiteral("event*")},
+                       QDir::AllEntries|QDir::System
+                       |QDir::NoDotAndDotDot)){
+        const int fd=::open(
+            (QStringLiteral("/dev/input/")+e)
+                .toUtf8().constData(),
+            O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+        if(fd<0) continue;
+        unsigned char keyBits[(KEY_MAX+7)/8]={};
+        const bool keys=
+            ::ioctl(fd,EVIOCGBIT(EV_KEY,sizeof(keyBits)),
+                    keyBits)>=0
+            && (((keyBits[KEY_FN/8]>>(KEY_FN%8))&1)
+                || ((keyBits[KEY_LEFTCTRL/8]
+                     >>(KEY_LEFTCTRL%8))&1)
+                || ((keyBits[KEY_LEFTALT/8]
+                     >>(KEY_LEFTALT%8))&1));
+        if(keys) watchModifierKey(fd);
+        else ::close(fd);
+    }
+    drainModifierKeys(); // clear anything queued before the watch
 #endif
 }
 // --- Hot Corners > Require modifier key ---

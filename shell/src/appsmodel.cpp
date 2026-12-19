@@ -13,6 +13,7 @@
 #include <QUrl>
 #include <algorithm>
 #include <functional>
+#include <QDateTime>
 AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     reload();
     // Watch Trash so the Dock empty/full state tracks trashing done in
@@ -117,6 +118,7 @@ QString AppsModel::resolveIcon(const QString& icon){
 void AppsModel::reload(){
     beginResetModel(); m_apps.clear(); m_iconCache.clear(); m_byExec.clear();
     m_dockDirty = true; m_entriesCache.clear(); m_entriesSort.clear();
+    m_fileIndex.clear(); m_fileIndexRoots.clear(); m_fileIndexBuiltMs = 0;
     QSet<QString> seen;
     QStringList dirs=QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
     dirs << QStringLiteral("/usr/share/applications") << QStringLiteral("/var/lib/flatpak/exports/share/applications");
@@ -144,6 +146,21 @@ void AppsModel::reload(){
     std::sort(m_apps.begin(),m_apps.end(),[](const AppEntry&x,const AppEntry&y){return x.name.localeAwareCompare(y.name)<0;});
     for (int i = 0; i < m_apps.size(); ++i)
         if (!m_byExec.contains(m_apps[i].exec)) m_byExec.insert(m_apps[i].exec, i);
+    // Pinned Dock order, resolved once per scan instead of
+    // scanning every app for every pinned bin on each rebuild.
+    m_pinnedIndices.clear();
+    static const QStringList pinned = {
+        QStringLiteral("glass-files"),QStringLiteral("glass-settings"),
+        QStringLiteral("glass-terminal"),QStringLiteral("glass-text"),
+        QStringLiteral("glass-calculator"),QStringLiteral("glass-photos"),
+        QStringLiteral("glass-store"),QStringLiteral("glass-monitor")};
+    for (const QString& bin : pinned)
+        for (int i = 0; i < m_apps.size(); ++i)
+            if (m_apps[i].exec.split(QLatin1Char(' ')).first()
+                    .endsWith(bin)) {
+                m_pinnedIndices.push_back(i);
+                break;
+            }
     endResetModel();
     emit countChanged();
 }
@@ -183,17 +200,31 @@ QVariantList AppsModel::entries() const {
     QVariantList out; out.reserve(order.size());
     for(int i : order){
         const auto& a=m_apps[i];
+        // Precompute the lowercase search fields once per scan.
+        // Search/Launcher used to rebuild and lowercase this
+        // haystack for every app on every keystroke.
+        const QString nameLower=a.name.toLower();
+        const QString keywordsLower=a.keywords.toLower();
+        const QString searchText=(a.name+QLatin1Char(' ')+a.keywords
+            +QLatin1Char(' ')+a.comment+QLatin1Char(' ')
+            +a.categories).toLower();
+        QStringList categoryList=a.categories.split(
+            QLatin1Char(' '),Qt::SkipEmptyParts);
         out.push_back(QVariantMap{{QStringLiteral("index"),i},{QStringLiteral("name"),a.name},
             {QStringLiteral("exec"),a.exec},{QStringLiteral("icon"),a.icon},
             {QStringLiteral("comment"),a.comment},{QStringLiteral("keywords"),a.keywords},
-            {QStringLiteral("categories"),a.categories},{QStringLiteral("terminal"),a.terminal}});
+            {QStringLiteral("categories"),a.categories},{QStringLiteral("terminal"),a.terminal},
+            {QStringLiteral("nameLower"),nameLower},
+            {QStringLiteral("keywordsLower"),keywordsLower},
+            {QStringLiteral("searchText"),searchText},
+            {QStringLiteral("categoryList"),categoryList}});
     }
     m_entriesCache = out; m_entriesSort = sortBy;
     return out;
 }
 QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
     QVariantList out;
-    const QString q=query.trimmed();
+    const QString q=query.trimmed().toLower();
     if(q.isEmpty()||limit<=0) return out;
     QStringList roots;
     for(QStandardPaths::StandardLocation loc:{QStandardPaths::DocumentsLocation,
@@ -249,29 +280,53 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
             }
         }
     }
-    // Bounded walk: depth <= 4, <= 8000 entries scanned, hidden skipped.
-    // Filename match only; no content indexing is claimed anywhere.
-    int scanned=0;
-    const std::function<void(const QString&,int)> walk=[&](const QString& dir,int depth){
-        if(depth>4||scanned>8000||out.size()>=limit) return;
-        const QFileInfoList items=QDir(dir).entryInfoList(
-            QDir::Files|QDir::Dirs|QDir::NoDotAndDotDot|QDir::Readable,QDir::DirsFirst|QDir::Name);
-        for(const QFileInfo& item:items){
-            if(scanned>8000||out.size()>=limit) return;
-            ++scanned;
-            if(item.fileName().startsWith(QLatin1Char('.'))) continue;
-            if(item.fileName().contains(q,Qt::CaseInsensitive)){
-                out.push_back(QVariantMap{{QStringLiteral("name"),item.fileName()},
-                    {QStringLiteral("path"),item.absoluteFilePath()},
-                    {QStringLiteral("detail"),item.absolutePath()},
-                    {QStringLiteral("isDir"),item.isDir()}});
-                if(out.size()>=limit) return;
+    // Bounded filename index, cached for 15 s per root set.
+    // The walk keeps the old contract exactly (depth <= 4,
+    // <= 8,000 entries scanned, hidden skipped, same traversal
+    // order and duplicate roots), but typing now filters the
+    // in-memory index instead of re-walking the home tree and
+    // re-lowercasing every filename on every keystroke. A file
+    // created mid-session appears within the TTL; filename
+    // match only, no content indexing is claimed anywhere.
+    const QString rootsKey=roots.join(QLatin1Char('\n'));
+    const qint64 now=QDateTime::currentMSecsSinceEpoch();
+    if(m_fileIndexRoots!=rootsKey
+            || now-m_fileIndexBuiltMs>=15000){
+        QVector<FileIndexEntry> index;
+        index.reserve(1024);
+        int scanned=0;
+        const std::function<void(const QString&,int)> walk=
+            [&](const QString& dir,int depth){
+            if(depth>4||scanned>8000) return;
+            const QFileInfoList items=QDir(dir).entryInfoList(
+                QDir::Files|QDir::Dirs|QDir::NoDotAndDotDot
+                    |QDir::Readable,
+                QDir::DirsFirst|QDir::Name);
+            for(const QFileInfo& item:items){
+                if(scanned>8000) return;
+                ++scanned;
+                if(item.fileName().startsWith(QLatin1Char('.')))
+                    continue;
+                index.push_back({item.fileName(),
+                                 item.fileName().toLower(),
+                                 item.absoluteFilePath(),
+                                 item.absolutePath(),
+                                 item.isDir()});
+                if(item.isDir())
+                    walk(item.absoluteFilePath(),depth+1);
             }
-            if(item.isDir()) walk(item.absoluteFilePath(),depth+1);
-        }
-    };
-    for(const QString& root:roots){
-        walk(root,0);
+        };
+        for(const QString& root:roots) walk(root,0);
+        m_fileIndex=std::move(index);
+        m_fileIndexRoots=rootsKey;
+        m_fileIndexBuiltMs=now;
+    }
+    for(const FileIndexEntry& item:m_fileIndex){
+        if(!item.nameLower.contains(q)) continue;
+        out.push_back(QVariantMap{{QStringLiteral("name"),item.name},
+            {QStringLiteral("path"),item.path},
+            {QStringLiteral("detail"),item.detail},
+            {QStringLiteral("isDir"),item.isDir}});
         if(out.size()>=limit) break;
     }
     return out;
@@ -409,33 +464,60 @@ static QSet<QString> runningComms(const QSet<QString>& wanted){
     }
     return out;
 }
+namespace {
+QString dockFileStamp(const QString& path){
+    const QFileInfo fi(path);
+    if(!fi.exists()) return QStringLiteral("missing");
+    return QString::number(fi.size())+QLatin1Char('/')
+        +QString::number(fi.lastModified().toMSecsSinceEpoch())
+        +QLatin1Char('/')
+        +QString::number(fi.birthTime().toMSecsSinceEpoch());
+}
+} // namespace
+void AppsModel::refreshRunning(){
+    const QVariantList before=m_dockCache;
+    m_dockDirty=true;
+    if(dock()!=before) emit countChanged();
+}
 QVariantList AppsModel::dock() const {
+    // Pref/recent changes invalidate the cache by file stamp,
+    // so a Settings toggle applies without a timer forcing a
+    // full rebuild (and dock() stays honest when called direct).
+    const QString prefStamp=dockFileStamp(
+        GlassWallpaper::sharedConfigPath());
+    const QString recentStamp=dockFileStamp(QSettings().fileName());
+    if(prefStamp!=m_dockPrefStamp
+            || recentStamp!=m_dockRecentStamp)
+        m_dockDirty=true;
     if (!m_dockDirty) return m_dockCache;
-    // Pinned Dock: first-party Glass apps in macOS-like order, only if installed.
-    static const QStringList pinned = {QStringLiteral("glass-files"),QStringLiteral("glass-settings"),
-        QStringLiteral("glass-terminal"),QStringLiteral("glass-text"),QStringLiteral("glass-calculator"),
-        QStringLiteral("glass-photos"),QStringLiteral("glass-store"),QStringLiteral("glass-monitor")};
-    // Resolve pinned + recent entries through the exec index first,
-    // so the /proc scan knows exactly which comms to look for.
+    // Pinned Dock: first-party Glass apps in macOS-like order,
+    // only if installed (indices resolved in reload()).
     struct Pick { const AppEntry* app; QString bin; bool recent; };
     QVector<Pick> picks; QSet<QString> wanted; QSet<QString> pinnedExecs;
-    for (const QString& bin : pinned)
-        for (const auto& a : m_apps)
-            if (a.exec.split(QLatin1Char(' ')).first().endsWith(bin)) {
-                pinnedExecs.insert(a.exec);
-                picks.push_back({&a, bin, false}); wanted.insert(bin);
-                break;
-            }
-    const QVariant pref = GlassWallpaper::sharedGet(
-        QStringLiteral(
-            "customize/desktop-dock-show-suggested-and-recent-apps-in-dock"),
-        QVariant());
-    const bool showRecent = !pref.isValid() || pref.toBool()
-        || pref.toString() == QLatin1String("true")
-        || pref.toString() == QLatin1String("1");
-    if (showRecent) {
-        const QStringList recent = QSettings().value(
+    for (int i : m_pinnedIndices) {
+        const AppEntry& a = m_apps[i];
+        const QString bin = a.exec.split(QLatin1Char(' ')).first()
+                                .section(QLatin1Char('/'), -1);
+        pinnedExecs.insert(a.exec);
+        picks.push_back({&a, bin, false}); wanted.insert(bin);
+    }
+    if(prefStamp!=m_dockPrefStamp){
+        m_dockPrefStamp=prefStamp;
+        const QVariant pref = GlassWallpaper::sharedGet(
+            QStringLiteral(
+                "customize/desktop-dock-show-suggested-and-recent-apps-in-dock"),
+            QVariant());
+        m_dockShowRecent = !pref.isValid() || pref.toBool()
+            || pref.toString() == QLatin1String("true")
+            || pref.toString() == QLatin1String("1");
+    }
+    if(recentStamp!=m_dockRecentStamp){
+        m_dockRecentStamp=recentStamp;
+        m_dockRecentExecs=QSettings().value(
             QStringLiteral("dock/recentExecs")).toStringList();
+    }
+    if (m_dockShowRecent) {
+        const QStringList& recent = m_dockRecentExecs;
         int added = 0;
         for (const QString& exec : recent) {
             if (added >= 3 || pinnedExecs.contains(exec)) continue;

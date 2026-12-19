@@ -38,10 +38,10 @@ public:
     // "" when unresolved. Notification app_icon is a NAME, not a
     // path; QML must resolve it here instead of showing a bell.
     Q_INVOKABLE QString resolveIconName(const QString& icon) { return resolveIcon(icon); }
-    // Invalidate the cached Dock list (running dots / recents) and
-    // tell QML to re-read it. dock() itself is cached: QML binds it
-    // from several places and each uncached call re-scanned /proc.
-    Q_INVOKABLE void refreshRunning() { m_dockDirty = true; emit countChanged(); }
+    // Re-check running dots / recents. Emits only when the Dock
+    // list actually changed, so the 3 s timer no longer rebuilds
+    // QML delegates (and re-reads prefs) on every tick.
+    Q_INVOKABLE void refreshRunning();
     QVariantList dock() const;
     // Snapshot for search/launcher JS: [{index,name,exec,icon,comment,keywords,categories,terminal}]
     Q_INVOKABLE QVariantList entries() const;
@@ -77,10 +77,29 @@ private:
     // Settings > Desktop & Dock > Show suggested and recent apps:
     // execs this shell launched, newest first, shell-local store.
     void recordRecent(const QString& exec);
+    struct FileIndexEntry {
+        QString name;
+        QString nameLower;
+        QString path;
+        QString detail;
+        bool isDir = false;
+    };
     QVector<AppEntry> m_apps;
+    // Bounded filename index for Search: the same depth/entry
+    // caps and traversal order as the old per-keystroke walk,
+    // rebuilt at most every 15 s for a given root set. Typing
+    // filters memory instead of re-walking up to 8,000 entries.
+    mutable QVector<FileIndexEntry> m_fileIndex;
+    mutable QString m_fileIndexRoots;
+    mutable qint64 m_fileIndexBuiltMs = 0;
     QHash<QString,int> m_byExec;      // exec -> m_apps index
+    QVector<int> m_pinnedIndices;     // resolved once per scan
     mutable QVariantList m_dockCache;
     mutable bool m_dockDirty = true;
+    mutable QString m_dockPrefStamp;
+    mutable bool m_dockShowRecent = true;
+    mutable QString m_dockRecentStamp;
+    mutable QStringList m_dockRecentExecs;
     mutable QVariantList m_entriesCache;
     mutable QString m_entriesSort;
     int m_trashCount = 0;
