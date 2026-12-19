@@ -9,7 +9,9 @@
 // Views: list / columns (Miller) / gallery, persisted. Tags are real
 // and travel with the file: stored in the `user.glass.tags` extended
 // attribute (comma-joined), with a QSettings index of tagged paths so
-// the sidebar can list/filter tags without scanning the whole disk.
+// the sidebar can list/filter tags without scanning the whole disk;
+// "Find Tags on This Computer" (src/tagscan.*) walks home + mounted
+// volumes on demand to discover tagged items the index never saw.
 // The xattr is the source of truth; the index is verified against it
 // and pruned. Filesystems without user xattrs surface the exact OS
 // error instead of pretending the tag saved.
@@ -22,6 +24,10 @@ class FilesModel : public QAbstractListModel {
     Q_PROPERTY(QString viewMode READ viewMode WRITE setViewMode NOTIFY viewModeChanged)
     Q_PROPERTY(QString tagFilter READ tagFilter NOTIFY pathChanged)
     Q_PROPERTY(QStringList allTags READ allTags NOTIFY tagsChanged)
+    // Disk-wide tag discovery (src/tagscan.*): true while the
+    // background walk runs. One scan at a time across all panes.
+    Q_PROPERTY(bool tagScanRunning READ tagScanRunning
+               NOTIFY tagScanRunningChanged)
     Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY pathChanged)
     Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY pathChanged)
     Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
@@ -103,6 +109,18 @@ public:
     Q_INVOKABLE bool setTagsForRow(int row, const QStringList& tags);
     Q_INVOKABLE void showTag(const QString& tag); // model = tagged files
     Q_INVOKABLE void clearTag();
+    // Find tagged items the index does not know yet: walk the home
+    // folder and mounted volumes (not the root filesystem) off the
+    // UI thread, reading the real xattr, then union the finds into
+    // the index — known paths are never removed by a scan, however
+    // incomplete, and the completion notice states the scope, any
+    // cap that stopped the walk, and unreadable folders. Trash and
+    // the cache are excluded. Returns false when a scan is already
+    // running. tagScanFinished reports (found, newly indexed,
+    // truncated) once the merge has landed.
+    bool tagScanRunning() const;
+    Q_INVOKABLE bool findTagsOnThisComputer();
+    Q_INVOKABLE void cancelTagScan();
     // Saved searches. saveSearch scopes to the folder this pane is
     // showing (refused in Recents/tag/saved views, which have no
     // folder of their own); updateSavedSearch keeps the original
@@ -214,10 +232,17 @@ signals:
     void clipboardChanged(); void error(const QString& message);
     void undoChanged(); void notice(const QString& message);
     void dualPaneChanged(); void savedSearchesChanged();
+    void tagScanRunningChanged();
+    void tagScanFinished(int found, int added, bool truncated);
 private:
     void reload();
     void rebuildTagIndex(); // verify index vs xattrs, prune, recompute allTags
     static QStringList readTags(const QString& path);
+    // Merge one finished scan into the shared index and report it
+    // (runs on the UI thread; the walk itself does not).
+    void finishTagScan(const QStringList& found, bool truncated,
+                       bool cancelled, int unreadableDirs,
+                       const QStringList& missingRoots);
     QDir m_dir;
     QFileInfoList m_entries;
     QString m_filter;
