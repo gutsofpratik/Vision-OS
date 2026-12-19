@@ -138,3 +138,29 @@ Verified: tests/run-subtask-test.sh ALL PASS (26 checks, 8
 new). Still missing: notification daemon, sync, NL in the
 inspector title field, location phrases, subtasks on a
 not-yet-saved reminder (labelled).
+
+Notification daemon (Dec 19, 2026): `glass-remindd` (daemon/)
+closes the long-standing "notification daemon" gap above. It reads
+the same reminders.json (never writes it), watches it debounced,
+and fires org.freedesktop.Notifications with Snooze 10 min /
+Dismiss while the app is closed: at the due moment (date-only dues
+anchor 09:00 local), an additional early notification when `early`
+is set, and open subtasks at their own due moment naming the
+parent. Overdue at-due alerts fire within a 24 h grace window,
+older ones baseline silently (no first-run storm); delivery
+failure retries 3x and is recorded, never faked. Systemd user
+unit (WantedBy=default.target) + 90-glass-reminders.preset
+(enabled by default, per-user opt-out) + D-Bus activation
+(org.glassos.RemindersDaemon) install with the package. The
+inspector caption now labels honestly whether the service is
+running (ListNames check, never activates it). No Complete action
+(the app's in-memory persist would clobber it) and no location
+reminders (no geofence backend) — both labelled in daemon/README.
+Verified: tests/run-daemon-test.sh ALL PASS (early/at-due/
+overdue/subtask fire, snooze refires, restart dedupes, done/
+no-due/stale/invalid silent, reminders.json byte-identical),
+existing nl/reorder/smartlist/subtask suites green, standalone
+daemon CMake build + install tree, backend QtDBus compile.
+Still missing: sync, NL in the inspector title field, location
+reminders, subtasks on a not-yet-saved reminder (labelled),
+ISO/session notification-server wiring (parent/packaging).
