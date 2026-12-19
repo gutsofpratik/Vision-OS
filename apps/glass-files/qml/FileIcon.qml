@@ -33,16 +33,25 @@ Item {
     readonly property string kindIcon: {
         if (kind === "Image") return "gallery"
         if (kind === "Audio") return "music"
-        if (kind === "Video") return "play"
+        if (kind === "Video") return "film"
         if (kind === "Archive") return "archive"
         if (kind === "Application") return "grid"
+        if (kind === "PDF Document") return "document"
+        if (kind === "Spreadsheet") return "spreadsheet"
+        if (kind === "Presentation") return "presentation"
+        if (kind === "Code") return "code"
+        if (kind === "Design") return "pen"
+        if (kind === "Font") return "font"
+        if (kind === "Book") return "book"
+        if (kind === "Disk Image") return "disc"
+        if (kind === "Document") return "document"
+        if (kind === "Text") return "note"
         return ""
     }
-    readonly property string glyph: {
-        if (kind === "Code") return "</>"
-        if (kind === "Font") return "Aa"
-        return ext.length > 0 && ext.length <= 4 ? ext.toUpperCase() : ""
-    }
+    // Extension text only when no kind glyph exists (unknown kinds);
+    // known kinds read by icon + band colour at every size.
+    readonly property string glyph:
+        ext.length > 0 && ext.length <= 4 ? ext.toUpperCase() : ""
     // Folder: back tab + front face with top highlight
     Item {
         anchors.fill: parent; visible: root.isDir

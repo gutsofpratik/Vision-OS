@@ -910,10 +910,9 @@ Flickable {
                             visible: trFrom.text === ""
                             color: Theme.muted; font.family: Theme.font
                             font.pixelSize: Theme.fontSize } }
-                    Text { text: "→"; color: Theme.muted
-                           anchors.verticalCenter: parent.verticalCenter
-                           font.family: Theme.font
-                           font.pixelSize: Theme.fontSize }
+                    GlassIcon { name: "chevron-right"; width: 14; height: 14
+                           color: Theme.muted
+                           anchors.verticalCenter: parent.verticalCenter }
                     Rectangle { width: 220; height: 32; radius: 9
                         color: Theme.capsule
                         border.color: Theme.hairline; border.width: 1

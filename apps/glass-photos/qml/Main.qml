@@ -2082,14 +2082,12 @@ GlassWindow {
                                                color: Theme.text
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize }
-                                        Text { anchors.right: parent.right
+                                        GlassIcon { anchors.right: parent.right
                                                anchors.rightMargin: 10
                                                anchors.verticalCenter:
                                                    parent.verticalCenter
-                                               text: "×"
-                                               color: Theme.muted
-                                               font.family: Theme.font
-                                               font.pixelSize: Theme.fontSize }
+                                               name: "x"; width: 12; height: 12
+                                               color: Theme.muted }
                                         MouseArea { anchors.fill: parent
                                             Accessible.role: Accessible.Button
                                             Accessible.name: qsTr(

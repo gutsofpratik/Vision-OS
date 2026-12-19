@@ -918,14 +918,14 @@ GlassWindow {
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.callout }
         MenuRow { visible: win.selectedShut(); label: qsTr("Unlock Note…")
-                  icon: "lock"
+                  icon: "unlock"
                   onPicked: { win.menuOpen = ""; win.openPassword("unlock") } }
-        MenuRow { label: qsTr("Mail Note"); icon: "share"
+        MenuRow { label: qsTr("Mail Note"); icon: "mail"
                   enabledRow: !win.selectedShut()
                   onPicked: { win.menuOpen = ""; win.flushSave()
                               win.reportResult(Notes.mailNote(win.selectedId),
                                                qsTr("Opening Mail…")) } }
-        MenuRow { label: qsTr("Email as PDF…"); icon: "file"
+        MenuRow { label: qsTr("Email as PDF…"); icon: "mail"
                   enabledRow: !win.selectedShut()
                   onPicked: { win.menuOpen = ""; win.flushSave()
                               win.reportResult(Notes.emailNotePdf(win.selectedId),
@@ -940,7 +940,7 @@ GlassWindow {
                text: qsTr("Export"); color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.subhead
                font.weight: Font.DemiBold }
-        MenuRow { label: qsTr("Export as PDF…"); icon: "download"
+        MenuRow { label: qsTr("Export as PDF…"); icon: "share"
                   enabledRow: !win.selectedShut()
                   onPicked: { win.menuOpen = ""; win.startExport("pdf") } }
         MenuRow { label: qsTr("Export as Markdown…"); icon: "note"
@@ -986,7 +986,7 @@ GlassWindow {
                   onPicked: { win.menuOpen = ""; win.flushSave()
                               win.openPassword("set") } }
         MenuRow { visible: win.selectedShut()
-                  label: qsTr("Unlock Note…"); icon: "lock"
+                  label: qsTr("Unlock Note…"); icon: "unlock"
                   onPicked: { win.menuOpen = ""; win.openPassword("unlock") } }
         MenuRow { visible: win.selectedLocked() && !win.selectedShut()
                   label: qsTr("Lock Now"); icon: "lock"

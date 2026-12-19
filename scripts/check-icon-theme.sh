@@ -22,7 +22,8 @@ DEST=$(mktemp -d "$PWD/build/tmp/icon-theme-check.XXXXXX")
 trap 'rm -rf "$DEST"' EXIT
 bash packaging/glass-icon-theme/install-theme.sh \
   "$UPSTREAM" "$DEST/icons" \
-  assets/icon-theme-src/aliases.tsv >/dev/null
+  assets/icon-theme-src/aliases.tsv \
+  assets/system-icons/phosphor >/dev/null
 fail=0
 check() { # path description
   if [ -e "$1" ]; then echo "ok   $2"; else echo "MISS $2 ($1)"; fail=1; fi
@@ -103,6 +104,29 @@ for p in places/scalable/folder.svg places/scalable/folder-download.svg \
          status/symbolic/network-wireless-symbolic.svg; do
   check "$DEST/icons/MacTahoe/$p" "theme $p"
 done
+# Vision symbolic theme (Phosphor): index, licence, currentColor
+# recolouring, and the expanded freedesktop coverage
+check "$DEST/icons/Vision/index.theme" "Vision index.theme"
+check "$DEST/icons/Vision/LICENSE" "Vision LICENSE (MIT)"
+for p in status/symbolic/network-wireless-signal-excellent-symbolic.svg \
+         status/symbolic/weather-storm-symbolic.svg \
+         status/symbolic/weather-snow-symbolic.svg \
+         status/symbolic/microphone-sensitivity-muted-symbolic.svg \
+         actions/symbolic/document-new-symbolic.svg \
+         actions/symbolic/media-record-symbolic.svg \
+         devices/symbolic/audio-headphones-symbolic.svg \
+         places/symbolic/folder-videos-symbolic.svg \
+         categories/symbolic/preferences-system-symbolic.svg \
+         apps/symbolic/office-spreadsheet-symbolic.svg; do
+  check "$DEST/icons/Vision/$p" "Vision $p"
+done
+if grep -rq '#ffffff' "$DEST/icons/Vision" --include='*.svg'; then
+  echo "MISS Vision symbolic still placeholder-white (want currentColor)"
+  fail=1
+else echo "ok   Vision symbolic currentColor"; fi
+vision_n=$(find "$DEST/icons/Vision" -name '*-symbolic.svg' | wc -l)
+echo "Vision symbolic icons: $vision_n (expect >= 100)"
+[ "$vision_n" -ge 100 ] || fail=1
 check "$DEST/icons/MacTahoe-dark/places/scalable/user-trash.svg" "dark trash"
 check "$DEST/icons/MacTahoe-dark/places/scalable/user-trash-full.svg" \
   "dark trash full"

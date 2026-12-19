@@ -1277,9 +1277,8 @@ Flickable {
             Rectangle { width: 152; height: 95; radius: 12
                 color: Theme.capsule
                 border.color: Theme.hairline; border.width: 1
-                Text { anchors.centerIn: parent; text: "+"
-                    color: Theme.muted; font.family: Theme.font
-                    font.pixelSize: 30 }
+                GlassIcon { anchors.centerIn: parent; name: "plus"
+                    width: 30; height: 30; color: Theme.muted }
                 MouseArea { anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
                     onClicked: { root.wpTarget = wpk.which
@@ -2443,10 +2442,8 @@ Flickable {
                         anchors.right: parent.right
                         color: Theme.capsule
                         border.color: Theme.hairline; border.width: 1
-                Text { anchors.centerIn: parent; text: "?"
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.fontSize
-                       font.weight: Font.DemiBold }
+                GlassIcon { anchors.centerIn: parent; name: "help"
+                       width: 15; height: 15; color: Theme.muted }
                 MouseArea { anchors.fill: parent
                             onClicked: root.helpOpen = !root.helpOpen }
                 Accessible.role: Accessible.Button

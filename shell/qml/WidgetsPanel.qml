@@ -65,8 +65,8 @@ Window {
         if (c.indexOf("snow") >= 0 || c.indexOf("sleet") >= 0) return "snow"
         if (c.indexOf("rain") >= 0 || c.indexOf("drizzle") >= 0
                 || c.indexOf("shower") >= 0) return "rain"
-        if (c.indexOf("cloud") >= 0 || c.indexOf("overcast") >= 0
-                || c.indexOf("fog") >= 0 || c.indexOf("mist") >= 0) return "cloud"
+        if (c.indexOf("fog") >= 0 || c.indexOf("mist") >= 0) return "fog"
+        if (c.indexOf("cloud") >= 0 || c.indexOf("overcast") >= 0) return "cloud"
         if (c.indexOf("clear") >= 0 || c.indexOf("sun") >= 0) return "sun"
         return "cloud"
     }

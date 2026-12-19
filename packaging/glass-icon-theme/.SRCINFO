@@ -1,7 +1,7 @@
 pkgbase = glass-icon-theme
 	pkgdesc = Vision OS icon theme (MacTahoe upstream, GPL-3.0, org.glassos aliases)
 	pkgver = 0.1.0
-	pkgrel = 7
+	pkgrel = 8
 	url = https://github.com/vinceliuice/MacTahoe-icon-theme
 	arch = any
 	options = !strip

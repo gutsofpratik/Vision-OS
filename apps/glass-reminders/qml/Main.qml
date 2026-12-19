@@ -1870,7 +1870,7 @@ GlassWindow {
                                           Behavior on opacity { NumberAnimation {
                                               duration: Theme.fadeMs } }
                                         GlassIconButton {
-                                            icon: "star"
+                                            icon: "flag"
                                             label: subRow.modelData.flagged
                                                 ? qsTr("Unflag subtask")
                                                 : qsTr("Flag subtask")
@@ -2082,7 +2082,7 @@ GlassWindow {
                         Row { anchors.left: parent.left; anchors.leftMargin: 12
                               anchors.verticalCenter: parent.verticalCenter
                               spacing: 8
-                            GlassIcon { name: "star"; width: 16; height: 16
+                            GlassIcon { name: "flag"; width: 16; height: 16
                                         color: "#ff9f0a"
                                         anchors.verticalCenter: parent.verticalCenter }
                             Text { text: qsTr("Flagged"); color: Theme.text

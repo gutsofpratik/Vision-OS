@@ -124,7 +124,7 @@ GlassSidebar {
                     { kind: "downloads", label: qsTr("Downloads"), icon: "download" },
                     { kind: "pictures", label: qsTr("Pictures"), icon: "gallery" },
                     { kind: "music", label: qsTr("Music"), icon: "music" },
-                    { kind: "movies", label: qsTr("Movies"), icon: "play" } ]
+                    { kind: "movies", label: qsTr("Movies"), icon: "film" } ]
                 delegate: DropRow { required property var modelData
                     label: modelData.label; icon: modelData.icon
                     dest: root.model.standardPath(modelData.kind)
