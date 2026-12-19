@@ -1031,3 +1031,69 @@ clean; qmlformat parse ok on touched panes, qmllint only
 pre-existing missing-import noise. Not verified against a
 real iPhone/Mac AirPlay client or a real uxplay install —
 that check is still owed on hardware.
+
+## Dec 19, 2026 — pending info rows become real detection (Task A)
+
+Six of the seven `def="Backend pending"` info rows in
+Team1PersonalPane/Team1InputPane are now `realInfo` backed by
+`PersonalInput` (pending info rows: 7 → 1). No fakes: each row
+reports what is actually on this computer and names what does
+not exist.
+
+- **General > Startup Disk > Target disk mode** reads
+  `/sys/class/udc`: absent/empty says no USB gadget controller
+  and the disk cannot be shared; a present controller is named
+  and explicitly not claimed as a working/configured target
+  disk mode (no gadget is configured here).
+- **General > Vision Care & Warranty > Check coverage… /
+  Repair & service options** read the same proof-of-purchase
+  file in `Documents/Vision Care` as the coverage row, plus
+  hostname and the DMI serial, and state that no Vision Care
+  backend or service network exists — cover is not verified,
+  and repair goes through the seller/manufacturer with the
+  proof + serial.
+- **General > AutoFill & Passwords > Set up AutoFill…** is a
+  summary read back from the shared store
+  (`customize/autofill-*`: manager, passkeys/cards/contact,
+  verification-code policy, plus the real kwalletrc passwords
+  toggle); changing a toggle/picker re-reads it immediately.
+  The **Password manager** picker is now respected by
+  **Open Passwords…** (and the Passwords & Keys
+  import/export/security rows sharing that action): Glass
+  Passwords launches `glass-passwords` when installed and
+  fails honestly, with no silent fallback, when it is not;
+  System keyring opens kwalletmanager/seahorse/gnome-secrets
+  as before. Passkey/card/contact filling still has no
+  consumer and per-app AutoFill choices are not implemented —
+  the row detail says so.
+- **Passwords & Keys > Share passwords with family / groups**
+  states the vault is per-user and nothing is shared, and
+  counts other local accounts from `/etc/passwd`
+  (uid ≥ 1000, nobody and the current user excluded).
+- **Accessibility > Accessibility Shortcut > Shortcut**
+  describes the mechanism the shell actually implements:
+  Search › "Open Accessibility Shortcuts", plus the menu-bar
+  Accessibility icon when that Menu Bar row is on (read from
+  the shared store). No triple-press power key or
+  Option–Command–F5 binding exists, and the row says so
+  instead of claiming one.
+
+Still honestly pending: the last pending info row, Backup >
+Exclude folders… (snapper snapshots the whole root volume),
+plus the labelled pending toggles/pickers (AutoFill
+passkeys/cards/contact/verification-code filling, voice
+control/head pointer/live captions/dictation, headphone
+accommodations, fn-key rows, watch/phone unlock, trackpad
+click pressure/force click, Spaces MRU, minimise-into-icon /
+hold-Option tiling, Contacts/Reminders/Notes sync checks).
+Verification: tests/run-pending-info-test.sh 22/22 (fixture
+UDC/DMI/passwd/proof trees, shared-store edits re-read,
+stub glass-passwords/kwalletmanager6 markers incl. absent-
+binary and unknown-manager honest failures with no fallback);
+glass-settings builds clean in build/glass-settings (no
+compiler warnings); qmllint on Team1PersonalPane +
+Team1InputPane shows only the 2 known baseline warnings
+(Qt.callLater, QUrl toString), none new. Not verified on
+hardware with a real USB gadget controller — presence
+detection is fixture-tested only, and no target-disk gadget
+is configured by this pass.
