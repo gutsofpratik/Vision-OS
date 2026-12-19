@@ -28,8 +28,12 @@ public:
     QString error() const { return m_error; }
     QVariantList history() const { return m_history; }
     QVariantList favourites() const { return m_favourites; }
-    // Languages: "en", "hi", "mr". Returns {result, roman, known, total,
-    // words:[{source,target,roman,known}], unknown:[...]}. Hindi/Marathi
+    // Languages: "en", "hi", "mr". Returns {result, roman, known,
+    // total, derived, words:[{source,target,roman,known,derived}],
+    // unknown:[...]}. English contractions expand first (don't ->
+    // do not); derived forms (books, reading) match via a root
+    // word the dictionary contains and are flagged derived, with
+    // the root's gloss — no inflection is invented. Hindi/Marathi
     // input may also be typed in romanised form (namaste, dhanyavaad)
     // when translating from hi/mr.
     Q_INVOKABLE QVariant translateEx(const QString& text, const QString& from,
