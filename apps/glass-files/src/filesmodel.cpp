@@ -1,4 +1,5 @@
 #include "filesmodel.h"
+#include "archivebrowse.h"
 #include "contentsniff.h"
 #include "filekind.h"
 #include "grouping.h"
@@ -108,6 +109,10 @@ static QString humanSize(const QFileInfo& fi) {
     if (fi.isDir()) return QStringLiteral("—");
     if (fi.size() == 1) return QStringLiteral("1 byte");
     return QLocale().formattedDataSize(fi.size());
+}
+static QString humanBytes(qint64 bytes) {
+    if (bytes == 1) return QStringLiteral("1 byte");
+    return QLocale().formattedDataSize(bytes);
 }
 
 // A broken symlink still occupies its name: QFileInfo::exists()
@@ -277,19 +282,41 @@ QHash<int, QByteArray> FilesModel::roleNames() const {
 QVariant FilesModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() >= m_entries.size()) return {};
     const QFileInfo& fi = m_entries.at(index.row());
+    // Archive rows are synthetic paths; the entry carries the
+    // facts (folder-ness, size, date) the filesystem cannot.
+    const ArchiveBrowse::Entry* v = virtualFor(fi);
     switch (role) {
     case NameRole: return fi.fileName();
-    case DisplayNameRole: return displayNameFor(fi);
+    case DisplayNameRole: return v ? fi.fileName() : displayNameFor(fi);
     case PathRole: return fi.absoluteFilePath();
-    case IsDirRole: return fi.isDir();
-    case SizeRole: return humanSize(fi);
-    case ModifiedRole: return fi.lastModified().toString("d MMM yyyy, h:mm AP");
+    case IsDirRole: return v ? v->isDir : fi.isDir();
+    case SizeRole:
+        return v ? (v->isDir ? QStringLiteral("—")
+                             : humanBytes(v->size))
+                 : humanSize(fi);
+    case ModifiedRole:
+        return v ? (v->modified.isValid()
+                        ? v->modified.toString("d MMM yyyy, h:mm AP")
+                        : QStringLiteral("—"))
+                 : fi.lastModified().toString("d MMM yyyy, h:mm AP");
     case SuffixRole: return fi.suffix();
-    case IsImageRole: return isImageEntry(fi);
-    case TagsRole: return readTags(fi.absoluteFilePath());
-    case KindRole: return kindOf(fi);
-    case IconUrlRole: return iconUrlForEntry(fi);
-    case SizeBytesRole: return fi.isDir() ? qint64(-1) : fi.size();
+    case IsImageRole:
+        return v ? (!v->isDir && isImageSuffix(fi.suffix()))
+                 : isImageEntry(fi);
+    case TagsRole:
+        return v ? QStringList() : readTags(fi.absoluteFilePath());
+    case KindRole:
+        return v ? (v->isSymlink ? tr("Alias")
+                                 : FileKind::kindFor(fi.fileName(),
+                                                     fi.suffix(),
+                                                     v->isDir))
+                 : kindOf(fi);
+    case IconUrlRole:
+        return v ? iconUrlFor(fi.fileName(), v->isDir)
+                 : iconUrlForEntry(fi);
+    case SizeBytesRole:
+        return v ? (v->isDir ? qint64(-1) : v->size)
+                 : (fi.isDir() ? qint64(-1) : fi.size());
     case GroupRole:
         return groupLabelFor(fi, QDateTime::currentDateTime());
     case GroupStartRole: {
@@ -337,7 +364,336 @@ static QVariantMap savedSearchMap(const SavedSearch::Criteria& c) {
     m[QStringLiteral("summary")] = SavedSearch::summary(c);
     return m;
 }
+
+// ---- Archive browsing (read-only folders) -----------------------
+// One listing cache for every pane: walking in/out of inner
+// folders, searching and sorting must never re-list (a tar.gz
+// listing decompresses the whole archive). Keyed by path and
+// verified against size+mtime, so a replaced archive re-lists.
+struct CachedListing {
+    qint64 size = -1;
+    qint64 mtime = -1;
+    ArchiveBrowse::Listing listing;
+};
+static QHash<QString, CachedListing>& listingCache() {
+    static QHash<QString, CachedListing> cache;
+    return cache;
+}
+static ArchiveBrowse::Listing listingFor(const QString& archive) {
+    const QFileInfo fi(archive);
+    const qint64 mtime = fi.lastModified().toMSecsSinceEpoch();
+    auto& cache = listingCache();
+    const auto it = cache.constFind(archive);
+    if (it != cache.constEnd() && it->size == fi.size()
+        && it->mtime == mtime)
+        return it->listing;
+    ArchiveBrowse::Listing listing =
+        ArchiveBrowse::listArchive(archive);
+    if (listing.ok) {
+        if (cache.size() > 8) cache.clear();
+        cache.insert(archive, {fi.size(), mtime, listing});
+    }
+    return listing;
+}
+bool FilesModel::splitArchivePath(const QString& path,
+                                  QString* archive,
+                                  QString* inner) {
+    const QString clean = QDir::cleanPath(path);
+    if (!clean.startsWith(QLatin1Char('/'))) return false;
+    const QStringList segs =
+        clean.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    QString prefix;
+    for (int i = 0; i < segs.size(); ++i) {
+        prefix += QLatin1Char('/') + segs.at(i);
+        // The first archive file on the path owns everything
+        // below it: "/a/b.zip/c.zip/d" is c.zip/d inside b.zip,
+        // never a real folder. A folder merely named *.zip is
+        // not a file and does not count.
+        if (ArchiveBrowse::isArchiveName(segs.at(i))
+            && QFileInfo(prefix).isFile()) {
+            if (archive) *archive = prefix;
+            if (inner)
+                *inner = segs.mid(i + 1).join(QLatin1Char('/'));
+            return true;
+        }
+    }
+    return false;
+}
+const ArchiveBrowse::Entry* FilesModel::virtualFor(
+        const QFileInfo& fi) const {
+    if (!inArchive()) return nullptr;
+    const auto it = m_virtual.constFind(fi.absoluteFilePath());
+    return it == m_virtual.constEnd() ? nullptr : &it.value();
+}
+const ArchiveBrowse::Entry* FilesModel::archiveEntry(
+        const QString& inner) const {
+    for (const ArchiveBrowse::Entry& e : m_archiveAll)
+        if (e.path == inner) return &e;
+    return nullptr;
+}
+void FilesModel::leaveArchive() {
+    m_archivePath.clear();
+    m_archiveInner.clear();
+    m_archiveAll.clear();
+    m_virtual.clear();
+    m_archiveTruncated = false;
+    m_archiveCrumbs.clear();
+    m_archiveStampSize = -1;
+    m_archiveStampMtime = -1;
+}
+QString FilesModel::currentLocation() const { return path(); }
+bool FilesModel::enterArchive(const QString& archive,
+                              const QString& inner,
+                              const QStringList& crumbs) {
+    const ArchiveBrowse::Listing listing = listingFor(archive);
+    if (!listing.ok) {
+        emit error(listing.error);
+        return false;
+    }
+    if (!inner.isEmpty()) {
+        bool isFolder = false;
+        for (const ArchiveBrowse::Entry& e : listing.entries)
+            if (e.path == inner && e.isDir) isFolder = true;
+        if (!isFolder) {
+            emit error(tr("%1 is not a folder inside %2.")
+                           .arg(QFileInfo(inner).fileName(),
+                                QFileInfo(archive).fileName()));
+            return false;
+        }
+    }
+    const bool sameArchive = archive == m_archivePath;
+    m_archivePath = archive;
+    m_archiveInner = inner;
+    m_archiveAll = listing.entries;
+    m_archiveTruncated = listing.truncated;
+    const QFileInfo fi(archive);
+    m_archiveStampSize = fi.size();
+    m_archiveStampMtime = fi.lastModified().toMSecsSinceEpoch();
+    if (!crumbs.isEmpty()) m_archiveCrumbs = crumbs;
+    else if (!sameArchive) m_archiveCrumbs.clear();
+    m_dir = fi.absoluteDir();
+    m_tagFilter.clear();
+    m_special.clear();
+    m_activeSavedSearch.clear();
+    reload();
+    return true;
+}
+bool FilesModel::applyLocation(const QString& location) {
+    QString archive, inner;
+    if (splitArchivePath(location, &archive, &inner))
+        return enterArchive(archive, inner);
+    QDir next(location);
+    if (!next.exists()) {
+        emit error(tr("That folder does not exist: %1").arg(location));
+        return false;
+    }
+    leaveArchive();
+    m_dir = next;
+    m_tagFilter.clear();
+    m_special.clear();
+    m_activeSavedSearch.clear();
+    reload();
+    return true;
+}
+static bool anyArchiveEntry(const QStringList& paths,
+                            QString* archiveOut = nullptr) {
+    for (const QString& path : paths) {
+        QString archive;
+        // Same split as FilesModel::splitArchivePath, duplicated
+        // because that helper is private to the model.
+        const QString clean = QDir::cleanPath(path);
+        const QStringList segs =
+            clean.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+        QString prefix;
+        bool hit = false;
+        for (int i = 0; i < segs.size() && !hit; ++i) {
+            prefix += QLatin1Char('/') + segs.at(i);
+            if (ArchiveBrowse::isArchiveName(segs.at(i))
+                && QFileInfo(prefix).isFile()
+                && i + 1 < segs.size()) {
+                archive = prefix;
+                hit = true;
+            }
+        }
+        if (hit) {
+            if (archiveOut) *archiveOut = archive;
+            return true;
+        }
+    }
+    return false;
+}
+bool FilesModel::refuseInArchive(const QString& verb) {
+    if (!inArchive()) return false;
+    emit error(tr("Archives are read-only in Files — extract "
+                  "%1 first to %2.")
+                   .arg(archiveName(), verb));
+    return true;
+}
+QStringList FilesModel::archiveBaseCrumbs(
+        const QString& archive) const {
+    if (archive == m_archivePath && !m_archiveCrumbs.isEmpty())
+        return m_archiveCrumbs;
+    QStringList out;
+    out << tr("Computer") << QStringLiteral("/");
+    QString acc;
+    for (const QString& seg : archive.split(QLatin1Char('/'),
+                                            Qt::SkipEmptyParts)) {
+        acc += QLatin1Char('/') + seg;
+        out << seg << acc;
+    }
+    return out;
+}
+QString FilesModel::extractEntryToTemp(
+        const QString& archive, const ArchiveBrowse::Entry& entry,
+        qint64 maxBytes, QString* errorOut) const {
+    auto fail = [&](const QString& why) {
+        if (errorOut) *errorOut = why;
+        return QString();
+    };
+    if (entry.isDir || entry.isSymlink || entry.isSpecial
+        || entry.encrypted)
+        return fail(ArchiveBrowse::extractEntry(archive, entry, 0)
+                        .error);
+    const QFileInfo afi(archive);
+    const QString key = QString::fromLatin1(
+        QCryptographicHash::hash(
+            (archive + QLatin1Char('|')
+             + QString::number(afi.size()) + QLatin1Char('|')
+             + QString::number(
+                   afi.lastModified().toMSecsSinceEpoch())
+             + QLatin1Char('|') + entry.path)
+                .toUtf8(),
+            QCryptographicHash::Sha256)
+            .toHex());
+    const QString dir = QStandardPaths::writableLocation(
+                            QStandardPaths::CacheLocation)
+        + QStringLiteral("/glass-files-archive/") + key;
+    const QString dst =
+        QDir(dir).filePath(QFileInfo(entry.path).fileName());
+    if (QFileInfo(dst).isFile()
+        && QFileInfo(dst).size() == entry.size)
+        return dst;
+    const ArchiveBrowse::Extracted got =
+        ArchiveBrowse::extractEntry(archive, entry, maxBytes);
+    if (!got.ok) return fail(got.error);
+    if (got.truncated)
+        return fail(tr("%1 is larger than %2 inside %3 — "
+                       "extract the archive to open it.")
+                        .arg(QFileInfo(entry.path).fileName(),
+                             humanBytes(maxBytes),
+                             afi.fileName()));
+    if (!QDir().mkpath(dir))
+        return fail(tr("Could not create a temporary folder "
+                       "for %1.")
+                        .arg(QFileInfo(entry.path).fileName()));
+    // Write beside then rename, so a half-written copy is never
+    // mistaken for the cached whole one. The name on disk is
+    // only the entry's basename inside our own cache folder:
+    // the archive's path never steers the write (no zip-slip).
+    const QString tmp = dst + QStringLiteral(".part");
+    QFile f(tmp);
+    if (!f.open(QIODevice::WriteOnly)
+        || f.write(got.data) != got.data.size()) {
+        QFile::remove(tmp);
+        return fail(tr("Could not write a temporary copy of %1.")
+                        .arg(QFileInfo(entry.path).fileName()));
+    }
+    f.close();
+    QFile::setPermissions(tmp, QFileDevice::ReadOwner
+                                   | QFileDevice::WriteOwner);
+    QFile::remove(dst);
+    if (!QFile::rename(tmp, dst)) {
+        QFile::remove(tmp);
+        return fail(tr("Could not write a temporary copy of %1.")
+                        .arg(QFileInfo(entry.path).fileName()));
+    }
+    return dst;
+}
+bool FilesModel::isArchiveEntryPath(const QString& path) const {
+    QString archive, inner;
+    return splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty();
+}
+bool FilesModel::pathIsArchive(const QString& path) const {
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner))
+        return inner.isEmpty()
+            || ArchiveBrowse::isArchiveName(
+                   QFileInfo(inner).fileName());
+    return ArchiveBrowse::isArchiveName(QFileInfo(path).fileName());
+}
 void FilesModel::reload() {
+    if (inArchive()) {
+        // The archive may have been replaced or deleted under
+        // us (other pane, another app): re-list on change, fall
+        // back to the containing folder when it is gone.
+        const QFileInfo afi(m_archivePath);
+        if (!afi.isFile()) {
+            const QString name = archiveName();
+            leaveArchive();
+            emit error(tr("%1 no longer exists.").arg(name));
+        } else {
+            if (afi.size() != m_archiveStampSize
+                || afi.lastModified().toMSecsSinceEpoch()
+                       != m_archiveStampMtime) {
+                const ArchiveBrowse::Listing listing =
+                    listingFor(m_archivePath);
+                if (!listing.ok) {
+                    leaveArchive();
+                    emit error(listing.error);
+                } else {
+                    m_archiveAll = listing.entries;
+                    m_archiveTruncated = listing.truncated;
+                    m_archiveStampSize = afi.size();
+                    m_archiveStampMtime =
+                        afi.lastModified().toMSecsSinceEpoch();
+                    if (!m_archiveInner.isEmpty()
+                        && !archiveEntry(m_archiveInner))
+                        m_archiveInner.clear();
+                }
+            }
+            if (inArchive()) {
+                beginResetModel();
+                m_entries.clear();
+                m_virtual.clear();
+                m_tagGroupCache.clear();
+                const QString prefix = m_archiveInner.isEmpty()
+                    ? QString()
+                    : m_archiveInner + QLatin1Char('/');
+                const bool recursive = m_searchRecursive
+                    && !m_filter.isEmpty();
+                for (const ArchiveBrowse::Entry& e : m_archiveAll) {
+                    if (!e.path.startsWith(prefix)) continue;
+                    const QString rest = e.path.mid(prefix.size());
+                    if (rest.isEmpty()) continue;
+                    if (!recursive && rest.contains(QLatin1Char('/')))
+                        continue;
+                    const QString name =
+                        QFileInfo(e.path).fileName();
+                    if (!m_showHidden) {
+                        bool hidden = false;
+                        for (const QString& part :
+                             rest.split(QLatin1Char('/')))
+                            if (part.startsWith(QLatin1Char('.')))
+                                hidden = true;
+                        if (hidden) continue;
+                    }
+                    if (!m_filter.isEmpty()
+                        && !name.contains(m_filter,
+                                          Qt::CaseInsensitive))
+                        continue;
+                    const QString synthetic =
+                        m_archivePath + QLatin1Char('/') + e.path;
+                    m_entries.append(QFileInfo(synthetic));
+                    m_virtual.insert(synthetic, e);
+                }
+                sortEntries();
+                endResetModel();
+                emit pathChanged();
+                return;
+            }
+        }
+    }
     // Resolve the open saved search before the model reset: if it
     // was deleted under us (other pane) or its scope vanished, this
     // pane falls back to the folder it was showing.
@@ -473,16 +829,29 @@ void FilesModel::setViewMode(const QString& mode) {
     emit viewModeChanged();
 }
 void FilesModel::navigate(const QString& path) {
+    const bool plain = m_tagFilter.isEmpty() && m_special.isEmpty();
+    const QString before = currentLocation();
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)) {
+        // An archive (or a folder inside one) opens as a folder.
+        if (!enterArchive(archive, inner)) return;
+        if (plain && before != currentLocation()) {
+            m_back.append(before);
+            m_forward.clear();
+            emit pathChanged(); // canGoBack changed after reload
+        }
+        return;
+    }
     QDir next(path);
     if (!next.exists()) {
         emit error(tr("That folder does not exist: %1").arg(path));
         return;
     }
-    if (m_tagFilter.isEmpty() && m_special.isEmpty()
-        && next.absolutePath() != m_dir.absolutePath()) {
-        m_back.append(m_dir.absolutePath());
+    if (plain && next.absolutePath() != before) {
+        m_back.append(before);
         m_forward.clear();
     }
+    leaveArchive();
     m_dir = next;
     m_tagFilter.clear(); m_special.clear(); m_activeSavedSearch.clear();
     reload();
@@ -500,9 +869,71 @@ static void recordRecent(const QString& absPath) {
     s.setValue(QStringLiteral("recentPaths"), rec);
 }
 void FilesModel::openPath(const QString& path) {
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty()) {
+        // Inside an archive: folders walk deeper, a nested
+        // archive browses from a temp extraction, a file opens
+        // as a read-only temp copy (edits never write back).
+        const ArchiveBrowse::Listing listing =
+            archive == m_archivePath
+                ? ArchiveBrowse::Listing{true, QString(),
+                                         m_archiveAll,
+                                         m_archiveTruncated, 0}
+                : listingFor(archive);
+        if (!listing.ok) { emit error(listing.error); return; }
+        const ArchiveBrowse::Entry* found = nullptr;
+        for (const ArchiveBrowse::Entry& e : listing.entries)
+            if (e.path == inner) found = &e;
+        if (!found) {
+            emit error(tr("That item is no longer inside %1.")
+                           .arg(QFileInfo(archive).fileName()));
+            return;
+        }
+        const ArchiveBrowse::Entry entry = *found;
+        if (entry.isDir) { navigate(path); return; }
+        QString why;
+        const QString temp = extractEntryToTemp(
+            archive, entry, 256 * 1024 * 1024, &why);
+        if (temp.isEmpty()) { emit error(why); return; }
+        if (ArchiveBrowse::isArchiveName(entry.path)) {
+            QStringList crumbs = archiveBaseCrumbs(archive);
+            QString joined;
+            for (const QString& seg :
+                 inner.split(QLatin1Char('/'))) {
+                joined = joined.isEmpty()
+                    ? seg : joined + QLatin1Char('/') + seg;
+                crumbs << seg
+                       << archive + QLatin1Char('/') + joined;
+            }
+            crumbs.last() = temp; // the nested archive itself
+            const bool plain = m_tagFilter.isEmpty()
+                && m_special.isEmpty();
+            const QString before = currentLocation();
+            if (!enterArchive(temp, QString(), crumbs)) return;
+            if (plain && before != currentLocation()) {
+                m_back.append(before);
+                m_forward.clear();
+                emit pathChanged();
+            }
+            return;
+        }
+        if (!QDesktopServices::openUrl(QUrl::fromLocalFile(temp)))
+            emit error(tr("No default app could open %1.")
+                           .arg(QFileInfo(inner).fileName()));
+        else
+            emit notice(tr("Opened a read-only copy of %1 from "
+                           "%2; changes will not be saved back "
+                           "into the archive.")
+                            .arg(QFileInfo(inner).fileName(),
+                                 QFileInfo(archive).fileName()));
+        return;
+    }
     const QFileInfo fi(path);
     if (!fi.exists()) { emit error(tr("That item no longer exists: %1").arg(path)); return; }
     if (fi.isDir()) navigate(fi.absoluteFilePath());
+    else if (ArchiveBrowse::isArchiveName(fi.fileName()))
+        navigate(fi.absoluteFilePath()); // browse inside it
     else {
         // A .desktop entry launches its app (Type=Link opens its
         // URL); routing it through the default text editor showed
@@ -589,8 +1020,16 @@ QVariantMap FilesModel::appMap(const OpenWith::App& app) const {
 }
 QVariantList FilesModel::openWithApps(const QString& path) const {
     const QFileInfo fi(path);
-    if (!fi.exists()) return {};
-    const QString mime = mimeOf(fi);
+    QString archive, inner;
+    const bool inArch = splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty();
+    if (!inArch && !fi.exists()) return {};
+    const QString mime = inArch
+        ? QMimeDatabase()
+              .mimeTypeForFile(fi.fileName(),
+                               QMimeDatabase::MatchExtension)
+              .name()
+        : mimeOf(fi);
     QVariantList out;
     for (const OpenWith::App& app : OpenWith::appsFor(mime, mimeChain(mime)))
         out.append(appMap(app));
@@ -598,8 +1037,16 @@ QVariantList FilesModel::openWithApps(const QString& path) const {
 }
 QVariantList FilesModel::allOpenWithApps(const QString& path) const {
     const QFileInfo fi(path);
-    if (!fi.exists()) return {};
-    const QString mime = mimeOf(fi);
+    QString archive, inner;
+    const bool inArch = splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty();
+    if (!inArch && !fi.exists()) return {};
+    const QString mime = inArch
+        ? QMimeDatabase()
+              .mimeTypeForFile(fi.fileName(),
+                               QMimeDatabase::MatchExtension)
+              .name()
+        : mimeOf(fi);
     QSet<QString> recommended;
     QString defaultId;
     for (const OpenWith::App& app : OpenWith::appsFor(mime, mimeChain(mime))) {
@@ -617,8 +1064,16 @@ QVariantList FilesModel::allOpenWithApps(const QString& path) const {
 }
 QString FilesModel::defaultAppName(const QString& path) const {
     const QFileInfo fi(path);
-    if (!fi.exists() || fi.isDir()) return {};
-    const QString mime = mimeOf(fi);
+    QString archive, inner;
+    const bool inArch = splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty();
+    if (!inArch && (!fi.exists() || fi.isDir())) return {};
+    const QString mime = inArch
+        ? QMimeDatabase()
+              .mimeTypeForFile(fi.fileName(),
+                               QMimeDatabase::MatchExtension)
+              .name()
+        : mimeOf(fi);
     for (const OpenWith::App& app : OpenWith::appsFor(mime, mimeChain(mime)))
         if (app.isDefault) return app.name;
     return {};
@@ -627,6 +1082,30 @@ bool FilesModel::openWithPaths(const QStringList& paths,
                                const QString& appId, bool always) {
     QStringList abs;
     for (const QString& p : paths) {
+        QString archive, inner;
+        if (splitArchivePath(p, &archive, &inner)
+            && !inner.isEmpty()) {
+            const ArchiveBrowse::Listing listing =
+                archive == m_archivePath
+                    ? ArchiveBrowse::Listing{true, QString(),
+                                             m_archiveAll,
+                                             m_archiveTruncated, 0}
+                    : listingFor(archive);
+            const ArchiveBrowse::Entry* found = nullptr;
+            for (const ArchiveBrowse::Entry& e : listing.entries)
+                if (e.path == inner) found = &e;
+            if (!found) {
+                emit error(tr("That item is no longer inside %1.")
+                               .arg(QFileInfo(archive).fileName()));
+                return false;
+            }
+            QString why;
+            const QString temp = extractEntryToTemp(
+                archive, *found, 256 * 1024 * 1024, &why);
+            if (temp.isEmpty()) { emit error(why); return false; }
+            abs.append(temp);
+            continue;
+        }
         const QFileInfo fi(p);
         if (!fi.exists()) {
             emit error(tr("That item no longer exists: %1").arg(p));
@@ -711,6 +1190,19 @@ bool FilesModel::launchApp(const OpenWith::App& app,
     return true;
 }
 void FilesModel::goUp() {
+    if (inArchive()) {
+        if (m_archiveInner.isEmpty()) {
+            navigate(m_dir.absolutePath()); // out of the archive
+        } else {
+            const int slash =
+                m_archiveInner.lastIndexOf(QLatin1Char('/'));
+            navigate(slash < 0
+                         ? m_archivePath
+                         : m_archivePath + QLatin1Char('/')
+                               + m_archiveInner.left(slash));
+        }
+        return;
+    }
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
         m_tagFilter.clear(); m_special.clear(); m_activeSavedSearch.clear(); reload(); return;
     }
@@ -721,17 +1213,27 @@ void FilesModel::goBack() {
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
         m_tagFilter.clear(); m_special.clear(); m_activeSavedSearch.clear(); reload(); return;
     }
-    if (m_back.isEmpty()) return;
-    m_forward.append(m_dir.absolutePath());
-    m_dir = QDir(m_back.takeLast()); reload();
+    // Entered an archive without a history push (tab restore):
+    // Back still leaves it, to its containing folder.
+    const QString target = !m_back.isEmpty() ? m_back.last()
+        : inArchive() ? m_dir.absolutePath() : QString();
+    if (target.isEmpty()) return;
+    const QString before = currentLocation();
+    if (!applyLocation(target)) return;
+    if (!m_back.isEmpty()) m_back.removeLast();
+    m_forward.append(before);
+    emit pathChanged();
 }
 void FilesModel::goForward() {
     if (m_forward.isEmpty()) return;
-    m_back.append(m_dir.absolutePath());
-    m_dir = QDir(m_forward.takeLast());
-    m_tagFilter.clear(); m_special.clear(); m_activeSavedSearch.clear(); reload();
+    const QString before = currentLocation();
+    if (!applyLocation(m_forward.last())) return;
+    m_forward.removeLast();
+    m_back.append(before);
+    emit pathChanged();
 }
 void FilesModel::showRecents() {
+    leaveArchive();
     m_special = QStringLiteral("recents"); m_tagFilter.clear();
     m_activeSavedSearch.clear(); reload();
 }
@@ -766,6 +1268,13 @@ void FilesModel::setSearchRecursive(bool v) {
 }
 QString FilesModel::groupLabelFor(const QFileInfo& fi,
                                   const QDateTime& now) const {
+    if (const ArchiveBrowse::Entry* v = virtualFor(fi))
+        return grouping::labelFor(
+            m_groupBy, fi.fileName(),
+            v->isSymlink ? tr("Alias")
+                         : FileKind::kindFor(fi.fileName(),
+                                             fi.suffix(), v->isDir),
+            v->isDir, v->size, v->modified, now);
     if (m_groupBy != QStringLiteral("tags"))
         // "added" reads the birth time (when the item was created
         // on this volume); every other key that needs a date reads
@@ -821,17 +1330,26 @@ QVariantMap FilesModel::entryForRow(int row) const {
     QVariantMap m;
     if (row < 0 || row >= m_entries.size()) return m;
     const QFileInfo& fi = m_entries.at(row);
+    const ArchiveBrowse::Entry* v = virtualFor(fi);
     m[QStringLiteral("name")] = fi.fileName();
     m[QStringLiteral("path")] = fi.absoluteFilePath();
-    m[QStringLiteral("isDir")] = fi.isDir();
+    m[QStringLiteral("isDir")] = v ? v->isDir : fi.isDir();
     m[QStringLiteral("isImage")] =
-        isImageEntry(fi);
-    m[QStringLiteral("displayName")] = displayNameFor(fi);
+        v ? (!v->isDir && isImageSuffix(fi.suffix()))
+          : isImageEntry(fi);
+    m[QStringLiteral("displayName")] =
+        v ? fi.fileName() : displayNameFor(fi);
     m[QStringLiteral("suffix")] = fi.suffix();
-    m[QStringLiteral("kind")] = kindOf(fi);
+    m[QStringLiteral("kind")] =
+        v ? (v->isSymlink ? tr("Alias")
+                          : FileKind::kindFor(fi.fileName(),
+                                              fi.suffix(), v->isDir))
+          : kindOf(fi);
     m[QStringLiteral("iconUrl")] =
-        iconUrlForEntry(fi);
-    m[QStringLiteral("tags")] = readTags(fi.absoluteFilePath());
+        v ? iconUrlFor(fi.fileName(), v->isDir)
+          : iconUrlForEntry(fi);
+    m[QStringLiteral("tags")] =
+        v ? QStringList() : readTags(fi.absoluteFilePath());
     return m;
 }
 void FilesModel::sortByGroupOnly() {
@@ -880,16 +1398,34 @@ void FilesModel::sortEntries() {
                 const int gc = la.compare(lb, Qt::CaseInsensitive);
                 if (gc != 0) return gc < 0;
             }
-            if (key == QStringLiteral("name") && a.isDir() != b.isDir())
-                return a.isDir();
+            const ArchiveBrowse::Entry* va = virtualFor(a);
+            const ArchiveBrowse::Entry* vb = virtualFor(b);
+            const bool aDir = va ? va->isDir : a.isDir();
+            const bool bDir = vb ? vb->isDir : b.isDir();
+            if (key == QStringLiteral("name") && aDir != bDir)
+                return aDir;
             int cmp = 0;
-            if (key == QStringLiteral("size"))
-                cmp = (a.size() < b.size()) ? -1 : (a.size() > b.size() ? 1 : 0);
-            else if (key == QStringLiteral("modified"))
-                cmp = (a.lastModified() < b.lastModified()) ? -1
-                    : (a.lastModified() > b.lastModified() ? 1 : 0);
-            else if (key == QStringLiteral("kind"))
-                cmp = kindOf(a).compare(kindOf(b), Qt::CaseInsensitive);
+            if (key == QStringLiteral("size")) {
+                const qint64 as = va ? va->size : a.size();
+                const qint64 bs = vb ? vb->size : b.size();
+                cmp = (as < bs) ? -1 : (as > bs ? 1 : 0);
+            } else if (key == QStringLiteral("modified")) {
+                const QDateTime am = va ? va->modified
+                                        : a.lastModified();
+                const QDateTime bm = vb ? vb->modified
+                                        : b.lastModified();
+                cmp = (am < bm) ? -1 : (am > bm ? 1 : 0);
+            } else if (key == QStringLiteral("kind")) {
+                auto kind = [&](const QFileInfo& fi,
+                                const ArchiveBrowse::Entry* v) {
+                    return v ? FileKind::kindFor(fi.fileName(),
+                                                 fi.suffix(),
+                                                 v->isDir)
+                             : kindOf(fi);
+                };
+                cmp = kind(a, va).compare(kind(b, vb),
+                                          Qt::CaseInsensitive);
+            }
             if (cmp == 0)
                 cmp = a.fileName().compare(b.fileName(), Qt::CaseInsensitive);
             return asc ? cmp < 0 : cmp > 0;
@@ -951,6 +1487,7 @@ void FilesModel::navigateStandard(const QString& kind) {
     navigate(p);
 }
 bool FilesModel::createFolder(const QString& name) {
+    if (refuseInArchive(tr("create folders in it"))) return false;
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
         emit error(tr("Open a folder first \u2014 there is nowhere to "
                       "create a folder in this view."));
@@ -973,6 +1510,7 @@ bool FilesModel::createFolder(const QString& name) {
     reload(); return true;
 }
 bool FilesModel::renameIndex(int row, const QString& newName) {
+    if (refuseInArchive(tr("rename its contents"))) return false;
     if (row < 0 || row >= m_entries.size() || newName.trimmed().isEmpty())
         return false;
     const QString trimmed = newName.trimmed();
@@ -1018,6 +1556,8 @@ bool FilesModel::renameIndex(int row, const QString& newName) {
     reload(); return true;
 }
 bool FilesModel::trashIndex(int row) {
+    if (refuseInArchive(tr("move its contents to Trash")))
+        return false;
     if (row < 0 || row >= m_entries.size()) return false;
     const QString p = m_entries.at(row).absoluteFilePath();
     const QString trashFiles = standardPath(QStringLiteral("trash"));
@@ -1036,6 +1576,23 @@ bool FilesModel::trashIndex(int row) {
 QString FilesModel::infoFor(int row) const {
     if (row < 0 || row >= m_entries.size()) return {};
     const QFileInfo& fi = m_entries.at(row);
+    if (const ArchiveBrowse::Entry* v = virtualFor(fi)) {
+        return tr("Name: %1\nKind: %2\nSize: %3\nModified: %4\n"
+                  "Where: %5 (read-only archive)")
+            .arg(fi.fileName(),
+                 v->isDir ? tr("Folder")
+                          : FileKind::kindFor(fi.fileName(),
+                                              fi.suffix(), false),
+                 v->isDir ? QStringLiteral("—")
+                          : humanBytes(v->size),
+                 v->modified.isValid()
+                     ? v->modified.toString("d MMM yyyy, h:mm AP")
+                     : QStringLiteral("—"),
+                 archiveName()
+                     + (m_archiveInner.isEmpty()
+                            ? QString()
+                            : QLatin1Char('/') + m_archiveInner));
+    }
     const QStringList tags = readTags(fi.absoluteFilePath());
     QString text = tr("Name: %1\nKind: %2\nSize: %3\nModified: %4\nWhere: %5")
         .arg(fi.fileName(),
@@ -1052,6 +1609,27 @@ QString FilesModel::infoFor(int row) const {
     return text;
 }
 QString FilesModel::fileUrl(const QString& path) const {
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty()) {
+        const ArchiveBrowse::Listing listing =
+            archive == m_archivePath
+                ? ArchiveBrowse::Listing{true, QString(),
+                                         m_archiveAll,
+                                         m_archiveTruncated, 0}
+                : listingFor(archive);
+        if (!listing.ok) return {};
+        for (const ArchiveBrowse::Entry& e : listing.entries) {
+            if (e.path != inner) continue;
+            if (e.isDir) return {}; // no folder drag-out (yet)
+            const QString temp = extractEntryToTemp(
+                archive, e, 64 * 1024 * 1024);
+            return temp.isEmpty()
+                ? QString()
+                : QUrl::fromLocalFile(temp).toString();
+        }
+        return {};
+    }
     return QUrl::fromLocalFile(path).toString();
 }
 QString FilesModel::iconUrlForEntry(const QFileInfo& fi) const {
@@ -1100,6 +1678,69 @@ bool FilesModel::pathExists(const QString& path) const {
 }
 QVariantList FilesModel::entriesFor(const QString& path) const {
     QVariantList rows;
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)) {
+        const ArchiveBrowse::Listing listing =
+            archive == m_archivePath
+                ? ArchiveBrowse::Listing{true, QString(),
+                                         m_archiveAll,
+                                         m_archiveTruncated, 0}
+                : listingFor(archive);
+        if (!listing.ok) return rows;
+        const QString prefix = inner.isEmpty()
+            ? QString() : inner + QLatin1Char('/');
+        for (const ArchiveBrowse::Entry& e : listing.entries) {
+            if (!e.path.startsWith(prefix)) continue;
+            const QString rest = e.path.mid(prefix.size());
+            if (rest.isEmpty()
+                || rest.contains(QLatin1Char('/')))
+                continue;
+            const QString name = QFileInfo(e.path).fileName();
+            if (!m_showHidden
+                && name.startsWith(QLatin1Char('.')))
+                continue;
+            if (!m_filter.isEmpty()
+                && !name.contains(m_filter, Qt::CaseInsensitive))
+                continue;
+            QVariantMap m;
+            m[QStringLiteral("name")] = name;
+            m[QStringLiteral("path")] =
+                archive + QLatin1Char('/') + e.path;
+            m[QStringLiteral("displayName")] = name;
+            m[QStringLiteral("isDir")] = e.isDir;
+            m[QStringLiteral("size")] =
+                e.isDir ? QStringLiteral("—") : humanBytes(e.size);
+            m[QStringLiteral("modified")] =
+                e.modified.isValid()
+                    ? e.modified.toString("d MMM yyyy, h:mm AP")
+                    : QStringLiteral("—");
+            m[QStringLiteral("suffix")] =
+                QFileInfo(name).suffix();
+            m[QStringLiteral("isImage")] =
+                !e.isDir && isImageSuffix(QFileInfo(name).suffix());
+            m[QStringLiteral("tags")] = QStringList();
+            m[QStringLiteral("kind")] =
+                e.isSymlink ? tr("Alias")
+                            : FileKind::kindFor(
+                                  name, QFileInfo(name).suffix(),
+                                  e.isDir);
+            m[QStringLiteral("iconUrl")] =
+                iconUrlFor(name, e.isDir);
+            rows.append(m);
+        }
+        std::sort(rows.begin(), rows.end(),
+                  [](const QVariant& a, const QVariant& b) {
+            const QVariantMap ma = a.toMap(), mb = b.toMap();
+            const bool da = ma.value(QStringLiteral("isDir")).toBool();
+            const bool db = mb.value(QStringLiteral("isDir")).toBool();
+            if (da != db) return da;
+            return ma.value(QStringLiteral("name")).toString()
+                       .compare(mb.value(QStringLiteral("name"))
+                                    .toString(),
+                                Qt::CaseInsensitive) < 0;
+        });
+        return rows;
+    }
     const QDir dir(path);
     if (!dir.exists()) return rows;
     const QFileInfoList all = dir.entryInfoList(
@@ -1223,6 +1864,8 @@ bool FilesModel::copyRecursively(const QString& src, const QString& dst,
     return true;
 }
 bool FilesModel::duplicateIndex(int row) {
+    if (refuseInArchive(tr("duplicate its contents")))
+        return false;
     if (row < 0 || row >= m_entries.size()) return false;
     const QFileInfo fi = m_entries.at(row);
     const bool realDir = fi.isDir() && !fi.isSymLink();
@@ -1250,6 +1893,13 @@ bool FilesModel::trashPaths(const QStringList& paths) {
     return trashPathsInternal(paths, nullptr);
 }
 bool FilesModel::trashPathsInternal(const QStringList& paths, int* doneOut) {
+    QString archiveOf;
+    if (anyArchiveEntry(paths, &archiveOf)) {
+        emit error(tr("Archives are read-only in Files — extract "
+                      "%1 first to move its contents to Trash.")
+                       .arg(QFileInfo(archiveOf).fileName()));
+        return false;
+    }
     // moveToTrash cannot establish Trash when even the data
     // directory does not exist yet (fresh profile, first trash).
     const QString trashFiles = standardPath(QStringLiteral("trash"));
@@ -1284,8 +1934,45 @@ bool FilesModel::clipboardHasFiles() const {
     return md && md->hasUrls();
 }
 void FilesModel::copyPaths(const QStringList& paths, bool cut) {
+    QStringList effective;
+    for (const QString& pth : paths) {
+        QString archive, inner;
+        if (splitArchivePath(pth, &archive, &inner)
+            && !inner.isEmpty()) {
+            if (cut) {
+                emit error(tr("Archives are read-only in Files — "
+                              "items inside %1 can be copied out, "
+                              "not cut.")
+                               .arg(QFileInfo(archive).fileName()));
+                return;
+            }
+            const ArchiveBrowse::Listing listing =
+                archive == m_archivePath
+                    ? ArchiveBrowse::Listing{true, QString(),
+                                             m_archiveAll,
+                                             m_archiveTruncated, 0}
+                    : listingFor(archive);
+            const ArchiveBrowse::Entry* found = nullptr;
+            for (const ArchiveBrowse::Entry& e : listing.entries)
+                if (e.path == inner) found = &e;
+            if (!found || found->isDir) {
+                emit error(tr("Folders inside %1 cannot be "
+                              "copied out yet — extract the "
+                              "archive first.")
+                               .arg(QFileInfo(archive).fileName()));
+                return;
+            }
+            QString why;
+            const QString temp = extractEntryToTemp(
+                archive, *found, 256 * 1024 * 1024, &why);
+            if (temp.isEmpty()) { emit error(why); return; }
+            effective.append(temp);
+        } else {
+            effective.append(pth);
+        }
+    }
     QList<QUrl> urls;
-    for (const QString& pth : paths)
+    for (const QString& pth : effective)
         if (!pth.isEmpty()) urls.append(QUrl::fromLocalFile(pth));
     if (urls.isEmpty()) return;
     auto* md = new QMimeData;
@@ -1300,6 +1987,7 @@ void FilesModel::copyPaths(const QStringList& paths, bool cut) {
     emitClipboardChangedAll();
 }
 bool FilesModel::pasteHere() {
+    if (refuseInArchive(tr("paste into it"))) return false;
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
         emit error(tr("Open a folder first \u2014 there is nowhere to "
                       "paste in this view."));
@@ -1433,6 +2121,86 @@ QVariantMap FilesModel::infoMap(int row) const {
     QVariantMap m;
     if (row < 0 || row >= m_entries.size()) return m;
     const QFileInfo& fi = m_entries.at(row);
+    if (const ArchiveBrowse::Entry* v = virtualFor(fi)) {
+        m[QStringLiteral("name")] = fi.fileName();
+        m[QStringLiteral("path")] = fi.absoluteFilePath();
+        m[QStringLiteral("isDir")] = v->isDir;
+        m[QStringLiteral("isImage")] =
+            !v->isDir && isImageSuffix(fi.suffix());
+        m[QStringLiteral("displayName")] = fi.fileName();
+        m[QStringLiteral("suffix")] = fi.suffix();
+        m[QStringLiteral("kind")] =
+            v->isSymlink ? tr("Alias")
+                         : FileKind::kindFor(fi.fileName(),
+                                             fi.suffix(), v->isDir);
+        m[QStringLiteral("iconUrl")] =
+            iconUrlFor(fi.fileName(), v->isDir);
+        m[QStringLiteral("size")] =
+            v->isDir ? QStringLiteral("—") : humanBytes(v->size);
+        m[QStringLiteral("modified")] =
+            v->modified.isValid()
+                ? v->modified.toString("d MMM yyyy, h:mm AP")
+                : QStringLiteral("—");
+        m[QStringLiteral("created")] = QStringLiteral("—");
+        const QString parentInner =
+            v->path.contains(QLatin1Char('/'))
+                ? v->path.left(v->path.lastIndexOf(QLatin1Char('/')))
+                : QString();
+        m[QStringLiteral("where")] =
+            archiveName()
+            + (parentInner.isEmpty()
+                   ? QString()
+                   : QLatin1Char('/') + parentInner);
+        m[QStringLiteral("readable")] = true;
+        m[QStringLiteral("writable")] = false;
+        m[QStringLiteral("inArchiveEntry")] = true;
+        m[QStringLiteral("isSymlink")] = v->isSymlink;
+        m[QStringLiteral("permMode")] =
+            v->mode ? FilePermissions::octal(v->mode)
+                    : QStringLiteral("—");
+        m[QStringLiteral("permSymbolic")] =
+            v->mode ? FilePermissions::symbolic(v->mode)
+                    : QStringLiteral("—");
+        m[QStringLiteral("owner")] = QStringLiteral("—");
+        m[QStringLiteral("group")] = QStringLiteral("—");
+        m[QStringLiteral("canEditPermissions")] = false;
+        m[QStringLiteral("permEditWhy")] =
+            tr("Inside %1, which Files browses read-only. "
+               "Extract the archive to change permissions.")
+                .arg(archiveName());
+        m[QStringLiteral("aclEntries")] = QVariantList();
+        m[QStringLiteral("hasAcl")] = false;
+        m[QStringLiteral("aclDefaultEntries")] = QVariantList();
+        m[QStringLiteral("hasDefaultAcl")] = false;
+        m[QStringLiteral("aclNote")] = QString();
+        m[QStringLiteral("hidden")] =
+            fi.fileName().startsWith(QLatin1Char('.'));
+        if (v->isDir) {
+            const QString prefix = v->path + QLatin1Char('/');
+            int n = 0;
+            for (const ArchiveBrowse::Entry& e : m_archiveAll) {
+                if (!e.path.startsWith(prefix)) continue;
+                const QString rest = e.path.mid(prefix.size());
+                if (!rest.isEmpty()
+                    && !rest.contains(QLatin1Char('/')))
+                    ++n;
+            }
+            m[QStringLiteral("items")] = n;
+        } else {
+            const QString mime =
+                QMimeDatabase()
+                    .mimeTypeForFile(fi.fileName(),
+                                     QMimeDatabase::MatchExtension)
+                    .name();
+            m[QStringLiteral("mime")] = mime;
+            QString defaultApp;
+            for (const OpenWith::App& app :
+                 OpenWith::appsFor(mime, mimeChain(mime)))
+                if (app.isDefault) defaultApp = app.name;
+            m[QStringLiteral("defaultApp")] = defaultApp;
+        }
+        return m;
+    }
     m[QStringLiteral("name")] = fi.fileName();
     m[QStringLiteral("path")] = fi.absoluteFilePath();
     m[QStringLiteral("isDir")] = fi.isDir();
@@ -1567,6 +2335,8 @@ QVariantMap FilesModel::infoMap(int row) const {
 }
 bool FilesModel::setPermissionForRow(int row, const QString& who,
                                      const QString& kind, bool on) {
+    if (refuseInArchive(tr("change permissions inside it")))
+        return false;
     if (row < 0 || row >= m_entries.size()) {
         emit error(tr("That item is no longer in this folder."));
         return false;
@@ -1632,6 +2402,8 @@ bool FilesModel::applyAclEdit(int row, const QString& op,
                               int perms,
                               const QString& description,
                               bool defaultAcl) {
+    if (refuseInArchive(tr("change permissions inside it")))
+        return false;
     const char* xattrName = defaultAcl
         ? "system.posix_acl_default"
         : "system.posix_acl_access";
@@ -1866,6 +2638,8 @@ bool FilesModel::removeDefaultAclEntryForRow(
 }
 QVariantMap FilesModel::applyPermissionsToEnclosedForRow(
         int row) {
+    if (refuseInArchive(tr("change permissions inside it")))
+        return {};
     if (row < 0 || row >= m_entries.size()) {
         emit error(tr("That item is no longer in this folder."));
         return QVariantMap();
@@ -2133,6 +2907,25 @@ QVariantMap FilesModel::applyPermissionsToEnclosedForRow(
     return result;
 }
 QString FilesModel::previewText(const QString& path) const {
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty()) {
+        const ArchiveBrowse::Listing listing =
+            archive == m_archivePath
+                ? ArchiveBrowse::Listing{true, QString(),
+                                         m_archiveAll,
+                                         m_archiveTruncated, 0}
+                : listingFor(archive);
+        if (!listing.ok) return {};
+        for (const ArchiveBrowse::Entry& e : listing.entries) {
+            if (e.path != inner || e.isDir) continue;
+            const ArchiveBrowse::Extracted got =
+                ArchiveBrowse::extractEntry(archive, e, 65536);
+            if (!got.ok || got.data.contains('\0')) return {};
+            return QString::fromUtf8(got.data);
+        }
+        return {};
+    }
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};
     const QByteArray head = f.read(65536);
@@ -2144,12 +2937,30 @@ QString FilesModel::selectionSummary(const QVariantList& rows) const {
     for (const QVariant& v : rows) {
         const int r = v.toInt();
         if (r < 0 || r >= m_entries.size()) continue;
-        if (!m_entries.at(r).isDir()) { bytes += m_entries.at(r).size(); files++; }
+        const ArchiveBrowse::Entry* ve = virtualFor(m_entries.at(r));
+        if (ve) {
+            if (!ve->isDir) { bytes += ve->size; files++; }
+        } else if (!m_entries.at(r).isDir()) {
+            bytes += m_entries.at(r).size(); files++;
+        }
     }
     if (files == 0) return QString();
     return QLocale().formattedDataSize(bytes);
 }
 QStringList FilesModel::pathParts() const {
+    if (inArchive()) {
+        QStringList out = archiveBaseCrumbs(m_archivePath);
+        QString joined;
+        for (const QString& seg :
+             m_archiveInner.split(QLatin1Char('/'),
+                                  Qt::SkipEmptyParts)) {
+            joined = joined.isEmpty()
+                ? seg : joined + QLatin1Char('/') + seg;
+            out << seg
+                << m_archivePath + QLatin1Char('/') + joined;
+        }
+        return out;
+    }
     QStringList out;
     const QStringList segs = m_dir.absolutePath().split(QLatin1Char('/'),
                                                         Qt::SkipEmptyParts);
@@ -2167,9 +2978,21 @@ QStringList FilesModel::readTags(const QString& path) {
     return TagScan::readTags(path); // one definition of the xattr read
 }
 QStringList FilesModel::tagsForPath(const QString& path) const {
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty())
+        return {}; // tags live in xattrs; entries have none
     return readTags(path);
 }
 bool FilesModel::setTagsForPath(const QString& path, const QStringList& tags) {
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty()) {
+        emit error(tr("Archives are read-only in Files — extract "
+                      "%1 first to tag its contents.")
+                       .arg(QFileInfo(archive).fileName()));
+        return false;
+    }
     QStringList clean;
     for (const QString& t : tags) {
         // Commas are the storage separator; strip rather than corrupt.
@@ -2235,6 +3058,7 @@ bool FilesModel::setTagsForRow(int row, const QStringList& tags) {
     return setTagsForPath(m_entries.at(row).absoluteFilePath(), tags);
 }
 void FilesModel::showTag(const QString& tag) {
+    leaveArchive();
     // One virtual view at a time: a tag list replaces Recents / a
     // saved search instead of silently stacking under it.
     m_tagFilter = tag;
@@ -2281,6 +3105,11 @@ bool FilesModel::saveSearch(const QString& name, const QString& query,
                             const QString& kind, int modifiedDays,
                             double minSizeBytes, const QString& tag,
                             bool recursive) {
+    if (inArchive()) {
+        emit error(tr("Open a folder first — a saved search "
+                      "cannot search inside %1.").arg(archiveName()));
+        return false;
+    }
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
         emit error(tr("Open a folder first — a saved search needs a "
                       "folder to search in."));
@@ -2389,6 +3218,7 @@ bool FilesModel::showSavedSearch(const QString& name) {
             m_back.append(m_dir.absolutePath());
             m_forward.clear();
         }
+        leaveArchive();
         m_dir = QDir(c.scope);
         m_tagFilter.clear();
         m_special = QStringLiteral("saved");
@@ -2613,7 +3443,7 @@ bool FilesModel::undoLast() {
     reload(); return failedTo.isEmpty();
 }
 bool FilesModel::inTrash() const {
-    return m_tagFilter.isEmpty() && m_special.isEmpty()
+    return !inArchive() && m_tagFilter.isEmpty() && m_special.isEmpty()
         && m_dir.absolutePath() == standardPath(QStringLiteral("trash"));
 }
 QVariantList FilesModel::volumes() const {
@@ -2677,6 +3507,13 @@ bool FilesModel::compressPaths(const QStringList& paths) {
 }
 bool FilesModel::compressPathsAs(const QStringList& paths,
                                  const QString& archiveName) {
+    QString archiveOf;
+    if (anyArchiveEntry(paths, &archiveOf)) {
+        emit error(tr("Archives are read-only in Files — extract "
+                      "%1 first to compress its contents.")
+                       .arg(QFileInfo(archiveOf).fileName()));
+        return false;
+    }
     if (paths.isEmpty()) return false;
     struct Entry { QString arc; QByteArray data; bool dir = false; };
     QList<Entry> entries;
@@ -2802,6 +3639,44 @@ static bool archiveEntryUnsafe(const QString& name) {
                .contains(QStringLiteral(".."));
 }
 bool FilesModel::extractPath(const QString& path) {
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty()) {
+        // A nested archive extracts beside the outer archive,
+        // the folder the user is actually looking at.
+        if (!ArchiveBrowse::isArchiveName(
+                QFileInfo(inner).fileName())) {
+            emit error(tr("%1 is inside %2 — extract %2 first, "
+                          "or copy the item out.")
+                           .arg(QFileInfo(inner).fileName(),
+                                QFileInfo(archive).fileName()));
+            return false;
+        }
+        const ArchiveBrowse::Listing listing =
+            archive == m_archivePath
+                ? ArchiveBrowse::Listing{true, QString(),
+                                         m_archiveAll,
+                                         m_archiveTruncated, 0}
+                : listingFor(archive);
+        const ArchiveBrowse::Entry* found = nullptr;
+        for (const ArchiveBrowse::Entry& e : listing.entries)
+            if (e.path == inner) found = &e;
+        if (!found) {
+            emit error(tr("That item is no longer inside %1.")
+                           .arg(QFileInfo(archive).fileName()));
+            return false;
+        }
+        QString why;
+        const QString temp = extractEntryToTemp(
+            archive, *found, 1024 * 1024 * 1024, &why);
+        if (temp.isEmpty()) { emit error(why); return false; }
+        return extractArchiveTo(
+            temp, QFileInfo(archive).absolutePath());
+    }
+    return extractArchiveTo(path, QFileInfo(path).absolutePath());
+}
+bool FilesModel::extractArchiveTo(const QString& path,
+                                  const QString& destParent) {
     const QFileInfo fi(path);
     bool isZip = false, isTar = false;
     const QString tool = archiveToolFor(fi.fileName(), &isZip, &isTar);
@@ -2829,7 +3704,7 @@ bool FilesModel::extractPath(const QString& path) {
             return false;
         }
     }
-    const QString dst = uniquePathIn(fi.absolutePath(), fi.completeBaseName(), true);
+    const QString dst = uniquePathIn(destParent, fi.completeBaseName(), true);
     if (!QDir().mkpath(dst)) { emit error(tr("Could not create %1.").arg(dst)); return false; }
     QProcess proc;
     proc.start(tool, QFileInfo(tool).fileName() == QStringLiteral("unzip")
@@ -2841,7 +3716,12 @@ bool FilesModel::extractPath(const QString& path) {
         return false;
     }
     pushUndo(tr("Extract"), {QString()}, {dst});
-    emit notice(tr("Extracted to %1.").arg(QFileInfo(dst).fileName()));
+    emit notice(destParent == fi.absolutePath()
+                    ? tr("Extracted to %1.")
+                          .arg(QFileInfo(dst).fileName())
+                    : tr("Extracted to %1 in %2.")
+                          .arg(QFileInfo(dst).fileName(),
+                               QFileInfo(destParent).fileName()));
     reload(); return true;
 }
 QVariantMap FilesModel::archiveListing(const QString& path) {
@@ -2937,6 +3817,13 @@ QVariantMap FilesModel::archiveListing(const QString& path) {
     return result;
 }
 bool FilesModel::batchRename(const QStringList& paths, const QString& base, int startAt) {
+    QString archiveOf;
+    if (anyArchiveEntry(paths, &archiveOf)) {
+        emit error(tr("Archives are read-only in Files — extract "
+                      "%1 first to rename its contents.")
+                       .arg(QFileInfo(archiveOf).fileName()));
+        return false;
+    }
     const QString stem = base.trimmed();
     if (paths.isEmpty() || stem.isEmpty()) return false;
     if (stem.contains(QLatin1Char('/'))) {
@@ -2998,6 +3885,13 @@ void FilesModel::copyPathText(const QStringList& paths) {
     emit notice(tr("Path copied."));
 }
 bool FilesModel::makeAlias(const QStringList& paths) {
+    QString archiveOf;
+    if (anyArchiveEntry(paths, &archiveOf)) {
+        emit error(tr("Archives are read-only in Files — extract "
+                      "%1 first to make aliases of its contents.")
+                       .arg(QFileInfo(archiveOf).fileName()));
+        return false;
+    }
     QStringList made, failed;
     for (const QString& pth : paths) {
         const QFileInfo fi(pth);
@@ -3024,6 +3918,9 @@ bool FilesModel::openTerminalHere() {
     if (exe.isEmpty()) {
         emit error(tr("Glass Terminal (glass-terminal) is not installed.")); return false;
     }
+    if (inArchive())
+        emit notice(tr("Opening a terminal in the folder that "
+                       "contains %1.").arg(archiveName()));
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert(QStringLiteral("GLASS_TERMINAL_CWD"), m_dir.absolutePath());
     QProcess proc; proc.setProgram(exe); proc.setProcessEnvironment(env);
@@ -3059,6 +3956,11 @@ bool FilesModel::emptyTrash() {
     reload(); return ok;
 }
 bool FilesModel::putBackPaths(const QStringList& paths) {
+    if (anyArchiveEntry(paths)) {
+        emit error(tr("Items inside an archive cannot be put "
+                      "back — extract the archive first."));
+        return false;
+    }
     const QString infoDir = QFileInfo(standardPath(QStringLiteral("trash")))
                                 .absolutePath() + QStringLiteral("/info");
     QStringList failed;
@@ -3112,6 +4014,11 @@ bool FilesModel::goToPath(const QString& text) {
     QString p = text.trimmed();
     if (p == QStringLiteral("~") || p.startsWith(QStringLiteral("~/")))
         p = QDir::homePath() + p.mid(1);
+    QString archive, inner;
+    if (splitArchivePath(p, &archive, &inner)) {
+        navigate(p);
+        return inArchive() && m_archivePath == archive;
+    }
     const QFileInfo fi(p);
     if (fi.isDir()) { navigate(fi.absoluteFilePath()); return true; }
     if (fi.exists()) { navigate(fi.absolutePath()); return true; }
@@ -3119,6 +4026,42 @@ bool FilesModel::goToPath(const QString& text) {
 }
 QVariantMap FilesModel::checksumPath(const QString& path) const {
     QVariantMap m;
+    QString archive, inner;
+    if (splitArchivePath(path, &archive, &inner)
+        && !inner.isEmpty()) {
+        const ArchiveBrowse::Listing listing =
+            archive == m_archivePath
+                ? ArchiveBrowse::Listing{true, QString(),
+                                         m_archiveAll,
+                                         m_archiveTruncated, 0}
+                : listingFor(archive);
+        for (const ArchiveBrowse::Entry& e : listing.entries) {
+            if (e.path != inner) continue;
+            const ArchiveBrowse::Extracted got =
+                ArchiveBrowse::extractEntry(
+                    archive, e, 256 * 1024 * 1024);
+            if (!got.ok || got.truncated) {
+                m[QStringLiteral("error")] =
+                    got.ok ? tr("%1 is too large to checksum "
+                                "inside the archive.")
+                                 .arg(QFileInfo(inner).fileName())
+                           : got.error;
+                return m;
+            }
+            m[QStringLiteral("sha256")] = QString::fromLatin1(
+                QCryptographicHash::hash(
+                    got.data, QCryptographicHash::Sha256).toHex());
+            m[QStringLiteral("size")] =
+                QLocale().formattedDataSize(got.data.size());
+            m[QStringLiteral("name")] =
+                QFileInfo(inner).fileName();
+            return m;
+        }
+        m[QStringLiteral("error")] =
+            tr("That item is no longer inside %1.")
+                .arg(QFileInfo(archive).fileName());
+        return m;
+    }
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
         m[QStringLiteral("error")] = tr("Could not read %1.").arg(QFileInfo(path).fileName());
@@ -3230,6 +4173,9 @@ QString FilesModel::dropActionFor(const QStringList& urls,
                                   bool forceCopy, bool forceMove) const {
     const QStringList paths = filterDescendants(localPathsFrom(urls));
     if (paths.isEmpty()) return {};
+    QString destArchive, destInner;
+    if (splitArchivePath(destDir, &destArchive, &destInner))
+        return {}; // archives are read-only drop targets
     const QString destAbs = cleanAbs(destDir);
     const bool toTrash = destAbs == cleanAbs(standardPath(QStringLiteral("trash")));
     // Trash/files may not exist before the first trashing; dropping
@@ -3282,6 +4228,13 @@ bool FilesModel::transferPaths(const QStringList& urls,
                                const QString& destDir,
                                const QString& mode, int* doneOut) {
     if (doneOut) *doneOut = 0;
+    QString destArchive, destInner;
+    if (splitArchivePath(destDir, &destArchive, &destInner)) {
+        emit error(tr("Archives are read-only in Files — items "
+                      "cannot be dropped into %1.")
+                       .arg(QFileInfo(destArchive).fileName()));
+        return false;
+    }
     const QStringList paths = filterDescendants(localPathsFrom(urls));
     if (paths.isEmpty()) {
         emit error(tr("Those items are not local files Glass can move."));

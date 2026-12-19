@@ -64,6 +64,13 @@ static QString humanRate(double bytesPerSec) {
     if (bytesPerSec < 0) return QStringLiteral("sampling…");
     return humanBytes(qint64(bytesPerSec)) + QStringLiteral("/s");
 }
+// Count-per-second footer figures (disk operations, packets):
+// plain count, one decimal only while small enough to matter.
+static QString humanPerSec(double perSec) {
+    if (perSec < 0) return QStringLiteral("sampling…");
+    return perSec < 10 ? QString::number(perSec, 'f', 1)
+                       : QString::number(qint64(perSec + 0.5));
+}
 static QString readTrim(const QString& path) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return QString();
@@ -150,6 +157,14 @@ void MonitorBackend::refresh() {
     m_swap = swapTotal > 0 ? human(swapTotal - swapFree) + QStringLiteral(" of ") + human(swapTotal)
                            : QStringLiteral("none configured");
     m_swapPercent = swapTotal > 0 ? 100.0 * double(swapTotal - swapFree) / double(swapTotal) : 0;
+    // mac Memory footer, mapped honestly (see backend.h): Cached
+    // Files, App Memory (anonymous pages), Compressed (zswap-held
+    // pages at uncompressed size; absent line = not reported).
+    m_memCached = human(mem.value(QStringLiteral("Cached")));
+    m_memApp = human(mem.value(QStringLiteral("AnonPages")));
+    m_memCompressed = mem.contains(QStringLiteral("Zswapped"))
+        ? human(mem.value(QStringLiteral("Zswapped")))
+        : QStringLiteral("Not reported");
     // Honest Linux breakdown (no macOS "wired/compressed" invention).
     auto row = [&mem](const QString& label, const QString& key, const QString& note) {
         qint64 v = mem.value(key);
@@ -279,8 +294,9 @@ void MonitorBackend::refresh() {
             return false;
         return !name.startsWith(QStringLiteral("dm-"));
     };
-    QHash<QString, IoPrev> diskNow;
+    QHash<QString, IoPrev> diskNow, diskOpsNow;
     double diskReadRate = -1, diskWriteRate = -1;
+    double diskReadsPerSec = -1, diskWritesPerSec = -1;
     QFile ds(QStringLiteral("/proc/diskstats"));
     if (ds.open(QIODevice::ReadOnly)) {
         for (const QByteArray& line : ds.readAll().split('\n')) {
@@ -290,11 +306,13 @@ void MonitorBackend::refresh() {
             if (!isWholeDisk(name)) continue;
             // sectors read f[5], sectors written f[9]; sector = 512 B
             diskNow.insert(name, {f[5].toLongLong() * 512, f[9].toLongLong() * 512});
+            // reads/writes completed f[3]/f[7] (mac Reads/Writes /s)
+            diskOpsNow.insert(name, {f[3].toLongLong(), f[7].toLongLong()});
         }
     }
     m_disks.clear();
     {
-        double rSum = 0, wSum = 0; bool any = false;
+        double rSum = 0, wSum = 0, rOps = 0, wOps = 0; bool any = false;
         QStringList names = diskNow.keys(); names.sort();
         for (const QString& name : names) {
             const IoPrev& cur = diskNow[name];
@@ -304,6 +322,13 @@ void MonitorBackend::refresh() {
                 rr = qMax(0.0, double(cur.read - prev->read) / m_elapsedSec);
                 wr = qMax(0.0, double(cur.write - prev->write) / m_elapsedSec);
                 rSum += rr; wSum += wr; any = true;
+                auto prevOps = m_prevDiskOps.find(name);
+                if (prevOps != m_prevDiskOps.end()) {
+                    rOps += qMax(0.0, double(diskOpsNow[name].read
+                                             - prevOps->read) / m_elapsedSec);
+                    wOps += qMax(0.0, double(diskOpsNow[name].write
+                                             - prevOps->write) / m_elapsedSec);
+                }
             }
             m_disks.append(QVariantMap{{QStringLiteral("name"), name},
                 {QStringLiteral("readRate"), humanRate(rr)},
@@ -313,11 +338,15 @@ void MonitorBackend::refresh() {
                 {QStringLiteral("rateKb"), rr < 0 ? 0.0 : (rr + wr) / 1024.0}});
         }
         if (any) { diskReadRate = rSum; diskWriteRate = wSum;
+                   diskReadsPerSec = rOps; diskWritesPerSec = wOps;
                    pushHistory(m_diskHistory, (rSum + wSum) / 1024.0); }
     }
     m_diskReadRate = humanRate(diskReadRate);
     m_diskWriteRate = humanRate(diskWriteRate);
+    m_diskReadsPerSec = humanPerSec(diskReadsPerSec);
+    m_diskWritesPerSec = humanPerSec(diskWritesPerSec);
     m_prevDisk = diskNow;
+    m_prevDiskOps = diskOpsNow;
     m_volumes.clear();
     {
         QSet<QString> seen;
@@ -365,7 +394,7 @@ void MonitorBackend::refresh() {
     }
     m_interfaces.clear();
     {
-        double rxSum = 0, txSum = 0; bool any = false;
+        double rxSum = 0, txSum = 0, pktIn = 0, pktOut = 0; bool any = false;
         QStringList names = netNow.keys(); names.sort();
         for (const QString& name : names) {
             const IoPrev& cur = netNow[name];
@@ -374,7 +403,16 @@ void MonitorBackend::refresh() {
             if (prev != m_prevNet.end() && m_elapsedSec > 0) {
                 rr = qMax(0.0, double(cur.read - prev->read) / m_elapsedSec);
                 tr = qMax(0.0, double(cur.write - prev->write) / m_elapsedSec);
-                if (name != QStringLiteral("lo")) { rxSum += rr; txSum += tr; any = true; }
+                if (name != QStringLiteral("lo")) {
+                    rxSum += rr; txSum += tr; any = true;
+                    auto prevPkt = m_prevNetPackets.find(name);
+                    if (prevPkt != m_prevNetPackets.end()) {
+                        pktIn += qMax(0.0, double(netPackets[name].first
+                                                  - prevPkt->read) / m_elapsedSec);
+                        pktOut += qMax(0.0, double(netPackets[name].second
+                                                   - prevPkt->write) / m_elapsedSec);
+                    }
+                }
             }
             // MTU / link state from sysfs; absent stays absent ("—").
             const QString sysNet = QStringLiteral("/sys/class/net/") + name;
@@ -411,17 +449,23 @@ void MonitorBackend::refresh() {
         }
         m_netRxRate = humanRate(any ? rxSum : -1);
         m_netTxRate = humanRate(any ? txSum : -1);
+        m_netPacketsInPerSec = humanPerSec(any ? pktIn : -1);
+        m_netPacketsOutPerSec = humanPerSec(any ? pktOut : -1);
         if (any) pushHistory(m_netHistory, (rxSum + txSum) / 1024.0);
     }
     m_prevNet = netNow;
+    m_prevNetPackets.clear();
+    for (auto it = netPackets.constBegin(); it != netPackets.constEnd(); ++it)
+        m_prevNetPackets.insert(it.key(), {it.value().first, it.value().second});
 
     // --- Processes
     struct Row { int pid; QString name, user, state; qint64 rss; double cpu;
                  qint64 cpuTicks; int threads; qint64 ioRead, ioWrite;
                  double ioReadRate, ioWriteRate; int uid = -1; int ppid = 0;
-                 double gpuPercent = -1; qint64 gpuMemBytes = -1; };
+                 double gpuPercent = -1; qint64 gpuMemBytes = -1;
+                 qint64 swapKb = 0; double wakeUps = -1; };
     QList<Row> rows;
-    QHash<int, qint64> procTicks, procStarts;
+    QHash<int, qint64> procTicks, procStarts, procCtxt;
     QHash<int, IoPrev> procIo;
     // GPU fdinfo is scanned only while a GPU column is visible on
     // some tab: walking every process's fd table each refresh is
@@ -444,11 +488,22 @@ void MonitorBackend::refresh() {
         bool ok = false; int pid = e.toInt(&ok); if (!ok) continue;
         QFile st(QStringLiteral("/proc/") + e + QStringLiteral("/status"));
         if (!st.open(QIODevice::ReadOnly)) continue;
-        QString name; qint64 rss = 0; int uid = -1;
+        QString name; qint64 rss = 0, swapKb = 0, ctxt = -1; int uid = -1;
         for (const QByteArray& line : st.readAll().split('\n')) {
             if (line.startsWith("Name:")) name = QString::fromUtf8(line.mid(5).trimmed());
             else if (line.startsWith("VmRSS:")) rss = line.split(':').value(1).trimmed().split(' ').value(0).toLongLong();
+            // VmSwap: pages of this process held in swap — the
+            // honest Linux figure for the mac Compressed Mem slot
+            // (per-process zswap residency is not exposed).
+            else if (line.startsWith("VmSwap:")) swapKb = line.split(':').value(1).trimmed().split(' ').value(0).toLongLong();
             else if (line.startsWith("Uid:")) uid = line.split(':').value(1).trimmed().split(' ').value(0).toInt();
+            // Context switches (voluntary + nonvoluntary) feed the
+            // Wake Ups /s column in the mac Idle Wake Ups slot;
+            // labelled for what Linux actually counts, not "idle".
+            else if (line.startsWith("voluntary_ctxt_switches:"))
+                ctxt = qMax<qint64>(0, ctxt) + line.split(':').value(1).trimmed().toLongLong();
+            else if (line.startsWith("nonvoluntary_ctxt_switches:"))
+                ctxt = qMax<qint64>(0, ctxt) + line.split(':').value(1).trimmed().toLongLong();
         }
         qint64 ticks = 0; int threads = 0; int ppid = 0; QString state;
         qint64 startTicks = 0;
@@ -481,6 +536,14 @@ void MonitorBackend::refresh() {
         if (!reused && prev != m_prevProcTicks.end() && dTotalTicks > 0)
             cpu = qBound(0.0, 100.0 * double(ticks - *prev) * coreCount / double(dTotalTicks),
                          100.0 * coreCount);
+        double wakeUps = -1; // first sample / unreported: "—", not 0
+        if (ctxt >= 0) {
+            procCtxt.insert(pid, ctxt);
+            auto prevCtxt = m_prevProcCtxt.find(pid);
+            if (!reused && prevCtxt != m_prevProcCtxt.end()
+                    && m_elapsedSec > 0 && ctxt >= *prevCtxt)
+                wakeUps = double(ctxt - *prevCtxt) / m_elapsedSec;
+        }
         qint64 ioRead = -1, ioWrite = -1;
         QFile io(QStringLiteral("/proc/") + e + QStringLiteral("/io"));
         if (io.open(QIODevice::ReadOnly)) {
@@ -545,7 +608,7 @@ void MonitorBackend::refresh() {
         }
         if (rss > 0) rows.append({pid, name, user, state, rss, cpu, ticks, threads,
                                   ioRead, ioWrite, ioRR, ioWR, uid, ppid,
-                                  gpuPercent, gpuMemBytes});
+                                  gpuPercent, gpuMemBytes, swapKb, wakeUps});
     }
     m_processCount = rows.size();
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
@@ -565,6 +628,9 @@ void MonitorBackend::refresh() {
             {QStringLiteral("state"), r.state}, {QStringLiteral("threads"), r.threads},
             {QStringLiteral("uid"), r.uid}, {QStringLiteral("ppid"), r.ppid},
             {QStringLiteral("rss"), human(r.rss)}, {QStringLiteral("rssKb"), r.rss},
+            {QStringLiteral("swap"), human(r.swapKb)},
+            {QStringLiteral("swapKb"), r.swapKb},
+            {QStringLiteral("wakeUps"), r.wakeUps},
             {QStringLiteral("memPercent"), total > 0 ? 100.0 * double(r.rss) / double(total) : 0.0},
             {QStringLiteral("cpu"), r.cpu}, {QStringLiteral("cpuTime"), cpuTime},
             {QStringLiteral("cpuTimeSec"), cpuSec},
@@ -585,6 +651,7 @@ void MonitorBackend::refresh() {
     }
     (void)haveDelta;
     m_prevCpu = now; m_prevProcTicks = procTicks; m_prevProcIo = procIo;
+    m_prevProcCtxt = procCtxt;
     m_procStartTicks = procStarts;
     if (gpuWanted) m_prevProcGpuNs = procGpuNs;
     m_prevTotalTicks = totalTicks;
@@ -756,7 +823,7 @@ QString MonitorBackend::exportCsv() {
             v.prepend(QLatin1Char('\''));
         v.replace(QLatin1Char('"'), QStringLiteral("\"\""));
         return QLatin1Char('"') + v + QLatin1Char('"'); };
-    bool writeOk = f.write("pid,name,user,state,ppid,threads,cpu_percent,cpu_time,memory,bytes_read,bytes_written,gpu_percent,gpu_memory\n") >= 0;
+    bool writeOk = f.write("pid,name,user,state,ppid,threads,cpu_percent,cpu_time,memory,swap,wake_ups_per_sec,bytes_read,bytes_written,gpu_percent,gpu_memory\n") >= 0;
     for (const QVariant& v : m_procs) {
         const QVariantMap r = v.toMap();
         const QStringList cells = {
@@ -769,6 +836,12 @@ QString MonitorBackend::exportCsv() {
             QString::number(r.value(QStringLiteral("cpu")).toDouble(), 'f', 1),
             r.value(QStringLiteral("cpuTime")).toString(),
             esc(r.value(QStringLiteral("rss")).toString()),
+            esc(r.value(QStringLiteral("swap")).toString()),
+            // Unknown wake-ups (first sample) export empty, not 0.
+            r.value(QStringLiteral("wakeUps")).toDouble() >= 0
+                ? QString::number(
+                      r.value(QStringLiteral("wakeUps")).toDouble(), 'f', 1)
+                : QString(),
             esc(r.value(QStringLiteral("ioRead")).toString()),
             esc(r.value(QStringLiteral("ioWrite")).toString()),
             // Unknown GPU is an empty cell, not a fabricated 0;

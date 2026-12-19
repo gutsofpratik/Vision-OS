@@ -1,0 +1,681 @@
+#include "archivebrowse.h"
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStandardPaths>
+#include <QtEndian>
+#include <sys/stat.h>
+
+namespace ArchiveBrowse {
+namespace {
+
+constexpr int kListTimeoutMs = 30000;
+constexpr int kExtractTimeoutMs = 60000;
+
+struct RunResult {
+    bool started = false;
+    bool timedOut = false;
+    bool cappedOut = false; // killed for exceeding the byte cap
+    int exitCode = -1;
+    QByteArray out;
+    QByteArray err;
+};
+
+// Run a tool with an argument list (never a shell), stdin from
+// the null device so a password prompt can never hang the UI,
+// stdout capped so a huge archive cannot exhaust memory.
+RunResult runTool(const QString& program, const QStringList& args,
+                  qint64 maxOutBytes, int timeoutMs) {
+    RunResult r;
+    QProcess proc;
+    proc.setProgram(program);
+    proc.setArguments(args);
+    proc.setStandardInputFile(QProcess::nullDevice());
+    proc.start();
+    if (!proc.waitForStarted(5000)) return r;
+    r.started = true;
+    QElapsedTimer clock;
+    clock.start();
+    while (proc.state() != QProcess::NotRunning) {
+        if (proc.waitForReadyRead(100)) {
+            r.out += proc.readAllStandardOutput();
+            if (r.err.size() < 65536)
+                r.err += proc.readAllStandardError();
+            if (r.out.size() > maxOutBytes) {
+                r.cappedOut = true;
+                proc.kill();
+                break;
+            }
+        }
+        if (clock.elapsed() > timeoutMs) {
+            r.timedOut = true;
+            proc.kill();
+            break;
+        }
+    }
+    proc.waitForFinished(5000);
+    r.out += proc.readAllStandardOutput();
+    if (r.err.size() < 65536) r.err += proc.readAllStandardError();
+    r.exitCode = proc.exitCode();
+    return r;
+}
+
+QString firstLine(const QByteArray& bytes) {
+    const QString text = QString::fromUtf8(bytes).trimmed();
+    const int nl = text.indexOf(QLatin1Char('\n'));
+    return (nl >= 0 ? text.left(nl) : text).trimmed();
+}
+
+// Escape a stored name for tools that match it as a glob pattern
+// (unzip, bsdtar): a file literally named "a[1]*.txt" must match
+// itself, not its neighbours.
+QString escapePattern(const QString& raw) {
+    QString out;
+    for (const QChar c : raw) {
+        if (c == QLatin1Char('\\') || c == QLatin1Char('*')
+            || c == QLatin1Char('?') || c == QLatin1Char('[')
+            || c == QLatin1Char(']'))
+            out += QLatin1Char('\\');
+        out += c;
+    }
+    return out;
+}
+
+int modeFromPerms(const QString& perms) {
+    // "rwxr-xr-x" (9 chars) -> mode bits incl. setuid/setgid/sticky.
+    static const int bits[9] = {0400, 0200, 0100, 0040, 0020,
+                                0010, 0004, 0002, 0001};
+    int mode = 0;
+    for (int i = 0; i < 9 && i < perms.size(); ++i) {
+        const QChar c = perms.at(i);
+        if (c == QLatin1Char('r') || c == QLatin1Char('w')
+            || c == QLatin1Char('x'))
+            mode |= bits[i];
+        else if (c == QLatin1Char('s') || c == QLatin1Char('t')) {
+            mode |= bits[i];
+            mode |= (i == 2 ? 04000 : i == 5 ? 02000 : 01000);
+        } else if (c == QLatin1Char('S') || c == QLatin1Char('T'))
+            mode |= (i == 2 ? 04000 : i == 5 ? 02000 : 01000);
+    }
+    return mode;
+}
+
+// Dedupe (a later entry with the same path is what extraction
+// would produce, so it is what browsing shows) and synthesise
+// the folders an archive implies but never stored ("a/b/c.txt"
+// with no "a/" or "a/b/" entry still browses as folders).
+Listing finalise(QList<Entry> raw, bool truncated, int skipped) {
+    Listing out;
+    out.ok = true;
+    out.truncated = truncated;
+    out.skipped = skipped;
+    QHash<QString, int> index;
+    for (const Entry& e : raw) {
+        const auto it = index.constFind(e.path);
+        if (it != index.constEnd()) out.entries[it.value()] = e;
+        else {
+            index.insert(e.path, int(out.entries.size()));
+            out.entries.append(e);
+        }
+    }
+    const int stored = int(out.entries.size());
+    for (int i = 0; i < stored; ++i) {
+        QString parent = out.entries.at(i).path;
+        int slash;
+        while ((slash = parent.lastIndexOf(QLatin1Char('/'))) > 0) {
+            parent = parent.left(slash);
+            if (index.contains(parent)) break;
+            Entry dir;
+            dir.path = parent;
+            dir.rawPath = parent + QLatin1Char('/');
+            dir.isDir = true;
+            dir.implicit = true;
+            index.insert(parent, int(out.entries.size()));
+            out.entries.append(dir);
+        }
+    }
+    return out;
+}
+
+// ---- Zip: central-directory parse -------------------------------
+
+quint16 le16(const QByteArray& b, qsizetype at) {
+    return qFromLittleEndian<quint16>(
+        reinterpret_cast<const uchar*>(b.constData() + at));
+}
+quint32 le32(const QByteArray& b, qsizetype at) {
+    return qFromLittleEndian<quint32>(
+        reinterpret_cast<const uchar*>(b.constData() + at));
+}
+quint64 le64(const QByteArray& b, qsizetype at) {
+    return qFromLittleEndian<quint64>(
+        reinterpret_cast<const uchar*>(b.constData() + at));
+}
+
+QDateTime dosDateTime(quint16 date, quint16 time) {
+    const int year = 1980 + ((date >> 9) & 0x7F);
+    const int month = (date >> 5) & 0x0F;
+    const int day = date & 0x1F;
+    const int hour = (time >> 11) & 0x1F;
+    const int minute = (time >> 5) & 0x3F;
+    const int second = (time & 0x1F) * 2;
+    const QDate d(year, month, day);
+    const QTime t(hour, minute, second);
+    if (!d.isValid() || !t.isValid()) return {};
+    return QDateTime(d, t);
+}
+
+Listing listZip(const QString& archivePath, int cap) {
+    Listing fail;
+    QFile f(archivePath);
+    if (!f.open(QIODevice::ReadOnly)) {
+        fail.error = QStringLiteral("Could not open %1: %2")
+                         .arg(QFileInfo(archivePath).fileName(),
+                              f.errorString());
+        return fail;
+    }
+    const qint64 fileSize = f.size();
+    if (fileSize < 22) {
+        fail.error = QStringLiteral("%1 is not a readable zip archive.")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    // End of central directory: last 22 bytes plus up to 64K of
+    // archive comment. The comment length must land exactly on
+    // EOF, or the signature found is inside file data.
+    const qint64 tailSize = qMin<qint64>(fileSize, 22 + 65535);
+    f.seek(fileSize - tailSize);
+    const QByteArray tail = f.read(tailSize);
+    qsizetype eocd = -1;
+    for (qsizetype i = tail.size() - 22; i >= 0; --i) {
+        if (le32(tail, i) == 0x06054b50
+            && i + 22 + le16(tail, i + 20) == tail.size()) {
+            eocd = i;
+            break;
+        }
+    }
+    if (eocd < 0) {
+        fail.error = QStringLiteral(
+            "%1 is not a readable zip archive (no central directory).")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    quint64 count = le16(tail, eocd + 10);
+    quint64 cdSize = le32(tail, eocd + 12);
+    quint64 cdOffset = le32(tail, eocd + 16);
+    const quint16 disk = le16(tail, eocd + 4);
+    const quint16 cdDisk = le16(tail, eocd + 6);
+    if (disk != 0 || cdDisk != 0) {
+        fail.error = QStringLiteral(
+            "%1 is a multi-disk zip archive, which Files cannot browse.")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    if (count == 0xFFFF || cdSize == 0xFFFFFFFF
+        || cdOffset == 0xFFFFFFFF) {
+        // Zip64: locator sits immediately before the EOCD.
+        if (eocd < 20 || le32(tail, eocd - 20) != 0x07064b50) {
+            fail.error = QStringLiteral(
+                "%1 has a damaged zip64 directory.")
+                             .arg(QFileInfo(archivePath).fileName());
+            return fail;
+        }
+        const quint64 recordAt = le64(tail, eocd - 20 + 8);
+        if (recordAt + 56 > quint64(fileSize)
+            || !f.seek(qint64(recordAt))) {
+            fail.error = QStringLiteral(
+                "%1 has a damaged zip64 directory.")
+                             .arg(QFileInfo(archivePath).fileName());
+            return fail;
+        }
+        const QByteArray record = f.read(56);
+        if (record.size() < 56 || le32(record, 0) != 0x06064b50) {
+            fail.error = QStringLiteral(
+                "%1 has a damaged zip64 directory.")
+                             .arg(QFileInfo(archivePath).fileName());
+            return fail;
+        }
+        count = le64(record, 32);
+        cdSize = le64(record, 40);
+        cdOffset = le64(record, 48);
+    }
+    if (cdOffset > quint64(fileSize)
+        || cdSize > quint64(fileSize) - cdOffset) {
+        fail.error = QStringLiteral(
+            "%1 is damaged: its directory points outside the file.")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    if (!f.seek(qint64(cdOffset))) {
+        fail.error = QStringLiteral("Could not read %1: %2")
+                         .arg(QFileInfo(archivePath).fileName(),
+                              f.errorString());
+        return fail;
+    }
+    // Read the directory in one bounded pass; a directory larger
+    // than the cap needs only its first `cap` entries parsed, but
+    // entries are variable-length, so read up to a generous bound
+    // and stop parsing at the cap.
+    const qint64 cdRead = qMin<qint64>(
+        qint64(cdSize), qint64(cap) * 4096 + 1048576);
+    const QByteArray cd = f.read(cdRead);
+    QList<Entry> raw;
+    int skipped = 0;
+    bool truncated = count > quint64(cap);
+    qsizetype at = 0;
+    for (quint64 n = 0; n < count; ++n) {
+        if (raw.size() + skipped >= cap) { truncated = true; break; }
+        if (at + 46 > cd.size() || le32(cd, at) != 0x02014b50) {
+            if (n == 0) {
+                fail.error = QStringLiteral(
+                    "%1 is damaged: its directory cannot be read.")
+                                 .arg(QFileInfo(archivePath).fileName());
+                return fail;
+            }
+            truncated = true; // directory ran past the read bound
+            break;
+        }
+        const quint16 madeBy = le16(cd, at + 4);
+        const quint16 flags = le16(cd, at + 8);
+        const quint16 modTime = le16(cd, at + 12);
+        const quint16 modDate = le16(cd, at + 14);
+        quint64 uncompressed = le32(cd, at + 24);
+        quint64 compressed = le32(cd, at + 20);
+        const quint16 nameLen = le16(cd, at + 28);
+        const quint16 extraLen = le16(cd, at + 30);
+        const quint16 commentLen = le16(cd, at + 32);
+        quint64 localOffset = le32(cd, at + 42);
+        const quint32 extAttrs = le32(cd, at + 38);
+        if (at + 46 + nameLen + extraLen + commentLen > cd.size()) {
+            truncated = true;
+            break;
+        }
+        const QByteArray nameBytes =
+            cd.mid(at + 46, nameLen);
+        const QByteArray extra =
+            cd.mid(at + 46 + nameLen, extraLen);
+        // Zip64 extra field carries the real values, in order,
+        // for whichever fixed fields overflowed.
+        for (qsizetype e = 0; e + 4 <= extra.size();) {
+            const quint16 id = le16(extra, e);
+            const quint16 len = le16(extra, e + 2);
+            if (e + 4 + len > extra.size()) break;
+            if (id == 0x0001) {
+                qsizetype p = e + 4;
+                const qsizetype end = p + len;
+                if (uncompressed == 0xFFFFFFFF && p + 8 <= end) {
+                    uncompressed = le64(extra, p); p += 8;
+                }
+                if (compressed == 0xFFFFFFFF && p + 8 <= end) {
+                    compressed = le64(extra, p); p += 8;
+                }
+                if (localOffset == 0xFFFFFFFF && p + 8 <= end)
+                    localOffset = le64(extra, p);
+            }
+            e += 4 + len;
+        }
+        at += 46 + nameLen + extraLen + commentLen;
+        // Names are UTF-8 when flag bit 11 says so; older tools
+        // wrote CP437, which Latin-1 approximates for display.
+        // Extraction matches the decoded name, so a name that
+        // does not round-trip fails honestly at open time.
+        QString name;
+        if (flags & 0x0800)
+            name = QString::fromUtf8(nameBytes);
+        else {
+            const QString utf8 = QString::fromUtf8(nameBytes);
+            name = utf8.toUtf8() == nameBytes
+                ? utf8 : QString::fromLatin1(nameBytes);
+        }
+        bool wasDir = false;
+        const QString path = normaliseEntryPath(name, &wasDir);
+        if (path.isEmpty()) { ++skipped; continue; }
+        Entry entry;
+        entry.path = path;
+        entry.rawPath = name;
+        entry.encrypted = (flags & 0x0001) != 0;
+        entry.size = qint64(uncompressed);
+        entry.modified = dosDateTime(modDate, modTime);
+        entry.isDir = wasDir;
+        if ((madeBy >> 8) == 3) { // created on unix: mode is real
+            const int unixMode = int(extAttrs >> 16);
+            entry.mode = unixMode & 07777;
+            if (S_ISDIR(unixMode)) entry.isDir = true;
+            else if (S_ISLNK(unixMode)) entry.isSymlink = true;
+            else if (unixMode != 0 && !S_ISREG(unixMode))
+                entry.isSpecial = true;
+        }
+        if (entry.isDir) entry.size = 0;
+        raw.append(entry);
+    }
+    return finalise(raw, truncated, skipped);
+}
+
+// ---- Tar: bsdtar / GNU tar listing ------------------------------
+
+Listing listTar(const QString& archivePath, int cap) {
+    Listing fail;
+    const QString bsdtar =
+        QStandardPaths::findExecutable(QStringLiteral("bsdtar"));
+    const QString tool = !bsdtar.isEmpty()
+        ? bsdtar
+        : QStandardPaths::findExecutable(QStringLiteral("tar"));
+    if (tool.isEmpty()) {
+        fail.error = QStringLiteral(
+            "Browsing %1 needs bsdtar or tar, which is not installed.")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    const bool isBsd = QFileInfo(tool).fileName()
+        == QStringLiteral("bsdtar");
+    // --full-time/--quoting-style are GNU spellings; bsdtar's
+    // default listing already carries a year or a time.
+    const QStringList args = isBsd
+        ? QStringList{QStringLiteral("-tvf"), archivePath}
+        : QStringList{QStringLiteral("--full-time"),
+                      QStringLiteral("--quoting-style=literal"),
+                      QStringLiteral("-tvf"), archivePath};
+    const qint64 maxOut = qint64(cap) * 512 + 1048576;
+    const RunResult run = runTool(tool, args, maxOut, kListTimeoutMs);
+    if (!run.started) {
+        fail.error = QStringLiteral("Could not start %1 to list %2.")
+                         .arg(QFileInfo(tool).fileName(),
+                              QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    // GNU:  -rw-r--r-- user/group 123 2026-12-19 11:14:36 name
+    // bsdtar: -rw-r--r-- 0 user group 123 Dec 19 2026 name
+    static const QRegularExpression gnuLine(QStringLiteral(
+        R"(^(.)(.........)\s+\S+\s+(\d+)\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2}(?::\d{2})?)\s+(.*)$)"));
+    static const QRegularExpression bsdLine(QStringLiteral(
+        R"(^(.)(.........)\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\w{3})\s+(\d{1,2})\s+(\d{4}|\d{1,2}:\d{2})\s+(.*)$)"));
+    static const QHash<QString, int> months = {
+        {QStringLiteral("Jan"), 1}, {QStringLiteral("Feb"), 2},
+        {QStringLiteral("Mar"), 3}, {QStringLiteral("Apr"), 4},
+        {QStringLiteral("May"), 5}, {QStringLiteral("Jun"), 6},
+        {QStringLiteral("Jul"), 7}, {QStringLiteral("Aug"), 8},
+        {QStringLiteral("Sep"), 9}, {QStringLiteral("Oct"), 10},
+        {QStringLiteral("Nov"), 11}, {QStringLiteral("Dec"), 12}};
+    QList<Entry> raw;
+    int skipped = 0;
+    bool truncated = run.cappedOut;
+    const QStringList lines =
+        QString::fromUtf8(run.out).split(QLatin1Char('\n'));
+    for (const QString& line : lines) {
+        if (line.isEmpty()) continue;
+        if (raw.size() + skipped >= cap) { truncated = true; break; }
+        QRegularExpressionMatch m = gnuLine.match(line);
+        const bool gnu = m.hasMatch();
+        if (!gnu) m = bsdLine.match(line);
+        if (!m.hasMatch()) { ++skipped; continue; }
+        const QChar type = m.captured(1).at(0);
+        QString name = m.captured(gnu ? 6 : 7);
+        QString linkTarget;
+        // Only link entries carry the " -> "/" link to " suffix;
+        // a regular file may legitimately contain those words.
+        if (type == QLatin1Char('l')) {
+            const int at = name.indexOf(QStringLiteral(" -> "));
+            if (at >= 0) {
+                linkTarget = name.mid(at + 4);
+                name = name.left(at);
+            }
+        } else if (type == QLatin1Char('h')) {
+            const int at = name.indexOf(QStringLiteral(" link to "));
+            if (at >= 0) {
+                linkTarget = name.mid(at + 9);
+                name = name.left(at);
+            }
+        }
+        bool wasDir = false;
+        const QString path = normaliseEntryPath(name, &wasDir);
+        if (path.isEmpty()) { ++skipped; continue; }
+        Entry entry;
+        entry.path = path;
+        entry.rawPath = name;
+        entry.isDir = type == QLatin1Char('d') || wasDir;
+        entry.isSymlink = type == QLatin1Char('l');
+        entry.isSpecial = type != QLatin1Char('-')
+            && type != QLatin1Char('d') && type != QLatin1Char('l')
+            && type != QLatin1Char('h');
+        entry.size = entry.isDir ? 0 : m.captured(3).toLongLong();
+        entry.mode = modeFromPerms(m.captured(2));
+        entry.linkTarget = linkTarget;
+        if (gnu) {
+            entry.modified = QDateTime::fromString(
+                m.captured(4) + QLatin1Char(' ') + m.captured(5),
+                m.captured(5).size() > 5
+                    ? QStringLiteral("yyyy-MM-dd HH:mm:ss")
+                    : QStringLiteral("yyyy-MM-dd HH:mm"));
+        } else {
+            const int month = months.value(m.captured(4), 0);
+            const QString yearOrTime = m.captured(6);
+            if (month > 0) {
+                if (yearOrTime.contains(QLatin1Char(':'))) {
+                    // ls grammar: a time means "within the last
+                    // six months"; pick the year that makes the
+                    // date not-future, like ls readers expect.
+                    const QDate today = QDate::currentDate();
+                    QDate d(today.year(), month,
+                            m.captured(5).toInt());
+                    if (d.isValid() && d > today.addDays(1))
+                        d = d.addYears(-1);
+                    entry.modified = QDateTime(
+                        d, QTime::fromString(yearOrTime,
+                                             QStringLiteral("H:mm")));
+                } else {
+                    entry.modified = QDateTime(
+                        QDate(yearOrTime.toInt(), month,
+                              m.captured(5).toInt()),
+                        QTime(0, 0));
+                }
+            }
+        }
+        raw.append(entry);
+    }
+    if (raw.isEmpty() && !truncated) {
+        if (run.timedOut) {
+            fail.error = QStringLiteral(
+                "Listing %1 timed out — the archive may be damaged "
+                "or too large to browse.")
+                             .arg(QFileInfo(archivePath).fileName());
+            return fail;
+        }
+        if (run.exitCode != 0) {
+            const QString why = firstLine(run.err);
+            fail.error = why.isEmpty()
+                ? QStringLiteral("Could not list %1.")
+                      .arg(QFileInfo(archivePath).fileName())
+                : QStringLiteral("Could not list %1: %2")
+                      .arg(QFileInfo(archivePath).fileName(), why);
+            return fail;
+        }
+        // Exit 0 with no entries: a genuinely empty archive.
+    }
+    if (run.timedOut && raw.size() + skipped < cap) {
+        fail.error = QStringLiteral(
+            "Listing %1 timed out — the archive may be damaged "
+            "or too large to browse.")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    return finalise(raw, truncated, skipped);
+}
+
+} // namespace
+
+Kind kindForName(const QString& name) {
+    const QString lower = name.toLower();
+    if (lower.endsWith(QStringLiteral(".zip"))) return Kind::Zip;
+    static const QStringList tarSuffixes = {
+        QStringLiteral(".tar"), QStringLiteral(".tar.gz"),
+        QStringLiteral(".tgz"), QStringLiteral(".tar.bz2"),
+        QStringLiteral(".tbz2"), QStringLiteral(".tbz"),
+        QStringLiteral(".tar.xz"), QStringLiteral(".txz"),
+        QStringLiteral(".tar.zst"), QStringLiteral(".tzst")};
+    for (const QString& suffix : tarSuffixes)
+        if (lower.endsWith(suffix)) return Kind::Tar;
+    return Kind::NotArchive;
+}
+
+bool isArchiveName(const QString& name) {
+    return kindForName(name) != Kind::NotArchive;
+}
+
+QString normaliseEntryPath(const QString& raw, bool* wasDir) {
+    if (wasDir) *wasDir = raw.endsWith(QLatin1Char('/'));
+    if (raw.contains(QChar('\0'))) return {};
+    QStringList parts;
+    for (const QString& part : raw.split(QLatin1Char('/'))) {
+        if (part.isEmpty() || part == QStringLiteral(".")) continue;
+        if (part == QStringLiteral("..")) return {};
+        parts.append(part);
+    }
+    // An absolute name ("/etc/passwd") loses its leading slash
+    // above; refuse it outright rather than quietly rebasing it
+    // into the archive — extraction tools disagree about it, and
+    // browsing must never present it as a safe inner file.
+    if (raw.startsWith(QLatin1Char('/'))) return {};
+    return parts.join(QLatin1Char('/'));
+}
+
+Listing listArchive(const QString& archivePath, int cap) {
+    Listing fail;
+    if (!QFileInfo(archivePath).isFile()) {
+        fail.error = QStringLiteral("%1 no longer exists.")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    switch (kindForName(archivePath)) {
+    case Kind::Zip: return listZip(archivePath, cap);
+    case Kind::Tar: return listTar(archivePath, cap);
+    case Kind::NotArchive:
+        fail.error = QStringLiteral(
+            "%1 is not an archive Files can browse (.zip or .tar).")
+                         .arg(QFileInfo(archivePath).fileName());
+        return fail;
+    }
+    return fail;
+}
+
+Extracted extractEntry(const QString& archivePath, const Entry& entry,
+                       qint64 maxBytes) {
+    Extracted out;
+    const QString archiveName = QFileInfo(archivePath).fileName();
+    const QString entryName =
+        QFileInfo(entry.path).fileName();
+    if (entry.isDir) {
+        out.error = QStringLiteral("%1 is a folder inside %2.")
+                        .arg(entryName, archiveName);
+        return out;
+    }
+    if (entry.isSymlink) {
+        out.error = QStringLiteral(
+            "%1 is an alias inside %2; Files will not follow it "
+            "out of the archive. Extract the archive to use it.")
+                        .arg(entryName, archiveName);
+        return out;
+    }
+    if (entry.isSpecial) {
+        out.error = QStringLiteral(
+            "%1 is a special file inside %2 and cannot be opened.")
+                        .arg(entryName, archiveName);
+        return out;
+    }
+    if (entry.encrypted) {
+        out.error = QStringLiteral(
+            "%1 is password-protected inside %2. Files cannot "
+            "open it without the password.")
+                        .arg(entryName, archiveName);
+        return out;
+    }
+    if (normaliseEntryPath(entry.rawPath).isEmpty()
+        && normaliseEntryPath(entry.path).isEmpty()) {
+        out.error = QStringLiteral(
+            "%1 has an unsafe path inside %2 and was refused.")
+                        .arg(entryName, archiveName);
+        return out;
+    }
+    const Kind kind = kindForName(archivePath);
+    const QString bsdtar =
+        QStandardPaths::findExecutable(QStringLiteral("bsdtar"));
+    QString tool;
+    QStringList args;
+    if (!bsdtar.isEmpty()) {
+        tool = bsdtar;
+        args = {QStringLiteral("-xOf"), archivePath,
+                escapePattern(entry.rawPath)};
+    } else if (kind == Kind::Zip) {
+        tool = QStandardPaths::findExecutable(
+            QStringLiteral("unzip"));
+        args = {QStringLiteral("-p"), QStringLiteral("-q"),
+                QStringLiteral("--"), archivePath,
+                escapePattern(entry.rawPath)};
+    } else if (kind == Kind::Tar) {
+        tool = QStandardPaths::findExecutable(
+            QStringLiteral("tar"));
+        args = {QStringLiteral("-xOf"), archivePath,
+                QStringLiteral("--no-wildcards"),
+                QStringLiteral("--"), entry.rawPath};
+    }
+    if (tool.isEmpty()) {
+        out.error = QStringLiteral(
+            "Opening items inside %1 needs %2, which is not installed.")
+                        .arg(archiveName,
+                             kind == Kind::Zip
+                                 ? QStringLiteral("bsdtar or unzip")
+                                 : QStringLiteral("bsdtar or tar"));
+        return out;
+    }
+    const RunResult run =
+        runTool(tool, args, maxBytes, kExtractTimeoutMs);
+    if (!run.started) {
+        out.error = QStringLiteral("Could not start %1.")
+                        .arg(QFileInfo(tool).fileName());
+        return out;
+    }
+    if (run.timedOut) {
+        out.error = QStringLiteral(
+            "Reading %1 from %2 timed out.")
+                        .arg(entryName, archiveName);
+        return out;
+    }
+    out.data = run.out;
+    out.truncated = run.cappedOut;
+    if (out.truncated) {
+        out.data.truncate(int(maxBytes));
+        out.ok = true; // a capped head is what preview asked for
+        return out;
+    }
+    // unzip exit 1 is a warning (e.g. extra bytes); with the full
+    // entry in hand the data is usable. Anything else is failure.
+    const bool warningOnly = kind == Kind::Zip && bsdtar.isEmpty()
+        && run.exitCode == 1
+        && out.data.size() == entry.size;
+    if (run.exitCode != 0 && !warningOnly) {
+        const QString why = firstLine(run.err);
+        out.data.clear();
+        out.error = why.isEmpty()
+            ? QStringLiteral("Could not read %1 from %2.")
+                  .arg(entryName, archiveName)
+            : QStringLiteral("Could not read %1 from %2: %3")
+                  .arg(entryName, archiveName, why);
+        return out;
+    }
+    if (entry.size >= 0 && out.data.size() != entry.size) {
+        out.data.clear();
+        out.error = QStringLiteral(
+            "%1 inside %2 is damaged (expected %3 bytes, got %4).")
+                        .arg(entryName, archiveName)
+                        .arg(entry.size)
+                        .arg(out.data.size());
+        return out;
+    }
+    out.ok = true;
+    return out;
+}
+
+} // namespace ArchiveBrowse

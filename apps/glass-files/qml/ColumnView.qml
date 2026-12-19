@@ -492,7 +492,8 @@ Item {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; wrapMode: Text.Wrap }
                     TagDots { tags: root.previewTags }
-                    Flow { width: parent.width; spacing: 6
+                    Flow { visible: !root.model.isArchiveEntryPath(root.previewPath)
+                           width: parent.width; spacing: 6
                         Repeater { model: root.previewTags
                             delegate: Rectangle { id: chip
                                 required property string modelData
@@ -555,7 +556,8 @@ Item {
                                 MouseArea { id: chipArea
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: chip.remove() } } } }
-                    Row { spacing: 8
+                    Row { visible: !root.model.isArchiveEntryPath(root.previewPath)
+                          spacing: 8
                         GlassTextField { id: newTag; width: 150
                                          placeholder: qsTr("Add a tag")
                                          onAccepted: addTagButton.clicked() }

@@ -18,6 +18,9 @@ import GlassCalculator
 // green + fullscreen discs greyed, no resize/maximise (GlassWindow
 // resizable:false). Mode menu is the shared GlassContextMenu.
 // Original layout code, no assets.
+// mac-closer pass (original implementation): C-vs-AC entry clear,
+// repeat-=, RPN in Scientific, paper-tape toggle/copy (Ctrl+T),
+// thousands separators while typing + View toggle, programmer paste.
 GlassWindow {
     id: win
     width: 240; height: 396; visible: true; title: qsTr("Calculator")
@@ -31,6 +34,9 @@ GlassWindow {
     property bool degrees: true
     property bool second: false
     property bool showTape: false
+    property bool showSeparators: true // mac View > Thousands Separators
+    property string repeatOp: "" // repeat-= : last top-level op+operand
+    property string repeatOperand: ""
     property bool menuOpen: false
     property string expr: ""
     property string resultText: "0"
@@ -87,6 +93,7 @@ GlassWindow {
         Calc.prefSet("rpn", win.rpn); Calc.prefSet("progBase", win.progBase)
         Calc.prefSet("showBinary", win.showBinary)
         Calc.prefSet("showTape", win.showTape)
+        Calc.prefSet("showSeparators", win.showSeparators)
         Calc.prefSet("progUnicode", win.progUnicode)
     }
     property string pendingClear: "" // tape | notes
@@ -178,7 +185,12 @@ GlassWindow {
               checked: win.rpn },
             { separator: true },
             { label: qsTr("Math Notes…"), id: "notes", glyph: "✎",
-              checked: win.mode === "notes" }
+              checked: win.mode === "notes" },
+            { separator: true },
+            { label: win.showTape ? qsTr("Hide History") : qsTr("Show History"),
+              id: "tape", glyph: "☰", checked: win.showTape },
+            { label: qsTr("Thousands Separators"), id: "separators",
+              glyph: "1,000", checked: win.showSeparators }
         ]
         win.menuOpen = true
         modeMenu.openAt(win.width - modeMenu.menuWidth - 12, 48)
@@ -217,6 +229,7 @@ GlassWindow {
             win.progBase = Calc.prefGet("progBase", 16)
             win.showBinary = Calc.prefGet("showBinary", true)
             win.showTape = Calc.prefGet("showTape", false)
+            win.showSeparators = Calc.prefGet("showSeparators", true)
             win.progUnicode = Calc.prefGet("progUnicode", false)
             if (Calc.notes.length) notesEdit.text = Calc.notes
         }
@@ -286,6 +299,7 @@ GlassWindow {
     }
     function insertText(t, freshStart) {
         if (win.justEvaluated) {
+            if (freshStart) { win.repeatOp = ""; win.repeatOperand = "" }
             win.expr = freshStart ? t : win.lastRaw + t
             win.justEvaluated = false
         } else win.expr += t
@@ -295,42 +309,109 @@ GlassWindow {
         var r = Calc.evaluateEx(win.expr, win.degrees, false)
         return r.ok ? r.value : parseFloat(win.lastRaw)
     }
+    // Thousands separators while typing (mac): group the integer
+    // part of each number in the shown expression/entry; the stored
+    // expression stays plain so the parser never sees commas.
+    function groupDigits(intPart) {
+        return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+    }
+    function groupedExpr(e) {
+        if (!win.showSeparators) return e
+        return e.replace(/(^|[^\d.eE])(\d{4,})(\.\d*)?/g,
+            function(m, pre, intPart, frac) {
+                return pre + win.groupDigits(intPart) + (frac || "") })
+    }
+    function groupedEntry(e) { // single typed number, maybe signed
+        if (!win.showSeparators) return e
+        var m = e.match(/^(-?)(\d+)(\.\d*)?$/)
+        return m ? m[1] + win.groupDigits(m[2]) + (m[3] || "") : e
+    }
+    function sep(t) { // honour the separators toggle on formatted text
+        return win.showSeparators ? t : String(t).replace(/,/g, "")
+    }
+    function toggleTape() { // mac Show/Hide Paper Tape (Ctrl+T)
+        win.showTape = !win.showTape; win.applySize(); win.savePrefs()
+    }
+    function copyTape() { // paper tape as text, oldest first
+        var lines = []
+        for (var i = Calc.tapeEntries.length - 1; i >= 0; --i)
+            lines.push(Calc.tapeEntries[i].expr + " = "
+                       + Calc.tapeEntries[i].result)
+        if (lines.length) Calc.copyText(lines.join("\n"))
+    }
     function displayMain() {
-        if (win.mode === "programmer") return win.progDisplay()
-        if (win.rpn && win.mode === "basic")
-            return win.rpnEntry.length ? win.rpnEntry
-                : (win.rpnStack.length ? Calc.format(win.rpnStack[win.rpnStack.length - 1]) : "0")
-        return win.justEvaluated || win.expr.length === 0 ? win.resultText
+        if (win.mode === "programmer") return win.sep(win.progDisplay())
+        if (win.rpn && (win.mode === "basic" || win.mode === "scientific"))
+            return win.rpnEntry.length ? win.groupedEntry(win.rpnEntry)
+                : (win.rpnStack.length ? win.sep(Calc.format(win.rpnStack[win.rpnStack.length - 1])) : "0")
+        return win.sep(win.justEvaluated || win.expr.length === 0 ? win.resultText
             : (win.previewText.length > 2 ? win.previewText.substring(2)
-                                           : (win.expr || "0"))
+                                           : (win.groupedExpr(win.expr) || "0")))
     }
     function displaySub() {
         if (win.mode === "programmer") {
             var ch = win.progChar()
-            return qsTr("Decimal %1").arg(Calc.format(win.progValue))
+            return qsTr("Decimal %1").arg(win.sep(Calc.format(win.progValue)))
                 + (ch.length ? "   ·   " + (win.progUnicode ? qsTr("Unicode ") : qsTr("ASCII ")) + ch : "")
                 + (win.progStack.length
                    ? "   ·   " + "(".repeat(win.progStack.length) : "")
                 + (win.progPending.length ? "   " + win.progPending : "")
         }
-        if (win.rpn && win.mode === "basic")
+        if (win.rpn && (win.mode === "basic" || win.mode === "scientific"))
             return win.rpnStack.length
-                ? win.rpnStack.map(function(v) { return Calc.format(v) }).join("  ·  ")
+                ? win.rpnStack.map(function(v) { return win.sep(Calc.format(v)) }).join("  ·  ")
                 : qsTr("RPN — type a number, press enter")
         if (Calc.hasMemory)
-            return qsTr("M  %1").arg(Calc.format(Calc.memory))
-                   + (win.expr.length ? "   ·   " + win.expr : "")
-        return win.expr
+            return qsTr("M  %1").arg(win.sep(Calc.format(Calc.memory)))
+                   + (win.expr.length ? "   ·   " + win.groupedExpr(win.expr) : "")
+        return win.groupedExpr(win.expr)
     }
 
     // ---- RPN ----
     function rpnPress(act) {
-        var ops = ["+", "-", "×", "÷", "^", "%"]
+        var ops = ["+", "-", "×", "÷", "^", "%", "root"]
         if (/^[0-9.]$/.test(act)) {
             if (act === "." && win.rpnEntry.indexOf(".") >= 0) return
             win.rpnEntry += act; win.errorText = ""; return
         }
-        if (act === "ac") { win.rpnEntry = ""; win.rpnStack = []; win.errorText = ""; return }
+        if (act === "ac") { // C clears the entry; AC (no entry) the stack
+            if (win.rpnEntry.length) win.rpnEntry = ""
+            else win.rpnStack = []
+            win.errorText = ""; return }
+        if (act === "angle") { win.degrees = !win.degrees; win.savePrefs(); return }
+        if (act === "second") { win.second = !win.second; return }
+        if (act === "mc") { Calc.memoryClear(); return }
+        if (act === "mr" || act === "rand" || act === "π" || act === "e") {
+            if (win.rpnEntry.length) win.rpnPress("enter")
+            win.rpnStack = win.rpnStack.concat([act === "mr" ? Calc.memory
+                : act === "rand" ? Math.random() : act === "π" ? Math.PI : Math.E])
+            return }
+        if (act === "ms" || act === "m+" || act === "m-") {
+            var mv = win.rpnEntry.length ? parseFloat(win.rpnEntry)
+                : win.rpnStack.length ? win.rpnStack[win.rpnStack.length - 1] : 0
+            if (act === "ms") Calc.memoryStore(mv)
+            else if (act === "m+") Calc.memoryAdd(mv)
+            else Calc.memorySubtract(mv)
+            return }
+        if (act === "(" || act === ")" || act === "×10^(") return // no parens in RPN
+        if (/^(asin|acos|atan|asinh|acosh|atanh|sin|cos|tan|sinh|cosh|tanh|sqrt|cbrt|log|ln|exp)\($/.test(act)
+                || ["^2", "^3", "!", "inv", "10^("].indexOf(act) >= 0) {
+            // Scientific unary keys act on the entry, else stack top.
+            var fromEntry = win.rpnEntry.length > 0
+            if (!fromEntry && !win.rpnStack.length) return
+            var uv = fromEntry ? parseFloat(win.rpnEntry)
+                               : win.rpnStack[win.rpnStack.length - 1]
+            var uexpr = act === "inv" ? "1/(" + uv + ")"
+                : act === "10^(" ? "10^(" + uv + ")"
+                : act.charAt(act.length - 1) === "(" ? act + uv + ")"
+                : "(" + uv + ")" + act
+            var ur = Calc.evaluateEx(uexpr, win.degrees, false)
+            if (!ur.ok) { win.errorText = ur.error; return }
+            if (fromEntry) win.rpnEntry = String(ur.value)
+            else { var us = win.rpnStack.slice()
+                   us[us.length - 1] = ur.value; win.rpnStack = us }
+            win.errorText = ""; return }
+        if (act === "^(1/") act = "root" // ʸ√x: a^(1/b), binary like xʸ
         if (act === "back") { win.rpnEntry = win.rpnEntry.substring(0, win.rpnEntry.length - 1); return }
         if (act === "neg") {
             if (win.rpnEntry.length)
@@ -359,6 +440,7 @@ GlassWindow {
             else if (act === "×") r = a * b
             else if (act === "÷") { if (b === 0) { win.errorText = qsTr("division by zero"); return } r = a / b }
             else if (act === "^") r = Math.pow(a, b)
+            else if (act === "root") r = Math.pow(a, 1 / b)
             else if (act === "%") r = a * b / 100
             st.push(r); win.rpnStack = st; win.errorText = ""
             return
@@ -367,11 +449,20 @@ GlassWindow {
 
     function press(act) {
         if (win.mode === "programmer") { win.progPress(act); return }
-        if (win.rpn && win.mode === "basic") { win.rpnPress(act); return }
+        if (win.rpn && (win.mode === "basic" || win.mode === "scientific")) { win.rpnPress(act); return }
         if (act === "ac") {
+            // mac C vs AC: C clears only the current entry (the
+            // trailing number), keeping "5 +" alive; with no entry
+            // to clear (or right after "=") it is AC, clearing all.
+            if (!win.justEvaluated && /[0-9.]$/.test(win.expr)) {
+                win.expr = win.expr.replace(/[0-9.]+$/, "")
+                if (win.expr.length === 0) win.resultText = "0"
+                win.errorText = ""; win.refreshPreview(); return
+            }
             win.expr = ""; win.resultText = "0"; win.lastRaw = "0"
             win.previewText = ""; win.errorText = ""; win.justEvaluated = false
-            win.pendingOp = ""; return
+            win.pendingOp = ""; win.repeatOp = ""; win.repeatOperand = ""
+            return
         }
         if (act === "back") {
             if (win.justEvaluated) { win.expr = ""; win.justEvaluated = false }
@@ -384,6 +475,16 @@ GlassWindow {
             win.refreshPreview(); return
         }
         if (act === "eq") {
+            // mac repeat-=: "=" again re-applies the last operation
+            // (5 + 3 = = → 11) and tapes each repeat.
+            if (win.justEvaluated && win.repeatOp.length) {
+                var rexpr = win.lastRaw + win.repeatOp + win.repeatOperand
+                var rr = Calc.evaluateEx(rexpr, win.degrees, true)
+                if (rr.ok) { win.expr = rexpr; win.resultText = rr.text
+                             win.lastRaw = String(rr.value); win.errorText = "" }
+                else win.errorText = rr.error
+                return
+            }
             if (win.expr.trim().length === 0) return
             // "=" auto-closes open brackets: sin(30  ->  sin(30)
             var open = (win.expr.match(/\(/g) || []).length
@@ -391,6 +492,22 @@ GlassWindow {
             if (open > 0) win.expr += ")".repeat(open)
             var r = Calc.evaluateEx(win.expr, win.degrees, true)
             if (r.ok) {
+                // Remember the last top-level binary op for repeat-=.
+                win.repeatOp = ""; win.repeatOperand = ""
+                var depth = 0
+                for (var i = win.expr.length - 1; i > 0; --i) {
+                    var ch = win.expr.charAt(i)
+                    if (ch === ")") ++depth
+                    else if (ch === "(") --depth
+                    else if (depth === 0 && "+-×÷^".indexOf(ch) >= 0
+                             && "0123456789.)%!πe".indexOf(win.expr.charAt(i - 1)) >= 0
+                             && !(win.expr.charAt(i - 1) === "e" && i > 1
+                                  && /[0-9.]/.test(win.expr.charAt(i - 2)))) {
+                        win.repeatOp = ch
+                        win.repeatOperand = win.expr.substring(i + 1)
+                        break
+                    }
+                }
                 win.resultText = r.text; win.lastRaw = String(r.value)
                 win.previewText = ""; win.errorText = ""; win.justEvaluated = true
                 win.pendingOp = ""
@@ -446,7 +563,8 @@ GlassWindow {
 
     // ================= programmer =================
     function progDisplay() {
-        if (win.progEntry.length) return win.progEntry
+        if (win.progEntry.length) return win.progBase === 10
+            ? win.groupedEntry(win.progEntry) : win.progEntry
         var v = win.progValue
         if (win.progBase === 10) return Calc.format(v)
         return (v >>> 0).toString(win.progBase).toUpperCase()
@@ -497,6 +615,12 @@ GlassWindow {
             win.progSetFromEntry(); return
         }
         if (act === "ac") {
+            // C clears the entry only (pending op/stack survive);
+            // AC with no entry clears everything.
+            if (win.progEntry.length) {
+                win.progEntry = ""; win.progValue = 0
+                win.progFresh = true; win.errorText = ""; return
+            }
             win.progValue = 0; win.progEntry = ""; win.progPending = ""
             win.progAcc = 0; win.progFresh = true; win.errorText = ""
             win.progStack = []; return
@@ -614,7 +738,7 @@ GlassWindow {
     function basicRows() {
         var eq = win.rpn ? k("enter", "enter", "eq") : k("=", "eq", "eq")
         return [
-            [k("", "back", "func"), k(win.expr.length || win.rpnEntry.length ? "C" : "AC", "ac", "func"),
+            [k("", "back", "func"), k((win.rpn ? win.rpnEntry.length : win.expr.length && !win.justEvaluated) ? "C" : "AC", "ac", "func"),
              k("%", "%", "func"), k("÷", "÷", "op")],
             [k("7"), k("8"), k("9"), k("×", "×", "op")],
             [k("4"), k("5"), k("6"), k("−", "-", "op")],
@@ -627,7 +751,8 @@ GlassWindow {
         return [
             [k("(", "(", "sci"), k(")", ")", "sci"), k("mc", "mc", "sci"),
              k("m+", "m+", "sci"), k("m−", "m-", "sci"), k("mr", "mr", "sci"),
-             k("", "back", "func"), k(win.expr.length ? "C" : "AC", "ac", "func"),
+             k("", "back", "func"),
+             k((win.rpn ? win.rpnEntry.length : win.expr.length && !win.justEvaluated) ? "C" : "AC", "ac", "func"),
              k("%", "%", "func"), k("÷", "÷", "op")],
             [k("2nd", "second", "sci"), k("x²", "^2", "sci"), k("x³", "^3", "sci"),
              k("xʸ", "^", "sci"), k("eˣ", "exp(", "sci"), k("10ˣ", "10^(", "sci"),
@@ -646,7 +771,8 @@ GlassWindow {
              k(s ? "cosh⁻¹" : "cosh", s ? "acosh(" : "cosh(", "sci"),
              k(s ? "tanh⁻¹" : "tanh", s ? "atanh(" : "tanh(", "sci"),
              k("π", "π", "sci"), k(win.degrees ? "Rad" : "Deg", "angle", "sci"),
-             k("±", "neg", "digit"), k("0"), k("."), k("=", "eq", "eq")]
+             k("±", "neg", "digit"), k("0"), k("."),
+             win.rpn ? k("enter", "enter", "eq") : k("=", "eq", "eq")]
         ]
     }
     function progRows() {
@@ -936,9 +1062,15 @@ GlassWindow {
                                font.family: Theme.font; font.pixelSize: Theme.title3
                                font.weight: Font.DemiBold
                                anchors.verticalCenter: parent.verticalCenter }
-                        Item { width: parent.width
+                        Item { width: Math.max(0, parent.width
                                       - (historyTitle.visible ? historyTitle.width : 0)
-                                      - (clearBtn.visible ? clearBtn.width : 0); height: 1 }
+                                      - (copyTapeBtn.visible ? copyTapeBtn.width + 6 : 0)
+                                      - (clearBtn.visible ? clearBtn.width : 0)); height: 1 }
+                        CapsuleBtn { id: copyTapeBtn; label: qsTr("Copy")
+                                     visible: Calc.tapeEntries.length > 0
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onTapped: win.copyTape() }
+                        Item { width: 6; height: 1 }
                         CapsuleBtn { id: clearBtn; label: qsTr("Clear")
                                      visible: Calc.tapeEntries.length > 0
                                      returnFocus: false
@@ -999,12 +1131,12 @@ GlassWindow {
                                          anchors.verticalCenter: parent.verticalCenter; spacing: 2
                                     Text { width: parent.width; elide: Text.ElideLeft
                                            horizontalAlignment: Text.AlignRight
-                                           text: tapeRow.modelData.expr; color: Theme.muted
+                                           text: win.sep(tapeRow.modelData.expr); color: Theme.muted
                                            font.family: Theme.monoFont
                                            font.pixelSize: Theme.subhead }
                                     Text { width: parent.width; elide: Text.ElideLeft
                                            horizontalAlignment: Text.AlignRight
-                                           text: "= " + tapeRow.modelData.result
+                                           text: "= " + win.sep(tapeRow.modelData.result)
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.Medium } }
@@ -1870,8 +2002,16 @@ GlassWindow {
             if (id === "rpn") {
                 win.rpn = !win.rpn
                 win.savePrefs()
-                if (win.rpn) win.setMode("basic")
+                // mac RPN lives in Basic AND Scientific; only pull
+                // out of modes that have no RPN keypad.
+                if (win.rpn && win.mode !== "basic"
+                        && win.mode !== "scientific") win.setMode("basic")
                 else keyCatcher.forceActiveFocus()
+            } else if (id === "tape") { win.toggleTape()
+                                         keyCatcher.forceActiveFocus() }
+            else if (id === "separators") {
+                win.showSeparators = !win.showSeparators; win.savePrefs()
+                keyCatcher.forceActiveFocus()
             } else win.setMode(id)
         }
     }
@@ -1885,6 +2025,20 @@ GlassWindow {
             var ctrl = (event.modifiers & Qt.ControlModifier)
                        || (event.modifiers & Qt.MetaModifier)
             if (ctrl && event.key === Qt.Key_C) { Calc.copyText(win.displayMain()); event.accepted = true; return }
+            if (ctrl && event.key === Qt.Key_V && win.mode === "programmer") {
+                // Paste a number in the current base (0x… in hex);
+                // anything outside the base is refused, not mangled.
+                var pt = Calc.clipboardText().trim().replace(/[,\s_]/g, "")
+                if (win.progBase === 16 && /^0[xX]/.test(pt)) pt = pt.substring(2)
+                var negP = pt.startsWith("-"); if (negP) pt = pt.substring(1)
+                var okP = pt.length > 0
+                for (var pi = 0; pi < pt.length; ++pi)
+                    if (parseInt(pt.charAt(pi), 16) >= win.progBase
+                            || isNaN(parseInt(pt.charAt(pi), 16))) okP = false
+                if (okP) { win.progEntry = (negP ? "-" : "") + pt.toUpperCase()
+                           win.progFresh = false; win.progSetFromEntry()
+                           win.errorText = "" }
+                event.accepted = true; return }
             if (ctrl && event.key === Qt.Key_V && win.mode !== "programmer") {
                 var t = Calc.clipboardText()
                     .replace(/×/g, "*").replace(/÷/g, "/")
@@ -1897,9 +2051,9 @@ GlassWindow {
             if (ctrl && event.key === Qt.Key_3) { win.setMode("programmer"); event.accepted = true; return }
             if (ctrl && event.key === Qt.Key_4) { win.setMode("convert"); event.accepted = true; return }
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                win.press(win.rpn && win.mode === "basic" ? "enter" : "eq")
+                win.press(win.rpn && win.mode !== "programmer" ? "enter" : "eq")
                 event.accepted = true; return }
-            if (event.key === Qt.Key_Equal && !win.rpn) { win.press("eq"); event.accepted = true; return }
+            if (event.key === Qt.Key_Equal) { win.press(win.rpn ? "enter" : "eq"); event.accepted = true; return }
             if (event.key === Qt.Key_Backspace) { win.press("back"); event.accepted = true; return }
             if (event.key === Qt.Key_Escape) {
                 if (win.menuOpen) modeMenu.close(); else win.press("ac")
@@ -1912,11 +2066,17 @@ GlassWindow {
                 win.press(txt === "*" ? "×" : txt === "/" ? "÷" : txt)
                 event.accepted = true; return }
             if (txt.length === 1 && /[a-zA-Z]/.test(txt) && win.mode !== "programmer") {
-                win.insertText(txt.toLowerCase(), false); event.accepted = true; return }
+                if (win.rpn) { if (txt.toLowerCase() === "e") win.press("e") }
+                else win.insertText(txt.toLowerCase(), false)
+                event.accepted = true; return }
         }
     }
     Shortcut { sequence: "Ctrl+1"; onActivated: win.setMode("basic") }
     Shortcut { sequence: "Ctrl+2"; onActivated: win.setMode("scientific") }
     Shortcut { sequence: "Ctrl+3"; onActivated: win.setMode("programmer") }
     Shortcut { sequence: "Ctrl+4"; onActivated: win.setMode("convert") }
+    Shortcut { sequence: "Ctrl+T"; onActivated: win.toggleTape() }
+    Shortcut { sequence: "Ctrl+Shift+C"
+               onActivated: Calc.copyText(win.mode === "convert"
+                   ? win.convertResult : win.displayMain()) }
 }

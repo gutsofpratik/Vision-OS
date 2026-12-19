@@ -221,6 +221,7 @@ Item {
             // otherwise both accept and transfer twice.
             enabled: root.model.specialMode.length === 0
                      && root.model.tagFilter.length === 0
+                     && !root.model.inArchive
                      && fileList.folderDropHover === 0
                      && iconView.folderDropHover === 0
                      && gallery.folderDropHover === 0

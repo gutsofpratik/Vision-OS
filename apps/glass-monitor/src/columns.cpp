@@ -19,11 +19,14 @@ static QStringList processCatalog(const QString& tab) {
     // tabs lead with % CPU. Catalog order is display order, and the
     // defaults must filter out of it unchanged.
     const bool energy = tab == QStringLiteral("energy");
+    // mac order per tab: CPU % CPU/CPU Time/Threads/Wake Ups,
+    // Memory Memory/Swap (Compressed Mem slot)/Threads.
     return {QStringLiteral("name"),
             energy ? QStringLiteral("cpuTimeSec") : QStringLiteral("cpu"),
             energy ? QStringLiteral("cpu") : QStringLiteral("cpuTimeSec"),
-            QStringLiteral("rssKb"),
+            QStringLiteral("rssKb"),      QStringLiteral("swapKb"),
             QStringLiteral("memPercent"), QStringLiteral("threads"),
+            QStringLiteral("wakeUps"),
             QStringLiteral("ioReadKb"),   QStringLiteral("ioWriteKb"),
             QStringLiteral("ioRate"),     QStringLiteral("gpuPercent"),
             QStringLiteral("gpuMemKb"),   QStringLiteral("state"),
@@ -33,9 +36,10 @@ static QStringList processCatalog(const QString& tab) {
 
 QStringList catalog(const QString& tab) {
     if (tab == QStringLiteral("network"))
-        return {QStringLiteral("name"),   QStringLiteral("rxRate"),
-                QStringLiteral("txRate"), QStringLiteral("rxTotal"),
-                QStringLiteral("txTotal"), QStringLiteral("packets"),
+        // mac Network order: Bytes Sent before Bytes Received.
+        return {QStringLiteral("name"),   QStringLiteral("txRate"),
+                QStringLiteral("rxRate"), QStringLiteral("txTotal"),
+                QStringLiteral("rxTotal"), QStringLiteral("packets"),
                 QStringLiteral("errors"), QStringLiteral("dropped"),
                 QStringLiteral("mtu"),    QStringLiteral("operstate")};
     if (isKnownTab(tab)) return processCatalog(tab);
@@ -43,15 +47,18 @@ QStringList catalog(const QString& tab) {
 }
 
 QStringList defaults(const QString& tab) {
-    // Exactly the columns each tab shipped with before the chooser.
+    // mac-shaped defaults: CPU gains Wake Ups (Idle Wake Ups slot),
+    // Memory gains Swap (Compressed Mem slot), Network leads with
+    // Sent. Stored user choices are untouched by a defaults change.
     if (tab == QStringLiteral("cpu"))
         return {QStringLiteral("name"), QStringLiteral("cpu"),
                 QStringLiteral("cpuTimeSec"), QStringLiteral("threads"),
-                QStringLiteral("pid"),
+                QStringLiteral("wakeUps"), QStringLiteral("pid"),
                 QStringLiteral("user")};
     if (tab == QStringLiteral("memory"))
         return {QStringLiteral("name"), QStringLiteral("rssKb"),
-                QStringLiteral("memPercent"), QStringLiteral("threads"),
+                QStringLiteral("swapKb"), QStringLiteral("memPercent"),
+                QStringLiteral("threads"),
                 QStringLiteral("pid"), QStringLiteral("user")};
     if (tab == QStringLiteral("energy"))
         return {QStringLiteral("name"), QStringLiteral("cpuTimeSec"),
@@ -62,9 +69,9 @@ QStringList defaults(const QString& tab) {
                 QStringLiteral("ioWriteKb"), QStringLiteral("ioRate"),
                 QStringLiteral("pid"), QStringLiteral("user")};
     if (tab == QStringLiteral("network"))
-        return {QStringLiteral("name"), QStringLiteral("rxRate"),
-                QStringLiteral("txRate"), QStringLiteral("rxTotal"),
-                QStringLiteral("txTotal"), QStringLiteral("packets")};
+        return {QStringLiteral("name"), QStringLiteral("txRate"),
+                QStringLiteral("rxRate"), QStringLiteral("txTotal"),
+                QStringLiteral("rxTotal"), QStringLiteral("packets")};
     return {};
 }
 

@@ -138,3 +138,28 @@ Polish pass (Dec 19, 2026, team 2): Force Quit now confirms like
 Quit (was instant), empty state uses the monitor glyph, row/card
 radii and specular inset on Theme tokens, inspector separator
 insets match, title on the type ramp.
+
+Mac-closer columns/footers (Dec 19, 2026; patterns from macOS
+Activity Monitor grammar as also reflected in
+wieslawsoltes/ActivityMonitor, original implementation): CPU
+defaults gain Wake Ups /s in the Idle Wake Ups slot (voluntary +
+nonvoluntary context-switch delta from /proc/<pid>/status, "—" on
+the first sample — labelled for what Linux counts, not "idle");
+Memory defaults gain Swap in the Compressed Mem slot (VmSwap;
+per-process zswap residency is not exposed) and its footer is now
+Physical / Memory Used / Cached Files · Swap Used / App Memory
+(AnonPages) / Compressed (Zswapped, "Not reported" when the kernel
+has no such line), with PSI Pressure moved to the detail strip.
+Disk footer: Reads/Writes /s (completed-operation deltas from
+/proc/diskstats) · Data Read/Written /s. Network footer: Packets
+In/Out /s (/proc/net/dev packet deltas, loopback excluded) · Data
+Received/Sent /s, and its columns lead with Sent before Received
+(mac order). CSV gains swap + wake_ups_per_sec (empty when
+unknown). Stored column choices are untouched; only defaults
+changed. Still not claimed: Energy Impact / App Nap / Preventing
+Sleep and per-process network (no honest Linux source), Wired
+Memory (no equivalent figure), per-process Compressed Mem.
+Verified: columns harness 109 checks, backend/columns/gpu/sample
+compile clean (-Wall -Wextra), qmllint parse with no new warning
+class (GlassUI/GlassActivityMonitor imports unresolved in this
+sandbox, as before). VM/session proof still owed.

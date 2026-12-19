@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QStringList>
 #include <QVariantList>
+#include "archivebrowse.h"
 #include "contentsniff.h"
 #include "openwith.h"
 // Real directory listing (nothing seeded): folders first then name.
@@ -59,6 +60,16 @@ class FilesModel : public QAbstractListModel {
     Q_PROPERTY(QVariantList savedSearches READ savedSearches NOTIFY savedSearchesChanged)
     Q_PROPERTY(QString activeSavedSearch READ activeSavedSearch NOTIFY pathChanged)
     Q_PROPERTY(bool savedSearchTruncated READ savedSearchTruncated NOTIFY pathChanged)
+    // Archives browse as read-only folders (src/archivebrowse.*):
+    // double-clicking a .zip/.tar walks inside it, breadcrumbs
+    // show the archive name then the inner folders, Back/Up walk
+    // back out. path() is then the synthetic location
+    // "<archive>/<inner folder>", which navigate()/history/tabs
+    // all understand. archiveTruncated: the entry cap stopped
+    // the listing, so the count is a floor.
+    Q_PROPERTY(bool inArchive READ inArchive NOTIFY pathChanged)
+    Q_PROPERTY(QString archiveName READ archiveName NOTIFY pathChanged)
+    Q_PROPERTY(bool archiveTruncated READ archiveTruncated NOTIFY pathChanged)
 public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
                  ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole,
@@ -68,14 +79,27 @@ public:
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
-    QString path() const { return m_dir.absolutePath(); }
+    QString path() const {
+        if (!inArchive()) return m_dir.absolutePath();
+        return m_archiveInner.isEmpty()
+            ? m_archivePath
+            : m_archivePath + QLatin1Char('/') + m_archiveInner;
+    }
+    bool inArchive() const { return !m_archivePath.isEmpty(); }
+    QString archiveName() const {
+        return inArchive() ? QFileInfo(m_archivePath).fileName()
+                           : QString();
+    }
+    bool archiveTruncated() const {
+        return inArchive() && m_archiveTruncated;
+    }
     QString filter() const { return m_filter; }
     void setFilter(const QString& f);
     QString viewMode() const { return m_viewMode; }
     void setViewMode(const QString& mode);
     QString tagFilter() const { return m_tagFilter; }
     QStringList allTags() const { return m_allTags; }
-    bool canGoBack() const { return !m_back.isEmpty() || !m_tagFilter.isEmpty() || !m_special.isEmpty(); }
+    bool canGoBack() const { return !m_back.isEmpty() || !m_tagFilter.isEmpty() || !m_special.isEmpty() || inArchive(); }
     bool canGoForward() const { return !m_forward.isEmpty(); }
     QString sortKey() const { return m_sortKey; }
     void setSortKey(const QString& k);
@@ -263,6 +287,11 @@ public:
     // outright. error is "" on success, else the exact reason
     // (also emitted via error()).
     Q_INVOKABLE QVariantMap archiveListing(const QString& path);
+    // True when this path names a browsable archive: a real
+    // .zip/.tar file, or one sitting inside the open archive.
+    Q_INVOKABLE bool pathIsArchive(const QString& path) const;
+    // True when path points inside an archive (read-only entry).
+    Q_INVOKABLE bool isArchiveEntryPath(const QString& path) const;
     Q_INVOKABLE bool batchRename(const QStringList& paths, const QString& base, int startAt);
     Q_INVOKABLE void copyPathText(const QStringList& paths);
     Q_INVOKABLE bool makeAlias(const QStringList& paths); // symlink "<name> alias"
@@ -351,6 +380,46 @@ private:
     void finishTagScan(const QStringList& found, bool truncated,
                        bool cancelled, int unreadableDirs,
                        const QStringList& missingRoots);
+    // Archive browsing state. m_dir stays the archive's real
+    // containing folder while inside, so leaving is one step.
+    // m_virtual maps a listed row's synthetic path to its real
+    // archive entry (size/date/kind the QFileInfo cannot know).
+    QString m_archivePath;
+    QString m_archiveInner; // "" = archive root
+    QList<ArchiveBrowse::Entry> m_archiveAll;
+    QHash<QString, ArchiveBrowse::Entry> m_virtual;
+    bool m_archiveTruncated = false;
+    qint64 m_archiveStampSize = -1;
+    qint64 m_archiveStampMtime = -1;
+    // Breadcrumb prefix (alternating label,path) up to and
+    // including the archive itself; only set for a nested
+    // archive browsed from a temp extraction, where the real
+    // path would show cache folders instead of the outer names.
+    QStringList m_archiveCrumbs;
+    // Split "<archive>/<inner>" into its parts when some prefix
+    // of path is a real archive file. Inner "" = the root.
+    static bool splitArchivePath(const QString& path,
+                                 QString* archive,
+                                 QString* inner);
+    bool enterArchive(const QString& archive, const QString& inner,
+                      const QStringList& crumbs = {});
+    void leaveArchive();
+    QString currentLocation() const; // path() for history pushes
+    bool applyLocation(const QString& location); // no history push
+    const ArchiveBrowse::Entry* virtualFor(
+        const QFileInfo& fi) const;
+    const ArchiveBrowse::Entry* archiveEntry(
+        const QString& inner) const;
+    bool refuseInArchive(const QString& verb);
+    // Extract one archive entry to a cached temp copy (preview,
+    // open, copy-out, drag-out). "" + error when refused/too big.
+    QString extractEntryToTemp(const QString& archive,
+                               const ArchiveBrowse::Entry& entry,
+                               qint64 maxBytes,
+                               QString* errorOut = nullptr) const;
+    QStringList archiveBaseCrumbs(const QString& archive) const;
+    bool extractArchiveTo(const QString& path,
+                          const QString& destParent);
     QDir m_dir;
     QFileInfoList m_entries;
     QString m_filter;

@@ -469,10 +469,17 @@ GlassPanel {
                         result.summary || ""
                     root.refresh() } }
             Rectangle { width: parent.width; height: 1; color: Theme.separator }
-            Text { text: qsTr("Tags"); color: Theme.muted
+            Text { visible: root.info.inArchiveEntry === true
+                   width: parent.width; wrapMode: Text.Wrap
+                   text: qsTr("Inside an archive, browsed read-only. Extract it to rename, tag or trash its contents.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption }
+            Text { visible: root.info.inArchiveEntry !== true
+                   text: qsTr("Tags"); color: Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead
                 font.weight: Font.DemiBold }
-            Flow { width: parent.width; spacing: 6
+            Flow { visible: root.info.inArchiveEntry !== true
+                   width: parent.width; spacing: 6
                 Repeater { model: root.currentTags
                     delegate: Rectangle { id: chip
                         required property string modelData
@@ -517,7 +524,8 @@ GlassPanel {
                         MouseArea { id: chipArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: chip.remove() } } } }
-            Row { spacing: 6
+            Row { visible: root.info.inArchiveEntry !== true
+                  spacing: 6
                 Repeater { model: ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Grey"]
                     delegate: Rectangle { id: preset
                         required property string modelData
@@ -558,7 +566,8 @@ GlassPanel {
                             else root.model.setTagsForRow(root.row,
                                 root.currentTags.concat([preset.modelData])) } } } }
                 TagDots { id: dots; visible: false; tags: [] } }
-            Row { spacing: 8
+            Row { visible: root.info.inArchiveEntry !== true
+                  spacing: 8
                 GlassTextField { id: newTag; width: 140
                     placeholder: qsTr("Custom tag"); onAccepted: addButton.clicked() }
                 GlassButton { id: addButton; label: qsTr("Add")
@@ -577,7 +586,8 @@ GlassPanel {
             GlassButton { width: parent.width
                 label: qsTr("Open With…")
                 onClicked: root.openWithRequested() }
-            GlassButton { width: parent.width
+            GlassButton { visible: root.info.inArchiveEntry !== true
+                width: parent.width
                 label: qsTr("Move to Trash"); danger: true
                 onClicked: { root.model.trashIndex(root.row); root.trashed() } }
         }

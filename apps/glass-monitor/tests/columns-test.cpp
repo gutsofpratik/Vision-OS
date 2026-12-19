@@ -30,15 +30,15 @@ int main(int argc, char** argv) {
     checkList(tabs(), {"cpu", "memory", "energy", "disk", "network"},
               "five tabs in segmented order");
 
-    // Defaults are exactly the columns each tab shipped with, and
-    // they filter out of the catalog in the same order (display
-    // order is catalog order, so this pins no visual regression).
+    // Defaults are the mac-shaped column sets, and they filter out
+    // of the catalog in the same order (display order is catalog
+    // order, so this pins the visual order).
     checkList(defaults("cpu"),
-              {"name", "cpu", "cpuTimeSec", "threads", "pid", "user"},
-              "cpu defaults unchanged");
+              {"name", "cpu", "cpuTimeSec", "threads", "wakeUps", "pid", "user"},
+              "cpu defaults: mac order with Wake Ups");
     checkList(defaults("memory"),
-              {"name", "rssKb", "memPercent", "threads", "pid", "user"},
-              "memory defaults unchanged");
+              {"name", "rssKb", "swapKb", "memPercent", "threads", "pid", "user"},
+              "memory defaults: mac order with Swap");
     checkList(defaults("energy"),
               {"name", "cpuTimeSec", "cpu", "threads", "pid", "user"},
               "energy defaults unchanged (CPU Time leads)");
@@ -46,8 +46,8 @@ int main(int argc, char** argv) {
               {"name", "ioReadKb", "ioWriteKb", "ioRate", "pid", "user"},
               "disk defaults unchanged");
     checkList(defaults("network"),
-              {"name", "rxRate", "txRate", "rxTotal", "txTotal", "packets"},
-              "network defaults unchanged");
+              {"name", "txRate", "rxRate", "txTotal", "rxTotal", "packets"},
+              "network defaults: Sent before Received (mac)");
     for (const QString& tab : tabs()) {
         checkList(sanitize(tab, defaults(tab)), defaults(tab),
                   qPrintable(tab + " defaults survive sanitize in order"));
@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
               qPrintable(tab + " catalog has no duplicates"));
     }
     // New optional columns exist where the sampler has real data.
-    for (const char* key : {"ppid", "state", "rssKb", "memPercent",
+    for (const char* key : {"ppid", "state", "rssKb", "swapKb", "wakeUps", "memPercent",
                             "ioReadKb", "ioWriteKb", "ioRate",
                             "gpuPercent", "gpuMemKb"})
         check(isKnownColumn("cpu", key), key);
@@ -98,15 +98,15 @@ int main(int argc, char** argv) {
 
     // Toggle on/off, catalog-order insertion.
     checkList(toggled("cpu", defaults("cpu"), "ppid"),
-              {"name", "cpu", "cpuTimeSec", "threads", "pid", "user", "ppid"},
+              {"name", "cpu", "cpuTimeSec", "threads", "wakeUps", "pid", "user", "ppid"},
               "enabling Parent PID appends in catalog order");
     checkList(toggled("cpu", defaults("cpu"), "rssKb"),
-              {"name", "cpu", "cpuTimeSec", "rssKb", "threads", "pid", "user"},
+              {"name", "cpu", "cpuTimeSec", "rssKb", "threads", "wakeUps", "pid", "user"},
               "enabling Memory inserts at its catalog slot");
     checkList(toggled("cpu", toggled("cpu", defaults("cpu"), "rssKb"), "rssKb"),
               defaults("cpu"), "toggling twice restores defaults");
     checkList(toggled("cpu", defaults("cpu"), "threads"),
-              {"name", "cpu", "cpuTimeSec", "pid", "user"},
+              {"name", "cpu", "cpuTimeSec", "wakeUps", "pid", "user"},
               "hiding a default column");
     // Hiding everything optional is allowed; name remains.
     QStringList onlyName = defaults("cpu");
@@ -115,7 +115,7 @@ int main(int argc, char** argv) {
             onlyName = toggled("cpu", onlyName, key);
     checkList(onlyName, {"name"}, "all optional columns can hide");
     checkList(toggled("network", defaults("network"), "errors"),
-              {"name", "rxRate", "txRate", "rxTotal", "txTotal",
+              {"name", "txRate", "rxRate", "txTotal", "rxTotal",
                "packets", "errors"},
               "enabling Errors on network");
 
@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
     {
         QSettings s(path, QSettings::IniFormat);
         checkList(load(s, "cpu"),
-                  {"name", "cpu", "cpuTimeSec", "threads", "state",
+                  {"name", "cpu", "cpuTimeSec", "threads", "wakeUps", "state",
                    "pid", "user"},
                   "stored choice round-trips");
         checkList(load(s, "network"), {"name"},

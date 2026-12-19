@@ -5,8 +5,11 @@ import QtQuick.Window
 import GlassUI
 import GlassActivityMonitor
 // Activity Monitor — CPU / Memory / Energy / Disk / Network over honest
-// system sources. Energy shows battery, adapter, frequency and thermals
-// when the hardware reports them and says so when it does not; network
+// system sources. Tab/column/footer patterns follow macOS Activity
+// Monitor grammar as also reflected in wieslawsoltes/ActivityMonitor;
+// original QML implementation, no code copied. Energy shows battery,
+// adapter, frequency and thermals when the hardware reports them and
+// says so when it does not; network
 // is per-interface (per-process figures are not claimed).
 //
 // Reference layout (Pratik, Dec 18): pure white light / near-black dark
@@ -99,8 +102,10 @@ GlassWindow {
             "cpu":        { label: qsTr("% CPU"), w: 90, num: true },
             "cpuTimeSec": { label: qsTr("CPU Time"), w: 110, num: true },
             "rssKb":      { label: qsTr("Memory"), w: 110, num: true },
+            "swapKb":     { label: qsTr("Swap"), w: 100, num: true },
             "memPercent": { label: qsTr("% Memory"), w: 96, num: true },
             "threads":    { label: qsTr("Threads"), w: 84, num: true },
+            "wakeUps":    { label: qsTr("Wake Ups /s"), w: 110, num: true },
             "ioReadKb":   { label: qsTr("Bytes Read"), w: 120, num: true },
             "ioWriteKb":  { label: qsTr("Bytes Written"), w: 130, num: true },
             "ioRate":     { label: qsTr("I/O /s"), w: 110, num: true, sort: "ioRateKb" },
@@ -179,6 +184,11 @@ GlassWindow {
                                             ? "  (" + p.state + ")" : "")
         if (key === "cpu") return Mon.cpuReady ? p.cpu.toFixed(1) : "…"
         if (key === "rssKb") return p.rss
+        if (key === "swapKb") return p.swap
+        // Context switches/s in the mac Idle Wake Ups slot; -1 on
+        // the first sample is "—", never a fake 0.
+        if (key === "wakeUps")
+            return p.wakeUps >= 0 ? p.wakeUps.toFixed(0) : "—"
         if (key === "memPercent") return p.memPercent.toFixed(1)
         if (key === "cpuTimeSec") return p.cpuTime
         if (key === "ioReadKb") return p.ioRead
@@ -248,13 +258,16 @@ GlassWindow {
         return Mon.memPressure
     }
     function stats() {
+        // mac Memory footer: Physical / Used / Cached Files left,
+        // Swap Used / App Memory / Compressed right. Pressure moves
+        // to the detail strip below (PSI is not a mac figure).
         if (win.tab === "memory") return [
             { l: qsTr("Physical Memory"), v: Mon.memTotal },
             { l: qsTr("Memory Used"), v: Mon.memUsed },
+            { l: qsTr("Cached Files"), v: Mon.memCached },
             { l: qsTr("Swap Used"), v: Mon.swapUsed },
-            { l: qsTr("Pressure"), v: win.pressureText() },
-            { l: qsTr("Processes"), v: String(Mon.processCount) },
-            { l: qsTr("Threads"), v: String(Mon.threadCount) } ]
+            { l: qsTr("App Memory"), v: Mon.memApp },
+            { l: qsTr("Compressed"), v: Mon.memCompressed } ]
         if (win.tab === "energy") return [
             { l: qsTr("Battery"), v: Mon.batteryPresent ? Mon.batteryPercent + "% · " + Mon.batteryStatus
                                                          : qsTr("Not reported") },
@@ -263,19 +276,23 @@ GlassWindow {
             { l: qsTr("CPU Frequency"), v: Mon.cpuFreq },
             { l: qsTr("Governor"), v: Mon.governor },
             { l: qsTr("Uptime"), v: Mon.uptime } ]
+        // mac Disk footer: Reads/Writes per sec left, Data
+        // read/written per sec right.
         if (win.tab === "disk") return [
-            { l: qsTr("Read /s"), v: Mon.diskReadRate },
-            { l: qsTr("Write /s"), v: Mon.diskWriteRate },
-            { l: qsTr("Devices"), v: String(Mon.disks.length) },
+            { l: qsTr("Reads /s"), v: Mon.diskReadsPerSec },
+            { l: qsTr("Writes /s"), v: Mon.diskWritesPerSec },
             { l: qsTr("Volumes"), v: String(Mon.volumes.length) },
-            { l: qsTr("Processes"), v: String(Mon.processCount) },
+            { l: qsTr("Data Read /s"), v: Mon.diskReadRate },
+            { l: qsTr("Data Written /s"), v: Mon.diskWriteRate },
             { l: qsTr("Uptime"), v: Mon.uptime } ]
+        // mac Network footer: Packets in/out per sec left, Data
+        // received/sent per sec right (per-interface, as the table).
         if (win.tab === "network") return [
-            { l: qsTr("Received /s"), v: Mon.netRxRate },
-            { l: qsTr("Sent /s"), v: Mon.netTxRate },
+            { l: qsTr("Packets In /s"), v: Mon.netPacketsInPerSec },
+            { l: qsTr("Packets Out /s"), v: Mon.netPacketsOutPerSec },
             { l: qsTr("Interfaces"), v: String(Mon.interfaces.length) },
-            { l: qsTr("Per-process"), v: qsTr("Not available") },
-            { l: qsTr("Processes"), v: String(Mon.processCount) },
+            { l: qsTr("Data Received /s"), v: Mon.netRxRate },
+            { l: qsTr("Data Sent /s"), v: Mon.netTxRate },
             { l: qsTr("Uptime"), v: Mon.uptime } ]
         return [
             { l: qsTr("System"), v: Mon.cpuReady ? Mon.cpuSystem.toFixed(1) + "%" : "…" },
@@ -1145,7 +1162,21 @@ GlassWindow {
                             Text { text: memRow.modelData.value; color: Theme.text
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.callout
-                                   anchors.verticalCenter: parent.verticalCenter } } } }
+                                   anchors.verticalCenter: parent.verticalCenter } } }
+                    // PSI pressure: footer slot went to the mac
+                    // figures, the real Linux figure stays visible.
+                    Row { spacing: 8
+                        Text { text: qsTr("Pressure"); width: 108
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               elide: Text.ElideRight
+                               anchors.verticalCenter: parent.verticalCenter }
+                        Item { width: 72; height: 6
+                               anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: win.pressureText(); color: Theme.text
+                               font.family: Theme.monoFont
+                               font.pixelSize: Theme.callout
+                               anchors.verticalCenter: parent.verticalCenter } } }
                 Row { visible: win.tab === "energy"; width: parent.width
                       height: Math.max(46, thermalFlow.implicitHeight,
                                        energyText.implicitHeight)

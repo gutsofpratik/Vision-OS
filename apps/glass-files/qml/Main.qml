@@ -5,6 +5,7 @@ import GlassFiles
 // Finder-like Files: unified toolbar (back/forward, title, view
 // switcher, sort, search), translucent sidebar, list/icons/columns/
 // gallery, breadcrumb path bar + status, inspector, context menus,
+// archives browsed as read-only folders (double-click walks in),
 // Quick Look, rename/new-folder sheets. Dual pane (toolbar toggle /
 // Ctrl+backslash): a second FilePane with its own FilesPane model, path and
 // selection; Tab/F6 or a click switches the keyboard pane, and the
@@ -729,6 +730,11 @@ GlassWindow {
                     + (win.activeModel.selectionSummary(win.selectedRows).length > 0
                        ? ", " + win.activeModel.selectionSummary(win.selectedRows) : "")
                   : qsTr("%1 items").arg(win.activeModel.count)
+                    + (win.activeModel.inArchive
+                       ? qsTr(" · read-only archive") : "")
+                    + (win.activeModel.archiveTruncated
+                       ? qsTr(" · showing the first %1 entries")
+                             .arg(win.activeModel.count) : "")
             color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead } }
     // ---- Menus ----
     GlassContextMenu { id: sortMenu
@@ -761,37 +767,60 @@ GlassWindow {
             { label: qsTr("Open With…"), id: "openwith" },
             { label: qsTr("Quick Look"), id: "quicklook", shortcut: "Space" },
             { separator: true },
-            { label: qsTr("Duplicate"), id: "duplicate", shortcut: "Ctrl+D" },
+            { label: qsTr("Duplicate"), id: "duplicate", shortcut: "Ctrl+D",
+              enabled: !win.activeModel.inArchive,
+              why: qsTr("Archives are read-only") },
             { label: qsTr("Copy"), id: "copy", shortcut: "Ctrl+C" },
-            { label: qsTr("Cut"), id: "cut", shortcut: "Ctrl+X" },
-            { label: qsTr("Rename…"), id: "rename", shortcut: "Return" },
+            { label: qsTr("Cut"), id: "cut", shortcut: "Ctrl+X",
+              enabled: !win.activeModel.inArchive,
+              why: qsTr("Archives are read-only — copy out instead") },
+            { label: qsTr("Rename…"), id: "rename", shortcut: "Return",
+              enabled: !win.activeModel.inArchive,
+              why: qsTr("Archives are read-only") },
             { separator: true },
             { label: qsTr("Get Info"), id: "info", shortcut: "Ctrl+I" },
             { separator: true },
-            { label: qsTr("Compress…"), id: "compress" },
-            { label: qsTr("Extract Here"), id: "extract" },
             { label: qsTr("Browse Archive…"), id: "browsearchive",
               enabled: win.singleArchivePath().length > 0,
               why: qsTr("Select one .zip or .tar archive") },
-            { label: qsTr("Make Alias"), id: "alias" },
+            { label: qsTr("Compress…"), id: "compress",
+              enabled: !win.activeModel.inArchive,
+              why: qsTr("Archives are read-only") },
+            { label: qsTr("Extract Here"), id: "extract",
+              enabled: win.selectedPaths().length > 0
+                       && win.activeModel.pathIsArchive(
+                              win.selectedPaths()[0]),
+              why: qsTr("Only for .zip and .tar archives") },
+            { label: qsTr("Make Alias"), id: "alias",
+              enabled: !win.activeModel.inArchive,
+              why: qsTr("Archives are read-only") },
             { label: qsTr("Copy Path"), id: "copypath", shortcut: "Ctrl+Shift+C" },
             { label: qsTr("Checksum (SHA-256)…"), id: "checksum" },
-            { label: qsTr("Rename Items…"), id: "batchrename" },
+            { label: qsTr("Rename Items…"), id: "batchrename",
+              enabled: !win.activeModel.inArchive,
+              why: qsTr("Archives are read-only") },
             { label: qsTr("Put Back"), id: "putback", enabled: win.activeModel.inTrash,
               why: qsTr("Only for items in Trash") },
             { separator: true },
-            { label: qsTr("Move to Trash"), id: "trash", shortcut: "Delete", danger: true } ]
+            { label: qsTr("Move to Trash"), id: "trash", shortcut: "Delete", danger: true,
+              enabled: !win.activeModel.inArchive,
+              why: qsTr("Archives are read-only") } ]
         onTriggered: (index, id) => win.fileAction(id) }
     GlassContextMenu { id: bgMenu
         model: [
-            { label: qsTr("New Folder…"), id: "newfolder", shortcut: "Ctrl+Shift+N" },
+            { label: qsTr("New Folder…"), id: "newfolder", shortcut: "Ctrl+Shift+N",
+              enabled: !win.activeModel.inArchive,
+              why: qsTr("Archives are read-only") },
             { label: qsTr("New Tab"), id: "newtab", shortcut: "Ctrl+T" },
             { label: qsTr("Close Tab"), id: "closetab", shortcut: "Ctrl+W",
               enabled: win.tabs.length > 1,
               why: qsTr("Only one tab is open") },
             { label: qsTr("Paste"), id: "paste", shortcut: "Ctrl+V",
-              enabled: win.activeModel.clipboardHasFiles,
-              why: qsTr("Copy a file first") },
+              enabled: win.activeModel.clipboardHasFiles
+                       && !win.activeModel.inArchive,
+              why: win.activeModel.inArchive
+                   ? qsTr("Archives are read-only")
+                   : qsTr("Copy a file first") },
             { separator: true },
             { label: qsTr("Select All"), id: "selectall", shortcut: "Ctrl+A" },
             { label: qsTr("Show Hidden Files"), id: "hidden", checked: win.activeModel.showHidden },
@@ -803,7 +832,8 @@ GlassWindow {
             { label: win.activeModel.specialMode === "saved"
                      ? qsTr("Edit Saved Search…") : qsTr("Save Search…"),
               id: "savesearch",
-              enabled: win.activeModel.tagFilter.length === 0
+              enabled: !win.activeModel.inArchive
+                       && win.activeModel.tagFilter.length === 0
                        && (win.activeModel.specialMode.length === 0
                            || win.activeModel.specialMode === "saved"),
               why: qsTr("Open a folder first") },
@@ -813,7 +843,9 @@ GlassWindow {
               id: "findtags",
               enabled: !win.activeModel.tagScanRunning,
               why: qsTr("A tag search is already running") },
-            { label: qsTr("Open Terminal Here"), id: "terminal" },
+            { label: qsTr("Open Terminal Here"), id: "terminal",
+              enabled: !win.activeModel.inArchive,
+              why: qsTr("Inside an archive — go up to its folder") },
             { label: qsTr("Undo %1").arg(win.activeModel.undoLabel), id: "undo",
               shortcut: "Ctrl+Z", enabled: win.activeModel.canUndo,
               why: qsTr("Nothing to undo") },
@@ -1895,7 +1927,9 @@ GlassWindow {
             font.family: Theme.font; font.pixelSize: Theme.fontSize
             wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
     // ---- Shortcuts ----
-    Shortcut { sequence: "Ctrl+Shift+N"; onActivated: newFolderSheet.open() }
+    Shortcut { sequence: "Ctrl+Shift+N"
+               enabled: !win.activeModel.inArchive
+               onActivated: newFolderSheet.open() }
     Shortcut { sequence: "Ctrl+\\"; onActivated: win.toggleDualPane() }
     Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab() }
     Shortcut { sequence: "Ctrl+W"; enabled: win.tabs.length > 1

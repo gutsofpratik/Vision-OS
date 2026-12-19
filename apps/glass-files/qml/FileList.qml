@@ -389,11 +389,13 @@ Item {
                       ? qsTr("Files you open will appear here.")
                       : root.model.tagFilter.length > 0
                         ? qsTr("No files carry this tag.")
+                        : root.model.inArchive ? qsTr("This archive folder is empty.")
                         : qsTr("This folder is empty.") }
         GlassButton { anchors.horizontalCenter: parent.horizontalCenter
             visible: root.model.filter.length === 0
                      && root.model.specialMode.length === 0
                      && root.model.tagFilter.length === 0
+                     && !root.model.inArchive
             label: qsTr("New Folder"); primary: true
             onClicked: root.newFolderRequested() } }
 }
