@@ -73,6 +73,10 @@ public:
     // is safe. Returns false for an out-of-range or no-op move.
     Q_INVOKABLE bool movePlace(int from, int to);
     Q_INVOKABLE bool movePlaceBy(int index, int delta);
+    // Nickname a saved place ("Home"); empty clears it. The
+    // geocoded name/region stay stored and shown as the subtitle,
+    // and fetches (keyed by coordinates) are unaffected.
+    Q_INVOKABLE bool renamePlace(int index, const QString& nickname);
     Q_INVOKABLE void refreshAll();
     Q_INVOKABLE void refreshPlace(int index);
     // Ask GeoClue2 for the current location and select (creating or
