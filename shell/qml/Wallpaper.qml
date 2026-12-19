@@ -2,6 +2,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQml
 import QtQuick.Window
+import QtCore
+import Qt.labs.folderlistmodel
 import GlassShell
 import GlassUI as GlassUI
 // Desktop background (layer-shell Background): the picture the user
@@ -32,6 +34,11 @@ Window {
     // desktop widgets -- it is a recent-apps strip, not window
     // grouping, and the Settings rows say exactly that.
     property bool stageOn: false
+    // Settings > Desktop & Dock > Show items on Desktop
+    // (default on, video: file icon top-right, selectable).
+    property bool showDesktopItems: true
+    property string selectedDesktopItem: ""
+
     property bool stageRecent: true
     property bool stageItems: false
     property bool stageWidgets: false
@@ -67,6 +74,8 @@ Window {
             "Always"))
         win.stageOn = win.prefBool(
             "desktop-dock-stage-manager", false)
+        win.showDesktopItems = win.prefBool(
+            "desktop-dock-show-items-on-desktop", true)
         win.stageRecent = win.prefBool(
             "desktop-dock-show-recent-apps-in-stage-manager", true)
         win.stageItems = win.prefBool(
@@ -718,5 +727,101 @@ Window {
                     if (!ShellState.locked)
                         ShellState.toggleWidgets() }
         }
+    }
+
+    // Desktop icons (video 08:40-31:14): real ~/Desktop items,
+    // right-edge column under the menu bar, icon + label below,
+    // click selects (blue label pill, white text), double-click
+    // opens. Lives on the background surface so windows cover
+    // it like macOS; hidden while locked.
+    FolderListModel { id: desktopModel
+        folder: StandardPaths.writableLocation(
+                    StandardPaths.DesktopLocation)
+        showDirs: true; showFiles: true; showHidden: false
+        sortField: FolderListModel.Name }
+    Grid { id: desktopIcons
+        visible: win.showDesktopItems && !ShellState.locked
+        anchors.right: parent.right; anchors.rightMargin: 14
+        anchors.top: parent.top; anchors.topMargin: 40
+        height: Math.max(96, win.height - 150)
+        flow: Grid.TopToBottom
+        rows: Math.max(1, Math.floor(height / 96))
+        layoutDirection: Qt.RightToLeft
+        rowSpacing: 10; columnSpacing: 6
+        Repeater { model: desktopModel
+            delegate: Item { id: deskItem
+                required property string fileName
+                required property string filePath
+                required property url fileUrl
+                required property bool fileIsDir
+                required property string fileSuffix
+                width: 84; height: 86
+                readonly property bool selected:
+                    win.selectedDesktopItem === deskItem.filePath
+                readonly property bool isImage:
+                    ["png","jpg","jpeg","webp","gif","bmp"]
+                        .indexOf(deskItem.fileSuffix.toLowerCase()) >= 0
+                Column { anchors.fill: parent; spacing: 3
+                    Item { width: 48; height: 48
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Image { anchors.fill: parent
+                            visible: deskItem.isImage
+                            source: deskItem.isImage
+                                    ? deskItem.fileUrl : ""
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true; cache: false
+                            sourceSize.width: 96
+                            sourceSize.height: 96 }
+                        Image { id: deskIcon; anchors.fill: parent
+                            visible: !deskItem.isImage
+                                     && status === Image.Ready
+                            source: { var r = Apps.resolveIconName(
+                                deskItem.fileIsDir ? "folder"
+                                                   : "text-x-generic")
+                                return r !== "" ? "file://" + r : "" }
+                            asynchronous: true
+                            sourceSize.width: 96
+                            sourceSize.height: 96 }
+                        GlassUI.GlassIcon {
+                            anchors.centerIn: parent
+                            visible: !deskItem.isImage
+                                     && deskIcon.status !== Image.Ready
+                            name: deskItem.fileIsDir ? "folder"
+                                                     : "file"
+                            width: 44; height: 44
+                            color: "white" } }
+                    Rectangle { radius: 5
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(parent.width,
+                                        deskLabel.implicitWidth + 10)
+                        height: deskLabel.implicitHeight + 4
+                        color: deskItem.selected ? Theme.accent
+                                                 : "transparent"
+                        Text { id: deskLabel
+                            anchors.centerIn: parent
+                            width: Math.min(implicitWidth, 74)
+                            text: deskItem.fileName
+                            elide: Text.ElideMiddle
+                            maximumLineCount: 2
+                            wrapMode: Text.Wrap
+                            horizontalAlignment: Text.AlignHCenter
+                            color: "white"
+                            style: Text.Raised
+                            styleColor: Qt.rgba(0, 0, 0, 0.55)
+                            font.family: Theme.font
+                            font.pixelSize: Theme.caption } } }
+                Accessible.role: Accessible.Button
+                Accessible.name: deskItem.fileName
+                Accessible.description: deskItem.fileIsDir
+                    ? qsTr("Folder on the desktop. Press to open.")
+                    : qsTr("File on the desktop. Press to open.")
+                Accessible.onPressAction:
+                    if (!ShellState.locked)
+                        Apps.openPath(deskItem.filePath)
+                MouseArea { anchors.fill: parent
+                    onClicked: win.selectedDesktopItem =
+                                   deskItem.filePath
+                    onDoubleClicked: if (!ShellState.locked)
+                        Apps.openPath(deskItem.filePath) } } }
     }
 }

@@ -119,8 +119,23 @@ Window {
                                        "menubar", []) } } }
     onHeightChanged: win.trackRects()
     property string confirmAction: ""
+    // Top-bar ink (video 00:05-31:05): ALWAYS white on the
+    // transparent bar, light or dark appearance, with a dark
+    // halo for legibility over pale wallpaper. Only the solid
+    // Reduce Transparency / Increase Contrast bar takes Theme
+    // ink (white on its near-white light fill would vanish).
+    readonly property bool solidBar: win.showBackground
+        && (Theme.reduceTransparency || Theme.increaseContrast)
+    readonly property color barInk: win.solidBar ? Theme.text
+                                                 : "white"
+    readonly property color barInkDim: win.solidBar ? Theme.muted
+        : Qt.rgba(1, 1, 1, 0.55)
+    readonly property color barHalo: win.solidBar
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.45)
+    readonly property color barHover: win.solidBar ? Theme.off
+        : Qt.rgba(0, 0, 0, 0.20)
     // Settings ▸ Menu Bar (shared customize/*, live via watcher).
-    property bool showBackground: true
+    property bool showBackground: false
     property bool clockSeconds: false
     property string clockSig: ""
     property bool clockDate: true
@@ -129,10 +144,10 @@ Window {
     // Settings > VPN > Show VPN status in menu bar (default off,
     // macOS grammar): pill appears only while a VPN is active.
     property bool showVpn: false
-    property bool showBluetooth: true
-    property bool showSound: true
-    property bool showBattery: true
-    property bool showBatteryPct: true
+    property bool showBluetooth: false
+    property bool showSound: false
+    property bool showBattery: false
+    property bool showBatteryPct: false
     // Settings > Devices > Notify if a device has issues
     // charging (shared customize/*, live): a low-battery
     // warning capsule in the bar at 20% or below, click to
@@ -146,6 +161,7 @@ Window {
             if (System.battery > 25)
                 win.batteryWarnDismissed = false } }
     property bool showSearch: true
+    property bool showWidgets: false
     // Controls row (Settings > Menu Bar): Focus name, Display,
     // Now Playing and Accessibility shortcuts icons; the input
     // menu (Settings > Keyboard) and fast-user menu (Settings >
@@ -167,12 +183,12 @@ Window {
     property bool showStage: false
     property bool showMirror: false
     property bool showBackup: false
-    property bool showInputMenu: true
+    property bool showInputMenu: false
     // Keyboard > Dictation mic: shown only while the row is on.
     property bool showDictation: false
     property string inputLayoutCode: ""
-    property string fastUserStyle: "Icon"
-    property string fastUserWhen: "Always"
+    property string fastUserStyle: "Off"
+    property string fastUserWhen: "When Active"
     property bool fastUserEnabled: true
     readonly property bool fastUserShown:
         win.fastUserEnabled && win.fastUserStyle !== "Off"
@@ -183,8 +199,8 @@ Window {
     // clock style, flashing separators, 24-hour, date format.
     property string clockStyle: "Glass"
     property bool clockFlash: false
-    property bool clock24h: true
-    property string clockDateFormat: "d MMM yyyy"
+    property bool clock24h: false
+    property string clockDateFormat: "d MMM"
     property bool colonOn: true
     // Clock menu-bar presence (reader side of glass-clock's
     // clock/menuBar* publish, apps/glass-clock/src/menubarstate.h):
@@ -371,21 +387,22 @@ Window {
     }
     function refreshPrefs() {
         win.showBackground = win.pref(
-            "menu-bar-show-menu-bar-background", true)
+            "menu-bar-show-menu-bar-background", false)
         win.clockSeconds = win.pref("menu-bar-show-seconds", false)
         win.clockDate = win.pref("menu-bar-show-date", true)
         win.clockDay = win.pref("menu-bar-show-day-of-the-week", true)
         win.showWifi = win.pref("menu-bar-wi-fi", true)
         win.showVpn = win.pref("vpn-show-vpn-status-in-menu-bar",
                                false)
-        win.showBluetooth = win.pref("menu-bar-bluetooth", true)
-        win.showSound = win.pref("menu-bar-sound", true)
-        win.showBattery = win.pref("menu-bar-battery", true)
+        win.showBluetooth = win.pref("menu-bar-bluetooth", false)
+        win.showSound = win.pref("menu-bar-sound", false)
+        win.showBattery = win.pref("menu-bar-battery", false)
         win.showBatteryPct = win.pref("menu-bar-show-battery-percentage",
-                                      true)
+                                      false)
         win.chargingNotify = win.pref(
             "devices-notify-if-a-device-has-issues-charging", true)
         win.showSearch = win.pref("menu-bar-search", true)
+        win.showWidgets = win.pref("menu-bar-widgets", false)
         win.showFocus = win.pref("menu-bar-focus", true)
         win.showDisplay = win.pref("menu-bar-display", false)
         win.allowResolution = win.pref(
@@ -410,7 +427,7 @@ Window {
         win.showBackup = win.pref(
             "menu-bar-time-machine-backup", false)
         win.showInputMenu = win.pref(
-            "keyboard-show-input-menu-in-menu-bar", true)
+            "keyboard-show-input-menu-in-menu-bar", false)
         win.showDictation = win.pref("keyboard-dictation", false)
         var layouts = ShellPrefs.inputLayouts().split(",")
         win.inputLayoutCode = layouts.length > 0
@@ -420,9 +437,9 @@ Window {
         // Menu Bar key is the migration fallback.
         win.fastUserStyle = win.prefStr(
             "lock-screen-fast-user-switching-menu",
-            win.prefStr("menu-bar-fast-user-switching-menu", "Icon"))
+            win.prefStr("menu-bar-fast-user-switching-menu", "Off"))
         win.fastUserWhen = win.prefStr(
-            "menu-bar-show-when-active", "Always")
+            "menu-bar-show-when-active", "When Active")
         win.fastUserEnabled = win.pref(
             "lock-screen-show-fast-user-switching-menu", true)
         win.clockStyle = win.prefStr("menu-bar-clock-style", "Glass")
@@ -431,9 +448,9 @@ Window {
         win.clockFlash = win.pref(
             "menu-bar-flash-the-time-separators", false)
             && !Theme.reduceFlashing
-        win.clock24h = win.pref("datetime-24-hour-time", true)
+        win.clock24h = win.pref("datetime-24-hour-time", false)
         win.clockDateFormat = win.prefStr("datetime-date-format",
-                                          "d MMM yyyy")
+                                          "d MMM")
         win.refreshClockItem()
         // refreshPrefs runs on every shared-store write; the
         // clock only needs a re-tick + timer restart when a
@@ -1004,6 +1021,19 @@ Window {
                                   barHideTimer.stop() }
                    else if (win.openMenu === "") barHideTimer.restart()
                } }
+    // Soft scrim (not a strip): white ink needs a darkening
+    // falloff over pale wallpaper tops; fades out below the
+    // bar so no edge/strip ever reads.
+    Rectangle { anchors.left: parent.left; anchors.right: parent.right
+                anchors.top: parent.top; height: 46
+                visible: !win.solidBar
+                gradient: Gradient {
+                    GradientStop { position: 0.0
+                        color: Qt.rgba(0, 0, 0, 0.20) }
+                    GradientStop { position: 0.62
+                        color: Qt.rgba(0, 0, 0, 0.08) }
+                    GradientStop { position: 1.0
+                        color: "transparent" } } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
                 anchors.top: parent.top; height: 28
                 color: win.showBackground ? Theme.menuBarGlass
@@ -1037,9 +1067,9 @@ Window {
                 onClicked: win.closeAll() }
     // Tracking pill glides behind the open/hovered title instead of
     // each title fading its own background in place.
-    Rectangle { id: titlePill; y: 3; height: 22; radius: Theme.radiusChip
+    Rectangle { id: titlePill; y: 3; height: 22; radius: 11
         x: win.titlePillX; width: win.titlePillW
-        color: Theme.off
+        color: win.barHover
         opacity: win.titlePillShown ? 1 : 0
         Behavior on x { enabled: titlePill.opacity > 0.5
                         && !Theme.reduceMotion
@@ -1056,14 +1086,15 @@ Window {
         // No traffic lights here: those belong to windows only.
         Repeater { model: win.titles
             Rectangle { id: title; required property string modelData
-                width: titleText.implicitWidth + 16; height: 22; radius: Theme.radiusChip
+                width: titleText.implicitWidth + 16; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 color: "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Text { id: titleText; anchors.centerIn: parent; text: title.modelData
-                       style: Text.Raised; styleColor: Theme.menuTextHalo
-                       color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
-                       font.bold: title.modelData === "Vision" || title.modelData === FocusedApp.appName }
+                       style: Text.Raised; styleColor: win.barHalo
+                       color: win.barInk; font.family: Theme.font; font.pixelSize: Theme.fontSize
+                       font.bold: title.modelData === FocusedApp.appName
+                                  && title.modelData !== "Vision" }
                 HoverHandler { id: titleHover
                     onHoveredChanged: {
                         if (hovered) {
@@ -1145,7 +1176,7 @@ Window {
                        onClicked: FocusedApp.invokeAction("app:redo", -1) } }
         }
     }
-        Row { anchors.right: parent.right; anchors.rightMargin: 14; anchors.top: parent.top; height: 28; spacing: 8
+        Row { anchors.right: parent.right; anchors.rightMargin: 8; anchors.top: parent.top; height: 28; spacing: 8
             Rectangle { width: vpnText.implicitWidth + 31; height: 20; radius: 10
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showVpn && System.vpnActive
@@ -1153,7 +1184,7 @@ Window {
                 Row { anchors.centerIn: parent; spacing: 4
                     GlassUI.GlassIcon { name: "vpn"; width: 13; height: 13
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.text }
+                        color: win.barInk }
                     Text { id: vpnText
                     text: "VPN"; color: Theme.text
                     font.family: Theme.font; font.pixelSize: Theme.caption
@@ -1164,9 +1195,29 @@ Window {
                             onDwellActivated:
                                 ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
+            Rectangle { width: 28; height: 22; radius: 11
+                anchors.verticalCenter: parent.verticalCenter
+                visible: Notifications.focusMode && win.showFocus
+                color: ShellState.notificationsOpen
+                       || hoverFocus.hovered
+                       ? win.barHover : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "focus"
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
+                HoverHandler { id: hoverFocus }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr(
+                    "Focus, %1. Notification Centre")
+                    .arg(Notifications.focusModeName)
+                Accessible.onPressAction:
+                    ShellState.toggleNotifications()
+                DwellArea { anchors.fill: parent
+                    onDwellActivated:
+                        ShellState.toggleNotifications()
+                    onClicked: ShellState.toggleNotifications() } }
             GlassUI.GlassIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: Theme.sidebarIconSize; height: Theme.sidebarIconSize
                 anchors.verticalCenter: parent.verticalCenter
-                color: System.wifiOn ? Theme.text : Theme.muted
+                color: System.wifiOn ? win.barInk : win.barInkDim
                 visible: System.wifiAvailable && win.showWifi
                 Accessible.role: Accessible.Button
                 Accessible.name: System.wifiOn
@@ -1180,7 +1231,7 @@ Window {
                             onClicked: ShellState.toggleControlCentre() } }
             GlassUI.GlassIcon { name: "bluetooth"; width: Theme.sidebarIconSize - 1; height: Theme.sidebarIconSize - 1
                 anchors.verticalCenter: parent.verticalCenter
-                color: System.bluetoothOn ? Theme.text : Theme.muted
+                color: System.bluetoothOn ? win.barInk : win.barInkDim
                 visible: System.bluetoothAvailable && win.showBluetooth
                 Accessible.role: Accessible.Button
                 Accessible.name: System.bluetoothOn
@@ -1194,7 +1245,7 @@ Window {
                             onClicked: ShellState.toggleControlCentre() } }
             GlassUI.GlassIcon { name: System.volumeMuted ? "sound-mute" : "sound"
                 width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; anchors.verticalCenter: parent.verticalCenter
-                color: Theme.text; visible: System.volume >= 0 && win.showSound
+                color: win.barInk; visible: System.volume >= 0 && win.showSound
                 Accessible.role: Accessible.Button
                 Accessible.name: System.volumeMuted
                     ? qsTr("Sound muted. Control Centre")
@@ -1233,10 +1284,10 @@ Window {
                                 win.batteryWarnDismissed = true
                             onClicked:
                                 win.batteryWarnDismissed = true } }
-            Rectangle { width: battRow.implicitWidth + 12; height: 22; radius: Theme.radiusChip
+            Rectangle { width: battRow.implicitWidth + 12; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 visible: System.battery >= 0 && win.showBattery
-                color: hoverBattery.hovered ? Theme.off : "transparent"
+                color: hoverBattery.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Row { id: battRow; anchors.centerIn: parent; spacing: 4
                     GlassUI.GlassIcon { name: "battery"; width: 20; height: 16
@@ -1247,7 +1298,7 @@ Window {
                     Text { text: System.battery + "%"
                            visible: win.showBatteryPct
                            anchors.verticalCenter: parent.verticalCenter
-                           color: Theme.text; font.family: Theme.font
+                           color: win.barInk; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
                 HoverHandler { id: hoverBattery }
                 Accessible.role: Accessible.Button
@@ -1261,11 +1312,11 @@ Window {
                                 ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: dictRow.implicitWidth + 12; height: 22
-                radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
+                radius: 11; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showDictation
                 color: System.dictationState === "recording"
                     ? Theme.danger
-                    : hoverDictation.hovered ? Theme.off
+                    : hoverDictation.hovered ? win.barHover
                                              : "transparent"
                 Behavior on color { ColorAnimation {
                     duration: Theme.hoverMs } }
@@ -1275,12 +1326,12 @@ Window {
                         height: Theme.sidebarIconSize
                         anchors.verticalCenter: parent.verticalCenter
                         color: System.dictationState === "recording"
-                            ? Theme.accentInk : Theme.text }
+                            ? Theme.accentInk : win.barInk }
                     Text { anchors.verticalCenter: parent.verticalCenter
                         visible: System.dictationState !== "idle"
                         text: System.dictationStatus
                         color: System.dictationState === "recording"
-                            ? Theme.accentInk : Theme.muted
+                            ? Theme.accentInk : win.barInkDim
                         font.family: Theme.font
                         font.pixelSize: Theme.caption } }
                 HoverHandler { id: hoverDictation }
@@ -1292,12 +1343,13 @@ Window {
                 DwellArea { anchors.fill: parent
                     onDwellActivated: System.dictationToggle()
                     onClicked: System.dictationToggle() } }
-            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 28; height: 22; radius: 11; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showSearch
-                color: hoverSearch.hovered ? Theme.off : "transparent"
+                color: ShellState.searchOpen || hoverSearch.hovered
+                       ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassUI.GlassIcon { anchors.centerIn: parent; name: "search"
-                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
                 HoverHandler { id: hoverSearch }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Search")
@@ -1305,11 +1357,30 @@ Window {
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleSearch()
                     onClicked: ShellState.toggleSearch() } }
-            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
-                color: hoverControlCentre.hovered ? Theme.off : "transparent"
+            Rectangle { width: 28; height: 22; radius: 11; anchors.verticalCenter: parent.verticalCenter
+                color: ShellState.controlCentreOpen
+                       || hoverControlCentre.hovered
+                       ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                GlassUI.GlassIcon { anchors.centerIn: parent; name: "control-centre"
-                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
+                // Control Centre glyph (video): two stacked
+                // toggle switches, knobs opposite -- not sliders.
+                Item { anchors.centerIn: parent; width: 17; height: 13
+                    Rectangle { width: 17; height: 6; radius: 3
+                        color: "transparent"
+                        border.color: win.barInk; border.width: 1.4
+                        Rectangle { width: 4.6; height: 4.6; radius: 2.3
+                            color: win.barInk
+                            anchors.right: parent.right
+                            anchors.rightMargin: 0.7
+                            anchors.verticalCenter: parent.verticalCenter } }
+                    Rectangle { width: 17; height: 6; radius: 3; y: 7
+                        color: "transparent"
+                        border.color: win.barInk; border.width: 1.4
+                        Rectangle { width: 4.6; height: 4.6; radius: 2.3
+                            color: win.barInk
+                            anchors.left: parent.left
+                            anchors.leftMargin: 0.7
+                            anchors.verticalCenter: parent.verticalCenter } } }
                 HoverHandler { id: hoverControlCentre }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Control Centre")
@@ -1317,11 +1388,13 @@ Window {
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleControlCentre()
                     onClicked: ShellState.toggleControlCentre() } }
-            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
-                color: hoverWidgets.hovered ? Theme.off : "transparent"
+            Rectangle { width: 28; height: 22; radius: 11; anchors.verticalCenter: parent.verticalCenter
+                visible: win.showWidgets
+                color: ShellState.widgetsOpen || hoverWidgets.hovered
+                       ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassUI.GlassIcon { anchors.centerIn: parent; name: "widgets"
-                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
                 HoverHandler { id: hoverWidgets }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Widgets")
@@ -1329,12 +1402,12 @@ Window {
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleWidgets()
                     onClicked: ShellState.toggleWidgets() } }
-            Rectangle { id: displayIcon; width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { id: displayIcon; width: 28; height: 22; radius: 11; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showDisplay
-                color: hoverDisplay.hovered ? Theme.off : "transparent"
+                color: hoverDisplay.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
 GlassUI.GlassIcon { anchors.centerIn: parent; name: "display"
-                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
                 HoverHandler { id: hoverDisplay }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Display")
@@ -1349,15 +1422,15 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "display"
                     onDwellActivated:
                         win.toggleDisplayModes(displayIcon)
                     onClicked: win.toggleDisplayModes(displayIcon) } }
-            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 28; height: 22; radius: 11; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showNowPlaying && Mpris.available
                          && Mpris.playbackStatus !== "Stopped"
-                color: hoverNowPlaying.hovered ? Theme.off : "transparent"
+                color: hoverNowPlaying.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassUI.GlassIcon { anchors.centerIn: parent; name: "music"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize
                        color: Mpris.playbackStatus === "Playing"
-                              ? Theme.accent : Theme.muted }
+                              ? Theme.accent : win.barInkDim }
                 HoverHandler { id: hoverNowPlaying }
                 Accessible.role: Accessible.Button
                 Accessible.name: Mpris.playbackStatus === "Playing"
@@ -1372,12 +1445,12 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "display"
                         else ShellState.toggleControlCentre()
                     onClicked: if (Mpris.canPlayPause) Mpris.playPause()
                                else ShellState.toggleControlCentre() } }
-            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 28; height: 22; radius: 11; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showA11y
-                color: hoverA11y.hovered ? Theme.off : "transparent"
+                color: hoverA11y.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassUI.GlassIcon { anchors.centerIn: parent; name: "accessibility"
-                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
                 HoverHandler { id: hoverA11y }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Accessibility Shortcuts")
@@ -1386,13 +1459,13 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "display"
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleAccessibility()
                     onClicked: ShellState.toggleAccessibility() } }
-            Rectangle { width: 28; height: 22; radius: Theme.radiusChip
+            Rectangle { width: 28; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showNearby
-                color: hoverNearby.hovered ? Theme.off : "transparent"
+                color: hoverNearby.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
 GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
-                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
                 HoverHandler { id: hoverNearby }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Nearby. Devices settings")
@@ -1403,13 +1476,13 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                         "glass-settings --pane=Devices")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Devices") } }
-            Rectangle { width: 28; height: 22; radius: Theme.radiusChip
+            Rectangle { width: 28; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showStage
-                color: hoverStage.hovered ? Theme.off : "transparent"
+                color: hoverStage.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassUI.GlassIcon { anchors.centerIn: parent; name: "stage"
-                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
                 HoverHandler { id: hoverStage }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Stage Manager. Desktop and Dock settings")
@@ -1420,13 +1493,13 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                         "glass-settings \"--pane=Desktop & Dock\"")
                     onClicked: Apps.launchExec(
                         "glass-settings \"--pane=Desktop & Dock\"") } }
-            Rectangle { width: 28; height: 22; radius: Theme.radiusChip
+            Rectangle { width: 28; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showMirror
-                color: hoverMirror.hovered ? Theme.off : "transparent"
+                color: hoverMirror.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassUI.GlassIcon { anchors.centerIn: parent; name: "mirror"
-                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
                 HoverHandler { id: hoverMirror }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Screen Mirroring. Displays settings")
@@ -1437,13 +1510,13 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                         "glass-settings --pane=Displays")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Displays") } }
-            Rectangle { width: 28; height: 22; radius: Theme.radiusChip
+            Rectangle { width: 28; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showBackup
-                color: hoverBackup.hovered ? Theme.off : "transparent"
+                color: hoverBackup.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassUI.GlassIcon { anchors.centerIn: parent; name: "backup"
-                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
                 HoverHandler { id: hoverBackup }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Backup. General settings")
@@ -1454,16 +1527,16 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                         "glass-settings --pane=General")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=General") } }
-            Rectangle { width: inputCode.implicitWidth + 14; height: 22; radius: Theme.radiusChip
+            Rectangle { width: inputCode.implicitWidth + 14; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showInputMenu
                          && win.inputLayoutCode !== ""
-                color: hoverInput.hovered ? Theme.off : "transparent"
+                color: hoverInput.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Text { id: inputCode; anchors.centerIn: parent
-                       text: win.inputLayoutCode; color: Theme.text
+                       text: win.inputLayoutCode; color: win.barInk
                        font.family: Theme.font
-                       font.pixelSize: Theme.fontSize; font.bold: true }
+                       font.pixelSize: Theme.fontSize }
                 HoverHandler { id: hoverInput }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr(
@@ -1476,23 +1549,23 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                         "glass-settings --pane=Keyboard")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Keyboard") } }
-            Rectangle { width: fastUserRow.implicitWidth + 12; height: 22; radius: Theme.radiusChip
+            Rectangle { width: fastUserRow.implicitWidth + 12; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.fastUserShown
-                color: hoverFastUser.hovered ? Theme.off : "transparent"
+                color: hoverFastUser.hovered ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Row { id: fastUserRow; anchors.centerIn: parent; spacing: 5
                     GlassUI.GlassIcon { name: "user"; width: 15; height: 15
                         anchors.verticalCenter: parent.verticalCenter
                         visible: win.fastUserStyle === "Icon"
-                        color: Theme.text }
+                        color: win.barInk }
                     Text { text: win.fastUserStyle === "Full name"
                                  && ShellPrefs.userFullName() !== ""
                                  ? ShellPrefs.userFullName()
                                  : System.userName
                            visible: win.fastUserStyle !== "Icon"
                            anchors.verticalCenter: parent.verticalCenter
-                           color: Theme.text; font.family: Theme.font
+                           color: win.barInk; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
                 HoverHandler { id: hoverFastUser }
                 Accessible.role: Accessible.Button
@@ -1507,28 +1580,14 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                     dwellArmed: win.openMenu !== "Vision"
                     onDwellActivated: win.toggleVisionMenu()
                     onClicked: win.toggleVisionMenu() } }
-            Text { text: Notifications.focusModeName
-                   visible: Notifications.focusMode && win.showFocus
-                   anchors.verticalCenter: parent.verticalCenter
-                   color: Theme.accent; font.family: Theme.font; font.pixelSize: Theme.fontSize; font.bold: true
-                   Accessible.role: Accessible.Button
-                   Accessible.name: qsTr(
-                       "Focus, %1. Notification Centre")
-                       .arg(Notifications.focusModeName)
-                   Accessible.onPressAction:
-                       ShellState.toggleNotifications()
-                   DwellArea { anchors.fill: parent
-                       onDwellActivated:
-                           ShellState.toggleNotifications()
-                       onClicked: ShellState.toggleNotifications() } }
             // Timer/stopwatch item (Clock's clock/menuBar*
             // publish): icon + ticking text, finished in accent;
             // click opens Clock. Hidden when nothing is running.
             Rectangle { width: clockItemRow.implicitWidth + 12
-                        height: 22; radius: Theme.radiusChip
+                        height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.clockItemVisible
-                color: hoverClockItem.hovered ? Theme.off
+                color: hoverClockItem.hovered ? win.barHover
                                               : "transparent"
                 Behavior on color {
                     ColorAnimation { duration: Theme.hoverMs } }
@@ -1550,12 +1609,12 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                         anchors.verticalCenter:
                             parent.verticalCenter
                         color: win.clockItemFinished
-                               ? Theme.accent : Theme.text }
+                               ? Theme.accent : win.barInk }
                     Text { text: win.clockItemText
                            color: win.clockItemFinished
-                                  ? Theme.accent : Theme.text
+                                  ? Theme.accent : win.barInk
                            style: Text.Raised
-                           styleColor: Theme.menuTextHalo
+                           styleColor: win.barHalo
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            font.bold: win.clockItemFinished
@@ -1568,18 +1627,18 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                     // stays transparent, text on wallpaper.
                     Text { text: win.clockItemLapText
                            visible: win.clockItemLapsShown
-                           color: Theme.muted
+                           color: win.barInkDim
                            style: Text.Raised
-                           styleColor: Theme.menuTextHalo
+                           styleColor: win.barHalo
                            font.family: Theme.font
                            font.pixelSize: Theme.caption
                            anchors.verticalCenter:
                                parent.verticalCenter }
                     Text { text: win.clockItemLabel
                            visible: win.clockItemLabel !== ""
-                           color: Theme.muted
+                           color: win.barInkDim
                            style: Text.Raised
-                           styleColor: Theme.menuTextHalo
+                           styleColor: win.barHalo
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            elide: Text.ElideRight
@@ -1589,9 +1648,11 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
             // badge counts centre items; referencing Notifications here
             // also instantiates the singleton (and its D-Bus server)
             // at shell startup.
-            Rectangle { width: clockRow.implicitWidth + 12; height: 22; radius: Theme.radiusChip
+            Rectangle { width: clockRow.implicitWidth + 12; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
-                color: hoverClock.hovered ? Theme.off : "transparent"
+                color: ShellState.notificationsOpen
+                       || hoverClock.hovered
+                       ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 HoverHandler { id: hoverClock }
                 Accessible.role: Accessible.Button
@@ -1604,12 +1665,6 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                 ShellState.toggleNotifications()
                             onClicked: ShellState.toggleNotifications() }
             Row { id: clockRow; spacing: 5; anchors.centerIn: parent
-                Rectangle { width: 16; height: 16; radius: 8; color: Theme.accent
-                            visible: Notifications.badgeCount > 0 && !Notifications.hideBadges
-                            anchors.verticalCenter: parent.verticalCenter
-                    Text { anchors.centerIn: parent; color: "white"
-                           text: Notifications.badgeCount > 9 ? "9+" : Notifications.badgeCount
-                           font.family: Theme.font; font.pixelSize: Theme.caption; font.bold: true } }
                 Loader { id: analogueLoader; width: 18; height: 18
                        active: win.clockStyle === "Analogue"
                        anchors.verticalCenter: parent.verticalCenter
@@ -1617,7 +1672,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                        onPaint: {
                            var ctx = getContext("2d"); ctx.reset()
                            var cx = 9, cy = 9, n = new Date()
-                           ctx.strokeStyle = Theme.text; ctx.lineWidth = 1.4
+                           ctx.strokeStyle = win.barInk; ctx.lineWidth = 1.4
                            ctx.beginPath(); ctx.arc(cx, cy, 8, 0, 6.2832)
                            ctx.stroke()
                            var ha = ((n.getHours() % 12)
@@ -1635,9 +1690,9 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            ctx.lineTo(cx + Math.cos(ma) * 6.5,
                                       cy + Math.sin(ma) * 6.5); ctx.stroke()
                        } } }
-                Text { id: clock; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
-                       style: Text.Raised; styleColor: Theme.menuTextHalo
-                       font.bold: win.clockStyle === "Glass"
+                Text { id: clock; color: win.barInk; font.family: Theme.font; font.pixelSize: Theme.fontSize
+                       style: Text.Raised; styleColor: win.barHalo
+                       font.bold: win.clockStyle === "Bold"
                        anchors.verticalCenter: parent.verticalCenter
                        function tick() {
                            var sep = win.clockFlash && !win.colonOn

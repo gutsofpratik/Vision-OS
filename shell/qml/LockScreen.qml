@@ -60,7 +60,7 @@ Window {
     // field, clock is the hero.
     property string saverStyle: "Photos"
     property bool showSaverClock: true
-    property bool clock24: true
+    property bool clock24: false
     function lockPref(key, fallback) {
         var v = ShellPrefs.sharedGet("customize/" + key, "")
         return v === undefined || v === null || v === "" ? fallback : v
@@ -91,7 +91,7 @@ Window {
         win.showSaverClock = sc === true || sc === "true"
         // Cached for the minute tick: it re-read the shared
         // store every minute all night for one boolean.
-        var c24 = win.lockPref("datetime-24-hour-time", true)
+        var c24 = win.lockPref("datetime-24-hour-time", false)
         win.clock24 = !(c24 === false || c24 === "false")
     }
     // While unlocked this surface is invisible: re-reading the
@@ -400,7 +400,7 @@ Window {
     // Legibility vignettes: top for clock, bottom for login cluster.
         Rectangle { anchors.top: parent.top; width: parent.width; height: parent.height * 0.34
             gradient: Gradient {
-                GradientStop { position: 0; color: win.light ? Qt.rgba(1,1,1,0.20) : Qt.rgba(0,0,0,0.30) }
+                GradientStop { position: 0; color: win.light ? Qt.rgba(0,0,0,0.18) : Qt.rgba(0,0,0,0.30) }
                 GradientStop { position: 1; color: "transparent" } } }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.height * 0.36
             gradient: Gradient {
@@ -475,7 +475,7 @@ Window {
                    // Neutral displaced copy: fixed pink/blue ghosts
                    // tinted the glass its own colour; Clear material
                    // takes colour only from the wallpaper behind it.
-                   color: win.light ? Qt.rgba(0,0,0,0.16)
+                   color: win.light ? Qt.rgba(0,0,0,0.28)
                                     : Qt.rgba(1,1,1,0.20)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Bold" ? Font.Bold
@@ -486,7 +486,7 @@ Window {
                    Accessible.ignored: true // refraction ghost
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
-                   color: Qt.rgba(1,1,1, win.light ? 0.22 : 0.10)
+                   color: Qt.rgba(1,1,1, win.light ? 0.35 : 0.10)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Bold" ? Font.Bold
                         : win.clockAppearance === "Thin" ? Font.Light
@@ -497,10 +497,10 @@ Window {
                    Accessible.name: text
                    horizontalAlignment: Text.AlignHCenter
                    color: win.reduceTransparency ? win.ink
-                        : win.light ? Qt.rgba(0.12,0.12,0.13,0.16) // neutral, wallpaper is colour
-                                    : Qt.rgba(1,1,1,0.10)
+                        : win.light ? Qt.rgba(0.12,0.12,0.13,0.72) // neutral ink, wallpaper is colour
+                                    : Qt.rgba(1,1,1,0.82)
                    style: Text.Outline
-                   styleColor: Qt.rgba(1,1,1, win.light ? 0.72 : 0.58)
+                   styleColor: Qt.rgba(1,1,1, win.light ? 0.45 : 0.35)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Bold" ? Font.Bold
                         : win.clockAppearance === "Thin" ? Font.Light
@@ -518,7 +518,7 @@ Window {
                color: win.inkSoft; font.family: Theme.font
                font.pixelSize: Theme.callout; font.weight: Font.Medium }
         function tick() { var n = new Date()
-            date.text = Qt.formatDateTime(n, "ddd, MMM d")
+            date.text = Qt.formatDateTime(n, "dddd, MMMM d")
             time.text = Qt.formatDateTime(n,
                 win.clock24 ? "HH:mm" : "h:mm") }
         Component.onCompleted: { tick(); clockIn.restart() }

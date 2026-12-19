@@ -9,8 +9,8 @@ import GlassShell
 // layer surface to match), real app icons, separator before
 // Downloads/Trash, running dots, warped-ruler magnification inward
 // from a fixed plate (Dec 16 rule: plate thickness/edge never
-// move). Pixel centring: plate 64px, icon 46px => 9px gaps exactly
-// on both sides, dot in the edge gap. All geometry below is
+// move). Plate 68px, icon 46px: dot band lives INSIDE the
+// plate padding (video dot never touches the plate edge). All geometry below is
 // along-axis (cellCentre/pointerX/hoverCentre run along the plate,
 // whichever edge it is on) with the cross-axis derived from
 // vertical/dockLeft, so one delegate set serves all three edges.
@@ -21,7 +21,7 @@ Window {
     // Along-axis length; cross-axis surface grows inward (away
     // from the anchored edge) for tooltip/context menu while the
     // plate stays glued to its edge, never moving on screen.
-    // 124: plate (64) + edge margin (8) + room for the tooltip
+    // 124: plate (68) + edge margin (8) + room for the tooltip
     // beside a fully magnified icon without clipping.
     readonly property real dockLength:
         29 + (win.entries.length + 2) * win.pitch
@@ -40,7 +40,7 @@ Window {
     Behavior on width { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
-    // Per-rect refraction: the surface is 124px thick (plate 64 +
+    // Per-rect refraction: the surface is 124px thick (plate 68 +
     // tooltip room) and grows for the context menu, so whole-surface
     // glass veiled/blurred the transparent band above the plate and
     // bent at the surface edge. Publish plate (+ tooltip/context
@@ -465,13 +465,18 @@ Window {
     // Magnification constants, computed once per size/amount
     // change instead of per icon per pointer move (scaleFor +
     // shiftFor run for every cell on every mouse pixel).
-    readonly property real magAmp: 0.15 + 0.5 * win.magAmount
-    // Falloff width tracks icon size + amount: a fixed 86px
-    // sigma over-magnified small docks and under-magnified big.
+    // Measured (10fps sweep): default peak 1.22x, neighbours
+    // ~1.1/1.03x; slider max peak 2.5x (25:53 wave). Piecewise
+    // so amount 0.5 (default) = 1.22x and 1.0 = 2.5x exactly.
+    readonly property real magAmp: win.magAmount <= 0.5
+        ? 0.44 * win.magAmount
+        : 0.22 + 2.56 * (win.magAmount - 0.5)
     readonly property real magSigma: win.pitch
-                                     * (1.1 + 0.7 * win.magAmount)
-    readonly property real magPeak: win.magAmp * win.iconSize * 0.34
-    readonly property real magShiftSigma: win.pitch * 1.35
+                                     * (0.85 + 0.35 * win.magAmount)
+    // Neighbour displacement must clear the magnified icon's
+    // extra half-width, or the peak overlaps its neighbours.
+    readonly property real magPeak: win.magAmp * win.iconSize * 0.5
+    readonly property real magShiftSigma: win.pitch * 1.6
     function scaleFor(centreX) {
         if (!win.magnify || Theme.reduceMotion) return 1
         var d = centreX - win.pointerX
@@ -494,6 +499,17 @@ Window {
                * Math.min(1, Math.abs(d) / win.pitch)
     }
     property string launchingName: ""
+    // Per-app notification badge count (video: red "1" on
+    // Settings, scaling with magnification). Matched on the
+    // notification app name; Focus hide-badges honoured.
+    function badgeFor(name) {
+        if (Notifications.hideBadges) return 0
+        var n = 0, items = Notifications.items || []
+        for (var i = 0; i < items.length; ++i)
+            if (String(items[i].app).toLowerCase()
+                    === String(name).toLowerCase()) ++n
+        return n
+    }
     Timer { id: launchTimer; interval: 2400
             onTriggered: win.launchingName = "" }
     // Along-axis centres in plate coordinates (x for bottom,
@@ -522,13 +538,13 @@ Window {
     function applyPlateAnchors() {
         if (!plate) return
         if (win.position !== "bottom")
-            plate.width = win.iconSize + 18
-        else plate.height = win.iconSize + 18
+            plate.width = win.iconSize + 22
+        else plate.height = win.iconSize + 22
     }
     onIconSizeChanged: {
         if (!plate) return
-        if (win.vertical) plate.width = win.iconSize + 18
-        else plate.height = win.iconSize + 18
+        if (win.vertical) plate.width = win.iconSize + 22
+        else plate.height = win.iconSize + 22
     }
     function stackIcon(name) {
         if (win.qaIconDir !== "" && Apps.dock.length === 0)
@@ -572,11 +588,10 @@ Window {
                      && (!win.autoHide || win.revealed
                          || win.contextName !== "")
             onTriggered: Apps.refreshRunning() }
-    // Tooltip settle delay (mac grammar): sweeping across the Dock
-    // must not flash a label per icon; once shown it glides between
-    // icons instantly, and hiding re-arms the delay.
+    // Tooltip delay (video: label present <=200ms after entry,
+    // sweep switches instantly once shown; hiding re-arms).
     property bool tipReady: false
-    Timer { id: tipTimer; interval: 450
+    Timer { id: tipTimer; interval: 200
             onTriggered: if (win.hoverLabel !== "") win.tipReady = true }
     onHoverLabelChanged: {
         if (win.hoverLabel === "") { win.tipReady = false; tipTimer.stop() }
@@ -587,12 +602,12 @@ Window {
         opacity: win.hoverLabel !== ""
                  && (win.tipReady || win.hoverLarge)
                  && win.contextName === "" ? 1 : 0
-        scale: win.hoverLabel !== "" ? 1 : 0.94
+        scale: 1
         transformOrigin: win.vertical
                          ? (win.dockLeft ? Item.Left : Item.Right)
                          : Item.Bottom
         Behavior on opacity { NumberAnimation {
-            duration: Theme.reduceMotion ? 0 : 140
+            duration: Theme.reduceMotion ? 0 : 80
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
@@ -635,6 +650,27 @@ Window {
         Behavior on height { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
         GlassEdge { anchors.fill: parent; radius: parent.radius; strong: true }
+        // Beak: small triangle pointing at the hovered icon
+        // (video tooltip), clipped to the outward half so no
+        // border line crosses the pill. Tracks the icon centre
+        // even when the pill clamps at a surface edge.
+        Item { width: 12; height: 6; clip: true
+            x: win.vertical
+               ? (win.dockLeft ? tooltip.width - 1 : -5)
+               : Math.max(10, Math.min(
+                     win.hoverCentre - tooltip.x - 6,
+                     tooltip.width - 22))
+            y: win.vertical
+               ? Math.max(6, Math.min(
+                     win.hoverCentre - tooltip.y - 6,
+                     tooltip.height - 18))
+               : tooltip.height - 1
+            rotation: win.vertical ? (win.dockLeft ? -90 : 90) : 0
+            transformOrigin: Item.Center
+            Rectangle { width: 9; height: 9; radius: 1.5
+                x: 1.5; y: -5; rotation: 45
+                color: Theme.glassStrong
+                border.color: Theme.hairline; border.width: 1 } }
         Text { id: tipText; anchors.centerIn: parent; text: win.hoverLabel
                color: Theme.text; font.family: Theme.font
                font.pixelSize: win.hoverLarge ? 28 : Theme.callout
@@ -677,8 +713,10 @@ Window {
         // Cross-axis thickness for the bottom starting state;
         // applyPlateAnchors()/onIconSizeChanged keep it exact
         // on side edges (see there for why it is imperative).
-        height: win.iconSize + 18
-        radius: Theme.radiusDock; color: Theme.stylePlate
+        height: win.iconSize + 22
+        radius: Math.min(Theme.radiusDock,
+                         (win.iconSize + 22) / 3)
+        color: Theme.stylePlate
         HoverHandler { id: plateHover
             // Plate coords along the plate, same space as
             // cellCentre()/stackCentre(): adding the plate offset
@@ -728,12 +766,12 @@ Window {
                     // Separator before the recent-apps group,
                     // across the plate at the group's first cell.
                     Rectangle {
-                        width: win.vertical ? win.iconSize - 6 : 1
-                        height: win.vertical ? 1 : win.iconSize - 6
+                        width: win.vertical ? win.iconSize : 1
+                        height: win.vertical ? 1 : win.iconSize
                         x: win.vertical ? (parent.width - width) / 2 : -4
                         y: win.vertical ? -4
                                         : (parent.height - height) / 2
-                        color: Theme.hairline
+                        color: Theme.hairline; opacity: 0.9
                         visible: cell.modelData.recent === true
                             && (cell.index === 0
                                 || win.entries[cell.index - 1].recent
@@ -819,6 +857,27 @@ Window {
                                         ? "file://" + cell.modelData.icon : ""
                                 sourceSize.width: 184; sourceSize.height: 184
                                 asynchronous: true }
+                        Rectangle {
+                            readonly property int badge:
+                                win.badgeFor(cell.modelData.name)
+                            visible: badge > 0
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.rightMargin: -3
+                            anchors.topMargin: -3
+                            width: Math.max(16,
+                                appBadgeText.implicitWidth + 8)
+                            height: 16; radius: 8; color: "#ff3b30"
+                            border.color: Theme.glassStrong
+                            border.width: 1
+                            Text { id: appBadgeText
+                                   anchors.centerIn: parent
+                                   text: parent.badge > 99 ? "99+"
+                                         : parent.badge
+                                   color: "white"
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.caption
+                                   font.bold: true } }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -927,9 +986,9 @@ Window {
                                      && !win.dwellDone } }
                 }
             }
-            Rectangle { width: win.vertical ? win.iconSize - 6 : 1
-                        height: win.vertical ? 1 : win.iconSize - 6
-                        color: Theme.hairline; opacity: 0.55 }
+            Rectangle { width: win.vertical ? win.iconSize : 1
+                        height: win.vertical ? 1 : win.iconSize
+                        color: Theme.hairline; opacity: 0.9 }
             Repeater { model: ["Downloads", "Trash"]
                 delegate: Item { id: stackCell; required property string modelData
                     required property int index
@@ -983,7 +1042,7 @@ Window {
                             anchors.right: parent.right; anchors.top: parent.top
                             anchors.rightMargin: -3; anchors.topMargin: -3
                             width: Math.max(16, badgeText.implicitWidth + 8)
-                            height: 16; radius: 8; color: Theme.accent
+                            height: 16; radius: 8; color: "#ff3b30"
                             border.color: Theme.glassStrong; border.width: 1
                             Text { id: badgeText; anchors.centerIn: parent
                                    text: Apps.trashCount > 99 ? "99+"
