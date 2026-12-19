@@ -51,7 +51,9 @@ GlassWindow {
     visible: true; title: qsTr("Clock")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
-        Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
+        // Dark-intrinsic (video 16:02): Clock stays dark inside a
+        // light system; system appearance does not flip it.
+        Theme.dark = true; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
@@ -102,6 +104,13 @@ GlassWindow {
         else if (st === "world" || st === "alarms"
                  || st === "stopwatch" || st === "timer")
             win.mode = st
+        // Screenshot QA hook (inert in normal use): running timer ring.
+        if (Qt.application.arguments.indexOf("--timer-ring") >= 0) {
+            win.mode = "timer"; win.timerTotal = 900
+            win.timerRemainingMs = 754000
+            win.timerEndAt = Date.now() + win.timerRemainingMs
+            win.timerRunning = true; win.timerFinished = false
+        }
         segSync.restart()
     }
 
@@ -279,6 +288,12 @@ GlassWindow {
     property int timerTotal: 300     // seconds
     property real timerRemainingMs: 300000
     property bool timerRunning: false
+    // Running / paused-mid / finished timers show the orange ring
+    // (video 16:48) instead of the setup fields.
+    readonly property bool timerActive: win.timerRunning
+        || win.timerFinished
+        || (win.timerRemainingMs > 0
+            && win.timerRemainingMs < win.timerTotal * 1000)
     property bool timerFinished: false
     property real timerEndAt: 0
     property string timerLabel: ""
@@ -342,7 +357,7 @@ GlassWindow {
     property var editDays: [true, true, true, true, true, true, true]
 
     readonly property color success: Theme.dark ? "#30d158" : "#1a7f37"
-    readonly property color startGreen: "#147a34"
+    readonly property color startGreen: "#1da851"
     readonly property var dayNames: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     // Two-letter chip labels: single letters made Tue/Thu and
     // Sat/Sun indistinguishable at a glance.
@@ -701,7 +716,7 @@ GlassWindow {
                            width: parent.width
                            horizontalAlignment: Text.AlignHCenter
                            topPadding: 28; lineHeight: 1.4
-                           text: qsTr("No cities yet\nTap + to add a city")
+                           text: qsTr("No cities yet\nClick + to add a city")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
                     // Meeting time: convert one wall time across
@@ -1497,7 +1512,7 @@ GlassWindow {
                              - sleepCard.height - 84)
                 EmptyState { anchors.centerIn: parent; icon: "alarm"
                              title: qsTr("No Alarms")
-                             detail: qsTr("Tap + to add an alarm.") } }
+                             detail: qsTr("Click + to add an alarm.") } }
             GlassPanel {
                 visible: Clock.alarms.length > 0
                 width: parent.width; radius: Theme.radiusCard
@@ -1767,7 +1782,7 @@ GlassWindow {
                                         color: Theme.separator } } } } }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 18
                   height: 56; bottomPadding: 8
-                Rectangle { id: lapBtn; width: 150; height: 40; radius: 20
+                Rectangle { id: lapBtn; width: 150; height: 32; radius: 16
                             anchors.verticalCenter: parent.verticalCenter
                             activeFocusOnTab: win.swRunning || win.swElapsed > 0
                             Keys.onSpacePressed: if (win.swRunning || win.swElapsed > 0) win.lapOrResetStopwatch()
@@ -1798,7 +1813,7 @@ GlassWindow {
                         if (win.swRunning || win.swElapsed > 0)
                             win.lapOrResetStopwatch()
                     Accessible.name: win.swRunning || win.swElapsed === 0 ? qsTr("Lap") : qsTr("Reset") }
-                Rectangle { id: swBtn; width: 150; height: 40; radius: 20
+                Rectangle { id: swBtn; width: 150; height: 32; radius: 16
                             anchors.verticalCenter: parent.verticalCenter
                             activeFocusOnTab: true
                             Keys.onSpacePressed: win.toggleStopwatch()
@@ -1836,9 +1851,10 @@ GlassWindow {
             Item { width: parent.width
                    // Recents add ~62px; without this the Cancel/Start
                    // row clips off the bottom at minimum height.
-                   height: Math.max(8, parent.height - 470
+                   height: Math.max(8, parent.height - (win.timerActive ? 470 : 470)
                        - (timerRecentsCol.visible ? 62 : 0)) }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
+                  visible: !win.timerActive
                 Text { width: 100; horizontalAlignment: Text.AlignHCenter
                        text: qsTr("hr"); color: Theme.muted
                        font.family: Theme.font
@@ -1854,6 +1870,7 @@ GlassWindow {
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead } }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
+                  visible: !win.timerActive
                 TextInput { id: timerH; width: 100; height: 84
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Hours")
@@ -1939,6 +1956,53 @@ GlassWindow {
                         color: parent.activeFocus ? Theme.accentText
                              : win.timerRunning ? "transparent"
                                                 : Theme.separator } } }
+            Item { visible: win.timerActive
+                   width: 272; height: 272
+                   anchors.horizontalCenter: parent.horizontalCenter
+                Canvas { id: timerRing; anchors.fill: parent
+                    property real frac: win.timerTotal > 0
+                        ? Math.max(0, Math.min(1, win.timerRemainingMs
+                                               / (win.timerTotal * 1000)))
+                        : 0
+                    onFracChanged: requestPaint()
+                    Component.onCompleted: requestPaint()
+                    onPaint: {
+                        var ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        var cx = width / 2, cy = height / 2
+                        var r = Math.min(width, height) / 2 - 8
+                        ctx.lineWidth = 9; ctx.lineCap = "round"
+                        ctx.strokeStyle = "rgba(255,255,255,0.16)"
+                        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2)
+                        ctx.stroke()
+                        if (timerRing.frac > 0) {
+                            ctx.strokeStyle = "#ff9f0a"
+                            ctx.beginPath()
+                            ctx.arc(cx, cy, r, -Math.PI / 2,
+                                    -Math.PI / 2
+                                    + Math.PI * 2 * timerRing.frac)
+                            ctx.stroke()
+                        }
+                    } }
+                Column { anchors.centerIn: parent; spacing: 4
+                    GlassIcon { name: "bell"; width: 18; height: 18
+                                color: "#ff9f0a"
+                                anchors.horizontalCenter: parent.horizontalCenter }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                           text: win.fmtTimer(win.timerRemainingMs)
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: 52; font.weight: Font.Light
+                           font.features: { "tnum": 1 } }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                           text: win.timerFinished ? qsTr("Finished")
+                               : qsTr("Ends %1").arg(Qt.formatTime(
+                                     new Date(win.timerRunning
+                                              ? win.timerEndAt
+                                              : Date.now()
+                                                + win.timerRemainingMs),
+                                     "h:mm AP"))
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout } } }
             Column { anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        width: Math.min(implicitWidth, 420)
@@ -1976,11 +2040,13 @@ GlassWindow {
                     Accessible.name: qsTr("Timer sound, %1")
                         .arg(win.alarmSoundLabel(win.timerSound)) }
                 GlassTextField { id: timerLabelField; width: 190
+                    visible: !win.timerActive
                     anchors.horizontalCenter: parent.horizontalCenter
                     placeholder: qsTr("Label (optional)")
                     onTextChanged: win.timerLabel = text.trim()
                     onAccepted: win.saveTimer() }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                       visible: !win.timerActive
                        text: Clock.daemonRunning
                               ? qsTr("Rings with this tone when the timer ends — in the background too, even if Clock is closed.")
                               : qsTr("Rings with this tone while Clock is open. The alarm daemon isn't running, so a timer ending while Clock is closed is reported on relaunch instead of ringing.")
@@ -1990,6 +2056,7 @@ GlassWindow {
                        wrapMode: Text.Wrap
                        horizontalAlignment: Text.AlignHCenter } }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
+                  visible: !win.timerActive
                 Repeater { model: [1, 5, 10, 15, 30, 60]
                     Rectangle { id: presetChip; required property int modelData
                         width: 64; height: 28; radius: 14
@@ -2044,7 +2111,7 @@ GlassWindow {
             Column { id: timerRecentsCol
                      anchors.horizontalCenter: parent.horizontalCenter
                      spacing: 6
-                     visible: Clock.timerRecents.length > 0
+                     visible: Clock.timerRecents.length > 0 && !win.timerActive
                 Row { anchors.horizontalCenter: parent.horizontalCenter
                       spacing: 8
                     Text { text: qsTr("Recents"); color: Theme.muted
@@ -2149,7 +2216,7 @@ GlassWindow {
             Item { width: parent.width; height: 24 }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 18
                   height: 56; bottomPadding: 8
-                Rectangle { id: cancelBtn; width: 150; height: 40; radius: 20
+                Rectangle { id: cancelBtn; width: 150; height: 32; radius: 16
                             anchors.verticalCenter: parent.verticalCenter
                             activeFocusOnTab: win.timerRemainingMs
                                               < win.timerTotal * 1000
@@ -2188,7 +2255,7 @@ GlassWindow {
                     Accessible.onPressAction:
                         if (cancelArea.enabled) cancelArea.clicked(null)
                     Accessible.name: qsTr("Cancel") }
-                Rectangle { id: timerBtn; width: 150; height: 40; radius: 20
+                Rectangle { id: timerBtn; width: 150; height: 32; radius: 16
                             anchors.verticalCenter: parent.verticalCenter
                             activeFocusOnTab: true
                             Keys.onSpacePressed: win.startOrPauseTimer()

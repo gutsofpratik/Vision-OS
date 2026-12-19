@@ -93,7 +93,7 @@ GlassWindow {
         win.pendingAction = action
         confirmDialog.title = qsTr("%1 “%2”?").arg(action)
             .arg(win.selected() ? win.selected().name : "")
-        confirmDialog.message = qsTr("This can erase data on the volume. Disks asks the system backend, which refuses system volumes and does not perform destructive changes.")
+        confirmDialog.message = qsTr("Destructive disk changes are not available in Vision OS. System volumes are never modified here.")
         confirmDialog.open()
     }
 
@@ -320,36 +320,34 @@ GlassWindow {
         Row {
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.top: parent.top; anchors.topMargin: 6; spacing: 2
-            ToolAction { icon: "plus"; label: qsTr("Volume")
-                accessibleName: qsTr("Add Volume")
-                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
+            ToolAction { icon: "plus"; label: qsTr("Mount")
+                accessibleName: qsTr("Mount Volume")
+                why: Disks.busy ? qsTr("Busy")
+                     : win.selected() === null ? qsTr("No volume selected")
+                     : qsTr("Already mounted")
                 enabled: !Disks.busy && win.selected() !== null
+                         && !win.selected().mounted
                 onClicked: {
                     if (win.selected() && !win.selected().mounted)
                         Disks.mountVolume(win.selected().device, win.selected().mountPoint)
-                    else win.confirmDestructive(qsTr("Add Volume"))
                 } }
-            ToolAction { icon: "minus"; label: qsTr("Volume")
+            ToolAction { icon: "minus"; label: qsTr("Delete")
                 accessibleName: qsTr("Delete Volume")
-                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
-                enabled: !Disks.busy && win.selected() !== null
-                onClicked: win.confirmDestructive(qsTr("Delete Volume")) }
+                why: qsTr("Not available — volumes are never deleted here")
+                enabled: false }
             ToolAction { icon: "first-aid"; label: qsTr("First Aid")
                 why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: Disks.checkSmart(win.selected().device, win.selected().mountPoint) }
             ToolAction { icon: "columns"; label: qsTr("Partition")
-                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
-                enabled: !Disks.busy && win.selected() !== null
-                onClicked: win.confirmDestructive(qsTr("Partition")) }
+                why: qsTr("Not available in Vision OS")
+                enabled: false }
             ToolAction { icon: "trash"; label: qsTr("Erase"); danger: true
-                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
-                enabled: !Disks.busy && win.selected() !== null
-                onClicked: win.confirmDestructive(qsTr("Erase")) }
+                why: qsTr("Not available — system volumes are never erased here")
+                enabled: false }
             ToolAction { icon: "refresh"; label: qsTr("Restore")
-                why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
-                enabled: !Disks.busy && win.selected() !== null
-                onClicked: win.confirmDestructive(qsTr("Restore")) }
+                why: qsTr("Not available in Vision OS")
+                enabled: false }
             ToolAction { icon: "eject"; label: qsTr("Unmount")
                 why: Disks.busy ? qsTr("Busy")
                      : win.selected() === null
@@ -444,15 +442,13 @@ GlassWindow {
                         anchors.fill: parent; anchors.topMargin: 1
                         anchors.bottomMargin: 1
                         radius: Theme.sidebarRowRadius
-                        // Sidebar selection is the quiet grey pill
-                        // (SidebarItem grammar), not an accent slab.
+                        // Focused selection is accent + accent ink
+                        // (video 13:21 / 20:10 grammar).
                         color: srow.modelData.kind === "volume"
                                && win.selected() !== null
                                && win.keyOf(srow.modelData.vol)
                                   === win.keyOf(win.selected())
-                               ? (sideArea.containsMouse
-                                  ? Theme.sidebarSelectionHover
-                                  : Theme.sidebarSelection)
+                               ? Theme.accent
                                : sideArea.pressed
                                  ? Theme.sidebarSelection
                                  : (sideArea.containsMouse ? Theme.hover
@@ -469,7 +465,7 @@ GlassWindow {
                                        && win.selected() !== null
                                        && win.keyOf(srow.modelData.vol)
                                           === win.keyOf(win.selected())
-                                       ? Theme.text : Theme.muted }
+                                       ? Theme.accentInk : Theme.muted }
                             Text { elide: Text.ElideRight
                                    width: parent.width - 24
                                           - (ejectBtn.visible ? 28 : 0)
@@ -478,7 +474,11 @@ GlassWindow {
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: srow.modelData.kind === "volume"
                                          ? srow.modelData.vol.name : ""
-                                   color: Theme.text
+                                   color: srow.modelData.kind === "volume"
+                                          && win.selected() !== null
+                                          && win.keyOf(srow.modelData.vol)
+                                             === win.keyOf(win.selected())
+                                          ? Theme.accentInk : Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize
                                    font.weight: srow.modelData.kind
@@ -878,7 +878,9 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: Disks.status.length > 0 ? Disks.status
-                     : qsTr("%1 volumes").arg(Disks.mounts.length)
+                     : Disks.mounts.length === 1
+                       ? qsTr("1 volume")
+                       : qsTr("%1 volumes").arg(Disks.mounts.length)
                color: Disks.isError ? Theme.dangerText : Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout }
         // Cancel a running job, or a quiet refreshing note while

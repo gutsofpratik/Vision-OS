@@ -136,10 +136,16 @@ GlassWindow {
     function columnWidth(col, avail) {
         var sum = 0, cols = win.columns()
         for (var i = 0; i < cols.length; i++) sum += cols[i].w
-        if (col.w > 0)
-            return sum + 140 > avail
-                ? Math.max(36, col.w * (avail - 140) / sum) : col.w
-        return Math.max(140, avail - sum)
+        // Name caps at 340; surplus goes to the fixed columns so
+        // numbers do not huddle at the right edge (report 20 #7).
+        if (col.w > 0) {
+            if (sum + 140 > avail)
+                return Math.max(36, col.w * (avail - 140) / sum)
+            if (avail - sum > 340 && sum > 0)
+                return col.w * (avail - 340) / sum
+            return col.w
+        }
+        return Math.max(140, Math.min(340, avail - sum))
     }
     function defaultSortKey() {
         return win.tab === "memory" ? "rssKb" : win.tab === "energy" ? "cpuTimeSec"
@@ -857,7 +863,7 @@ GlassWindow {
         model: win.rows()
         delegate: Item { id: row; required property var modelData
             required property int index
-            width: table.width; height: 26
+            width: table.width; height: 25
             readonly property bool selected: row.modelData.pid !== undefined
                                              && row.modelData.pid === win.selectedPid
             Accessible.role: Accessible.ListItem
@@ -912,6 +918,28 @@ GlassWindow {
                             win.inspectSelected() }
                         onClicked: win.selectRow(row.modelData) } }
     }
+    Rectangle { id: tableThumb; z: 3; width: 6; radius: 3
+        anchors.right: table.right; anchors.rightMargin: 2
+        visible: table.contentHeight > table.height + 1
+        opacity: table.moving || thumbArea.containsMouse
+                 || thumbArea.pressed ? 0.85 : 0.45
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        color: Theme.muted
+        height: Math.max(36, table.height * table.height
+                              / Math.max(1, table.contentHeight))
+        y: table.y + (table.height - height)
+           * Math.max(0, Math.min(1, table.contentY
+               / Math.max(1, table.contentHeight - table.height)))
+        MouseArea { id: thumbArea; anchors.fill: parent
+                    anchors.leftMargin: -6; anchors.rightMargin: -2
+                    hoverEnabled: true
+                    drag.target: tableThumb; drag.axis: Drag.YAxis
+                    drag.minimumY: table.y
+                    drag.maximumY: table.y + table.height - tableThumb.height
+                    onPositionChanged: if (pressed)
+                        table.contentY = (tableThumb.y - table.y)
+                            / Math.max(1, table.height - tableThumb.height)
+                            * (table.contentHeight - table.height) } }
     EmptyState { visible: table.count === 0; anchors.centerIn: table; z: 1
                  icon: win.filter ? "search" : "monitor"
                  title: win.filter ? qsTr("No matches")
@@ -932,8 +960,8 @@ GlassWindow {
     Rectangle { id: summary
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: statusBar.top; anchors.bottomMargin: 8
-        width: Math.min(860, parent.width * 0.84)
-        height: win.detailVisible ? 163 + detailStrip.height : 148
+        width: Math.min(820, parent.width - 40)
+        height: win.detailVisible ? 160 + detailStrip.height : 146
         radius: Theme.radiusPanel; color: Theme.grouped
         border.color: Theme.hairline; border.width: 1
         Behavior on height { NumberAnimation { duration: Theme.springMs
@@ -945,7 +973,7 @@ GlassWindow {
                     height: 1; color: Theme.specular; opacity: 0.55 }
         Column { anchors.fill: parent; anchors.margins: 18; spacing: 12
             Row { id: cardRow; width: parent.width
-                  height: win.detailVisible ? 110 : 116; spacing: 18
+                  height: win.detailVisible ? 104 : 112; spacing: 18
                 Column { width: 220; anchors.verticalCenter: parent.verticalCenter
                     Repeater { model: win.stats().slice(0, 3)
                         delegate: StatRow { required property var modelData
@@ -973,7 +1001,7 @@ GlassWindow {
                                font.family: Theme.monoFont
                                font.pixelSize: Theme.callout
                                elide: Text.ElideRight } }
-                    Canvas { id: graph; width: parent.width; height: 82
+                    Canvas { id: graph; width: parent.width; height: 64
                         Accessible.role: Accessible.Image
                         Accessible.name: win.graphCaption()
                         Accessible.description: win.graphValue()
@@ -988,10 +1016,7 @@ GlassWindow {
                                 ctx.moveTo(0, height * g / 4); ctx.lineTo(width, height * g / 4)
                                 ctx.stroke() }
                             var h = win.graphData()
-                            if (h.length < 2) {
-                                ctx.fillStyle = Theme.muted; ctx.font = "12px " + Theme.font
-                                ctx.fillText(qsTr("Sampling — the graph needs two samples"), 8, height / 2)
-                                return }
+                            if (h.length < 2) return // baseline only until sampled
                             var maxV = (win.tab === "disk" || win.tab === "network")
                                 ? Math.max.apply(null, h.concat([1])) * 1.15 : 100
                             // Latest sample pinned to the right edge; the
@@ -1213,8 +1238,12 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: Mon.status ? Mon.status
-                   : refreshTimer.running ? ""
-                     : qsTr("Updates paused")
+                   : win.selectedPid > 0
+                     ? qsTr("Selected: %1 (pid %2)").arg(win.selectedName).arg(win.selectedPid)
+                     : !refreshTimer.running ? qsTr("Updates paused")
+                     : win.tab === "network"
+                       ? qsTr("Per-interface figures — per-process network is not available on this system")
+                       : ""
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.callout }
         GlassButton { id: forceQuitBtn

@@ -34,16 +34,16 @@ int main(int argc, char** argv) {
     // they filter out of the catalog in the same order (display
     // order is catalog order, so this pins no visual regression).
     checkList(defaults("cpu"),
-              {"name", "cpu", "cpuTimeSec", "threads", "user", "pid"},
+              {"name", "cpu", "cpuTimeSec", "threads", "pid", "user"},
               "cpu defaults unchanged");
     checkList(defaults("memory"),
-              {"name", "rssKb", "memPercent", "threads", "user", "pid"},
+              {"name", "rssKb", "memPercent", "threads", "pid", "user"},
               "memory defaults unchanged");
     checkList(defaults("energy"),
-              {"name", "cpuTimeSec", "cpu", "threads", "user", "pid"},
+              {"name", "cpuTimeSec", "cpu", "threads", "pid", "user"},
               "energy defaults unchanged (CPU Time leads)");
     checkList(defaults("disk"),
-              {"name", "ioReadKb", "ioWriteKb", "ioRate", "user", "pid"},
+              {"name", "ioReadKb", "ioWriteKb", "ioRate", "pid", "user"},
               "disk defaults unchanged");
     checkList(defaults("network"),
               {"name", "rxRate", "txRate", "rxTotal", "txTotal", "packets"},
@@ -98,15 +98,15 @@ int main(int argc, char** argv) {
 
     // Toggle on/off, catalog-order insertion.
     checkList(toggled("cpu", defaults("cpu"), "ppid"),
-              {"name", "cpu", "cpuTimeSec", "threads", "user", "pid", "ppid"},
+              {"name", "cpu", "cpuTimeSec", "threads", "pid", "user", "ppid"},
               "enabling Parent PID appends in catalog order");
     checkList(toggled("cpu", defaults("cpu"), "rssKb"),
-              {"name", "cpu", "cpuTimeSec", "rssKb", "threads", "user", "pid"},
+              {"name", "cpu", "cpuTimeSec", "rssKb", "threads", "pid", "user"},
               "enabling Memory inserts at its catalog slot");
     checkList(toggled("cpu", toggled("cpu", defaults("cpu"), "rssKb"), "rssKb"),
               defaults("cpu"), "toggling twice restores defaults");
     checkList(toggled("cpu", defaults("cpu"), "threads"),
-              {"name", "cpu", "cpuTimeSec", "user", "pid"},
+              {"name", "cpu", "cpuTimeSec", "pid", "user"},
               "hiding a default column");
     // Hiding everything optional is allowed; name remains.
     QStringList onlyName = defaults("cpu");
@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
         QSettings s(path, QSettings::IniFormat);
         checkList(load(s, "cpu"),
                   {"name", "cpu", "cpuTimeSec", "threads", "state",
-                   "user", "pid"},
+                   "pid", "user"},
                   "stored choice round-trips");
         checkList(load(s, "network"), {"name"},
                   "explicit all-hidden round-trips (not defaults)");

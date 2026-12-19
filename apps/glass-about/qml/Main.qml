@@ -317,6 +317,38 @@ GlassWindow {
                      anchors.leftMargin: Theme.pageMargin
                      anchors.rightMargin: Theme.pageMargin
                      y: 4; spacing: 4
+                Rectangle { visible: win.catIndex === 0
+                                     && win.childName.length === 0
+                            width: parent.width; height: 132
+                            radius: Theme.radiusPanel; color: Theme.grouped
+                            border.color: Theme.hairline; border.width: 1
+                    Row { anchors.centerIn: parent; spacing: 20
+                        Rectangle { width: 84; height: 84; radius: 20
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    gradient: Gradient {
+                                        GradientStop { position: 0
+                                            color: Theme.dark ? "#3a3a42" : "#e8e8ee" }
+                                        GradientStop { position: 1
+                                            color: Theme.dark ? "#232329" : "#cfcfda" } }
+                            GlassIcon { anchors.centerIn: parent
+                                        name: "display"; width: 42; height: 42
+                                        color: Theme.muted } }
+                        Column { anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 3
+                            Text { text: About.deviceName; color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: 24; font.weight: Font.Bold }
+                            Text { text: qsTr("Vision OS by Open Horizon Lab")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { text: [About.chipSummary,
+                                          About.memorySummary]
+                                         .filter(function(x) { return !!x })
+                                         .join("  ·  ")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   elide: Text.ElideRight
+                                   width: Math.min(implicitWidth, 380) } } } }
                 Text { text: (win.currentNode ? win.currentNode.name : "")
                              + (win.childName.length === 0
                                 ? qsTr(" Overview") : "")

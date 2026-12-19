@@ -42,7 +42,7 @@ GlassWindow {
         : page === "system" ? qsTr("System Update")
         : page === "sources" ? qsTr("Sources") : qsTr("Compatibility")
     readonly property string pageSubtitle: page === "discover"
-            ? qsTr("Real apps from the Arch repositories and your Flatpak remotes")
+            ? ""
         : page === "create" ? qsTr("Photo, design and media tools")
         : page === "work" ? qsTr("Office and everyday productivity")
         : page === "play" ? qsTr("Games that run on Vision")
@@ -287,11 +287,11 @@ GlassWindow {
                                 onCloseClicked: win.close()
                                 onMinimiseClicked: win.showMinimized()
                                 onZoomClicked: win.toggleMaximised() }
-                GlassGroup { anchors.right: parent.right
-                             anchors.verticalCenter: parent.verticalCenter
-                    GlassIconButton { icon: "refresh"; label: qsTr("Refresh")
-                                      enabled: !Store.busy
-                                      onClicked: Store.refresh() } } }
+                GlassIconButton { anchors.right: parent.right
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  icon: "refresh"; label: qsTr("Refresh")
+                                  enabled: !Store.busy
+                                  onClicked: Store.refresh() } }
             Item { width: 1; height: 8 }
             // Search capsule
             Rectangle { width: parent.width; height: Theme.searchHeight; radius: Theme.radiusCapsule
@@ -360,10 +360,10 @@ GlassWindow {
             Item { width: 1; height: 10 }
             Repeater { model: [
                     { id: "discover", label: qsTr("Discover"), icon: "star" },
-                    { id: "create", label: qsTr("Create"), icon: "edit", cat: "Create" },
+                    { id: "create", label: qsTr("Create"), icon: "pen", cat: "Create" },
                     { id: "work", label: qsTr("Work"), icon: "document", cat: "Work" },
                     { id: "play", label: qsTr("Play"), icon: "play", cat: "Play" },
-                    { id: "develop", label: qsTr("Develop"), icon: "terminal", cat: "Develop" },
+                    { id: "develop", label: qsTr("Develop"), icon: "wrench", cat: "Develop" },
                     { id: "categories", label: qsTr("Categories"), icon: "grid" },
                     { id: "updates", label: qsTr("Updates"), icon: "download" } ]
                 delegate: SidebarItem { id: sideItem; required property var modelData
@@ -432,10 +432,9 @@ GlassWindow {
                            width: 150; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
-                    Text { text: qsTr("No account — installs stay on this device")
+                    Text { text: qsTr("No account needed")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; width: 150
-                           wrapMode: Text.Wrap; maximumLineCount: 2
                            elide: Text.ElideRight } } }
         }
     }
@@ -471,6 +470,7 @@ GlassWindow {
                     GlassIconButton { icon: "x"; label: qsTr("Cancel")
                                       onClicked: Store.cancel() } } }
             Text { width: parent.width; elide: Text.ElideRight
+                   visible: !win.browsePage
                    text: Store.status
                    color: (Store.flatpakAvailable || Store.pacmanAvailable) ? Theme.muted : Theme.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -555,12 +555,12 @@ GlassWindow {
                             from: 0; to: 1; duration: Theme.springMs
                             easing.type: Easing.OutCubic }
                         NumberAnimation { target: pageShift; property: "x"
-                            from: 14; to: 0; duration: Theme.springMs
+                            from: 0; to: 0; duration: Theme.springMs
                             easing.type: Easing.OutCubic } } }
 
                 // ---------- Discover hero ----------
                 Rectangle { id: hero; visible: win.page === "discover"
-                    width: parent.width; height: 300; radius: Theme.radiusPanel; clip: true
+                    width: parent.width; height: 188; radius: Theme.radiusPanel; clip: true
                     gradient: Gradient { orientation: Gradient.Horizontal
                         GradientStop { position: 0; color: "#1b1b4d" }
                         GradientStop { position: 0.55; color: "#4a2a8f" }
@@ -572,28 +572,19 @@ GlassWindow {
                                 x: parent.width - 330; y: 150
                                 color: Qt.rgba(1, 1, 1, 0.05) }
                     HeroTile { icon: "edit"; from: "#ff6482"; to: "#ff9f0a"
-                               x: parent.width - 300; y: 44; rotation: -8
-                        transform: Translate { id: heroFloat
-                            SequentialAnimation on y {
-                                running: !Theme.reduceMotion && win.page === "discover"
-                                // Rest at 0, not mid-float, when RM or
-                                // page change stops the animation.
-                                onRunningChanged: if (!running) heroFloat.y = 0
-                                loops: Animation.Infinite
-                                NumberAnimation { to: -6; duration: Theme.reduceMotion ? 0 : 2600; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 0; duration: Theme.reduceMotion ? 0 : 2600; easing.type: Easing.InOutSine } } } }
+                               x: parent.width - 300; y: 26; rotation: -8 }
                     HeroTile { icon: "play"; from: "#30d158"; to: "#64d2ff"
                                width: 88; height: 88; radius: 22
-                               x: parent.width - 196; y: 96; rotation: 6 }
+                               x: parent.width - 196; y: 58; rotation: 6 }
                     HeroTile { icon: "terminal"; from: "#0a84ff"; to: "#5e5ce6"
                                width: 60; height: 60; radius: 15
-                               x: parent.width - 318; y: 168; rotation: 10 }
+                               x: parent.width - 318; y: 112; rotation: 10 }
                     HeroTile { icon: "globe"; from: "#bf5af2"; to: "#ff6482"
                                width: 54; height: 54; radius: 14
-                               x: parent.width - 110; y: 36; rotation: -12 }
+                               x: parent.width - 110; y: 20; rotation: -12 }
                     HeroTile { icon: "store"; from: "#64d2ff"; to: "#30d158"
                                width: 48; height: 48; radius: Theme.radiusMedia
-                               x: parent.width - 92; y: 206; rotation: 8 }
+                               x: parent.width - 92; y: 124; rotation: 8 }
                     Column { x: 32; anchors.verticalCenter: parent.verticalCenter
                              width: Math.min(460, parent.width - 400); spacing: 8
                         Text { text: qsTr("STORE")
@@ -603,7 +594,7 @@ GlassWindow {
                         Text { width: parent.width; wrapMode: Text.Wrap
                                text: qsTr("Every app your computer can run.")
                                color: "white"; font.family: Theme.font
-                               font.pixelSize: 30; font.weight: Font.Bold
+                               font.pixelSize: 26; font.weight: Font.Bold
                                lineHeight: 1.12 }
                         Text { width: parent.width; wrapMode: Text.Wrap
                                text: qsTr("Linux native, plus Windows, Android and macOS through compatibility lanes — checked before anything installs.")
@@ -652,7 +643,7 @@ GlassWindow {
                 Row { visible: win.page === "discover"
                       width: parent.width; spacing: 20
                     Rectangle { id: createCard
-                                width: (parent.width - 20) / 2; height: 196
+                                width: (parent.width - 20) / 2; height: 148
                                 radius: Theme.radiusPanel; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
@@ -673,7 +664,7 @@ GlassWindow {
                                               : Theme.pressMs
                                     easing.type: Easing.OutCubic } }
                         Rectangle { width: 190; height: 190; radius: 95
-                                    x: parent.width - 130; y: 58
+                                    x: parent.width - 130; y: 34
                             gradient: Gradient { orientation: Gradient.Horizontal
                                 GradientStop { position: 0; color: "#ff6482" }
                                 GradientStop { position: 1; color: "#ff9f0a" } }
@@ -704,7 +695,7 @@ GlassWindow {
                         Accessible.focusable: true
                         Accessible.onPressAction: win.openCategory("create", "Create") }
                     Rectangle { id: compatCard
-                                width: (parent.width - 20) / 2; height: 196
+                                width: (parent.width - 20) / 2; height: 148
                                 radius: Theme.radiusPanel; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
@@ -725,7 +716,7 @@ GlassWindow {
                                               : Theme.pressMs
                                     easing.type: Easing.OutCubic } }
                         Rectangle { width: 190; height: 190; radius: 95
-                                    x: parent.width - 130; y: 58
+                                    x: parent.width - 130; y: 34
                             gradient: Gradient { orientation: Gradient.Horizontal
                                 GradientStop { position: 0; color: "#0a84ff" }
                                 GradientStop { position: 1; color: "#30d158" } }
@@ -799,18 +790,21 @@ GlassWindow {
                                          : qsTr("Nothing to show yet — search or pick a category.")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout } }
-                        GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                        GlassSegmented { visible: Store.results.length > 0
+                            anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: qsTr("Name"), value: "name" },
                                       { label: qsTr("Version"), value: "version" }]
                             value: win.sortMode
                             onChanged: value => win.sortMode = value } }
                     Item { width: 1; height: 6 }
+                    Flow { width: parent.width; spacing: 16
                     Repeater { model: win.displayResults
                         delegate: Item { id: row; required property var modelData
                             readonly property bool expanded: win.selected !== null
                                 && win.selected.appId === row.modelData.appId
-                            width: pageCol.width
-                            height: expanded ? 68 + detailCol.implicitHeight + 14 : 68
+                            width: expanded ? pageCol.width
+                                   : Math.max(240, (pageCol.width - 32) / 3)
+                            height: expanded ? 76 + detailCol.implicitHeight + 14 : 76
                             Behavior on height {
                                 NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
@@ -852,21 +846,18 @@ GlassWindow {
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
-                                    LaneBadge { id: laneBadge; lane: row.modelData.lane
+                                    LaneBadge { id: laneBadge
+                                                visible: row.modelData.lane !== "Linux"
+                                                lane: row.modelData.lane
                                                 score: row.modelData.score
                                                 anchors.verticalCenter: parent.verticalCenter } }
                                 Text { width: parent.width; elide: Text.ElideRight
-                                       text: (row.modelData.description
-                                              ? row.modelData.description + " · " : "")
-                                             + row.modelData.version + " · "
-                                             + (row.modelData.source || "Flatpak")
-                                             + (row.modelData.remotes
-                                                ? " · " + row.modelData.remotes : "")
-                                             + (row.modelData.categories
-                                                && row.modelData.categories.length > 0
-                                                ? " · " + row.modelData.categories[0] : "")
-                                             + (row.modelData.installed
-                                                ? qsTr(" · installed") : "")
+                                       text: row.modelData.description
+                                             ? row.modelData.description
+                                             : row.modelData.version + " · "
+                                               + (row.modelData.source || "Flatpak")
+                                               + (row.modelData.installed
+                                                  ? qsTr(" · installed") : "")
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout } }
                             GetPill { anchors.right: parent.right
@@ -884,7 +875,7 @@ GlassWindow {
                                              easing.type: Easing.OutCubic } }
                                      anchors.left: parent.left; anchors.leftMargin: 64
                                      anchors.right: parent.right
-                                     anchors.rightMargin: 12; y: 68; spacing: 10
+                                     anchors.rightMargin: 12; y: 76; spacing: 10
                                 Text { width: parent.width; wrapMode: Text.Wrap
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.fontSize; lineHeight: 1.35
@@ -1007,11 +998,12 @@ GlassWindow {
                             MouseArea { id: rowArea; anchors.fill: parent; z: -1
                                         hoverEnabled: true
                                         onClicked: win.selected =
-                                            row.expanded ? null : row.modelData } } }
+                                            row.expanded ? null : row.modelData } } } }
                     Item { width: parent.width
                            height: emptyResults.visible ? emptyResults.implicitHeight : 0
                         EmptyState { id: emptyResults; anchors.horizontalCenter: parent.horizontalCenter
                                      visible: Store.results.length === 0
+                                              && win.page === "categories" 
                                      icon: "store"
                                      title: win.page === "categories"
                                             && !win.currentCategory
@@ -1625,6 +1617,31 @@ GlassWindow {
             }
         }
     }
+
+    Rectangle { id: storeThumb; parent: scroller.parent; z: 5
+        width: 6; radius: 3
+        anchors.right: scroller.right; anchors.rightMargin: 3
+        visible: scroller.contentHeight > scroller.height + 1
+        opacity: scroller.moving || storeThumbArea.containsMouse
+                 || storeThumbArea.pressed ? 0.85 : 0.45
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        color: Theme.muted
+        height: Math.max(36, scroller.height * scroller.height
+                              / Math.max(1, scroller.contentHeight))
+        y: scroller.y + (scroller.height - height)
+           * Math.max(0, Math.min(1, scroller.contentY
+               / Math.max(1, scroller.contentHeight - scroller.height)))
+        MouseArea { id: storeThumbArea; anchors.fill: parent
+                    anchors.leftMargin: -6; anchors.rightMargin: -3
+                    hoverEnabled: true
+                    drag.target: storeThumb; drag.axis: Drag.YAxis
+                    drag.minimumY: scroller.y
+                    drag.maximumY: scroller.y + scroller.height
+                                   - storeThumb.height
+                    onPositionChanged: if (pressed)
+                        scroller.contentY = (storeThumb.y - scroller.y)
+                            / Math.max(1, scroller.height - storeThumb.height)
+                            * (scroller.contentHeight - scroller.height) } }
 
     // ---- Install confirm sheet ----
     GlassSheet { id: installSheet; title: qsTr("Install")

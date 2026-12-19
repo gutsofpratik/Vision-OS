@@ -165,8 +165,10 @@ void AboutBackend::refresh() {
     add(QStringLiteral("Vision OS version"),
         glassVersion + (m_onGlassOS ? QString()
                                     : QStringLiteral(" (development build)")));
-    add(QStringLiteral("Operating system"),
-        osr.value(QStringLiteral("PRETTY_NAME"), QSysInfo::prettyProductName()));
+    if (!m_onGlassOS)
+        add(QStringLiteral("Base system"),
+            osr.value(QStringLiteral("PRETTY_NAME"),
+                      QSysInfo::prettyProductName()));
     add(QStringLiteral("Device name"), m_deviceName);
     QString model = readFile(QStringLiteral("/sys/devices/virtual/dmi/id/product_name")).trimmed();
     if (model.isEmpty())
@@ -223,7 +225,7 @@ void AboutBackend::refresh() {
     add(QStringLiteral("CPU architecture"), QSysInfo::currentCpuArchitecture());
     QStringList gpus = gpuList();
     add(QStringLiteral("Graphics"),
-        gpus.isEmpty() ? QStringLiteral("No GPU found in /sys/class/drm")
+        gpus.isEmpty() ? QStringLiteral("Not reported")
                        : gpus.join(QStringLiteral("\n")));
 
     // ---- Memory & storage ---------------------------------------------

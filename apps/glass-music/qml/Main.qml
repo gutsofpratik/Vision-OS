@@ -51,8 +51,8 @@ GlassWindow {
         // qmllint enable plugin
     }
     width: 1120; height: 740
-    minimumWidth: win.mini ? 360 : 800
-    minimumHeight: win.mini ? 220 : 540
+    minimumWidth: win.mini ? 320 : 760
+    minimumHeight: win.mini ? 118 : 520
     visible: true; title: qsTr("Music")
     // Arrow/Tab focus used to walk below the fold of the track,
     // queue, sidebar and grid flickables (focused row clipped):
@@ -95,6 +95,14 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
+        // Screenshot QA hooks (inert in normal use, Calculator precedent).
+        var args = Qt.application.arguments
+        if (args.indexOf("--now-playing") >= 0) win.nowPlaying = true
+        if (args.indexOf("--mini") >= 0) win.toggleMini()
+        if (args.indexOf("--mini-large") >= 0) {
+            if (!win.mini) win.toggleMini()
+            win.toggleMiniLarge()
+        }
     }
 
     property string view: "home"    // home|radio|store|allplaylists|songs|albums|artists|genres|composers|favourites|recent|playlist
@@ -153,19 +161,41 @@ GlassWindow {
     // to artwork + transport; library state untouched, Esc or the
     // expand button returns to the exact previous size.
     property bool mini: false
+    property bool miniLarge: false   // mini Large Artwork state
     property int savedWidth: 1120
     property int savedHeight: 740
+    function miniHeight() {
+        var base = win.miniLarge ? 388 : 148
+        return (win.showQueue || win.showLyrics) ? base + 300 : base
+    }
     function toggleMini() {
         if (!win.mini) {
             win.savedWidth = win.width; win.savedHeight = win.height
-            win.showQueue = false; win.showLyrics = false
+            win.nowPlaying = false
             win.mini = true
-            win.width = 380; win.height = 220
+            win.width = 360; win.height = win.miniHeight()
         } else {
-            win.mini = false
-            win.width = Math.max(800, win.savedWidth)
-            win.height = Math.max(540, win.savedHeight)
+            win.mini = false; win.miniLarge = false
+            win.width = Math.max(760, win.savedWidth)
+            win.height = Math.max(520, win.savedHeight)
         }
+    }
+    function toggleMiniLarge() {
+        win.miniLarge = !win.miniLarge
+        if (win.mini) win.height = win.miniHeight()
+    }
+    function toggleMiniPanel(which) {
+        if (which === "queue") {
+            win.showQueue = !win.showQueue
+            if (win.showQueue) win.showLyrics = false
+        } else {
+            win.showLyrics = !win.showLyrics
+            if (win.showLyrics) {
+                win.showQueue = false; win.lyricsFollow = true
+                Music.reloadLyrics()
+            }
+        }
+        if (win.mini) win.height = win.miniHeight()
     }
     function rateLabel(rate) {
         var t = rate.toFixed(2)
@@ -763,7 +793,10 @@ GlassWindow {
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.margins: 8
         width: 208; z: 5 }
-    TrafficLights { anchors.left: sidebar.left; anchors.leftMargin: 14
+    HoverHandler { id: winHover }
+    TrafficLights { visible: !win.mini || winHover.hovered
+                    anchors.left: win.mini ? parent.left : sidebar.left
+                    anchors.leftMargin: 14
                     anchors.top: sidebar.top; anchors.topMargin: 14; z: 6
                     onCloseClicked: win.close()
                     onMinimiseClicked: win.showMinimized()
@@ -974,7 +1007,8 @@ GlassWindow {
                     subtitle: win.view === "home" || win.view === "radio"
                               || win.view === "store" ? ""
                         : win.view === "albums"
-                        ? qsTr("%1 albums").arg(win.albumsCache.length)
+                        ? (win.albumsCache.length === 1 ? qsTr("1 album")
+                                    : qsTr("%1 albums").arg(win.albumsCache.length))
                         : win.view === "artists"
                         ? qsTr("%1 artists").arg(win.artistsCache.length)
                         : win.view === "genres"
@@ -1037,9 +1071,13 @@ GlassWindow {
                                         ? qsTr("Scanning your Music folder… %1 songs found")
                                               .arg(Music.scanCount)
                                         : Music.tracks.length > 0
-                                        ? qsTr("%1 songs · %2 albums · on this device")
+                                        ? qsTr("%1 %2 · %3 %4 · on this device")
                                               .arg(Music.tracks.length)
+                                              .arg(Music.tracks.length === 1
+                                                   ? qsTr("song") : qsTr("songs"))
                                               .arg(win.albumsCache.length)
+                                              .arg(win.albumsCache.length === 1
+                                                   ? qsTr("album") : qsTr("albums"))
                                         : Music.libraryLoaded
                                         ? qsTr("Add audio to your Music folder to begin.")
                                         : qsTr("Your library hasn't been scanned yet.")
@@ -1787,6 +1825,7 @@ GlassWindow {
             // Up Next queue: floating grouped panel
             GlassPanel {
                 id: queuePanel
+                z: win.nowPlaying ? 20 : 0
                 visible: opacity > 0.01
                 opacity: win.showQueue ? 1 : 0
                 Behavior on opacity { NumberAnimation {
@@ -1936,6 +1975,7 @@ GlassWindow {
             // clicking a synced line seeks to it.
             GlassPanel {
                 id: lyricsPanel
+                z: win.nowPlaying ? 20 : 0
                 visible: opacity > 0.01
                 opacity: win.showLyrics ? 1 : 0
                 Behavior on opacity { NumberAnimation {
@@ -2152,16 +2192,100 @@ GlassWindow {
                 }
             }
 
-    // Mini player artwork (the bar below carries title/transport).
-    Artwork { visible: win.mini; width: 84; height: 84; corner: 12
-              anchors.horizontalCenter: parent.horizontalCenter
-              anchors.top: parent.top; anchors.topMargin: 34; z: 5
-              seed: win.trackByPath(win.nowPath)
-                    ? win.trackByPath(win.nowPath).album : "Music"
-              opacity: win.nowPath ? 1 : 0.45 }
+    // MiniPlayer: one compact glass card — artwork, title,
+    // scrub hairline, five transport controls (video 06:10).
+    // Large Artwork morphs it square; queue/lyrics grow it tall.
+    Item { id: miniCard; visible: win.mini; z: 5
+           anchors.top: parent.top; anchors.left: parent.left
+           anchors.right: parent.right
+           height: win.miniLarge ? 388 : 148
+        Column { anchors.fill: parent; anchors.margins: 12; spacing: 6
+            Row { width: parent.width; spacing: 12
+                  height: win.miniLarge ? 236 : 56
+                Artwork { width: win.miniLarge ? 236 : 56
+                          height: width; corner: 10
+                          anchors.verticalCenter: parent.verticalCenter
+                          seed: win.trackByPath(win.nowPath)
+                                ? win.trackByPath(win.nowPath).album : "Music"
+                          opacity: win.nowPath ? 1 : 0.45
+                    MouseArea { anchors.fill: parent
+                                onClicked: win.toggleMiniLarge() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.miniLarge
+                        ? qsTr("Hide large artwork")
+                        : qsTr("Show large artwork")
+                    Accessible.onPressAction: win.toggleMiniLarge() }
+                Column { visible: !win.miniLarge
+                         width: parent.width - 68; spacing: 2
+                         anchors.verticalCenter: parent.verticalCenter
+                    Text { width: parent.width; elide: Text.ElideRight
+                           text: Music.metaTitle ? Music.metaTitle
+                               : win.trackByPath(win.nowPath)
+                                 ? win.trackByPath(win.nowPath).title
+                                 : qsTr("Not Playing")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           font.weight: Font.DemiBold }
+                    Text { width: parent.width; elide: Text.ElideRight
+                           text: win.trackByPath(win.nowPath)
+                               ? (Music.metaArtist
+                                  || win.trackByPath(win.nowPath).artist)
+                               : ""
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead } } }
+            Item { width: parent.width; height: 10
+                Rectangle { anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width; height: 3; radius: 2
+                            color: Theme.separator }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter
+                            height: 3; radius: 2; color: win.musicRed
+                            width: parent.width * (Music.durationMs > 0
+                                ? Music.positionMs / Music.durationMs : 0) }
+                MouseArea { anchors.fill: parent; anchors.topMargin: -6
+                            anchors.bottomMargin: -6
+                            enabled: Music.seekable
+                            onClicked: mouse => Music.seek(
+                                Math.max(0, Math.min(1,
+                                    mouse.x / parent.width))
+                                * Music.durationMs) }
+                Accessible.role: Accessible.Slider
+                Accessible.name: qsTr("Seek") }
+            Row { anchors.horizontalCenter: parent.horizontalCenter
+                  spacing: 4
+                IconBtn { icon: "shuffle"; label: qsTr("Shuffle")
+                          tipBelow: false; active: win.shuffle
+                          onClicked: Music.setShuffle(!win.shuffle) }
+                IconBtn { icon: "prev"; label: qsTr("Previous track")
+                          tipBelow: false; btnEnabled: !!win.nowPath
+                          onClicked: Music.previous() }
+                IconBtn { icon: Music.playing ? "pause" : "play"
+                          label: Music.playing ? qsTr("Pause") : qsTr("Play")
+                          tipBelow: false; width: 40
+                          btnEnabled: !!(win.selected || win.nowPath
+                                         || win.queue.length > 0)
+                          onClicked: win.togglePlay() }
+                IconBtn { icon: "next"; label: qsTr("Next track")
+                          tipBelow: false
+                          btnEnabled: win.currentTracks.length > 0
+                                      || win.queue.length > 0
+                          onClicked: Music.next() }
+                IconBtn { icon: "repeat"; label: qsTr("Repeat")
+                          tipBelow: false; active: win.repeat
+                          onClicked: Music.setRepeatOne(!win.repeat) }
+                Item { width: 10; height: 1 }
+                IconBtn { icon: "lyrics"; label: qsTr("Lyrics")
+                          tipBelow: false; btnEnabled: !!win.nowPath
+                          active: win.showLyrics
+                          onClicked: win.toggleMiniPanel("lyrics") }
+                IconBtn { icon: "queue"; label: qsTr("Up Next")
+                          tipBelow: false; active: win.showQueue
+                          onClicked: win.toggleMiniPanel("queue") }
+                IconBtn { icon: "expand"; label: qsTr("Exit Mini Player")
+                          tipBelow: false
+                          onClicked: win.toggleMini() } } } }
 
     // ---- bottom floating player capsule (ref) -------------------------
-    Rectangle { // soft shadow under the floating pill (inset so
+    Rectangle { visible: !win.mini // soft shadow under the floating pill (inset so
         // its hard edge never reads as a second border)
         anchors.horizontalCenter: nowBar.horizontalCenter
         y: nowBar.y + 10; width: nowBar.width - 32
@@ -2169,6 +2293,7 @@ GlassWindow {
         radius: nowBar.radius; color: Theme.shadowSoft; z: 9 }
     GlassPanel {
         id: nowBar
+        visible: !win.mini
         anchors.bottom: parent.bottom; anchors.bottomMargin: 10
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.horizontalCenterOffset: win.mini ? 0
@@ -2204,6 +2329,11 @@ GlassWindow {
                       active: win.repeat
                       onClicked: Music.setRepeatOne(!win.repeat) } }
         Item { anchors.left: transportRow.right; anchors.leftMargin: 8
+               MouseArea { anchors.fill: parent; z: -1
+                           onClicked: win.nowPlaying = true }
+               Accessible.role: Accessible.Button
+               Accessible.name: qsTr("Now Playing")
+               Accessible.onPressAction: win.nowPlaying = true
                anchors.right: nowActions.left; anchors.rightMargin: 8
                anchors.verticalCenter: parent.verticalCenter; height: 50
         Row { id: centreRow; anchors.centerIn: parent; spacing: 12
@@ -2237,6 +2367,7 @@ GlassWindow {
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
                 Text { width: parent.width; elide: Text.ElideRight
+                    visible: !!win.nowPath || !!Music.playbackError
                     horizontalAlignment: Text.AlignHCenter
                     text: Music.playbackError ? Music.playbackError
                           : win.trackByPath(win.nowPath)
@@ -3107,7 +3238,7 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+R"; onActivated: Music.rescan() }
     Shortcut { sequence: "Ctrl+Shift+M"; onActivated: win.toggleMini() }
     Shortcut { sequence: "Ctrl+L"
-               enabled: !!win.nowPath && !win.mini
+               enabled: !!win.nowPath
                onActivated: {
                    win.showLyrics = !win.showLyrics
                    if (win.showLyrics) {

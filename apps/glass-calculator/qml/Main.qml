@@ -20,7 +20,7 @@ import GlassCalculator
 // Original layout code, no assets.
 GlassWindow {
     id: win
-    width: 268; height: 468; visible: true; title: qsTr("Calculator")
+    width: 240; height: 396; visible: true; title: qsTr("Calculator")
     minimumWidth: 260; minimumHeight: 380
     color: "transparent"
     toolbarHeight: 44
@@ -73,7 +73,7 @@ GlassWindow {
         if (mode === "programmer") return { w: 534, h: showBinary ? 594 : 517 }
         if (mode === "convert") return { w: 680, h: 540 }
         if (mode === "notes") return { w: 540, h: 520 }
-        return { w: 268, h: 468 }
+        return { w: 240, h: 396 }
     }
     function applySize() {
         if (win.isMaximised || win.isFullScreen) return
@@ -185,7 +185,9 @@ GlassWindow {
     }
 
     Component.onCompleted: {
-        Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
+        // Dark-intrinsic (video 05:14): Calculator stays dark inside
+        // a light system; system appearance does not flip it.
+        Theme.dark = true; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
@@ -200,7 +202,7 @@ GlassWindow {
         for (var i = 0; i < args.length; ++i) {
             var a = String(args[i])
             if (a.indexOf("--mode=") === 0) { win.mode = a.substring(7); demo = true }
-            else if (a === "--theme=light") Theme.dark = false
+            else if (a === "--theme=light") Theme.dark = true // dark-intrinsic pin
             else if (a === "--theme=dark") Theme.dark = true
             else if (a === "--menu") win.menuOpen = true
             else if (a === "--tape") win.showTape = true
@@ -470,6 +472,7 @@ GlassWindow {
         if (op === "OR") return a | b
         if (op === "XOR") return a ^ b
         if (op === "NOR") return ~(a | b)
+        if (op === "mod") return b === 0 ? a : a % b
         if (op === "X<<Y") return a << (b & 31)
         if (op === "X>>Y") return a >> (b & 31)
         return b
@@ -483,7 +486,7 @@ GlassWindow {
         win.progEntry = ""; win.progFresh = true
     }
     function progPress(act) {
-        var binOps = ["+", "-", "×", "÷", "AND", "OR", "XOR", "NOR", "X<<Y", "X>>Y"]
+        var binOps = ["+", "-", "×", "÷", "AND", "OR", "XOR", "NOR", "X<<Y", "X>>Y", "mod"]
         if (/^[0-9A-F]$/.test(act)) {
             if (parseInt(act, 16) >= win.progBase) return
             if (win.progFresh) { win.progEntry = ""; win.progFresh = false }
@@ -503,6 +506,24 @@ GlassWindow {
             if (win.progEntry.length && win.progEntry !== "-") win.progSetFromEntry()
             else win.progValue = 0
             return
+        }
+        if (act === "ff" || act === "00") {
+            if (act === "ff" && win.progBase !== 16) return
+            if (win.progFresh) { win.progEntry = ""; win.progFresh = false }
+            var maxD = win.progBase === 16 ? 8 : win.progBase === 10 ? 10 : 11
+            var add = act === "ff" ? "FF" : "00"
+            if (win.progEntry.replace("-", "").length + 2 <= maxD)
+                win.progEntry += add
+            win.progSetFromEntry(); return
+        }
+        if (act === "flip8" || act === "flip16") {
+            win.progSetFromEntry()
+            var u = win.progValue >>> 0
+            win.progValue = (act === "flip8"
+                ? (((u & 0xff) << 24) | ((u & 0xff00) << 8)
+                   | ((u >>> 8) & 0xff00) | (u >>> 24))
+                : (((u & 0xffff) << 16) | (u >>> 16))) | 0
+            win.progEntry = ""; win.progFresh = true; return
         }
         if (act === "neg" || act === "NEG") {
             win.progSetFromEntry(); win.progValue = (-win.progValue) | 0
@@ -642,9 +663,9 @@ GlassWindow {
              k("4"), k("5"), k("6"), k("−", "-", "op")],
             [k("NEG", "NEG", "sci"), k("RoL", "RoL", "sci"), k("RoR", "RoR", "sci"),
              k("1"), k("2"), k("3"), k("+", "+", "op")],
-            [k("±", "neg", "sci"),
-             { l: "0", a: "0", k: "digit", s: 5 },
-             k("=", "eq", "eq")]
+            [k("mod", "mod", "sci"), k("flip\u2088", "flip8", "sci"),
+             k("flip\u2081\u2086", "flip16", "sci"), k("FF", "ff", "digit"),
+             k("0"), k("00", "00", "digit"), k("enter", "eq", "eq")]
         ]
     }
 
@@ -908,6 +929,7 @@ GlassWindow {
                            anchors.margins: Theme.sidebarInset
                 Column { anchors.fill: parent; anchors.margins: 12; spacing: 10
                     Row { width: parent.width
+                          visible: Calc.tapeEntries.length > 0
                         Text { id: historyTitle; text: qsTr("History")
                                color: Theme.text
                                font.family: Theme.font; font.pixelSize: Theme.title3
@@ -932,7 +954,7 @@ GlassWindow {
                                visible: Calc.tapeEntries.length === 0
                                horizontalAlignment: Text.AlignHCenter
                                wrapMode: Text.Wrap
-                               text: qsTr("No calculations yet.\nResults you keep will appear here.")
+                               text: qsTr("No History")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout }
                         ListView { id: tapeList; anchors.fill: parent; clip: true
@@ -1050,16 +1072,16 @@ GlassWindow {
                          || win.mode === "programmer"
                 anchors.fill: parent
                 anchors.leftMargin: 16; anchors.rightMargin: 16
-                anchors.bottomMargin: 16; spacing: 11
+                anchors.bottomMargin: 14; spacing: 8
                 readonly property int cols: win.mode === "scientific" ? 10
                                           : win.mode === "programmer" ? 7 : 4
-                readonly property real gap: 11
+                readonly property real gap: 8
                 readonly property real keyW: (width - (cols - 1) * gap) / cols
                 readonly property real keyH: win.mode === "basic" ? keyW : 44
 
                 // Right-aligned display, no slab.
                 Item { width: parent.width
-                       height: win.mode === "programmer" ? 78 : 86
+                       height: win.mode === "programmer" ? 78 : 64
                     Text { anchors.right: parent.right; anchors.top: parent.top
                            width: parent.width; horizontalAlignment: Text.AlignRight
                            // Expression tail is the live end:
@@ -1079,10 +1101,10 @@ GlassWindow {
                            minimumPixelSize: 14
                            text: win.displayMain(); color: Theme.text
                            font.family: Theme.font; font.weight: Font.Light
-                           font.pixelSize: text.length <= 8 ? 52
-                               : text.length <= 11 ? 42
-                               : text.length <= 15 ? 34
-                               : text.length <= 20 ? 27 : 21 }
+                           font.pixelSize: text.length <= 8 ? 40
+                               : text.length <= 11 ? 34
+                               : text.length <= 15 ? 28
+                               : text.length <= 20 ? 23 : 19 }
                 }
 
                 // Programmer strip: ASCII/Unicode · Hide Binary · base
@@ -1242,8 +1264,10 @@ GlassWindow {
                                               || (modelData.a === "("
                                                   && win.progStack.length > 0)
                                       keyEnabled: win.mode !== "programmer"
-                                          || !/^[0-9A-F]$/.test(modelData.a)
-                                          || parseInt(modelData.a, 16) < win.progBase
+                                          || ((!/^[0-9A-F]$/.test(modelData.a)
+                                               || parseInt(modelData.a, 16) < win.progBase)
+                                              && !(modelData.a === "ff"
+                                                   && win.progBase !== 16))
                                       onTapped: function(a) {
                                           win.press(a); keyCatcher.forceActiveFocus() } } } } }
                 }

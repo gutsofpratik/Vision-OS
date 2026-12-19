@@ -27,7 +27,7 @@ static QStringList processCatalog(const QString& tab) {
             QStringLiteral("ioReadKb"),   QStringLiteral("ioWriteKb"),
             QStringLiteral("ioRate"),     QStringLiteral("gpuPercent"),
             QStringLiteral("gpuMemKb"),   QStringLiteral("state"),
-            QStringLiteral("user"),       QStringLiteral("pid"),
+            QStringLiteral("pid"),        QStringLiteral("user"),
             QStringLiteral("ppid")};
 }
 
@@ -47,19 +47,20 @@ QStringList defaults(const QString& tab) {
     if (tab == QStringLiteral("cpu"))
         return {QStringLiteral("name"), QStringLiteral("cpu"),
                 QStringLiteral("cpuTimeSec"), QStringLiteral("threads"),
-                QStringLiteral("user"), QStringLiteral("pid")};
+                QStringLiteral("pid"),
+                QStringLiteral("user")};
     if (tab == QStringLiteral("memory"))
         return {QStringLiteral("name"), QStringLiteral("rssKb"),
                 QStringLiteral("memPercent"), QStringLiteral("threads"),
-                QStringLiteral("user"), QStringLiteral("pid")};
+                QStringLiteral("pid"), QStringLiteral("user")};
     if (tab == QStringLiteral("energy"))
         return {QStringLiteral("name"), QStringLiteral("cpuTimeSec"),
                 QStringLiteral("cpu"), QStringLiteral("threads"),
-                QStringLiteral("user"), QStringLiteral("pid")};
+                QStringLiteral("pid"), QStringLiteral("user")};
     if (tab == QStringLiteral("disk"))
         return {QStringLiteral("name"), QStringLiteral("ioReadKb"),
                 QStringLiteral("ioWriteKb"), QStringLiteral("ioRate"),
-                QStringLiteral("user"), QStringLiteral("pid")};
+                QStringLiteral("pid"), QStringLiteral("user")};
     if (tab == QStringLiteral("network"))
         return {QStringLiteral("name"), QStringLiteral("rxRate"),
                 QStringLiteral("txRate"), QStringLiteral("rxTotal"),
