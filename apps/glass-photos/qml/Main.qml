@@ -17,7 +17,10 @@ import GlassPhotos
 // Ctrl+A takes the visible set; batch favourite / add-to-album /
 // trash report partial success honestly (backend counts). No
 // seeded photos, no fake EXIF: every number shown comes from the
-// file/header.
+// file/header. Utilities > Duplicates lists exact byte-for-byte
+// copies only (SHA-256, backend scan off the UI thread); merging
+// a group keeps one copy and trashes the rest after the backend
+// re-hashes each extra, so a copy edited since the scan is kept.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -52,6 +55,8 @@ GlassWindow {
             win.selected = paths[0]
             win.meta = Photos.metadata(paths[0])
         }
+        if (Photos.qaState === "duplicates")
+            win.setSection("duplicates", "")
         if (Photos.qaState === "livetext" && Photos.items.length > 0
                 && Photos.liveTextEnabled) {
             win.openPhoto(Photos.items[0].path)
@@ -82,7 +87,9 @@ GlassWindow {
     property real adjSaturation: 0
     property string trashPath: ""
     property var trashPaths: []          // batch trash (multi)
-    property string section: "library" // library|collections|favourites|recent|map|videos|screenshots|people|deleted|album
+    property string mergeKeeper: ""      // duplicates merge pending
+    property var mergeExtras: []         // confirm in trashDialog
+    property string section: "library" // library|collections|favourites|recent|map|videos|screenshots|people|deleted|album|imports|duplicates
     property string browseMode: "all"  // years|months|days|all
     property bool sidebarOpen: true
     property bool slideshow: false
@@ -144,12 +151,16 @@ GlassWindow {
             onTriggered: win.step(1) }
     readonly property bool gridSection: !win.honestSection
         && win.section !== "collections"
+        && win.section !== "duplicates"
     readonly property bool honestSection: win.section === "map" || win.section === "videos"
         || win.section === "people" || win.section === "deleted"
     function setSection(sec, album) {
         win.section = sec; win.current = ""
         win.selectedPaths = []; win.anchorPath = ""; win.selected = ""
         if (album !== undefined) Photos.setAlbum(album)
+        // Entering Duplicates scans (backend no-ops when a fresh
+        // result is already showing or a scan is running).
+        if (sec === "duplicates") Photos.scanDuplicates()
         win.rebuildRows()
     }
 
@@ -239,6 +250,15 @@ GlassWindow {
             win.anchorPath = path
             win.applySelection([path], path)
         }
+    }
+    // Library-relative path for display ("Pictures/Trip/a.jpg"
+    // instead of the full home path); anything outside Pictures
+    // (a favourite elsewhere) shows as-is.
+    function displayPath(path) {
+        var root = Photos.picturesDir + "/"
+        return path.indexOf(root) === 0
+               ? qsTr("Pictures/") + path.substring(root.length)
+               : path
     }
     function trashSelection() {
         if (win.selectedPaths.length === 0) return
@@ -428,6 +448,14 @@ GlassWindow {
             win.rebuildRows()
             if (win.current) win.meta = Photos.metadata(win.current)
         }
+        function onDuplicatesChanged() {
+            // Library changed under a finished scan while the
+            // Duplicates view is open: rescan rather than offer
+            // merges from stale groups.
+            if (win.section === "duplicates"
+                    && Photos.duplicatesState === "stale")
+                Photos.scanDuplicates()
+        }
         function onLiveTextChanged() {
             // Pref turned off in Settings while Photos is open:
             // the entry is already hidden by its visible binding;
@@ -600,6 +628,12 @@ GlassWindow {
                 c.moveTo(5.5, 7); c.lineTo(12.5, 7)
                 c.moveTo(5.5, 10); c.lineTo(12.5, 10)
                 c.moveTo(5.5, 13); c.lineTo(9.5, 13); c.stroke()
+            } else if (k === "duplicates") {
+                c.strokeRect(6, 2.5, 9.5, 9.5); c.beginPath()
+                c.moveTo(2.5, 6); c.lineTo(2.5, 15.5); c.lineTo(12, 15.5)
+                c.stroke()
+                c.beginPath(); c.arc(9.2, 6, 1.2, 0, Math.PI * 2)
+                c.stroke()
             } else if (k === "import") {
                 c.strokeRect(3, 3, 12, 12); c.beginPath()
                 c.moveTo(6, 7); c.lineTo(12, 7); c.moveTo(6, 10); c.lineTo(12, 10)
@@ -946,6 +980,12 @@ GlassWindow {
                     SideRow { label: qsTr("Imports"); iconKind: "import"
                               active: win.section === "imports"
                               onClicked: win.setSection("imports", "recents") }
+                    SideRow { label: qsTr("Duplicates")
+                              iconKind: "duplicates"
+                              count: Photos.duplicateExtraCount > 0
+                                     ? Photos.duplicateExtraCount : -1
+                              active: win.section === "duplicates"
+                              onClicked: win.setSection("duplicates", "") }
                     Item { width: 1; height: 14 }
                     Text { text: qsTr("Projects"); color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.subhead
@@ -1025,8 +1065,17 @@ GlassWindow {
                              : win.section === "videos" ? qsTr("Videos")
                              : win.section === "people" ? qsTr("People & Pets")
                              : win.section === "deleted" ? qsTr("Recently Deleted")
+                             : win.section === "duplicates" ? qsTr("Duplicates")
                              : win.albumName
-                        subtitle: win.multiSelected
+                        subtitle: win.section === "duplicates"
+                            ? (Photos.duplicatesState === "scanning"
+                               ? qsTr("Scanning…")
+                               : Photos.duplicateExtraCount > 0
+                               ? qsTr("%1 extra copies · %2 reclaimable")
+                                     .arg(Photos.duplicateExtraCount)
+                                     .arg(Photos.duplicateReclaimable)
+                               : Photos.duplicatesDetail)
+                            : win.multiSelected
                             ? qsTr("%1 selected")
                                   .arg(win.selectedPaths.length)
                             : win.query
@@ -1037,6 +1086,7 @@ GlassWindow {
                     Row { id: headerControls
                         visible: !win.honestSection
                                  && win.section !== "collections"
+                                 && win.section !== "duplicates"
                         anchors.right: parent.right; anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
@@ -1193,6 +1243,7 @@ GlassWindow {
                     visible: !win.current && Photos.items.length === 0
                              && Photos.totalCount > 0 && !win.honestSection
                              && win.section !== "collections"
+                             && win.section !== "duplicates"
                     EmptyState {
                         icon: Photos.album === "favourites" ? "star" : "gallery"
                         title: Photos.album === "favourites"
@@ -1210,13 +1261,163 @@ GlassWindow {
                     visible: !win.current && Photos.items.length > 0
                              && win.rows.length === 0 && !win.honestSection
                              && win.section !== "collections"
+                             && win.section !== "duplicates"
                     icon: "search"; title: qsTr("No matches")
                     detail: qsTr("No photo name in this album matches “%1”.").arg(win.query)
                 }
 
+                // Duplicates (Utilities): exact copies only, from
+                // the backend scan. Each group names the copy a
+                // merge keeps and every copy it would trash;
+                // nothing moves without the confirm dialog, and
+                // the backend re-hashes before trashing.
+                Flickable {
+                    visible: !win.current
+                             && win.section === "duplicates"
+                    anchors.fill: parent
+                    anchors.topMargin: gridHeader.visible ? 70 : 10
+                    clip: true
+                    contentHeight: dupCol.implicitHeight + 40
+                    Column { id: dupCol
+                        x: 20; y: 6; spacing: 12
+                        width: gridArea.width - 40
+                        Row { width: parent.width; spacing: 12
+                            Text { width: parent.width - 132
+                                   anchors.verticalCenter:
+                                       parent.verticalCenter
+                                   wrapMode: Text.Wrap
+                                   text: Photos.duplicatesDetail
+                                   color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   lineHeight: 1.3 }
+                            GlassButton {
+                                anchors.verticalCenter:
+                                    parent.verticalCenter
+                                label: Photos.duplicatesState
+                                           === "scanning"
+                                       ? qsTr("Cancel")
+                                       : qsTr("Rescan")
+                                onClicked:
+                                    Photos.duplicatesState === "scanning"
+                                    ? Photos.cancelDuplicates()
+                                    : Photos.rescanDuplicates() } }
+                        Column { width: parent.width; spacing: 14
+                            visible: Photos.duplicatesState !== "scanning"
+                                     && Photos.duplicateGroups.length === 0
+                            EmptyState { icon: "duplicates"
+                                title: Photos.duplicatesState === "done"
+                                       ? qsTr("No exact duplicates")
+                                       : qsTr("Find exact duplicates")
+                                detail: Photos.duplicatesState === "done"
+                                    ? qsTr("Every photo in Pictures is "
+                                           + "byte-for-byte unique. "
+                                           + "Resized or edited copies "
+                                           + "are not duplicates here.")
+                                    : qsTr("Scans Pictures for "
+                                           + "byte-for-byte identical "
+                                           + "copies. Nothing is moved "
+                                           + "without your confirmation.") }
+                            GlassButton {
+                                anchors.horizontalCenter:
+                                    parent.horizontalCenter
+                                visible: Photos.duplicatesState !== "done"
+                                label: qsTr("Scan for Duplicates")
+                                primary: true
+                                onClicked: Photos.scanDuplicates() } }
+                        Repeater {
+                            model: Photos.duplicateGroups
+                            delegate: Rectangle { id: dupCard
+                                required property var modelData
+                                width: dupCol.width
+                                height: dupCardCol.implicitHeight + 24
+                                radius: 12; color: Theme.capsule
+                                border.width: 1
+                                border.color: Theme.hairline
+                                Row { id: dupCardCol
+                                    anchors.fill: parent
+                                    anchors.margins: 12; spacing: 14
+                                    Rectangle { width: 76; height: 76
+                                        radius: 8; clip: true
+                                        color: Theme.capsule
+                                        Image { anchors.fill: parent
+                                            fillMode:
+                                                Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            sourceSize.width: 320
+                                            source: "file://"
+                                                + dupCard.modelData.keeper } }
+                                    Column { spacing: 4
+                                        width: dupCard.width - 76
+                                               - 14 - 24
+                                        Text { width: parent.width
+                                            elide: Text.ElideRight
+                                            text: qsTr("%1 identical "
+                                                       + "copies · %2 "
+                                                       + "each · %3 "
+                                                       + "reclaimable")
+                                                .arg(dupCard.modelData.count)
+                                                .arg(dupCard.modelData.sizeLabel)
+                                                .arg(dupCard.modelData.reclaimableLabel)
+                                            color: Theme.text
+                                            font.family: Theme.font
+                                            font.pixelSize:
+                                                Theme.fontSize
+                                            font.weight: Font.DemiBold }
+                                        Repeater {
+                                            model: [dupCard.modelData.keeper]
+                                                .concat(dupCard.modelData.extras)
+                                            delegate: Text {
+                                                id: dupPath
+                                                required property var modelData
+                                                required property int index
+                                                width: dupCard.width - 114
+                                                elide: Text.ElideMiddle
+                                                text: (dupPath.index === 0
+                                                       ? qsTr("Keep · ")
+                                                       : qsTr("Copy · "))
+                                                      + win.displayPath(
+                                                            dupPath.modelData)
+                                                color: dupPath.index === 0
+                                                       ? Theme.text
+                                                       : Theme.muted
+                                                font.family: Theme.font
+                                                font.pixelSize:
+                                                    Theme.callout } }
+                                        Text { width: parent.width
+                                            wrapMode: Text.Wrap
+                                            text: qsTr("Copies in albums "
+                                                       + "leave those "
+                                                       + "albums; a "
+                                                       + "favourite mark "
+                                                       + "moves to the "
+                                                       + "kept copy.")
+                                            color: Theme.muted
+                                            font.family: Theme.font
+                                            font.pixelSize: Theme.subhead
+                                            lineHeight: 1.3 }
+                                        GlassButton {
+                                            label: dupCard.modelData.extras.length === 1
+                                                ? qsTr("Keep One, Trash 1 Copy")
+                                                : qsTr("Keep One, Trash %1 Copies")
+                                                      .arg(dupCard.modelData.extras.length)
+                                            onClicked: {
+                                                win.mergeKeeper =
+                                                    dupCard.modelData.keeper
+                                                win.mergeExtras =
+                                                    dupCard.modelData.extras
+                                                win.trashPaths =
+                                                    dupCard.modelData.extras
+                                                win.trashPath =
+                                                    dupCard.modelData.extras[0]
+                                                win.meta = Photos.metadata(
+                                                    win.trashPath)
+                                                trashDialog.open() } } } } } } }
+                }
+
                 Flickable {
                     id: gridFlick
-                    visible: !win.current && win.rows.length > 0 && win.section !== "collections" && !win.honestSection
+                    visible: !win.current && win.rows.length > 0 && win.section !== "collections" && win.section !== "duplicates" && !win.honestSection
                     anchors.fill: parent
                     anchors.topMargin: gridHeader.visible ? 70 : 10
                     clip: true
@@ -1984,7 +2185,17 @@ GlassWindow {
         id: trashDialog
         destructive: true
         title: qsTr("Move to Trash?")
-        message: win.trashPaths.length > 1
+        message: win.mergeKeeper
+                 ? qsTr("%1 will move to the system trash; one "
+                        + "identical copy is kept. Each copy is "
+                        + "re-checked first, so anything edited "
+                        + "since the scan stays put. You can "
+                        + "restore from the trash.")
+                       .arg(win.mergeExtras.length === 1
+                            ? qsTr("1 duplicate copy")
+                            : qsTr("%1 duplicate copies")
+                                  .arg(win.mergeExtras.length))
+                 : win.trashPaths.length > 1
                  ? qsTr("%1 photos will move to the system trash. "
                         + "You can restore them from there.")
                        .arg(win.trashPaths.length)
@@ -1993,6 +2204,14 @@ GlassWindow {
                        .arg(win.meta.name || "")
         confirmLabel: qsTr("Move to Trash")
         onConfirmed: {
+            if (win.mergeKeeper) {
+                var keeper = win.mergeKeeper
+                var extras = win.mergeExtras
+                win.mergeKeeper = ""; win.mergeExtras = []
+                win.trashPaths = []; win.trashPath = ""
+                Photos.mergeDuplicateGroup(keeper, extras)
+                return
+            }
             var paths = win.trashPaths
             var path = win.trashPath || win.current
             win.trashPaths = []
