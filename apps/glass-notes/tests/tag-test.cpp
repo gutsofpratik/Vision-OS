@@ -7,7 +7,10 @@
 // and body hashtags auto-tagging (merge/dedupe/cap, heading/URL/
 // double-hash/digits-only non-matches, additive removal, HTML
 // bodies, locked notes never leaking body hashtags into tags,
-// load + sync-import merges).
+// load + sync-import merges). Tag colours: palette, set/clear,
+// refusals, rename-move/merge-keep/delete-clear, folder-sync
+// union (newer wins, clears propagate, corrupt remote untouched),
+// hand-edited-file normalisation.
 // Run via tests/run-tag-test.sh.
 #include "backend.h"
 #include <QDir>
@@ -351,6 +354,138 @@ int main(int argc, char* argv[]) {
                   && b.removeTag(h, "shut").value("ok").toBool()
                   && tagsOf(b, h).isEmpty(),
               "locked note with tag removed while locked");
+
+        // ---- tag colours ------------------------------------------
+        const QVariantList palette = b.tagPalette();
+        check(palette.size() == 8
+                  && palette.first().toMap().value("name").toString()
+                         == "red"
+                  && palette.first().toMap().value("hex").toString()
+                         == "#ff3b30",
+              "palette is the fixed 8 Finder colours");
+        r = b.setTagColor("WORK", "Blue");
+        check(r.value("ok").toBool()
+                  && r.value("colorName").toString() == "blue"
+                  && r.value("color").toString() == "#007aff"
+                  && b.tagColorName("work") == "blue"
+                  && b.tagColor("#Work") == "#007aff",
+              "set colour case-insensitive, hex derived");
+        bool sidebarColor = false;
+        for (const QVariant& v : b.tags())
+            if (v.toMap().value("name").toString() == "WORK")
+                sidebarColor =
+                    v.toMap().value("color").toString() == "#007aff"
+                    && v.toMap().value("colorName").toString() == "blue";
+        check(sidebarColor, "tags() carries colour for the sidebar");
+        check(!b.setTagColor("work", "teal").value("ok").toBool()
+                  && b.tagColorName("work") == "blue",
+              "unknown colour refused, existing kept");
+        check(!b.setTagColor("no-such-tag", "red").value("ok").toBool(),
+              "colour for a tag no note has refused");
+        check(!b.setTagColor("bad tag", "red").value("ok").toBool(),
+              "colour for an invalid tag refused");
+
+        // Rename moves the colour; merging onto a coloured tag
+        // keeps the target's; deleting clears it for good.
+        const QString i = b.createNote("Notes");
+        b.updateNote(i, "India", "plain");
+        b.addTag(i, "alpha");
+        b.addTag(i, "beta");
+        b.setTagColor("alpha", "green");
+        b.setTagColor("beta", "purple");
+        check(b.renameTag("alpha", "gamma").value("ok").toBool()
+                  && b.tagColorName("gamma") == "green"
+                  && b.tagColorName("alpha").isEmpty(),
+              "rename moves the colour");
+        check(b.renameTag("gamma", "beta").value("ok").toBool()
+                  && b.tagColorName("beta") == "purple"
+                  && b.tagColorName("gamma").isEmpty(),
+              "merge onto coloured tag keeps target colour");
+        check(b.deleteTag("beta").value("ok").toBool()
+                  && b.tagColorName("beta").isEmpty(),
+              "delete tag clears its colour");
+        b.addTag(i, "beta");
+        check(b.tagColorName("beta").isEmpty(),
+              "re-added tag does not resurrect deleted colour");
+
+        // Explicit clear via "none".
+        b.setTagColor("home", "orange");
+        r = b.setTagColor("home", "none");
+        check(r.value("ok").toBool() && b.tagColor("home").isEmpty(),
+              "clear colour with none");
+
+        // Folder sync: colours push, a newer remote colour wins,
+        // a remote-only colour imports, invalid remote entries
+        // drop, and a local clear propagates instead of the remote
+        // colour resurrecting on the next sync.
+        b.setTagColor("from-remote", "pink");
+        r = b.syncNow();
+        QFile cf(syncDir + "/tagcolors.json");
+        const QJsonArray remoteColors = cf.open(QIODevice::ReadOnly)
+            ? QJsonDocument::fromJson(cf.readAll()).array()
+            : QJsonArray();
+        bool pushedPink = false;
+        for (const QJsonValue& v : remoteColors)
+            pushedPink = pushedPink
+                || (v.toObject().value("tag").toString() == "from-remote"
+                    && v.toObject().value("color").toString() == "pink");
+        check(r.value("ok").toBool() && pushedPink,
+              "sync pushes tagcolors.json");
+        QJsonArray edited;
+        edited.append(QJsonObject{{"tag", "from-remote"},
+                                  {"color", "green"},
+                                  {"updated", "2027-01-01T00:00:00.000"}});
+        edited.append(QJsonObject{{"tag", "synctag"},
+                                  {"color", "yellow"},
+                                  {"updated", "2020-01-01T00:00:00.000"}});
+        edited.append(QJsonObject{{"tag", "bad tag"},
+                                  {"color", "red"},
+                                  {"updated", "2027-01-01T00:00:00.000"}});
+        edited.append(QJsonObject{{"tag", "work"},
+                                  {"color", "teal"},
+                                  {"updated", "2027-01-01T00:00:00.000"}});
+        QFile cw(syncDir + "/tagcolors.json");
+        if (cw.open(QIODevice::WriteOnly))
+            cw.write(QJsonDocument(edited).toJson());
+        cw.close();
+        r = b.syncNow();
+        check(r.value("ok").toBool()
+                  && b.tagColorName("from-remote") == "green"
+                  && b.tagColorName("synctag") == "yellow"
+                  && b.tagColorName("work") == "blue",
+              "sync: newer wins, remote-only imports, invalid drops");
+        b.setTagColor("synctag", "none");
+        r = b.syncNow();
+        QFile cf2(syncDir + "/tagcolors.json");
+        const QJsonArray afterClear = cf2.open(QIODevice::ReadOnly)
+            ? QJsonDocument::fromJson(cf2.readAll()).array()
+            : QJsonArray();
+        bool clearPushed = false;
+        for (const QJsonValue& v : afterClear)
+            clearPushed = clearPushed
+                || (v.toObject().value("tag").toString() == "synctag"
+                    && v.toObject().value("color").toString().isEmpty());
+        check(r.value("ok").toBool() && clearPushed,
+              "sync pushes the cleared colour entry");
+        r = b.syncNow();
+        check(r.value("ok").toBool() && b.tagColorName("synctag").isEmpty(),
+              "cleared colour does not resurrect on next sync");
+
+        // Corrupt remote tagcolors.json: reported, left untouched,
+        // local colours intact.
+        QFile bad(syncDir + "/tagcolors.json");
+        if (bad.open(QIODevice::WriteOnly)) bad.write("not json {");
+        bad.close();
+        r = b.syncNow();
+        QFile bad2(syncDir + "/tagcolors.json");
+        const QByteArray badBytes = bad2.open(QIODevice::ReadOnly)
+            ? bad2.readAll() : QByteArray();
+        check(!r.value("ok").toBool()
+                  && r.value("error").toString().contains("tagcolors")
+                  && badBytes == "not json {"
+                  && b.tagColorName("work") == "blue",
+              "corrupt remote tagcolors reported + untouched");
+        QFile::remove(syncDir + "/tagcolors.json");
     }
 
     // Hand-edited local file: invalid tags normalised on load.
@@ -391,6 +526,33 @@ int main(int argc, char* argv[]) {
         check(tagsOf(b, h).isEmpty()
                   && b.noteById(h).value("locked").toBool(),
               "load never extracts from a locked note");
+        check(b.tagColorName("work") == "blue"
+                  && b.tagColorName("from-remote") == "green",
+              "tag colours persist across reload");
+    }
+
+    // Hand-edited tagcolors.json: invalid entries dropped,
+    // duplicates keep the newest updated.
+    {
+        QJsonArray arr;
+        arr.append(QJsonObject{{"tag", "work"}, {"color", "red"},
+                               {"updated", "2020-01-01T00:00:00.000"}});
+        arr.append(QJsonObject{{"tag", "WORK"}, {"color", "purple"},
+                               {"updated", "2021-01-01T00:00:00.000"}});
+        arr.append(QJsonObject{{"tag", "bad tag"}, {"color", "red"},
+                               {"updated", "2021-01-01T00:00:00.000"}});
+        arr.append(QJsonObject{{"tag", "home"}, {"color", "teal"},
+                               {"updated", "2021-01-01T00:00:00.000"}});
+        arr.append(QJsonObject{{"tag", "home"}, {"color", "gray"},
+                               {"updated", "2021-01-01T00:00:00.000"}});
+        QFile wf(dir + "/tagcolors.json");
+        if (wf.open(QIODevice::WriteOnly))
+            wf.write(QJsonDocument(arr).toJson());
+        wf.close();
+        NotesBackend b;
+        check(b.tagColorName("work") == "purple"
+                  && b.tagColorName("home") == "gray",
+              "hand-edited tagcolors normalised, newest duplicate wins");
     }
 
     std::printf("%s\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
