@@ -4,9 +4,13 @@
 // resize) and OSC 133 shell-integration marks:
 // prompt/command/finish recording, exit codes, line indices staying
 // correct as output scrolls into scrollback and as the scrollback
-// cap trims, clear/ED3 invalidation, alternate-screen exclusion,
-// duplicate-prompt de-dup, and UTF-8 OSC titles (previously mangled
-// by a toLatin1() round-trip).
+// cap trims, marks staying glued to their text when a scroll
+// region shifts lines (IL/DL, SU/SD, line feed / reverse index at
+// a region edge; shifted-out prompt lines drop the mark, a
+// shifted-out command line becomes unknown, alternate-screen
+// shifts never move main-screen marks), clear/ED3 invalidation,
+// alternate-screen exclusion, duplicate-prompt de-dup, and UTF-8
+// OSC titles (previously mangled by a toLatin1() round-trip).
 #include "vtgrid.h"
 #include <QCoreApplication>
 #include <cstdio>
@@ -21,6 +25,23 @@ static QByteArray esc(const char* body) { // OSC … BEL
 }
 static void lines(VtGrid& g, int n, const char* text = "out") {
     for (int i = 0; i < n; ++i) g.feed(QByteArray(text) + "\r\n");
+}
+// One prompt mark per screen row 0..n-1, text "$ r<row>", so a
+// region shift can be checked against the text at each mark.
+static void promptRows(VtGrid& g, int n) {
+    for (int i = 0; i < n; ++i) {
+        g.feed(QByteArray("\x1b[") + QByteArray::number(i + 1) + ";1H");
+        g.feed(esc("133;A"));
+        g.feed(QByteArray("$ r") + QByteArray::number(i));
+    }
+}
+static bool markTextIs(VtGrid& g, int mark, const char* text) {
+    const auto marks = g.promptMarks();
+    if (mark < 0 || mark >= marks.size()) return false;
+    const QStringList ls = g.plainText().split(QLatin1Char('\n'));
+    const int line = marks[mark].line;
+    return line >= 0 && line < ls.size()
+        && ls[line] == QString::fromLatin1(text);
 }
 
 int main(int argc, char** argv) {
@@ -448,6 +469,258 @@ int main(int argc, char** argv) {
         g.feed("\x1b[?2004l\x1b[?1004l");
         check(!g.bracketedPaste() && !g.focusReporting(),
               "2004 + 1004 reset");
+    }
+
+    // Scroll-region shifts: IL pushes marks inside the region
+    // down (prompt + command line together), a mark shifted out
+    // of the region bottom is dropped, marks above the region
+    // stay; DL pulls the survivors back up.
+    {
+        VtGrid g(40, 6);
+        g.feed(esc("133;A")); g.feed("$ one\r\n");
+        g.feed(esc("133;C")); g.feed("out1\r\n");
+        g.feed(esc("133;D;0"));
+        g.feed(esc("133;A")); g.feed("$ two\r\n");
+        g.feed(esc("133;C")); g.feed("out2\r\n");
+        g.feed(esc("133;D;0"));
+        g.feed(esc("133;A")); g.feed("$ three");
+        // Rows: 0 $one, 1 out1, 2 $two, 3 out2, 4 $three.
+        g.feed("\x1b[3;5r"); // region rows 3-5 (top 2, bottom 4)
+        g.takeEvents();
+        g.feed("\x1b[3;1H\x1b[L"); // IL at region top
+        auto marks = g.promptMarks();
+        check(marks.size() == 2, "IL drops mark shifted out of region");
+        check(marks[0].line == 0 && marks[0].commandLine == 1,
+              "IL leaves above-region mark alone");
+        check(marks[1].line == 3 && marks[1].commandLine == 4
+                  && markTextIs(g, 1, "$ two"),
+              "IL moves prompt+command marks down with their text");
+        check(g.takeEvents().marksChanged, "IL shift signals marks");
+        g.feed("\x1b[M"); // DL at the same row: back up
+        marks = g.promptMarks();
+        check(marks.size() == 2 && marks[1].line == 2
+                  && marks[1].commandLine == 3
+                  && markTextIs(g, 1, "$ two"),
+              "DL moves marks back up with their text");
+    }
+
+    // Line feed at a partial region's bottom scrolls the region
+    // up: marks inside follow, a command line shifted out of the
+    // region top becomes unknown while its prompt (above the
+    // region) survives, below-region marks stay.
+    {
+        VtGrid g(40, 6);
+        g.feed(esc("133;A")); g.feed("$ one\r\n");
+        g.feed(esc("133;C")); g.feed("out\r\n");
+        g.feed(esc("133;D;0"));
+        g.feed(esc("133;A")); g.feed("$ two\r\n");
+        g.feed(esc("133;C")); g.feed("out2\r\n");
+        g.feed(esc("133;D;0"));
+        g.feed(esc("133;A")); g.feed("$ below");
+        // Rows: 0 $one, 1 out, 2 $two, 3 out2, 4 $below.
+        g.feed("\x1b[2;4r"); // region rows 2-4 (top 1, bottom 3)
+        g.takeEvents();
+        g.feed("\x1b[4;1H\n"); // LF on the region's bottom row
+        auto marks = g.promptMarks();
+        check(marks.size() == 3, "region LF keeps all prompts");
+        check(marks[0].line == 0 && marks[0].commandLine == -1,
+              "command line shifted out of region becomes unknown");
+        check(marks[1].line == 1 && marks[1].commandLine == 2
+                  && markTextIs(g, 1, "$ two"),
+              "region LF moves inside marks up with their text");
+        check(marks[2].line == 4 && markTextIs(g, 2, "$ below"),
+              "region LF leaves below-region mark alone");
+        check(g.takeEvents().marksChanged, "region LF signals marks");
+    }
+
+    // Reverse index at a partial region's top scrolls the region
+    // down: inside marks follow, the region-bottom mark is
+    // dropped, above/below marks stay.
+    {
+        VtGrid g(40, 6);
+        promptRows(g, 5); // $ r0..$ r4 on rows 0..4
+        g.feed("\x1b[2;4r"); // region rows 2-4 (top 1, bottom 3)
+        g.takeEvents();
+        g.feed("\x1b[2;1H\x1bM"); // RI on the region's top row
+        auto marks = g.promptMarks();
+        check(marks.size() == 4, "RI drops region-bottom mark");
+        check(marks[0].line == 0 && marks[1].line == 2
+                  && marks[2].line == 3 && marks[3].line == 4,
+              "RI moves inside marks down, outside marks stay");
+        check(markTextIs(g, 1, "$ r1") && markTextIs(g, 2, "$ r2")
+                  && markTextIs(g, 3, "$ r4"),
+              "RI marks still point at their prompt text");
+        check(g.takeEvents().marksChanged, "RI shift signals marks");
+    }
+
+    // SU/SD over a partial region, multi-line: SU deletes the
+    // region-top marks and pulls the rest up; SD pushes them
+    // back down without resurrecting the deleted ones.
+    {
+        VtGrid g(40, 6);
+        promptRows(g, 6);
+        g.feed("\x1b[2;5r"); // region rows 2-5 (top 1, bottom 4)
+        g.feed("\x1b[2S"); // SU 2
+        auto marks = g.promptMarks();
+        check(marks.size() == 4 && marks[0].line == 0
+                  && marks[1].line == 1 && marks[2].line == 2
+                  && marks[3].line == 5,
+              "SU 2 drops region-top marks, pulls inside marks up");
+        check(markTextIs(g, 1, "$ r3") && markTextIs(g, 3, "$ r5"),
+              "SU marks still point at their prompt text");
+        g.feed("\x1b[T"); // SD 1
+        marks = g.promptMarks();
+        check(marks.size() == 4 && marks[1].line == 2
+                  && marks[2].line == 3 && marks[3].line == 5
+                  && markTextIs(g, 2, "$ r4"),
+              "SD pushes inside marks down, outside marks stay");
+    }
+
+    // IL/DL with the cursor outside the region are no-ops (marks
+    // and the change signal included); multi-line IL/DL inside
+    // the region shift by the full count; an over-large IL
+    // clamps to the region height and clears its marks.
+    {
+        VtGrid g(40, 6);
+        promptRows(g, 6);
+        g.feed("\x1b[2;5r"); // region rows 2-5 (top 1, bottom 4)
+        g.takeEvents();
+        g.feed("\x1b[1;1H\x1b[L\x1b[M"); // cursor above the region
+        auto marks = g.promptMarks();
+        check(marks.size() == 6 && marks[5].line == 5
+                  && !g.takeEvents().marksChanged,
+              "IL/DL outside the region move no marks");
+        g.feed("\x1b[3;1H\x1b[2L"); // IL 2 at row 3 (cy 2)
+        marks = g.promptMarks();
+        check(marks.size() == 4 && marks[2].line == 4
+                  && marks[3].line == 5 && markTextIs(g, 2, "$ r2"),
+              "IL 2 shifts by two, drops two at region bottom");
+        g.feed("\x1b[2M"); // DL 2 at the same row
+        marks = g.promptMarks();
+        check(marks.size() == 4 && marks[2].line == 2
+                  && markTextIs(g, 2, "$ r2"),
+              "DL 2 shifts back up by two");
+        VtGrid h(40, 6);
+        promptRows(h, 6);
+        h.feed("\x1b[2;4r\x1b[2;1H\x1b[99L"); // IL 99, region height 3
+        marks = h.promptMarks();
+        check(marks.size() == 3 && marks[0].line == 0
+                  && marks[1].line == 4 && marks[2].line == 5,
+              "over-large IL clamps, clearing region marks only");
+    }
+
+    // A prompt shifted out while its command output survives
+    // drops the whole mark (no prompt, no jump target); the
+    // neighbouring mark is untouched.
+    {
+        VtGrid g(40, 6);
+        g.feed(esc("133;A")); g.feed("$ keep");
+        g.feed("\x1b[2;1H"); g.feed(esc("133;A")); g.feed("$ gone");
+        g.feed("\x1b[4;1H"); g.feed(esc("133;C")); g.feed("out");
+        g.feed("\x1b[2;4r\x1b[S"); // SU: row 1 out, "out" row 3 -> 2
+        auto marks = g.promptMarks();
+        check(marks.size() == 1 && markTextIs(g, 0, "$ keep"),
+              "prompt shifted out drops mark, command survival aside");
+    }
+
+    // Top-anchored regions: full-screen SU sends the top line to
+    // scrollback and every mark keeps its plainText index (no
+    // spurious change signal); a partial top region grows
+    // scrollback, so below-region marks gain the scrolled count
+    // while region/scrollback marks keep their index. Full-screen
+    // RI pushes marks down and drops the bottom one.
+    {
+        VtGrid g(40, 5);
+        promptRows(g, 5);
+        g.takeEvents();
+        g.feed("\x1b[S"); // SU, full screen
+        auto marks = g.promptMarks();
+        check(g.scrollbackLines() == 1 && marks.size() == 5
+                  && marks[0].line == 0 && marks[4].line == 4
+                  && markTextIs(g, 0, "$ r0")
+                  && markTextIs(g, 4, "$ r4"),
+              "full-screen SU keeps mark indices via scrollback");
+        check(!g.takeEvents().marksChanged,
+              "full-screen SU raises no spurious marks signal");
+        VtGrid p(40, 6);
+        promptRows(p, 6);
+        p.feed("\x1b[1;3r"); // region rows 1-3 (top 0, bottom 2)
+        p.takeEvents();
+        p.feed("\x1b[S");
+        marks = p.promptMarks();
+        check(marks.size() == 6 && marks[0].line == 0
+                  && marks[1].line == 1 && marks[2].line == 2
+                  && marks[3].line == 4 && marks[5].line == 6,
+              "top-region SU: below-region marks gain scrolled count");
+        check(markTextIs(p, 3, "$ r3") && markTextIs(p, 5, "$ r5"),
+              "top-region SU marks still point at their text");
+        check(p.takeEvents().marksChanged,
+              "top-region SU signals the below-region shift");
+        VtGrid ri(40, 5);
+        promptRows(ri, 5);
+        ri.feed("\x1b[H\x1bM"); // RI at the very top
+        marks = ri.promptMarks();
+        check(marks.size() == 4 && marks[0].line == 1
+                  && marks[3].line == 4 && markTextIs(ri, 0, "$ r0"),
+              "full-screen RI pushes marks down, drops bottom mark");
+    }
+
+    // Region shifts with scrollback already present: the ever-
+    // coordinate base is non-zero, scrollback marks stay, screen
+    // marks inside the region follow their text.
+    {
+        VtGrid g(40, 5);
+        g.feed(esc("133;A")); g.feed("$ old\r\n");
+        g.feed(esc("133;C"));
+        lines(g, 10); // $ old scrolls into scrollback
+        g.feed("\x1b[1;1H"); g.feed(esc("133;A")); g.feed("$ a");
+        g.feed("\x1b[3;1H"); g.feed(esc("133;A")); g.feed("$ b");
+        g.feed("\x1b[5;1H"); g.feed(esc("133;A")); g.feed("$ c");
+        g.feed("\x1b[2;4r\x1b[2;1H\x1b[L"); // IL in rows 2-4 region
+        auto marks = g.promptMarks();
+        check(marks.size() == 4 && marks[0].line == 0
+                  && markTextIs(g, 0, "$ old"),
+              "scrollback mark unmoved by screen region shift");
+        check(marks[2].line == marks[1].line + 3
+                  && marks[3].line == marks[1].line + 4
+                  && markTextIs(g, 2, "$ b")
+                  && markTextIs(g, 3, "$ c"),
+              "screen marks shift correctly over a scrollback base");
+    }
+
+    // Alternate-screen region shifts (IL/DL/SU/SD/RI) never move
+    // main-screen marks; the saved screen comes back intact.
+    {
+        VtGrid g(40, 6);
+        promptRows(g, 3);
+        g.takeEvents();
+        g.feed("\x1b[?1049h"); // enter alt screen
+        g.feed("editor\r\nmore\r\ntext");
+        g.feed("\x1b[2;4r\x1b[2;1H\x1b[L\x1b[M\x1b[S\x1b[T\x1bM");
+        g.feed("\x1b[?1049l"); // leave
+        auto marks = g.promptMarks();
+        check(marks.size() == 3 && marks[0].line == 0
+                  && marks[2].line == 2 && markTextIs(g, 2, "$ r2")
+                  && g.scrollbackLines() == 0,
+              "alt-screen region shifts leave main marks alone");
+        check(!g.takeEvents().marksChanged,
+              "alt-screen shifts raise no marks signal");
+    }
+
+    // Scrollback trimming shifts surviving marks' plainText
+    // indices even when the trimmed lines held no mark: that
+    // shift is signalled so the UI does not keep stale indices.
+    {
+        VtGrid g(40, 5);
+        lines(g, 2100); // scrollback full, trimming on every scroll
+        g.feed(esc("133;A")); g.feed("$ new\r\n");
+        g.takeEvents();
+        lines(g, 5); // each scroll trims one old line
+        auto marks = g.promptMarks();
+        check(marks.size() == 1 && markTextIs(g, 0, "$ new"),
+              "surviving mark index correct while trimming");
+        check(g.takeEvents().marksChanged,
+              "trimming signals the index shift");
     }
 
     std::printf("%s: %d checks, %d failures\n",
