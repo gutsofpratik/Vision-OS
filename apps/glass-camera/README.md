@@ -26,8 +26,8 @@ Real device state, nothing simulated:
 Honest limits, labelled in the UI: no camera, no Qt match for the
 selected node, or a camera error leaves the stage dark with the
 reason written on it (no fake viewfinder) while the V4L2 shutter
-fallback stays available; video recording is not wired yet and Video
-mode stays disabled with that reason. Qt device matching is by
+fallback stays available for stills; video recording (below)
+needs the live Qt preview. Qt device matching is by
 QCameraDevice id (== /dev path on the V4L2 backend) else description
 vs the kernel name; Qt-only devices are listed too. Needs a real
 camera on the VM/PC checklist to prove preview + capture end-to-end
@@ -110,3 +110,34 @@ Verified: tests/run-effects-test.sh 11/11 PASS (exact channel
 values, alpha, grey stability, identity cases). End-to-end on
 real hardware remains unproven in this sandbox (no /dev/video).
 Still missing: video recording.
+
+Video recording (Dec 19, 2026, app-depth chunk): the last named
+gap is wired. Video mode is selectable (panel chip or V; leaving
+Video mid-recording is refused until stop), the shutter (or
+Space, timer included) starts/stops a real QMediaRecorder on
+the capture session: MPEG4 into ~/Pictures with the stills'
+naming family and same-second dedupe (src/videorec.h), fed by
+the default microphone when one exists and honestly video-only
+when none does (recording pill + saved summary both say so).
+Elapsed time shows in the pill and capsule; stop finalises
+asynchronously and the status reports the file that really
+landed (actualLocation, size-checked) with its real duration --
+a recorder error keeps its verbatim text, and a stop that wrote
+nothing says so. Guards: no live preview (the V4L2 fallback is
+stills-only), a still/burst in flight, camera switching and
+photo capture during recording all refuse in the status line
+instead of corrupting a file. Recent strip lists videos beside
+stills (kind-tagged, "Video" badge, no invented
+duration/resolution); the viewer opens them in the default
+player. Mirror and photo effects apply to photos only, labelled
+in the panel. Verified: tests/run-videorec-test.sh 12/12 rules
+(backend cases compile in only with QtMultimedia dev files),
+backend syntax-compile against stub QtMultimedia headers (no
+qt6-multimedia in this sandbox), effects 11/11 + burst suites
+unchanged, QML parse clean and qmllint delta vs HEAD is only
+the pre-existing unresolved-module classes. End-to-end
+recording on real hardware remains unproven here (no
+/dev/video, no microphone) -- needs the Arch build + a camera
+to prove start/stop/file/mic. Still missing: in-app video
+playback in the viewer, pause/resume, quality/format choice
+(MPEG4/VeryHigh fixed), burst interval control.
