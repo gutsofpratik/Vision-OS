@@ -15,6 +15,7 @@ Item {
     property bool active: true
     property bool dual: false
     property var dropHandler: null
+    property var springLoader: null
     property var selectedRows: []
     property var columnPaths: []
     readonly property int selectedCount:
@@ -135,6 +136,7 @@ Item {
                 duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             model: root.model; paneId: root.paneId
             paneActive: root.active; dropHandler: root.dropHandler
+            springLoader: root.springLoader
             onPaneActivated: root.activated()
             onSelectionChanged: rows => root.setSelection(rows)
             onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
@@ -147,6 +149,7 @@ Item {
                 duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             model: root.model; paneId: root.paneId
             paneActive: root.active; dropHandler: root.dropHandler
+            springLoader: root.springLoader
             onPaneActivated: root.activated()
             onSelectionChanged: rows => root.setSelection(rows)
             onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
@@ -159,6 +162,7 @@ Item {
                 duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             model: root.model; paneId: root.paneId
             paneActive: root.active; dropHandler: root.dropHandler
+            springLoader: root.springLoader
             onPaneActivated: root.activated()
             onSelectionChanged: paths => root.columnPaths = paths }
         GalleryView { id: gallery; anchors.fill: parent
@@ -168,6 +172,7 @@ Item {
                 duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             model: root.model; paneId: root.paneId
             paneActive: root.active; dropHandler: root.dropHandler
+            springLoader: root.springLoader
             onPaneActivated: root.activated()
             onSelectionChanged: rows => root.setSelection(rows)
             onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
@@ -198,6 +203,7 @@ Item {
                 else drag.accepted = false }
             onExited: dropAction = ""
             onDropped: drop => {
+                if (root.springLoader) root.springLoader.commit()
                 const a = root.dropHandler
                     ? root.dropHandler("drop", drop, root.model.path,
                                        root.model) : ""
