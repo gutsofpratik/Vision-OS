@@ -98,6 +98,14 @@ Window {
         if (!win.smartZoom && win.zoomed) win.setZoom(false, 0, 0)
         win.rotateGesture = win.prefBool("trackpad-rotate", true)
         if (!win.rotateGesture) win.artRotation = 0
+        // Settings > Hot Corners > Require modifier key
+        // (shared customize/*): System parks KWin's electric
+        // borders while the row is on (restores them when off);
+        // the corner hover below then fires the saved action
+        // only with Option held, on the desktop surface.
+        win.cornerModifier = win.prefBool(
+            "hot-corners-require-modifier-key", false)
+        System.applyHotCornerModifier()
         win.refreshShuffle()
     }
     property bool ncGesture: true
@@ -106,6 +114,32 @@ Window {
     property bool swipeSpaces: true
     property bool smartZoom: true
     property bool rotateGesture: true
+    property bool cornerModifier: false
+    property double cornerCooldownUntil: 0
+    function noteCornerHover(mx, my, modifiers) {
+        if (!win.cornerModifier || ShellState.locked) return
+        if ((modifiers & Qt.AltModifier) === 0) return
+        var now = Date.now()
+        if (now < win.cornerCooldownUntil) return
+        var corner = mx <= 3 && my <= 3 ? "TopLeft"
+            : mx >= win.width - 4 && my <= 3 ? "TopRight"
+            : mx <= 3 && my >= win.height - 4 ? "BottomLeft"
+            : mx >= win.width - 4 && my >= win.height - 4
+              ? "BottomRight" : ""
+        if (corner === "") return
+        var action = String(ShellPrefs.sharedGet(
+            "customize/hot-corners-saved-" + corner, ""))
+        if (action === "" || action === "None") return
+        win.cornerCooldownUntil = now + 1200
+        if (action === "LockScreen") {
+            ShellState.closeOverlays(); ShellState.locked = true
+        } else if (action === "ShowDesktop") System.showDesktop()
+        else if (action === "Overview") System.overview()
+        else if (action === "KRunner"
+                 || action === "ApplicationLauncher") {
+            if (!ShellState.searchOpen) ShellState.toggleSearch()
+        }
+    }
     property bool zoomed: false
     property real artRotation: 0
     property bool pinchActive: false
@@ -196,6 +230,9 @@ Window {
         }
     }
     MouseArea { anchors.fill: parent
+        hoverEnabled: win.cornerModifier
+        onPositionChanged: mouse => win.noteCornerHover(
+            mouse.x, mouse.y, mouse.modifiers)
         onClicked: {
             if (win.revealMode === "Always"
                     || (win.revealMode === "Only in Stage"
