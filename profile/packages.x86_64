@@ -192,6 +192,7 @@ ffmpeg
 imagemagick
 # Settings default-apps (xdg-mime/xdg-settings) + printers (lpstat/lpoptions).
 xdg-utils
+xdg-terminal-exec
 cups
 # balooctl6: Settings Search indexing rows; ping: shell connectivity
 baloo
