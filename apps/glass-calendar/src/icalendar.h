@@ -6,8 +6,10 @@
 #include <QStringList>
 
 // Minimal, honest RFC 5545 reader/writer for the components this app
-// syncs: VEVENT and VTODO (VALARM and unknown properties are carried
-// through verbatim so a round-trip never silently drops server data).
+// syncs: VEVENT and VTODO (subcomponents such as VALARM and unknown
+// properties are carried through verbatim at this layer so a
+// round-trip never silently drops server data; the backend models
+// one DISPLAY VALARM as the event's alertMinutes).
 // This is not a general iCalendar library: VTIMEZONE definitions are
 // preserved as raw blocks, TZID values are kept as names, and UTC
 // ("Z") values convert to/from local wall time in the backend.
