@@ -205,8 +205,10 @@ still ahead, or within a 15-minute grace after it starts; older
 ones baseline silently (no restart storm). Cancelled/completed/
 declined do not alert; delivery failure is logged and bounded-
 retried, never faked. The editor labels honestly when the daemon
-isn't running (ListNames check, never activates it). Packaging
-still must enable the unit in the user session (daemon/README.md).
+isn't running (ListNames check, never activates it). The unit is
+enabled by default via the shipped systemd user preset
+(`90-glass-calendar.preset`, `WantedBy=default.target`;
+daemon/README.md).
 No wake-from-suspend programming: asleep at alert time = fires on
 resume under the overdue rules. Verified:
 tests/run-alert-test.sh (18 backend checks + daemon end-to-end on
