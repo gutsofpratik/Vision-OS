@@ -39,11 +39,17 @@ struct Parser {
     QChar peek() { ws(); return i < s.size() ? s[i] : QChar(); }
     double expr() { double v = term(); pctFlag = false;
         while (ok) { QChar c = peek();
+        bool wordSub = false;
         if (c == '+' || c == QChar(0x2212) || c == '-') {
             i++; const double base = v; double t = term();
             if (pctFlag) t = base * pctRaw / 100.0;
             pctFlag = false;
             v = (c == '-') ? base - t : base + t;
+        } else if (c.isLetter() && wordOperator(wordSub)) {
+            const double base = v; double t = term();
+            if (pctFlag) t = base * pctRaw / 100.0;
+            pctFlag = false;
+            v = wordSub ? base - t : base + t;
         } else break; } return v; }
     // term: * / mod, plus implicit multiplication before ( number name π
     double term() { double v = unary(); int ops = 0;
@@ -51,7 +57,10 @@ struct Parser {
         if (c == '*' || c == QChar(0x00D7)) { i++; ops++; v *= unary(); }
         else if (c == '/' || c == QChar(0x00F7)) { i++; ops++; double r = unary();
             if (r == 0) { fail(QStringLiteral("division by zero")); return 0; } v /= r; }
-        else if (c == '(' || c.isDigit() || c.isLetter() || c == QChar(0x03C0)) { ops++; v *= unary(); }
+        else if (c.isLetter()) { bool sub = false;
+            if (wordOperator(sub, false)) break; // expr() owns plus/minus
+            ops++; v *= unary(); }
+        else if (c == '(' || c.isDigit() || c == QChar(0x03C0)) { ops++; v *= unary(); }
         else break; }
         if (ops > 0) pctFlag = false; // percent was part of a product
         return v; }
@@ -66,8 +75,251 @@ struct Parser {
             if (pctFlag) pctRaw = -pctRaw; return r; }
         if (c == '+') { i++; return unary(); }
         return power(); }
+    // Spelled-out numbers ("five", "twenty-five", "one hundred and
+    // five", "three point one four", "a thousand"): macOS Math
+    // Notes grammar, same parser, so quantities and conversions
+    // inherit it ("five km in miles"). A variable of the same name
+    // wins (primary checks vars first), so old notes that assigned
+    // e.g. "five = 3" keep their meaning. "a"/"an" count as one
+    // only before hundred/a scale ("a hundred"), never bare, so
+    // "a + 2" with no such variable stays an honest unknown name.
+    static const QHash<QString, double>& smallWords() {
+        static const QHash<QString, double> m{
+            {"zero", 0}, {"one", 1}, {"two", 2}, {"three", 3},
+            {"four", 4}, {"five", 5}, {"six", 6}, {"seven", 7},
+            {"eight", 8}, {"nine", 9}, {"ten", 10}, {"eleven", 11},
+            {"twelve", 12}, {"thirteen", 13}, {"fourteen", 14},
+            {"fifteen", 15}, {"sixteen", 16}, {"seventeen", 17},
+            {"eighteen", 18}, {"nineteen", 19}};
+        return m;
+    }
+    static const QHash<QString, double>& tensWords() {
+        static const QHash<QString, double> m{
+            {"twenty", 20}, {"thirty", 30}, {"forty", 40},
+            {"fifty", 50}, {"sixty", 60}, {"seventy", 70},
+            {"eighty", 80}, {"ninety", 90}};
+        return m;
+    }
+    static const QHash<QString, double>& scaleWords() {
+        static const QHash<QString, double> m{
+            {"thousand", 1e3}, {"million", 1e6},
+            {"billion", 1e9}, {"trillion", 1e12}};
+        return m;
+    }
+    // Next pure-letter word at/after i (a trailing digit makes it a
+    // name like "five2", not a number word). Does not consume.
+    bool peekWord(QString& word, int& end) const {
+        int j = i;
+        while (j < s.size() && s[j].isSpace()) j++;
+        const int st = j;
+        while (j < s.size() && s[j].isLetter()) j++;
+        if (j == st || (j < s.size() && s[j].isDigit())) return false;
+        word = s.mid(st, j - st).toLower();
+        end = j;
+        return true;
+    }
+    // Does the word ending at wordEnd start a spelled number?
+    bool startsSpelled(const QString& w, int wordEnd) {
+        if (smallWords().contains(w) || tensWords().contains(w))
+            return true;
+        if (w != QStringLiteral("a") && w != QStringLiteral("an"))
+            return false;
+        const int save = i;
+        i = wordEnd;
+        QString nw;
+        int ne = 0;
+        const bool okNext = peekWord(nw, ne)
+            && (nw == QStringLiteral("hundred")
+                || scaleWords().contains(nw));
+        i = save;
+        return okNext;
+    }
+    // Binary "plus"/"minus" between operands ("five minus three"
+    // is 2, never five times negative three). Consumed only when a
+    // real operand follows and no variable bears the name, so
+    // prose and old notes keep their meaning.
+    bool wordOperator(bool& subtract, bool consume = true) {
+        QString w;
+        int we = 0;
+        if (!peekWord(w, we)) return false;
+        if (w != QStringLiteral("plus")
+                && w != QStringLiteral("minus"))
+            return false;
+        if (vars.contains(w)) return false;
+        const int save = i;
+        i = we;
+        const QChar c = peek();
+        bool operand = c.isDigit() || c == '(' || c == '-'
+            || c == QChar(0x03C0);
+        if (!operand && c.isLetter()) {
+            QString nw;
+            int ne = 0;
+            if (peekWord(nw, ne)) {
+                operand = startsSpelled(nw, ne) || vars.contains(nw)
+                    || nw == QStringLiteral("pi")
+                    || nw == QStringLiteral("tau")
+                    || nw == QStringLiteral("phi")
+                    || nw == QStringLiteral("e")
+                    || nw == QStringLiteral("ans")
+                    || nw == QStringLiteral("minus")
+                    || nw == QStringLiteral("negative");
+                if (!operand) {
+                    const int save2 = i;
+                    i = ne;
+                    operand = peek() == '('; // a function call
+                    i = save2;
+                }
+            }
+        }
+        i = save;
+        if (!operand) return false;
+        subtract = w == QStringLiteral("minus");
+        if (consume) i = we;
+        return true;
+    }
+    // Consume a spelled number whose first word primary() already
+    // read (i sits just past it). Continuation words are consumed
+    // only while the grammar stays valid — scales strictly
+    // decreasing, "and" only after hundred/a scale, "point" only
+    // before digit words, a hyphen joins tens-ones only when
+    // unspaced ("twenty-five" = 25, "twenty - five" = 15) — so an
+    // invalid tail is left for the caller (implicit multiplication
+    // or an honest unknown name), never silently swallowed.
+    double spelledNumber(const QString& first) {
+        double total = 0, group = 0, lastScale = 1e100;
+        bool groupHas = false, afterHundred = false;
+        bool afterScale = false, tensPending = false;
+        QString w = first;
+        int wEnd = i;
+        bool firstWord = true;
+        while (true) {
+            if ((w == QStringLiteral("a")
+                 || w == QStringLiteral("an")) && firstWord) {
+                group = 1;
+                groupHas = true;
+            } else if (smallWords().contains(w)) {
+                const double v = smallWords().value(w);
+                if (v == 0) {
+                    if (!firstWord) break; // "zero" stands alone
+                    group = 0;
+                    groupHas = true;
+                } else if (tensPending) {
+                    if (v > 9) break; // "twenty ten" is not 30
+                    group += v;
+                    tensPending = false;
+                    afterHundred = afterScale = false;
+                } else if (!groupHas) {
+                    group = v;
+                    groupHas = true;
+                    afterScale = false;
+                } else if (afterHundred) {
+                    group += v;
+                    afterHundred = false;
+                } else break;
+            } else if (tensWords().contains(w)) {
+                const double v = tensWords().value(w);
+                if (!groupHas) {
+                    group = v;
+                    groupHas = true;
+                    afterScale = false;
+                } else if (afterHundred) {
+                    group += v;
+                    afterHundred = false;
+                } else break;
+                tensPending = true;
+            } else if (w == QStringLiteral("hundred")) {
+                if (!groupHas || afterHundred || group < 1
+                        || group >= 100)
+                    break;
+                group *= 100;
+                afterHundred = true;
+                tensPending = afterScale = false;
+            } else if (scaleWords().contains(w)) {
+                const double v = scaleWords().value(w);
+                if (!groupHas || group <= 0 || v >= lastScale) break;
+                total += group * v;
+                group = 0;
+                groupHas = afterHundred = tensPending = false;
+                afterScale = true;
+                lastScale = v;
+            } else break;
+            i = wEnd;
+            firstWord = false;
+            if (tensPending && i + 1 < s.size() && s[i] == '-'
+                    && s[i + 1].isLetter()) {
+                const int save = i;
+                i++;
+                QString hw;
+                int he = 0;
+                if (peekWord(hw, he) && smallWords().contains(hw)
+                        && smallWords().value(hw) >= 1
+                        && smallWords().value(hw) <= 9) {
+                    w = hw;
+                    wEnd = he;
+                    continue;
+                }
+                i = save;
+            }
+            QString nw;
+            int ne = 0;
+            if (!peekWord(nw, ne)) break;
+            if (nw == QStringLiteral("and")
+                    && (afterHundred || afterScale)) {
+                const int save = i;
+                i = ne;
+                QString aw;
+                int ae = 0;
+                if (peekWord(aw, ae)
+                        && ((smallWords().contains(aw)
+                             && smallWords().value(aw) >= 1)
+                            || tensWords().contains(aw))) {
+                    w = aw;
+                    wEnd = ae;
+                    continue;
+                }
+                i = save;
+                break;
+            }
+            if (nw == QStringLiteral("point")) {
+                const int save = i;
+                i = ne;
+                double frac = 0, place = 0.1;
+                int digits = 0;
+                QString dw;
+                int de = 0;
+                while (peekWord(dw, de) && smallWords().contains(dw)
+                       && smallWords().value(dw) <= 9) {
+                    frac += smallWords().value(dw) * place;
+                    place /= 10;
+                    digits++;
+                    i = de;
+                }
+                if (digits == 0) {
+                    i = save;
+                    break;
+                }
+                return total + group + frac;
+            }
+            w = nw;
+            wEnd = ne;
+        }
+        return total + group;
+    }
     double postfix() { double v = primary(); while (ok) { QChar c = peek();
-        if (c == '!') { i++;
+        if (c.isLetter()) {
+            // "fifty percent" / "10 percent": the word form of the
+            // % postfix, same macOS percent context. A variable
+            // named "percent" keeps implicit multiplication.
+            QString w;
+            int we = 0;
+            if (peekWord(w, we) && w == QStringLiteral("percent")
+                    && !vars.contains(w)) {
+                i = we;
+                pctFlag = true;
+                pctRaw = v;
+                v /= 100.0;
+            } else break;
+        } else if (c == '!') { i++;
             if (v < 0 || v != std::floor(v) || v > 170) {
                 fail(QStringLiteral("factorial needs a whole number from 0 to 170")); return 0; }
             v = std::tgamma(v + 1);
@@ -116,6 +368,18 @@ struct Parser {
             if (!hasAns) fail(QStringLiteral("no previous answer yet"));
             return ans; }
         if (vars.contains(name)) return vars.value(name);
+        if (startsSpelled(name, i)) return spelledNumber(name);
+        if (name == QStringLiteral("minus")
+                || name == QStringLiteral("negative")) {
+            // "minus forty C in F": only directly before a spelled
+            // number, so the words stay unknown names elsewhere.
+            QString nw;
+            int ne = 0;
+            if (peekWord(nw, ne) && startsSpelled(nw, ne)) {
+                i = ne;
+                return -spelledNumber(nw);
+            }
+        }
         if (peek() != '(') { fail(QStringLiteral("unknown name: %1").arg(name)); return 0; }
         i++; double a = expr();
         if (peek() == ')') i++; else fail(QStringLiteral("missing closing bracket"));
@@ -150,6 +414,30 @@ struct Parser {
         if (name == QStringLiteral("round")) return std::round(a);
         fail(QStringLiteral("unknown function: %1").arg(name)); return 0; }
 };
+// Does text mention a spelled-out number? Gates Math Notes lines
+// with no digit ("five km in miles" calculates, prose without a
+// number word stays a note) and lets the conversion parser treat
+// "five furlong in m" like its digit form. "a"/"an" count only
+// before hundred/a scale, matching the parser.
+bool mentionsSpelledNumber(const QString& text) {
+    const QStringList words = text.toLower().split(
+        QRegularExpression(QStringLiteral("[^a-z]+")),
+        Qt::SkipEmptyParts);
+    for (int k = 0; k < words.size(); ++k) {
+        const QString& w = words.at(k);
+        if (Parser::smallWords().contains(w)
+                || Parser::tensWords().contains(w)
+                || Parser::scaleWords().contains(w)
+                || w == QStringLiteral("hundred"))
+            return true;
+        if ((w == QStringLiteral("a") || w == QStringLiteral("an"))
+                && k + 1 < words.size()
+                && (words.at(k + 1) == QStringLiteral("hundred")
+                    || Parser::scaleWords().contains(words.at(k + 1))))
+            return true;
+    }
+    return false;
+}
 // Does expr mention the graph variable x? A digit may sit directly
 // before it ("2x" is implicit multiplication, as the parser reads
 // it), but a letter/underscore before or a letter/digit/underscore
@@ -750,6 +1038,25 @@ Quantity parseQuantityExpr(const QString& raw, const EvalCtx& ctx, int depth) {
         if (c == ')') { --parens; continue; }
         if (parens != 0 || i == 0) continue;
         if (c != '+' && c != '-' && c != QChar(0x2212)) continue;
+        // An unspaced tens-ones hyphen is one spelled number, not a
+        // subtraction segment: "twenty-five km + five km" sums
+        // quantities instead of orphaning "twenty".
+        if (c == '-' && i > 0 && i + 1 < expr.size()
+                && expr[i - 1].isLetter() && expr[i + 1].isLetter()) {
+            int b = i - 1;
+            while (b >= 0 && expr[b].isLetter()) b--;
+            int e = i + 1;
+            while (e < expr.size() && expr[e].isLetter()) e++;
+            const QString before =
+                expr.mid(b + 1, i - b - 1).toLower();
+            const QString after =
+                expr.mid(i + 1, e - i - 1).toLower();
+            if (Parser::tensWords().contains(before)
+                    && Parser::smallWords().contains(after)
+                    && Parser::smallWords().value(after) >= 1
+                    && Parser::smallWords().value(after) <= 9)
+                continue;
+        }
         int j = i - 1;
         while (j >= 0 && expr[j].isSpace()) --j;
         if (j < 0) continue;
@@ -914,12 +1221,17 @@ Conversion parseConversion(const QString& rawIn, const EvalCtx& ctx,
                 bool prefixHasValue = false;
                 for (const QChar c : wm.captured(1))
                     if (c.isDigit()) prefixHasValue = true;
+                if (!prefixHasValue
+                        && mentionsSpelledNumber(wm.captured(1)))
+                    prefixHasValue = true; // "five furlong in m"
                 if (!prefixHasValue)
                     for (auto vit = ctx.vars.cbegin();
                          vit != ctx.vars.cend(); ++vit)
                         if (wm.captured(1).toLower().contains(vit.key()))
                             prefixHasValue = true;
                 if (prefixHasValue && !lookupUnit(word, probe)
+                        && !mentionsSpelledNumber(word)
+                        && word.toLower() != QStringLiteral("percent")
                         && !ctx.vars.contains(word.toLower())
                         && evalArith(wm.captured(1).trimmed(), ctx, pv, pe))
                     unknownWord = word;
@@ -1341,6 +1653,12 @@ QVariantMap CalcBackend::processNotes(const QString& text, bool degrees,
                     if (QRegularExpression(QStringLiteral("\\b") + it.key()
                             + QStringLiteral("\\b")).match(lower).hasMatch())
                         hasDigitOrVar = true;
+                // Spelled-out numbers calculate without a digit
+                // ("five km in miles"); a line that then fails to
+                // parse stays a note, as prose with a number word
+                // ("I have five apples") must.
+                if (mentionsSpelledNumber(expr))
+                    hasDigitOrVar = true;
             }
             if (!expr.isEmpty() && hasDigitOrVar) {
                 EvalCtx ctx;
