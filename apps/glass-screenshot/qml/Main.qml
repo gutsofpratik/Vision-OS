@@ -257,8 +257,10 @@ GlassWindow {
                                     : qsTr("Capturing…"))
                                  : qsTr("Capture")
                           primary: true
+                          // Disabled styling is GlassButton's own
+                          // (disabledFill/disabledText) — no blanket
+                          // opacity fade on top of it.
                           enabled: !Shot.busy && Shot.available
-                          opacity: enabled ? 1 : 0.45
                           onClicked: win.startCapture() }
             GlassButton { anchors.verticalCenter: parent.verticalCenter
                           label: qsTr("Cancel"); visible: Shot.busy
@@ -289,7 +291,8 @@ GlassWindow {
                height: parent.height - (Shot.recents.length > 0 ? 352 : 234)
                Behavior on height { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
-            Rectangle { anchors.fill: parent; radius: 14; color: Theme.grouped
+            Rectangle { anchors.fill: parent; radius: Theme.radiusCard
+                        color: Theme.grouped
                         border.width: 1; border.color: Theme.separator }
             Image { id: shotImg; anchors.fill: parent; anchors.margins: 1
                     fillMode: Image.PreserveAspectFit; asynchronous: true
@@ -422,7 +425,7 @@ GlassWindow {
                 x: win.textDraft ? Math.min(win.textDraft.x,
                                             stage.width - width - 8) : 0
                 y: win.textDraft ? Math.max(8, win.textDraft.y - 40) : 0
-                width: 220; height: 36; z: 20
+                width: 220; height: Theme.fieldH; z: 20
                 placeholder: qsTr("Label, then Return")
                 onAccepted: {
                     if (textField.text.trim().length > 0 && win.textDraft) {
@@ -755,7 +758,7 @@ GlassWindow {
                 Rectangle { width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
                 Row { visible: win.tool !== "crop"
-                    anchors.verticalCenter: parent.verticalCenter; spacing: 5
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 6
                     leftPadding: 6; rightPadding: 6
                     Repeater { model: ["#e5484d", "#e8b93e", "#46b96a",
                                        "#0a84ff", "#ffffff", "#1c1c20"]
@@ -804,11 +807,15 @@ GlassWindow {
                 Rectangle { visible: win.tool !== "crop"
                             width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
-                GlassIconButton { icon: "chevron-left"; label: qsTr("Undo")
+                GlassIconButton { id: undoBtn; icon: "refresh"
+                                  label: qsTr("Undo")
                                   anchors.verticalCenter: parent.verticalCenter
                                   enabled: win.strokes.length > 0
+                                  // Mirrored refresh = counter-clockwise.
+                                  transform: Scale { xScale: -1
+                                      origin.x: undoBtn.width / 2 }
                                   onClicked: win.undoMark() }
-                GlassIconButton { icon: "chevron-right"; label: qsTr("Redo")
+                GlassIconButton { icon: "refresh"; label: qsTr("Redo")
                                   anchors.verticalCenter: parent.verticalCenter
                                   enabled: win.redoStack.length > 0
                                   onClicked: win.redoMark() }
@@ -838,13 +845,9 @@ GlassWindow {
                         border.width: refreshRecentsBtn.activeFocus ? 2 : 0
                         border.color: Theme.accent
                         color: recentsArea.containsMouse ? Theme.hover : "transparent"
-                        Canvas { anchors.centerIn: parent; width: 18; height: 18
-                            onPaint: { var c = getContext("2d"); c.reset()
-                                c.strokeStyle = Theme.text; c.lineWidth = 1.6
-                                c.lineCap = "round"; c.lineJoin = "round"
-                                c.beginPath(); c.arc(9, 9, 6, -0.4, Math.PI * 1.45); c.stroke()
-                                c.beginPath(); c.moveTo(15.4, 3.4); c.lineTo(15.2, 7.2)
-                                c.lineTo(11.6, 6.4); c.stroke() } }
+                        GlassIcon { anchors.centerIn: parent; name: "refresh"
+                            width: Theme.iconGlyph; height: Theme.iconGlyph
+                            color: Theme.text }
                         MouseArea { id: recentsArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: Shot.refreshRecents() }
@@ -852,7 +855,8 @@ GlassWindow {
                         Accessible.name: qsTr("Refresh recents") } } }
             Row { anchors.right: parent.right; spacing: 8
                   anchors.verticalCenter: parent.verticalCenter
-                GlassTextField { id: openField; width: 196; height: 36
+                GlassTextField { id: openField; width: 196
+                                 height: Theme.fieldH
                                  placeholder: qsTr("Open an image…")
                                  anchors.verticalCenter: parent.verticalCenter
                                  onAccepted: Shot.openExisting(openField.text) }
@@ -875,7 +879,7 @@ GlassWindow {
                 delegate: Column { id: recent; required property var modelData
                     width: 148; spacing: 4
                     Rectangle { id: recentCard
-                                width: 148; height: 82; radius: 10
+                                width: 148; height: 82; radius: Theme.radiusMedia
                                 color: Theme.grouped; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
@@ -991,7 +995,7 @@ GlassWindow {
             Repeater { model: Shot.locations
                 delegate: Rectangle { id: locRow
                     required property var modelData
-                    width: parent.width; height: 34; radius: 8
+                    width: parent.width; height: 34; radius: Theme.radiusRow
                     objectName: "localFocus"
                     activeFocusOnTab: true
                     Accessible.role: Accessible.RadioButton
@@ -1002,13 +1006,11 @@ GlassWindow {
                     border.width: locRow.activeFocus ? 2 : 0
                     border.color: Theme.accent
                     color: locArea.containsMouse ? Theme.hover : "transparent"
-                    Text { anchors.left: parent.left; anchors.leftMargin: 8
+                    GlassIcon { visible: locRow.modelData.checked
+                           anchors.left: parent.left; anchors.leftMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
-                           width: 18; horizontalAlignment: Text.AlignHCenter
-                           text: locRow.modelData.checked ? "✓" : ""
-                           color: Theme.accent; font.family: Theme.font
-                           font.pixelSize: Theme.callout
-                           font.weight: Font.DemiBold }
+                           name: "check"; width: 14; height: 14
+                           color: Theme.accent }
                     Text { anchors.left: parent.left; anchors.leftMargin: 30
                            anchors.verticalCenter: parent.verticalCenter
                            text: locRow.modelData.label; color: Theme.text
@@ -1026,7 +1028,7 @@ GlassWindow {
                                 onClicked: Shot.setSaveLocation(
                                     locRow.modelData.key) } } }
             Rectangle { id: otherFolderRow
-                width: parent.width; height: 34; radius: 8
+                width: parent.width; height: 34; radius: Theme.radiusRow
                 objectName: "localFocus"
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
