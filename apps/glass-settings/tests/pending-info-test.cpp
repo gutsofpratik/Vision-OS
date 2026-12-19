@@ -216,6 +216,55 @@ int main(int argc, char* argv[]) {
     check(!b.screenTimeShare() && !b.error().isEmpty(),
           "screen time share: no kdeconnect-cli = honest error");
 
+    // Hot Corners > Require modifier key: while on, corner
+    // rows read/write the parked shared-store labels (kwinrc
+    // holds None, the shell fires with Option held); while
+    // off they read/write kwinrc directly again.
+    {
+        const QString cfg = qEnvironmentVariable(
+            "XDG_CONFIG_HOME");
+        writeFile(cfg + "/kwinrc",
+                  "[ElectricBorders]\nTopLeft=None\n"
+                  "TopRight=None\nBottomLeft=None\n"
+                  "BottomRight=None\n");
+        QSettings shared(QStringLiteral("GlassOS"),
+                         QStringLiteral("glass-ui"));
+        shared.setValue(
+            "customize/hot-corners-require-modifier-key", true);
+        shared.setValue("customize/hot-corners-saved-TopLeft",
+                        "Overview");
+        shared.sync();
+    }
+    b.refresh();
+    check(b.hotCornerTopLeft() == "Overview",
+          "hot corner: parked label shown while modifier on");
+    b.setHotCorner("topRight", "Lock Screen");
+    check(b.error().isEmpty()
+              && b.hotCornerTopRight() == "Lock Screen",
+          "hot corner: set while parked re-reads label");
+    {
+        QSettings shared(QStringLiteral("GlassOS"),
+                         QStringLiteral("glass-ui"));
+        check(shared.value("customize/hot-corners-saved-"
+                           "TopRight").toString()
+                  == "LockScreen",
+              "hot corner: parked value written to shared store");
+        QFile kwin(qEnvironmentVariable("XDG_CONFIG_HOME")
+                   + "/kwinrc");
+        check(kwin.open(QIODevice::ReadOnly)
+                  && QString::fromUtf8(kwin.readAll())
+                         .contains("TopRight=None"),
+              "hot corner: kwinrc stays parked at None");
+        shared.setValue(
+            "customize/hot-corners-require-modifier-key",
+            false);
+        shared.sync();
+    }
+    b.setHotCorner("bottomLeft", "Desktop");
+    check(b.error().isEmpty()
+              && b.hotCornerBottomLeft() == "Desktop",
+          "hot corner: direct kwinrc write when modifier off");
+
     std::printf("%d/%d checks passed\n", checks - failures,
                 checks);
     return failures == 0 ? 0 : 1;
