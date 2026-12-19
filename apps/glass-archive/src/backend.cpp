@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 QString formatBytes(qint64 bytes) {
