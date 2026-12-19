@@ -131,4 +131,22 @@ tests/run-stopwatch-state-test.sh (8 checks); backend compile
 clean, qmllint parses (GlassUI/GlassClock import warnings only,
 no import path in this checkout). Still missing: per-day sleep
 schedules, Sleep Focus integration, stopwatch/timer in menu bar,
-background timer daemon (a running timer still stops on close).
+background timer daemon (timer persistence below).
+
+Timer persistence (Dec 19, 2026, app-depth pass): the timer was
+the last session-only state — closing Clock lost a running or
+paused countdown, and the pane said so. State now persists in
+settings.json `timer` (src/timerstate.* owns the rules): a
+running timer is anchored to its wall-clock end and keeps
+counting while Clock is closed, paused remaining/label restore
+exactly, and a timer that expired while closed comes back
+finished — banner on relaunch, rung only if it ended within the
+last minute, never hours late. Remaining can never exceed the
+total (a backwards clock re-anchors), totals clamp to a week,
+labels trim/cap, finished is terminal until Cancel/Start/New.
+Start, Pause, Cancel, finish, preset, field edit and New timer
+share one save path; the pane copy now states the real
+behaviour. Harness: tests/run-timer-state-test.sh (12 checks).
+Still missing: per-day sleep schedules, Sleep Focus
+integration, stopwatch/timer in menu bar, background timer
+ringing (no daemon fires a timer while Clock is closed).
