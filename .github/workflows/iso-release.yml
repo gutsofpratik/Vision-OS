@@ -395,6 +395,11 @@ jobs:
           ( cd out && sha256sum -c "$(basename "$final").sha256" )
           echo "iso=$final" >> "$GITHUB_OUTPUT"
           echo "sha=$final.sha256" >> "$GITHUB_OUTPUT"
+          # GitHub release assets cap at 2 GiB; the ISO is larger.
+          # Split into <1.9 GiB parts for the release (reassemble:
+          # cat Vision-OS-*.iso.part* > Vision-OS-$VERSION-x86_64.iso
+          # then sha256sum -c the .sha256). Artifact keeps whole ISO.
+          split -b 1900M -d "$final" "$final.part"
           ls -lh out/
 
       - name: Upload ISO artifact
@@ -435,6 +440,10 @@ jobs:
           # Check-then-attach is TOCTOU: never overwrite an ISO a
           # human uploaded between the check above and this attach.
           overwrite_files: false
+          body: |
+            ISO is split for GitHub's 2 GiB asset limit. Reassemble:
+            cat Vision-OS-*.iso.part* > Vision-OS-${{ steps.ver.outputs.version }}-x86_64.iso
+            sha256sum -c Vision-OS-${{ steps.ver.outputs.version }}-x86_64.iso.sha256
           files: |
-            ${{ steps.iso.outputs.iso }}
+            ${{ steps.iso.outputs.iso }}.part*
             ${{ steps.iso.outputs.sha }}
