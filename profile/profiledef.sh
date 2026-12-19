@@ -3,8 +3,8 @@
 # Based on the structure of Arch's official releng profile (archiso package).
 # shellcheck disable=SC2034  # variables are consumed by mkarchiso
 
-iso_name="glassos"
-iso_label="GLASSOS_$(date +%Y%m)"
+iso_name="visionos"
+iso_label="VISIONOS_$(date +%Y%m)"
 iso_publisher="Vision OS <https://openhorizonlab.org>"
 iso_application="Vision OS Live/Rescue CD"
 iso_version="$(date +%Y.%m.%d)"
