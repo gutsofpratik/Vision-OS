@@ -206,7 +206,21 @@ unresolved-import class), offscreen screenshot with seeded
 coloured tags (QA copy only: pre-existing `TextEdit.lineHeight`
 dropped for local Qt 6.4, not in tree; palette overflow caught
 and fixed from that screenshot). Still missing: custom colours
-beyond the fixed palette, colour-based smart-folder rules, and a
+beyond the fixed palette, and a
 future-dated remote colour entry wins over a later local clear
 until its timestamp passes (same newer-wins clock assumption as
 smart folders).
+
+Tag-colour smart rule (Dec 19, 2026, app-depth pass): smart folders
+gain a `tagColor` criterion -- a palette colour (note carries a tag
+of that colour) or "any" (carries any coloured tag); the editor
+sheet picks Any colour / Coloured tag / a palette name, and the
+rule chips are now Tab-focusable (Space/Return picks, accent focus
+ring). Colours are visible metadata, so a locked-and-shut note
+matches on its tags; clearing a tag's colour empties the view live;
+unknown colour names are refused on save and cleared (not guessed)
+on lenient load/sync import; the criterion travels in
+smartfolders.json folder sync like the other rules. Composing from
+such a view cannot apply a colour to a new note (it joins the view
+once tagged with a coloured tag). Verified:
+tests/run-smart-test.sh ALL PASS (61 checks, 9 new).
