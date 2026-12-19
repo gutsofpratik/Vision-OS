@@ -891,14 +891,18 @@ Window {
         }
     }
         Row { anchors.right: parent.right; anchors.rightMargin: 14; anchors.top: parent.top; height: 28; spacing: 8
-            Rectangle { width: vpnText.implicitWidth + 14; height: 20; radius: 10
+            Rectangle { width: vpnText.implicitWidth + 31; height: 20; radius: 10
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showVpn && System.vpnActive
                 color: Theme.card; border.color: Theme.hairline; border.width: 1
-                Text { id: vpnText; anchors.centerIn: parent
+                Row { anchors.centerIn: parent; spacing: 4
+                    SystemIcon { name: "vpn"; width: 13; height: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.text }
+                    Text { id: vpnText
                     text: "VPN"; color: Theme.text
                     font.family: Theme.font; font.pixelSize: Theme.caption
-                    font.weight: Font.DemiBold }
+                    font.weight: Font.DemiBold } }
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("VPN connected: %1").arg(System.vpnName)
                 DwellArea { anchors.fill: parent; anchors.margins: -4
@@ -1074,7 +1078,7 @@ Window {
                 visible: win.showDisplay
                 color: hoverDisplay.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "brightness"
+                SystemIcon { anchors.centerIn: parent; name: "display"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverDisplay }
                 Accessible.role: Accessible.Button
@@ -1132,7 +1136,7 @@ Window {
                 visible: win.showNearby
                 color: hoverNearby.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "share"
+                SystemIcon { anchors.centerIn: parent; name: "nearby"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverNearby }
                 Accessible.role: Accessible.Button
@@ -1187,7 +1191,7 @@ Window {
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverBackup }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Time Machine. General settings")
+                Accessible.name: qsTr("Backup. General settings")
                 Accessible.onPressAction: Apps.launchExec(
                         "glass-settings --pane=General")
                 DwellArea { anchors.fill: parent
