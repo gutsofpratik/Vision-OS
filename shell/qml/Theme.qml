@@ -263,6 +263,25 @@ QtObject {
     readonly property int submenuCloseMs: reduceMotion ? 0 : 320
     // Dock magnification follows the pointer tighter than panels.
     readonly property real springDock: 6.5
+    // Polishing tokens: every surface tunes through these, never
+    // literals. Control edges are weaker than panel rims (small
+    // controls must not sparkle louder than the panel holding them).
+    readonly property int radiusDock: 22
+    readonly property int radiusMenu: 14
+    readonly property int radiusTooltip: 12
+    readonly property color controlSpecular: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.22)
+    readonly property color controlShade: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(0, 0, 0, 0.20)
+    readonly property color cardSheen: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(1, 1, 1, 0.07)
+    readonly property color pressedShade:
+        light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(0, 0, 0, 0.22)
+    readonly property color knobShadow:
+        light ? Qt.rgba(0.10, 0.10, 0.18, 0.28) : Qt.rgba(0, 0, 0, 0.50)
     readonly property int gutter: 10
     readonly property int panelMargin: 14
 }
