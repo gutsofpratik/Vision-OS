@@ -88,3 +88,30 @@ Honest limit, stated in the sheet: no stack frames — kernel stacks
 need root/perf, user stacks need ptrace unwinding. Harness:
 tests/run-sample-test.sh (22 checks). Still missing: per-process
 network/GPU (eBPF/root accounting), symbolised stack traces.
+
+Per-process GPU (Dec 19, 2026): the documented GPU gap is
+partly closed without eBPF — % GPU and GPU Memory are new
+opt-in columns (right-click header, every process tab, never
+defaults) fed by DRM fdinfo (/proc/<pid>/fdinfo, the kernel's
+documented usage-stats interface; pure parser in src/gpu.*).
+% GPU is summed engine busy time (gfx/render/compute/video/…)
+over the refresh interval, so parallel engines can pass 100
+like % CPU across cores; GPU Memory is resident regions
+(amdgpu memory-* fallback; total/shared deliberately unused —
+they double-count shared pages). Same client via several fds
+counts once (drm-client-id dedupe). The fd-table scan runs
+only while a GPU column is visible; hiding it drops prev
+samples so re-enabling starts honest. Unknown stays "—":
+first sample, another user's process (fdinfo unreadable), or
+a driver without fdinfo stats — never a fake 0; a scanned
+process with no GPU client reads 0.0. CSV export gains
+gpu_percent/gpu_memory (empty when unknown). Harnesses:
+tests/run-gpu-test.sh 24 checks (amdgpu/i915/xe spellings,
+capacity excluded, dedupe, percent rules), columns harness
+now 105. Verified: full build clean, qmllint 0 warnings,
+5 s offscreen smoke with GPU columns seeded. Honest limit:
+this sandbox has no /dev/dri, so no live DRM client was
+sampled — parser is fixture-tested against the documented
+format; a real GPU session (and clients opened via a
+non-/dev/dri path, which the scan skips) still owed.
+Per-process network still needs eBPF/root — not claimed.
