@@ -349,6 +349,28 @@ hope|उम्मीद|ummeed|आशा|aashaa
 fear|डर|dar|भीती|bheeti
 anger|गुस्सा|gussa|राग|raag
 joy|खुशी|khushi|आनंद|aanand
+it|यह|yah|हे|he
+do|करना|karna|करणे|karne
+not|नहीं|nahin|नाही|naahi
+can|सकना|sakna|शकणे|shakne
+will|होगा|hoga|होईल|hoeel
+is|है|hai|आहे|aahe
+am|हूँ|hoon|आहे|aahe
+are|हैं|hain|आहेत|aahet
+was|था|tha|होता|hota
+were|थे|the|होते|hote
+me|मुझे|mujhe|मला|malaa
+us|हमें|hamein|आम्हाला|aamhaalaa
+them|उन्हें|unhein|त्यांना|tyaannaa
+him|उसे|use|त्याला|tyaalaa
+her|उसे|use|तिला|tilaa
+to|को|ko|ला|laa
+in|में|mein|मध्ये|madhye
+on|पर|par|वर|var
+for|के लिए|ke liye|साठी|saathi
+with|के साथ|ke saath|सोबत|sobat
+from|से|se|पासून|paasoon
+at|पर|par|वर|var
 )DICT");
         for (const QString& line : raw.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
             QStringList p = line.split(QLatin1Char('|'));
@@ -392,6 +414,91 @@ const QHash<QString, int>& indexFor(const QString& lang) {
         }
     }
     return cache.insert(lang, m).value();
+}
+// English contractions expand to dictionary words before lookup,
+// so "I don't understand" reaches the "i do not understand"
+// phrase instead of marking don't unknown. Only contractions
+// whose expansion the dictionary actually knows are listed.
+QString expandContractions(const QString& text) {
+    static const QHash<QString, QString> map = {
+        {QStringLiteral("don't"), QStringLiteral("do not")},
+        {QStringLiteral("can't"), QStringLiteral("can not")},
+        {QStringLiteral("won't"), QStringLiteral("will not")},
+        {QStringLiteral("isn't"), QStringLiteral("is not")},
+        {QStringLiteral("aren't"), QStringLiteral("are not")},
+        {QStringLiteral("wasn't"), QStringLiteral("was not")},
+        {QStringLiteral("weren't"), QStringLiteral("were not")},
+        {QStringLiteral("i'm"), QStringLiteral("i am")},
+        {QStringLiteral("you're"), QStringLiteral("you are")},
+        {QStringLiteral("he's"), QStringLiteral("he is")},
+        {QStringLiteral("she's"), QStringLiteral("she is")},
+        {QStringLiteral("we're"), QStringLiteral("we are")},
+        {QStringLiteral("they're"), QStringLiteral("they are")},
+        {QStringLiteral("it's"), QStringLiteral("it is")},
+        {QStringLiteral("that's"), QStringLiteral("that is")},
+        {QStringLiteral("what's"), QStringLiteral("what is")},
+        {QStringLiteral("where's"), QStringLiteral("where is")},
+        {QStringLiteral("how's"), QStringLiteral("how is")},
+    };
+    QString out = text;
+    out.replace(QChar(0x2019), QLatin1Char('\''));
+    static const QRegularExpression re(
+        QStringLiteral("\\b[A-Za-z]+'[A-Za-z]+\\b"));
+    QString result;
+    qsizetype last = 0;
+    auto it = re.globalMatch(out);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        const QString exp = map.value(m.captured().toLower());
+        if (exp.isEmpty()) continue;
+        result += out.mid(last, m.capturedStart() - last) + exp;
+        last = m.capturedEnd();
+    }
+    result += out.mid(last);
+    return result;
+}
+// Candidate root words for a derived English form, most specific
+// first: stories->story, books->book, reading->read,
+// running->run, bigger->big, slowly->slow. The caller only
+// accepts a candidate the dictionary actually contains, and
+// marks the match derived — the target is the root's gloss, no
+// inflection is invented in Hindi/Marathi.
+QStringList stemCandidates(const QString& w) {
+    QStringList out;
+    auto add = [&out](const QString& c) {
+        if (c.size() >= 3 && !out.contains(c)) out << c;
+    };
+    auto undouble = [](QString c) {
+        if (c.size() >= 2 && c[c.size() - 1] == c[c.size() - 2]
+            && !QStringLiteral("aeiou").contains(c[c.size() - 1]))
+            c.chop(1);
+        return c;
+    };
+    if (w.endsWith(QStringLiteral("ies"))) add(w.left(w.size() - 3) + QLatin1Char('y'));
+    if (w.endsWith(QStringLiteral("ied"))) add(w.left(w.size() - 3) + QLatin1Char('y'));
+    if (w.endsWith(QStringLiteral("ing"))) {
+        add(w.left(w.size() - 3));
+        add(undouble(w.left(w.size() - 3)));
+        add(w.left(w.size() - 3) + QLatin1Char('e'));
+    }
+    if (w.endsWith(QStringLiteral("ed"))) {
+        add(w.left(w.size() - 2));
+        add(undouble(w.left(w.size() - 2)));
+        add(w.left(w.size() - 1)); // loved -> love
+    }
+    if (w.endsWith(QStringLiteral("est"))) {
+        add(w.left(w.size() - 3));
+        add(undouble(w.left(w.size() - 3)));
+    } else if (w.endsWith(QStringLiteral("er"))) {
+        add(w.left(w.size() - 2));
+        add(undouble(w.left(w.size() - 2)));
+    }
+    if (w.endsWith(QStringLiteral("ly"))) add(w.left(w.size() - 2));
+    if (w.endsWith(QStringLiteral("es"))) add(w.left(w.size() - 2));
+    if (w.endsWith(QLatin1Char('s'))
+        && !w.endsWith(QStringLiteral("ss")))
+        add(w.left(w.size() - 1));
+    return out;
 }
 bool isPunctOnly(const QString& w) {
     for (QChar c : w) if (c.isLetterOrNumber()) return false;
@@ -442,12 +549,15 @@ int TranslateBackend::phraseCount() const {
 }
 QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
                                        const QString& to) const {
-    QStringList tokens = text.trimmed().split(
+    const QString prepared = from == QStringLiteral("en")
+        ? expandContractions(text.trimmed()) : text.trimmed();
+    QStringList tokens = prepared.split(
         QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
     const QHash<QString, int>& idx = indexFor(from);
     QStringList out, romanOut, unknown;
     QVariantList words;
-    int known = 0, total = 0;
+    int known = 0, total = 0, derived = 0;
+    bool sentenceStart = true; // capitalise English sentence starts
     static const QRegularExpression trail(QStringLiteral("[.,!?;:\"']+$"));
     static const QRegularExpression lead(QStringLiteral("^[\"'(]+"));
     for (int i = 0; i < tokens.size();) {
@@ -462,16 +572,21 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
             if (it == idx.constEnd()) continue;
             const Entry& e = entries()[it.value()];
             QString target = field(e, to);
-            // Capitalise sentence-initial English output.
-            if (to == QStringLiteral("en") && i == 0 && !target.isEmpty())
+            if (to == QStringLiteral("en") && sentenceStart
+                && !target.isEmpty())
                 target[0] = target[0].toUpper();
-            QString suffix = span.mid(span.indexOf(core) + core.size());
-            out << target + suffix;
+            const qsizetype coreAt = span.indexOf(core);
+            QString prefix = coreAt > 0 ? span.left(coreAt) : QString();
+            QString suffix = span.mid(coreAt + core.size());
+            out << prefix + target + suffix;
             QString r = romanOf(e, to);
             if (!r.isEmpty()) romanOut << r;
             words << QVariantMap{{QStringLiteral("source"), span},
-                {QStringLiteral("target"), target + suffix},
-                {QStringLiteral("roman"), r}, {QStringLiteral("known"), true}};
+                {QStringLiteral("target"), prefix + target + suffix},
+                {QStringLiteral("roman"), r}, {QStringLiteral("known"), true},
+                {QStringLiteral("derived"), false}};
+            sentenceStart = suffix.contains(
+                QRegularExpression(QStringLiteral("[.!?]")));
             ++known; ++total; i += len; matched = true; break;
         }
         if (matched) continue;
@@ -490,17 +605,55 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
                 {QStringLiteral("known"), true}};
             ++known; ++total; continue;
         }
+        // Derived form of a known root (books, reading, slowly):
+        // accept only a stem the dictionary contains, mark it
+        // derived, and gloss it with the root — never invent an
+        // inflected target.
+        if (from == QStringLiteral("en")) {
+            QString core = raw;
+            core.remove(lead); core.remove(trail);
+            const qsizetype coreAt = raw.indexOf(core);
+            QString prefix = coreAt > 0 ? raw.left(coreAt) : QString();
+            QString suffix = raw.mid(coreAt + core.size());
+            bool stemMatched = false;
+            for (const QString& stem : stemCandidates(core.toLower())) {
+                auto sit = idx.constFind(stem);
+                if (sit == idx.constEnd()) continue;
+                const Entry& e = entries()[sit.value()];
+                QString target = field(e, to);
+                if (to == QStringLiteral("en") && sentenceStart
+                    && !target.isEmpty())
+                    target[0] = target[0].toUpper();
+                out << prefix + target + suffix;
+                QString r = romanOf(e, to);
+                if (!r.isEmpty()) romanOut << r;
+                words << QVariantMap{{QStringLiteral("source"), raw},
+                    {QStringLiteral("target"), prefix + target + suffix},
+                    {QStringLiteral("roman"), r},
+                    {QStringLiteral("known"), true},
+                    {QStringLiteral("derived"), true},
+                    {QStringLiteral("root"), stem}};
+                sentenceStart = suffix.contains(
+                    QRegularExpression(QStringLiteral("[.!?]")));
+                ++known; ++total; ++derived;
+                stemMatched = true;
+                break;
+            }
+            if (stemMatched) continue;
+        }
         out << QStringLiteral("[?") + raw + QStringLiteral("]");
         unknown << raw;
         words << QVariantMap{{QStringLiteral("source"), raw},
             {QStringLiteral("target"), QStringLiteral("[?") + raw + QStringLiteral("]")},
-            {QStringLiteral("roman"), QString()}, {QStringLiteral("known"), false}};
+            {QStringLiteral("roman"), QString()}, {QStringLiteral("known"), false},
+            {QStringLiteral("derived"), false}};
         ++total;
     }
     return QVariant(QVariantMap{
         {QStringLiteral("result"), out.join(QLatin1Char(' '))},
         {QStringLiteral("roman"), romanOut.join(QLatin1Char(' '))},
         {QStringLiteral("known"), known}, {QStringLiteral("total"), total},
+        {QStringLiteral("derived"), derived},
         {QStringLiteral("words"), words}, {QStringLiteral("unknown"), unknown}});
 }
 QVariant TranslateBackend::translate(const QString& text, bool toHindi) const {
