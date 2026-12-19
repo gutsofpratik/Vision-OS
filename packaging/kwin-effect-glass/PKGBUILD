@@ -13,13 +13,13 @@
 # diag counters. UNPROVEN until next VM boot. Enabled via /etc/xdg/kwinrc.
 pkgname=kwin-effect-glass
 pkgver=0.1.0
-pkgrel=14
+pkgrel=15
 pkgdesc="Vision OS KWin effect: SDF bezel refraction over dual-Kawase backdrop blur"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('kwin' 'qt6-base' 'qt6-declarative' 'kcoreaddons' 'kconfig' 'libepoxy')
-makedepends=('cmake' 'ninja' 'extra-cmake-modules' 'libepoxy' 'qt6-declarative')
+makedepends=('cmake' 'ninja' 'extra-cmake-modules' 'libepoxy' 'qt6-declarative' 'qt6-base' 'kwin' 'kcoreaddons' 'kconfig')
 optdepends=('glass-shell: shell surfaces that request glass roles')
 source=()
 sha256sums=()
