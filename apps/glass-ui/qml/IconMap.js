@@ -40,3 +40,29 @@ var map = {
         "wifi-high": "wifi-high", "wifi-low": "wifi-low", "wifi-medium": "wifi-medium", "wifi-none": "wifi-none",
         "wifi-off": "wifi-slash", "wrench": "wrench", "x": "x"
 };
+
+// Tinted-glyph cache: url+hex -> data URI with the placeholder
+// white (#ffffff fill/stroke in every vendored SVG) swapped for
+// the exact tint. Shared process-wide via pragma library, so a
+// list of 100 muted icons reads each SVG once.
+var _tintCache = {};
+function tintedSource(url, hex) {
+    var key = url + "|" + hex;
+    var hit = _tintCache[key];
+    if (hit !== undefined)
+        return hit;
+    var out = url;
+    try {
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", url, false);
+        xhr.send();
+        if (xhr.responseText && xhr.responseText.indexOf("#ffffff") >= 0)
+            out = "data:image/svg+xml;utf8," + encodeURIComponent(
+                      xhr.responseText.replace(/#ffffff/g, hex));
+    } catch (e) {
+        // Unreadable source: fall back to the white glyph rather
+        // than no glyph at all.
+    }
+    _tintCache[key] = out;
+    return out;
+}

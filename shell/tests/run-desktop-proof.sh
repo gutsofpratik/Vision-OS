@@ -224,6 +224,7 @@ for variant in dark light; do
     HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" \
     XDG_DATA_HOME="$work/home/.local/share" \
     QT_QPA_PLATFORM=offscreen QSG_RHI_BACKEND=software \
+    QML_XHR_ALLOW_FILE_READ=1 \
     QT_FORCE_STDERR_LOGGING=1 \
         timeout 60 "$qml_bin" -I "$work" \
             "$here/desktop-proof.qml" -- \

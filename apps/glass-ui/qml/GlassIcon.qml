@@ -1,13 +1,16 @@
 import QtQuick
-import QtQuick.Effects
 import "IconMap.js" as IconMap
 // Glass system glyph: Phosphor Icons (MIT, pinned subset vendored in
 // assets/system-icons/phosphor/, embedded as Qt resources by
 // glass-ui CMake). One component for shell + apps; Vision names are
 // the API, glyphs are Phosphor (docs/LIQUID_GLASS_AND_ICONS_RESEARCH
 // §3). Vendored SVGs carry placeholder-white fill because Qt SVG
-// ignores currentColor; MultiEffect colorization tints the white
-// glyph to the exact `color` (dark/light/blue-ON/white-on-chip).
+// ignores currentColor; the tint swaps that white for the exact
+// `color` in the SVG text (IconMap.tintedSource, cached). NOT a
+// MultiEffect colorization: the shader renders nothing under the
+// software RHI backend, so every non-white glyph (muted Nearby /
+// Mirroring / chevrons, Now Playing music) vanished on VM/no-GPU
+// sessions -- proven in the Dec 19 desktop proof re-render.
 // Weight: "" = by size (bold <24px, regular >=24px); pass "fill" for
 // status/selected/ON and Settings chips, "bold"/"regular" to force.
 // Hit areas are the parent's job (glyph box != hit box).
@@ -56,10 +59,27 @@ Item {
     onNameChanged: root._warnUnknown()
     Component.onCompleted: root._warnUnknown()
 
+    readonly property int _raster: Math.max(32,
+        Math.ceil(Math.max(root.width, root.height) * 2 / 16) * 16)
+    readonly property bool _white:
+        color.r > 0.99 && color.g > 0.99 && color.b > 0.99
+    readonly property string _hex: "#" + [color.r, color.g, color.b]
+        .map(function(v) {
+            var h = Math.round(Math.max(0, Math.min(1, v)) * 255)
+                        .toString(16);
+            return h.length < 2 ? "0" + h : h;
+        }).join("")
     Image {
         id: glyph
         anchors.fill: parent
-        source: root._source
+        // White glyphs (blue ON chips, dark text) load the vendored
+        // file directly; any other tint loads the cached recolour.
+        // Alpha rides on opacity either way (Theme.muted is
+        // translucent white/black).
+        source: !root.known ? ""
+            : root._white ? root._source
+            : IconMap.tintedSource(root._source, root._hex)
+        opacity: root.color.a
         fillMode: Image.PreserveAspectFit
         smooth: true
         asynchronous: true
@@ -70,33 +90,7 @@ Item {
         // as its box changed by fractions of a pixel.
         sourceSize.width: root._raster
         sourceSize.height: root._raster
-        // Vendored SVGs are placeholder-white: a white icon needs no
-        // MultiEffect shader pass at all (common on blue ON chips).
-        visible: root.known && root._white
-    }
-    readonly property int _raster: Math.max(32,
-        Math.ceil(Math.max(root.width, root.height) * 2 / 16) * 16)
-    readonly property bool _white:
-        color.r > 0.99 && color.g > 0.99 && color.b > 0.99
-        && color.a > 0.99
-    // Shader item exists only when tinting is actually needed:
-    // white glyphs and unknown names carry no MultiEffect at all
-    // (every icon in every list used to instantiate one).
-    Loader {
-        anchors.fill: parent
-        active: root.known && !root._white
-        // Alpha must ride on opacity, never inside colorizationColor:
-        // a translucent tint (Theme.muted, alpha < 1) colourised to
-        // nothing -- the empty Nearby/Mirroring/chevron circles and
-        // missing Now Playing music glyph in the Dec 19 desktop
-        // proof. Strip alpha for the shader, apply it as opacity.
-        opacity: root.color.a
-        sourceComponent: MultiEffect {
-            source: glyph
-            colorization: 1.0
-            colorizationColor: Qt.rgba(root.color.r, root.color.g,
-                                       root.color.b, 1.0)
-        }
+        visible: root.known
     }
     // Loud dev fallback: unknown names must never silently render as
     // a quiet ring/letter again (audit §2). Magenta ? = fix the name.
