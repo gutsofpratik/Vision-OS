@@ -295,8 +295,15 @@ GlassSidebar {
                             else drop.accepted = false } }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: tagItem.modelData } }
+            Text { visible: root.model.tagScanRunning
+                text: qsTr("Searching for tagged items…")
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.subhead
+                wrapMode: Text.WordWrap; width: parent.width - 8
+                leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
             Text { visible: root.model.allTags.length === 0
-                text: qsTr("No tags yet. Select a file and add one in the inspector.")
+                            && !root.model.tagScanRunning
+                text: qsTr("No tags yet. Select a file and add one in the inspector, or choose Find Tags on This Computer in the More menu.")
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.subhead
                 wrapMode: Text.WordWrap; width: parent.width - 8
