@@ -322,6 +322,15 @@
     "regular": "phosphor/regular/copy.svg"
    }
   },
+  "copy-stack": {
+   "phosphor": "files",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/files.svg",
+    "fill": "phosphor/fill/files.svg",
+    "regular": "phosphor/regular/files.svg"
+   }
+  },
   "cursor-click": {
    "phosphor": "cursor-click",
    "freedesktop": null,
@@ -664,6 +673,15 @@
     "regular": "phosphor/regular/list.svg"
    }
   },
+  "livetext": {
+   "phosphor": "scan",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/scan.svg",
+    "fill": "phosphor/fill/scan.svg",
+    "regular": "phosphor/regular/scan.svg"
+   }
+  },
   "lock": {
    "phosphor": "lock",
    "freedesktop": "system-lock-screen-symbolic",
@@ -698,6 +716,15 @@
     "bold": "phosphor/bold/microphone.svg",
     "fill": "phosphor/fill/microphone.svg",
     "regular": "phosphor/regular/microphone.svg"
+   }
+  },
+  "mini": {
+   "phosphor": "picture-in-picture",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/picture-in-picture.svg",
+    "fill": "phosphor/fill/picture-in-picture.svg",
+    "regular": "phosphor/regular/picture-in-picture.svg"
    }
   },
   "minus": {
@@ -1051,6 +1078,24 @@
     "regular": "phosphor/regular/speaker-simple-slash.svg"
    }
   },
+  "split-below": {
+   "phosphor": "split-horizontal",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/split-horizontal.svg",
+    "fill": "phosphor/fill/split-horizontal.svg",
+    "regular": "phosphor/regular/split-horizontal.svg"
+   }
+  },
+  "split-right": {
+   "phosphor": "split-vertical",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/split-vertical.svg",
+    "fill": "phosphor/fill/split-vertical.svg",
+    "regular": "phosphor/regular/split-vertical.svg"
+   }
+  },
   "stage": {
    "phosphor": null,
    "origin": "vision-original (in-house, spec \u00a73)",
@@ -1167,6 +1212,15 @@
     "bold": "phosphor/bold/video-camera.svg",
     "fill": "phosphor/fill/video-camera.svg",
     "regular": "phosphor/regular/video-camera.svg"
+   }
+  },
+  "vpn": {
+   "phosphor": "shield",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/shield.svg",
+    "fill": "phosphor/fill/shield.svg",
+    "regular": "phosphor/regular/shield.svg"
    }
   },
   "warning": {

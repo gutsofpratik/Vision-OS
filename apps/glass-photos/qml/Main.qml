@@ -615,178 +615,23 @@ GlassWindow {
     onSortModeChanged: rebuildRows()
     onRowTargetChanged: rebuildRows()
 
-    // ---- drawn icons (original strokes, no emoji, no icon font) ------
-    component Icon: Canvas {
-        id: icon
+    // ---- icons: Phosphor via GlassIcon (kind/stroke/filled API kept) --
+    component Icon: GlassIcon {
         property string kind: ""
         property color stroke: Theme.text
         property bool filled: false
+        // Local kind aliases onto Vision names (Phosphor via GlassIcon);
+        // "mic" here always drew a person (Artists), "note" a music note.
+        name: kind === "mic" ? "people"
+            : kind === "person" ? "user"
+            : kind === "volume" ? "sound"
+            : kind === "note" ? "music"
+            : kind === "sliders" ? "control-centre" : kind
+        color: stroke
+        weight: filled ? "fill" : "bold"
         width: 18; height: 18
-        onKindChanged: requestPaint()
-        onStrokeChanged: requestPaint()
-        onFilledChanged: requestPaint()
-        onPaint: {
-            var c = getContext("2d")
-            c.reset(); c.scale(width / 18, height / 18)
-            c.strokeStyle = icon.stroke
-            c.fillStyle = icon.stroke
-            c.lineWidth = 1.6
-            c.lineCap = "round"; c.lineJoin = "round"
-            var k = icon.kind
-            if (k === "check") {
-                c.beginPath(); c.moveTo(4, 9.5); c.lineTo(7.5, 13)
-                c.lineTo(14, 5); c.stroke()
-            } else if (k === "heart") {
-                c.beginPath()
-                c.moveTo(9, 15.5)
-                c.bezierCurveTo(2.5, 11, 2, 7.5, 4, 5)
-                c.bezierCurveTo(5.6, 3.2, 8.4, 3.6, 9, 5.4)
-                c.bezierCurveTo(9.6, 3.6, 12.4, 3.2, 14, 5)
-                c.bezierCurveTo(16, 7.5, 15.5, 11, 9, 15.5)
-                c.closePath()
-                if (icon.filled) c.fill(); else c.stroke()
-            } else if (k === "search") {
-                c.beginPath(); c.arc(8, 8, 5, 0, Math.PI * 2); c.stroke()
-                c.beginPath(); c.moveTo(11.8, 11.8); c.lineTo(15.5, 15.5); c.stroke()
-            } else if (k === "info") {
-                c.beginPath(); c.arc(9, 9, 7, 0, Math.PI * 2); c.stroke()
-                c.beginPath(); c.moveTo(9, 8.2); c.lineTo(9, 12.6); c.stroke()
-                c.beginPath(); c.arc(9, 5.4, 1, 0, Math.PI * 2); c.fill()
-            } else if (k === "refresh") {
-                c.beginPath(); c.arc(9, 9, 6, -0.4, Math.PI * 1.45); c.stroke()
-                c.beginPath(); c.moveTo(15.4, 3.4); c.lineTo(15.2, 7.2)
-                c.lineTo(11.6, 6.4); c.stroke()
-            } else if (k === "chevron-left" || k === "chevron-right") {
-                var d = k === "chevron-left" ? 1 : -1
-                c.beginPath()
-                c.moveTo(9 + 3.4 * d, 3.5); c.lineTo(9 - 3.4 * d, 9)
-                c.lineTo(9 + 3.4 * d, 14.5); c.stroke()
-            } else if (k === "x") {
-                c.beginPath(); c.moveTo(4.5, 4.5); c.lineTo(13.5, 13.5)
-                c.moveTo(13.5, 4.5); c.lineTo(4.5, 13.5); c.stroke()
-            } else if (k === "plus") {
-                c.beginPath(); c.moveTo(9, 3.5); c.lineTo(9, 14.5)
-                c.moveTo(3.5, 9); c.lineTo(14.5, 9); c.stroke()
-            } else if (k === "grid") {
-                c.strokeRect(3, 3, 5.6, 5.6); c.strokeRect(9.4, 3, 5.6, 5.6)
-                c.strokeRect(3, 9.4, 5.6, 5.6); c.strokeRect(9.4, 9.4, 5.6, 5.6)
-            } else if (k === "image") {
-                c.strokeRect(2.5, 3.5, 13, 11)
-                c.beginPath(); c.arc(6.2, 7, 1.4, 0, Math.PI * 2); c.stroke()
-                c.beginPath(); c.moveTo(3, 14); c.lineTo(7.5, 9.5)
-                c.lineTo(10.5, 12); c.lineTo(12.5, 10); c.lineTo(15, 14); c.stroke()
-            } else if (k === "clock") {
-                c.beginPath(); c.arc(9, 9, 6.8, 0, Math.PI * 2); c.stroke()
-                c.beginPath(); c.moveTo(9, 5.6); c.lineTo(9, 9); c.lineTo(12, 10.6); c.stroke()
-            } else if (k === "folder") {
-                c.beginPath()
-                c.moveTo(2.5, 5); c.lineTo(7, 5); c.lineTo(8.6, 7)
-                c.lineTo(15.5, 7); c.lineTo(15.5, 14); c.lineTo(2.5, 14)
-                c.closePath(); c.stroke()
-            } else if (k === "sliders") {
-                // Unrolled: Qt 6.4 qmlcachegen segfaults on the
-                // array+indexed-loop form inside an inline component.
-                c.beginPath(); c.moveTo(2.5, 5); c.lineTo(15.5, 5); c.stroke()
-                c.beginPath(); c.moveTo(2.5, 9); c.lineTo(15.5, 9); c.stroke()
-                c.beginPath(); c.moveTo(2.5, 13); c.lineTo(15.5, 13); c.stroke()
-                c.fillStyle = Theme.dark ? "#2a2a31" : "#ffffff"
-                c.beginPath(); c.arc(6, 5, 2.1, 0, Math.PI * 2); c.fill(); c.stroke()
-                c.beginPath(); c.arc(12, 9, 2.1, 0, Math.PI * 2); c.fill(); c.stroke()
-                c.beginPath(); c.arc(8, 13, 2.1, 0, Math.PI * 2); c.fill(); c.stroke()
-            } else if (k === "trash") {
-                c.beginPath(); c.moveTo(3, 5); c.lineTo(15, 5)
-                c.moveTo(7, 5); c.lineTo(7.4, 3); c.lineTo(10.6, 3); c.lineTo(11, 5)
-                c.moveTo(4.6, 5); c.lineTo(5.4, 15); c.lineTo(12.6, 15); c.lineTo(13.4, 5)
-                c.stroke()
-            } else if (k === "share") {
-                c.beginPath(); c.moveTo(9, 12); c.lineTo(9, 2.8)
-                c.moveTo(5.6, 5.8); c.lineTo(9, 2.6); c.lineTo(12.4, 5.8); c.stroke()
-                c.beginPath(); c.moveTo(4, 8.5); c.lineTo(4, 15.2)
-                c.lineTo(14, 15.2); c.lineTo(14, 8.5); c.stroke()
-            } else if (k === "library") {
-                c.strokeRect(4.5, 3.5, 11, 11); c.beginPath()
-                c.moveTo(2.5, 6); c.lineTo(2.5, 15.5); c.lineTo(13, 15.5); c.stroke()
-                c.beginPath(); c.arc(8, 7.5, 1.3, 0, Math.PI * 2); c.stroke()
-                c.beginPath(); c.moveTo(5, 14); c.lineTo(9, 10); c.lineTo(11.5, 12.5)
-                c.lineTo(13.5, 10.5); c.lineTo(15.5, 14); c.stroke()
-            } else if (k === "collections") {
-                c.strokeRect(6, 3, 9, 9); c.beginPath()
-                c.moveTo(3, 6); c.lineTo(3, 15); c.lineTo(12, 15); c.stroke()
-            } else if (k === "map") {
-                c.beginPath(); c.moveTo(6, 3); c.lineTo(12, 5); c.lineTo(16, 3)
-                c.lineTo(16, 15); c.lineTo(12, 13); c.lineTo(6, 15); c.lineTo(2, 13)
-                c.lineTo(2, 3); c.closePath(); c.stroke()
-                c.beginPath(); c.moveTo(6, 3); c.lineTo(6, 15)
-                c.moveTo(12, 5); c.lineTo(12, 13); c.stroke()
-            } else if (k === "video") {
-                c.strokeRect(2.5, 5, 9, 8); c.beginPath()
-                c.moveTo(11.5, 8.5); c.lineTo(15.5, 5.5); c.lineTo(15.5, 12.5)
-                c.lineTo(11.5, 9.5); c.stroke()
-            } else if (k === "screenshot") {
-                c.strokeRect(3, 3, 12, 12); c.beginPath()
-                c.moveTo(3, 7); c.lineTo(7, 3); c.moveTo(15, 7); c.lineTo(11, 3)
-                c.moveTo(3, 11); c.lineTo(7, 15); c.moveTo(15, 11); c.lineTo(11, 15)
-                c.stroke()
-            } else if (k === "people") {
-                c.beginPath(); c.arc(9, 6.5, 3, 0, Math.PI * 2); c.stroke()
-                c.beginPath(); c.moveTo(3.5, 15.5)
-                c.bezierCurveTo(4.5, 11.5, 13.5, 11.5, 14.5, 15.5); c.stroke()
-            } else if (k === "play") {
-                c.beginPath(); c.moveTo(6, 3.5); c.lineTo(14.5, 9)
-                c.lineTo(6, 14.5); c.closePath(); c.fill()
-            } else if (k === "pause") {
-                c.fillRect(5, 4, 3, 10); c.fillRect(10.5, 4, 3, 10)
-            } else if (k === "lock") {
-                c.strokeRect(4.5, 8, 9, 7); c.beginPath()
-                c.arc(9, 8, 3, Math.PI, Math.PI * 2); c.stroke()
-                c.beginPath(); c.arc(9, 11.5, 1, 0, Math.PI * 2); c.fill()
-            } else if (k === "sidebar") {
-                c.strokeRect(2.5, 3.5, 13, 11); c.beginPath()
-                c.moveTo(7, 3.5); c.lineTo(7, 14.5); c.stroke()
-            } else if (k === "camera") {
-                c.strokeRect(2, 6, 14, 9); c.beginPath()
-                c.moveTo(6, 6); c.lineTo(7.5, 3.5); c.lineTo(10.5, 3.5)
-                c.lineTo(12, 6); c.stroke()
-                c.beginPath(); c.arc(9, 10.5, 3, 0, Math.PI * 2); c.stroke()
-            } else if (k === "cloud") {
-                c.beginPath(); c.moveTo(5, 14.5); c.lineTo(13, 14.5)
-                c.bezierCurveTo(16.5, 14.5, 16.5, 9.5, 13.2, 9)
-                c.bezierCurveTo(12.4, 5.8, 7.6, 5.4, 6.2, 8.2)
-                c.bezierCurveTo(3.4, 8.8, 2.8, 14.5, 5, 14.5); c.stroke()
-            } else if (k === "drag") {
-                c.setLineDash([2.2, 2]); c.strokeRect(2.5, 2.5, 10, 10)
-                c.setLineDash([]); c.strokeRect(6.5, 6.5, 9, 9)
-                c.beginPath(); c.moveTo(12, 12); c.lineTo(16, 16)
-                c.moveTo(13, 16); c.lineTo(16, 16); c.lineTo(16, 13); c.stroke()
-            } else if (k === "livetext") {
-                // Corner brackets around text lines (original
-                // strokes, Live Text grammar without copying a
-                // vendor glyph).
-                c.beginPath()
-                c.moveTo(2.5, 6); c.lineTo(2.5, 2.5); c.lineTo(6, 2.5)
-                c.moveTo(12, 2.5); c.lineTo(15.5, 2.5); c.lineTo(15.5, 6)
-                c.moveTo(15.5, 12); c.lineTo(15.5, 15.5); c.lineTo(12, 15.5)
-                c.moveTo(6, 15.5); c.lineTo(2.5, 15.5); c.lineTo(2.5, 12)
-                c.stroke()
-                c.beginPath()
-                c.moveTo(5.5, 7); c.lineTo(12.5, 7)
-                c.moveTo(5.5, 10); c.lineTo(12.5, 10)
-                c.moveTo(5.5, 13); c.lineTo(9.5, 13); c.stroke()
-            } else if (k === "duplicates") {
-                c.strokeRect(6, 2.5, 9.5, 9.5); c.beginPath()
-                c.moveTo(2.5, 6); c.lineTo(2.5, 15.5); c.lineTo(12, 15.5)
-                c.stroke()
-                c.beginPath(); c.arc(9.2, 6, 1.2, 0, Math.PI * 2)
-                c.stroke()
-            } else if (k === "import") {
-                c.strokeRect(3, 3, 12, 12); c.beginPath()
-                c.moveTo(6, 7); c.lineTo(12, 7); c.moveTo(6, 10); c.lineTo(12, 10)
-                c.moveTo(6, 13); c.lineTo(9.5, 13); c.stroke()
-                c.beginPath(); c.moveTo(12.5, 11); c.lineTo(16, 15.5)
-                c.moveTo(13.2, 15.5); c.lineTo(16, 15.5); c.lineTo(16, 12.8); c.stroke()
-            }
-        }
     }
+
     component IconBtn: Rectangle {
         id: btn
         property string kind: ""

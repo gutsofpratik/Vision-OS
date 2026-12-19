@@ -151,7 +151,7 @@ GlassWindow {
         { id: "today", label: qsTr("Today"), icon: "calendar", color: "#0a84ff" },
         { id: "scheduled", label: qsTr("Scheduled"), icon: "clock", color: "#ff453a" },
         { id: "all", label: qsTr("All"), icon: "list", color: "#636366" },
-        { id: "flagged", label: qsTr("Flagged"), icon: "star", color: "#ff9f0a" }
+        { id: "flagged", label: qsTr("Flagged"), icon: "flag", color: "#ff9f0a" }
     ]
 
     function countFor(id) {

@@ -223,7 +223,7 @@ GlassWindow {
             ToolAction { icon: "minus"; label: qsTr("Volume")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: win.confirmDestructive(qsTr("Delete Volume")) }
-            ToolAction { icon: "heart"; label: qsTr("First Aid")
+            ToolAction { icon: "first-aid"; label: qsTr("First Aid")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: Disks.checkSmart(win.selected().device) }
             ToolAction { icon: "columns"; label: qsTr("Partition")
@@ -235,7 +235,7 @@ GlassWindow {
             ToolAction { icon: "refresh"; label: qsTr("Restore")
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: win.confirmDestructive(qsTr("Restore")) }
-            ToolAction { icon: "download"; label: qsTr("Unmount")
+            ToolAction { icon: "eject"; label: qsTr("Unmount")
                 enabled: !Disks.busy && win.selected() !== null
                          && win.selected().mounted
                          && win.selected().canUnmount

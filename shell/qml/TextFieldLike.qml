@@ -1,5 +1,6 @@
 import QtQuick
 import GlassShell
+import GlassUI as GlassUI
 // Glass search capsule: magnifier glyph + field, prototype grammar.
 Rectangle {
     id: root
@@ -41,7 +42,7 @@ Rectangle {
     function forceActiveFocus() { input.forceActiveFocus() }
     function clear() { input.text = "" }
     GlassEdge { anchors.fill: parent; radius: root.radius }
-    SystemIcon { id: glyph; visible: root.showIcon; name: "search"
+    GlassUI.GlassIcon { id: glyph; visible: root.showIcon; name: "search"
         width: 17; height: 17; color: Theme.muted
         anchors.left: parent.left; anchors.leftMargin: 15
         anchors.verticalCenter: parent.verticalCenter }

@@ -3,6 +3,7 @@ import QtQuick
 import QtQml
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Widgets panel: clock, calendar, weather, battery. Edit mode (Edit
 // pill or long-press a card) drag-reorders via the grip, removes via
 // the minus badge / Remove pill, and resizes; order, removal and size
@@ -599,7 +600,7 @@ Window {
                                     Row { visible: card.modelData.id === "weather"
                                                    && win.weather.available
                                           spacing: 10
-                                        SystemIcon { Accessible.ignored: true
+                                        GlassUI.GlassIcon { Accessible.ignored: true
                                                anchors.verticalCenter: parent.verticalCenter
                                                name: win.weatherIcon()
                                                width: 30; height: 30
@@ -645,7 +646,7 @@ Window {
                                            color: Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: Theme.subhead }
-                                    SystemIcon { visible: card.modelData.id === "weather"
+                                    GlassUI.GlassIcon { visible: card.modelData.id === "weather"
                                                    && !win.weather.available
                                            name: "cloud"; width: 30; height: 30
                                            color: Theme.muted }
@@ -756,7 +757,7 @@ Window {
                                         removeBadge.activate()
                                     Keys.onEnterPressed:
                                         removeBadge.activate() // keypad
-                                    SystemIcon { anchors.centerIn: parent
+                                    GlassUI.GlassIcon { anchors.centerIn: parent
                                         name: "minus"; width: 12; height: 12
                                         color: Theme.text }
                                     MouseArea { anchors.fill: parent

@@ -3,6 +3,7 @@ import QtQuick
 import QtQml
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Lock screen — desktop Mac grammar, wallpaper as hero.
 // The hero is the picture chosen in Settings ▸ Wallpaper (desktop
 // choice, or the separate lock choice when lockSame is off), read
@@ -375,10 +376,10 @@ Window {
         color: win.panelGlass; border.color: win.glassEdge; border.width: 1
         visible: System.wifiAvailable || System.battery >= 0
         Row { id: statusRow; anchors.centerIn: parent; spacing: 9
-            SystemIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: 16; height: 16
+            GlassUI.GlassIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: 16; height: 16
                          anchors.verticalCenter: parent.verticalCenter
                          color: win.ink; visible: System.wifiAvailable }
-            SystemIcon { name: "battery"; width: 21; height: 16; color: win.ink
+            GlassUI.GlassIcon { name: "battery"; width: 21; height: 16; color: win.ink
                          level: System.battery
                          anchors.verticalCenter: parent.verticalCenter
                          visible: System.battery >= 0 }
@@ -553,7 +554,7 @@ Window {
             border.width: userNameInput.activeFocus ? 1.5 : 1
             anchors.horizontalCenter: parent.horizontalCenter
             LockGlassSheen { }
-            SystemIcon { anchors.left: parent.left; anchors.leftMargin: 15
+            GlassUI.GlassIcon { anchors.left: parent.left; anchors.leftMargin: 15
                 anchors.verticalCenter: parent.verticalCenter
                 name: "user"; width: 15; height: 15; color: win.inkSoft }
             TextInput { id: userNameInput; anchors.fill: parent
@@ -585,7 +586,7 @@ Window {
             border.width: password.activeFocus ? 1.5 : 1
             anchors.horizontalCenter: parent.horizontalCenter
             LockGlassSheen { }
-            SystemIcon { anchors.left: parent.left; anchors.leftMargin: 15
+            GlassUI.GlassIcon { anchors.left: parent.left; anchors.leftMargin: 15
                 anchors.verticalCenter: parent.verticalCenter
                 name: "lock"; width: 15; height: 15; color: win.inkSoft }
             TextInput { id: password; anchors.fill: parent
@@ -630,7 +631,7 @@ Window {
                    Accessible.ignored: true // placeholder
                    text: System.authenticating ? "Verifying…" : "Enter Password"
                    color: win.inkSoft; font.family: Theme.font; font.pixelSize: 14 }
-            SystemIcon { id: eyeToggle
+            GlassUI.GlassIcon { id: eyeToggle
                 anchors.right: parent.right; anchors.rightMargin: 44
                 anchors.verticalCenter: parent.verticalCenter
                 visible: password.text !== ""
@@ -659,7 +660,7 @@ Window {
                     damping: Theme.springDamping; epsilon: 0.002 } }
                 anchors.right: parent.right; anchors.rightMargin: 7
                 anchors.verticalCenter: parent.verticalCenter
-                SystemIcon { anchors.centerIn: parent; name: "chevron-right"
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "chevron-right"
                     width: 16; height: 16; color: "white" }
                 MouseArea { id: submitArea; anchors.fill: parent
                             onClicked: win.submit() } } }
@@ -725,7 +726,7 @@ Window {
                     duration: win.reduceMotion ? 0 : 200
                     easing.type: Easing.OutQuint } }
                 Row { id: capsRow; anchors.centerIn: parent; spacing: 6
-                    SystemIcon { name: "capslock"; width: 14; height: 14
+GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                         color: win.light ? Theme.warningOnLight : Theme.warning
                         anchors.verticalCenter: parent.verticalCenter
                         visible: System.capsLockKnown && System.capsLock }
@@ -799,8 +800,8 @@ Window {
                 color: win.panelGlass; border.color: win.glassEdge; border.width: 1
                 Rectangle { anchors.left: parent.left; anchors.leftMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
-                    SystemIcon { anchors.centerIn: parent; name: "bell"
+width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
+                    GlassUI.GlassIcon { anchors.centerIn: parent; name: "bell"
                         width: 17; height: 17; color: "white" } }
                 Column { anchors.left: parent.left; anchors.leftMargin: 58
                          anchors.verticalCenter: parent.verticalCenter; spacing: 1

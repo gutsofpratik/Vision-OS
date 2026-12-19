@@ -3,6 +3,7 @@ import QtQuick
 import QtQml
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Notification Centre: grouped by app, Focus (quiet) toggle, dismiss /
 // snooze / clear per group or item. Opened from the menu-bar clock.
 // Translucent glass + hairline; blue ON for Focus. If the D-Bus service
@@ -153,7 +154,7 @@ Window {
                     anchors.bottom: parent.bottom }
                 Column { anchors.centerIn: parent; spacing: 10
                          visible: Notifications.count === 0
-                    SystemIcon { name: "bell"; width: 34; height: 34
+                    GlassUI.GlassIcon { name: "bell"; width: 34; height: 34
                         color: Theme.muted
                         anchors.horizontalCenter: parent.horizontalCenter }
                     Text { text: "No notifications"; color: Theme.muted

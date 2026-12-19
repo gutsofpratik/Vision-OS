@@ -1,5 +1,6 @@
 import QtQuick
 import GlassShell
+import GlassUI as GlassUI
 // Prototype Control Centre tile: capsule glass card, circular glyph that
 // turns blue glass when ON (grey when OFF), label + quiet subtitle. No
 // switch pill. actionMode = one-shot action (chevron, never pretends to
@@ -67,8 +68,9 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         color: root.on && root.enabled && !root.actionMode ? Theme.accent : Theme.off
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        GlassEdge { anchors.fill: parent; radius: parent.radius }
-        SystemIcon { anchors.centerIn: parent; name: root.icon
+GlassEdge { anchors.fill: parent; radius: parent.radius }
+        GlassUI.GlassIcon { anchors.centerIn: parent; name: root.icon
+               weight: root.on && root.enabled && !root.actionMode ? "fill" : "bold"
                width: 19; height: 19
                color: root.on && root.enabled && !root.actionMode ? "white" : Theme.muted
                Behavior on color { ColorAnimation {
@@ -85,7 +87,7 @@ Rectangle {
                Accessible.ignored: true
                color: Theme.muted; elide: Text.ElideRight; width: parent.width
                font.family: Theme.font; font.pixelSize: Theme.subhead } }
-    SystemIcon { id: chevron; visible: root.actionMode; name: "chevron-right"
+    GlassUI.GlassIcon { id: chevron; visible: root.actionMode; name: "chevron-right"
         width: 16; height: 16; color: Theme.muted
         anchors.right: parent.right; anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter }

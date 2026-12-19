@@ -274,7 +274,7 @@ GlassWindow {
                 GlassIconButton { icon: "sidebar"; label: qsTr("Dual Pane")
                     selected: win.dualPane
                     onClicked: win.toggleDualPane() }
-                GlassIconButton { icon: "info"; label: qsTr("Tags and Info")
+                GlassIconButton { icon: "tag"; label: qsTr("Tags and Info")
                     selected: win.inspectorOn && win.selected >= 0
                     onClicked: win.inspectorOn = !win.inspectorOn }
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("More")

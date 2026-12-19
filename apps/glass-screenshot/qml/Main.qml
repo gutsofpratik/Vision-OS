@@ -807,15 +807,12 @@ GlassWindow {
                 Rectangle { visible: win.tool !== "crop"
                             width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
-                GlassIconButton { id: undoBtn; icon: "refresh"
+GlassIconButton { id: undoBtn; icon: "undo"
                                   label: qsTr("Undo")
                                   anchors.verticalCenter: parent.verticalCenter
                                   enabled: win.strokes.length > 0
-                                  // Mirrored refresh = counter-clockwise.
-                                  transform: Scale { xScale: -1
-                                      origin.x: undoBtn.width / 2 }
                                   onClicked: win.undoMark() }
-                GlassIconButton { icon: "refresh"; label: qsTr("Redo")
+GlassIconButton { icon: "redo"; label: qsTr("Redo")
                                   anchors.verticalCenter: parent.verticalCenter
                                   enabled: win.redoStack.length > 0
                                   onClicked: win.redoMark() }

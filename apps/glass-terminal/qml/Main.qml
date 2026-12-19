@@ -447,17 +447,9 @@ GlassWindow {
                     color: btn.selected
                            ? (win.profileLight && btn.fg !== "#eef1f8"
                               ? "#0a5cff" : "#bcd2ff") : btn.fg }
-        Item { visible: btn.glyph.length > 0
-               anchors.centerIn: parent; width: 15; height: 15
-            Rectangle { anchors.fill: parent; radius: 3
-                        color: "transparent"
-                        border.width: 1.2; border.color: btn.fg }
-            Rectangle { visible: btn.glyph === "split-right"
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: 7; width: 1.2; height: 13; color: btn.fg }
-            Rectangle { visible: btn.glyph === "split-below"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: 7; width: 13; height: 1.2; color: btn.fg } }
+        GlassIcon { visible: btn.glyph.length > 0
+                    anchors.centerIn: parent; name: btn.glyph
+                    width: 15; height: 15; color: btn.fg }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: btn.clicked() }
         Accessible.role: Accessible.Button

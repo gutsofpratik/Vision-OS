@@ -438,7 +438,7 @@ GlassWindow {
                 GlassIconButton { icon: "plus"; label: qsTr("New document")
                     onClicked: { win.stash(); win.newTab(win.untitledPath(), "") } } }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                GlassIconButton { icon: "check"; label: qsTr("Save")
+                GlassIconButton { icon: "save"; label: qsTr("Save")
                                   selected: win.doc && win.doc.dirty
                     onClicked: win.saveCurrent() }
                 GlassIconButton { icon: "gear"; label: qsTr("Preferences")
@@ -613,7 +613,7 @@ GlassWindow {
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "folder"; label: qsTr("Open…")
                             onClicked: win.openDialogFor() }
-                        GlassIconButton { icon: "check"; label: qsTr("Save")
+                        GlassIconButton { icon: "save"; label: qsTr("Save")
                             onClicked: win.saveCurrent() } } }
                 TextAreaLike { id: editor; width: parent.width
                                // Crossfade on tab switch (see switchTo).

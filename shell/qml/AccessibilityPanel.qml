@@ -3,6 +3,7 @@ import QtQuick
 import QtQml
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Accessibility Shortcuts panel (Settings > Accessibility >
 // Accessibility Shortcut + Type to speak, shared a11y/*, live via
 // watcher). Only features checked in Settings appear, and every
@@ -174,7 +175,7 @@ Window {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.top: parent.top; anchors.margins: 16; spacing: 10
             Row { width: parent.width; spacing: 8
-                SystemIcon { name: "accessibility"; width: 20
+                GlassUI.GlassIcon { name: "accessibility"; width: 20
                              height: 20; color: Theme.text
                              anchors.verticalCenter:
                                  parent.verticalCenter }

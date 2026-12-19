@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Universal search with the prototype prefix grammar:
 //   > actions   a: apps   f: files   c: controls & settings   = calculate
 // No prefix mixes all of them. Hinglish synonyms map to real targets
@@ -1062,14 +1063,14 @@ Window {
                                 sourceSize.width: 60; sourceSize.height: 60
                                 asynchronous: true
                                 visible: status === Image.Ready }
-                            SystemIcon { anchors.centerIn: parent
+                            GlassUI.GlassIcon { anchors.centerIn: parent
                                 width: 18; height: 18
                                 name: row.modelData.kind === "settings"
                                       ? "gear"
                                       : row.modelData.kind === "calc"
                                         ? "calculator"
                                         : row.modelData.kind === "file"
-                                          ? "folder"
+                                          ? "file"
                                           : row.modelData.kind === "action"
                                             ? "star" : "search"
                                 color: row.index === list.currentIndex

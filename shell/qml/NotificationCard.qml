@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import GlassShell
+import GlassUI as GlassUI
 // One notification, shared by the centre list and banner toasts.
 // Original glass card: translucent fill, hairline border, blue primary.
 // Settings > Accessibility > Captions > Caption style (Theme,
@@ -198,7 +199,7 @@ Rectangle {
                     sourceSize.width: 56; sourceSize.height: 56
                     asynchronous: true
                     visible: status === Image.Ready }
-            SystemIcon { anchors.centerIn: parent; name: "bell"
+            GlassUI.GlassIcon { anchors.centerIn: parent; name: "bell"
                    width: 18; height: 18; color: root.ink
                    visible: root.iconPath === ""
                            || iconImg.status === Image.Error } }

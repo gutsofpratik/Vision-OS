@@ -3,6 +3,7 @@ import QtQuick
 import QtQml
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Desktop background (layer-shell Background): the picture the user
 // chose in Settings ▸ Wallpaper (built-in dark/light pair following
 // appearance, or their own picture), read from the shared store
@@ -568,7 +569,7 @@ Window {
                         height: stageItemCol.implicitHeight
                         Column { id: stageItemCol
                             anchors.fill: parent; spacing: 2
-                            SystemIcon {
+                            GlassUI.GlassIcon {
                                 anchors.horizontalCenter:
                                     parent.horizontalCenter
                                 name: stageItem.modelData === "Trash"

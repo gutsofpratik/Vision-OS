@@ -15,6 +15,8 @@ if(NOT TARGET LayerShellQt::Interface)
         "This is NOT a layer-shell session; Arch packaging depends on "
         "layer-shell-qt and gets the real surfaces.")
 endif()
+# Shell QML imports GlassUI.GlassIcon (Phosphor system icons) at runtime:
+# the glass-ui package/module must be installed alongside glass-shell.
 qt_add_executable(glass-shell src/main.cpp src/appsmodel.cpp src/systemcontroller.cpp
     src/notificationserver.cpp src/focusedapp.cpp src/mpris.cpp)
 # Singleton marking must precede qt_add_qml_module (see glass-ui).
@@ -29,7 +31,7 @@ qt_add_qml_module(glass-shell
         qml/Main.qml qml/Theme.qml qml/ShellState.qml qml/GlassPanel.qml qml/GlassEdge.qml
         qml/Wallpaper.qml qml/MenuBar.qml qml/Dock.qml qml/SearchOverlay.qml qml/TextFieldLike.qml
         qml/Launcher.qml qml/ControlCentre.qml qml/ToggleTile.qml
-        qml/SliderLike.qml qml/SystemIcon.qml qml/LockScreen.qml qml/PillButton.qml
+        qml/SliderLike.qml qml/LockScreen.qml qml/PillButton.qml
         qml/NotificationCard.qml qml/NotificationCentre.qml
         qml/BannerToasts.qml qml/WidgetsPanel.qml qml/GlassScrollBar.qml
         qml/AccessibilityPanel.qml)

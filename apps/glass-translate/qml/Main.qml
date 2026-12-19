@@ -361,7 +361,7 @@ GlassWindow {
                                         GlassIconButton {
                                             icon: Translator.speaking
                                                   && Translator.speakingSide === "source"
-                                                  ? "sound-mute" : "sound"
+                                                  ? "stop" : "sound"
                                             label: Translator.speaking
                                                    && Translator.speakingSide === "source"
                                                    ? qsTr("Stop speaking")
@@ -372,7 +372,7 @@ GlassWindow {
                                                      || (Translator.speaking
                                                          && Translator.speakingSide === "source")
                                             onClicked: win.listenSource() }
-                                        GlassIconButton { icon: "copy"
+                                        GlassIconButton { icon: "paste"
                                             label: qsTr("Paste")
                                             onClicked: { input.text = Translator.clipboardText(); win.run() } }
                                         GlassIconButton { icon: "x"
@@ -479,7 +479,7 @@ GlassWindow {
                                         GlassIconButton {
                                             icon: Translator.speaking
                                                   && Translator.speakingSide === "target"
-                                                  ? "sound-mute" : "sound"
+                                                  ? "stop" : "sound"
                                             label: Translator.speaking
                                                    && Translator.speakingSide === "target"
                                                    ? qsTr("Stop speaking")

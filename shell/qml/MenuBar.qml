@@ -3,6 +3,7 @@ import QtQuick
 import QtQml // Timer/Connections/Shortcut live in QtQml
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Menu bar compatibility layer (Pratik Dec 18): titles follow the
 // FOCUSED app like macOS -- Vision system menu (Vision only;
 // full name lives only in About), then the app name
@@ -849,7 +850,7 @@ Window {
         color: Theme.card; border.color: Theme.hairline; border.width: 1
         Row { id: customRow; anchors.centerIn: parent; spacing: 2
             Item { width: 24; height: 22
-                   SystemIcon { anchors.centerIn: parent; name: "chevron-left"
+                   GlassUI.GlassIcon { anchors.centerIn: parent; name: "chevron-left"
                        width: 15; height: 15
                        color: FocusedApp.canBack ? Theme.text : Theme.muted }
                    Accessible.role: Accessible.Button
@@ -863,7 +864,7 @@ Window {
                            FocusedApp.invokeAction("app:back", -1)
                        onClicked: FocusedApp.invokeAction("app:back", -1) } }
             Item { width: 24; height: 22
-                   SystemIcon { anchors.centerIn: parent; name: "undo"
+                   GlassUI.GlassIcon { anchors.centerIn: parent; name: "undo"
                        width: 15; height: 15
                        color: FocusedApp.canUndo ? Theme.text : Theme.muted }
                    Accessible.role: Accessible.Button
@@ -877,7 +878,7 @@ Window {
                            FocusedApp.invokeAction("app:undo", -1)
                        onClicked: FocusedApp.invokeAction("app:undo", -1) } }
             Item { width: 24; height: 22
-                   SystemIcon { anchors.centerIn: parent; name: "redo"
+                   GlassUI.GlassIcon { anchors.centerIn: parent; name: "redo"
                        width: 15; height: 15
                        color: FocusedApp.canRedo ? Theme.text : Theme.muted }
                    Accessible.role: Accessible.Button
@@ -898,7 +899,7 @@ Window {
                 visible: win.showVpn && System.vpnActive
                 color: Theme.card; border.color: Theme.hairline; border.width: 1
                 Row { anchors.centerIn: parent; spacing: 4
-                    SystemIcon { name: "vpn"; width: 13; height: 13
+                    GlassUI.GlassIcon { name: "vpn"; width: 13; height: 13
                         anchors.verticalCenter: parent.verticalCenter
                         color: Theme.text }
                     Text { id: vpnText
@@ -911,7 +912,7 @@ Window {
                             onDwellActivated:
                                 ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
-            SystemIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: Theme.sidebarIconSize; height: Theme.sidebarIconSize
+            GlassUI.GlassIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: Theme.sidebarIconSize; height: Theme.sidebarIconSize
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.wifiOn ? Theme.text : Theme.muted
                 visible: System.wifiAvailable && win.showWifi
@@ -925,7 +926,7 @@ Window {
                             onDwellActivated:
                                 ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
-            SystemIcon { name: "bluetooth"; width: Theme.sidebarIconSize - 1; height: Theme.sidebarIconSize - 1
+            GlassUI.GlassIcon { name: "bluetooth"; width: Theme.sidebarIconSize - 1; height: Theme.sidebarIconSize - 1
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.bluetoothOn ? Theme.text : Theme.muted
                 visible: System.bluetoothAvailable && win.showBluetooth
@@ -939,7 +940,7 @@ Window {
                             onDwellActivated:
                                 ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
-            SystemIcon { name: System.volumeMuted ? "sound-mute" : "sound"
+            GlassUI.GlassIcon { name: System.volumeMuted ? "sound-mute" : "sound"
                 width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; anchors.verticalCenter: parent.verticalCenter
                 color: Theme.text; visible: System.volume >= 0 && win.showSound
                 Accessible.role: Accessible.Button
@@ -986,7 +987,7 @@ Window {
                 color: hoverBattery.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Row { id: battRow; anchors.centerIn: parent; spacing: 4
-                    SystemIcon { name: "battery"; width: 20; height: 16
+                    GlassUI.GlassIcon { name: "battery"; width: 20; height: 16
                         level: System.battery
                         anchors.verticalCenter: parent.verticalCenter
                         color: System.battery <= 20 ? Theme.danger
@@ -1017,7 +1018,7 @@ Window {
                 Behavior on color { ColorAnimation {
                     duration: Theme.hoverMs } }
                 Row { id: dictRow; anchors.centerIn: parent; spacing: 4
-                    SystemIcon { name: "mic"
+                    GlassUI.GlassIcon { name: "mic"
                         width: Theme.sidebarIconSize
                         height: Theme.sidebarIconSize
                         anchors.verticalCenter: parent.verticalCenter
@@ -1043,7 +1044,7 @@ Window {
                 visible: win.showSearch
                 color: hoverSearch.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "search"
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "search"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverSearch }
                 Accessible.role: Accessible.Button
@@ -1055,7 +1056,7 @@ Window {
             Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
                 color: hoverControlCentre.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "control-centre"
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "control-centre"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverControlCentre }
                 Accessible.role: Accessible.Button
@@ -1067,7 +1068,7 @@ Window {
             Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
                 color: hoverWidgets.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "widgets"
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "widgets"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverWidgets }
                 Accessible.role: Accessible.Button
@@ -1080,7 +1081,7 @@ Window {
                 visible: win.showDisplay
                 color: hoverDisplay.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "display"
+GlassUI.GlassIcon { anchors.centerIn: parent; name: "display"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverDisplay }
                 Accessible.role: Accessible.Button
@@ -1101,7 +1102,7 @@ Window {
                          && Mpris.playbackStatus !== "Stopped"
                 color: hoverNowPlaying.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "music"
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "music"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize
                        color: Mpris.playbackStatus === "Playing"
                               ? Theme.accent : Theme.muted }
@@ -1123,7 +1124,7 @@ Window {
                 visible: win.showA11y
                 color: hoverA11y.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "accessibility"
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "accessibility"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverA11y }
                 Accessible.role: Accessible.Button
@@ -1138,7 +1139,7 @@ Window {
                 visible: win.showNearby
                 color: hoverNearby.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "nearby"
+GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverNearby }
                 Accessible.role: Accessible.Button
@@ -1155,7 +1156,7 @@ Window {
                 visible: win.showStage
                 color: hoverStage.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "stage"
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "stage"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverStage }
                 Accessible.role: Accessible.Button
@@ -1172,7 +1173,7 @@ Window {
                 visible: win.showMirror
                 color: hoverMirror.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "mirror"
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "mirror"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverMirror }
                 Accessible.role: Accessible.Button
@@ -1189,7 +1190,7 @@ Window {
                 visible: win.showBackup
                 color: hoverBackup.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                SystemIcon { anchors.centerIn: parent; name: "backup"
+                GlassUI.GlassIcon { anchors.centerIn: parent; name: "backup"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverBackup }
                 Accessible.role: Accessible.Button
@@ -1229,7 +1230,7 @@ Window {
                 color: hoverFastUser.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Row { id: fastUserRow; anchors.centerIn: parent; spacing: 5
-                    SystemIcon { name: "user"; width: 15; height: 15
+                    GlassUI.GlassIcon { name: "user"; width: 15; height: 15
                         anchors.verticalCenter: parent.verticalCenter
                         visible: win.fastUserStyle === "Icon"
                         color: Theme.text }
@@ -1439,7 +1440,7 @@ Window {
                     Rectangle { anchors.centerIn: parent; width: parent.width - 16
                         height: 1; color: Theme.hairline
                         visible: menuItem.modelData.sep === true }
-                    SystemIcon { anchors.left: parent.left; anchors.leftMargin: 7
+                    GlassUI.GlassIcon { anchors.left: parent.left; anchors.leftMargin: 7
                            anchors.verticalCenter: parent.verticalCenter
                            name: "check"; width: 13; height: 13
                            visible: !menuItem.modelData.sep
@@ -1458,7 +1459,7 @@ Window {
                            color: menuItem.modelData.enabled === false ? Theme.muted
                                 : win.highlight === menuItem.index ? "white" : Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                    SystemIcon { anchors.right: parent.right
+                    GlassUI.GlassIcon { anchors.right: parent.right
                            anchors.rightMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            visible: !!menuItem.modelData.submenu
@@ -1575,7 +1576,7 @@ Window {
                             parts.push(qsTr("Highlighted"))
                         return parts.join(", ") }
                     Accessible.onPressAction: subItem.activate()
-                    SystemIcon { anchors.left: parent.left; anchors.leftMargin: 7
+                    GlassUI.GlassIcon { anchors.left: parent.left; anchors.leftMargin: 7
                            anchors.verticalCenter: parent.verticalCenter
                            name: "check"; width: 13; height: 13
                            visible: subItem.modelData.checked === true

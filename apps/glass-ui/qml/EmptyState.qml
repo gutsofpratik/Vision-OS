@@ -6,8 +6,8 @@ Column {
     spacing: 8; width: 340
     Rectangle { anchors.horizontalCenter: parent.horizontalCenter
         width: 64; height: 64; radius: 32; color: Theme.grouped
-        GlassIcon { visible: root.glyph.length === 0; anchors.centerIn: parent
-            name: root.icon.length > 0 ? root.icon : "info"
+GlassIcon { visible: root.glyph.length === 0; anchors.centerIn: parent
+            name: root.icon.length > 0 ? root.icon : "info"; weight: "regular"
             width: 28; height: 28; color: Theme.muted }
         Text { visible: root.glyph.length > 0; anchors.centerIn: parent
             text: root.glyph; color: Theme.muted; font.pixelSize: Theme.largeTitle } }

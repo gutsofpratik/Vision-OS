@@ -3,6 +3,7 @@ import QtQuick
 import QtQml
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Control Centre, composed to the reference: clear translucent glass
 // panel (~340px, wallpaper through, no grey slab). Row 1: Wi-Fi capsule
 // (blue circle + white glyph when ON, grey OFF, name + status) beside a
@@ -88,72 +89,22 @@ Window {
         Apps.launchExec("glass-settings --pane=" + pane)
     }
 
-    // Original glyphs SystemIcon doesn't carry (nearby/stage/mirror/
-    // airplay/music/transport), drawn on the same 24-unit grid.
-    component Glyph: Canvas {
-        id: glyph
+    // Glyph kinds GlassIcon carries under Vision names
+    // (nearby/stage/mirror/music/transport): thin wrapper keeping the
+    // kind/tint API; rendering is Phosphor via GlassUI.GlassIcon.
+    component Glyph: GlassUI.GlassIcon {
         property string kind: "music"
         property color tint: Theme.text
-        width: 24; height: 24; antialiasing: true
-        onKindChanged: requestPaint()
-        onTintChanged: requestPaint()
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onPaint: {
-            var ctx = getContext("2d")
-            ctx.reset()
-            var s = Math.min(width, height) / 24
-            ctx.scale(s, s)
-            ctx.strokeStyle = glyph.tint
-            ctx.fillStyle = glyph.tint
-            ctx.lineWidth = 2.0
-            ctx.lineCap = "round"
-            ctx.lineJoin = "round"
-            function A(cx, cy, r) { ctx.beginPath()
-                ctx.arc(cx, cy, r, Math.PI * 1.08, Math.PI * 1.92)
-                ctx.stroke() }
-            function RR(x, y, w, h, r) { ctx.beginPath()
-                ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y)
-                ctx.arcTo(x + w, y, x + w, y + r, r)
-                ctx.lineTo(x + w, y + h - r)
-                ctx.arcTo(x + w, y + h, x + w - r, y + h, r)
-                ctx.lineTo(x + r, y + h)
-                ctx.arcTo(x, y + h, x, y + h - r, r)
-                ctx.lineTo(x, y + r)
-                ctx.arcTo(x, y, x + r, y, r); ctx.closePath(); ctx.stroke() }
-            function Tri(x1, y1, x2, y2, x3, y3) { ctx.beginPath()
-                ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.lineTo(x3, y3)
-                ctx.closePath(); ctx.fill() }
-            function D(cx, cy, r) { ctx.beginPath()
-                ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill() }
-            var n = glyph.kind
-            if (n === "nearby") { A(12, 13, 9); A(12, 13, 6); A(12, 13, 3.2)
-                Tri(12, 13.5, 8.8, 20, 15.2, 20) }
-            else if (n === "stage") { RR(9.5, 4.5, 11, 15, 2.6)
-                D(5.2, 8, 1.3); D(5.2, 12, 1.3); D(5.2, 16, 1.3) }
-            else if (n === "mirror") { RR(3.5, 3.5, 12.5, 12.5, 2.6)
-                RR(8, 8, 12.5, 12.5, 2.6) }
-            else if (n === "airplay") { A(12, 11, 8.5); A(12, 11, 5.2)
-                Tri(12, 11.5, 6.8, 20, 17.2, 20) }
-            else if (n === "music") {
-                ctx.beginPath(); ctx.moveTo(9.5, 17.5); ctx.lineTo(9.5, 6)
-                ctx.lineTo(17.5, 4.2); ctx.lineTo(17.5, 15.5); ctx.stroke()
-                D(7.2, 17.8, 2.4); D(15.2, 15.8, 2.4) }
-            else if (n === "prev") { ctx.fillRect(4.5, 6, 2.4, 12)
-                Tri(19.5, 6, 19.5, 18, 10, 12) }
-            else if (n === "next") { ctx.fillRect(17.1, 6, 2.4, 12)
-                Tri(4.5, 6, 4.5, 18, 14, 12) }
-            else if (n === "play") { Tri(8, 5, 8, 19, 19, 12) }
-            else if (n === "pause") { ctx.fillRect(6.5, 5, 3.6, 14)
-                ctx.fillRect(13.9, 5, 3.6, 14) }
-        }
+        name: kind
+        color: tint
+        width: 24; height: 24
     }
 
     // Glyph-only glass circle (connectivity / stage / quick controls).
     // ON = blue filled + white glyph; OFF/unavailable = grey + muted.
     component CircleBtn: Rectangle {
         id: circ
-        property string icon: ""        // SystemIcon name, or…
+        property string icon: ""        // GlassIcon name, or…
         property string glyph: ""       // …original Glyph kind
         property bool on: false
         property bool available: true
@@ -237,7 +188,8 @@ Window {
             Behavior on scale { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
-            SystemIcon { visible: circ.icon !== ""; name: circ.icon
+            GlassUI.GlassIcon { visible: circ.icon !== ""; name: circ.icon
+                weight: circ.on && circ.available ? "fill" : "bold"
                 anchors.centerIn: parent
                 width: circ.width * 0.42; height: circ.height * 0.42
                 color: circ.glyphColor }
@@ -360,7 +312,8 @@ Window {
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-            SystemIcon { anchors.centerIn: parent; name: tile.icon
+            GlassUI.GlassIcon { anchors.centerIn: parent; name: tile.icon
+                   weight: tile.on && tile.available ? "fill" : "bold"
                    width: 21; height: 21
                    color: tile.on && tile.available ? "white"
                           : (tile.available ? Theme.text : Theme.muted) } }
@@ -746,7 +699,7 @@ Window {
                             Keys.onSpacePressed: win.view = "display"
                             Keys.onReturnPressed: win.view = "display"
                             Keys.onEnterPressed: win.view = "display"
-                            SystemIcon { anchors.centerIn: parent
+                            GlassUI.GlassIcon { anchors.centerIn: parent
                                 name: "chevron-down"; width: 13; height: 13
                                 color: Theme.muted }
                             HoverHandler { id: dispExpandHover }
@@ -809,7 +762,7 @@ Window {
                             Keys.onSpacePressed: win.view = "sound"
                             Keys.onReturnPressed: win.view = "sound"
                             Keys.onEnterPressed: win.view = "sound"
-                            SystemIcon { anchors.centerIn: parent
+                            GlassUI.GlassIcon { anchors.centerIn: parent
                                 name: "chevron-down"; width: 13; height: 13
                                 color: Theme.muted }
                             HoverHandler { id: sndExpandHover }
@@ -818,7 +771,7 @@ Window {
                                 onClicked: win.view = "sound" } }
                         SliderLike { id: volSlider
                             anchors.left: parent.left; anchors.leftMargin: 16
-                            anchors.right: airplayBtn.left; anchors.rightMargin: 10
+                            anchors.right: mirrorBtn.left; anchors.rightMargin: 10
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 7
                             label: System.volumeMuted ? "Sound volume, muted"
                                                        : "Sound volume"
@@ -834,11 +787,11 @@ Window {
                             onLeadingClicked: win.status =
                                 System.setMuted(!System.volumeMuted)
                                 ? "" : "Sound couldn't change" }
-                        CircleBtn { id: airplayBtn; width: 34; height: 34
+                        CircleBtn { id: mirrorBtn; width: 34; height: 34
                             anchors.right: parent.right; anchors.rightMargin: 12
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-                            glyph: "airplay"; checkable: false
-                            name: "AirPlay and mirroring options"
+                            glyph: "mirror"; checkable: false
+                            name: "Screen mirroring options"
                             description: "Screen mirroring isn't available yet"
                             onClicked: win.view = "cast" }
                     }
@@ -956,7 +909,7 @@ Window {
                             Keys.onSpacePressed: win.view = "main"
                             Keys.onReturnPressed: win.view = "main"
                             Keys.onEnterPressed: win.view = "main"
-                            SystemIcon { anchors.centerIn: parent
+                            GlassUI.GlassIcon { anchors.centerIn: parent
                                 name: "chevron-left"; width: 16; height: 16
                                 color: Theme.text }
                             HoverHandler { id: backHover }

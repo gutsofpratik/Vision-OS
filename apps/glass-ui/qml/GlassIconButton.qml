@@ -29,6 +29,7 @@ Rectangle {
     Keys.onReturnPressed: if (root.enabled) root.clicked()
     Keys.onEnterPressed: if (root.enabled) root.clicked()
     GlassIcon { anchors.centerIn: parent; name: root.icon
+                weight: root.selected ? "fill" : "bold"
                 width: Theme.iconGlyph; height: Theme.iconGlyph
                 color: !root.enabled ? Theme.disabledText
                      : root.selected ? Theme.accent : Theme.text }

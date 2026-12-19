@@ -56,6 +56,7 @@ Rectangle {
                 border.width: 2; border.color: Theme.accent
                 visible: root.activeFocus }
     GlassIcon { visible: root.icon.length > 0; name: root.icon
+        weight: root.selected ? "fill" : "bold"
         anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
         anchors.verticalCenter: parent.verticalCenter
         width: Theme.sidebarGlyph; height: Theme.sidebarGlyph

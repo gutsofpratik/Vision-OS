@@ -1,5 +1,6 @@
 import QtQuick
 import GlassShell
+import GlassUI as GlassUI
 // Reference slider (Control Centre Display/Sound cards): small glyph
 // left, thick filled track, oval white knob, large glyph right — all
 // inside the caller's card. `value` is the bound backend input; `shown`
@@ -125,12 +126,12 @@ Item {
     }
     onEnabledChanged: if (!root.enabled) root.dwellCancel()
     onVisibleChanged: if (!root.visible) root.dwellCancel()
-    SystemIcon { id: smallIcon; visible: root.icon !== ""; name: root.icon
+    GlassUI.GlassIcon { id: smallIcon; visible: root.icon !== ""; name: root.icon
         width: 15; height: 15
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         color: Theme.text }
-    SystemIcon { visible: root.iconRight !== ""; name: root.iconRight
+    GlassUI.GlassIcon { visible: root.iconRight !== ""; name: root.iconRight
         width: 21; height: 21
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
