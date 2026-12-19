@@ -50,6 +50,16 @@ systemctl enable cups.service
 systemctl enable power-profiles-daemon.service
 # .local/mDNS + AirPrint/cast discovery; resolved for resolvectl rows.
 systemctl enable avahi-daemon.service
+# WWAN + disks + user accounts: packages are installed for Settings
+# rows (modemmanager/accountsservice/udisks2 in packages.x86_64) but
+# nothing enabled them, so the panes read them as not running until
+# a D-Bus call happened to activate them. All three units ship an
+# [Install] section (udisks2/accounts-daemon want graphical.target),
+# so enable is safe under set -e. geoclue stays D-Bus-activated only
+# (its unit has no [Install]; enabling it would fail the build).
+systemctl enable ModemManager.service
+systemctl enable udisks2.service
+systemctl enable accounts-daemon.service
 systemctl enable systemd-resolved.service
 # Keep the shipped mirrorlist fresh; without this the live system
 # keeps the single geo mirror forever.
