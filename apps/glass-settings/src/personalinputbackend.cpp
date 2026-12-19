@@ -1533,6 +1533,30 @@ void PersonalInputBackend::readAll() {
             m_airplayRequirePin =
                 exec.contains(QStringLiteral(" -pin"));
         }
+        // Verification codes: entries in the Passwords vault
+        // carrying a TOTP secret. Count only; no secret or code
+        // is read into Settings.
+        {
+            const QString path = QStandardPaths::writableLocation(
+                                     QStandardPaths::GenericDataLocation)
+                + QStringLiteral("/GlassOS/glass-passwords/"
+                                 "vault.json");
+            QFile f(path);
+            int n = 0;
+            if (f.open(QIODevice::ReadOnly)) {
+                const QJsonDocument doc =
+                    QJsonDocument::fromJson(f.readAll());
+                if (doc.isArray())
+                    for (const QJsonValue& v : doc.array())
+                        if (!v.toObject()
+                                 .value(QStringLiteral("totp"))
+                                 .toString().isEmpty())
+                            ++n;
+            }
+            m_verificationCodes = n == 0
+                ? tr("None yet — add one in Passwords")
+                : tr("%1 in Passwords").arg(n);
+        }
         m_airplayReceiver = false;
         if (QFile::exists(airplayUnitPath())) {
             QString out, err;
