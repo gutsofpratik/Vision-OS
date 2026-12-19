@@ -44,6 +44,8 @@ Canvas {
             ctx.lineTo(x, y + r); ctx.arcTo(x, y, x + r, y, r); ctx.closePath(); ctx.stroke() }
         var n = root.name
         if (n === "search") { C(11, 11, 6.5); L(15.8, 15.8, 20.5, 20.5) }
+        else if (n === "mic") { RR(9, 3, 6, 11, 3);
+            A(12, 11, 6.5, 0, Math.PI); L(12, 17.5, 12, 21); L(8.5, 21, 15.5, 21) }
         else if (n === "control-centre") { RR(3, 6, 18, 4.6, 2.3); D(16, 8.3, 1.7);
             RR(3, 13.4, 18, 4.6, 2.3); D(8, 15.7, 1.7) }
         else if (n === "widgets") { RR(3.5, 3.5, 7.5, 7.5, 2.2); RR(13, 3.5, 7.5, 7.5, 2.2);
