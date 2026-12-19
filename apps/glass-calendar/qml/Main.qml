@@ -18,6 +18,7 @@ GlassWindow {
     visible: true; title: qsTr("Calendar")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
+        win.alertDaemonOn = Calendar.alertDaemonRunning()
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
@@ -104,6 +105,54 @@ GlassWindow {
     property bool showSuggestions: true
     property bool onMyMacOpen: true
     property string alertChoice: "None"
+    // Real alerts (alertMinutes in the backend, fired by the
+    // glass-calendard daemon as notifications). The picker labels
+    // match Calendar.alertLabel(); imported offsets outside this
+    // list (e.g. "2 hours before") still parse back on save.
+    readonly property var alertOptions: ["None", "At time of event",
+        "5 minutes before", "15 minutes before", "30 minutes before",
+        "1 hour before", "1 day before"]
+    property bool alertDaemonOn: false
+    function alertMinutesFor(choice) {
+        var fixed = { "None": -1, "At time of event": 0,
+                      "5 minutes before": 5, "15 minutes before": 15,
+                      "30 minutes before": 30, "1 hour before": 60,
+                      "1 day before": 1440 }
+        if (fixed[choice] !== undefined) return fixed[choice]
+        var m = /^(\d+) (minute|hour|day)s? before$/.exec(choice)
+        if (!m) return -1
+        var n = parseInt(m[1])
+        return m[2] === "day" ? n * 1440 : m[2] === "hour" ? n * 60 : n
+    }
+    function alertStatusText() {
+        return win.alertDaemonOn
+            ? qsTr("Alerts arrive as notifications, even when Calendar is closed. All-day alerts anchor at 9:00 AM.")
+            : qsTr("The alert service (glass-calendard) isn't running, so alerts won't fire until it starts. All-day alerts anchor at 9:00 AM.")
+    }
+    // Pre-alert builds saved "Alert: …" as a notes line. Opening
+    // such an event preselects that alert and drops the note line,
+    // so saving converts it to a real alert instead of guessing
+    // silently at load time.
+    function stripLegacyAlert(notes) {
+        var nl = notes.indexOf("\n")
+        var first = nl >= 0 ? notes.substring(0, nl) : notes
+        var rest = nl >= 0 ? notes.substring(nl + 1) : ""
+        var parts = first.split(" · ")
+        for (var i = 0; i < parts.length; i++) {
+            if (parts[i].indexOf("Alert: ") === 0) {
+                var label = parts[i].substring(7)
+                if (win.alertOptions.indexOf(label) > 0) {
+                    parts.splice(i, 1)
+                    var head = parts.join(" · ")
+                    return { choice: label,
+                             notes: head.length > 0
+                                 ? head + (rest.length > 0 ? "\n" + rest : "")
+                                 : rest }
+                }
+            }
+        }
+        return { choice: "", notes: notes }
+    }
     property string repeatChoice: "Never"
     // Recurrence detail (real RRULE in the backend, not a note):
     property int repeatInterval: 1
@@ -135,7 +184,8 @@ GlassWindow {
     property string pendingDeleteId: ""
     property int nowTick: 0
     Timer { interval: 60000; running: true; repeat: true
-            onTriggered: win.nowTick++ }
+            onTriggered: { win.nowTick++
+                           win.alertDaemonOn = Calendar.alertDaemonRunning() } }
 
     readonly property var calendars: [
         { key: "blue",   name: qsTr("Calendar"), hex: "#0a84ff" },
@@ -417,8 +467,18 @@ GlassWindow {
                                                    evEndDate.text)
         evStart.text = ev.time || "09:00"
         evEnd.text = ev.endTime || "10:00"
-        evLocation.text = ev.location || ""; evNotes.text = ev.notes || ""
-        insNotes.text = ev.notes || ""; insEvNotes.text = ev.notes || ""
+        win.alertDaemonOn = Calendar.alertDaemonRunning()
+        win.alertChoice = Calendar.alertLabel(
+            ev.alertMinutes === undefined ? -1 : ev.alertMinutes) || "None"
+        var notes = ev.notes || ""
+        if (win.alertChoice === "None") {
+            var legacy = win.stripLegacyAlert(notes)
+            if (legacy.choice.length > 0) {
+                win.alertChoice = legacy.choice; notes = legacy.notes
+            }
+        }
+        evLocation.text = ev.location || ""; evNotes.text = notes
+        insNotes.text = notes; insEvNotes.text = notes
         insInvitees.text = ""
         win.remDateOn = true; win.remTimeOn = !!ev.time
         if (win.viewMode === "day") { win.inspectorOpen = true; insTitle.forceActiveFocus() }
@@ -433,13 +493,15 @@ GlassWindow {
                 win.editorAllDay ? "" : evEnd.text,
                 evLocation.text, evNotes.text, win.editorColor,
                 rrule, win.editorExdates, win.editScope,
-                win.editingOccurrenceDate, evEndDate.text)
+                win.editingOccurrenceDate, evEndDate.text,
+                win.alertMinutesFor(win.alertChoice))
         else
             ok = Calendar.addEventEx(evTitle.text, evDate.text,
                 win.editorAllDay ? "" : evStart.text,
                 win.editorAllDay ? "" : evEnd.text,
                 evLocation.text, evNotes.text, win.editorColor,
-                rrule, win.editorExdates, evEndDate.text).length > 0
+                rrule, win.editorExdates, evEndDate.text,
+                win.alertMinutesFor(win.alertChoice)).length > 0
         if (ok) { win.selectDate(evDate.text); editor.close(); win.inspectorOpen = false }
     }
     function askDelete() {
@@ -458,7 +520,7 @@ GlassWindow {
             meta = "[Reminder] Priority: " + win.remPriority + "\n"
         else {
             var bits = ""
-            if (win.alertChoice !== "None") bits += "Alert: " + win.alertChoice + " · "
+            // Alert is a real backend field now, not a notes line.
             if (win.travelChoice !== "None") bits += "Travel: " + win.travelChoice + " · "
             if (insInvitees.text.trim().length > 0)
                 bits += "Invitees: " + insInvitees.text.trim() + " · "
@@ -1846,9 +1908,7 @@ GlassWindow {
                                 onToggled: value => win.editorAllDay = value } }
                         Repeater { model: [
                                 { label: qsTr("Alert"), prop: "alertChoice",
-                                  opts: ["None","At time of event","5 minutes before",
-                                         "15 minutes before","30 minutes before",
-                                         "1 hour before","1 day before"] },
+                                  opts: win.alertOptions },
                                 { label: qsTr("Repeat"), prop: "repeatChoice",
                                   opts: ["Never","Daily","Weekly","Monthly","Yearly"] },
                                 { label: qsTr("Travel Time"), prop: "travelChoice",
@@ -2039,7 +2099,7 @@ GlassWindow {
                                 color: Theme.muted; font.family: Theme.font
                                 font.pixelSize: Theme.caption } }
                         Text { width: parent.width; wrapMode: Text.Wrap
-                            text: qsTr("Alerts are saved as a note only — they need a daemon (backend-pending). Repeat creates real occurrences.")
+                            text: win.alertStatusText()
                             color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.caption } } }
                 GlassPanel { visible: win.editorType === "event"
                     width: parent.width; radius: 14; color: Theme.capsule; border.width: 0; height: 48
@@ -2283,7 +2343,7 @@ GlassWindow {
     GlassSheet {
         id: editor
         title: win.editingId.length > 0 ? qsTr("Edit event") : qsTr("New event")
-        sheetWidth: 500; sheetHeight: 700
+        sheetWidth: 500; sheetHeight: 720
         Column { width: parent.width; spacing: 12
             Field { id: evTitle; width: parent.width
                     placeholder: qsTr("Event title")
@@ -2426,8 +2486,39 @@ GlassWindow {
                             evEndDate.text = Calendar.addDays(
                                 evDate.text, win.editingSpanDays) } } } }
             Column { width: parent.width; spacing: 6
+                Row { width: parent.width; spacing: 10
+                    Text { width: 44; height: 26
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Alert"); color: Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 180; height: 26; radius: 8
+                        color: sheetAlertArea.containsMouse
+                               ? Theme.selection : Theme.capsule
+                        Text { anchors.centerIn: parent
+                            text: win.alertChoice
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: 12; elide: Text.ElideRight
+                            width: parent.width - 16
+                            horizontalAlignment: Text.AlignHCenter }
+                        MouseArea { id: sheetAlertArea; anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: win.openPicker(sheetAlertArea.parent,
+                                "alertChoice",
+                                win.pickerOpts(win.alertOptions)) }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Alert") }
+                    Text { width: parent.width - 254
+                        anchors.verticalCenter: parent.verticalCenter
+                        wrapMode: Text.Wrap
+                        text: win.alertDaemonOn
+                              ? qsTr("Fires as a notification, even when Calendar is closed.")
+                              : qsTr("Alert service isn't running — alerts won't fire.")
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.caption } } }
+            Column { width: parent.width; spacing: 6
                 SectionLabel { text: qsTr("Notes") }
-                Rectangle { width: parent.width; height: 76
+                Rectangle { width: parent.width; height: 60
                             radius: 14; color: Theme.capsule
                             border.color: evNotes.activeFocus
                                           ? Theme.accent : Theme.hairline
