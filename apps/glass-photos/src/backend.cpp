@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "audiodescription.h"
+#include "duplicates.h"
 #include "exif.h"
 #include "glassa11y.h"
 #include "livetext.h"
@@ -164,6 +165,14 @@ void PhotosBackend::refresh() {
         m_status = QStringLiteral("Showing the first 5,000 photos — this library is larger than Photos can list yet.");
     else
         m_status = QStringLiteral("%1 photos").arg(m_all.size());
+    // The library just changed under any finished duplicate
+    // scan: mark it stale so the Duplicates view rescans
+    // instead of offering merges from old data. (Merge also
+    // re-hashes, so this is freshness, not the safety net.)
+    if (m_duplicatesState == QStringLiteral("done")) {
+        m_duplicatesState = QStringLiteral("stale");
+        emit duplicatesChanged();
+    }
     setAlbum(m_album);
 }
 void PhotosBackend::setAlbum(const QString& albumPath) {
@@ -949,4 +958,204 @@ bool PhotosBackend::speakDescription(const QString& path) {
             return QProcess::startDetached(exe, {text.left(500)});
     }
     return false;
+}
+
+// --- Duplicates ------------------------------------------------------
+// Utilities > Duplicates: exact byte-for-byte copies only
+// (src/duplicates.*, SHA-256 after a size-collision pass). The
+// scan hashes off the UI thread and can be cancelled; merging a
+// group re-hashes every extra against the keeper first, so a
+// copy edited after the scan is refused rather than trashed on
+// stale evidence. Similar-but-not-identical photos (resized,
+// recompressed, edited) are never flagged and the UI says so.
+void PhotosBackend::scanDuplicates() {
+    if (m_duplicatesState == QStringLiteral("scanning")
+            || m_duplicatesState == QStringLiteral("done"))
+        return;
+    startDuplicateScan();
+}
+void PhotosBackend::rescanDuplicates() {
+    if (m_duplicatesState == QStringLiteral("scanning")) return;
+    startDuplicateScan();
+}
+void PhotosBackend::cancelDuplicates() {
+    if (m_duplicatesState != QStringLiteral("scanning")) return;
+    if (m_duplicatesCancel) m_duplicatesCancel->store(true);
+    ++m_duplicatesGeneration; // the thread's result drops out
+    m_duplicatesState = QStringLiteral("idle");
+    m_duplicatesDetail.clear();
+    emit duplicatesChanged();
+}
+void PhotosBackend::startDuplicateScan() {
+    if (m_all.isEmpty()) refresh(); // first entry before a refresh
+    const QStringList paths = m_all;
+    const QStringList favourites = m_favourites;
+    const int generation = ++m_duplicatesGeneration;
+    auto cancel = std::make_shared<std::atomic_bool>(false);
+    m_duplicatesCancel = cancel;
+    m_duplicatesState = QStringLiteral("scanning");
+    m_duplicateGroups.clear();
+    m_duplicateExtraCount = 0;
+    m_duplicateReclaimable.clear();
+    m_duplicatesDetail = paths.isEmpty()
+        ? QStringLiteral("No photos in Pictures to scan.")
+        : QStringLiteral("Scanning %1 for exact copies…")
+              .arg(photosNoun(paths.size()));
+    emit duplicatesChanged();
+    QPointer<PhotosBackend> self(this);
+    QThread* worker = QThread::create([self, generation, paths,
+                                       favourites, cancel] {
+        const auto result = GlassDuplicates::findExactDuplicates(
+            paths, [cancel] { return cancel->load(); });
+        const QLocale locale;
+        QVariantList groups;
+        for (const auto& group : result.groups) {
+            const QString keeper =
+                GlassDuplicates::suggestedKeeper(group.paths,
+                                                 favourites);
+            QStringList extras = group.paths;
+            extras.removeAll(keeper);
+            groups.append(QVariantMap{
+                {QStringLiteral("paths"), group.paths},
+                {QStringLiteral("keeper"), keeper},
+                {QStringLiteral("extras"), extras},
+                {QStringLiteral("count"), group.paths.size()},
+                {QStringLiteral("sizeLabel"),
+                 locale.formattedDataSize(group.sizeBytes)},
+                {QStringLiteral("reclaimableLabel"),
+                 locale.formattedDataSize(group.reclaimableBytes())}});
+        }
+        QString detail;
+        if (result.scanned == 0)
+            detail = QStringLiteral("No photos in Pictures to scan.");
+        else if (result.groups.isEmpty())
+            detail = QStringLiteral(
+                         "Scanned %1. No exact duplicates — resized "
+                         "or edited copies aren't flagged.")
+                         .arg(photosNoun(result.scanned));
+        else
+            detail = QStringLiteral(
+                         "Scanned %1 · exact copies only (resized or "
+                         "edited versions aren't flagged).")
+                         .arg(photosNoun(result.scanned));
+        if (result.unreadable > 0)
+            detail += QStringLiteral(" %1 could not be read and "
+                                     "were skipped.")
+                          .arg(photosNoun(result.unreadable));
+        const QString reclaimable =
+            locale.formattedDataSize(result.reclaimableBytes);
+        if (!self) return;
+        QMetaObject::invokeMethod(
+            self,
+            [self, generation, groups, detail, reclaimable,
+             extraCount = result.extraCount,
+             cancelled = result.cancelled] {
+                if (!self
+                        || generation != self->m_duplicatesGeneration
+                        || cancelled)
+                    return; // superseded/cancelled: claim nothing
+                self->m_duplicatesState = QStringLiteral("done");
+                self->m_duplicateGroups = groups;
+                self->m_duplicateExtraCount = extraCount;
+                self->m_duplicateReclaimable = reclaimable;
+                self->m_duplicatesDetail = detail;
+                emit self->duplicatesChanged();
+            },
+            Qt::QueuedConnection);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+}
+QVariantMap PhotosBackend::mergeDuplicateGroup(
+        const QString& keeper, const QStringList& extrasIn) {
+    cancelDuplicates(); // a scan must not land pre-merge results
+    QStringList extras = GlassSelection::dedupe(extrasIn);
+    extras.removeAll(keeper); // the keeper is never trashed
+    auto result = [](int trashed, int failed, int missing,
+                     int changedCount, bool transferred,
+                     const QStringList& succeeded) {
+        return QVariantMap{
+            {QStringLiteral("trashed"), trashed},
+            {QStringLiteral("failed"), failed},
+            {QStringLiteral("missing"), missing},
+            {QStringLiteral("changed"), changedCount},
+            {QStringLiteral("favouriteTransferred"), transferred},
+            {QStringLiteral("succeeded"), succeeded}};
+    };
+    const QFileInfo keeperInfo(keeper);
+    const QString keeperHash = keeperInfo.isFile()
+        ? GlassDuplicates::sha256OfFile(keeper, keeperInfo.size())
+        : QString();
+    if (keeperHash.isEmpty() || extras.isEmpty()) {
+        m_status = extras.isEmpty()
+            ? QStringLiteral("nothing to merge — no extra copies "
+                             "were given.")
+            : QStringLiteral("could not merge — the copy to keep "
+                             "is missing or unreadable, so nothing "
+                             "was trashed.");
+        emit changed();
+        return result(0, 0, 0, 0, false, {});
+    }
+    int trashed = 0, failed = 0, missing = 0, changedCount = 0;
+    bool favouriteOnTrashed = false;
+    QStringList succeeded;
+    for (const QString& extra : extras) {
+        const QFileInfo info(extra);
+        if (!info.isFile()) { ++missing; continue; }
+        // Re-prove identity right now: same size and same hash
+        // as the keeper. Anything else was edited (or replaced)
+        // since the scan and stays exactly where it is.
+        if (info.size() != keeperInfo.size()
+                || GlassDuplicates::sha256OfFile(extra, info.size())
+                       != keeperHash) {
+            ++changedCount;
+            continue;
+        }
+        QString trashedPath;
+        if (QFile::moveToTrash(extra, &trashedPath)) {
+            ++trashed;
+            succeeded.append(extra);
+            if (m_favourites.contains(extra))
+                favouriteOnTrashed = true;
+            m_favourites.removeAll(extra);
+        } else {
+            ++failed;
+        }
+    }
+    // macOS merge keeps the metadata: here that is the
+    // favourite flag, transferred to the surviving copy.
+    const bool transferred = favouriteOnTrashed
+        && !m_favourites.contains(keeper);
+    if (transferred) m_favourites.append(keeper);
+    const bool saved = (trashed == 0 && !transferred)
+        || saveFavourites();
+    QString message = trashed > 0
+        ? QStringLiteral("kept 1 copy and moved %1 to the trash.")
+              .arg(trashed == 1 ? QStringLiteral("1 duplicate")
+                                 : QStringLiteral("%1 duplicates")
+                                       .arg(trashed))
+        : QStringLiteral("nothing moved to the trash.");
+    if (transferred)
+        message += QStringLiteral(
+            " The favourite mark moved to the kept copy.");
+    if (changedCount > 0)
+        message += QStringLiteral(
+                       " Kept %1 that changed since the scan.")
+                       .arg(photosNoun(changedCount));
+    if (failed > 0)
+        message += QStringLiteral(
+                       " %1 could not be moved — nothing was "
+                       "deleted for those.").arg(photosNoun(failed));
+    if (missing > 0)
+        message += QStringLiteral(" %1 no longer exist(s).")
+                       .arg(photosNoun(missing));
+    if (!saved)
+        message += QStringLiteral(
+            " Favourites could not be updated on disk.");
+    refresh(); // marks the scan stale; the view rescans
+    m_status = message;
+    emit changed();
+    if (trashed > 0) scanDuplicates();
+    return result(trashed, failed, missing, changedCount, transferred,
+                  succeeded);
 }
