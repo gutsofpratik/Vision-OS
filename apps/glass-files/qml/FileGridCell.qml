@@ -1,0 +1,160 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import GlassUI
+// One Icons/Gallery cell, shared by both views and by their
+// grouped (sectioned) layouts: thumbnail or drawn icon, name
+// below, tag dots, selection, context menu, drag out, folder
+// drop + spring-loading. The owning view supplies itself as
+// `view` (selection, press/click grammar, drop handler and
+// spring loader live there, identical for every layout) and the
+// cell's row in the pane model; size and thumbnail geometry are
+// the only differences between Icons and Gallery.
+Rectangle {
+    id: cell
+    required property var view
+    required property int row
+    required property string name
+    required property string path
+    required property bool isDir
+    required property bool isImage
+    required property string suffix
+    required property string kind
+    required property var tags
+    property int thumbHeight: 56
+    property int iconSize: 52
+    property int contentMargin: 6
+    property int contentSpacing: 4
+    property int imageFillMode: Image.PreserveAspectFit
+    property int sourceWidth: 192
+    property int sourceHeight: 112
+    radius: 12
+    color: view.selectedRows.indexOf(cell.row) >= 0
+           ? (view.paneActive ? Theme.selection
+                              : Theme.sidebarSelection)
+           : (area.containsMouse ? Theme.hover : "transparent")
+    border.width: folderDrop.containsDrag ? 2 : 0
+    border.color: Theme.accent
+    opacity: dragHandler.active ? 0.55 : 1
+    Behavior on opacity { NumberAnimation {
+        duration: Theme.fadeMs
+        easing.type: Easing.OutCubic } }
+    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+    scale: area.pressed ? 0.97 : 1
+    Behavior on scale { NumberAnimation {
+        duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+    Column { anchors.fill: parent
+        anchors.margins: cell.contentMargin
+        spacing: cell.contentSpacing
+        Item { width: parent.width; height: cell.thumbHeight
+            Image { anchors.fill: parent; visible: cell.isImage
+                source: cell.isImage
+                        ? cell.view.model.fileUrl(cell.path) : ""
+                asynchronous: true; cache: true
+                fillMode: cell.imageFillMode
+                sourceSize.width: cell.sourceWidth
+                sourceSize.height: cell.sourceHeight }
+            FileIcon { anchors.centerIn: parent
+                visible: !cell.isImage
+                width: cell.iconSize; height: cell.iconSize
+                name: cell.name; suffix: cell.suffix
+                kind: cell.kind; isDir: cell.isDir } }
+        Text { width: parent.width; text: cell.name
+            color: Theme.text
+            font.family: Theme.font; font.pixelSize: Theme.subhead
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideMiddle; maximumLineCount: 2
+            wrapMode: Text.Wrap }
+        TagDots { anchors.horizontalCenter: parent.horizontalCenter
+            tags: cell.tags } }
+    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: mouse => {
+            if (mouse.button === Qt.LeftButton)
+                cell.view.pressRow(cell.row, mouse.modifiers)
+            else cell.view.paneActivated() }
+        onClicked: mouse => {
+            if (mouse.button === Qt.RightButton) {
+                if (cell.view.selectedRows.indexOf(cell.row) < 0)
+                    cell.view.clickRow(cell.row, 0)
+                const p = cell.mapToItem(null, mouse.x, mouse.y)
+                cell.view.contextRequested(cell.row, p.x, p.y)
+            } else cell.view.releaseRow(cell.row) }
+        onDoubleClicked: cell.view.model.openIndex(cell.row) }
+    DragHandler { id: dragHandler; target: null
+        acceptedButtons: Qt.LeftButton; dragThreshold: 10
+        grabPermissions: PointerHandler.CanTakeOverFromItems
+            | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+        onActiveChanged: {
+            cell.view.dragging = active
+            if (active) { cell.view.paneActivated()
+                          cell.view.suppressClick = true } } }
+    Drag.active: dragHandler.active
+    Drag.dragType: Drag.Automatic
+    Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
+    Drag.proposedAction: view.dragForceCopy ? Qt.CopyAction
+                                            : Qt.MoveAction
+    Drag.keys: ["text/uri-list", "application/x-vision-files"]
+    Drag.mimeData: view.dragMime(cell.row)
+    Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
+    DropArea { id: folderDrop; anchors.fill: parent
+        enabled: cell.isDir; keys: ["text/uri-list"]
+        // Hover counted once per entry and released on exit,
+        // drop, or delegate destruction: springing navigates
+        // the pane and destroys this delegate mid-drag, and
+        // onExited may never fire -- a stuck count would keep
+        // the pane background DropArea disabled for good.
+        property bool hoverCounted: false
+        function endHover() {
+            if (hoverCounted) {
+                hoverCounted = false
+                cell.view.folderDropHover =
+                    Math.max(0, cell.view.folderDropHover - 1) } }
+        Component.onDestruction: {
+            endHover()
+            if (cell.view.springLoader)
+                cell.view.springLoader.disarm(cell.path,
+                                              cell.view.model) }
+        onExited: {
+            endHover()
+            if (cell.view.springLoader)
+                cell.view.springLoader.disarm(cell.path,
+                                              cell.view.model) }
+        onEntered: drag => {
+            if (!hoverCounted) {
+                hoverCounted = true; cell.view.folderDropHover++ }
+            const a = cell.view.dropHandler
+                ? cell.view.dropHandler("probe", drag, cell.path,
+                                        cell.view.model)
+                : ""
+            if (a.length > 0) {
+                drag.accept(a === "move" ? Qt.MoveAction
+                                         : Qt.CopyAction)
+                // Accepted folder: spring-load after the delay.
+                if (cell.view.springLoader)
+                    cell.view.springLoader.arm(cell.path,
+                                               cell.view.model)
+            } else drag.accepted = false }
+        onDropped: drop => {
+            endHover()
+            if (cell.view.springLoader)
+                cell.view.springLoader.commit()
+            const a = cell.view.dropHandler
+                ? cell.view.dropHandler("drop", drop, cell.path,
+                                        cell.view.model)
+                : ""
+            if (a.length > 0)
+                drop.accept(a === "move" ? Qt.MoveAction
+                                         : Qt.CopyAction)
+            else drop.accepted = false } }
+    SpringProgress {
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: 8; anchors.rightMargin: 8
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 3
+        delayMs: cell.view.springLoader
+                 ? cell.view.springLoader.delayMs : 700
+        active: cell.view.springLoader !== null
+                && cell.view.springLoader.armed
+                && cell.view.springLoader.pendingPath === cell.path
+                && cell.view.springLoader.pendingModel
+                   === cell.view.model }
+}
