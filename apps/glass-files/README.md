@@ -186,3 +186,18 @@ Group by Kind preset. Still missing: sharing, spring-loaded
 folders, disk-wide tag scan, group-by-tags/date-added (no
 per-file tag reads in the sort comparator; birth time is not
 tracked), group headers in Icons/Gallery.
+
+Sharing & Permissions (Dec 19, 2026, app-depth chunk): the
+inspector gains Finder's Get Info section — Owner, Group, Mode
+(symbolic + octal from a fresh stat), and Owner/Group/Everyone
+rows with Finder access words (Read & Write / Read only / Write
+only / No Access) plus Read/Write/Execute toggle chips. Toggles
+are real chmod via `setPermissionForRow`, preserving every other
+bit including setuid/setgid/sticky (src/permissions.* owns the bit
+rules), verified by re-stat, with the exact OS error on failure.
+Symlinks are refused (chmod would hit the target) and non-owned
+items show who can change them; chips are keyboard-focusable
+checkboxes. Harness: tests/run-permissions-test.sh (31 checks).
+Still missing: sharing, spring-loaded folders, disk-wide tag scan,
+group-by-tags/date-added, group headers in Icons/Gallery, ACLs
+(POSIX mode only).
