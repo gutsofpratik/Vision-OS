@@ -1,0 +1,4 @@
+# Vision OS: alarms must fire without Clock open, so the daemon is
+# enabled by default in every user session. Users can still opt out
+# per-account: systemctl --user disable glass-alarmd.service
+enable glass-alarmd.service
