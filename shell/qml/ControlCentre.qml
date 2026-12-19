@@ -516,7 +516,7 @@ Window {
                         Rectangle { id: nowPlaying
                             width: parent.width - leftTop.width - 10
                             height: leftTop.height
-                            radius: 24; color: Theme.card
+                            radius: Theme.radius; color: Theme.card
                             border.color: nowPlaying.activeFocus
                                 ? Theme.focusRing : Theme.hairline
                             border.width: nowPlaying.activeFocus ? 2 : 1
@@ -540,7 +540,7 @@ Window {
                                         "This player can't play or pause"
                                 } else { ShellState.closeOverlays()
                                          Apps.launchExec("glass-music") } }
-                            GlassEdge { anchors.fill: parent; radius: 24 }
+                            GlassEdge { anchors.fill: parent; radius: Theme.radius }
                             Column { anchors.fill: parent; anchors.margins: 14
                                      spacing: 7
                                 Rectangle { width: 46; height: 46; radius: 11
@@ -892,7 +892,7 @@ Window {
                         transform: Translate { y: (1 - win.stage(5)) * 12 }
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: editText.implicitWidth + 28; height: 30
-                        radius: 15; color: editHover.hovered
+                        radius: Theme.radiusButton; color: editHover.hovered
                                               ? Theme.cardHover : Theme.card
                         border.color: editBtn.activeFocus ? Theme.focusRing
                                                           : Theme.hairline
