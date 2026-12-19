@@ -630,13 +630,19 @@ GlassWindow {
                            cursorShape: Qt.PointingHandCursor
                            onClicked: Disks.cancelAction() } } }
 
-    Shortcut { sequence: "Down"; onActivated: win.moveSelection(1) }
-    Shortcut { sequence: "Up"; onActivated: win.moveSelection(-1) }
+    Shortcut { sequence: "Down"; enabled: !volumeMenu.shown
+               onActivated: win.moveSelection(1) }
+    Shortcut { sequence: "Up"; enabled: !volumeMenu.shown
+               onActivated: win.moveSelection(-1) }
     Shortcut { sequence: "Ctrl+R"; onActivated: Disks.refresh() }
     Shortcut { sequence: "Ctrl+I"
                onActivated: win.infoVisible = !win.infoVisible }
     Shortcut { sequence: "Return"
-               enabled: win.selected() !== null && win.selected().mounted
+               enabled: !volumeMenu.shown
+                        && !(win.activeFocusItem
+                             && win.activeFocusItem.objectName === "localFocus")
+                        && win.selected() !== null
+                        && win.selected().mounted
                onActivated: Disks.revealVolume(win.selected().device) }
     GlassContextMenu { id: volumeMenu
         property string device: ""
