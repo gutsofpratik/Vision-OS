@@ -2,6 +2,7 @@
 #include "albumgroup.h"
 #include "playbackrate.h"
 #include "glassa11y.h"
+#include "libraryscan.h"
 #include "lyrics.h"
 #include "mpris.h"
 #include "tracktags.h"
@@ -10,16 +11,15 @@
 #include <QMediaDevices>
 #include <QMediaMetaData>
 #include <QMediaPlayer>
-#include <QRandomGenerator>
+#include <QPointer>
 #include <QSet>
+#include <QRandomGenerator>
+#include <QThread>
 #include <QSettings>
 #include <QDesktopServices>
-#include <QDirIterator>
 #include <QFileSystemWatcher>
 #include <QFileInfo>
 #include <QUrl>
-#include <QDateTime>
-#include <algorithm>
 
 #include <QDir>
 #include <QFile>
@@ -127,110 +127,109 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
 QString MusicBackend::musicDir() const {
     return QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
 }
-TrackTags::Tags MusicBackend::tagsFor(const QString& path, qint64 size,
-                                      qint64 modifiedMs) {
-    const auto cached = m_tagCache.constFind(path);
-    if (cached != m_tagCache.constEnd() && cached->size == size
-            && cached->modifiedMs == modifiedMs)
-        return cached->tags;
-    TrackTags::Tags tags = TrackTags::fromEmbedded(path);
-    m_tagCache.insert(path, CachedTags{size, modifiedMs, tags});
-    return tags;
+MusicBackend::~MusicBackend() {
+    // Ask the scan worker to stop at the next file. It only ever
+    // touches its own copies plus a QPointer to this backend, so
+    // there is nothing to join: progress/completion deliveries
+    // check the pointer and drop themselves once we are gone.
+    if (m_scanCancel) m_scanCancel->store(true);
 }
 void MusicBackend::rescan() {
-    m_tracks.clear();
-    QSet<QString> scanned;
-    QStringList exts{QStringLiteral("*.mp3"), QStringLiteral("*.flac"),
-        QStringLiteral("*.ogg"), QStringLiteral("*.oga"), QStringLiteral("*.opus"),
-        QStringLiteral("*.spx"), QStringLiteral("*.m4a"),
-        QStringLiteral("*.wav"), QStringLiteral("*.aac")};
-    QDirIterator it(musicDir(), exts, QDir::Files,
-                    QDirIterator::Subdirectories);
-    while (it.hasNext() && m_tracks.size() < 5000) {
-        QString path = it.next(); QFileInfo fi(path);
-        scanned.insert(path);
-        // Filename/folder fallback facts, used per field only where
-        // the embedded tags (below) carry nothing: "Artist - Title"
-        // filename convention; anything else stays a plain title
-        // with an honest Unknown Artist, album = containing folder.
-        QString base = fi.completeBaseName();
-        // Strip a leading track number ("01. ", "01 - ", "1 ") so it is
-        // never mistaken for the artist.
-        int digits = 0;
-        while (digits < base.size() && base[digits].isDigit()) digits++;
-        if (digits > 0 && digits <= 3 && digits < base.size()
-                && (base[digits] == QLatin1Char('.')
-                    || base[digits] == QLatin1Char('-')
-                    || base[digits] == QLatin1Char(' '))) {
-            QString rest = base.mid(digits);
-            while (!rest.isEmpty() && (rest[0] == QLatin1Char('.')
-                   || rest[0] == QLatin1Char('-')
-                   || rest[0] == QLatin1Char(' ')))
-                rest = rest.mid(1);
-            if (!rest.isEmpty()) base = rest;
-        }
-        QString artist = QStringLiteral("Unknown Artist"), title = base;
-        int sep = base.indexOf(QStringLiteral(" - "));
-        if (sep > 0 && sep + 3 < base.size()) {
-            artist = base.left(sep).trimmed();
-            title = base.mid(sep + 3).trimmed();
-        }
-        QString album = QFileInfo(fi.absolutePath()).fileName();
-        if (fi.absolutePath() == musicDir()) album = QStringLiteral("Music");
-        else if (artist == QStringLiteral("Unknown Artist")) {
-            // Artist/Album/track layout: the folder above the album is
-            // the artist when it is not the Music folder itself.
-            QString parent = QFileInfo(fi.absolutePath()).absolutePath();
-            if (parent != musicDir() && !parent.isEmpty())
-                artist = QFileInfo(parent).fileName();
-        }
-        // Embedded tags (seek-based, src/tracktags.*, cached by
-        // path+size+mtime): title/artist/album override the filename/
-        // folder fallback field by field, genre/composer group the
-        // Genres/Composers views; untagged tracks honestly carry no
-        // genre/composer and keep the fallback identity.
-        const TrackTags::Tags tags = tagsFor(
-            path, fi.size(), fi.lastModified().toMSecsSinceEpoch());
-        const TrackTags::Display display =
-            TrackTags::resolveDisplay(tags, title, artist, album);
-        m_tracks << QVariantMap{
-            {QStringLiteral("title"), display.title},
-            {QStringLiteral("artist"), display.artist},
-            {QStringLiteral("albumArtist"), display.albumArtist},
-            {QStringLiteral("album"), display.album},
-            {QStringLiteral("genre"),
-             tags.genres.join(QStringLiteral(", "))},
-            {QStringLiteral("genres"), tags.genres},
-            {QStringLiteral("composer"),
-             tags.composers.join(QStringLiteral(", "))},
-            {QStringLiteral("composers"), tags.composers},
-            {QStringLiteral("path"), path},
-            {QStringLiteral("folder"), fi.absolutePath()},
-            {QStringLiteral("format"), fi.suffix().toUpper()},
-            {QStringLiteral("sizeMB"), QString::number(fi.size() / 1048576.0, 'f', 1)},
-            {QStringLiteral("sizeBytes"), fi.size()},
-            {QStringLiteral("modified"), fi.lastModified().toString(QStringLiteral("yyyy-MM-dd"))},
-            {QStringLiteral("modifiedEpoch"), fi.lastModified().toSecsSinceEpoch()},
-            {QStringLiteral("favourite"), m_favourites.contains(path)}};
+    if (m_scanning) {
+        // Newest request wins: stop the running scan and restart
+        // once it has wound down (finishScan honours the flag).
+        m_scanPending = true;
+        if (m_scanCancel) m_scanCancel->store(true);
+        return;
     }
-    // Drop cache entries for files no longer scanned (deleted,
-    // moved, or past the cap) so the cache tracks the library.
-    for (auto cached = m_tagCache.begin();
-         cached != m_tagCache.end();) {
-        if (scanned.contains(cached.key())) ++cached;
-        else cached = m_tagCache.erase(cached);
-    }
-    if (m_tracks.size() >= 5000 && it.hasNext())
-        m_error = QStringLiteral("Showing the first 5,000 tracks — this library is larger than Music can list yet.");
-    std::sort(m_tracks.begin(), m_tracks.end(),
-              [](const QVariant& a, const QVariant& b) {
-        QString ka = a.toMap().value(QStringLiteral("artist")).toString()
-                   + a.toMap().value(QStringLiteral("title")).toString();
-        QString kb = b.toMap().value(QStringLiteral("artist")).toString()
-                   + b.toMap().value(QStringLiteral("title")).toString();
-        return ka.compare(kb, Qt::CaseInsensitive) < 0;
+    startScan();
+}
+void MusicBackend::cancelScan() {
+    if (!m_scanning) return;
+    m_scanPending = false;
+    if (m_scanCancel) m_scanCancel->store(true);
+}
+void MusicBackend::startScan() {
+    const quint64 generation = ++m_scanGeneration;
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    m_scanCancel = cancel;
+    m_scanning = true;
+    m_scanCount = 0;
+    emit scanChanged();
+    // Snapshots: the worker reads only its own copies, so hearts,
+    // playlists and playback stay live on the UI thread while it
+    // walks. The tag cache travels by value both ways.
+    const QString dir = musicDir();
+    const QStringList favourites = m_favourites;
+    const LibraryScan::TagCache cache = m_tagCache;
+    QPointer<MusicBackend> self(this);
+    QThread* worker = QThread::create(
+        [self, generation, cancel, dir, favourites, cache] {
+        LibraryScan::Result result = LibraryScan::scan(
+            dir, favourites, cache, LibraryScan::kTrackCap,
+            cancel.get(),
+            [self, generation](int scanned) {
+                if (!self) return;
+                QMetaObject::invokeMethod(
+                    self,
+                    [self, generation, scanned] {
+                        if (!self
+                                || generation != self->m_scanGeneration
+                                || !self->m_scanning)
+                            return;
+                        self->m_scanCount = scanned;
+                        emit self->scanChanged();
+                    },
+                    Qt::QueuedConnection);
+            });
+        if (!self) return;
+        QMetaObject::invokeMethod(
+            self,
+            [self, generation, result = std::move(result)]() mutable {
+                if (!self) return;
+                self->finishScan(generation, std::move(result));
+            },
+            Qt::QueuedConnection);
     });
-    emit changed();
+    connect(worker, &QThread::finished, worker,
+            &QObject::deleteLater);
+    worker->start();
+}
+void MusicBackend::finishScan(quint64 generation,
+                              LibraryScan::Result result) {
+    if (generation != m_scanGeneration) return; // superseded worker
+    m_scanning = false;
+    m_scanCancel.reset();
+    // The cache is adopted either way: a completed scan returns it
+    // pruned to the scanned set, a cancelled one returns the input
+    // plus what was read before the cancel, unpruned.
+    m_tagCache = std::move(result.cache);
+    if (!result.cancelled) {
+        // Hearts toggled while the scan ran win over the snapshot
+        // the worker started from.
+        const QSet<QString> favourites(m_favourites.begin(),
+                                       m_favourites.end());
+        for (QVariant& v : result.tracks) {
+            QVariantMap row = v.toMap();
+            row[QStringLiteral("favourite")] = favourites.contains(
+                row.value(QStringLiteral("path")).toString());
+            v = row;
+        }
+        m_tracks = std::move(result.tracks);
+        m_scanCount = result.scanned;
+        m_libraryLoaded = true;
+        m_libraryTruncated = result.truncated;
+        if (result.truncated) m_error = result.error;
+        else if (m_error == LibraryScan::capError()) m_error.clear();
+        emit changed();
+    }
+    // Cancelled: m_tracks is untouched -- the previous library (or
+    // the honest not-scanned-yet state) stays on screen.
+    emit scanChanged();
+    if (m_scanPending) {
+        m_scanPending = false;
+        startScan();
+    }
 }
 QString MusicBackend::albumGroupKey(const QString& album,
                                     const QString& albumArtist) const {
@@ -261,8 +260,21 @@ void MusicBackend::toggleFavourite(const QString& path) {
     QVariantList rows; for (const QString& p : m_favourites)
         rows << QVariantMap{{QStringLiteral("path"), p}};
     m_error = saveList(QStringLiteral("favourites.json"), rows)
-        ? QString() : QStringLiteral("Could not save favourites.");
-    rescan();
+        ? (m_libraryTruncated ? LibraryScan::capError() : QString())
+        : QStringLiteral("Could not save favourites.");
+    // No rescan for a heart: flip the flag on the rows already on
+    // screen. If a scan is running, finishScan re-applies the live
+    // favourites list over its snapshot, so this toggle survives
+    // the publish too.
+    for (QVariant& v : m_tracks) {
+        QVariantMap row = v.toMap();
+        if (row.value(QStringLiteral("path")).toString() == path) {
+            row[QStringLiteral("favourite")] =
+                m_favourites.contains(path);
+            v = row;
+        }
+    }
+    emit changed();
 }
 bool MusicBackend::openExternally(const QString& path) {
     return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
