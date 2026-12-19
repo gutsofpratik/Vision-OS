@@ -101,6 +101,8 @@ Window {
     property bool showMirror: false
     property bool showBackup: false
     property bool showInputMenu: true
+    // Keyboard > Dictation mic: shown only while the row is on.
+    property bool showDictation: false
     property string inputLayoutCode: ""
     property string fastUserStyle: "Icon"
     property string fastUserWhen: "Always"
@@ -172,6 +174,7 @@ Window {
             "menu-bar-time-machine-backup", false)
         win.showInputMenu = win.pref(
             "keyboard-show-input-menu-in-menu-bar", true)
+        win.showDictation = win.pref("keyboard-dictation", false)
         var layouts = ShellPrefs.inputLayouts().split(",")
         win.inputLayoutCode = layouts.length > 0
             && layouts[0].trim() !== ""
@@ -670,6 +673,36 @@ Window {
                 HoverHandler { id: hoverBattery }
                 MouseArea { anchors.fill: parent
                             onClicked: ShellState.toggleControlCentre() } }
+            Rectangle { width: dictRow.implicitWidth + 12; height: 22
+                radius: 6; anchors.verticalCenter: parent.verticalCenter
+                visible: win.showDictation
+                color: System.dictationState === "recording"
+                    ? Theme.danger
+                    : hoverDictation.hovered ? Theme.off
+                                             : "transparent"
+                Behavior on color { ColorAnimation {
+                    duration: Theme.hoverMs } }
+                Row { id: dictRow; anchors.centerIn: parent; spacing: 4
+                    SystemIcon { name: "mic"
+                        width: Theme.sidebarIconSize
+                        height: Theme.sidebarIconSize
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: System.dictationState === "recording"
+                            ? "#ffffff" : Theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter
+                        visible: System.dictationState !== "idle"
+                        text: System.dictationStatus
+                        color: System.dictationState === "recording"
+                            ? "#ffffff" : Theme.muted
+                        font.family: Theme.font
+                        font.pixelSize: Theme.caption } }
+                HoverHandler { id: hoverDictation }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Dictation: %1")
+                    .arg(System.dictationStatus.length > 0
+                         ? System.dictationStatus : qsTr("ready"))
+                MouseArea { anchors.fill: parent
+                    onClicked: System.dictationToggle() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showSearch
                 color: hoverSearch.hovered ? Theme.off : "transparent"
