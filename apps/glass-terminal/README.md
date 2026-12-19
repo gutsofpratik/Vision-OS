@@ -148,3 +148,25 @@ and ignored, the width table is not full grapheme clustering
 with no free cell stays one cell, private-use icons are one
 cell), and marks on rows truncated by a shrinking resize are
 not adjusted (the grid does not reflow).
+
+Character sets (Dec 19, 2026, app-depth chunk B): charset
+switches are no longer consumed and ignored. G0–G3 designation
+(ESC ( / ) / * / +, intermediate-byte designators like ESC ( % G
+consumed whole), SI/SO and ESC n/o locking shifts into GL, and
+SS2/SS3 single shifts are real. DEC special graphics (ESC ( 0)
+maps the full line-drawing/symbol set to Unicode — ncurses
+borders render as ┌─┐│ instead of lqqqk — and the UK set maps
+# → £; other national/ROM sets designate as ASCII rather than
+half-mapping. Save/restore cursor (ESC 7/8 and CSI s/u) carries
+the charset state, RIS (ESC c) resets it, ESC # 8 (DECALN)
+fills the screen with E and homes the cursor, and copied grids
+(session storage) keep the state. Harness:
+`tests/run-vtgrid-test.sh` (142 checks, 16 new). Verified: full
+app build against `build/prefix` glass-ui, offscreen smoke 5 s
+clean (no QML touched). Still missing: sixel/kitty graphics,
+GR invocation (ESC ~ / } / | — UTF-8 output does not use it),
+the width table is not full grapheme clustering (Indic
+conjuncts advance per base character, a VS16 symbol with no
+free cell stays one cell, private-use icons are one cell), and
+marks on rows truncated by a shrinking resize are not adjusted
+(the grid does not reflow).
