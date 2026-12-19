@@ -224,7 +224,7 @@ Window {
     onOpenMenuChanged: { if (win.openMenu !== "")
                              win.lastMenu = win.openMenu
                          win.submenu = []; win.submenuFor = ""
-                         win.subHighlight = -1 }
+                         win.subHighlight = -1; win.typeBuffer = "" }
     onSubmenuChanged: if (win.submenu.length > 0)
                           win.lastSubmenu = win.submenu
     function itemY(items, idx) {
@@ -431,6 +431,53 @@ Window {
         if (!found) i = -1 // all disabled/separators: no highlight
         if (inSub) win.subHighlight = i; else win.highlight = i
     }
+    // Home/End jump to the first/last usable row (mac menu
+    // grammar); arrows alone made long dbusmenu menus a trudge.
+    function jumpHighlight(toEnd) {
+        var inSub = win.submenu.length > 0
+        var items = inSub ? win.submenu : win.itemsFor(win.openMenu)
+        for (var step = 0; step < items.length; ++step) {
+            var i = toEnd ? items.length - 1 - step : step
+            if (!items[i].sep && items[i].enabled !== false) {
+                if (inSub) win.subHighlight = i
+                else win.highlight = i
+                return
+            }
+        }
+    }
+    // Type-ahead (mac menu grammar): typing "set" highlights
+    // Settings…; the buffer decays after a pause, and pressing
+    // the same letter repeatedly cycles its matches instead of
+    // searching for "sss". Disabled rows and separators skip.
+    property string typeBuffer: ""
+    property double typeLastAt: 0
+    function typeAhead(ch) {
+        var now = Date.now()
+        if (now - win.typeLastAt > 800) win.typeBuffer = ""
+        win.typeLastAt = now
+        win.typeBuffer += ch
+        var buf = win.typeBuffer
+        var cycle = buf.length > 1
+        for (var k = 1; k < buf.length; ++k)
+            if (buf.charAt(k) !== buf.charAt(0)) cycle = false
+        var needle = cycle ? buf.charAt(0) : buf
+        var inSub = win.submenu.length > 0
+        var items = inSub ? win.submenu : win.itemsFor(win.openMenu)
+        var start = (inSub ? win.subHighlight : win.highlight)
+        // A fresh multi-letter search includes the current row;
+        // cycling / a first letter moves to the NEXT match.
+        if (!(buf.length > 1 && !cycle)) start += 1
+        for (var step = 0; step < items.length; ++step) {
+            var i = (start + step + items.length) % items.length
+            var it = items[i]
+            if (it.sep || it.enabled === false || !it.label) continue
+            if (it.label.toLowerCase().indexOf(needle) === 0) {
+                if (inSub) win.subHighlight = i
+                else win.highlight = i
+                return
+            }
+        }
+    }
     Shortcut { sequence: "Escape"; enabled: win.openMenu !== ""
                onActivated: if (win.submenu.length > 0) {
                                 win.submenu = []; win.submenuFor = ""
@@ -453,8 +500,11 @@ Window {
                      win.titlePillX = 12 + title.x
                      win.titlePillW = title.width
                      win.titlePillShown = true }
-        if (win.highlight >= win.itemsFor(win.openMenu).length)
+        var items = win.itemsFor(win.openMenu)
+        var cur = items[win.highlight]
+        if (!cur || cur.sep || cur.enabled === false)
             win.highlight = -1
+        win.typeBuffer = ""
     }
     Shortcut { sequence: "Right"; enabled: win.openMenu !== ""
                onActivated: {
@@ -485,12 +535,75 @@ Window {
     // Keypad Enter is the same key to a menu (Launcher grammar).
     Shortcut { sequence: "Enter"; enabled: win.openMenu !== ""
                onActivated: win.activateHighlight() }
+    Shortcut { sequence: "Home"; enabled: win.openMenu !== ""
+               onActivated: win.jumpHighlight(false) }
+    Shortcut { sequence: "End"; enabled: win.openMenu !== ""
+               onActivated: win.jumpHighlight(true) }
+    // Type-ahead keys: only while a menu is open and this surface
+    // holds keyboard focus, so idle typing stays with the app.
+    Shortcut { sequence: "a"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("a") }
+    Shortcut { sequence: "b"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("b") }
+    Shortcut { sequence: "c"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("c") }
+    Shortcut { sequence: "d"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("d") }
+    Shortcut { sequence: "e"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("e") }
+    Shortcut { sequence: "f"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("f") }
+    Shortcut { sequence: "g"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("g") }
+    Shortcut { sequence: "h"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("h") }
+    Shortcut { sequence: "i"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("i") }
+    Shortcut { sequence: "j"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("j") }
+    Shortcut { sequence: "k"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("k") }
+    Shortcut { sequence: "l"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("l") }
+    Shortcut { sequence: "m"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("m") }
+    Shortcut { sequence: "n"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("n") }
+    Shortcut { sequence: "o"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("o") }
+    Shortcut { sequence: "p"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("p") }
+    Shortcut { sequence: "q"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("q") }
+    Shortcut { sequence: "r"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("r") }
+    Shortcut { sequence: "s"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("s") }
+    Shortcut { sequence: "t"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("t") }
+    Shortcut { sequence: "u"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("u") }
+    Shortcut { sequence: "v"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("v") }
+    Shortcut { sequence: "w"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("w") }
+    Shortcut { sequence: "x"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("x") }
+    Shortcut { sequence: "y"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("y") }
+    Shortcut { sequence: "z"; enabled: win.openMenu !== ""
+               onActivated: win.typeAhead("z") }
     // While a menu is open the surface holds keyboard focus
     // (main.cpp flips interactivity with openMenu); clicking
     // into an app or a panel takes focus away, and the menu
     // must not linger open over it with no way to Escape it.
     onActiveChanged: if (!active && win.openMenu !== "")
                          win.closeAll()
+    // Locking must not leave a menu open under the lock surface
+    // to reappear (still holding keyboard focus) after unlock.
+    Connections { target: ShellState
+                  function onLockedChanged() {
+                      if (ShellState.locked) win.closeAll() } }
 
     // Settings > Menu Bar > Automatically hide and show the menu
     // bar (customize/menu-bar-automatically-*): Always (and In
