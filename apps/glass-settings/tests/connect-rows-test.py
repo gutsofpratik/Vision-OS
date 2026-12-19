@@ -33,6 +33,17 @@ ROWS = {
     "wifiBand": ("realPicker", "setWifiBand", "802-11-wireless.band"),
     "wifiPowersave": ("realPicker", "setWifiPowersave",
                       "802-11-wireless.powersave"),
+    # Batch 2.
+    "wifiHidden": ("realToggle", "setWifiHidden",
+                   "802-11-wireless.hidden"),
+    "neverDefault": ("realToggle", "setNeverDefault",
+                     "ipv4.never-default"),
+    "hotspotIsolation": ("realToggle", "setHotspotIsolation",
+                         "802-11-wireless.ap-isolation"),
+    "cupsRemoteAny": ("realToggle", "setCupsRemoteAny",
+                      "_remote_any="),
+    "btPairable": ("realToggle", "setBluetoothPairable",
+                   "Pairable: yes"),
 }
 for key, (kind, setter, token) in ROWS.items():
     check(f'"{kind}", "{key}"' in QML, f"{key}: row missing in QML")
@@ -44,7 +55,8 @@ for key, (kind, setter, token) in ROWS.items():
 
 # nmcli rows must be queued for re-read AND have a label branch.
 for key in ("ignoreAutoDns", "ipv6Privacy", "autoPriority",
-            "reconnectRetries", "wifiBand", "wifiPowersave"):
+            "reconnectRetries", "wifiBand", "wifiPowersave",
+            "wifiHidden", "neverDefault", "hotspotIsolation"):
     check(CPP.count(f'QStringLiteral("{key}")') >= 3,
           f"{key}: queue/branch/setter references < 3")
 
@@ -85,13 +97,47 @@ for prefix, exp in want.items():
 # cupsctl parsing, same prefix/offset rules as readNetwork.
 cups = "_share_printers=1\n_remote_admin=0\n_remote_any=0\n"
 for key, off, exp in (("_share_printers=", 16, True),
-                      ("_remote_admin=", 14, False)):
+                      ("_remote_admin=", 14, False),
+                      ("_remote_any=", 12, False)):
     got = None
     for line in cups.splitlines():
         t = line.strip()
         if t.startswith(key):
             got = t[off:].strip() == "1"
     check(got == exp, f"cupsctl {key}: {got} != {exp}")
+
+# Batch 2 info/action/editor rows: live sources, no pointers.
+for token in ('"realInfo", "netStatus"', '"realInfo", "linkSpeed"',
+              '"realInfo", "wifiSecurity"', '"realInfo", "btAddress"',
+              '"action", "", "", "forget-joined"',
+              '"action", "", "", "forget-bt-device"',
+              '"realToggle", "dot1xAuto"',
+              '"realPicker", "sleepLidExternal"',
+              "Backend.setDnsSearchDomains(",
+              "Backend.setSleepPolicy(\"lidExternal\"",
+              "forgetKnownWifi(root.forgetWifiUuid)"):
+    check(token in QML, f"batch2 QML token missing: {token}")
+for token in ("GENERAL.STATE", "802-11-wireless-security.key-mgmt",
+              "ipv4.dns-search", "manualSearchDomains",
+              "HandleLidSwitchExternalPower", "m_btAddress",
+              "class/net/%1/"):
+    check(token in CPP, f"batch2 re-read token missing: {token}")
+check("Q_INVOKABLE void setDnsSearchDomains(" in H,
+      "setDnsSearchDomains: no invokable")
+check("SettingsBackend::setDnsSearchDomains(" in CPP,
+      "setDnsSearchDomains: no impl")
+# Search-domain validation, same regex shape as the backend.
+import re as _re
+dom = _re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?"
+                  r"(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$")
+for good in ("example.com", "home.lan", "a-b.c2"):
+    check(bool(dom.match(good)), f"domain should pass: {good}")
+for bad in ("-bad.com", "bad..com", "bad_domain", "exa mple.com"):
+    check(not dom.match(bad), f"domain should fail: {bad}")
+# Bluetooth controller address parse, same rule as refreshBluetooth.
+line = "Controller AA:BB:CC:DD:EE:FF (public)"
+check(line[11:].split(" ")[0] == "AA:BB:CC:DD:EE:FF",
+      "controller address parse")
 
 # No new row may be a saved-preference fake.
 for key in ROWS:
