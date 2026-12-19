@@ -258,3 +258,22 @@ group-by-date-added, group headers in Icons/Gallery, ACLs; a
 multi-tag item groups under one tag only (it is not duplicated
 into every tag's group), and a custom tag literally named
 "No Tags" merges with the untagged group.
+
+Group by Date Added (Dec 19, 2026, app-depth chunk): Sort menu >
+Group by Date Added closes the "group-by-date-added" gap, with
+the same Today/Yesterday/Previous 7/30 Days/This Year/Earlier
+ladder as Date Modified. The date is the filesystem birth time
+— when the item was created on this volume, the closest record
+Linux keeps to Finder's Date Added — stated plainly because it
+is not identical: moving an item within the volume does not
+reset it, and a filesystem without birth times groups those
+items as "Unknown Date" rather than guessing Today. Harnesses:
+`tests/run-grouping-test.sh` (71 checks, 8 new) and
+`tests/run-grouping-model-test.sh` (33 checks, 3 new: a file
+modified in 2020 but created now groups under Today, proving
+birth time, not mtime). qmllint on Main.qml shows only the
+pre-existing ungenerated-module warnings, none on the new menu
+line. Still missing: sharing, spring-loaded folders, group
+headers in Icons/Gallery, ACLs; date-added is birth time, so
+an item moved into a folder long after creation keeps its
+creation bucket.
