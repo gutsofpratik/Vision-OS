@@ -143,6 +143,33 @@ QtObject {
         : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.20)
     readonly property color highlight: light ? Qt.rgba(1, 1, 1, 0.85)
                                              : Qt.rgba(1, 1, 1, 0.28)
+    // Liquid Glass material edges (shared by every shell surface via
+    // GlassPanel; MenuBar/NotificationCard read the same tokens).
+    // Light enters at the top rim, the bottom rim carries a faint
+    // refracted shade, and the inner glow is a 1px inset ring -- all
+    // neutral white/black, never a coloured curve. Reduce
+    // Transparency flattens every edge to nothing (opaque panel,
+    // firmer hairline); Increase Contrast strengthens the rims.
+    readonly property color specular: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.95 : 0.85)
+                : Qt.rgba(1, 1, 1, increaseContrast ? 0.55 : 0.38)
+    readonly property color rimTop: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(1, 1, 1, 0.55)
+                : Qt.rgba(1, 1, 1, increaseContrast ? 0.42 : 0.30)
+    readonly property color rimBottom: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(0, 0, 0, 0.32)
+    readonly property color innerGlow: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(1, 1, 1, 0.10)
+    readonly property color glassSheenTop: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.08)
+    readonly property color glassShadeBottom: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(0, 0, 0, 0.04) : Qt.rgba(0, 0, 0, 0.12)
     readonly property color shadow: light ? Qt.rgba(0.10, 0.10, 0.18, 0.22)
                                           : Qt.rgba(0, 0, 0, 0.45)
     readonly property color text: light ? "#1d1d1f" : "white"
