@@ -1,7 +1,11 @@
 #include "backend.h"
+#include "dictation.h"
 #include "ocr.h"
 #include "speech.h"
 #include <QClipboard>
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
@@ -12,6 +16,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTimer>
 #include <QUrl>
 #include <algorithm>
 
@@ -617,6 +622,11 @@ TranslateBackend::~TranslateBackend() {
         m_ocr->kill();
         m_ocr->waitForFinished(500);
     }
+    if (m_dictation && m_dictation->state() != QProcess::NotRunning) {
+        m_dictation->kill();
+        m_dictation->waitForFinished(500);
+    }
+    if (!m_dictationWav.isEmpty()) QFile::remove(m_dictationWav);
 }
 void TranslateBackend::save() const {
     QSettings st;
@@ -1055,4 +1065,255 @@ bool TranslateBackend::recognizeImage(const QString& pathOrUrl,
     proc->start(cmd.program, cmd.arguments);
     emit ocrChanged();
     return true;
+}
+
+// --- Dictation (speech input) ------------------------------------
+// The recorder and recogniser processes are owned like speech
+// and OCR: dictationState is the real process state, Stop ends
+// the recording and transcribes it, Cancel discards it, and a
+// cap stops a forgotten microphone. Success hands the cleaned
+// transcript to the UI via dictationFinished; failure lands in
+// error and emits no text, so a bad recording can never wipe
+// what the user already typed. The temp wav is deleted on
+// every exit path. Same tools and model locations as shell
+// dictation; nothing is downloaded and no model is bundled.
+namespace {
+// Every ggml model where shell dictation looks, best first:
+// the GLASS_DICTATION_MODEL override, then each directory
+// with multilingual models before English-only ones.
+QStringList findDictationModels() {
+    QStringList models;
+    const QString env = qEnvironmentVariable("GLASS_DICTATION_MODEL");
+    if (!env.isEmpty() && QFile::exists(env)) models << env;
+    const QStringList dirs = {
+        QDir::homePath() + QStringLiteral("/.local/share/whisper"),
+        QStringLiteral("/usr/share/whisper.cpp"),
+        QStringLiteral("/usr/share/whisper")};
+    for (const QString& dir : dirs) {
+        const QStringList names = GlassDictation::modelCandidates(
+            QDir(dir).entryList({QStringLiteral("ggml-*.bin")},
+                                QDir::Files, QDir::Name));
+        for (const QString& name : names)
+            models << dir + QLatin1Char('/') + name;
+    }
+    models.removeDuplicates();
+    return models;
+}
+// First model that can honestly serve `lang`, or empty.
+QString findDictationModel(const QString& lang) {
+    for (const QString& model : findDictationModels())
+        if (GlassDictation::modelSupports(model, lang)) return model;
+    return QString();
+}
+QString dictationLangName(const QString& lang) {
+    const QString code = GlassDictation::languageCode(lang);
+    if (code == QStringLiteral("hi")) return QStringLiteral("Hindi");
+    if (code == QStringLiteral("mr")) return QStringLiteral("Marathi");
+    return QStringLiteral("English");
+}
+} // namespace
+bool TranslateBackend::dictationAvailable() const {
+    return !QStandardPaths::findExecutable(
+                GlassDictation::recorderCandidate()).isEmpty()
+        && !QStandardPaths::findExecutable(
+                GlassDictation::recogniserCandidate()).isEmpty()
+        && !findDictationModels().isEmpty();
+}
+void TranslateBackend::setDictationState(const QString& state) {
+    if (m_dictationState == state) return;
+    m_dictationState = state;
+    emit dictationChanged();
+}
+void TranslateBackend::endDictation(const QString& error) {
+    if (m_dictationCap) m_dictationCap->stop();
+    m_dictation = nullptr;
+    m_dictationStopping = false;
+    m_dictationLang.clear();
+    if (!m_dictationWav.isEmpty()) {
+        QFile::remove(m_dictationWav);
+        m_dictationWav.clear();
+    }
+    if (!error.isEmpty()) {
+        m_error = error;
+        emit changed();
+    }
+    setDictationState(QStringLiteral("idle"));
+    emit dictationChanged(); // availability re-reads honestly
+}
+bool TranslateBackend::startDictation(const QString& lang) {
+    if (m_dictationState != QStringLiteral("idle")) return false;
+    auto refuse = [this](const QString& message) {
+        m_error = message;
+        emit changed();
+        emit dictationChanged();
+        return false;
+    };
+    const QString recorder = QStandardPaths::findExecutable(
+        GlassDictation::recorderCandidate());
+    const QString recogniser = QStandardPaths::findExecutable(
+        GlassDictation::recogniserCandidate());
+    const QStringList models = findDictationModels();
+    QStringList missing;
+    if (recorder.isEmpty())
+        missing << tr("pw-record (PipeWire)");
+    if (recogniser.isEmpty())
+        missing << tr("whisper-cli (whisper.cpp)");
+    if (models.isEmpty())
+        missing << tr("a ggml speech model in "
+                      "~/.local/share/whisper");
+    if (!missing.isEmpty())
+        return refuse(tr("Dictation cannot start: it needs %1. "
+                         "Add the missing piece, then try again.")
+                          .arg(missing.join(QStringLiteral(", "))));
+    const QString model = findDictationModel(lang);
+    if (model.isEmpty())
+        return refuse(tr("The installed speech model (%1) is "
+                         "English-only, so it cannot transcribe "
+                         "%2. Add a multilingual ggml model to "
+                         "~/.local/share/whisper, then try again.")
+                          .arg(QFileInfo(models.first()).fileName(),
+                               dictationLangName(lang)));
+    // Unknown language records and transcribes as the tool
+    // default (English); report the language actually used.
+    m_dictationLang = GlassDictation::languageCode(lang).isEmpty()
+        ? QStringLiteral("en")
+        : lang.trimmed().toLower();
+    m_dictationWav = QStandardPaths::writableLocation(
+                         QStandardPaths::TempLocation)
+        + QStringLiteral("/glass-translate-dictation-%1.wav")
+              .arg(QCoreApplication::applicationPid());
+    QFile::remove(m_dictationWav);
+    const GlassDictation::Command cmd =
+        GlassDictation::recordCommandFor(recorder, m_dictationWav);
+    if (!cmd.isValid()) return false;
+    m_error.clear();
+    emit changed();
+    m_dictationStopping = false;
+    QProcess* proc = new QProcess(this);
+    m_dictation = proc;
+    connect(proc, &QProcess::finished, this,
+            [this, proc](int exitCode, QProcess::ExitStatus status) {
+                const bool current = (m_dictation == proc);
+                proc->deleteLater();
+                if (!current) return; // cancelled already
+                if (!m_dictationStopping) {
+                    // The recorder ended on its own: no
+                    // microphone, device error, permission.
+                    endDictation(tr(
+                        "pw-record could not record from the "
+                        "microphone (code %1), so nothing was "
+                        "transcribed. Check the microphone, "
+                        "then try again.").arg(exitCode));
+                    return;
+                }
+                Q_UNUSED(status);
+                transcribeDictation();
+            });
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, proc](QProcess::ProcessError error) {
+                if (error != QProcess::FailedToStart
+                    || m_dictation != proc)
+                    return;
+                proc->deleteLater();
+                endDictation(tr("pw-record could not be started, "
+                                "so nothing was recorded."));
+            });
+    proc->start(cmd.program, cmd.arguments);
+    setDictationState(QStringLiteral("recording"));
+    if (!m_dictationCap) {
+        m_dictationCap = new QTimer(this);
+        m_dictationCap->setSingleShot(true);
+        connect(m_dictationCap, &QTimer::timeout, this,
+                [this] { stopDictation(); });
+    }
+    m_dictationCap->start(GlassDictation::kMaxRecordingMs);
+    return true;
+}
+void TranslateBackend::stopDictation() {
+    if (m_dictationState != QStringLiteral("recording")
+        || !m_dictation || m_dictationStopping)
+        return;
+    m_dictationStopping = true;
+    if (m_dictationCap) m_dictationCap->stop();
+    QProcess* proc = m_dictation;
+    proc->terminate(); // pw-record finalises the wav on SIGTERM
+    // A recorder that ignores SIGTERM must not wedge the
+    // state; killing it still leaves whatever wav it wrote.
+    QTimer::singleShot(3000, this, [this, proc] {
+        if (m_dictation == proc
+            && proc->state() != QProcess::NotRunning)
+            proc->kill();
+    });
+}
+void TranslateBackend::cancelDictation() {
+    if (m_dictationState == QStringLiteral("idle")) return;
+    QProcess* proc = m_dictation;
+    m_dictation = nullptr; // its handler now sees itself stale
+    if (proc && proc->state() != QProcess::NotRunning) proc->kill();
+    endDictation(QString());
+}
+void TranslateBackend::transcribeDictation() {
+    m_dictation = nullptr;
+    m_dictationStopping = false;
+    // A wav no bigger than its header captured no audio.
+    if (QFileInfo(m_dictationWav).size() <= 44) {
+        endDictation(tr("Nothing was heard in that recording, "
+                        "so no text was inserted. Try again "
+                        "closer to the microphone."));
+        return;
+    }
+    const QString recogniser = QStandardPaths::findExecutable(
+        GlassDictation::recogniserCandidate());
+    const QString model = findDictationModel(m_dictationLang);
+    const GlassDictation::Command cmd =
+        GlassDictation::transcribeCommandFor(
+            recogniser, model, m_dictationWav, m_dictationLang);
+    if (!cmd.isValid()) {
+        endDictation(tr("The speech recogniser or its model "
+                        "went away mid-dictation, so the "
+                        "recording could not be transcribed."));
+        return;
+    }
+    const QString lang = m_dictationLang;
+    QProcess* proc = new QProcess(this);
+    m_dictation = proc;
+    connect(proc, &QProcess::finished, this,
+            [this, proc, lang](int exitCode,
+                               QProcess::ExitStatus status) {
+                const bool current = (m_dictation == proc);
+                const QString out = QString::fromUtf8(
+                    proc->readAllStandardOutput());
+                proc->deleteLater();
+                if (!current) return; // cancelled already
+                if (status != QProcess::NormalExit || exitCode != 0) {
+                    endDictation(tr(
+                        "whisper-cli exited with an error "
+                        "(code %1), so the recording could not "
+                        "be transcribed.").arg(exitCode));
+                    return;
+                }
+                const QString text =
+                    GlassDictation::cleanTranscript(out);
+                if (text.isEmpty()) {
+                    endDictation(tr(
+                        "Nothing was heard in that recording, "
+                        "so no text was inserted. Try again "
+                        "closer to the microphone."));
+                    return;
+                }
+                endDictation(QString());
+                emit dictationFinished(text, lang);
+            });
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, proc](QProcess::ProcessError error) {
+                if (error != QProcess::FailedToStart
+                    || m_dictation != proc)
+                    return;
+                proc->deleteLater();
+                endDictation(tr("whisper-cli could not be "
+                                "started, so the recording could "
+                                "not be transcribed."));
+            });
+    proc->start(cmd.program, cmd.arguments);
+    setDictationState(QStringLiteral("transcribing"));
 }
