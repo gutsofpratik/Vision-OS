@@ -2,15 +2,15 @@
 # Build on Arch:  cd packaging/glass-calendar && makepkg -f   (glass-ui first)
 pkgname=glass-calendar
 pkgver=0.1.0
-pkgrel=7
+pkgrel=8
 pkgdesc="Vision OS Calendar: Month view with local events"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'qtkeychain-qt6')
 install=glass-calendar.install
 optdepends=('glass-shell: notification server for daemon alerts')
-makedepends=('cmake' 'ninja' 'qtkeychain-qt6')
+makedepends=('cmake' 'ninja' 'qtkeychain-qt6' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
 
