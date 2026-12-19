@@ -186,3 +186,30 @@ Still missing: a 7z link target like `../sub/file.txt` that 7z
 would accept is refused by the stricter root-relative check;
 archive permission bits (incl. setuid) are still restored as
 recorded by the tools.
+
+Setuid/setgid strip (Dec 19, 2026, app-depth chunk): extracted
+items no longer keep setuid/setgid bits, closing the
+"permission bits (incl. setuid) restored as recorded" gap for
+the dangerous pair. Tar as root restores a 4755 tool and a
+2755 folder exactly; after every extract job — success,
+failure or cancel, since partial files remain — the backend
+lstats the entries that job wrote (the probe's listing, minus
+anything the user chose to skip, so their own pre-existing
+files are never touched), chmods setuid/setgid off regular
+files and folders only (links are never followed), and the
+status reports "Setuid/setgid bits were removed from N
+item(s)" or names the count it could not strip. Every other
+bit is restored as recorded, sticky included. Verified:
+`tests/run-special-bits-test.sh` 26/26 PASS over real
+tar/zip/7z fixtures (tar 4755→755 and 2755→755 with the note,
+plain exec and sticky preserved, zip/7z carry no special
+bits, skipped pre-existing setuid file untouched), ownership
+and conflict suites still ALL PASS, full app build against
+`build/prefix` glass-ui, offscreen smoke 5 s clean (no QML
+touched). Still missing: a 7z link target like
+`../sub/file.txt` that 7z would accept is refused by the
+stricter root-relative check; other permission bits (incl.
+world-writable) are still restored as recorded; an implicit
+parent folder the listing never named is created by the tool
+with default mode and is not stripped (it carries no recorded
+bits to strip).
