@@ -74,7 +74,7 @@ GlassWindow {
     // Floating sidebar (8px inset); traffic lights live inside it.
     GlassSidebar { id: sidebar
                  anchors.top: parent.top; anchors.bottom: parent.bottom
-                 anchors.left: parent.left; anchors.margins: 8
+                 anchors.left: parent.left; anchors.margins: Theme.sidebarInset
                  width: 242
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2
@@ -86,10 +86,11 @@ GlassWindow {
                     flickDeceleration: 2200
                     contentHeight: sideCol.y + sideCol.implicitHeight + 20
             Column { id: sideCol; anchors.left: parent.left; anchors.right: parent.right
-                     anchors.leftMargin: 8; anchors.rightMargin: 8
+                     anchors.leftMargin: Theme.sidebarPad
+                     anchors.rightMargin: Theme.sidebarPad
                      y: 46; spacing: 1
                 Item { width: parent.width; height: 48
-                Rectangle { anchors.fill: parent; radius: 10
+                Rectangle { anchors.fill: parent; radius: Theme.radiusRow
                     color: profileArea.containsMouse ? Theme.hover
                                                      : "transparent"
                     Behavior on color { ColorAnimation {
@@ -128,7 +129,8 @@ GlassWindow {
                             onClicked: win.goPane("Users") } }
                 Item { width: 1; height: 8 }
                 Rectangle { id: search; width: parent.width
-                                 height: 30; radius: 15; color: Theme.capsule
+                                 height: Theme.searchHeight; radius: height / 2
+                                 color: Theme.capsule
                                  border.width: 1
                                  border.color: searchInput.activeFocus
                                                ? Theme.accent : Theme.hairline
@@ -168,16 +170,16 @@ GlassWindow {
                 Item { width: 1; height: 10 }
                 // Software Update row (no fake badge: checks live in
                 // General / Store, nothing claims an update exists).
-                Rectangle { width: parent.width; height: 44; radius: 9
+                Rectangle { width: parent.width; height: 44; radius: Theme.radiusRow
                     color: updateArea.containsMouse ? Theme.hover : "transparent"
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
-                    PaneIcon { pane: "General"; width: 24; height: 24
-                               radius: 6
+                    PaneIcon { pane: "General"
                                anchors.left: parent.left
-                               anchors.leftMargin: 7
+                               anchors.leftMargin: Theme.sidebarPad
                                anchors.verticalCenter: parent.verticalCenter }
-                    Column { anchors.left: parent.left; anchors.leftMargin: 40
+                    Column { anchors.left: parent.left
+                             anchors.leftMargin: Theme.sidebarLabelX
                              anchors.verticalCenter: parent.verticalCenter
                              spacing: 1
                         Text { text: qsTr("Software Update"); color: Theme.text
@@ -222,7 +224,8 @@ GlassWindow {
                             delegate: Rectangle { id: item
                                 required property string modelData
                                 width: parent ? parent.width : 208
-                                height: 32; radius: 8
+                                height: Theme.sidebarRow
+                                radius: Theme.sidebarRowRadius
                                 border.width: item.activeFocus ? 2 : 0
                                 border.color: Theme.accent
                                 activeFocusOnTab: true
@@ -237,10 +240,11 @@ GlassWindow {
                                        : (area.containsMouse ? Theme.hover : "transparent")
                                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                 PaneIcon { pane: item.modelData
-                                           width: 24; height: 24; radius: 6
-                                           anchors.left: parent.left; anchors.leftMargin: 7
+                                           anchors.left: parent.left
+                                           anchors.leftMargin: Theme.sidebarPad
                                            anchors.verticalCenter: parent.verticalCenter }
-                                Text { anchors.left: parent.left; anchors.leftMargin: 40
+                                Text { anchors.left: parent.left
+                                       anchors.leftMargin: Theme.sidebarLabelX
                                        anchors.right: parent.right
                                        anchors.rightMargin: 8
                                        elide: Text.ElideRight
@@ -261,7 +265,7 @@ GlassWindow {
            anchors.right: parent.right
         Row { visible: search.text.length === 0
               anchors.top: parent.top; anchors.topMargin: 14
-              anchors.left: parent.left; anchors.leftMargin: 20
+              anchors.left: parent.left; anchors.leftMargin: Theme.formMargin
               spacing: 12
             GlassGroup {
                 GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
@@ -285,7 +289,8 @@ GlassWindow {
         Flickable { visible: search.text.length > 0; anchors.fill: parent; clip: true
                     contentHeight: resCol.implicitHeight + 40
             Column { id: resCol; anchors.left: parent.left; anchors.right: parent.right
-                     anchors.leftMargin: 28; anchors.rightMargin: 28
+                     anchors.leftMargin: Theme.formMargin
+                     anchors.rightMargin: Theme.formMargin
                      y: 24; spacing: 2
                 GlassTitle { title: qsTr("Results for “%1”").arg(search.text)
                              size: Theme.title1 }
@@ -293,12 +298,15 @@ GlassWindow {
                 Repeater { model: Backend.search(search.text)
                     delegate: Rectangle { id: hit
                         required property string modelData
-                        width: parent ? parent.width : 520; height: 46; radius: 12
+                        width: parent ? parent.width : 520; height: 46
+                        radius: Theme.radiusMedia
                         color: hitArea.containsMouse ? Theme.hover : Theme.grouped
                         PaneIcon { pane: hit.modelData.split(" › ")[0]
-                                   anchors.left: parent.left; anchors.leftMargin: 8
+                                   anchors.left: parent.left
+                                   anchors.leftMargin: Theme.sidebarPad
                                    anchors.verticalCenter: parent.verticalCenter }
-                        Text { anchors.left: parent.left; anchors.leftMargin: 44
+                        Text { anchors.left: parent.left
+                               anchors.leftMargin: Theme.sidebarLabelX
                                anchors.right: parent.right
                                anchors.rightMargin: 36
                                anchors.verticalCenter: parent.verticalCenter
