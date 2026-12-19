@@ -234,7 +234,11 @@ QtObject {
     readonly property real exitFactor: 0.65
     readonly property int hoverMs: 80
     readonly property int pressMs: 80
-    readonly property real pressScale: 0.98
+    // Gel press (research spec): one depth for controls, a
+    // slightly deeper one for tiny round icon buttons so the
+    // press still reads at 24-42px. Was 0.90-0.98 scattered.
+    readonly property real pressScale: 0.97
+    readonly property real pressScaleIcon: 0.92
     readonly property int reduceMotionFadeMs: 100
     readonly property int dialogInMs: 320
     readonly property int dialogOutMs: 210
@@ -287,6 +291,22 @@ QtObject {
         light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(0, 0, 0, 0.22)
     readonly property color knobShadow:
         light ? Qt.rgba(0.10, 0.10, 0.18, 0.28) : Qt.rgba(0, 0, 0, 0.50)
+    // Warning amber (caps-lock / caution): light mode needs the
+    // darker step to stay readable on bright glass.
+    readonly property color warning: filtered(
+        light ? "#9a5a00" : "#ffb340")
+    // Hold-to-open-details ring (Control Centre circles/tiles).
+    readonly property int holdMs: 550
+    readonly property int holdResetMs: 160
+    // Dock launch bounce + Widgets edit jiggle timings.
+    readonly property int dockBounceUpMs: 320
+    readonly property int dockBounceDownMs: 380
+    readonly property int jiggleMs: 130
+    // App-tile corner (Search/Launcher tiles, lock submit).
+    readonly property int radiusTile: 10
+    // Dock initial-letter fallback size (icon-plate scale,
+    // not the text ramp).
+    readonly property int dockLetterSize: 18
     readonly property int gutter: 10
     readonly property int panelMargin: 14
 }
