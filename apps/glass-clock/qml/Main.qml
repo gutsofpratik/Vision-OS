@@ -32,6 +32,15 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.reduceMotion = Prefs.reduceMotion
         if (Clock.timerSound) win.timerSound = Clock.timerSound
+        var sw = Clock.stopwatch
+        if (sw && (sw.running || sw.elapsedMs > 0)) {
+            win.swElapsed = sw.elapsedMs
+            win.swLapStart = sw.lapStartMs
+            win.laps = sw.laps || []
+            win.swRunning = sw.running
+            win.swStart = sw.anchorMs > 0 ? sw.anchorMs
+                                          : Date.now() - sw.elapsedMs
+        }
         if (Clock.lastTimerSeconds > 0) {
             win.timerTotal = Clock.lastTimerSeconds
             win.timerRemainingMs = Clock.lastTimerSeconds * 1000
@@ -104,12 +113,42 @@ GlassWindow {
         }
     }
 
-    // Stopwatch state (session only, like a real stopwatch).
+    // Stopwatch state, persisted via the backend on every change:
+    // a running stopwatch keeps counting while Clock is closed
+    // (wall-clock anchor), laps survive relaunch, Reset clears it.
     property real swElapsed: 0
     property bool swRunning: false
     property real swStart: 0
     property real swLapStart: 0
     property var laps: []            // [{n, lap, total}] newest first
+    function saveStopwatch() {
+        Clock.saveStopwatch(win.swRunning, win.swElapsed,
+                            win.swRunning ? win.swStart : 0,
+                            win.swLapStart, win.laps)
+    }
+    // One start/pause path for the button and Space.
+    function toggleStopwatch() {
+        if (win.swRunning) {
+            win.swElapsed = Date.now() - win.swStart
+            win.swRunning = false
+        } else {
+            win.swStart = Date.now() - win.swElapsed
+            win.swRunning = true
+        }
+        win.saveStopwatch()
+    }
+    function lapOrResetStopwatch() {
+        if (win.swRunning) {
+            win.swElapsed = Date.now() - win.swStart
+            var lap = win.swElapsed - win.swLapStart
+            win.swLapStart = win.swElapsed
+            win.laps = [{ n: win.laps.length + 1, lap: lap,
+                          total: win.swElapsed }].concat(win.laps)
+        } else {
+            win.swElapsed = 0; win.swLapStart = 0; win.laps = []
+        }
+        win.saveStopwatch()
+    }
 
     // Timer state (end-timestamp based, so pauses/drift stay honest).
     property int timerTotal: 300     // seconds
@@ -1038,16 +1077,7 @@ GlassWindow {
                     MouseArea { id: lapArea; anchors.fill: parent
                         hoverEnabled: true
                         enabled: win.swRunning || win.swElapsed > 0
-                        onClicked: {
-                            if (win.swRunning) {
-                                var lap = win.swElapsed - win.swLapStart
-                                win.swLapStart = win.swElapsed
-                                win.laps = [{ n: win.laps.length + 1,
-                                              lap: lap,
-                                              total: win.swElapsed }].concat(win.laps)
-                            } else {
-                                win.swElapsed = 0; win.swLapStart = 0
-                                win.laps = [] } } }
+                        onClicked: win.lapOrResetStopwatch() }
                     Accessible.role: Accessible.Button
                     Accessible.name: win.swRunning || win.swElapsed === 0 ? qsTr("Lap") : qsTr("Reset") }
                 Rectangle { width: 150; height: 40; radius: 20
@@ -1060,10 +1090,7 @@ GlassWindow {
                            font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
                     MouseArea { anchors.fill: parent
-                        onClicked: {
-                            if (win.swRunning) win.swRunning = false
-                            else { win.swStart = Date.now() - win.swElapsed
-                                   win.swRunning = true } } }
+                        onClicked: win.toggleStopwatch() }
                     Accessible.role: Accessible.Button
                     Accessible.name: win.swRunning ? qsTr("Stop") : qsTr("Start") } }
         }
@@ -1358,10 +1385,7 @@ GlassWindow {
     Shortcut { sequence: "Space"
                enabled: win.mode === "stopwatch" && !win.addCityOpen
                         && !win.editorOpen && win.focusIsBare()
-               onActivated: {
-                   if (win.swRunning) win.swRunning = false
-                   else { win.swStart = Date.now() - win.swElapsed
-                          win.swRunning = true } } }
+               onActivated: win.toggleStopwatch() }
     Shortcut { sequence: "Space"
                enabled: win.mode === "timer" && !win.addCityOpen
                         && !win.editorOpen && win.focusIsBare()
