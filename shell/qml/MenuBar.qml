@@ -762,7 +762,8 @@ Window {
         // Flat under Reduce Transparency / no-background mode.
         Rectangle { anchors.fill: parent
                     visible: win.showBackground
-                             && !Theme.reduceTransparency
+                             && (Theme.reduceTransparency
+                                 || Theme.increaseContrast)
                     gradient: Gradient {
                         GradientStop { position: 0.0
                             color: Theme.glassSheenTop }
@@ -771,13 +772,12 @@ Window {
                         GradientStop { position: 1.0
                             color: Theme.glassShadeBottom }
                     } }
-        Rectangle { anchors.top: parent.top; width: parent.width
-                    height: 1
-                    visible: win.showBackground
-                             && !Theme.reduceTransparency
-                    color: Theme.rimTop }
+        // No top rim, no bottom hairline: bar is fully
+        // transparent in Clear mode (screenshot study).
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
                     visible: win.showBackground
+                             && (Theme.reduceTransparency
+                                 || Theme.increaseContrast)
                     color: Theme.hairline } }
     // Click-away covers the whole (grown) surface, not just the
     // 28px barContent wrapper.

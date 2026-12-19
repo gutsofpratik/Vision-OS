@@ -365,7 +365,9 @@ Window {
             onClicked: if (!didHold) tile.clicked() }
     }
 
-    GlassPanel { id: panel
+    // Clear CC: pills float directly on wallpaper, no panel slab
+    // behind them (screenshot study); each pill is its own glass.
+    GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false
         // Settings > Mouse > Swipe between pages: horizontal
         // scrolling pages to the neighbouring shell panel
         // (ShellState.noteHorizontalScroll); vertical wheel is

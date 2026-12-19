@@ -13,24 +13,25 @@ Item {
     property color color: Theme.glass
     property int radius: Theme.radius
     property color borderColor: Theme.hairline
+    property bool shadow: true
     property alias border: body.border
     // Soft shadow: four layered rounds offset downward + inset at
     // the sides, widest faintest, so the falloff reads below the
     // panel instead of as a hard dark band showing through the
     // translucent body.
-    Rectangle { anchors.fill: parent
+    Rectangle { visible: root.shadow; anchors.fill: parent
         anchors.topMargin: 14; anchors.bottomMargin: -14
         anchors.leftMargin: 10; anchors.rightMargin: 10
         radius: Math.max(0, root.radius - 10); color: Theme.shadow; opacity: Theme.shadowOpacities[0] }
-    Rectangle { anchors.fill: parent
+    Rectangle { visible: root.shadow; anchors.fill: parent
         anchors.topMargin: 9; anchors.bottomMargin: -9
         anchors.leftMargin: 6; anchors.rightMargin: 6
         radius: Math.max(0, root.radius - 6); color: Theme.shadow; opacity: Theme.shadowOpacities[1] }
-    Rectangle { anchors.fill: parent
+    Rectangle { visible: root.shadow; anchors.fill: parent
         anchors.topMargin: 5; anchors.bottomMargin: -5
         anchors.leftMargin: 3; anchors.rightMargin: 3
         radius: Math.max(0, root.radius - 3); color: Theme.shadow; opacity: Theme.shadowOpacities[2] }
-    Rectangle { anchors.fill: parent
+    Rectangle { visible: root.shadow; anchors.fill: parent
         anchors.topMargin: 2; anchors.bottomMargin: -2
         anchors.leftMargin: 1; anchors.rightMargin: 1
         radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3] }

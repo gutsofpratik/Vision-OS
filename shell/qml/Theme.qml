@@ -104,43 +104,46 @@ QtObject {
     // previously only LockScreen honoured the flag and the Dock /
     // MenuBar / panels stayed translucent. Cards flip to a tint step
     // (a white card on opaque white glass would vanish).
-    readonly property color glassBase: light
-        ? Qt.rgba(1, 1, 1, reduceTransparency || increaseContrast
-                  ? 0.97 : glassAlpha * 0.64)
-        : Qt.rgba(0.10, 0.10, 0.13,
-                  reduceTransparency || increaseContrast
-                  ? 0.97 : glassAlpha * 0.64)
+    // CLEAR material (Pratik macOS screenshot Dec 19, Clear not
+    // Tinted): fill is neutral white at low alpha, never own
+    // charcoal/blue tint -- the colour IS the wallpaper bleeding
+    // through (blue CC pills over blue art, green Dock over green
+    // art), saturated by the compositor effect. glassAlpha slider
+    // moves Clear (low) -> Tinted (high, firmer white veil).
+    readonly property color glassBase:
+        reduceTransparency || increaseContrast
+        ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.10, 0.10, 0.13, 0.97))
+        : Qt.rgba(1, 1, 1, light ? 0.16 + glassAlpha * 0.22
+                                  : 0.06 + glassAlpha * 0.20)
     readonly property color glass: tintWithWallpaper
         ? Qt.tint(glassBase, Qt.rgba(tintColour.r, tintColour.g,
                                      tintColour.b, 0.15))
         : glassBase
-    readonly property color glassStrong: light
-        ? Qt.rgba(1, 1, 1, reduceTransparency ? 0.99
-                                              : Math.min(0.88, glassAlpha + 0.13))
-        : Qt.rgba(0.10, 0.10, 0.13,
-                  reduceTransparency ? 0.99
-                                     : Math.min(0.88, glassAlpha + 0.11))
-    readonly property color chromeBase: light
-        ? Qt.rgba(1, 1, 1, reduceTransparency || increaseContrast
-                  ? 0.97 : glassAlpha * 0.64)
-        : Qt.rgba(0.08, 0.08, 0.11,
-                  reduceTransparency || increaseContrast
-                  ? 0.97 : glassAlpha * 0.64)
+    readonly property color glassStrong:
+        reduceTransparency
+        ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.10, 0.10, 0.13, 0.99))
+        : Qt.rgba(1, 1, 1, light ? 0.34 + glassAlpha * 0.30
+                                  : 0.16 + glassAlpha * 0.26)
+    readonly property color chromeBase:
+        reduceTransparency || increaseContrast
+        ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.08, 0.08, 0.11, 0.97))
+        : Qt.rgba(1, 1, 1, light ? 0.14 + glassAlpha * 0.20
+                                  : 0.05 + glassAlpha * 0.18)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.15))
         : chromeBase
     readonly property color card: light
         ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.05)
-                              : Qt.rgba(1, 1, 1, 0.45))
-        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.10 : 0.09)
+                              : Qt.rgba(1, 1, 1, 0.28))
+        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.10 : 0.16)
     readonly property color cardHover: light
         ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.09)
                               : Qt.rgba(1, 1, 1, 0.72))
-        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.16 : 0.14)
+        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.16 : 0.26)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))
-        : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.20)
+        : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.38)
     readonly property color highlight: light ? Qt.rgba(1, 1, 1, 0.85)
                                              : Qt.rgba(1, 1, 1, 0.28)
     // Liquid Glass material edges (shared by every shell surface via
@@ -270,12 +273,12 @@ QtObject {
     // Polishing tokens: every surface tunes through these, never
     // literals. Control edges are weaker than panel rims (small
     // controls must not sparkle louder than the panel holding them).
-    readonly property int radiusDock: 22
+    readonly property int radiusDock: 28
     readonly property int radiusMenu: 14
     readonly property int radiusTooltip: 12
     readonly property int radiusSmall: 8
     // Control Centre large cards (Display/Sound/detail share one corner).
-    readonly property int radiusControlCard: 23
+    readonly property int radiusControlCard: 26
     // Dwell-to-click rest time, one grammar everywhere.
     readonly property int dwellMs: 1200
     // Menu-bar glass (research Dec 19): the bar is a clear strip,
@@ -284,13 +287,19 @@ QtObject {
     // white so dark text holds over bright art. Reduce
     // Transparency / Increase Contrast go near-opaque like every
     // other glass surface; wallpaper tint still applies.
+    // Menu bar (Pratik screenshot Dec 19): FULLY transparent --
+    // no fill, no strip, no hairline; white text/icons sit
+    // directly on wallpaper. Only Reduce Transparency /
+    // Increase Contrast restore a solid bar for legibility.
     readonly property color menuBarGlassBase:
         reduceTransparency || increaseContrast
         ? (light ? Qt.rgba(1, 1, 1, 0.97)
                  : Qt.rgba(0.08, 0.08, 0.11, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.32)
-                : Qt.rgba(0.08, 0.08, 0.11, 0.18)
-    readonly property color menuBarGlass: tintWithWallpaper
+        : "transparent"
+    // Wallpaper tint must never resurrect a strip over the
+    // transparent bar; it only applies to the solid a11y bar.
+    readonly property color menuBarGlass:
+        tintWithWallpaper && (reduceTransparency || increaseContrast)
         ? Qt.tint(menuBarGlassBase, Qt.rgba(tintColour.r, tintColour.g,
                                             tintColour.b, 0.15))
         : menuBarGlassBase
@@ -329,7 +338,7 @@ QtObject {
     readonly property color onAccent: "#ffffff"
     // GlassPanel soft-shadow stack: four layers, faintest widest.
     // Tune the falloff here, never per panel.
-    readonly property var shadowOpacities: [0.18, 0.26, 0.36, 0.44]
+    readonly property var shadowOpacities: [0.08, 0.13, 0.19, 0.26]
     // Secondary-ink opacities: ghost/completion text and the
     // scroll thumb share one step; the Dock running indicator
     // sits slightly firmer so it reads over bright wallpaper.

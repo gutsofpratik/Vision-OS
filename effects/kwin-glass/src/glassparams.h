@@ -37,16 +37,16 @@ inline GlassParams presetFor(SurfaceKind kind)
 {
     switch (kind) {
     case SurfaceKind::Dock:
-        return {12.0f, 10.0f, 2.0f, 1.25f, 0.14f, 0.8f, true};
+        return {12.0f, 10.0f, 3.0f, 1.35f, 0.05f, 0.8f, true}; // Clear Dock: wallpaper colour, near-zero tint
     case SurfaceKind::ToolbarCapsule:
-        return {8.0f, 7.5f, 1.5f, 1.25f, 0.16f, 0.6f, true};
+        return {8.0f, 7.5f, 2.0f, 1.32f, 0.07f, 0.6f, true};
     case SurfaceKind::Menu:
         // Legibility beats lens at 13px: higher tint, gentler shift.
-        return {8.0f, 7.0f, 3.0f, 1.20f, 0.30f, 0.5f, true};
+        return {8.0f, 7.0f, 4.0f, 1.28f, 0.16f, 0.5f, true};
     case SurfaceKind::Search:
     case SurfaceKind::ControlCentre:
         // Exclusive surfaces: never both displaced at once (perf budget).
-        return {12.0f, 8.0f, 3.5f, 1.25f, 0.32f, 0.6f, true};
+        return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true}; // Clear CC/Search pills
     case SurfaceKind::LockCapsule:
         return {12.0f, 10.0f, 2.0f, 1.25f, 0.10f, 0.8f, true};
     case SurfaceKind::GenericWindow:
@@ -88,7 +88,7 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     p.dispersionPx = std::clamp(p.dispersionPx, 0.0f, 1.0f);
     p.bezelPx = std::clamp(p.bezelPx, 0.0f, 12.0f);
     p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 10.0f);
-    p.saturation = std::clamp(p.saturation, 1.0f, 1.25f);
+    p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
     return p;
 }
 

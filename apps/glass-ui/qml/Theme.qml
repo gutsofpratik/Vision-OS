@@ -12,10 +12,16 @@ QtObject {
     property real glassAlpha: 0.55   // Clear/Tinted slider, Clear-side default
     property bool reduceTransparency: false
     property bool reduceMotion: false
+    // CLEAR material mirror of shell Theme: neutral white low
+    // alpha, colour comes from wallpaper behind, not own tint.
     readonly property color glass: reduceTransparency
         ? (dark ? "#232329" : "#f2f2f5")
-        : Qt.rgba(dark ? 0.13 : 0.97, dark ? 0.13 : 0.97, dark ? 0.16 : 0.98, glassAlpha * 0.64)
-    readonly property color glassStrong: Qt.rgba(dark ? 0.13 : 0.97, dark ? 0.13 : 0.97, dark ? 0.16 : 0.98, Math.min(0.88, glassAlpha + 0.14))
+        : Qt.rgba(1, 1, 1, dark ? 0.06 + glassAlpha * 0.20
+                                 : 0.16 + glassAlpha * 0.22)
+    readonly property color glassStrong: reduceTransparency
+        ? (dark ? "#232329" : "#f2f2f5")
+        : Qt.rgba(1, 1, 1, dark ? 0.16 + glassAlpha * 0.26
+                                 : 0.34 + glassAlpha * 0.30)
     readonly property color hairline: dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.16)
     readonly property color text: dark ? "white" : "#1c1c20"
     readonly property color muted: dark ? Qt.rgba(1, 1, 1, 0.65) : Qt.rgba(0, 0, 0, 0.55)
@@ -33,11 +39,11 @@ QtObject {
         : Qt.rgba(dark ? 0.16 : 1.0, dark ? 0.17 : 1.0, dark ? 0.23 : 1.0, Math.max(0.4, bodyAlpha - 0.14))
     readonly property color toolbarGlass: "transparent"
     readonly property color sidebarGlass: reduceTransparency ? windowBody
-        : Qt.rgba(dark ? 0.20 : 0.92, dark ? 0.20 : 0.93, dark ? 0.24 : 0.96, Math.max(0.55, glassAlpha))
+        : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.22 : 0.24 + glassAlpha * 0.28)
     readonly property color contentGlass: reduceTransparency ? windowBody
         : Qt.rgba(dark ? 0.09 : 0.97, dark ? 0.10 : 0.97, dark ? 0.13 : 0.99, Math.min(0.92, bodyAlpha + 0.10))
-    readonly property color capsule: dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.62)
-    readonly property color capsuleHover: dark ? Qt.rgba(1,1,1,0.20) : Qt.rgba(1,1,1,0.75)
+    readonly property color capsule: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(1,1,1,0.42)
+    readonly property color capsuleHover: dark ? Qt.rgba(1,1,1,0.26) : Qt.rgba(1,1,1,0.58)
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
     // Reduce Transparency flattens all of them (opaque panel).
@@ -81,8 +87,10 @@ QtObject {
     // Sub-dialog panel: near-opaque glassStrong (content must not ghost
     // through dialog/menu text). One token, was recomputed identically
     // in Dialog/Sheet/Popover/ContextMenu.
-    readonly property color panelColor: Qt.rgba(glassStrong.r, glassStrong.g,
-        glassStrong.b, Math.max(0.96, glassStrong.a))
+    // Dialogs stay near-opaque charcoal/white (not Clear fill):
+    // modal text must never ghost over window content.
+    readonly property color panelColor: dark ? Qt.rgba(0.13, 0.13, 0.16, 0.97)
+                                             : Qt.rgba(0.97, 0.97, 0.98, 0.97)
     readonly property color backdrop: Qt.rgba(0, 0, 0, 0.34)
     readonly property color segmentedPill: dark ? Qt.rgba(1,1,1,0.22) : "white"
     readonly property color segmentedPillDisabled: dark ? Qt.rgba(1,1,1,0.10)
