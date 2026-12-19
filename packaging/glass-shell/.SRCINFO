@@ -1,7 +1,7 @@
 pkgbase = glass-shell
 	pkgdesc = Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock
 	pkgver = 0.1.0
-	pkgrel = 14
+	pkgrel = 15
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -46,5 +46,13 @@ pkgbase = glass-shell
 	optdepends = glass-terminal: menu Terminal entry
 	optdepends = glass-music: Control Centre Now Playing
 	optdepends = glass-weather: Widgets weather card
+	options = strip
+	options = lto
+	options = !debug
+	options = !docs
+	options = zipman
+	options = purge
+	options = !libtool
+	options = !staticlibs
 
 pkgname = glass-shell

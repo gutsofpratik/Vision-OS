@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-files && makepkg -f
 pkgname=glass-files
 pkgver=0.1.0
-pkgrel=11
+pkgrel=12
 pkgdesc="Vision OS Files: Finder-like file manager"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -15,12 +15,14 @@ optdepends=('qt6-imageformats: WebP/TIFF thumbnails'
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
+options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')
 
 build() {
   cmake -S "$startdir/../../apps/glass-files" -B "$srcdir/build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/usr
   cmake --build "$srcdir/build"
 }
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  rm -rf "$pkgdir/usr/share/man" "$pkgdir/usr/share/info" "$pkgdir/usr/include" "$pkgdir/usr/lib/cmake" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/share/cmake"
 }

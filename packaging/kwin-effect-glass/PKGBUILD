@@ -13,7 +13,7 @@
 # diag counters. UNPROVEN until next VM boot. Enabled via /etc/xdg/kwinrc.
 pkgname=kwin-effect-glass
 pkgver=0.1.0
-pkgrel=17
+pkgrel=18
 pkgdesc="Vision OS KWin effect: SDF bezel refraction over dual-Kawase backdrop blur"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -23,12 +23,15 @@ makedepends=('cmake' 'ninja' 'extra-cmake-modules' 'libepoxy' 'qt6-declarative' 
 optdepends=('glass-shell: shell surfaces that request glass roles')
 source=()
 sha256sums=()
+options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')
 
 build() {
   cmake -S "$startdir/../../effects/kwin-glass" -B "$srcdir/build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_C_FLAGS_RELEASE='-O2 -DNDEBUG' -DCMAKE_CXX_FLAGS_RELEASE='-O2 -DNDEBUG'
   cmake --build "$srcdir/build"
 }
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  rm -rf "$pkgdir/usr/share/man" "$pkgdir/usr/share/info" "$pkgdir/usr/include" "$pkgdir/usr/lib/cmake" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/share/cmake"
 }

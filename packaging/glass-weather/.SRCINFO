@@ -1,7 +1,7 @@
 pkgbase = glass-weather
 	pkgdesc = Vision OS Weather: Live weather for your saved places, from Open-Meteo
 	pkgver = 0.1.0
-	pkgrel = 5
+	pkgrel = 6
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -14,5 +14,13 @@ pkgbase = glass-weather
 	depends = qt6-base
 	depends = qt6-declarative
 	optdepends = geoclue: current-location fix via GeoClue2
+	options = strip
+	options = lto
+	options = !debug
+	options = !docs
+	options = zipman
+	options = purge
+	options = !libtool
+	options = !staticlibs
 
 pkgname = glass-weather

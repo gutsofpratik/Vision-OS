@@ -1,7 +1,7 @@
 pkgbase = glass-calendar
 	pkgdesc = Vision OS Calendar: Month view with local events
 	pkgver = 0.1.0
-	pkgrel = 10
+	pkgrel = 11
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -19,5 +19,13 @@ pkgbase = glass-calendar
 	optdepends = glass-shell: notification server for daemon alerts
 	optdepends = gnome-keyring: Secret Service provider for CalDAV password storage
 	optdepends = kwallet: alternative Secret Service provider for CalDAV password storage
+	options = strip
+	options = lto
+	options = !debug
+	options = !docs
+	options = zipman
+	options = purge
+	options = !libtool
+	options = !staticlibs
 
 pkgname = glass-calendar

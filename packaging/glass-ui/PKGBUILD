@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-ui && makepkg -f
 pkgname=glass-ui
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Vision OS shared Qt6/QML design system (glass material, controls, theme)"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -14,10 +14,12 @@ depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg'
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative')
 source=()
 sha256sums=()
+options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')
 
 build() {
   cmake -S "$startdir/../../apps/glass-ui" -B "$srcdir/build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_C_FLAGS_RELEASE='-O2 -DNDEBUG' -DCMAKE_CXX_FLAGS_RELEASE='-O2 -DNDEBUG'
   cmake --build "$srcdir/build"
 }
 package() {

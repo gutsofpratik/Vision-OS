@@ -1,7 +1,7 @@
 pkgbase = glass-clock
 	pkgdesc = Vision OS Clock: World clock, alarms, stopwatch and timer
 	pkgver = 0.1.0
-	pkgrel = 9
+	pkgrel = 10
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -20,5 +20,13 @@ pkgbase = glass-clock
 	depends = util-linux
 	optdepends = glass-shell: notification server for daemon alerts
 	optdepends = alsa-utils: aplay fallback alarm player
+	options = strip
+	options = lto
+	options = !debug
+	options = !docs
+	options = zipman
+	options = purge
+	options = !libtool
+	options = !staticlibs
 
 pkgname = glass-clock

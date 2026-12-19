@@ -95,6 +95,7 @@ jobs:
           # archlinux:latest can lag key rotations; refresh the keyring
           # first or -Syu dies on signature verification. --needed skips
           # reinstalling deps the image already carries.
+          sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf || true
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Syu --needed --noconfirm base-devel git cmake ninja ccache qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python openssl qtkeychain-qt6 libepoxy
       - name: Build packages
@@ -110,7 +111,7 @@ jobs:
           sed -i "s/ debug/ !debug/; s/!ccache/ccache/" /etc/makepkg.conf || true
           sed -i "s/^COMPRESSZST=.*/COMPRESSZST=(zstd -c -T0 -19 -q -)/" /etc/makepkg.conf || true
           export MAKEFLAGS="-j2" CMAKE_BUILD_PARALLEL_LEVEL=2
-          export CCACHE_DIR=/tmp/ccache CCACHE_MAXSIZE=2G CCACHE_COMPRESS=1
+          export CCACHE_DIR=/tmp/ccache CCACHE_MAXSIZE=2G CCACHE_COMPRESS=1 CCACHE_COMPRESSLEVEL=6 CCACHE_SLOPPINESS=pch_defines,time_macros CCACHE_BASEDIR="$GITHUB_WORKSPACE"
           export SRCDEST=/tmp/srcdest
           built=0; failed=""
           VER="0.1.0.${{ github.run_number }}.${{ github.run_attempt }}"

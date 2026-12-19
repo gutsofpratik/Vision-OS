@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-calculator && makepkg -f   (glass-ui first)
 pkgname=glass-calculator
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Vision OS Calculator: Basic and scientific, with tape and memory"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -11,12 +11,14 @@ depends=('glass-ui' 'qt6-base' 'qt6-declarative')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
+options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')
 
 build() {
   cmake -S "$startdir/../../apps/glass-calculator" -B "$srcdir/build" -G Ninja \
-    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_BUILD_TYPE=MinSizeRel -DCMAKE_INSTALL_PREFIX=/usr
   cmake --build "$srcdir/build"
 }
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  rm -rf "$pkgdir/usr/share/man" "$pkgdir/usr/share/info" "$pkgdir/usr/include" "$pkgdir/usr/lib/cmake" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/share/cmake"
 }
