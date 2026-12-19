@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "albumgroup.h"
 #include "playbackrate.h"
 #include "glassa11y.h"
 #include "lyrics.h"
@@ -194,6 +195,7 @@ void MusicBackend::rescan() {
         m_tracks << QVariantMap{
             {QStringLiteral("title"), display.title},
             {QStringLiteral("artist"), display.artist},
+            {QStringLiteral("albumArtist"), display.albumArtist},
             {QStringLiteral("album"), display.album},
             {QStringLiteral("genre"),
              tags.genres.join(QStringLiteral(", "))},
@@ -229,6 +231,10 @@ void MusicBackend::rescan() {
     });
     emit changed();
 }
+QString MusicBackend::albumGroupKey(const QString& album,
+                                    const QString& albumArtist) const {
+    return AlbumGroup::key(album, albumArtist);
+}
 QVariantList MusicBackend::search(const QString& query, bool favouritesOnly) const {
     QVariantList out; QString q = query.trimmed();
     for (const QVariant& v : m_tracks) { QVariantMap m = v.toMap();
@@ -238,6 +244,8 @@ QVariantList MusicBackend::search(const QString& query, bool favouritesOnly) con
             && !m.value(QStringLiteral("artist")).toString()
                 .contains(q, Qt::CaseInsensitive)
             && !m.value(QStringLiteral("album")).toString()
+                .contains(q, Qt::CaseInsensitive)
+            && !m.value(QStringLiteral("albumArtist")).toString()
                 .contains(q, Qt::CaseInsensitive)
             && !m.value(QStringLiteral("genre")).toString()
                 .contains(q, Qt::CaseInsensitive)
