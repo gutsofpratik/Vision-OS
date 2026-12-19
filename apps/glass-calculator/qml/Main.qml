@@ -1184,7 +1184,7 @@ GlassWindow {
                 Column { anchors.fill: parent; spacing: 10
                     Text { id: notesIntro; width: parent.width
                            wrapMode: Text.Wrap
-                           text: qsTr("One calculation per line — answers on the right; click an answer to copy it with its unit. “rent = 12400” names a variable; “trip = 5 km”, then “trip in mi”, converts it. “5 km in miles”, “100 cm to m”, “72 f in c”, “2 kg in lb” and “1 GiB in MiB” (GiB ≠ GB) convert directly, and “y = x^2” graphs. Unknown or mixed units show an error, currency has no rates source, other lines stay as notes.")
+                           text: qsTr("One calculation per line — answers on the right; click an answer to copy it with its unit. “rent = 12400” names a variable; “trip = 5 km”, then “trip in mi”, converts it. “5 km in miles”, “100 cm to m”, “72 f in c”, “2 kg in lb” and “1 GiB in MiB” (GiB ≠ GB) convert directly, spelled-out numbers work too (“five km in miles”, “twenty-five + three”), and “y = x^2” graphs. Unknown or mixed units show an error, currency has no rates source, other lines stay as notes.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     Rectangle { width: parent.width
