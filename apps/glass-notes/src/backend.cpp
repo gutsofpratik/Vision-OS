@@ -393,6 +393,29 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
         if (!replaced) m_tagColors << entry;
     }
     loadSyncState();
+    // A deletion records its tombstone before persisting the
+    // removal, so a crash in between leaves the smart folder in
+    // smartfolders.json with a tombstone against it: honour the
+    // deletion here too (an edit newer than the tombstone wins
+    // and clears it, as in sync).
+    bool smartChanged = false;
+    QVariantList keptSmart;
+    for (const QVariant& v : m_smartFolders) {
+        const QVariantMap sf = v.toMap();
+        const QString id = sf.value(QStringLiteral("id")).toString();
+        const QString tomb = m_smartTombstones.value(id);
+        if (!tomb.isEmpty()
+            && sf.value(QStringLiteral("updated")).toString() <= tomb) {
+            smartChanged = true;
+            continue;
+        }
+        if (!tomb.isEmpty()) m_smartTombstones.remove(id);
+        keptSmart << sf;
+    }
+    if (smartChanged) {
+        m_smartFolders = keptSmart;
+        persistSmartFolders();
+    }
 }
 void NotesBackend::sortNotes() {
     std::stable_sort(m_notes.begin(), m_notes.end(), [](const QVariant& a, const QVariant& b) {
@@ -1288,6 +1311,10 @@ QVariantMap NotesBackend::updateSmartFolder(const QString& id,
                     "A smart folder with that name already exists."));
         }
         v = sf;
+        // A live edit supersedes any deletion marker for this id
+        // (there should be none while it exists locally, but a
+        // hand-merged sync state must not delete it next sync).
+        if (m_smartTombstones.remove(id) > 0) saveSyncState();
         persistSmartFolders();
         return m_error.isEmpty() ? okResult() : errResult(m_error);
     }
@@ -1304,6 +1331,10 @@ QVariantMap NotesBackend::deleteSmartFolder(const QString& id) {
     if (m_smartFolders.size() == before)
         return errResult(
             QStringLiteral("That smart folder no longer exists."));
+    // Recorded even with sync off, like a note purge tombstone:
+    // if sync is set up later the deletion still propagates
+    // instead of the folder resurrecting from another device.
+    recordSmartFolderTombstone(id);
     persistSmartFolders();
     return m_error.isEmpty() ? okResult() : errResult(m_error);
 }
@@ -1320,8 +1351,14 @@ void NotesBackend::rewriteSmartCriteria(const QString& key,
             sf[QStringLiteral("updated")] = nowIso();
             changed = true;
             // Left with no rules it would match everything: remove
-            // it instead of silently widening a saved search.
-            if (!hasSmartCriteria(sf)) continue;
+            // it instead of silently widening a saved search. The
+            // removal is a deletion like any other, so it gets a
+            // tombstone and propagates through folder sync.
+            if (!hasSmartCriteria(sf)) {
+                recordSmartFolderTombstone(
+                    sf.value(QStringLiteral("id")).toString());
+                continue;
+            }
         }
         kept << sf;
     }
@@ -1944,7 +1981,9 @@ QVariantMap NotesBackend::emailNotePdf(const QString& id) {
 //   notes/<id>.json          one stored note map per file
 //   attachments/<id>/<file>  attachment files (.enc when locked)
 //   folders.json             folder name list (union-merged)
-//   smartfolders.json        smart folders (union by id, newer wins)
+//   smartfolders.json        smart folders (union by id, newer wins;
+//                            {id, deleted:true, updated} tombstone
+//                            entries propagate deletions)
 //   tagcolors.json           tag colours (union by tag, newer wins;
 //                            a cleared colour is an entry, so clears
 //                            propagate instead of resurrecting)
@@ -2225,24 +2264,41 @@ void NotesBackend::loadSyncState() {
     const QVariantMap tombs = s.value(QStringLiteral("tombstones")).toMap();
     for (auto it = tombs.constBegin(); it != tombs.constEnd(); ++it)
         if (safeId(it.key())) m_tombstones[it.key()] = it.value().toString();
+    const QVariantMap smartTombs =
+        s.value(QStringLiteral("smartTombstones")).toMap();
+    for (auto it = smartTombs.constBegin(); it != smartTombs.constEnd();
+         ++it)
+        if (safeId(it.key())
+            && QDateTime::fromString(it.value().toString(),
+                                     Qt::ISODateWithMs).isValid())
+            m_smartTombstones[it.key()] = it.value().toString();
 }
 bool NotesBackend::saveSyncState() {
-    QVariantMap base, tombs;
+    QVariantMap base, tombs, smartTombs;
     for (auto it = m_syncBase.constBegin(); it != m_syncBase.constEnd(); ++it)
         base[it.key()] = it.value();
     for (auto it = m_tombstones.constBegin(); it != m_tombstones.constEnd(); ++it)
         tombs[it.key()] = it.value();
+    for (auto it = m_smartTombstones.constBegin();
+         it != m_smartTombstones.constEnd(); ++it)
+        smartTombs[it.key()] = it.value();
     const QVariantMap s{{QStringLiteral("folder"), m_syncFolder},
                         {QStringLiteral("lastSync"), m_lastSync},
                         {QStringLiteral("lastSummary"), m_lastSummary},
                         {QStringLiteral("base"), base},
-                        {QStringLiteral("tombstones"), tombs}};
+                        {QStringLiteral("tombstones"), tombs},
+                        {QStringLiteral("smartTombstones"), smartTombs}};
     return atomicWriteFile(dataFile(QStringLiteral("sync-state.json")),
         QJsonDocument(QJsonObject::fromVariantMap(s)).toJson(), true);
 }
 void NotesBackend::recordTombstone(const QString& id) {
     if (!safeId(id)) return;
     m_tombstones[id] = nowIso();
+    saveSyncState();
+}
+void NotesBackend::recordSmartFolderTombstone(const QString& id) {
+    if (!safeId(id)) return;
+    m_smartTombstones[id] = nowIso();
     saveSyncState();
 }
 QString NotesBackend::syncStatus() const {
@@ -2291,7 +2347,10 @@ bool NotesBackend::setSyncFolder(const QString& url) {
         // A new folder is a new merge partner: forget the old base
         // (and, when switching between folders, old tombstones) so
         // the first sync merges instead of overwriting or deleting.
-        if (!m_syncFolder.isEmpty()) m_tombstones.clear();
+        if (!m_syncFolder.isEmpty()) {
+            m_tombstones.clear();
+            m_smartTombstones.clear();
+        }
         m_syncBase.clear();
         m_lastSync.clear();
         m_lastSummary.clear();
@@ -2309,9 +2368,10 @@ bool NotesBackend::clearSyncFolder() {
     m_lastSync.clear();
     m_lastSummary.clear();
     m_syncError.clear();
-    // Tombstones stay: they are this device's record of permanent
-    // deletions if sync is set up again. Nothing is deleted here or
-    // in the folder.
+    // Tombstones stay (note purges and smart-folder deletions):
+    // they are this device's record of permanent deletions if
+    // sync is set up again. Nothing is deleted here or in the
+    // folder.
     if (!saveSyncState()) {
         m_syncError = QStringLiteral("Could not save sync settings.");
         emit changed();
@@ -2346,7 +2406,7 @@ QVariantMap NotesBackend::syncNow() {
     m_syncing = true;
     QStringList problems;
     int pushed = 0, pulled = 0, conflicts = 0, deleted = 0, unchanged = 0;
-    int foldersAdded = 0;
+    int foldersAdded = 0, smartDeleted = 0;
     const auto remoteNotePath = [&](const QString& id) {
         return notesDir + QLatin1Char('/') + id + QStringLiteral(".json");
     };
@@ -2602,9 +2662,15 @@ QVariantMap NotesBackend::syncNow() {
     // Smart folders: union by id, the newer `updated` wins (they
     // are small named rule sets, not documents; a same-id edit on
     // both sides keeps the later one and says so in the summary
-    // only via the merged result). Deletion is not propagated, like
-    // folders. A corrupt file is left untouched. Runs after the
-    // folders union so folder criteria validate against merged names.
+    // only via the merged result). Deletions propagate as
+    // {id, deleted:true, updated} tombstone entries in the same
+    // file: a tombstone at or after a copy's `updated` removes
+    // that copy (here or, via the pushed file, on the other
+    // device); an edit after the deletion wins and clears the
+    // tombstone, like a note edited after a purge. A corrupt
+    // file is left untouched (local tombstones stay recorded and
+    // push on a later sync). Runs after the folders union so
+    // folder criteria validate against merged names.
     {
         const QString path =
             m_syncFolder + QStringLiteral("/smartfolders.json");
@@ -2625,13 +2691,61 @@ QVariantMap NotesBackend::syncNow() {
         }
         if (remoteOk) {
             bool localChanged = false;
+            // Tombstones first, so a file carrying both a live
+            // entry and its deletion marker (hand-merged, or an
+            // older client re-pushed the live copy) resolves by
+            // timestamp, never by entry order. Invalid markers
+            // (unsafe id, unparseable time) are dropped, not
+            // trusted -- they must not delete anything.
             for (const QVariant& v : remoteSmart) {
+                const QVariantMap entry = v.toMap();
+                if (!entry.value(QStringLiteral("deleted")).toBool())
+                    continue;
+                const QString id =
+                    entry.value(QStringLiteral("id")).toString();
+                const QString at =
+                    entry.value(QStringLiteral("updated")).toString();
+                if (safeId(id)
+                    && QDateTime::fromString(at, Qt::ISODateWithMs)
+                           .isValid()
+                    && at > m_smartTombstones.value(id))
+                    m_smartTombstones[id] = at;
+            }
+            // A tombstone removes the local copy unless this
+            // device edited it after the deletion.
+            QVariantList keptSmart;
+            for (const QVariant& v : m_smartFolders) {
+                const QVariantMap sf = v.toMap();
+                const QString id =
+                    sf.value(QStringLiteral("id")).toString();
+                const QString tomb = m_smartTombstones.value(id);
+                if (!tomb.isEmpty()
+                    && sf.value(QStringLiteral("updated")).toString()
+                           <= tomb) {
+                    ++smartDeleted;
+                    localChanged = true;
+                    continue;
+                }
+                if (!tomb.isEmpty()) m_smartTombstones.remove(id);
+                keptSmart << sf;
+            }
+            m_smartFolders = keptSmart;
+            for (const QVariant& v : remoteSmart) {
+                if (v.toMap().value(QStringLiteral("deleted")).toBool())
+                    continue; // tombstone, handled above
                 QString error;
                 const QVariantMap sf =
                     cleanSmartFolder(v.toMap(), &error, true);
                 if (sf.isEmpty()
                     || sf.value(QStringLiteral("id")).toString().isEmpty())
                     continue; // invalid remote entry: dropped, not trusted
+                const QString sfId =
+                    sf.value(QStringLiteral("id")).toString();
+                const QString tomb = m_smartTombstones.value(sfId);
+                if (!tomb.isEmpty()
+                    && sf.value(QStringLiteral("updated")).toString()
+                           <= tomb)
+                    continue; // deleted here/elsewhere, not revived
                 bool found = false;
                 for (QVariant& e : m_smartFolders) {
                     QVariantMap em = e.toMap();
@@ -2660,21 +2774,40 @@ QVariantMap NotesBackend::syncNow() {
                     if (!nameTaken) {
                         m_smartFolders << sf;
                         localChanged = true;
+                        // Edited after the deletion elsewhere: the
+                        // edit wins and the marker is spent. (If
+                        // the name was taken the marker stays, so
+                        // the entry is not silently dropped from
+                        // the pushed file without a trace.)
+                        m_smartTombstones.remove(sfId);
                     }
                 }
             }
             if (localChanged) persistSmartFolders();
-            // Push the merged set when it differs from the folder's.
-            const QByteArray merged = QJsonDocument(
-                QJsonArray::fromVariantList(m_smartFolders)).toJson();
+            // Push the merged set when it differs from the
+            // folder's: live entries plus tombstones (sorted by
+            // id, so an unchanged set compares equal next sync
+            // and is not rewritten).
+            QVariantList mergedList = m_smartFolders;
+            QStringList tombIds = m_smartTombstones.keys();
+            tombIds.sort();
+            for (const QString& id : tombIds)
+                mergedList << QVariantMap{
+                    {QStringLiteral("id"), id},
+                    {QStringLiteral("deleted"), true},
+                    {QStringLiteral("updated"),
+                     m_smartTombstones.value(id)}};
+            const QJsonArray mergedArray =
+                QJsonArray::fromVariantList(mergedList);
+            const QByteArray merged =
+                QJsonDocument(mergedArray).toJson();
             QFile rf(path);
             const QByteArray current = rf.open(QIODevice::ReadOnly)
                 ? rf.readAll() : QByteArray();
             const QJsonDocument currentDoc =
                 QJsonDocument::fromJson(current);
             if (!currentDoc.isArray()
-                || currentDoc.array()
-                       != QJsonArray::fromVariantList(m_smartFolders)) {
+                || currentDoc.array() != mergedArray) {
                 if (!atomicWriteFile(path, merged, true))
                     problems << QStringLiteral(
                         "Could not write smartfolders.json to the "
@@ -3035,6 +3168,11 @@ QVariantMap NotesBackend::syncNow() {
                      .arg(conflicts == 1 ? QStringLiteral("y")
                                          : QStringLiteral("ies"));
     if (deleted) parts << QStringLiteral("%1 deleted").arg(deleted);
+    if (smartDeleted)
+        parts << QStringLiteral("%1 smart folder%2 deleted")
+                     .arg(smartDeleted)
+                     .arg(smartDeleted == 1 ? QString()
+                                            : QStringLiteral("s"));
     if (foldersAdded)
         parts << QStringLiteral("%1 folder%2 added")
                      .arg(foldersAdded)
@@ -3055,6 +3193,7 @@ QVariantMap NotesBackend::syncNow() {
                   {QStringLiteral("pulled"), pulled},
                   {QStringLiteral("conflicts"), conflicts},
                   {QStringLiteral("deleted"), deleted},
+                  {QStringLiteral("smartDeleted"), smartDeleted},
                   {QStringLiteral("unchanged"), unchanged},
                   {QStringLiteral("foldersAdded"), foldersAdded},
                   {QStringLiteral("problems"), problems}};
