@@ -720,6 +720,13 @@ GlassWindow {
                                                    implicitHeight)
                                                color: Theme.text; font.family: Theme.font
                                                font.pixelSize: Translator.paneFontSize; wrapMode: TextEdit.Wrap
+                                               // No TextEdit.lineHeight in
+                                               // Qt Quick (fatal); document
+                                               // leading, matching the 1.3
+                                               // placeholder Text below.
+                                               Component.onCompleted:
+                                                   Leading.apply(
+                                                       input.textDocument, 1.3)
                                                selectByMouse: true
                                                selectionColor: Theme.selection
                                                selectedTextColor: Theme.text
@@ -908,6 +915,9 @@ GlassWindow {
                                                Accessible.description: win.roman
                                                selectByMouse: true; textFormat: TextEdit.RichText
                                                text: win.resultRich
+                                               Component.onCompleted:
+                                                   Leading.apply(
+                                                       resultEdit.textDocument, 1.3)
                                                selectionColor: Theme.selection
                                                selectedTextColor: Theme.text
                                                Accessible.role: Accessible.StaticText

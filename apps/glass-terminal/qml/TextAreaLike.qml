@@ -9,14 +9,13 @@ Rectangle {
     // already cols wide; wrapping would shear curses screens).
     property string richText: ""
     readonly property real contentY: flick.contentY
-    // Actual rendered leading, measured from the TextEdit itself.
-    // TextEdit has no lineHeight property in QML (assigning one is
-    // fatal -- the window never opens), and assuming 1.35em here
-    // drifted scroll-to-prompt / cursor math off the real lines.
-    readonly property real lineHeight: {
-        var deps = [root.fontSize, root.fontFamily, area.implicitHeight]
-        var h = area.positionToRectangle(0).height
-        return h > 0 ? h : Math.round(root.fontSize * 1.2) }
+    // Exact rendered row height in px. Main's grid math
+    // (paneRows, PTY cell size, inline-input y/height, mouse->line)
+    // all assume round(fontSize * 1.35); the document leading is
+    // pinned to the same fixed pixels below, so rendered lines and
+    // math cannot drift apart. (Measuring the natural line height
+    // here instead left the two disagreeing by ~2px per row.)
+    readonly property real lineHeight: Math.round(root.fontSize * 1.35)
     readonly property real charWidth: root.fontSize * 0.62
     property alias cursorPosition: area.cursorPosition
     property alias selectedText: area.selectedText
@@ -29,6 +28,8 @@ Rectangle {
     property color fgColor: Theme.text
     property color selectionColor: Theme.selection
     property int fontSize: 13
+    onFontSizeChanged: Leading.applyFixed(area.textDocument,
+                                         root.lineHeight)
     // End-of-transcript position in viewport coordinates, so the
     // command input can sit inline right after the shell prompt.
     readonly property rect endRect: {
@@ -64,6 +65,10 @@ Rectangle {
             selectedTextColor: root.fgColor
             font.family: root.fontFamily.length > 0 ? root.fontFamily : (root.mono ? Theme.monoFont : Theme.font)
             font.pixelSize: root.fontSize
+            // TextEdit has no lineHeight property (fatal); fixed
+            // pixel leading on the document, exactly root.lineHeight.
+            Component.onCompleted:
+                Leading.applyFixed(area.textDocument, root.lineHeight)
             Accessible.role: Accessible.StaticText
             Accessible.name: qsTr("Terminal output")
             wrapMode: root.richText.length > 0 ? TextEdit.NoWrap : TextEdit.Wrap

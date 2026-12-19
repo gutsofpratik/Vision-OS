@@ -1,6 +1,7 @@
 #pragma once
 #include <QHash>
 #include <QObject>
+#include <QTextBlockFormat>
 #include <QtQml/qqmlregistration.h>
 
 class QTextDocument;
@@ -16,7 +17,13 @@ class QTextDocument;
 // (paneRows, PTY cell size, inline-input y, mouse->line) assumes
 // 1.35em exactly, so deleting the property would silently drift
 // the prompt/cursor off the prompt line. QTextBlockFormat::
-// setLineHeight(ProportionalHeight) is the supported route.
+// setLineHeight is the supported route -- but which type matters:
+// ProportionalHeight is a percentage of the natural (~1.23em)
+// line height, exactly what Text.lineHeight means, while
+// Terminal's grid needs an exact pixel row height
+// (round(fontSize * 1.35)); proportional 135% there would render
+// 1.35x natural and drift off the 1.35em grid line by line.
+// Hence two modes: apply() proportional, applyFixed() pixels.
 //
 // apply() formats every block now and keeps formatting blocks that
 // arrive later (paste, rich-text load, new paragraphs) via
@@ -35,8 +42,17 @@ public:
     // the object is not a text document (caller bug, loud in logs).
     Q_INVOKABLE bool apply(QObject* document, qreal factor);
 
+    // Exact pixel line height (Terminal's VT grid rows).
+    Q_INVOKABLE bool applyFixed(QObject* document, qreal pixels);
+
 private:
-    void applyRange(QTextDocument* doc, int from, int to, qreal factor);
-    QHash<QTextDocument*, qreal> m_factors;
-    bool m_applying = false;
+    struct Entry {
+        QTextBlockFormat::LineHeightTypes type;
+        qreal value;
+        bool applying = false;
+    };
+    bool applyMode(QObject* document,
+                   QTextBlockFormat::LineHeightTypes type, qreal value);
+    void applyRange(QTextDocument* doc, int from, int to);
+    QHash<QTextDocument*, Entry> m_entries;
 };
