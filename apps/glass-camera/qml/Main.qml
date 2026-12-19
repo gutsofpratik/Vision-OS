@@ -10,8 +10,12 @@ import GlassCamera
 // preview is a real QCamera -> CaptureSession -> VideoOutput feed,
 // and the shutter captures through QImageCapture into ~/Pictures,
 // falling back to a direct V4L2 stream when Qt has no usable camera
-// for the selected node. No camera / no preview match leaves the
-// stage dark with the reason on it instead of a fake viewfinder.
+// for the selected node. Video mode records through QMediaRecorder
+// on the same session (microphone when one exists, honestly
+// video-only otherwise; it needs the live preview -- the V4L2
+// fallback is stills only). No camera / no preview match leaves
+// the stage dark with the reason on it instead of a fake
+// viewfinder.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -40,7 +44,7 @@ GlassWindow {
 
     property string selectedDevice: "" // /dev/videoN, "" = Qt-only device
     property string selectedQtId: ""   // matched QCameraDevice id
-    property string mode: "photo"      // photo | video (recording unwired)
+    property string mode: "photo"      // photo | video
     property int timerSeconds: 0       // 0 | 3 | 10
     property int countdown: 0
     property bool showGrid: false
@@ -52,6 +56,10 @@ GlassWindow {
     property int burstCount: 1       // 1 = single photo | 5 | 10 | 20
     property string effect: ""       // "" | mono | sepia | vivid
     function captureNow() {
+        if (win.mode === "video") {
+            Camera.startRecording()
+            return
+        }
         var parts = win.resolution.split("x")
         if (win.burstCount > 1)
             Camera.captureBurst(win.selectedDevice, win.burstCount,
@@ -86,6 +94,12 @@ GlassWindow {
         }
         return null
     }
+    function setMode(m) {
+        // Leaving Video mid-recording would strand the file;
+        // stop first, then switch.
+        if (Camera.recording && m !== "video") return
+        win.mode = m
+    }
     function chooseDevice(entry) {
         win.selectedDevice = entry ? entry.path : ""
         win.selectedQtId = entry ? entry.qtId : ""
@@ -94,6 +108,11 @@ GlassWindow {
     readonly property bool canCapture: !!win.device && win.device.capture
                                        && !Camera.capturing
                                        && win.countdown === 0
+    // The shutter stays live while recording (it stops), and in
+    // Video mode without a preview it stays live too so the
+    // backend can say why recording cannot start.
+    readonly property bool shutterLive: win.canCapture
+                                        || Camera.recording
     function pickDefaultDevice() {
         var list = Camera.deviceDetails
         // Keep the user's chosen device across refreshes; re-selecting
@@ -107,6 +126,7 @@ GlassWindow {
         win.chooseDevice(list.length > 0 ? list[0] : null)
     }
     function shoot() {
+        if (Camera.recording) { Camera.stopRecording(); return }
         if (!win.canCapture) return
         if (win.timerSeconds > 0) {
             win.countdown = win.timerSeconds
@@ -297,9 +317,27 @@ GlassWindow {
                        MouseArea { anchors.fill: parent
                                    anchors.margins: -6
                                    onClicked: Camera.cancelBurst() } } } }
+        Rectangle { visible: Camera.recording
+                    anchors.top: parent.top
+                    anchors.topMargin: Theme.toolbarHeight + 12
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: recRow.implicitWidth + 28; height: 30
+                    radius: 15; color: Theme.glassStrong
+                    border.color: Theme.hairline; border.width: 1
+            Row { id: recRow; anchors.centerIn: parent; spacing: 8
+                Rectangle { width: 10; height: 10; radius: 5
+                            color: Theme.danger
+                            anchors.verticalCenter: parent.verticalCenter }
+                Text { text: Camera.recordingDurationText
+                             + (Camera.recordingWithAudio
+                                ? "" : qsTr(" · video only"))
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       font.weight: Font.DemiBold
+                       anchors.verticalCenter: parent.verticalCenter } } }
         Rectangle { visible: opacity > 0.01
                opacity: Camera.status.length > 0 && !win.panelOpen
-                        && !Camera.capturing ? 1 : 0
+                        && !Camera.capturing && !Camera.recording ? 1 : 0
                Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
                anchors.top: parent.top
                anchors.topMargin: Theme.toolbarHeight + 12
@@ -422,7 +460,15 @@ GlassWindow {
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true; cache: false
                             sourceSize.width: 192
-                            source: "file://" + recentCard.modelData.path }
+                            visible: recentCard.modelData.kind !== "video"
+                            source: recentCard.modelData.kind === "video"
+                                ? "" : "file://" + recentCard.modelData.path }
+                    Text { anchors.centerIn: parent
+                           visible: recentCard.modelData.kind === "video"
+                           text: qsTr("Video"); color: "white"
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           font.weight: Font.DemiBold }
                     MouseArea { id: recentArea; anchors.fill: parent
                         hoverEnabled: true
                         onClicked: win.viewing = recentCard.modelData } } } } }
@@ -460,8 +506,18 @@ GlassWindow {
                 Image { anchors.fill: parent
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true; cache: false
+                        visible: Camera.recentPhotos.length > 0
+                                 && Camera.recentPhotos[0].kind !== "video"
                         source: Camera.recentPhotos.length > 0
+                                && Camera.recentPhotos[0].kind !== "video"
                                 ? "file://" + Camera.recentPhotos[0].path : "" }
+                Text { anchors.centerIn: parent
+                       visible: Camera.recentPhotos.length > 0
+                                && Camera.recentPhotos[0].kind === "video"
+                       text: qsTr("Video"); color: "white"
+                       font.family: Theme.font
+                       font.pixelSize: Theme.subhead
+                       font.weight: Font.DemiBold }
                 LocalIcon { anchors.centerIn: parent; kind: "camera"
                             stroke: Qt.rgba(1, 1, 1, 0.72)
                             visible: Camera.recentPhotos.length === 0 }
@@ -485,7 +541,7 @@ GlassWindow {
             // shutter, dead-centre of the capsule
             Rectangle { id: shutter; objectName: "localFocus"
                         width: 60; height: 60; radius: 30
-                        activeFocusOnTab: win.canCapture || win.countdown > 0
+                        activeFocusOnTab: win.shutterLive || win.countdown > 0
                                           || Camera.burstActive
                         Keys.onSpacePressed: Camera.burstActive
                                              ? Camera.cancelBurst()
@@ -503,11 +559,11 @@ GlassWindow {
                             visible: shutter.activeFocus }
                         anchors.centerIn: parent
                         color: "transparent"
-                        border.color: win.canCapture || win.countdown > 0
+                        border.color: win.shutterLive || win.countdown > 0
                                       || Camera.burstActive
                                       ? "white" : Qt.rgba(1, 1, 1, 0.35)
                         border.width: 4
-                        opacity: win.canCapture || win.countdown > 0
+                        opacity: win.shutterLive || win.countdown > 0
                                  || Camera.burstActive ? 1 : 0.45
                 Rectangle { anchors.centerIn: parent
                             width: shutterArea.pressed ? 42 : 48
@@ -517,7 +573,7 @@ GlassWindow {
                             Behavior on width { NumberAnimation {
                                 duration: Theme.fadeMs } } }
                 MouseArea { id: shutterArea; anchors.fill: parent
-                            enabled: win.canCapture || win.countdown > 0
+                            enabled: win.shutterLive || win.countdown > 0
                                      || Camera.burstActive
                             onClicked: Camera.burstActive
                                        ? Camera.cancelBurst()
@@ -525,16 +581,24 @@ GlassWindow {
                                          ? win.cancelCountdown()
                                          : win.shoot() }
                 Accessible.role: Accessible.Button
-                Accessible.name: Camera.burstActive
-                    ? qsTr("Cancel burst")
-                    : win.burstCount > 1
-                      ? qsTr("Take burst of %1 photos").arg(win.burstCount)
-                      : qsTr("Take photo") }
+                Accessible.name: Camera.recording
+                    ? qsTr("Stop recording")
+                    : Camera.burstActive
+                      ? qsTr("Cancel burst")
+                      : win.mode === "video"
+                        ? qsTr("Start recording")
+                        : win.burstCount > 1
+                          ? qsTr("Take burst of %1 photos")
+                                .arg(win.burstCount)
+                          : qsTr("Take photo") }
             Row { anchors.right: parent.right; anchors.rightMargin: 14
                   anchors.verticalCenter: parent.verticalCenter; spacing: 12
-                Text { text: win.burstCount > 1
-                           ? qsTr("Burst ×%1").arg(win.burstCount)
-                           : qsTr("Photo")
+                Text { text: Camera.recording
+                           ? Camera.recordingDurationText
+                           : win.mode === "video" ? qsTr("Video")
+                           : win.burstCount > 1
+                             ? qsTr("Burst ×%1").arg(win.burstCount)
+                             : qsTr("Photo")
                        color: "white"
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
@@ -653,17 +717,29 @@ GlassWindow {
                                    font.weight: Font.DemiBold }
                             MouseArea { id: photoArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.mode = "photo" } }
+                                        onClicked: win.setMode("photo") } }
                         Rectangle { width: videoText.implicitWidth + 26
-                                    height: 28; radius: 14; opacity: 0.62
-                                    color: Theme.capsule
+                                    height: 28; radius: 14
+                                    color: win.mode === "video"
+                                        ? Theme.selection
+                                        : (videoArea.containsMouse
+                                           ? Theme.capsuleHover
+                                           : Theme.capsule)
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } }
                                     border.color: Theme.hairline; border.width: 1
                             Text { id: videoText; anchors.centerIn: parent
-                                   text: qsTr("Video"); color: Theme.text
+                                   text: qsTr("Video")
+                                   color: win.mode === "video"
+                                       ? Theme.accent : Theme.text
                                    font.family: Theme.font
-                                   font.pixelSize: Theme.callout } } }
+                                   font.pixelSize: Theme.callout
+                                   font.weight: Font.DemiBold }
+                            MouseArea { id: videoArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: win.setMode("video") } } }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           text: qsTr("Video recording is not wired yet; photo capture is live.")
+                           text: qsTr("Video records to Pictures with the microphone when one is present (video only otherwise). It needs the live preview; mirror and effects apply to photos only. Press V to switch mode.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                 }
@@ -798,11 +874,16 @@ GlassWindow {
                            font.pixelSize: Theme.title3
                            font.weight: Font.DemiBold }
                     Text { width: parent.width; elide: Text.ElideRight
-                           text: win.viewing
-                               ? qsTr("%1 × %2 · %3 KB · %4")
-                                     .arg(win.viewing.width).arg(win.viewing.height)
-                                     .arg(win.viewing.sizeKb).arg(win.viewing.modified)
-                               : ""
+                           text: !win.viewing ? ""
+                               : win.viewing.kind === "video"
+                                 ? qsTr("Video · %1 KB · %2")
+                                       .arg(win.viewing.sizeKb)
+                                       .arg(win.viewing.modified)
+                                 : qsTr("%1 × %2 · %3 KB · %4")
+                                       .arg(win.viewing.width)
+                                       .arg(win.viewing.height)
+                                       .arg(win.viewing.sizeKb)
+                                       .arg(win.viewing.modified)
                            color: Qt.rgba(1, 1, 1, 0.65)
                            font.family: Theme.font
                            font.pixelSize: Theme.callout } }
@@ -823,13 +904,38 @@ GlassWindow {
                         onClicked: if (win.viewing) Camera.openPhoto(win.viewing.path) }
                     GlassIconButton { icon: "x"; label: qsTr("Close")
                         onClicked: win.viewing = null } } }
-            Image { width: parent.width; height: parent.height - 54
-                    fillMode: Image.PreserveAspectFit; asynchronous: true
-                    cache: false
-                    scale: win.viewing !== null && !Theme.reduceMotion ? 1 : 0.99
-                    Behavior on scale { NumberAnimation {
-                        duration: Theme.springMs; easing.type: Easing.OutCubic } }
-                    source: win.viewing ? "file://" + win.viewing.path : "" } }
+            Item { width: parent.width; height: parent.height - 54
+                Image { anchors.fill: parent
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true; cache: false
+                        visible: win.viewing
+                                 && win.viewing.kind !== "video"
+                        scale: win.viewing !== null
+                               && !Theme.reduceMotion ? 1 : 0.99
+                        Behavior on scale { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                        source: win.viewing
+                                && win.viewing.kind !== "video"
+                                ? "file://" + win.viewing.path : "" }
+                Column { anchors.centerIn: parent; spacing: 10
+                         visible: win.viewing
+                                  && win.viewing.kind === "video"
+                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                           text: qsTr("Video"); color: "white"
+                           font.family: Theme.font
+                           font.pixelSize: Theme.title2
+                           font.weight: Font.DemiBold }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                           text: qsTr("Open it in your default player to watch.")
+                           color: Qt.rgba(1, 1, 1, 0.68)
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    GlassButton { anchors.horizontalCenter:
+                                      parent.horizontalCenter
+                                  label: qsTr("Open in Default Player")
+                                  onClicked: if (win.viewing)
+                                      Camera.openPhoto(win.viewing.path) } } } }
         MouseArea { anchors.fill: parent; z: -1
                     onClicked: win.viewing = null }
     }
@@ -880,6 +986,9 @@ GlassWindow {
                    win.effect === "" ? "mono"
                    : (win.effect === "mono" ? "sepia"
                       : (win.effect === "sepia" ? "vivid" : "")) }
+    Shortcut { sequence: "V"; enabled: win.viewing === null
+               onActivated: win.setMode(win.mode === "video"
+                                        ? "photo" : "video") }
     Shortcut { sequence: "I"; enabled: win.viewing === null
                onActivated: win.panelOpen = !win.panelOpen }
     Shortcut { sequence: "Ctrl+R"
