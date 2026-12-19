@@ -836,10 +836,12 @@ GlassWindow {
                     }
                 }
             }
-            // Scan status, above the account row: running count and
-            // a cancel button while the worker thread walks the
-            // Music folder. The library on screen stays usable.
-            Item { id: scanStatus; visible: Music.scanning
+            // Scan/watch status, above the account row: running
+            // count and a cancel button while the worker thread
+            // walks the Music folder, otherwise the honest watch
+            // state (new/removed files rescan by themselves).
+            Item { id: scanStatus
+                visible: Music.scanning || Music.watchingLibrary
                 anchors.left: parent.left; anchors.leftMargin: 16
                 anchors.right: parent.right; anchors.rightMargin: 8
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 52
@@ -851,7 +853,7 @@ GlassWindow {
                     NumberAnimation on rotation {
                         from: 0; to: 360; duration: 1400
                         loops: Animation.Infinite
-                        running: scanStatus.visible
+                        running: Music.scanning
                                  && !Theme.reduceMotion
                         onRunningChanged: if (!running)
                                               scanIcon.rotation = 0 } }
@@ -861,13 +863,18 @@ GlassWindow {
                     anchors.rightMargin: 4
                     anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideRight
-                    text: qsTr("Scanning… %1 songs")
-                              .arg(Music.scanCount)
+                    text: Music.scanning
+                              ? qsTr("Scanning… %1 songs")
+                                    .arg(Music.scanCount)
+                              : Music.watchTruncated
+                              ? qsTr("Watching part of Music folder")
+                              : qsTr("Watching Music folder")
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text }
                 IconBtn { id: scanCancel; kind: "x"
+                    visible: Music.scanning
                     label: qsTr("Cancel Scan"); tipBelow: false
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -1081,7 +1088,9 @@ GlassWindow {
                             ? qsTr("%1 songs found so far. You can keep using Music while it finishes.")
                                   .arg(Music.scanCount)
                             : Music.libraryLoaded
-                            ? qsTr("Put audio files in your Music folder, then rescan.")
+                            ? Music.watchingLibrary
+                              ? qsTr("Put audio files in your Music folder — Music notices new files and rescans by itself.")
+                              : qsTr("Put audio files in your Music folder, then rescan.")
                             : qsTr("The scan was cancelled, so Music doesn't know what's in your Music folder yet.") }
                     GlassButton { anchors.horizontalCenter: parent.horizontalCenter
                         label: Music.scanning ? qsTr("Cancel Scan")

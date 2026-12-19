@@ -1,14 +1,16 @@
 pkgbase = glass-reminders
 	pkgdesc = Vision OS Reminders: Reminders with due dates and priorities
 	pkgver = 0.1.0
-	pkgrel = 5
+	pkgrel = 6
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
+	install = glass-reminders.install
 	makedepends = cmake
 	makedepends = ninja
 	depends = glass-ui
 	depends = qt6-base
 	depends = qt6-declarative
+	optdepends = glass-shell: notification server for daemon alerts
 
 pkgname = glass-reminders
