@@ -2125,8 +2125,8 @@ Flickable {
                                         Rectangle { anchors.fill: parent
                                             color: gthumb.modelData.value
                                                    === "clear"
-                                                   ? Qt.rgba(1,1,1,0.18)
-                                                   : Qt.rgba(0.35,0.35,0.4,0.55) }
+                                                   ? Qt.rgba(0.5,0.5,0.5,0.06) // Clear truly clear
+                                                   : Theme.dark ? Qt.rgba(0.10,0.11,0.12,0.55) : Qt.rgba(1,1,1,0.55) } // milky only light+TINTED
                                         Rectangle { x: 10; y: 10; width: 40
                                             height: 8; radius: 4
                                             color: Qt.rgba(1,1,1,0.85) }

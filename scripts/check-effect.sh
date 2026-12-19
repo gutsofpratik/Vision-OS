@@ -132,7 +132,7 @@ int main() {
     // Tint colour: solid/firmed follows appearance, Clear neutral.
     assert(tintColourFor(rt, true).r < 0.5f);
     assert(tintColourFor(rt, false).r == 1.0f);
-    assert(tintColourFor(none, true).r == 1.0f);
+    assert(tintColourFor(none, true).r < 0.5f); // dark tint, never white
     // Identity tables + config sanity.
     assert(rectDefinedKind(SurfaceKind::Dock));
     assert(!rectDefinedKind(SurfaceKind::GenericWindow));

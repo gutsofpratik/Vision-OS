@@ -516,8 +516,11 @@ inline bool budgetExemptKind(SurfaceKind kind)
     }
 }
 
-// Tint veil colour. Normal Clear is a neutral WHITE veil in both
-// appearances (wallpaper supplies the colour). But the firmed/solid
+// Tint veil colour. Clear is truly clear (wallpaper supplies
+// the colour); milky white exists only in light+TINTED, and
+// dark+TINTED is a DARK tint, never white (Pratik Dec 19) --
+// so the veil colour follows appearance at every strength,
+// not just firmed/solid. The firmed/solid
 // legibility surfaces (Increase Contrast, Reduce Transparency)
 // must match the appearance: a white solid behind dark-mode pills
 // fringed every AA edge white and lifted the whole panel, because
@@ -528,8 +531,8 @@ struct TintColour { float r, g, b; };
 inline TintColour tintColourFor(const GlassOverrides &o,
                                 bool darkAppearance)
 {
-    if (darkAppearance
-        && (o.reduceTransparency || o.increaseContrast))
+    (void)o; // appearance alone decides now
+    if (darkAppearance)
         return {0.11f, 0.11f, 0.11f};
     return {1.0f, 1.0f, 1.0f};
 }

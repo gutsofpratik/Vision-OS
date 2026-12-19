@@ -35,6 +35,15 @@ QtObject {
     readonly property real _ga26: _ga * 0.26
     readonly property real _ga30: _ga * 0.30
     readonly property real _ga40: _ga * 0.40
+    // Clear<->Tinted position: 0 at the Clear default
+    // (glassAlpha 0.2), 1 at the Tinted preset (0.78).
+    // Pratik Dec 19: safed milky sirf light mode me Tinted
+    // me hoga -- Clear is truly clear (wallpaper carries
+    // the surface) in BOTH modes; Tinted firms to milky
+    // white in Light and to a DARK tint in Dark, never
+    // white in Dark.
+    readonly property real _tint:
+        Math.max(0, Math.min(1, (_ga - 0.2) / 0.58))
     property bool differentiateWithoutColour: false
     property bool reduceFlashing: false
     // Settings > Appearance (shared customize/*): icon/widget
@@ -158,8 +167,8 @@ QtObject {
     readonly property color glassBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.11, 0.11, 0.11, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.62 + _ga40)
-                : Qt.rgba(0.10, 0.10, 0.11, 0.64 + _ga30)
+        : light ? Qt.rgba(1, 1, 1, 0.36 + _tint * 0.36)
+                : Qt.rgba(0.10, 0.10, 0.11, 0.36 + _tint * 0.36)
     // Wallpaper-average tint capped at 0.06 (was 0.15): video
     // colour is LOCAL (gradient across the plate), never a
     // uniform average wash -- 0.15 turned Clear into
@@ -171,21 +180,23 @@ QtObject {
     readonly property color glassStrong:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.11, 0.11, 0.11, 0.99))
-        : light ? Qt.rgba(0.97, 0.97, 0.98,
-                          Math.min(0.97, 0.79 + _ga30))
-                : Qt.rgba(0.13, 0.13, 0.14,
-                          Math.min(0.97, 0.79 + _ga30))
+        : light ? Qt.rgba(0.97, 0.97, 0.98, 0.52 + _tint * 0.36)
+                : Qt.rgba(0.13, 0.13, 0.14, 0.52 + _tint * 0.36)
     readonly property color chromeBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
-        // Clear chrome (Dock): wallpaper carries the plate.
-        // Light: white whisper 0.20 at Clear default. Dark:
-        // neutral light glass 0.14 -- mac dark shell glass is
-        // light, but translucent; white 0.44 read as a tinted
-        // milky slab over bright wallpaper (Pratik Dec 19).
-        // Slider still firms toward Tinted via _ga.
-        : light ? Qt.rgba(1, 1, 1, 0.16 + _ga20)
-                : Qt.rgba(0.82, 0.86, 0.92, 0.10 + _ga20)
+        // Clear chrome (Dock): truly clear, wallpaper
+        // carries the plate in both modes (neutral whisper
+        // 0.06, no white veil). Tinted: Light firms to
+        // milky white, Dark firms to a dark tint -- safed
+        // milky sirf light+TINTED (Pratik Dec 19); the old
+        // dark light-rgb veil read tinted/milky in the VM
+        // photo even at Clear.
+        : light ? Qt.rgba(1, 1, 1, 0.06 + _tint * 0.49)
+                : Qt.rgba(0.55 - _tint * 0.45,
+                          0.55 - _tint * 0.45,
+                          0.58 - _tint * 0.46,
+                          0.06 + _tint * 0.49)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.06))
@@ -202,11 +213,11 @@ QtObject {
     // vanish on the solid light panel (was RT-only).
     readonly property color card: light
         ? (_solid ? Qt.rgba(0, 0, 0, 0.05)
-                  : Qt.rgba(1, 1, 1, 0.26 + _ga20))
+                  : Qt.rgba(1, 1, 1, 0.12 + _tint * 0.20))
         : Qt.rgba(1, 1, 1, _solid ? 0.10 : 0.04 + _ga20)
     readonly property color cardHover: light
         ? (_solid ? Qt.rgba(0, 0, 0, 0.09)
-                  : Qt.rgba(1, 1, 1, 0.40 + _ga40))
+                  : Qt.rgba(1, 1, 1, 0.22 + _tint * 0.26))
         : Qt.rgba(1, 1, 1, _solid ? 0.16 : 0.10 + _ga30)
     // ---- Per-class material totals (single-count veil) ----
     // Consumers adopt these names; glass/glassStrong/chrome
@@ -242,10 +253,10 @@ QtObject {
     // as in Light (2:33 vs 3:05) -- one veil, both modes.
     readonly property color ccGlass: _solid
         ? Qt.rgba(0.16, 0.16, 0.17, 0.97)
-        : Qt.rgba(0.10, 0.11, 0.14, 0.34 + _ga20)
+        : Qt.rgba(0.10, 0.11, 0.14, 0.20 + _tint * 0.28)
     readonly property color ccGlassHover: _solid
         ? Qt.rgba(0.20, 0.20, 0.21, 0.97)
-        : Qt.rgba(0.10, 0.11, 0.14, 0.42 + _ga20)
+        : Qt.rgba(0.10, 0.11, 0.14, 0.28 + _tint * 0.28)
     readonly property color ccInk: "white"
     readonly property color ccMuted: Qt.rgba(1, 1, 1, 0.72)
     readonly property color ccOffDisc: _solid
