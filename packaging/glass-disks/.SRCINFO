@@ -1,4 +1,4 @@
-pkgbase = 
+pkgbase = glass-disks
 	pkgdesc = Vision OS Disks: Mounted filesystems and their real sizes
 	pkgver = 0.1.0
 	pkgrel = 4
@@ -15,4 +15,4 @@ pkgbase =
 	depends = util-linux
 	depends = smartmontools
 
-pkgname = 
+pkgname = glass-disks
