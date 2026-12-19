@@ -165,6 +165,9 @@ okular
 kcalc
 spectacle
 plasma-systemmonitor
+# ebook-tools: okular mobi/epub backend (its optdepend); without it
+# the application/epub+zip default in mimeapps.list dead-ends.
+ebook-tools
 
 # --- Compatibility lanes (see docs/COMPATIBILITY.md) -----------------------
 flatpak
@@ -173,6 +176,9 @@ winetricks
 steam
 gamemode
 mangohud
+# Lutris: Windows-lane launcher (docs/COMPAT_PACKAGING.md section 1;
+# the rest of that add-list already landed, this line was missed).
+lutris
 # Bottles is Flatpak-distributed upstream; install via Flatpak in-session,
 # not baked into the ISO.
 
@@ -198,6 +204,14 @@ imagemagick
 xdg-utils
 xdg-terminal-exec
 cups
+# Printer drivers/PPDs (gutenprint), Print-to-PDF queue (cups-pdf) and
+# driverless eSCL/WSD scanning (sane-airscan): Settings Printers &
+# Scanners can list queues via lpstat with cups alone, but adding a
+# real printer/scanner dead-ends without drivers. hplip stays out
+# (large, HP-only); install on demand for HP hardware.
+gutenprint
+cups-pdf
+sane-airscan
 # balooctl6: Settings Search indexing rows; ping: shell connectivity
 baloo
 iputils
@@ -232,6 +246,9 @@ hunspell-en_gb
 mythes-en
 sound-theme-freedesktop
 lm_sensors
+# cpupower: Settings CPU-governor boot persistence (glass-settings
+# optdepend; without it the governor row cannot persist).
+cpupower
 lvm2
 
 # --- Accessibility ----------------------------------------------------------
@@ -249,6 +266,11 @@ wtype
 vdirsyncer
 libsecret
 udisks2
+# whisper-cpp: shell dictation + Settings live captions invoke
+# whisper-cli (optdepend of both; verified extra 1.9.5-2). The ggml
+# model stays user-supplied (~/.local/share/whisper) and both UIs
+# label its absence honestly -- no model is baked into the ISO.
+whisper-cpp
 
 # --- Compatibility/portal support (all official extra/multilib) ------------
 # These were once mislabelled "AUR-only"; every uncommented line below is
@@ -279,6 +301,9 @@ xdg-desktop-portal
 xdg-desktop-portal-kde
 libappimage
 appstream
+# Arch package catalogue data for Store search/enrichment
+# (glass-store optdepend; appstream alone ships no Arch data).
+archlinux-appstream-data
 lib32-vulkan-intel
 lib32-vulkan-radeon
 intel-media-driver
