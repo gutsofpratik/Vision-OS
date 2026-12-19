@@ -101,18 +101,22 @@ Overrides for tests/debugging: `GLASS_CLOCK_DATA_DIR`,
 - `--check` prints alarms, sound resolution and wakealarm state;
   `--wake-ping` is the WakeSystem timer's service command; `--help` too.
 
-## Packaging (for the packaging team — not wired here)
+## Packaging
 
-Already installed by this directory's CMakeLists: the daemon binary,
+Installed by this directory's CMakeLists (so the glass-clock
+package ships them together): the daemon binary,
 `glass-alarmd.service` (systemd user unit, `Type=dbus`,
-`WantedBy=graphical-session.target`), the D-Bus activation file, and
-the three bundled tones (`share/glass-clock/sounds/*.wav`).
+`WantedBy=default.target` — deliberately not
+`graphical-session.target`, which the Glass session never starts),
+`90-glass-clock.preset` in `lib/systemd/user-preset/` enabling the
+unit by default in every user session, the D-Bus activation file,
+and the three bundled tones (`share/glass-clock/sounds/*.wav`).
+Per-user opt-out: `systemctl --user disable glass-alarmd.service`.
 
 Still needed from packaging/ISO work:
 
-1. **Enable** `glass-alarmd.service` in the user session (preset or
-   metapackage `WantedBy`), plus a player dependency
-   (`pipewire-pulse`/`pulseaudio-utils` for paplay, or `ffmpeg`).
+1. A player dependency (`pipewire-pulse`/`pulseaudio-utils` for
+   paplay, or `ffmpeg`) — without one, ringing is a logged no-op.
 2. **RTC wake permission** — pick one, otherwise wake-from-suspend
    will honestly report "not permitted" on a stock install:
    - udev rule granting the seat user write on the RTC wakealarm, e.g.
