@@ -73,7 +73,7 @@ Window {
         ShellPrefs.publishGlassRects("controlcentre", out)
     }
     Timer { id: pillTimer; interval: 350; onTriggered: win.publishPills() }
-    onOpenChanged: if (win.open) pillTimer.restart()
+    onOpenChanged: if (win.open) { win.publishPills(); pillTimer.restart() }
                    else ShellPrefs.publishGlassRects("controlcentre", [])
     onHeightChanged: pillTimer.restart()
     property bool showNearby: true

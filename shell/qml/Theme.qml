@@ -172,7 +172,7 @@ QtObject {
                 : Qt.rgba(1, 1, 1, increaseContrast ? 0.55 : 0.38)
     readonly property color rimTop: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.55)
+        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.75 : 0.55)
                 : Qt.rgba(1, 1, 1, increaseContrast ? 0.42 : 0.30)
     readonly property color rimBottom: reduceTransparency
         ? "transparent"

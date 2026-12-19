@@ -29,7 +29,10 @@ Window {
     property bool primed: true
     onOpenChanged: { if (!win.open)
                          ShellPrefs.publishGlassRects("search", [])
-                     if (win.open) rectTimer.restart()
+                     // Publish now (entrance geometry) + settle timer
+                     // re-publishes final: waiting 350ms left the
+                     // first frames with no per-rect glass at all.
+                     if (win.open) { win.publishRects(); rectTimer.restart() }
                      if (win.open
                           && ShellState.pendingSearchText.length > 0) {
                        field.text = ShellState.pendingSearchText

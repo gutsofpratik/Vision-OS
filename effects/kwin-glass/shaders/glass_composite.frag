@@ -89,7 +89,7 @@ void main()
     float radius = clamp(cornerRadiusPx, 0.0, minHalf);
     float bezel = clamp(bezelPx, 1.0, max(minHalf, 1.0));
     float rimShift = clamp(rimShiftPx, 0.0, bezel);
-    float saturation = clamp(glassSaturation, 0.0, 1.40); // study cap, matches host
+    float saturation = clamp(glassSaturation, 1.0, 1.40); // study cap; never desaturate
     float tintA = clamp(tintColor.a, 0.0, 1.0);
     float specStrength = clamp(specularStrength, 0.0, 1.0);
     float dispersion = clamp(dispersionPx, 0.0, 1.0);
@@ -122,7 +122,11 @@ void main()
 
     vec2 normal = sdGradient(gradP, gradHalf, gradR); // points outward
     float inset = -d;                              // px inside the edge
-    float t = clamp(1.0 - inset / bezel, 0.0, 1.0);
+    // Bezel clamps to the WINNING pill, not the surface: a small
+    // pill (banner card, search capsule) under a 12px bezel never
+    // reached a neutral centre, so its whole face displaced.
+    float bezelEff = min(bezel, max(min(gradHalf.x, gradHalf.y) * 0.75, 1.0));
+    float t = clamp(1.0 - inset / bezelEff, 0.0, 1.0);
     float strength = pow(t, 2.2);                  // meniscus easing
 
     // Sample toward the centre through the bezel: wallpaper lines bend at
@@ -141,7 +145,9 @@ void main()
         uv.y = 1.0 - uv.y;
 
     // Dispersion: <=1px, scaled by bezel strength, along the normal.
-    vec2 dispUv = normal * (dispersion * strength) / texSize;
+    // No displacement (rimShift 0: Tier A / solid) = no fringing.
+    vec2 dispUv = normal * (dispersion * strength
+                            * step(0.001, rimShift)) / texSize;
     if (flipBackdropY > 0.5)
         dispUv.y = -dispUv.y;
     vec3 col;
@@ -157,7 +163,10 @@ void main()
     col = mix(col, clamp(tintColor.rgb, 0.0, 1.0), tintA);
 
     // Inner shadow: soft darkening just inside the rim sells thickness.
-    float innerShadow = (1.0 - smoothstep(0.0, 8.0, inset)) * 0.06; // Clear: soft, no dark band
+    // Gated by specular strength so Tier A frost / solid surfaces
+    // (host specular 0) get no dark rim band.
+    float innerShadow = (1.0 - smoothstep(0.0, 8.0, inset)) * 0.06
+                        * min(specStrength * 1.25, 1.0);
     col *= 1.0 - innerShadow;
 
     // Specular: one arc where the rim normal faces the light, plus a

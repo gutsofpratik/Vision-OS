@@ -76,7 +76,7 @@ Window {
                           ? c * 9 / 5 + 32 : c) + "°"
     }
     onOpenChanged: if (win.open) { win.refreshClock(); win.refreshWeather();
-                                   rectTimer.restart() }
+                                   win.publishRects(); rectTimer.restart() }
                    else ShellPrefs.publishGlassRects("widgets", [])
 
     // Per-card refraction: publish floating card rects so the

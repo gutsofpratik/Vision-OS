@@ -65,7 +65,7 @@ Window {
     }
     Timer { id: rectTimer; interval: 350
             onTriggered: win.publishRects() }
-    onOpenChanged: if (win.open) rectTimer.restart()
+    onOpenChanged: if (win.open) { win.publishRects(); rectTimer.restart() }
                    else ShellPrefs.publishGlassRects("notifications", [])
     Component.onCompleted: win.rebuild()
 

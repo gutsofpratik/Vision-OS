@@ -27,6 +27,7 @@ enum class SurfaceKind {
     Notifications,  // panel-less centre, cards float (own rects)
     Accessibility,  // panel plate (own rects)
     Banners,        // toast cards (own rects)
+    Count,          // sentinel: diag counter arrays size from this
 };
 
 struct GlassParams {
@@ -111,6 +112,44 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
     p.tintStrength = std::clamp(p.tintStrength, 0.0f, 1.0f);
     return p;
+}
+
+// Tint actually composited: the Clear<->Tinted slider scales the
+// preset veil, but accessibility floors are not slider-negotiable.
+// Reduce Transparency is solid at ANY slider position (a Clear
+// slider used to scale its 1.0 tint back to a translucent veil);
+// Increase Contrast keeps at least its firmed preset tint.
+inline float effectiveTint(const GlassParams &p, const GlassOverrides &o,
+                           float tintScale)
+{
+    if (o.reduceTransparency)
+        return 1.0f;
+    const float scaled = std::clamp(p.tintStrength * tintScale, 0.0f, 1.0f);
+    return o.increaseContrast ? std::max(scaled, p.tintStrength) : scaled;
+}
+
+// Kinds whose glass shape is defined by shell-published rects
+// (panel-less pills/cards, Dock plate inside its taller surface,
+// menubar dropdowns, inset Search/Launcher plates). For these a
+// whole-surface fallback paints a ghost slab over transparent
+// areas, so no valid rects means no backdrop pass at all -- the
+// QML veil carries the surface until rects land.
+inline bool rectDefinedKind(SurfaceKind kind)
+{
+    switch (kind) {
+    case SurfaceKind::Dock:
+    case SurfaceKind::MenuBar:
+    case SurfaceKind::Search:
+    case SurfaceKind::Launcher:
+    case SurfaceKind::ControlCentre:
+    case SurfaceKind::Widgets:
+    case SurfaceKind::Notifications:
+    case SurfaceKind::Accessibility:
+    case SurfaceKind::Banners:
+        return true;
+    default:
+        return false;
+    }
 }
 
 // Map a shell surface role to a preset. glass-shell sets layer-shell

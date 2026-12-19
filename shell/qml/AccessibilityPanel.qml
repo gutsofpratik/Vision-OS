@@ -137,7 +137,7 @@ Window {
         scanIndex = -1; scanHold = false }
     onOpenChanged: { if (!open) { scanHold = false
                      ShellPrefs.publishGlassRects("accessibility", []) }
-                     else rectTimer.restart() }
+                     else { win.publishRects(); rectTimer.restart() } }
     // Per-rect refraction: the panel plate bends at its own edge
     // (effect reads glass-rects-accessibility.json, Clear study).
     function publishRects() {

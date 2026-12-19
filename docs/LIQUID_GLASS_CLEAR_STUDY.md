@@ -141,3 +141,27 @@ edges read on bright wallpaper, generic-window frost tint
 0.10 -> 0.07, and the desktop proof harness stub now follows
 --variant=light (CC onCompleted was resetting the light proof
 to dark ink). VM/video verdict owed.
+Batch Dec 19 (next): identity + degradation correctness. Search
+and Launcher share large-centred geometry, so the Launcher
+classified as Search and loaded Search's rect file -- its own
+plate/capsule rects never applied. The shell now claims a
+separate glass-active-centre.txt marker (separate file so an
+independent banner cannot steal centre identity), whitelisted
+and geometry-guarded like the top-right marker. Rects define
+the glass mask even when displacement is off: Tier A budget/
+low-power/capture-cap and Reduce Transparency used to drop the
+pill count to zero and paint a whole-surface frost/solid slab
+behind panel-less pills -- the ghost panel, back under
+degradation. Rect-defined kinds with no valid rects render no
+backdrop instead of a ghost slab, rects that do not fit the
+surface are rejected (another surface's stale set), overlays
+publish rects immediately on open plus the settle re-publish,
+dispersion/inner-shadow no longer fringe/band Tier A or solid
+surfaces, the shader bezel clamps to the winning pill so small
+pills keep a neutral centre, Reduce Transparency tint is solid
+at any Clear/Tinted slider position (Increase Contrast keeps
+its floor), diag counter arrays size from the kind enum (the
+fixed [10] was out-of-bounds for NC/accessibility/banners),
+GlassPanel material:false enforces no fill/shadow itself, lock
+capsules honour Increase Contrast, and light grouped cards are
+Clear (0.46) not Tinted (0.66). VM/video verdict owed.

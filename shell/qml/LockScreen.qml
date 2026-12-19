@@ -18,7 +18,7 @@ import GlassUI as GlassUI
 // labelled non-authentication fallback appear. Escape never unlocks.
 Window {
     id: win
-    objectName: "lock"; color: "#0b1020"
+    objectName: "lock"; color: "#0d0d0f" // neutral: material holds no colour
     visible: ShellState.locked || opacity > 0.01
     opacity: ShellState.locked ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: win.reduceMotion ? 0 : 450; easing.type: Easing.OutQuint } }
@@ -110,12 +110,18 @@ Window {
         : ShellPrefs.getString("qa/user", "")
     readonly property color ink: light ? Qt.rgba(0.11,0.11,0.12,0.92) : Qt.rgba(1,1,1,0.95)
     readonly property color inkSoft: light ? Qt.rgba(0.11,0.11,0.12,0.58) : Qt.rgba(1,1,1,0.68)
-    readonly property color panelGlass: reduceTransparency
+    // Increase Contrast solidifies like Reduce Transparency
+    // (was RT-only: lock capsules stayed Clear under IC while
+    // every other surface went solid).
+    readonly property color panelGlass:
+        reduceTransparency || Theme.increaseContrast
         ? (light ? Qt.rgba(1,1,1,0.94) : Qt.rgba(0.13,0.13,0.13,0.96))
         : Qt.rgba(1,1,1,light ? 0.34 + Theme.glassAlpha * 0.40
                               : 0.10 + Theme.glassAlpha * 0.20)
         // Clear veil follows the slider; wallpaper supplies colour
-    readonly property color glassEdge: light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)
+    readonly property color glassEdge: Theme.increaseContrast
+        ? (light ? Qt.rgba(0,0,0,0.45) : Qt.rgba(1,1,1,0.55))
+        : light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)
     // Liquid Glass capsule material for lock fields/buttons: top
     // light falloff + fading specular rim, same recipe as shell
     // GlassPanel. Flat under Reduce Transparency. Zero Vision

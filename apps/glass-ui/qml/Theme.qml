@@ -153,9 +153,11 @@ QtObject {
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
     readonly property color separator: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10)
+    // Light grouped was 0.66 white at Clear -- a Tinted slab on a
+    // Clear window. 0.46 at Clear, firmer only as the slider moves.
     readonly property color grouped: solidGlass ? _solidCard
         : Qt.rgba(1,1,1, dark ? 0.04 + _ga10
-                              : 0.58 + _ga40)
+                              : 0.38 + _ga40)
     readonly property color content: dark ? "#1e1e1e" : "#ffffff"
     readonly property color sidebarSelection: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
     readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)

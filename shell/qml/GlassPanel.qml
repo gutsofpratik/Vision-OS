@@ -25,24 +25,28 @@ Item {
     // stay faint: the old stack covered most of the plate at a
     // combined ~27% black, so the Clear Dock plate rendered far
     // darker than the wallpaper behind it (Dec 19 desktop proof).
-    Rectangle { visible: root.shadow; anchors.fill: parent
+    // material:false = no fill, no shadow, no rims -- enforced
+    // here, not by every caller remembering shadow:false +
+    // color:transparent (panel-less CC/NC ghost defence).
+    Rectangle { visible: root.shadow && root.material; anchors.fill: parent
         anchors.topMargin: 30; anchors.bottomMargin: -14
         anchors.leftMargin: 10; anchors.rightMargin: 10
         radius: Math.max(0, root.radius - 10); color: Theme.shadow; opacity: Theme.shadowOpacities[0] }
-    Rectangle { visible: root.shadow; anchors.fill: parent
+    Rectangle { visible: root.shadow && root.material; anchors.fill: parent
         anchors.topMargin: 22; anchors.bottomMargin: -10
         anchors.leftMargin: 6; anchors.rightMargin: 6
         radius: Math.max(0, root.radius - 6); color: Theme.shadow; opacity: Theme.shadowOpacities[1] }
-    Rectangle { visible: root.shadow; anchors.fill: parent
+    Rectangle { visible: root.shadow && root.material; anchors.fill: parent
         anchors.topMargin: 15; anchors.bottomMargin: -7
         anchors.leftMargin: 3; anchors.rightMargin: 3
         radius: Math.max(0, root.radius - 3); color: Theme.shadow; opacity: Theme.shadowOpacities[2] }
-    Rectangle { visible: root.shadow; anchors.fill: parent
+    Rectangle { visible: root.shadow && root.material; anchors.fill: parent
         anchors.topMargin: 9; anchors.bottomMargin: -4
         anchors.leftMargin: 1; anchors.rightMargin: 1
         radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3] }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
-        color: root.color; border.width: root.material ? 1 : 0
+        color: root.material ? root.color : "transparent"
+        border.width: root.material ? 1 : 0
         border.color: !root.material ? "transparent"
                       : Theme.reduceTransparency
                       ? (Theme.light ? Qt.rgba(0,0,0,0.22)

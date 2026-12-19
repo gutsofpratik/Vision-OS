@@ -121,6 +121,31 @@ public:
                 }
             }
         }
+        // Centred overlays (search/launcher) share the large-centred
+        // geometry the effect cannot tell apart -- the Launcher
+        // classified as Search and loaded Search's rect file. Same
+        // claim/release grammar, SEPARATE marker file: banners are
+        // independent of the mutually-exclusive overlays and must
+        // not steal centre identity while Search is open.
+        static const QStringList centred{
+            QStringLiteral("search"), QStringLiteral("launcher")};
+        if (centred.contains(name)) {
+            const QString marker = dir
+                + QStringLiteral("/glass-active-centre.txt");
+            QString current;
+            QFile mf(marker);
+            if (mf.open(QIODevice::ReadOnly | QIODevice::Text))
+                current = QString::fromUtf8(mf.readAll()).trimmed();
+            const QString want = arr.isEmpty()
+                ? (current == name ? QString() : current) : name;
+            if (want != current) {
+                QSaveFile out(marker);
+                if (out.open(QIODevice::WriteOnly)) {
+                    out.write(want.toUtf8());
+                    out.commit();
+                }
+            }
+        }
         const QByteArray json =
             QJsonDocument(arr).toJson(QJsonDocument::Compact);
         // Write-on-change: timers re-publish identical rects, and

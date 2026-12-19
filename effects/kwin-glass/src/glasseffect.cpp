@@ -321,13 +321,29 @@ QString GlassEffect::debug(const QString &parameter) const
         .arg(m_drawWindowTrackedCount)
         .arg(m_renderCount)
         + QStringLiteral(" renderByKind[dock=%1 capsule=%2 menu=%3 "
-                         "search=%4 cc=%5 lock=%6 generic=%7] "
-                         "bailByKind[dock=%8 capsule=%9 generic=%10]")
-              .arg(m_renderByKind[0]).arg(m_renderByKind[1])
-              .arg(m_renderByKind[2]).arg(m_renderByKind[3])
-              .arg(m_renderByKind[4]).arg(m_renderByKind[5])
-              .arg(m_renderByKind[6]).arg(m_bailByKind[0])
-              .arg(m_bailByKind[1]).arg(m_bailByKind[6]);
+                         "search=%4 cc=%5 lock=%6 generic=%7 menubar=%8 "
+                         "launcher=%9 widgets=%10 nc=%11 a11y=%12 "
+                         "banners=%13] bailByKind[dock=%14 capsule=%15 "
+                         "generic=%16 launcher=%17 cc=%18 nc=%19]")
+              .arg(m_renderByKind[int(SurfaceKind::Dock)])
+              .arg(m_renderByKind[int(SurfaceKind::ToolbarCapsule)])
+              .arg(m_renderByKind[int(SurfaceKind::Menu)])
+              .arg(m_renderByKind[int(SurfaceKind::Search)])
+              .arg(m_renderByKind[int(SurfaceKind::ControlCentre)])
+              .arg(m_renderByKind[int(SurfaceKind::LockCapsule)])
+              .arg(m_renderByKind[int(SurfaceKind::GenericWindow)])
+              .arg(m_renderByKind[int(SurfaceKind::MenuBar)])
+              .arg(m_renderByKind[int(SurfaceKind::Launcher)])
+              .arg(m_renderByKind[int(SurfaceKind::Widgets)])
+              .arg(m_renderByKind[int(SurfaceKind::Notifications)])
+              .arg(m_renderByKind[int(SurfaceKind::Accessibility)])
+              .arg(m_renderByKind[int(SurfaceKind::Banners)])
+              .arg(m_bailByKind[int(SurfaceKind::Dock)])
+              .arg(m_bailByKind[int(SurfaceKind::ToolbarCapsule)])
+              .arg(m_bailByKind[int(SurfaceKind::GenericWindow)])
+              .arg(m_bailByKind[int(SurfaceKind::Launcher)])
+              .arg(m_bailByKind[int(SurfaceKind::ControlCentre)])
+              .arg(m_bailByKind[int(SurfaceKind::Notifications)]);
 }
 
 bool GlassEffect::isGlassWindow(KWin::EffectWindow *window) const
@@ -436,8 +452,13 @@ SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
             return overlay;
         }
     }
-    if (geo.width() >= 480.0 && geo.height() >= 320.0) {
-        return SurfaceKind::Search; // search / launcher / control centre
+    if (geo.width() >= 480.0 && geo.height() >= 280.0) {
+        // Search (656 wide, height follows results) and Launcher
+        // (896x648) share this geometry; identity comes from the
+        // centre marker, Search is only the no-marker fallback.
+        const SurfaceKind centre = activeCentreKind();
+        return centre != SurfaceKind::GenericWindow
+            ? centre : SurfaceKind::Search;
     }
     return SurfaceKind::GenericWindow;
 }
@@ -470,6 +491,31 @@ SurfaceKind GlassEffect::activeOverlayKind() const
         return SurfaceKind::Accessibility;
     if (m_activeOverlay == QStringLiteral("banners"))
         return SurfaceKind::Banners;
+    return SurfaceKind::GenericWindow;
+}
+
+SurfaceKind GlassEffect::activeCentreKind() const
+{
+    const QString path = QStandardPaths::writableLocation(
+        QStandardPaths::ConfigLocation)
+        + QStringLiteral("/GlassOS/glass-active-centre.txt");
+    const QFileInfo info(path);
+    if (!info.exists()) {
+        m_activeCentre.clear();
+        m_activeCentreMtime = QDateTime();
+        return SurfaceKind::GenericWindow;
+    }
+    if (info.lastModified() != m_activeCentreMtime) {
+        m_activeCentreMtime = info.lastModified();
+        QFile f(path);
+        m_activeCentre = f.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+    }
+    // Whitelist, same rule as the top-right marker.
+    if (m_activeCentre == QStringLiteral("search"))
+        return SurfaceKind::Search;
+    if (m_activeCentre == QStringLiteral("launcher"))
+        return SurfaceKind::Launcher;
     return SurfaceKind::GenericWindow;
 }
 
@@ -780,7 +826,7 @@ void GlassEffect::postPaintScreen()
     KWin::Effect::postPaintScreen();
 }
 
-void GlassEffect::refreshPillRects(SurfaceKind kind)
+void GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
 {
     const char *name = kind == SurfaceKind::Dock
         ? "dock"
@@ -796,6 +842,7 @@ void GlassEffect::refreshPillRects(SurfaceKind kind)
     if (!name) {
         m_pillRects.clear(); m_pillRadii.clear();
         m_pillRectsName.clear(); m_pillRectsMtime = QDateTime();
+        m_pillRectsGeo = QSizeF();
         return;
     }
     const QString path = QStandardPaths::writableLocation(
@@ -806,16 +853,21 @@ void GlassEffect::refreshPillRects(SurfaceKind kind)
     if (!info.exists()) {
         m_pillRects.clear(); m_pillRadii.clear();
         m_pillRectsName.clear(); m_pillRectsMtime = QDateTime();
+        m_pillRectsGeo = QSizeF();
         return;
     }
-    // Cache key is (surface, mtime): mtime alone let one overlay's
-    // rects bend another surface when both files shared a timestamp,
-    // and an empty (closed) set must cache too, not re-read per frame.
+    // Cache key is (surface, mtime, geometry): mtime alone let one
+    // overlay's rects bend another surface when both files shared a
+    // timestamp, an empty (closed) set must cache too, and the fit
+    // filter's verdict changes when the surface resizes (Search
+    // height springs with results) even if the file does not.
     if (m_pillRectsName == QLatin1String(name)
-        && info.lastModified() == m_pillRectsMtime)
+        && info.lastModified() == m_pillRectsMtime
+        && geoSize == m_pillRectsGeo)
         return;
     m_pillRectsName = QString::fromLatin1(name);
     m_pillRectsMtime = info.lastModified();
+    m_pillRectsGeo = geoSize;
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return;
     const QJsonArray arr = QJsonDocument::fromJson(f.readAll()).array();
@@ -832,6 +884,15 @@ void GlassEffect::refreshPillRects(SurfaceKind kind)
             || !std::isfinite(w) || !std::isfinite(h)
             || !std::isfinite(rad) || w <= 4 || h <= 4
             || w > 10000 || h > 10000)
+            continue;
+        // Fit check: a rect set from another surface (banner toast
+        // claiming identity while CC is open, stale Search rects
+        // under the Launcher) does not fit this window -- CC pills
+        // run ~600px tall inside a ~120px banner surface. Dropping
+        // non-fitting rects keeps a wrong set from masking/bending
+        // this surface; 4px slack covers entrance transforms.
+        if (x < -4.0 || y < -4.0 || x + w > geoSize.width() + 4.0
+            || y + h > geoSize.height() + 4.0)
             continue;
         m_pillRects.emplace_back(x, y, w, h);
         m_pillRadii.push_back(float(
@@ -863,8 +924,18 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         params.blurPx = std::max(params.blurPx, 12.0f);
     }
 
-    const double scale = viewport.scale();
     const KWin::RectF geo = window->frameGeometry();
+    if (rectDefinedKind(kind)) {
+        refreshPillRects(kind, geo.size());
+        if (m_pillRects.empty()) {
+            // No valid rects (not yet published, just closed, or a
+            // foreign set rejected by the fit check): whole-surface
+            // glass here is a ghost slab over transparent areas.
+            // The QML veil carries the surface until rects land.
+            return false;
+        }
+    }
+    const double scale = viewport.scale();
     const qreal margin = params.rimShiftPx + params.blurPx * 2.0 + 4.0;
     const KWin::RectF expandedGeo(geo.x() - margin, geo.y() - margin,
                                   geo.width() + margin * 2.0,
@@ -1002,8 +1073,8 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                     ? m_cornerRadiusPx
                                     : cornerRadiusFor(kind))
             * float(scale);
-        const float tint = std::clamp(params.tintStrength * m_tintScale,
-                                      0.0f, 1.0f);
+        // Slider scales the veil; RT/IC floors hold (glassparams).
+        const float tint = effectiveTint(params, m_overrides, m_tintScale);
         // Clear material: neutral white veil, wallpaper supplies
         // the colour. A dark tint is only a legibility surface
         // under Reduce Transparency / Increase Contrast -- never
@@ -1040,14 +1111,21 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         shader->setUniform("specularStrength",
                            params.displaced ? 0.8f : 0.0f); // Clear specular, never blown
         shader->setUniform("dispersionPx",
-                           params.dispersionPx * float(scale));
+                           params.displaced
+                               ? params.dispersionPx * float(scale)
+                               : 0.0f); // no fringing on Tier A / solid
         shader->setUniform("ditherAmount", 1.0f);
         shader->setUniform("opacity", std::clamp(opacity, 0.0f, 1.0f));
         shader->setUniform("flipBackdropY", m_flipBackdropY ? 1.0f : 0.0f);
         shader->setUniform("debugSolid", m_debugSolid ? 1.0f : 0.0f);
-        refreshPillRects(kind);
-        const int pillCount = params.displaced
-            ? int(m_pillRects.size()) : 0;
+        refreshPillRects(kind, geo.size());
+        // Rects define the glass MASK even when displacement is off
+        // (Tier A budget/low-power/capture cap, Reduce
+        // Transparency): gating the count on displaced painted a
+        // whole-surface frost/solid slab behind panel-less pills
+        // -- the ghost panel Clear removed, back under degradation.
+        // Displacement/specular/dispersion are already zeroed.
+        const int pillCount = int(m_pillRects.size());
         shader->setUniform("pillCount", pillCount);
         for (int i = 0; i < pillCount; ++i) {
             const QRectF &r = m_pillRects[i];

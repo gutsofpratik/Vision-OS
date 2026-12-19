@@ -84,10 +84,12 @@ Window {
     }
     Connections { target: Notifications
                   function onBannersChanged() { win.syncBanners();
+                                                win.publishRects()
                                                 rectTimer.restart() } }
     // Per-card refraction: toast cards bend at their own edges
     // (effect reads glass-rects-banners.json, Clear study).
     function publishRects() {
+        if (!toastList) return // signal can precede delegate creation
         var out = []
         function walk(item) {
             for (var i = 0; i < item.children.length; ++i) {

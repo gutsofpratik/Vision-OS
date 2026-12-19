@@ -151,8 +151,11 @@ private:
     std::vector<QRectF> m_pillRects;
     std::vector<float> m_pillRadii;
     QDateTime m_pillRectsMtime;
-    QString m_pillRectsName; // cache key: name + mtime (see cpp)
-    void refreshPillRects(SurfaceKind kind);
+    QString m_pillRectsName; // cache key: name + mtime + geo (see cpp)
+    QSizeF m_pillRectsGeo;   // fit filter depends on surface size
+    // geoSize = surface size: rects that do not fit inside it are
+    // another surface's stale set and are dropped, never bent.
+    void refreshPillRects(SurfaceKind kind, const QSizeF &geoSize);
     // Which top-right overlay is open, published by the shell
     // (glass-active-overlay.txt): CC/widgets/NC/accessibility/
     // banners share geometry, so identity comes from the marker,
@@ -160,6 +163,16 @@ private:
     mutable QString m_activeOverlay;
     mutable QDateTime m_activeOverlayMtime;
     SurfaceKind activeOverlayKind() const;
+    // Same identity problem, centred family: Search (656 wide) and
+    // Launcher (896x648) both match the large-centred heuristic, so
+    // the Launcher used to classify as Search and load Search's
+    // rect file -- its own plate/capsule rects never applied. The
+    // shell claims glass-active-centre.txt for search/launcher; a
+    // separate file so a banner (top-right family, independent)
+    // cannot steal centre identity while Search is open.
+    mutable QString m_activeCentre;
+    mutable QDateTime m_activeCentreMtime;
+    SurfaceKind activeCentreKind() const;
     bool m_loggedRender = false;   // one-shot diagnostics (VM evidence)
     bool m_loggedCoverageFail = false;
 
@@ -174,8 +187,11 @@ private:
     quint64 m_drawWindowCount = 0;
     quint64 m_drawWindowTrackedCount = 0;
     quint64 m_renderCount = 0;
-    quint64 m_renderByKind[10] = {};
-    quint64 m_bailByKind[10] = {};
+    // Sized from the enum: the old fixed [10] was out-of-bounds
+    // for Notifications/Accessibility/Banners (kinds 10-12) --
+    // every NC/accessibility/banner render wrote past the array.
+    quint64 m_renderByKind[int(SurfaceKind::Count)] = {};
+    quint64 m_bailByKind[int(SurfaceKind::Count)] = {};
 };
 
 } // namespace Glass

@@ -120,7 +120,8 @@ Window {
     }
     Timer { id: rectTimer; interval: 350
             onTriggered: win.publishRects() }
-    onOpenChanged: { if (win.open) { win.prepare(); rectTimer.restart() }
+    onOpenChanged: { if (win.open) { win.prepare(); win.publishRects()
+                                     rectTimer.restart() }
                      else ShellPrefs.publishGlassRects("launcher", []) }
     onHeightChanged: rectTimer.restart()
     // prepare() can run before the surface is mapped; re-assert focus
