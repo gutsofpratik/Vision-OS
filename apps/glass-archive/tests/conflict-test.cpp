@@ -2,6 +2,8 @@
 // Cancel) against the real zip/tar/7z tools. No QML, no fakes: builds
 // real archives in a temp dir, extracts beside real conflicting files,
 // and asserts on filesystem contents + backend status after each step.
+// The extract probe is async: waitIdle() pumps events until the
+// probe finishes and the backend is paused (busy=false) or done.
 // Run via tests/run-conflict-test.sh.
 #include "backend.h"
 #include <QCoreApplication>
@@ -50,7 +52,9 @@ int main(int argc, char* argv[]) {
     struct Format { QString name, file; QStringList make; };
     const QList<Format> formats = {
         {"zip", "t.zip", {"zip", "-qr", root + "/t.zip", "a.txt", "sub", "c.txt"}},
-        {"tar.gz", "t.tar.gz", {"tar", "-czf", root + "/t.tar.gz", "a.txt", "sub", "c.txt"}},
+        // tar owner/group pinned to 0: the sandbox's nogroup gid
+        // cannot be chowned back on extract (exit 2, files fine).
+        {"tar.gz", "t.tar.gz", {"tar", "--owner=0", "--group=0", "-czf", root + "/t.tar.gz", "a.txt", "sub", "c.txt"}},
         {"7z", "t.7z", {"7z", "a", "-bso0", root + "/t.7z", "a.txt", "sub", "c.txt"}},
     };
 
@@ -72,6 +76,7 @@ int main(int argc, char* argv[]) {
 
         ArchiveBackend arc;
         arc.extract(archive, false);
+        waitIdle(arc); // async probe -> conflict pause
         check(arc.extractConflictPending(),
               fmt.name + ": pauses on conflicts");
         check(arc.extractConflicts()
@@ -90,6 +95,7 @@ int main(int argc, char* argv[]) {
               fmt.name + ": cancel writes nothing");
 
         arc.extract(archive, false);
+        waitIdle(arc);
         arc.resolveExtractConflict(false); // Skip Existing
         bool skipOk = waitIdle(arc) && !arc.isError();
         check(skipOk, fmt.name + ": skip-existing job succeeds: "
@@ -102,6 +108,7 @@ int main(int argc, char* argv[]) {
               fmt.name + ": status names the skip count");
 
         arc.extract(archive, false); // now a, sub/b and c all exist
+        waitIdle(arc);
         check(arc.extractConflictPending()
                   && arc.extractConflicts().size() == 3,
               fmt.name + ": re-extract pauses with all 3 conflicts");
@@ -141,6 +148,7 @@ int main(int argc, char* argv[]) {
         QFile::copy(root + "/t.zip", dest + "/t.zip");
         ArchiveBackend arc;
         arc.extract(dest + "/t.zip", false);
+        waitIdle(arc);
         check(arc.extractConflicts().contains("a.txt"),
               "kind mismatch: listed as conflict");
         arc.resolveExtractConflict(false);
@@ -157,6 +165,7 @@ int main(int argc, char* argv[]) {
         QFile::copy(root + "/t.zip", dest + "/t.zip");
         ArchiveBackend arc;
         arc.extract(dest + "/t.zip", false);
+        waitIdle(arc);
         check(arc.extractConflicts().contains("sub/b.txt"),
               "blocked ancestor: sub/b.txt listed as conflict");
         arc.cancelExtractConflict();
@@ -169,6 +178,7 @@ int main(int argc, char* argv[]) {
         QFile::copy(root + "/t.zip", dest + "/t.zip");
         ArchiveBackend arc;
         arc.extract(dest + "/t.zip", false);
+        waitIdle(arc);
         check(arc.extractConflicts().contains("a.txt"),
               "broken symlink: listed as conflict");
         arc.cancelExtractConflict();
