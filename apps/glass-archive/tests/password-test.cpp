@@ -2,7 +2,8 @@
 // real zip/7z tools. No QML, no fakes: header-encrypted 7z list
 // pause, wrong-password retry, non-header 7z + zip extract pause
 // (nothing written while paused), cancel, verify pause, and the
-// password never appearing in status text.
+// password never appearing in status text. The extract probe is
+// async: waitIdle() pumps events until it pauses or finishes.
 // Run via tests/run-password-test.sh.
 #include "backend.h"
 #include <QCoreApplication>
@@ -100,6 +101,7 @@ int main(int argc, char* argv[]) {
     {
         ArchiveBackend arc;
         arc.extract(root + "/plain-head.7z", true);
+        waitIdle(arc); // async probe -> password pause
         check(arc.passwordPending()
                   && !QFileInfo::exists(root + "/plain-head/a.txt"),
               "encrypted 7z extract pauses, nothing written");
@@ -108,6 +110,7 @@ int main(int argc, char* argv[]) {
                   && !QFileInfo::exists(root + "/plain-head/a.txt"),
               "cancel writes nothing");
         arc.extract(root + "/plain-head.7z", true);
+        waitIdle(arc); // async probe -> password pause
         check(arc.passwordPending(), "extract pauses again after cancel");
         arc.submitPassword(kPw);
         check(waitIdle(arc) && !arc.isError()
@@ -122,6 +125,7 @@ int main(int argc, char* argv[]) {
     {
         ArchiveBackend arc;
         arc.extract(root + "/pw.zip", true);
+        waitIdle(arc); // async probe (zip encryption scan) -> pause
         check(arc.passwordPending()
                   && !QFileInfo::exists(root + "/pw/a.txt"),
               "password zip extract pauses, nothing written");
