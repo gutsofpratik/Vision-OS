@@ -512,6 +512,19 @@ QStringList TextBackend::dialogNameFilters() const {
 bool TextBackend::samePath(const QString& a, const QString& b) const {
     return textdialog::samePath(a, b, QDir::homePath());
 }
+QVariant TextBackend::sortLines(const QString& text, int selectionStart,
+                                int selectionEnd, bool descending) const {
+    const textsort::Result r =
+        textsort::sortLines(text, selectionStart, selectionEnd, descending);
+    return QVariant(QVariantMap{
+        {QStringLiteral("changed"), r.changed},
+        {QStringLiteral("lineCount"), r.lineCount},
+        {QStringLiteral("rangeStart"), r.rangeStart},
+        {QStringLiteral("rangeEnd"), r.rangeEnd},
+        {QStringLiteral("replacement"), r.replacement},
+        {QStringLiteral("selectionStart"), r.selectionStart},
+        {QStringLiteral("selectionEnd"), r.selectionEnd}});
+}
 QString TextBackend::setting(const QString& key, const QString& fallback) const {
     return QSettings().value(key, fallback).toString();
 }
