@@ -523,6 +523,143 @@ int main(int argc, char** argv) {
                "dictation missing pieces are named");
     sharedSet("customize/keyboard-dictation", false);
 
+    // Voice control: parser, off gate, unknown command, and a
+    // real mute through a stub wpctl on PATH.
+    expect(sys.voiceCommandFor("Lock the screen.") == "lock",
+           "voice parser: lock");
+    expect(sys.voiceCommandFor("please mute") == "mute",
+           "voice parser: please + mute");
+    expect(sys.voiceCommandFor("open settings")
+               == "open:glass-settings",
+           "voice parser: open named app");
+    expect(sys.voiceCommandFor("open the pod bay doors")
+               .isEmpty(),
+           "voice parser: unknown app refused");
+    expect(sys.voiceCommandFor("what is the weather").isEmpty(),
+           "voice parser: non-command refused");
+    sharedSet("a11y/accessibility-voice-control", false);
+    expect(!sys.voiceControlToggle()
+               && sys.dictationState() == "unavailable",
+           "voice control off: unavailable, not listening");
+    expect(!sys.runVoiceCommand("mute"),
+           "voice command off gate refuses");
+    writeFile(fakeBin + "/wpctl",
+              "#!/bin/sh\necho \"$@\" >> \"$GLASS_TEST_WPCTL_LOG\"\n");
+    QFile::setPermissions(fakeBin + "/wpctl",
+                          QFileDevice::ReadOwner
+                              | QFileDevice::WriteOwner
+                              | QFileDevice::ExeOwner);
+    const QString wpctlLog = conf + "/wpctl.log";
+    qputenv("GLASS_TEST_WPCTL_LOG", wpctlLog.toUtf8());
+    sharedSet("a11y/accessibility-voice-control", true);
+    expect(!sys.runVoiceCommand("sing me a song")
+               && sys.dictationStatus().contains(
+                      "didn't understand"),
+           "voice unknown command runs nothing, says so");
+    expect(sys.runVoiceCommand("mute"),
+           "voice mute runs");
+    QFile wlog(wpctlLog);
+    expect(wlog.open(QIODevice::ReadOnly)
+               && QString::fromUtf8(wlog.readAll())
+                      .contains("set-mute"),
+           "wpctl received the mute");
+    sharedSet("a11y/accessibility-voice-control", false);
+
+    // fn / Control keys: decision table with explicit times.
+    int emojiHits = 0, a11yHits = 0;
+    QObject::connect(&sys, &SystemController::emojiRequested,
+                     [&] { ++emojiHits; });
+    QObject::connect(&sys,
+                     &SystemController::accessibilityRequested,
+                     [&] { ++a11yHits; });
+    sharedSet("customize/keyboard-shortcut", "Off");
+    sharedSet("customize/keyboard-press-fn-key-to",
+              "Do Nothing");
+    sharedSet("a11y/a11y-keyboard-press-the-fn-key-to-show-"
+              "accessibility-controls", false);
+    expect(sys.noteModifierKey("fn", 100) == "none"
+               && emojiHits == 0,
+           "fn Do Nothing stays inert");
+    sharedSet("customize/keyboard-press-fn-key-to",
+              "Show Emoji & Symbols");
+    expect(sys.noteModifierKey("fn", 200) == "emoji"
+               && emojiHits == 1,
+           "fn shows emoji");
+    sharedSet("a11y/a11y-keyboard-press-the-fn-key-to-show-"
+              "accessibility-controls", true);
+    expect(sys.noteModifierKey("fn", 300) == "accessibility"
+               && a11yHits == 1 && emojiHits == 1,
+           "fn accessibility row takes precedence");
+    sharedSet("a11y/a11y-keyboard-press-the-fn-key-to-show-"
+              "accessibility-controls", false);
+    sharedSet("customize/keyboard-dictation", false);
+    sharedSet("customize/keyboard-shortcut", "Press fn Twice");
+    expect(sys.noteModifierKey("fn", 1000) == "pending-double",
+           "first fn awaits a possible second");
+    expect(sys.noteModifierKey("fn", 1250) == "dictation"
+               && sys.dictationState() == "unavailable",
+           "double fn starts dictation (off gate named)");
+    expect(sys.noteModifierKey("fn", 5000) == "pending-double",
+           "single fn pending again");
+    spin(600);
+    expect(emojiHits == 2,
+           "single fn action runs after the double window");
+    sharedSet("customize/keyboard-shortcut",
+              "Press Control Twice");
+    expect(sys.noteModifierKey("control", 9000) == "none",
+           "first Control alone does nothing");
+    expect(sys.noteModifierKey("control", 9200) == "dictation",
+           "double Control starts dictation");
+    expect(sys.noteModifierKey("control", 20000) == "none"
+               && sys.noteModifierKey("control", 21000) == "none",
+           "slow Control presses are not a double");
+    sharedSet("customize/keyboard-shortcut", "Off");
+
+    // Hot Corners > Require modifier key: park + restore.
+    const QString cornerRoot = conf + "/corner-fixture";
+    qputenv("GLASS_SHELL_CONFIG_ROOT", cornerRoot.toUtf8());
+    writeFile(cornerRoot + "/kwinrc",
+              "[ElectricBorders]\nTopLeft=Overview\n"
+              "TopRight=KRunner\nBottomLeft=None\n"
+              "BottomRight=LockScreen\n");
+    sharedSet("customize/hot-corners-require-modifier-key",
+              true);
+    expect(sys.applyHotCornerModifier(),
+           "hot corners park while modifier required");
+    QFile cornerKwin(cornerRoot + "/kwinrc");
+    const QString parked = cornerKwin.open(QIODevice::ReadOnly)
+        ? QString::fromUtf8(cornerKwin.readAll()) : QString();
+    expect(parked.contains("TopLeft=None")
+               && parked.contains("TopRight=None")
+               && parked.contains("BottomRight=None"),
+           "kwinrc borders parked to None");
+    {
+        QSettings s(QStringLiteral("GlassOS"),
+                    QStringLiteral("glass-ui"));
+        expect(s.value("customize/hot-corners-saved-TopLeft")
+                       .toString() == "Overview"
+                   && s.value("customize/hot-corners-saved-"
+                              "BottomRight").toString()
+                          == "LockScreen",
+               "parked corner labels saved to shared store");
+    }
+    expect(sys.applyHotCornerModifier(),
+           "hot corner park is idempotent");
+    sharedSet("customize/hot-corners-require-modifier-key",
+              false);
+    expect(sys.applyHotCornerModifier(),
+           "hot corners restore when modifier row off");
+    QFile cornerKwin2(cornerRoot + "/kwinrc");
+    const QString restored =
+        cornerKwin2.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(cornerKwin2.readAll())
+            : QString();
+    expect(restored.contains("TopLeft=Overview")
+               && restored.contains("TopRight=KRunner")
+               && restored.contains("BottomRight=LockScreen"),
+           "kwinrc borders restored verbatim");
+    qunsetenv("GLASS_SHELL_CONFIG_ROOT");
+
     // AutoFill contact: contactResults carries the e-mail the
     // shell field ghost-completes.
     const auto ada = sys.contactResults("ada", 3);
