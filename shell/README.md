@@ -533,3 +533,15 @@ verified here: qmllint/CMake/compositor look (no Qt6 tool in
 sandbox) -- menu-bar legibility over bright wallpaper and the
 canRedo D-Bus overload are owed on Arch/VM, Pratik's screen
 is the verdict.
+
+
+Shell polishing tokens (Dec 19, 2026): on-accent/classic-caption
+white is Theme.onAccent (MenuBar/NotificationCard literals gone);
+GlassPanel shadow falloff is Theme.shadowOpacities; ghost text +
+scroll thumb share ghostOpacity, Dock running indicator
+dockIndicatorOpacity, slider knob shadow knobShadowOpacity;
+keyboard focus ring weight focusBorderWidth (CC/Widgets);
+Launcher fallback plate radiusLauncherPlate; lock capsules read
+radiusControlCard. Verified: brace balance, no target literals
+outside Theme. Not verified: qmllint/compositor look (no Qt6
+tool in sandbox) -- owed on Arch/VM.
