@@ -103,6 +103,44 @@ int main(int argc, char* argv[]) {
         check(b.search("", "smart:no-such-id").isEmpty(),
               "unknown smart id is an empty view");
 
+        // Tag-colour rule: specific colour, "any", invalid refused,
+        // clearing the colour empties the view live.
+        check(!b.createSmartFolder("Bad colour",
+                                   {{"tagColor", "magenta"}})
+                   .value("ok").toBool(),
+              "unknown tag colour rejected");
+        check(b.setTagColor("work", "Red").value("ok").toBool(),
+              "colour the work tag red");
+        r = b.createSmartFolder("Red tags", {{"tagColor", "RED"}});
+        check(r.value("ok").toBool(), "tag-colour-only rule is a rule");
+        rows = b.search("", view(b, "Red tags"));
+        check(rows.size() == 2 && hasTitle(rows, "Alpha report")
+                  && hasTitle(rows, "Beta report"),
+              "red-tag rule matches both work notes");
+        check(b.describeSmartFolder(r.value("id").toString())
+                  .contains("red tag"),
+              "describe names the colour rule");
+        r = b.createSmartFolder("Coloured", {{"tagColor", "any"}});
+        check(b.search("", view(b, "Coloured")).size() == 2,
+              "any-colour rule matches coloured tags only");
+        r = b.createSmartFolder("Blue tags", {{"tagColor", "blue"}});
+        check(b.search("", view(b, "Blue tags")).isEmpty(),
+              "other colour matches nothing");
+        // A locked-and-shut note still matches: tags/colours are
+        // visible metadata, never ciphertext.
+        const QString delta = b.createNote("Notes");
+        b.updateNote(delta, "Delta secret", "hidden body");
+        b.addTag(delta, "work");
+        check(b.lockNote(delta, "hunter22").value("ok").toBool()
+                  && b.relockNote(delta).value("ok").toBool(),
+              "lock + relock delta");
+        check(hasTitle(b.search("", view(b, "Red tags")), "Delta secret"),
+              "locked note matches colour rule on visible tags");
+        check(b.setTagColor("work", "").value("ok").toBool()
+                  && b.search("", view(b, "Red tags")).isEmpty()
+                  && b.search("", view(b, "Coloured")).isEmpty(),
+              "clearing the colour empties colour views live");
+
         // Pinned-only + live updates as notes change.
         r = b.createSmartFolder("Pinned notes", {{"pinnedOnly", true}});
         check(r.value("ok").toBool()
