@@ -1780,7 +1780,7 @@ GlassWindow {
     GlassDialog { id: smartDialog; destructive: true
         title: qsTr("Delete smart folder “%1”?")
                    .arg(win.pendingSmartDeleteName)
-        message: qsTr("Only the saved search is deleted. No note is deleted, and notes it matched stay where they are.")
+        message: qsTr("Only the saved search is deleted. No note is deleted, and notes it matched stay where they are. If folder sync is on, the deletion syncs to your other devices.")
         confirmLabel: qsTr("Delete smart folder"); cancelLabel: qsTr("Cancel")
         onConfirmed: {
             if (win.folder === "smart:" + win.pendingSmartDelete)
