@@ -106,7 +106,11 @@ Window {
     // Derived id/name cached by their inputs: canUndo flips while
     // typing republish per frame, and the slug regex + lowercase
     // ran on every one of those publishes for an unchanged title.
-    property string _idCacheKey: "\0"
+    // Identity cache keyed by the three inputs separately: the
+    // old joined-string key allocated on every queued publish.
+    property string _idAppId: "\0"
+    property string _idAppName: ""
+    property string _idTitle: ""
     property string _idCache: ""
     property string _nameCache: ""
     function _publishMenu() {
@@ -115,9 +119,11 @@ Window {
         Qt.callLater(function() {
             win._publishQueued = false
             if (!win.active) return
-            var key = win.appId + "\n" + win.appName + "\n" + win.title
-            if (win._idCacheKey !== key) {
-                win._idCacheKey = key
+            if (win._idAppId !== win.appId || win._idAppName !== win.appName
+                    || win._idTitle !== win.title) {
+                win._idAppId = win.appId
+                win._idAppName = win.appName
+                win._idTitle = win.title
                 win._idCache = win.appId !== "" ? win.appId
                     : "org.glassos." + (win.title || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
                 win._nameCache = win.appName !== "" ? win.appName
@@ -489,7 +495,9 @@ Window {
             color: Theme.glassStrong; border.color: Theme.hairline
             border.width: 1
             opacity: 0
-            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                                             : Theme.fadeMs } }
             Text { id: hintText; anchors.centerIn: parent; text: parent.label
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.fontSize }
@@ -543,8 +551,8 @@ Window {
                         else win.redoRequested() }
                     scale: ctlArea.pressed && on && !Theme.reduceMotion
                            ? Theme.pressScaleIcon : 1
-                    Behavior on scale { NumberAnimation {
-                        duration: Theme.reduceMotion ? 0 : Theme.pressMs } }
+                    Behavior on scale { enabled: !Theme.reduceMotion
+                        NumberAnimation { duration: Theme.pressMs } }
                     GlassIcon { anchors.centerIn: parent; width: 17; height: 17
                                 name: modelData.icon
                                 color: on ? Theme.text : Theme.muted }

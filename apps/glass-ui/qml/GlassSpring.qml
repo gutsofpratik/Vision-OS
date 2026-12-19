@@ -29,6 +29,11 @@ QtObject {
     readonly property bool _critical: Math.abs(_zeta - 1) < 1e-6
     readonly property real _zw: _zeta * _omega
     readonly property real _wd: _omega * Math.sqrt(Math.max(0, 1 - _zeta * _zeta))
+    // Over-damped roots cached like _zw/_wd: step() recomputed the
+    // discriminant + both roots on every frame of the branch.
+    readonly property real _disc: Math.sqrt(Math.max(0, _zeta * _zeta - 1))
+    readonly property real _r1: -_omega * (_zeta - _disc)
+    readonly property real _r2: -_omega * (_zeta + _disc)
 
     function setTarget(newTarget, initialVelocity) {
         if (spring.reduceMotion) {
@@ -71,7 +76,8 @@ QtObject {
         var t = Math.min(dt, 0.1)
         var omega = spring._omega
         var zeta = spring._zeta
-        var x0 = spring.value - spring.target
+        var target = spring.target
+        var x0 = spring.value - target
         var v0 = spring.velocity
         var x, vel
         if (spring._critical) {
@@ -82,9 +88,8 @@ QtObject {
             x = poly * e
             vel = (b - omega * poly) * e
         } else if (zeta > 1) {
-            var disc = Math.sqrt(zeta * zeta - 1)
-            var r1 = -omega * (zeta - disc)
-            var r2 = -omega * (zeta + disc)
+            var r1 = spring._r1
+            var r2 = spring._r2
             var c1 = (v0 - r2 * x0) / (r1 - r2)
             var c2 = x0 - c1
             var e1 = Math.exp(r1 * t), e2 = Math.exp(r2 * t)
@@ -102,13 +107,13 @@ QtObject {
         if (Math.abs(x) <= spring.epsilon
                 && Math.abs(vel) <= spring._epsVel) {
             spring.velocity = 0
-            spring.value = spring.target   // land pixel-exact
+            spring.value = target   // land pixel-exact
             spring._running = false
             spring._syncClock()
             spring.settled()
         } else {
             spring.velocity = vel
-            spring.value = spring.target + x
+            spring.value = target + x
         }
     }
 

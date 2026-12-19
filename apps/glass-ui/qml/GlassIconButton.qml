@@ -10,6 +10,7 @@ Rectangle {
     property bool selected: false
     property bool enabled: true
     signal clicked()
+    readonly property bool _focused: root.activeFocus && root.enabled
     implicitWidth: Theme.iconButtonW; implicitHeight: Theme.iconButtonH
     radius: Theme.radiusCard
     // Disabled: glyph drops to Theme.disabledText, selection fill to
@@ -19,16 +20,20 @@ Rectangle {
     color: !root.enabled ? (root.selected ? Theme.disabledCapsule : "transparent")
          : root.selected ? Theme.selection
          : (area.containsMouse ? Theme.hover : "transparent")
-    border.color: root.activeFocus && root.enabled ? Theme.accent : "transparent"
-    border.width: root.activeFocus && root.enabled ? 2 : 0
+    border.color: root._focused ? Theme.accent : "transparent"
+    border.width: root._focused ? 2 : 0
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs
                                           easing.type: Easing.OutCubic } }
     activeFocusOnTab: root.enabled
-    Keys.onSpacePressed: if (root.enabled) root.clicked()
-    Keys.onReturnPressed: if (root.enabled) root.clicked()
-    Keys.onEnterPressed: if (root.enabled) root.clicked()
+    Keys.onPressed: event => {
+        if (!root.enabled) return
+        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                || event.key === Qt.Key_Enter) {
+            root.clicked(); event.accepted = true
+        }
+    }
     GlassIcon { anchors.centerIn: parent; name: root.icon
                 weight: root.selected ? "fill" : "bold"
                 width: Theme.iconGlyph; height: Theme.iconGlyph

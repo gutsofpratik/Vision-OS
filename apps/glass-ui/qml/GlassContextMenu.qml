@@ -34,6 +34,9 @@ Item {
     z: 20000
 
     readonly property int rowHeight: 26
+    // Label column x shared by every row (was a hasGlyph ternary
+    // re-evaluated in each row's x + width bindings).
+    readonly property int _labelX: root.hasGlyph ? 54 : 26
     // Width/height/glyph-column in ONE model walk, cached until the
     // model itself is replaced: three readonly bindings used to
     // re-loop the model independently on every model change.
@@ -204,14 +207,22 @@ Item {
                     required property var modelData
                     required property int index
                     width: panel.width
-                    height: row.modelData.separator ? 9 : root.rowHeight
+                    // Row fields cached once: bindings below used to
+                    // re-lookup modelData.separator/.label/.danger
+                    // (JS object walks) on every panel resize/hover.
+                    readonly property bool _sep: !!row.modelData.separator
+                    readonly property string _label:
+                        row.modelData.label !== undefined
+                        ? String(row.modelData.label) : ""
+                    readonly property bool _danger: !!row.modelData.danger
+                    height: row._sep ? 9 : root.rowHeight
                     readonly property bool enabledRow: root.entryEnabled(row.index)
                     readonly property string tail: row.enabledRow
                         ? (row.modelData.shortcut !== undefined
                            ? String(row.modelData.shortcut) : "")
                         : (row.modelData.why !== undefined
                            ? String(row.modelData.why) : "")
-                    readonly property bool hasTail: !row.modelData.separator
+                    readonly property bool hasTail: !row._sep
                         && (row.modelData.shortcut !== undefined
                             || (!row.enabledRow
                                 && row.modelData.why !== undefined))
@@ -220,7 +231,7 @@ Item {
                     // built only for rows that actually have them:
                     // a plain menu row used to instantiate all four.
                     Loader { // separator
-                        active: !!row.modelData.separator
+                        active: row._sep
                         anchors.left: parent.left; anchors.right: parent.right
                         anchors.leftMargin: 12; anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
@@ -250,7 +261,7 @@ Item {
                         }
                     }
                     Loader { // glyph column (optional, muted, fixed width)
-                        active: !row.modelData.separator && root.hasGlyph
+                        active: !row._sep && root.hasGlyph
                         x: 26; width: 24
                         anchors.verticalCenter: parent.verticalCenter
                         sourceComponent: Text {
@@ -264,19 +275,19 @@ Item {
                         }
                     }
                     Text {
-                        visible: !row.modelData.separator
-                        x: root.hasGlyph ? 54 : 26
+                        visible: !row._sep
+                        x: root._labelX
                         anchors.verticalCenter: parent.verticalCenter
-                        width: panel.width - (root.hasGlyph ? 54 : 26) - 12
+                        width: panel.width - root._labelX - 12
                                - (row.hasTail
                                   ? tailLoader.implicitWidth + 14 : 0)
                         elide: Text.ElideRight
-                        text: row.modelData.label !== undefined ? row.modelData.label : ""
+                        text: row._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         opacity: row.enabledRow ? 1 : 0.6
                         color: root.currentIndex === row.index && row.enabledRow
                                ? Theme.accentInk
-                               : (row.modelData.danger ? Theme.danger : Theme.text)
+                               : (row._danger ? Theme.danger : Theme.text)
                     }
                     Loader { id: tailLoader // shortcut / why-disabled
                         active: row.hasTail
@@ -296,13 +307,12 @@ Item {
                         // No hover delivery on separator/disabled rows:
                         // onEntered only ever selects enabled rows.
                         hoverEnabled: row.enabledRow
-                        enabled: !row.modelData.separator
+                        enabled: !row._sep
                         onEntered: if (row.enabledRow) root.currentIndex = row.index
                         onClicked: root.activate(row.index)
                     }
                     Accessible.role: Accessible.MenuItem
-                    Accessible.name: row.modelData.label !== undefined
-                                     ? row.modelData.label : ""
+                    Accessible.name: row._label
                     Accessible.onPressAction: root.activate(row.index)
                 }
             }

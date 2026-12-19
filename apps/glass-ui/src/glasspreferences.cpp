@@ -1,29 +1,43 @@
 #include "glasspreferences.h"
 #include <QSettings>
 #include <QTimer>
+namespace {
+// Settings keys as statics: QStringLiteral in the ctor + every
+// coalesced flush re-allocated the same six key strings.
+const QString kDark = QStringLiteral("appearance/dark");
+const QString kAccent = QStringLiteral("appearance/accent");
+const QString kGlassAlpha = QStringLiteral("appearance/glassAlpha");
+const QString kGlassAlphaVersion =
+    QStringLiteral("appearance/glassAlphaVersion");
+const QString kReduceTransparency =
+    QStringLiteral("a11y/reduceTransparency");
+const QString kReduceMotion = QStringLiteral("a11y/reduceMotion");
+const QString kIncreaseContrast =
+    QStringLiteral("a11y/a11y-display-increase-contrast");
+}
 GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
     m_settings(std::make_unique<QSettings>(QStringLiteral("GlassOS"),
                                            QStringLiteral("glass-ui"))) {
     QSettings& s = *m_settings;
-    m_dark = s.value("appearance/dark", true).toBool();
-    m_accent = s.value("appearance/accent", m_accent).toString();
-    m_glassAlpha = s.value("appearance/glassAlpha", m_glassAlpha).toDouble();
+    m_dark = s.value(kDark, true).toBool();
+    m_accent = s.value(kAccent, m_accent).toString();
+    m_glassAlpha = s.value(kGlassAlpha, m_glassAlpha).toDouble();
     // One-time Clear migration: 0.55 was the old shipped default and
     // reads as Tinted in Settings; Clear is the default material now.
     // A user who deliberately re-picks 0.55 afterwards keeps it (the
     // version key is already set by then).
-    if (!s.contains("appearance/glassAlphaVersion")) {
+    if (!s.contains(kGlassAlphaVersion)) {
         if (qFuzzyCompare(m_glassAlpha, 0.55)) m_glassAlpha = 0.2;
-        s.setValue("appearance/glassAlpha", m_glassAlpha);
-        s.setValue("appearance/glassAlphaVersion", 2);
+        s.setValue(kGlassAlpha, m_glassAlpha);
+        s.setValue(kGlassAlphaVersion, 2);
         s.sync(); // member outlives ctor: persist migration now
     }
-    m_reduceTransparency = s.value("a11y/reduceTransparency", false).toBool();
-    m_reduceMotion = s.value("a11y/reduceMotion", false).toBool();
+    m_reduceTransparency = s.value(kReduceTransparency, false).toBool();
+    m_reduceMotion = s.value(kReduceMotion, false).toBool();
     // Settings writes this toggle to the shared store as a
     // bool or "true"/"false" string depending on the row kind.
     const QVariant ic = s.value(
-        "a11y/a11y-display-increase-contrast", false);
+        kIncreaseContrast, false);
     m_increaseContrast = ic.toBool()
         || ic.toString() == QLatin1String("true")
         || ic.toString() == QLatin1String("1");
@@ -59,12 +73,12 @@ void GlassPreferences::writeNow() {
     const quint32 dirty = m_dirtyKeys;
     m_dirtyKeys = 0;
     QSettings& s = *m_settings;
-    if (dirty & 1) s.setValue("appearance/dark", m_dark);
-    if (dirty & 2) s.setValue("appearance/accent", m_accent);
-    if (dirty & 4) s.setValue("appearance/glassAlpha", m_glassAlpha);
-    if (dirty & 8) s.setValue("a11y/reduceTransparency", m_reduceTransparency);
-    if (dirty & 16) s.setValue("a11y/reduceMotion", m_reduceMotion);
-    if (dirty & 32) s.setValue("a11y/a11y-display-increase-contrast", m_increaseContrast);
+    if (dirty & 1) s.setValue(kDark, m_dark);
+    if (dirty & 2) s.setValue(kAccent, m_accent);
+    if (dirty & 4) s.setValue(kGlassAlpha, m_glassAlpha);
+    if (dirty & 8) s.setValue(kReduceTransparency, m_reduceTransparency);
+    if (dirty & 16) s.setValue(kReduceMotion, m_reduceMotion);
+    if (dirty & 32) s.setValue(kIncreaseContrast, m_increaseContrast);
 }
 void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
 void GlassPreferences::setAccent(const QString& v) { if (m_accent != v) { m_accent = v; save(2); } }

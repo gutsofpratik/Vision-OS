@@ -29,6 +29,9 @@ Item {
     readonly property color panelColor: Theme.panelColor
     readonly property bool shown: _shown
     property bool _shown: false
+    readonly property bool _hasGlyph: root.glyph.length > 0
+    readonly property bool _hasTitle: root.title.length > 0
+    readonly property bool _hasMessage: root.message.length > 0
     signal confirmed(); signal cancelled()
     // Panel opacity lives inside the Loader; mirror it so `visible`
     // (and the Loader itself) outlive the exit fade, then destroy.
@@ -116,7 +119,7 @@ Item {
                     // built on first open, so inner Loaders for the
                     // almost-always-present glyph/title/message were
                     // three extra objects per dialog.
-                    Rectangle { visible: root.glyph.length > 0
+                    Rectangle { visible: root._hasGlyph
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 52; height: 52; radius: Theme.radiusCard
                             color: root.destructive ? Theme.danger : Theme.accent
@@ -124,12 +127,12 @@ Item {
                             Text { anchors.centerIn: parent; text: root.glyph
                                    color: "white"; font.family: Theme.font
                                    font.pixelSize: 24; font.bold: true } }
-                    Text { visible: root.title.length > 0
+                    Text { visible: root._hasTitle
                            width: parent.width; wrapMode: Text.Wrap; text: root.title
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.title3; font.bold: true
                            horizontalAlignment: Text.AlignHCenter }
-                    Text { visible: root.message.length > 0
+                    Text { visible: root._hasMessage
                            width: parent.width; wrapMode: Text.Wrap; text: root.message
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.25
@@ -154,10 +157,8 @@ Item {
                        onActivated: root.doCancel() }
             // Focused button's own Return handler normally wins; if focus was
             // lost, Enter confirms -- but never overrides a focused Cancel.
-            Shortcut { sequence: "Return"; enabled: root._shown
-                       onActivated: root.showCancel && cancelBtn.activeFocus
-                                    ? root.doCancel() : root.doConfirm() }
-            Shortcut { sequence: "Enter"; enabled: root._shown
+            // One Shortcut, both sequences (was two objects).
+            Shortcut { sequences: ["Return", "Enter"]; enabled: root._shown
                        onActivated: root.showCancel && cancelBtn.activeFocus
                                     ? root.doCancel() : root.doConfirm() }
         }

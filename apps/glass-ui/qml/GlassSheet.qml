@@ -21,6 +21,10 @@ Item {
     readonly property bool shown: _shown
     property bool _shown: false
     readonly property bool _hasTitle: root.title.length > 0
+    readonly property real _panelW:
+        Math.max(240, Math.min(root.sheetWidth, root.width - 32))
+    readonly property real _panelH:
+        Math.min(root.sheetHeight, root.height - Theme.toolbarHeight - 24)
     signal cancelled()
     visible: root._shown || panel.opacity > 0.01
     anchors.fill: parent
@@ -64,8 +68,8 @@ Item {
     Rectangle {
         id: panel
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.max(240, Math.min(root.sheetWidth, root.width - 32))
-        height: Math.min(root.sheetHeight, root.height - Theme.toolbarHeight - 24)
+        width: root._panelW
+        height: root._panelH
         y: root._shown || Theme.reduceMotion ? Theme.toolbarHeight - 6
                         : Theme.toolbarHeight - height - 12
         radius: Theme.radiusSheet

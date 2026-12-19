@@ -3,11 +3,12 @@ import QtQuick
 Column {
     id: root
     property string title: ""
+    readonly property bool _hasTitle: root.title.length > 0
     default property alias rows: cardColumn.children
     width: parent ? parent.width : 520; spacing: Theme.sectionHeaderGap
     // Direct Text (visible toggles): a Loader+Text pair per section
     // for a title that is almost always present was pure overhead.
-    Text { visible: root.title.length > 0
+    Text { visible: root._hasTitle
            x: Theme.rowInset; width: Math.max(0, root.width - Theme.rowInset)
            text: root.title; color: Theme.muted
            elide: Text.ElideRight

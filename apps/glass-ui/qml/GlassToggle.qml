@@ -64,6 +64,7 @@ Rectangle {
     // Knob travel cached: x binding re-ran width-6-knobWidth on
     // every spring tick (knob width itself animates on press).
     readonly property real _travel: toggle.width - 6 - knob.width
+    readonly property real _knobHalf: knob.width / 2
 
     onOnChanged: {
         if (!toggle._dragging)
@@ -136,7 +137,7 @@ Rectangle {
                 toggle._dragging = true
             if (toggle._dragging) {
                 // 1:1 under the pointer, clamped to the track.
-                var p = (mouse.x - 3 - knob.width / 2) / 18
+                var p = (mouse.x - 3 - toggle._knobHalf) / 18
                 p = Math.max(0, Math.min(1, p))
                 toggle._spring.jumpTo(p)
             }

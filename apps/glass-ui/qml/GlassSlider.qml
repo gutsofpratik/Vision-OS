@@ -64,6 +64,7 @@ Item {
     }
     // Track width + percent-format gate cached: both were
     // recomputed in bindings / _format on every drag tick.
+    readonly property bool _hasDetents: slider.detents.length > 0
     readonly property real _trackW: slider.width - 20
     readonly property bool _percent: slider.suffix === "%"
                                      && slider._range <= 1
@@ -124,7 +125,7 @@ Item {
     }
     property bool _detentQueued: false
     onWidthChanged: {
-        if (slider.detents.length === 0 || slider._detentQueued) return
+        if (!slider._hasDetents || slider._detentQueued) return
         slider._detentQueued = true
         Qt.callLater(function() {
             slider._detentQueued = false; slider._syncDetents()
@@ -164,7 +165,7 @@ Item {
     Loader {
         id: detentLoader
         anchors.fill: parent
-        active: slider.detents.length > 0
+        active: slider._hasDetents
         onLoaded: slider._syncDetents()
         sourceComponent: Repeater {
             model: slider.detents
@@ -198,8 +199,10 @@ Item {
     Loader { // value bubble, built only while (fading) visible
         active: slider.showBubble && slider._bubbleOpacity > 0.01
         y: -28
-        x: Math.max(0, Math.min(slider.width - width,
-                                slider._thumbCentre - width / 2))
+        // x gated on active: the clamp re-ran on every thumb tick
+        // even while the bubble did not exist.
+        x: active ? Math.max(0, Math.min(slider.width - width,
+                                slider._thumbCentre - width / 2)) : 0
         sourceComponent: Rectangle {
             opacity: slider._bubbleOpacity
             width: bubbleText.implicitWidth + 16
@@ -278,7 +281,7 @@ Item {
         // (hysteresis so hovering on a detent never flickers).
         // Detent math only when detents exist: most sliders have
         // none and paid pxPerUnit + isNaN checks per drag tick.
-        if (slider.detents.length === 0) {
+        if (!slider._hasDetents) {
             slider._setValue(v, true)
             return
         }

@@ -22,20 +22,25 @@ Rectangle {
     // so the natural size never truncates; a caller-imposed narrower
     // width elides labels inside their cells instead.
     property real _naturalCell: 92
+    readonly property int _count: seg.options.length
+    // Pill/hover-wash geometry shared: both recomputed the same
+    // (segmentedH - segmentedPillH) / 2 + height + radius triple.
+    readonly property real _pillY: (Theme.segmentedH - Theme.segmentedPillH) / 2
+    readonly property real _pillRadius: Theme.segmentedPillH / 2
     implicitWidth: seg.equalWidths
-        ? Math.max(120, seg.options.length * Math.max(92, seg._naturalCell) + 8)
+        ? Math.max(120, seg._count * Math.max(92, seg._naturalCell) + 8)
         : segRow.implicitWidth + 8
     implicitHeight: Theme.segmentedH
     radius: Theme.radiusCapsule
     color: seg.enabled ? Theme.capsule : Theme.disabledCapsule
     border.width: 1
     border.color: Theme.hairline
-    activeFocusOnTab: seg.enabled && seg.options.length > 0
+    activeFocusOnTab: seg.enabled && seg._count > 0
     Accessible.role: Accessible.List
     Accessible.name: seg.label
 
     readonly property int _index: {
-        for (var i = 0; i < seg.options.length; ++i)
+        for (var i = 0; i < seg._count; ++i)
             if (seg.options[i].value === seg.value)
                 return i
         return -1
@@ -46,7 +51,7 @@ Rectangle {
     // Precomputed here: Math.* inside the delegate breaks in an
     // unbound inline component on Qt 6.4 (context-object lookup).
     readonly property real _cellWidth: seg.equalWidths
-        ? Math.max(0, seg.width - 8) / Math.max(1, seg.options.length) : 0
+        ? Math.max(0, seg.width - 8) / Math.max(1, seg._count) : 0
     property bool _dragging: false
     property real _dragX: 0
     property int _hoverIndex: -1
@@ -160,7 +165,7 @@ Rectangle {
     }
     function _syncCells() {
         var natural = 92
-        for (var i = 0; i < seg.options.length; ++i) {
+        for (var i = 0; i < seg._count; ++i) {
             var w = seg._syncCell(i)
             if (w > natural)
                 natural = w
@@ -182,14 +187,14 @@ Rectangle {
         var touched = [prev, prev + 1, seg._index, seg._index + 1]
         for (var t = 0; t < touched.length; ++t) {
             var i = touched[t]
-            if (i >= 0 && i < seg.options.length
+            if (i >= 0 && i < seg._count
                     && touched.indexOf(i) === t)
                 seg._syncCell(i)
         }
         // Natural width is a max over cached cell widths: rescan
         // the numbers only, no label rewrites or re-measures.
         var natural = 92
-        for (var j = 0; j < seg.options.length; ++j) {
+        for (var j = 0; j < seg._count; ++j) {
             var item = segRepeater.itemAt(j)
             if (item && item.implicitCellWidth > natural)
                 natural = item.implicitCellWidth
@@ -217,9 +222,9 @@ Rectangle {
         // Equal widths: arithmetic, no delegate walk per hover pixel.
         if (seg.equalWidths && seg._cellWidth > 0) {
             var idx = Math.floor((mx - 4) / seg._cellWidth)
-            return idx >= 0 && idx < seg.options.length ? idx : -1
+            return idx >= 0 && idx < seg._count ? idx : -1
         }
-        for (var i = 0; i < seg.options.length; ++i) {
+        for (var i = 0; i < seg._count; ++i) {
             var ci = segRepeater.itemAt(i)
             if (ci && mx >= 4 + ci.x && mx < 4 + ci.x + ci.width)
                 return i
@@ -245,9 +250,9 @@ Rectangle {
 
     Rectangle { // hover / pressed wash under the pill
         id: hoverWash
-        y: (Theme.segmentedH - Theme.segmentedPillH) / 2
+        y: seg._pillY
         height: Theme.segmentedPillH
-        radius: Theme.segmentedPillH / 2
+        radius: seg._pillRadius
         color: segArea.pressed ? Theme.sidebarSelection : Theme.hover
         visible: false
     }
@@ -255,9 +260,9 @@ Rectangle {
         id: pill
         x: seg._pillX.value
         width: seg._pillW.value
-        y: (Theme.segmentedH - Theme.segmentedPillH) / 2
+        y: seg._pillY
         height: Theme.segmentedPillH
-        radius: Theme.segmentedPillH / 2
+        radius: seg._pillRadius
         color: seg.enabled ? Theme.segmentedPill : Theme.segmentedPillDisabled
         border.width: 1
         border.color: Theme.hairline
@@ -383,7 +388,7 @@ Rectangle {
                 var centre = pill.x + pill.width / 2
                 var best = seg._index
                 var bestDist = 1e9
-                for (var i = 0; i < seg.options.length; ++i) {
+                for (var i = 0; i < seg._count; ++i) {
                     var ci = segRepeater.itemAt(i)
                     if (!ci)
                         continue
@@ -406,7 +411,7 @@ Rectangle {
     function _select(index) {
         // Guard here, not just in the MouseArea: keyboard input must
         // not commit while disabled (focus can outlive enabled).
-        if (!seg.enabled || index < 0 || index >= seg.options.length)
+        if (!seg.enabled || index < 0 || index >= seg._count)
             return
         var v = seg.options[index].value
         if (v !== seg.value) {
@@ -416,12 +421,12 @@ Rectangle {
         seg._retargetPill(false)
     }
     function _step(dir) {
-        if (seg.options.length === 0)
+        if (seg._count === 0)
             return
         if (seg._index < 0)
-            seg._select(dir > 0 ? 0 : seg.options.length - 1)
+            seg._select(dir > 0 ? 0 : seg._count - 1)
         else
-            seg._select(Math.max(0, Math.min(seg.options.length - 1,
+            seg._select(Math.max(0, Math.min(seg._count - 1,
                                              seg._index + dir)))
     }
     Keys.onLeftPressed: seg._step(-1)
@@ -432,7 +437,7 @@ Rectangle {
         if (event.key === Qt.Key_Home)
             seg._select(0)
         else if (event.key === Qt.Key_End)
-            seg._select(seg.options.length - 1)
+            seg._select(seg._count - 1)
         else
             return
         event.accepted = true

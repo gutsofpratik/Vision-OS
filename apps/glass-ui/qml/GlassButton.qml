@@ -15,25 +15,33 @@ Rectangle {
     property bool danger: false
     property bool enabled: true
     signal clicked()
+    // Shared gates: prominent/focused each fed three bindings.
+    readonly property bool _prominent: root.primary || root.danger
+    readonly property bool _focused: root.activeFocus && root.enabled
     implicitWidth: text.implicitWidth + 30; implicitHeight: Theme.buttonH
     radius: Theme.radiusButton
     opacity: root.enabled && area.pressed ? 0.82 : 1
     scale: area.pressed && root.enabled && !Theme.reduceMotion ? Theme.pressScale : 1
-    color: !root.enabled ? ((root.primary || root.danger) ? Theme.disabledFill
+    color: !root.enabled ? (root._prominent ? Theme.disabledFill
                                                            : Theme.disabledCapsule)
          : root.danger ? Theme.danger
          : root.primary ? Theme.accent
          : (area.containsMouse ? Theme.capsuleHover : Theme.capsule)
-    border.color: root.activeFocus && root.enabled ? Theme.accent : Theme.hairline
-    border.width: root.activeFocus && root.enabled ? 2 : 1
+    border.color: root._focused ? Theme.accent : Theme.hairline
+    border.width: root._focused ? 2 : 1
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs
                                           easing.type: Easing.OutCubic } }
     activeFocusOnTab: root.enabled
-    Keys.onSpacePressed: if (root.enabled) root.clicked()
-    Keys.onReturnPressed: if (root.enabled) root.clicked()
-    Keys.onEnterPressed: if (root.enabled) root.clicked()
+    // One key handler for Space/Return/Enter (was three).
+    Keys.onPressed: event => {
+        if (!root.enabled) return
+        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                || event.key === Qt.Key_Enter) {
+            root.clicked(); event.accepted = true
+        }
+    }
     // Rim pair exists only when it can show (enabled + transparency
     // on); disabled / Reduce Transparency buttons carry neither rect.
     // Rim pair as direct rects (was Loader+Item+2 rects per button).

@@ -2,6 +2,15 @@
 #include <QDBusConnection>
 #include <QDBusInterface>
 #include <QGuiApplication>
+namespace {
+// D-Bus names as statics: publishFocused runs per canUndo flip
+// while typing and re-allocated these literals every call.
+const QString kService = QStringLiteral("org.glassos.ShellMenu");
+const QString kPath = QStringLiteral("/org/glassos/ShellMenu");
+const QString kActionInvoked = QStringLiteral("ActionInvoked");
+const QString kSetFocused = QStringLiteral("SetFocusedApp");
+const QString kClearFocused = QStringLiteral("ClearFocusedApp");
+}
 
 GlassAppMenu::GlassAppMenu(QObject* parent) : QObject(parent) {
     // No D-Bus hookup here: the singleton is created when QML first
@@ -14,9 +23,7 @@ GlassAppMenu::~GlassAppMenu() = default;
 QDBusInterface* GlassAppMenu::shell() {
     if (!m_shell)
         m_shell = std::make_unique<QDBusInterface>(
-            QStringLiteral("org.glassos.ShellMenu"),
-            QStringLiteral("/org/glassos/ShellMenu"),
-            QStringLiteral("org.glassos.ShellMenu"),
+            kService, kPath, kService,
             QDBusConnection::sessionBus());
     return m_shell.get();
 }
@@ -32,10 +39,7 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
     if (!m_connected) {
         m_connected = true;
         QDBusConnection::sessionBus().connect(
-            QStringLiteral("org.glassos.ShellMenu"),
-            QStringLiteral("/org/glassos/ShellMenu"),
-            QStringLiteral("org.glassos.ShellMenu"),
-            QStringLiteral("ActionInvoked"), this,
+            kService, kPath, kService, kActionInvoked, this,
             SLOT(onShellAction(QString,QString)));
     }
     const bool identityChanged = appId != m_appId || appName != m_appName;
@@ -46,7 +50,7 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
     if (identityChanged) emit changed();
     QDBusInterface* s = shell();
     if (s->isValid())
-        s->asyncCall(QStringLiteral("SetFocusedApp"), appId, appName,
+        s->asyncCall(kSetFocused, appId, appName,
                      title, menusJson, canBack, canUndo, canRedo);
 }
 
@@ -57,5 +61,5 @@ void GlassAppMenu::resignFocused(const QString& appId) {
     m_published = false;
     QDBusInterface* s = shell();
     if (s->isValid())
-        s->asyncCall(QStringLiteral("ClearFocusedApp"), appId);
+        s->asyncCall(kClearFocused, appId);
 }

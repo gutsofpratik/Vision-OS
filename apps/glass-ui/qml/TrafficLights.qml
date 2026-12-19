@@ -92,6 +92,9 @@ Row {
             required property var modelData
             required property int index
             readonly property bool dotEnabled: dot.index !== 2 || root.zoomEnabled
+            readonly property bool _glyphOn: (root.clusterHover
+                        || dot.activeFocus) && root.windowActive
+                        && dot.dotEnabled
             width: 12; height: 12; radius: 6
             color: root.windowActive && dot.dotEnabled ? dot.modelData.c : Theme.off
             border.color: Theme.hairline; border.width: 1
@@ -100,9 +103,13 @@ Row {
                 NumberAnimation { duration: 80
                 easing.type: Easing.OutCubic } }
             activeFocusOnTab: dot.dotEnabled
-            Keys.onSpacePressed: if (dot.dotEnabled) root.activate(dot.index)
-            Keys.onReturnPressed: if (dot.dotEnabled) root.activate(dot.index)
-            Keys.onEnterPressed: if (dot.dotEnabled) root.activate(dot.index)
+            Keys.onPressed: event => {
+                if (!dot.dotEnabled) return
+                if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                        || event.key === Qt.Key_Enter) {
+                    root.activate(dot.index); event.accepted = true
+                }
+            }
             Loader { anchors.fill: parent; anchors.margins: -3
                         active: dot.activeFocus && dot.dotEnabled
                         sourceComponent: Rectangle { radius: 9
@@ -110,8 +117,7 @@ Row {
                         border.color: Theme.accent } }
             // Glyph text built only on cluster hover / focus.
             Loader { anchors.centerIn: parent
-                   active: (root.clusterHover || dot.activeFocus)
-                            && root.windowActive && dot.dotEnabled
+                   active: dot._glyphOn
                    sourceComponent: Text { text: dot.modelData.g
                    color: Qt.rgba(0, 0, 0, 0.55)
                    font.family: Theme.font; font.pixelSize: 9; font.bold: true } }
@@ -148,6 +154,9 @@ Row {
         width: 12; height: 12
         sourceComponent: Rectangle {
         id: fsDot
+        readonly property bool _glyphOn: (root.clusterHover
+                    || fsDot.activeFocus) && root.windowActive
+                    && root.fullScreenEnabled
         width: 12; height: 12; radius: 6
         color: root.windowActive && root.fullScreenEnabled
                ? Theme.accent : Theme.off
@@ -158,12 +167,15 @@ Row {
             NumberAnimation { duration: 80
             easing.type: Easing.OutCubic } }
         activeFocusOnTab: root.showFullScreenDisc && root.fullScreenEnabled
-        Keys.onSpacePressed: if (root.fullScreenEnabled) {
-            root.fullScreenClicked(); if (root.win) root.win.toggleFullScreen() }
-        Keys.onReturnPressed: if (root.fullScreenEnabled) {
-            root.fullScreenClicked(); if (root.win) root.win.toggleFullScreen() }
-        Keys.onEnterPressed: if (root.fullScreenEnabled) {
-            root.fullScreenClicked(); if (root.win) root.win.toggleFullScreen() }
+        Keys.onPressed: event => {
+            if (!root.fullScreenEnabled) return
+            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter) {
+                root.fullScreenClicked()
+                if (root.win) root.win.toggleFullScreen()
+                event.accepted = true
+            }
+        }
         Loader { anchors.fill: parent; anchors.margins: -3
                     active: fsDot.activeFocus && root.fullScreenEnabled
                     sourceComponent: Rectangle { radius: 9
@@ -174,9 +186,7 @@ Row {
         // FBO + repaint per hover.
         Loader {
             anchors.centerIn: parent; width: 8; height: 8
-            active: (root.clusterHover || fsDot.activeFocus)
-                     && root.windowActive
-                     && root.fullScreenEnabled
+            active: fsDot._glyphOn
             sourceComponent: GlassIcon {
                 anchors.fill: parent; name: "expand"; color: "white" }
         }

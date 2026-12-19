@@ -56,6 +56,12 @@ Item {
     }
 
     property int _deferTries: 0
+    // Panel size cached: shadow + panel each re-ran the same
+    // Math.min/max clamp on every window resize.
+    readonly property real _panelW:
+        Math.min(root.panelWidth, Math.max(160, root.width - 12))
+    readonly property real _panelH:
+        Math.min(root.panelHeight, Math.max(120, root.height - 12))
     focus: root._shown
     Keys.onEscapePressed: root.close()
     // Click-away catcher exists only while shown (every popover
@@ -71,8 +77,8 @@ Item {
         color: Theme.shadowSoft; opacity: panel.opacity }
     Rectangle {
         id: panel
-        width: Math.min(root.panelWidth, Math.max(160, root.width - 12))
-        height: Math.min(root.panelHeight, Math.max(120, root.height - 12))
+        width: root._panelW
+        height: root._panelH
         radius: Theme.radiusPopover
         color: root.panelColor
         border.color: Theme.hairline; border.width: 1
