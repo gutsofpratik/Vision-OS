@@ -1,7 +1,7 @@
 pkgbase = glass-ui
 	pkgdesc = Vision OS shared Qt6/QML design system (glass material, controls, theme)
 	pkgver = 0.1.0
-	pkgrel = 7
+	pkgrel = 8
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -13,5 +13,8 @@ pkgbase = glass-ui
 	depends = qt6-declarative
 	depends = qt6-wayland
 	depends = qt6-svg
+	depends = inter-font
+	depends = ttf-jetbrains-mono
+	depends = hicolor-icon-theme
 
 pkgname = glass-ui
