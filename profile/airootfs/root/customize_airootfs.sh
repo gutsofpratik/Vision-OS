@@ -45,6 +45,11 @@ systemctl enable power-profiles-daemon.service
 # .local/mDNS + AirPrint/cast discovery; resolved for resolvectl rows.
 systemctl enable avahi-daemon.service
 systemctl enable systemd-resolved.service
+# Keep the shipped mirrorlist fresh; without this the live system
+# keeps the single geo mirror forever.
+systemctl enable reflector.timer
+# resolved stub so resolvectl rows and NM DNS agree.
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 # First-party user daemons (Calendar alerts, Clock alarm/timer ring,
 # Reminders notifications): their packages ship user presets for new
 # accounts, but the live user is created here in the chroot, so enable
