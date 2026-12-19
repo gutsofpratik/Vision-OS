@@ -65,6 +65,13 @@ int main(int argc, char* argv[]) {
                   .arg(static_cast<uint>(::getuid()))
                   .toUtf8());
 
+    // Firefox profile: passkey summary reads its WebAuthn
+    // switch (absent pref = Firefox default on).
+    writeFile(qEnvironmentVariable("HOME")
+                  + "/.mozilla/firefox/abcd.default/prefs.js",
+              "user_pref(\"browser.shell.checkDefaultBrowser\","
+              " false);\n");
+
     PersonalInputBackend b;
 
     // Target disk: no gadget controller -> unavailable, named
@@ -112,7 +119,7 @@ int main(int argc, char* argv[]) {
     check(b.autofillSummary().contains(
               "Manager: Glass Passwords")
               && b.autofillSummary().contains("passkeys on")
-              && b.autofillSummary().contains("credit cards off")
+              && b.autofillSummary().contains("credit cards on")
               && b.autofillSummary().contains(
                      "verification codes: Delete after use"),
           "autofill summary: defaults");
@@ -122,18 +129,20 @@ int main(int argc, char* argv[]) {
         shared.setValue("customize/autofill-manager",
                         "System keyring");
         // Credit cards read the browser profiles now, not the
-        // shared store: no profile in this harness, so the
-        // summary stays "credit cards off" whatever the old
-        // shared choice says.
+        // shared store: no Chromium profile and no card pref
+        // in Firefox user.js yet... the Firefox profile above
+        // has no card pref, so cards read on; passkeys read
+        // the Firefox WebAuthn switch, set off below through
+        // the real setter.
         shared.setValue("customize/autofill-cards", true);
-        shared.setValue("customize/autofill-passkeys", false);
         shared.setValue("customize/autofill-codes", "Keep");
         shared.sync();
     }
+    b.setAutofillPasskeys(false);
     b.refresh();
     check(b.autofillSummary().contains("Manager: System keyring")
               && b.autofillSummary().contains("passkeys off")
-              && b.autofillSummary().contains("credit cards off")
+              && b.autofillSummary().contains("credit cards on")
               && b.autofillSummary().contains(
                      "verification codes: Keep"),
           "autofill summary: shared-store edits re-read");
