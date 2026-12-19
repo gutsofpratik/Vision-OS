@@ -181,3 +181,39 @@ of dropping them silently. Verified: tests/run-ics-test.sh 14/14
 PASS (round-trip incl. EXDATE/span/colour, suffix naming,
 re-import all-duplicates, foreign master+override+broken).
 Still missing: alert notifications (daemon), time-zone support.
+
+Alert pass (Dec 19, 2026, app-depth chunk): alert notifications
+are real end to end (supersedes the "alert notifications
+(daemon)" missing notes above; time-zone support remains).
+`alertMinutes` (-1 = none, else minutes before the start, up to
+4 weeks) is a backend field editable in both the Day inspector
+and the editor sheet (which never had an Alert row); it applies
+at series/occurrence/following scope, legacy updateEvent
+preserves it, and all-day alerts anchor at 09:00 local. It
+round-trips to CalDAV/.ics as a VALARM (first modelled
+ACTION:DISPLAY relative TRIGGER becomes the field; audio,
+absolute/end-related and repeating alarms ride through verbatim).
+Pre-alert "Alert: …" notes lines are not auto-converted at load;
+opening the event preselects that alert and drops the note line,
+so saving converts it visibly. `daemon/glass-calendard` (systemd
+user unit + D-Bus activation, same pattern as glass-alarmd)
+watches the same events.json through the app's own backend —
+recurrence/EXDATE/override expansion identical — and fires
+org.freedesktop.Notifications with Snooze 10 min/Dismiss, even
+when Calendar is closed. Overdue alerts fire while the event is
+still ahead, or within a 15-minute grace after it starts; older
+ones baseline silently (no restart storm). Cancelled/completed/
+declined do not alert; delivery failure is logged and bounded-
+retried, never faked. The editor labels honestly when the daemon
+isn't running (ListNames check, never activates it). Packaging
+still must enable the unit in the user session (daemon/README.md).
+No wake-from-suspend programming: asleep at alert time = fires on
+resume under the overdue rules. Verified:
+tests/run-alert-test.sh (18 backend checks + daemon end-to-end on
+a private session bus with a fake notification server: due +
+recurring fire, snooze refires, restart dedupes,
+no-alert/EXDATE/declined/stale silent, --check 09:00 anchor),
+multiday + ics regressions PASS, qmllint parse clean (missing-
+module warnings only), full CMake build of app + daemon against
+a locally built glass-ui, offscreen load with no QML errors.
+Still missing: time-zone support.
