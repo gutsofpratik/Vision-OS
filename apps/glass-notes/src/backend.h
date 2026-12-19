@@ -16,7 +16,16 @@
 // as Syncthing/Nextcloud/a cloud drive mirrors): one JSON file per
 // note under <folder>/notes/<id>.json, attachments under
 // <folder>/attachments/<id>/, folders.json, and purge tombstones
-// under <folder>/tombstones/<id>.json. A three-way merge against the
+// under <folder>/tombstones/<id>.json. Folders themselves sync
+// through folders.json: live names stay plain strings (readable by
+// older builds), with {name, updated} metadata, {name, deleted:true,
+// updated} tombstones and {from, to, renamed:true, updated} rename
+// records alongside; newer wins, like smart folders. A rename moves
+// the folder and its notes on the other device; a deletion removes
+// the folder there and moves its notes to "Notes" -- note content
+// is never deleted with a folder. Recreating (or renaming into) a
+// deleted name after the deletion revives it and clears the
+// tombstone. A three-way merge against the
 // last-synced hash per note (sync-state.json in AppDataLocation)
 // decides push/pull; a note changed on both sides is NEVER silently
 // overwritten -- the incoming version is preserved as a visible
@@ -258,7 +267,7 @@ public:
     // set/clear return success, with the reason in syncError on
     // failure. syncNow returns {ok, error, pushed, pulled,
     // conflicts, deleted, smartDeleted, unchanged, foldersAdded,
-    // problems:[...]}.
+    // foldersDeleted, foldersRenamed, problems:[...]}.
     // Setting a different folder resets the merge base, so the first
     // sync merges (conflict copies on divergence) instead of
     // overwriting. Turning sync off deletes nothing, here or in
@@ -324,6 +333,46 @@ private:
     // sync-state.json and merged through the synced
     // smartfolders.json as {id, deleted:true, updated} entries.
     void recordSmartFolderTombstone(const QString& id);
+    // Folder rename/deletion propagation (see the header comment).
+    // Folder identity is the name, case-insensitively (createFolder
+    // already refuses case variants). m_folderUpdated is the last
+    // create/rename-into/revival time per live folder -- the
+    // "edit" a tombstone is compared against; a folder that
+    // predates the records has no entry and loses to any
+    // tombstone. m_folderTombstones is name -> deletion time;
+    // m_folderRenames is lower(from) -> {from, to, updated}. All
+    // three persist in sync-state.json and merge through the
+    // synced folders.json. Renames/deletions are recorded even
+    // with sync off, like note purges.
+    struct FolderRename {
+        QString from;
+        QString to;
+        QString updated;
+    };
+    QString folderCanonical(const QString& name) const;
+    QString folderUpdatedAt(const QString& name) const;
+    QString folderTombstoneAt(const QString& name) const;
+    void setFolderUpdated(const QString& name, const QString& at);
+    void setFolderTombstone(const QString& name, const QString& at);
+    void clearFolderTombstone(const QString& name);
+    // Where a note/smart criterion pointing at `name` belongs now:
+    // the live folder (canonical casing), through rename records
+    // to their target, "Notes" when the folder was deleted, or
+    // the name itself when it is simply unknown here.
+    QString resolveFolderName(const QString& name) const;
+    // Apply a rename/deletion to the local folder list, its notes
+    // (rename: notes follow; delete: notes move to "Notes", never
+    // deleted) and smart-folder criteria. False when the folder
+    // is not present. Callers persist folders/notes.
+    bool applyFolderRename(const QString& from, const QString& to,
+                           const QString& at);
+    bool applyFolderDelete(const QString& name);
+    // Resolve the recorded renames/tombstones against the local
+    // folder list (newer wins; a folder recreated after its
+    // deletion survives and clears the tombstone). Used at load
+    // (crash between recording and persisting) and in sync after
+    // merging the remote records. Counts are optional.
+    void reconcileFolderRecords(int* renamed, int* deleted);
     QVariantList m_notes; QStringList m_folders; QString m_error;
     QVariantList m_smartFolders;
     QVariantList m_tagColors; // [{tag, color, updated}]
@@ -331,5 +380,7 @@ private:
     QString m_syncFolder, m_syncError, m_lastSync, m_lastSummary;
     QHash<QString, QString> m_syncBase, m_tombstones;
     QHash<QString, QString> m_smartTombstones;
+    QHash<QString, QString> m_folderUpdated, m_folderTombstones;
+    QHash<QString, FolderRename> m_folderRenames;
     bool m_syncing = false;
 };
