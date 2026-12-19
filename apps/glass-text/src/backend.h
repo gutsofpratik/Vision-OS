@@ -1,4 +1,6 @@
 #pragma once
+#include "history.h"
+#include <QHash>
 #include <QMap>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
@@ -62,6 +64,21 @@ public:
     Q_INVOKABLE void noteRecent(const QString& path);
     // Text-ish files beside the given document (sidebar "In this folder").
     Q_INVOKABLE QVariantList folderFiles(const QString& docPath) const;
+    // Per-tab undo/redo (src/history.h): snapshots keyed by the
+    // tab id QML assigns, so history survives tab switches even
+    // though one editor surface serves every tab. historyRecord
+    // takes the text BEFORE the edit; force=true for Replace.
+    Q_INVOKABLE void historyRecord(int tabId, const QString& beforeText,
+                                   int beforeCursor, bool force);
+    Q_INVOKABLE QVariant historyUndo(int tabId, const QString& currentText,
+                                     int currentCursor);
+    Q_INVOKABLE QVariant historyRedo(int tabId, const QString& currentText,
+                                     int currentCursor);
+    Q_INVOKABLE bool historyCanUndo(int tabId) const;
+    Q_INVOKABLE bool historyCanRedo(int tabId) const;
+    Q_INVOKABLE void historyBreakGroup(int tabId);
+    Q_INVOKABLE void historyReset(int tabId); // load/open: fresh history
+    Q_INVOKABLE void historyForget(int tabId); // tab closed
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();
@@ -85,4 +102,5 @@ private:
     QString m_path, m_status;
     QMap<QString, FileFormat> m_formats;
     QSyntaxHighlighter* m_highlighter = nullptr;
+    QHash<int, texthistory::History> m_histories;
 };
