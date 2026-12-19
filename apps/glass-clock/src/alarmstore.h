@@ -258,6 +258,11 @@ struct SleepSchedule {
     QTime bedtime{23, 0};
     QTime wakeTime{7, 0};
     QString days = QStringLiteral("1,2,3,4,5"); // wake days; "" = daily
+    // Bedtime reminder: glass-alarmd notifies once, lead minutes
+    // before bedtime (sleepReminder in settings.json, default on
+    // when a schedule exists). Notification only -- no sound, no
+    // Focus change is claimed.
+    bool reminder = true;
 };
 
 // Canonicalise a wake-days CSV: sorted, de-duplicated, all seven -> ""
@@ -372,6 +377,83 @@ inline bool inSleepWindow(const SleepSchedule& s, const QDateTime& at) {
         if (at >= bed && at < wake) return true;
     }
     return false;
+}
+
+// Minutes before bedtime the reminder notification lands.
+inline int bedtimeReminderLeadMinutes() { return 30; }
+
+// Most recent bedtime instant at or before `at` (invalid if the
+// schedule itself is invalid).
+inline QDateTime previousSleepBedtime(const SleepSchedule& s,
+                                      const QDateTime& at) {
+    if (!validSleepSchedule(s)) return {};
+    const int minutes = sleepDurationMinutes(s.bedtime, s.wakeTime);
+    QDateTime best;
+    for (int add = -1; add < 2; ++add) {
+        const QDate date = at.date().addDays(add);
+        if (!alarmOnDay(s.days, date.dayOfWeek())) continue;
+        const QDateTime bed = QDateTime(date, s.wakeTime)
+                                  .addSecs(-qint64(minutes) * 60);
+        if (bed <= at && (!best.isValid() || bed > best)) best = bed;
+    }
+    return best;
+}
+
+// Bedtime instant whose reminder is due at `now`: the reminder
+// window is [bedtime - lead, bedtime). After bedtime the reminder
+// is pointless (the user is meant to be in bed), so a daemon that
+// was asleep through the window stays silent rather than nagging
+// late. Invalid when nothing is due or the reminder is off.
+inline QDateTime bedtimeReminderDue(const SleepSchedule& s,
+                                    const QDateTime& now) {
+    if (!s.enabled || !s.reminder) return {};
+    const QDateTime bed = nextSleepBedtime(s, now.addSecs(-1));
+    if (!bed.isValid()) return {};
+    const QDateTime remindAt =
+        bed.addSecs(-qint64(bedtimeReminderLeadMinutes()) * 60);
+    return (now >= remindAt && now < bed) ? bed : QDateTime();
+}
+
+// Next reminder instant strictly after `from` (for arming the
+// daemon timer); invalid when the schedule/reminder is off.
+inline QDateTime nextBedtimeReminder(const SleepSchedule& s,
+                                     const QDateTime& from) {
+    if (!s.enabled || !s.reminder) return {};
+    const QDateTime bed = nextSleepBedtime(
+        s, from.addSecs(qint64(bedtimeReminderLeadMinutes()) * 60));
+    if (!bed.isValid()) return {};
+    return bed.addSecs(-qint64(bedtimeReminderLeadMinutes()) * 60);
+}
+
+// Sleep Schedule from settings.json, for the daemon (the app loads
+// the same fields its own way and reconciles the wake alarm).
+// Malformed fields keep defaults; enabled only survives when the
+// whole schedule validates, so a nonsense file never notifies.
+inline SleepSchedule loadSleepSchedule() {
+    SleepSchedule s;
+    QFile f(settingsPath());
+    if (!f.open(QIODevice::ReadOnly)) return s;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isArray() || doc.array().isEmpty()) return s;
+    const QJsonObject o = doc.array().first().toObject();
+    s.enabled = o.value(QStringLiteral("sleepEnabled")).toBool();
+    const QTime bed = QTime::fromString(
+        o.value(QStringLiteral("sleepBedtime")).toString(),
+        QStringLiteral("HH:mm"));
+    if (bed.isValid()) s.bedtime = bed;
+    const QTime wake = QTime::fromString(
+        o.value(QStringLiteral("sleepWakeTime")).toString(),
+        QStringLiteral("HH:mm"));
+    if (wake.isValid()) s.wakeTime = wake;
+    QString days;
+    if (o.contains(QStringLiteral("sleepDays"))
+        && normalizeSleepDays(
+               o.value(QStringLiteral("sleepDays")).toString(), &days))
+        s.days = days;
+    if (o.contains(QStringLiteral("sleepReminder")))
+        s.reminder = o.value(QStringLiteral("sleepReminder")).toBool(true);
+    if (!validSleepSchedule(s)) s.enabled = false;
+    return s;
 }
 
 inline QString occurrenceKey(const QString& id, const QDateTime& when) {
