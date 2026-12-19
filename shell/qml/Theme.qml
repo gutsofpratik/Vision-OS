@@ -106,13 +106,13 @@ QtObject {
     // (a white card on opaque white glass would vanish).
     readonly property color glassBase: light
         ? Qt.rgba(1, 1, 1, reduceTransparency || increaseContrast
-                  ? 0.97 : glassAlpha * 0.8)
+                  ? 0.97 : glassAlpha * 0.64)
         : Qt.rgba(0.10, 0.10, 0.13,
                   reduceTransparency || increaseContrast
-                  ? 0.97 : glassAlpha * 0.8)
+                  ? 0.97 : glassAlpha * 0.64)
     readonly property color glass: tintWithWallpaper
         ? Qt.tint(glassBase, Qt.rgba(tintColour.r, tintColour.g,
-                                     tintColour.b, 0.22))
+                                     tintColour.b, 0.15))
         : glassBase
     readonly property color glassStrong: light
         ? Qt.rgba(1, 1, 1, reduceTransparency ? 0.99
@@ -122,13 +122,13 @@ QtObject {
                                      : Math.min(0.88, glassAlpha + 0.11))
     readonly property color chromeBase: light
         ? Qt.rgba(1, 1, 1, reduceTransparency || increaseContrast
-                  ? 0.97 : glassAlpha * 0.76)
+                  ? 0.97 : glassAlpha * 0.64)
         : Qt.rgba(0.08, 0.08, 0.11,
                   reduceTransparency || increaseContrast
-                  ? 0.97 : glassAlpha * 0.76)
+                  ? 0.97 : glassAlpha * 0.64)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
-                                      tintColour.b, 0.22))
+                                      tintColour.b, 0.15))
         : chromeBase
     readonly property color card: light
         ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.05)
@@ -292,7 +292,7 @@ QtObject {
                 : Qt.rgba(0.08, 0.08, 0.11, 0.18)
     readonly property color menuBarGlass: tintWithWallpaper
         ? Qt.tint(menuBarGlassBase, Qt.rgba(tintColour.r, tintColour.g,
-                                            tintColour.b, 0.22))
+                                            tintColour.b, 0.15))
         : menuBarGlassBase
     readonly property color controlSpecular: reduceTransparency
         ? "transparent"

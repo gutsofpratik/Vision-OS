@@ -37,24 +37,24 @@ inline GlassParams presetFor(SurfaceKind kind)
 {
     switch (kind) {
     case SurfaceKind::Dock:
-        return {18.0f, 12.0f, 2.0f, 1.65f, 0.14f, 0.8f, true};
+        return {12.0f, 10.0f, 2.0f, 1.25f, 0.14f, 0.8f, true};
     case SurfaceKind::ToolbarCapsule:
-        return {11.0f, 7.5f, 1.5f, 1.60f, 0.16f, 0.6f, true};
+        return {8.0f, 7.5f, 1.5f, 1.25f, 0.16f, 0.6f, true};
     case SurfaceKind::Menu:
         // Legibility beats lens at 13px: higher tint, gentler shift.
-        return {14.0f, 8.5f, 3.0f, 1.55f, 0.42f, 0.5f, true};
+        return {8.0f, 7.0f, 3.0f, 1.20f, 0.30f, 0.5f, true};
     case SurfaceKind::Search:
     case SurfaceKind::ControlCentre:
         // Exclusive surfaces: never both displaced at once (perf budget).
-        return {16.0f, 9.5f, 3.5f, 1.50f, 0.48f, 0.6f, true};
+        return {12.0f, 8.0f, 3.5f, 1.25f, 0.32f, 0.6f, true};
     case SurfaceKind::LockCapsule:
-        return {16.0f, 10.0f, 2.0f, 1.60f, 0.10f, 0.8f, true};
+        return {12.0f, 10.0f, 2.0f, 1.25f, 0.10f, 0.8f, true};
     case SurfaceKind::GenericWindow:
         // ext-background-effect-v1 carries only an integer region — no
         // radius/SDF/light metadata — so third parties get honest plain
         // blur until/unless a private Glass protocol exists. Never fake
         // refraction we cannot shape correctly.
-        return {0.0f, 0.0f, 12.0f, 1.40f, 0.30f, 0.0f, false};
+        return {0.0f, 0.0f, 12.0f, 1.20f, 0.30f, 0.0f, false};
     }
     return presetFor(SurfaceKind::GenericWindow);
 }
@@ -86,8 +86,9 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     }
     // Hard caps from the study, whatever the caller asked for.
     p.dispersionPx = std::clamp(p.dispersionPx, 0.0f, 1.0f);
-    p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 16.0f);
-    p.saturation = std::clamp(p.saturation, 1.0f, 1.80f);
+    p.bezelPx = std::clamp(p.bezelPx, 0.0f, 12.0f);
+    p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 10.0f);
+    p.saturation = std::clamp(p.saturation, 1.0f, 1.25f);
     return p;
 }
 

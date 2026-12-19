@@ -14,7 +14,7 @@ QtObject {
     property bool reduceMotion: false
     readonly property color glass: reduceTransparency
         ? (dark ? "#232329" : "#f2f2f5")
-        : Qt.rgba(dark ? 0.13 : 0.97, dark ? 0.13 : 0.97, dark ? 0.16 : 0.98, glassAlpha)
+        : Qt.rgba(dark ? 0.13 : 0.97, dark ? 0.13 : 0.97, dark ? 0.16 : 0.98, glassAlpha * 0.64)
     readonly property color glassStrong: Qt.rgba(dark ? 0.13 : 0.97, dark ? 0.13 : 0.97, dark ? 0.16 : 0.98, Math.min(0.88, glassAlpha + 0.14))
     readonly property color hairline: dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.16)
     readonly property color text: dark ? "white" : "#1c1c20"
