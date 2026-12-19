@@ -3,7 +3,8 @@
 // refinements, multi-value, unsynchronisation, big cover-art frame
 // skipped), ID3v1 trailer gap-fill, FLAC Vorbis comments (repeated
 // entries), MP4 ©nam/©ART/aART/©alb/©gen/gnre/©wrt (precedence,
-// moov after mdat), Ogg Vorbis/Opus comments (multi-page packets),
+// moov after mdat), Ogg Vorbis/Opus/Speex/FLAC-in-Ogg comments
+// (multi-page packets),
 // WAV id3/INFO/RF64, resolveDisplay per-field filename/folder
 // fallback (partial/empty/corrupt tags), dedupe/casing, and
 // corrupt/truncated fixtures. Temp dir only; no real library touched.
@@ -176,6 +177,39 @@ static QByteArray oggOpus(const QList<QByteArray>& comments) {
     return oggPacketPages(7, seq, head)
         + oggPacketPages(7, seq, tags, 1)
         + oggPacketPages(7, seq, QByteArray("audio-packet"));
+}
+
+static QByteArray flacBlock(quint8 type, const QByteArray& body,
+                            bool last = false) {
+    QByteArray b;
+    b += char((last ? 0x80 : 0) | type);
+    b += char((body.size() >> 16) & 0xFF);
+    b += char((body.size() >> 8) & 0xFF);
+    b += char(body.size() & 0xFF);
+    return b + body;
+}
+// FLAC-in-Ogg: id packet carries STREAMINFO, later header packets
+// carry one metadata block each (padding, then the comment).
+static QByteArray oggFlac(const QList<QByteArray>& comments,
+                          int declaredHeaders = 3) {
+    quint32 seq = 0;
+    QByteArray id = QByteArray("\x7f""FLAC", 5);
+    id += char(1); id += char(0); // version 1.0
+    id += char((declaredHeaders >> 8) & 0xFF);
+    id += char(declaredHeaders & 0xFF);
+    id += "fLaC" + flacBlock(0, QByteArray(34, '\0'));
+    return oggPacketPages(9, seq, id)
+        + oggPacketPages(9, seq, flacBlock(1, QByteArray(300, '\0')))
+        + oggPacketPages(9, seq,
+                         flacBlock(4, vorbisBody(comments), true), 1)
+        + oggPacketPages(9, seq, QByteArray("audio-packet"));
+}
+static QByteArray oggSpeex(const QList<QByteArray>& comments) {
+    quint32 seq = 0;
+    QByteArray head = QByteArray("Speex   ") + QByteArray(72, '\0');
+    return oggPacketPages(11, seq, head)
+        + oggPacketPages(11, seq, vorbisBody(comments), 1)
+        + oggPacketPages(11, seq, QByteArray("audio-packet"));
 }
 // WAV chunk (pad byte for odd sizes), RIFF/RIFX/RF64 wrapper, INFO list.
 static QByteArray wavChunk(const QByteArray& type,
@@ -504,6 +538,51 @@ int main(int argc, char** argv) {
             dir, "corrupt2.ogg", oggPage(1, 0, 0, {255, 255}, "short"));
         expectTags("corrupt ogg page", TrackTags::fromEmbedded(p2),
                    "", "");
+    }
+
+    // FLAC-in-Ogg + Speex (formerly the labelled unread gap).
+    {
+        const QString p = writeFile(dir, "song.oga", oggFlac({
+            "TITLE=Blue in Green", "ARTIST=Miles Davis",
+            "ALBUM=Kind of Blue", "GENRE=Jazz",
+            "COMPOSER=Bill Evans"}));
+        const TrackTags::Tags tags = TrackTags::fromEmbedded(p);
+        expectTags("flac-in-ogg", tags, "Jazz", "Bill Evans");
+        expectIdentity("flac-in-ogg", tags, "Blue in Green",
+                       "Miles Davis", "Kind of Blue");
+    }
+    {
+        // Header count 0 (some muxers): still found, bounded scan.
+        const QString p = writeFile(dir, "zero.oga", oggFlac({
+            "TITLE=Zero Count", "GENRE=Modal"}, 0));
+        expectTags("flac-in-ogg zero count",
+                   TrackTags::fromEmbedded(p), "Modal", "");
+    }
+    {
+        // No comment block: last block ends the search, an audio
+        // packet shaped like a comment block is never read as tags.
+        quint32 seq = 0;
+        QByteArray id = QByteArray("\x7f""FLAC", 5);
+        id += char(1); id += char(0); id += char(0); id += char(1);
+        id += "fLaC" + flacBlock(0, QByteArray(34, '\0'), true);
+        const QString p = writeFile(dir, "bare.oga",
+            oggPacketPages(9, seq, id)
+            + oggPacketPages(9, seq, flacBlock(4, vorbisBody(
+                {"TITLE=Audio Impostor", "GENRE=Fake"}), true)));
+        expectTags("flac-in-ogg no comment",
+                   TrackTags::fromEmbedded(p), "", "");
+        expectIdentity("flac-in-ogg no comment",
+                       TrackTags::fromEmbedded(p), "Fallback Title",
+                       "Fallback Artist", "Fallback Album");
+    }
+    {
+        const QString p = writeFile(dir, "voice.spx", oggSpeex({
+            "TITLE=Lecture One", "ARTIST=Speaker",
+            "GENRE=Speech", "COMPOSER=Speaker"}));
+        const TrackTags::Tags tags = TrackTags::fromEmbedded(p);
+        expectTags("speex", tags, "Speech", "Speaker");
+        expectIdentity("speex", tags, "Lecture One", "Speaker",
+                       "Fallback Album");
     }
 
     // ---- WAV ------------------------------------------------------------
