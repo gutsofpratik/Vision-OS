@@ -33,15 +33,25 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
         var st = Reminders.initialState()
         if (st === "new") win.openInspector(null)
-        else if (st === "inspector" || st === "subtasks") {
+        else if (st === "inspector" || st === "subtasks"
+                 || st === "subdrag") {
             var rows = Reminders.filtered("all", "", "")
             var pick = null
-            if (st === "subtasks")
+            if (st !== "inspector")
                 for (var i = 0; i < rows.length; ++i)
-                    if (rows[i].subtaskTotal > 0) { pick = rows[i]; break }
+                    if (rows[i].subtaskTotal
+                            >= (st === "subdrag" ? 2 : 1)) {
+                        pick = rows[i]; break }
             if (!pick && rows.length > 0) pick = rows[0]
             if (pick) win.openInspector(pick)
-            else win.openInspector(null) }
+            else win.openInspector(null)
+            if (st === "subdrag" && pick) { // QA: drag in flight
+                var subs = win.inspectorSubtasks()
+                if (subs.length >= 2) {
+                    win.subDragId = subs[0].id
+                    win.subDragSrcIndex = 0
+                    win.subDropBoundary = subs.length
+                    win.subDragging = true } } }
         else if (st === "today" || st === "scheduled" || st === "all"
                  || st === "flagged" || st === "completed")
             win.mode = st
@@ -96,6 +106,13 @@ GlassWindow {
     property real dragViewportY: 0 // Flickable coords, for autoscroll
     property string editingSubtaskId: ""  // inline rename in inspector
     property bool focusSubtaskOnOpen: false
+    // Subtask drag-reorder state (inspector checklist; the hover
+    // chevrons stay as the keyboard/accessibility twin).
+    property string subDragId: ""
+    property int subDragSrcIndex: -1
+    property int subDropBoundary: -1  // insertion point 0..count
+    property bool subDragging: false
+    property real subDragStartY: 0    // subCol coords at press
     property string ctxId: ""
     property real ctxX: 0; property real ctxY: 0; property bool ctxOpen: false
     property bool clearConfirmOpen: false
@@ -272,6 +289,37 @@ GlassWindow {
     function inspectorSubtasks() {
         return win.editingId.length > 0
             ? Reminders.subtasks(win.editingId) : []
+    }
+    // Subtask drag geometry, same rule as the main list: the
+    // boundary is the count of rows whose midpoint is above the
+    // pointer (rows are variable-height: meta line or not).
+    function updateSubDrop(pointerY) {
+        var boundary = 0
+        for (var i = 0; i < subRepeater.count; ++i) {
+            var row = subRepeater.itemAt(i)
+            if (row && pointerY >= row.y + row.height / 2) ++boundary
+        }
+        win.subDropBoundary = boundary
+    }
+    function finishSubDrag() {
+        var rows = win.inspectorSubtasks()
+        var b = win.subDropBoundary, src = win.subDragSrcIndex
+        if (win.subDragging && b >= 0 && src >= 0 && b !== src
+                && b !== src + 1 && rows.length > 0) {
+            if (b < src)
+                Reminders.reorderSubtask(win.editingId, win.subDragId,
+                                         rows[b].id, false)
+            else
+                Reminders.reorderSubtask(win.editingId, win.subDragId,
+                                         rows[b - 1].id, true)
+        }
+        win.cancelSubDrag()
+    }
+    function cancelSubDrag() {
+        win.subDragging = false
+        win.subDragId = ""
+        win.subDragSrcIndex = -1
+        win.subDropBoundary = -1
     }
     function addSubtaskFromField() {
         if (win.editingId.length === 0) return
@@ -523,7 +571,7 @@ GlassWindow {
                          || win.listEditorOpen || win.dragging)
                         && win.editingSubtaskId.length === 0
                         && !deleteDialog.shown && !clearDialog.shown
-               onActivated: { win.cancelDrag()
+               onActivated: { win.cancelDrag(); win.cancelSubDrag()
                               win.ctxOpen = false; win.inspectorOpen = false
                               win.listEditorOpen = false
                               win.contentItem.forceActiveFocus() } }
@@ -1586,7 +1634,8 @@ GlassWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 placeholder: qsTr("Add a note") } } }
                     GroupedSection { title: qsTr("Subtasks")
-                        Column { width: parent.width; spacing: 0
+                        Column { id: subCol
+                                 width: parent.width; spacing: 0
                                  topPadding: 6; bottomPadding: 10
                             Text { visible: win.creating
                                    anchors.left: parent.left
@@ -1614,9 +1663,49 @@ GlassWindow {
                                         || (subRow.modelData.dueLabel || "").length > 0
                                     width: parent.width
                                     height: subRow.hasMeta ? 46 : 32
+                                    opacity: win.subDragging
+                                             && win.subDragId
+                                                === subRow.modelData.id
+                                             ? 0.45 : 1
                                     MouseArea { id: subHover
                                                 anchors.fill: parent
                                                 hoverEnabled: true; z: -1 }
+                                    // Insertion indicator: accent
+                                    // rule at the boundary the
+                                    // subtask will land on (hidden
+                                    // at its own slot).
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 10
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 10
+                                        anchors.top: parent.top
+                                        height: 2; radius: 1; z: 5
+                                        color: Theme.accent
+                                        visible: win.subDragging
+                                            && win.subDropBoundary
+                                               === subRow.index
+                                            && win.subDropBoundary
+                                               !== win.subDragSrcIndex
+                                            && win.subDropBoundary
+                                               !== win.subDragSrcIndex + 1 }
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 10
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 10
+                                        anchors.bottom: parent.bottom
+                                        height: 2; radius: 1; z: 5
+                                        color: Theme.accent
+                                        visible: win.subDragging
+                                            && subRow.index
+                                               === subRepeater.count - 1
+                                            && win.subDropBoundary
+                                               === subRepeater.count
+                                            && win.subDropBoundary
+                                               !== win.subDragSrcIndex
+                                            && win.subDropBoundary
+                                               !== win.subDragSrcIndex + 1 }
                                     Rectangle {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 10
@@ -1644,7 +1733,7 @@ GlassWindow {
                                            anchors.left: parent.left
                                            anchors.leftMargin: 36
                                            anchors.right: parent.right
-                                           anchors.rightMargin: 126
+                                           anchors.rightMargin: 146
                                            anchors.top: parent.top
                                            anchors.topMargin: subRow.hasMeta ? 5 : 8
                                            text: subRow.modelData.title
@@ -1664,7 +1753,7 @@ GlassWindow {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 36
                                         anchors.right: parent.right
-                                        anchors.rightMargin: 126
+                                        anchors.rightMargin: 146
                                         anchors.top: parent.top
                                         anchors.topMargin: subRow.hasMeta ? 2 : 4
                                         text: subRow.modelData.title
@@ -1698,6 +1787,74 @@ GlassWindow {
                                            font.weight: subRow.modelData.overdue
                                                ? Font.DemiBold : Font.Normal
                                            opacity: subRow.modelData.done ? 0.55 : 1 }
+                                    // Drag handle: grip dots,
+                                    // quiet until hover/drag (the
+                                    // chevrons in the action row
+                                    // stay as the keyboard twin).
+                                    Item { id: subGrip
+                                           anchors.right: parent.right
+                                           anchors.rightMargin: 124
+                                           anchors.top: parent.top
+                                           anchors.topMargin: 4
+                                           width: 18; height: 24
+                                           visible: subRepeater.count > 1
+                                           opacity: subHover.containsMouse
+                                               || subGripArea.containsMouse
+                                               || (win.subDragging
+                                                   && win.subDragId
+                                                      === subRow.modelData.id)
+                                               ? 1 : 0
+                                           Behavior on opacity {
+                                               NumberAnimation {
+                                                   duration: Theme.fadeMs } }
+                                           Column { anchors.centerIn: parent
+                                                    spacing: 3
+                                               Repeater { model: 3
+                                                   Row { spacing: 3
+                                                       Rectangle {
+                                                           width: 3; height: 3
+                                                           radius: 1.5
+                                                           color: Theme.muted }
+                                                       Rectangle {
+                                                           width: 3; height: 3
+                                                           radius: 1.5
+                                                           color: Theme.muted } } } }
+                                           MouseArea { id: subGripArea
+                                               anchors.fill: parent
+                                               anchors.margins: -3
+                                               hoverEnabled: true
+                                               preventStealing: true
+                                               cursorShape: win.subDragging
+                                                   ? Qt.ClosedHandCursor
+                                                   : Qt.OpenHandCursor
+                                               onPressed: function(mouse) {
+                                                   win.subDragId
+                                                       = subRow.modelData.id
+                                                   win.subDragSrcIndex
+                                                       = subRow.index
+                                                   win.subDragging = false
+                                                   var pt = subGripArea.mapToItem(
+                                                       subCol, mouse.x,
+                                                       mouse.y)
+                                                   win.subDragStartY = pt.y
+                                                   win.updateSubDrop(pt.y) }
+                                               onPositionChanged: function(mouse) {
+                                                   if (!subGripArea.pressed)
+                                                       return
+                                                   var pt = subGripArea.mapToItem(
+                                                       subCol, mouse.x,
+                                                       mouse.y)
+                                                   if (!win.subDragging
+                                                           && Math.abs(pt.y
+                                                               - win.subDragStartY)
+                                                               > 4)
+                                                       win.subDragging = true
+                                                   if (win.subDragging)
+                                                       win.updateSubDrop(pt.y) }
+                                               onReleased: win.finishSubDrag()
+                                               onCanceled: win.cancelSubDrag() }
+                                           Accessible.role: Accessible.Button
+                                           Accessible.name: qsTr("Drag to reorder subtask") }
                                     Row { anchors.right: parent.right
                                           anchors.rightMargin: 4
                                           anchors.top: parent.top
