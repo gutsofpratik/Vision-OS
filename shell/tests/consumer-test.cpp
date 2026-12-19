@@ -933,6 +933,31 @@ int main(int argc, char** argv) {
         expect(QFile::exists(conf + QStringLiteral(
                    "/GlassOS/glass-rects-launcher.json")),
                "launcher rect file published");
+        // Exit-animation publishes (claimIdentity=false) track
+        // the fading surface without stealing the marker back
+        // from the overlay that replaced it.
+        const QString overlayMarker =
+            conf + QStringLiteral("/GlassOS/glass-active-overlay.txt");
+        auto readOverlay = [&overlayMarker] {
+            QFile mf(overlayMarker);
+            return mf.open(QIODevice::ReadOnly)
+                ? QString::fromUtf8(mf.readAll()).trimmed()
+                : QStringLiteral("<missing>");
+        };
+        prefs.publishGlassRects(QStringLiteral("widgets"),
+            QVariantList{QVariantList{0, 0, 356, 400, 26}});
+        prefs.publishGlassRects(QStringLiteral("controlcentre"),
+            QVariantList{QVariantList{0, 0, 356, 400, 26}}, false);
+        expect(readOverlay() == QStringLiteral("widgets"),
+               "exit publish does not steal overlay marker");
+        prefs.publishGlassRects(QStringLiteral("controlcentre"),
+                                QVariantList{}, false);
+        expect(readOverlay() == QStringLiteral("widgets"),
+               "exit clear keeps replacement overlay marker");
+        prefs.publishGlassRects(QStringLiteral("widgets"),
+                                QVariantList{});
+        expect(readOverlay().isEmpty(),
+               "owner close releases overlay marker");
         // Wallpaper average colour: cached by stamp, re-reads on
         // file change.
         const QString pic = conf + QStringLiteral("/avg.png");

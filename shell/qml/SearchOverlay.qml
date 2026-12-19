@@ -27,12 +27,11 @@ Window {
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property bool primed: true
-    onOpenChanged: { if (!win.open)
-                         ShellPrefs.publishGlassRects("search", [])
-                     // Publish now (entrance geometry) + settle timer
-                     // re-publishes final: waiting 350ms left the
-                     // first frames with no per-rect glass at all.
-                     if (win.open) { win.publishRects(); rectTimer.restart() }
+    onOpenChanged: { // Publish now + track through the spring:
+                     // waiting for settle left the first frames
+                     // with offset/no per-rect glass, and closing
+                     // dropped it under the exit fade.
+                     win.publishRects(); win.trackRects()
                      if (win.open
                           && ShellState.pendingSearchText.length > 0) {
                        field.text = ShellState.pendingSearchText
@@ -40,18 +39,36 @@ Window {
     // Per-rect refraction: panel plate + search capsule bend at
     // their own edges (effect reads glass-rects-search.json).
     function publishRects() {
-        if (!win.open) return
+        if (!win.open && !win.visible) return
         var out = []
+        // Opposite corners too: mapToItem carries the entrance
+        // scale/translate, panel.width does not.
         var pp = panel.mapToItem(null, 0, 0)
-        out.push([pp.x, pp.y, panel.width, panel.height, panel.radius])
+        var pq = panel.mapToItem(null, panel.width, panel.height)
+        out.push([pp.x, pp.y, pq.x - pp.x, pq.y - pp.y,
+                  panel.radius * (pq.x - pp.x) / panel.width])
         var fp = field.mapToItem(null, 0, 0)
-        out.push([fp.x, fp.y, field.width, field.height,
-                  field.height / 2])
-        ShellPrefs.publishGlassRects("search", out)
+        var fq = field.mapToItem(null, field.width, field.height)
+        out.push([fp.x, fp.y, fq.x - fp.x, fq.y - fp.y,
+                  (fq.y - fp.y) / 2])
+        ShellPrefs.publishGlassRects("search", out, win.open)
     }
-    Timer { id: rectTimer; interval: 350
-            onTriggered: win.publishRects() }
-    onHeightChanged: rectTimer.restart()
+    property int rectTrackTicks: 0
+    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                             rectTimer.restart() }
+    // Bounded tracking through the entrance/exit springs (see
+    // Theme.rectTrackMs): rects follow the panel geometry frame
+    // by frame, then the final empty publish releases identity
+    // once the exit fade is actually done -- closing used to
+    // drop the backdrop instantly under a still-visible panel.
+    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
+            onTriggered: { if (win.open || win.visible)
+                               win.publishRects()
+                           if (--win.rectTrackTicks <= 0) { stop()
+                               if (!win.open)
+                                   ShellPrefs.publishGlassRects(
+                                       "search", []) } } }
+    onHeightChanged: win.trackRects()
     property bool rebuilding: false
     Timer { id: primeTimer; interval: 700
             onTriggered: win.primed = true }

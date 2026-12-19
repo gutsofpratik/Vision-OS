@@ -91,33 +91,53 @@ Window {
         win.weatherHiText = win.weatherTemp(win.weather.hi)
         win.weatherLoText = win.weatherTemp(win.weather.lo)
     }
-    onOpenChanged: if (win.open) { win.refreshClock(); win.refreshWeather();
-                                   win.publishRects(); rectTimer.restart() }
-                   else ShellPrefs.publishGlassRects("widgets", [])
+    onOpenChanged: { if (win.open) { win.refreshClock()
+                                     win.refreshWeather() }
+                     win.publishRects(); win.trackRects() }
 
     // Per-card refraction: publish floating card rects so the
     // effect bends at each card edge, not the window edge
     // (effect reads glass-rects-widgets.json, Clear study).
     function publishRects() {
-        if (!win.open) return
+        if (!win.open && !win.visible) return
         var out = []
         function walk(item) {
             for (var i = 0; i < item.children.length; ++i) {
                 var c = item.children[i]
                 if (c.glassPill && c.visible && c.width > 4
                         && out.length < 24) {
+                    // Opposite corner too: mapToItem carries the
+                    // entrance scale/translate, c.width does not
+                    // -- unscaled size put the mask 4% too large
+                    // and offset for the whole spring.
                     var p = c.mapToItem(null, 0, 0)
-                    out.push([p.x, p.y, c.width, c.height,
-                              c.radius !== undefined ? c.radius : 22])
+                    var q = c.mapToItem(null, c.width, c.height)
+                    out.push([p.x, p.y, q.x - p.x, q.y - p.y,
+                              (c.radius !== undefined ? c.radius
+                                                      : 22)
+                              * (q.x - p.x) / c.width])
                 }
                 walk(c)
             }
         }
         walk(panel)
-        ShellPrefs.publishGlassRects("widgets", out)
+        ShellPrefs.publishGlassRects("widgets", out, win.open)
     }
-    Timer { id: rectTimer; interval: 350
-            onTriggered: win.publishRects() }
+    property int rectTrackTicks: 0
+    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                             rectTimer.restart() }
+    // Bounded tracking through the entrance/exit springs (see
+    // Theme.rectTrackMs): rects follow the panel geometry frame
+    // by frame, then the final empty publish releases identity
+    // once the exit fade is actually done -- closing used to
+    // drop the backdrop instantly under a still-visible panel.
+    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
+            onTriggered: { if (win.open || win.visible)
+                               win.publishRects()
+                           if (--win.rectTrackTicks <= 0) { stop()
+                               if (!win.open)
+                                   ShellPrefs.publishGlassRects(
+                                       "widgets", []) } } }
 
     function defaults() {
         return [{ id: "clock", title: "Clock", visible: true, large: false },
@@ -192,6 +212,8 @@ Window {
         win.flipOverride = null
         win.flipOffsets = out
         if (Object.keys(out).length > 0) flipTimer.restart()
+        // FLIP springs move every card; rects track them home.
+        if (win.open) win.trackRects()
     }
     function mutate(id, fn) {
         var before = win.captureFlip()

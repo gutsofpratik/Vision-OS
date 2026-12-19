@@ -122,8 +122,14 @@ public:
     // [x,y,w,h,radius]) so displacement bends at each pill edge,
     // not the whole overlay window. Atomic replace; effect caches
     // by mtime. Surface name is sanitised to a filename.
+    // claimIdentity=false is the exit-animation publish: rects
+    // keep tracking the fading surface, but a closing overlay
+    // must not steal the identity marker back from the overlay
+    // that just replaced it. Empty rects still release a marker
+    // this surface owns, claim or not.
     Q_INVOKABLE void publishGlassRects(const QString& surface,
-                                       const QVariantList& rects) {
+                                       const QVariantList& rects,
+                                       bool claimIdentity = true) {
         QString name;
         for (QChar c : surface)
             if (c.isLetterOrNumber() || c == QLatin1Char('-')) name += c;
@@ -149,7 +155,16 @@ public:
                 || w > 10000 || h > 10000)
                 continue;
             rad = qBound(0.0, rad, qMin(w, h) / 2.0);
-            arr.append(QJsonArray{x, y, w, h, rad});
+            // Tracking publishes run every 33ms through the
+            // entrance/exit springs; quantise to half px so
+            // spring-epsilon jitter does not rewrite the file
+            // (and churn the effect mtime cache) after settle.
+            // Size rounds up: the mask must never shrink inside
+            // the QML pill it describes.
+            auto q05 = [](double v) { return std::round(v * 2.0) / 2.0; };
+            auto ceil05 = [](double v) { return std::ceil(v * 2.0) / 2.0; };
+            arr.append(QJsonArray{q05(x), q05(y), ceil05(w),
+                                  ceil05(h), q05(rad)});
         }
         // Top-right overlays (CC/widgets/NC/accessibility/banners)
         // share geometry the effect cannot tell apart, and KWin does
@@ -181,7 +196,7 @@ public:
             const QString want = arr.isEmpty()
                 ? (m_markerCurrent == name ? QString()
                                            : m_markerCurrent)
-                : name;
+                : claimIdentity ? name : m_markerCurrent;
             if (want != m_markerCurrent) {
                 QSaveFile out(marker);
                 if (out.open(QIODevice::WriteOnly)) {
@@ -214,7 +229,7 @@ public:
             const QString want = arr.isEmpty()
                 ? (m_centreMarkerCurrent == name
                        ? QString() : m_centreMarkerCurrent)
-                : name;
+                : claimIdentity ? name : m_centreMarkerCurrent;
             if (want != m_centreMarkerCurrent) {
                 QSaveFile out(marker);
                 if (out.open(QIODevice::WriteOnly)) {

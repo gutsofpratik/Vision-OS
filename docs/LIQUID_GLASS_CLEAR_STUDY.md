@@ -232,3 +232,20 @@ scripts/check-effect.sh assertions were stale (pre-Clear
 bezel/rim, old Tier A blur) and failed against shipped
 presets; fixed and expanded to the new pure functions.
 VM/video verdict owed.
+Batch Dec 19 (next): rects track the springs. Published pill
+rects were captured once at open (entrance scale 0.96 /
+translate -14 still applied, size unscaled) and once at a
+350ms settle timer, so the bend/mask sat offset from the QML
+pills for the whole entrance, menu-switch glide, Dock
+auto-hide slide, Search height spring and widget FLIP; closing
+published empty immediately, dropping the backdrop under the
+still-visible exit fade. Every rect surface now re-publishes
+every 33ms for a bounded 16 ticks (Theme.rectTrackMs/Ticks,
+2 under Reduce Motion), geometry is transform-true (opposite
+corner via mapToItem, radius scaled), and the final empty
+publish lands after the exit. Exit publishes pass
+claimIdentity=false so a closing overlay cannot steal the
+identity marker back from its replacement; rect values
+quantise to half px in ShellPrefs so spring-epsilon jitter
+does not churn the effect mtime cache after settle.
+VM/video verdict owed.

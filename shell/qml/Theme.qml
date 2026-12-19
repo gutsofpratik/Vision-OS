@@ -366,6 +366,17 @@ QtObject {
     readonly property int focusBorderWidth: 2
     // Launcher fallback icon plate corner (72px plate).
     readonly property int radiusLauncherPlate: 17
+    // Per-rect refraction tracking: panels spring scale/translate
+    // for ~320ms (CC cascade 460ms) while their published pill
+    // rects were captured once at open + once at 350ms, so the
+    // bend/mask sat offset from the QML pills for the whole
+    // entrance and vanished at close while the exit fade was
+    // still visible. Surfaces re-publish every rectTrackMs for
+    // rectTrackTicks (write-on-change in ShellPrefs keeps the
+    // file quiet once settled); Reduce Motion has no spring to
+    // track, two ticks cover the fade geometry.
+    readonly property int rectTrackMs: 33
+    readonly property int rectTrackTicks: reduceMotion ? 2 : 16
     readonly property int gutter: 10
     readonly property int panelMargin: 14
 }

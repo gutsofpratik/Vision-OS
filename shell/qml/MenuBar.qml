@@ -68,21 +68,38 @@ Window {
     // for it: fully transparent bar, text on wallpaper.
     function publishRects() {
         var out = []
-        if (win.openMenu !== "") {
+        // Exit fade counts: closing used to publish empty at
+        // once, dropping the backdrop under a still-visible
+        // dropdown; menu-switch x/height springs glide too.
+        if (win.openMenu !== "" || menuPanel.opacity > 0.01) {
             var mp = menuPanel.mapToItem(null, 0, 0)
-            out.push([mp.x, mp.y, menuPanel.width, menuPanel.height,
-                      menuPanel.radius])
-            if (win.submenu.length > 0) {
+            var mq = menuPanel.mapToItem(null, menuPanel.width,
+                                         menuPanel.height)
+            out.push([mp.x, mp.y, mq.x - mp.x, mq.y - mp.y,
+                      menuPanel.radius * (mq.x - mp.x)
+                      / menuPanel.width])
+            if (win.submenu.length > 0
+                    || submenuPanel.opacity > 0.01) {
                 var sp = submenuPanel.mapToItem(null, 0, 0)
-                out.push([sp.x, sp.y, submenuPanel.width,
-                          submenuPanel.height, submenuPanel.radius])
+                var sq = submenuPanel.mapToItem(
+                    null, submenuPanel.width, submenuPanel.height)
+                out.push([sp.x, sp.y, sq.x - sp.x, sq.y - sp.y,
+                          submenuPanel.radius * (sq.x - sp.x)
+                          / submenuPanel.width])
             }
         }
         ShellPrefs.publishGlassRects("menubar", out)
     }
-    Timer { id: rectTimer; interval: 120
-            onTriggered: win.publishRects() }
-    onHeightChanged: rectTimer.restart()
+    property int rectTrackTicks: 0
+    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                            rectTimer.restart() }
+    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
+            onTriggered: { win.publishRects()
+                           if (--win.rectTrackTicks <= 0) { stop()
+                               if (win.openMenu === "")
+                                   ShellPrefs.publishGlassRects(
+                                       "menubar", []) } } }
+    onHeightChanged: win.trackRects()
     property string confirmAction: ""
     // Settings ▸ Menu Bar (shared customize/*, live via watcher).
     property bool showBackground: true
@@ -340,13 +357,14 @@ Window {
     onSubHighlightChanged: if (win.subHighlight >= 0)
                                win.subHighlightRow = win.subHighlight
     property real submenuY: 32
-    onOpenMenuChanged: { rectTimer.restart()
+    onOpenMenuChanged: { win.publishRects(); win.trackRects()
                          if (win.openMenu !== "")
                              win.lastMenu = win.openMenu
                          win.submenu = []; win.submenuFor = ""
                          win.subHighlight = -1; win.typeBuffer = "" }
-    onSubmenuChanged: if (win.submenu.length > 0)
-                          win.lastSubmenu = win.submenu
+    onSubmenuChanged: { win.trackRects()
+                        if (win.submenu.length > 0)
+                            win.lastSubmenu = win.submenu }
     function itemY(items, idx) {
         var y = 0
         for (var i = 0; i < idx && i < items.length; ++i)

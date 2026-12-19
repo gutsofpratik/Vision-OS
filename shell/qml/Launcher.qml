@@ -145,21 +145,39 @@ Window {
     // Per-rect refraction (glass-rects-launcher.json): plate +
     // search capsule, same recipe as Search, own rect file.
     function publishRects() {
-        if (!win.open) return
+        if (!win.open && !win.visible) return
         var out = []
+        // Opposite corners too: mapToItem carries the entrance
+        // scale/translate, panel.width does not.
         var pp = panel.mapToItem(null, 0, 0)
-        out.push([pp.x, pp.y, panel.width, panel.height, panel.radius])
+        var pq = panel.mapToItem(null, panel.width, panel.height)
+        out.push([pp.x, pp.y, pq.x - pp.x, pq.y - pp.y,
+                  panel.radius * (pq.x - pp.x) / panel.width])
         var fp = field.mapToItem(null, 0, 0)
-        out.push([fp.x, fp.y, field.width, field.height,
-                  field.height / 2])
-        ShellPrefs.publishGlassRects("launcher", out)
+        var fq = field.mapToItem(null, field.width, field.height)
+        out.push([fp.x, fp.y, fq.x - fp.x, fq.y - fp.y,
+                  (fq.y - fp.y) / 2])
+        ShellPrefs.publishGlassRects("launcher", out, win.open)
     }
-    Timer { id: rectTimer; interval: 350
-            onTriggered: win.publishRects() }
-    onOpenChanged: { if (win.open) { win.prepare(); win.publishRects()
-                                     rectTimer.restart() }
-                     else ShellPrefs.publishGlassRects("launcher", []) }
-    onHeightChanged: rectTimer.restart()
+    property int rectTrackTicks: 0
+    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                             rectTimer.restart() }
+    // Bounded tracking through the entrance/exit springs (see
+    // Theme.rectTrackMs): rects follow the panel geometry frame
+    // by frame, then the final empty publish releases identity
+    // once the exit fade is actually done -- closing used to
+    // drop the backdrop instantly under a still-visible panel.
+    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
+            onTriggered: { if (win.open || win.visible)
+                               win.publishRects()
+                           if (--win.rectTrackTicks <= 0) { stop()
+                               if (!win.open)
+                                   ShellPrefs.publishGlassRects(
+                                       "launcher", []) } } }
+    onOpenChanged: { if (win.open) win.prepare()
+                     win.publishRects(); win.trackRects() }
+    onHeightChanged: win.trackRects()
+    onWidthChanged: win.trackRects()
     // prepare() can run before the surface is mapped; re-assert focus
     // once visible so the first arrow/Enter is never lost.
     onVisibleChanged: if (visible && win.open) field.forceActiveFocus()

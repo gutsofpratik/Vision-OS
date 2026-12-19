@@ -49,26 +49,40 @@ Window {
     // publishes the slid-out plate as-is: glass follows the sliver.
     function publishRects() {
         var out = []
+        // Opposite corners: auto-hide slide, tooltip/context
+        // scale springs move the QML geometry; unscaled width
+        // left the bend behind for the whole animation.
         var pp = plate.mapToItem(null, 0, 0)
-        out.push([pp.x, pp.y, plate.width, plate.height, plate.radius])
+        var pq = plate.mapToItem(null, plate.width, plate.height)
+        out.push([pp.x, pp.y, pq.x - pp.x, pq.y - pp.y,
+                  plate.radius * (pq.x - pp.x) / plate.width])
         if (tooltip.opacity > 0.01) {
             var tp = tooltip.mapToItem(null, 0, 0)
-            out.push([tp.x, tp.y, tooltip.width, tooltip.height,
-                      tooltip.radius])
+            var tq = tooltip.mapToItem(null, tooltip.width,
+                                       tooltip.height)
+            out.push([tp.x, tp.y, tq.x - tp.x, tq.y - tp.y,
+                      tooltip.radius * (tq.x - tp.x) / tooltip.width])
         }
         if (contextPanel.opacity > 0.01) {
             var cp = contextPanel.mapToItem(null, 0, 0)
-            out.push([cp.x, cp.y, contextPanel.width,
-                      contextPanel.height, contextPanel.radius])
+            var cq = contextPanel.mapToItem(null, contextPanel.width,
+                                            contextPanel.height)
+            out.push([cp.x, cp.y, cq.x - cp.x, cq.y - cp.y,
+                      contextPanel.radius * (cq.x - cp.x)
+                      / contextPanel.width])
         }
         ShellPrefs.publishGlassRects("dock", out)
     }
-    Timer { id: rectTimer; interval: 350
-            onTriggered: win.publishRects() }
-    onWidthChanged: rectTimer.restart()
-    onHeightChanged: rectTimer.restart()
-    onContextNameChanged: rectTimer.restart()
-    onRevealedChanged: { rectTimer.restart()
+    property int rectTrackTicks: 0
+    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                            rectTimer.restart() }
+    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
+            onTriggered: { win.publishRects()
+                           if (--win.rectTrackTicks <= 0) stop() } }
+    onWidthChanged: win.trackRects()
+    onHeightChanged: win.trackRects()
+    onContextNameChanged: win.trackRects()
+    onRevealedChanged: { win.trackRects()
                          if (win.revealed) Apps.refreshRunning() }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
     // Defaults reproduce the original 46px icon / 64px plate geometry.
@@ -103,7 +117,7 @@ Window {
     // (offscreen smoke: "Cannot anchor to a null item" on side
     // edges, gone when the apply ran a tick later).
     onPositionChanged: { Qt.callLater(win.applyPlateAnchors)
-                         rectTimer.restart() }
+                         win.trackRects() }
     // Settings > Appearance > Folder colour (Downloads stack).
     property string folderColour: "Automatic"
     property bool revealed: false
@@ -508,7 +522,7 @@ Window {
     onHoverLabelChanged: {
         if (win.hoverLabel === "") { win.tipReady = false; tipTimer.stop() }
         else if (!win.tipReady) tipTimer.restart()
-        rectTimer.restart()
+        win.trackRects()
     }
     Rectangle { id: tooltip; visible: opacity > 0.01
         opacity: win.hoverLabel !== ""
@@ -1188,7 +1202,7 @@ Window {
             onTriggered: win.closeContext() }
     Component.onCompleted: {
         win.refreshPrefs()
-        rectTimer.restart()
+        win.trackRects()
         // QA only: screenshot the context menu enlarged.
         if (ShellPrefs.getString("qa/dock-context", "") === "1"
                 && win.entries.length > 0)

@@ -78,14 +78,14 @@ Window {
             hideTimer.stop()
             win.surfaceVisible = true
         } else if (win.surfaceVisible) {
-            ShellPrefs.publishGlassRects("banners", [])
+            win.trackRects()
             hideTimer.restart()
         }
     }
     Connections { target: Notifications
                   function onBannersChanged() { win.syncBanners();
                                                 win.publishRects()
-                                                rectTimer.restart() } }
+                                                win.trackRects() } }
     // Per-card refraction: toast cards bend at their own edges
     // (effect reads glass-rects-banners.json, Clear study).
     function publishRects() {
@@ -97,18 +97,32 @@ Window {
                 if (c.glassPill && c.visible && c.width > 4
                         && out.length < 24) {
                     var p = c.mapToItem(null, 0, 0)
-                    out.push([p.x, p.y, c.width, c.height,
-                              c.radius !== undefined ? c.radius : 22])
+                    var q = c.mapToItem(null, c.width, c.height)
+                    out.push([p.x, p.y, q.x - p.x, q.y - p.y,
+                              (c.radius !== undefined ? c.radius : 22)
+                              * (q.x - p.x) / c.width])
                 }
                 walk(c)
             }
         }
         walk(toastList)
-        ShellPrefs.publishGlassRects("banners", out)
+        ShellPrefs.publishGlassRects("banners", out,
+                                     Notifications.banners.length > 0)
     }
-    Timer { id: rectTimer; interval: 350
-            onTriggered: win.publishRects() }
-    onHeightChanged: rectTimer.restart()
+    property int rectTrackTicks: 0
+    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                            rectTimer.restart() }
+    // Track slide-in/displaced/exit springs; the last banner's
+    // exit keeps its backdrop (claim=false once empty, so it
+    // cannot steal identity from a panel opened meanwhile),
+    // then the final empty publish releases the marker.
+    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
+            onTriggered: { win.publishRects()
+                           if (--win.rectTrackTicks <= 0) { stop()
+                               if (Notifications.banners.length === 0)
+                                   ShellPrefs.publishGlassRects(
+                                       "banners", []) } } }
+    onHeightChanged: win.trackRects()
     Component.onCompleted: { win.syncBanners(); win.bannersReady = true }
     // Keep the surface mapped for the last banner's exit transition.
     Timer { id: hideTimer; interval: 300

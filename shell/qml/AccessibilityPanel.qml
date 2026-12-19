@@ -142,19 +142,33 @@ Window {
             onTriggered: win.scanStep() }
     onSwitchControlChanged: if (!switchControl) {
         scanIndex = -1; scanHold = false }
-    onOpenChanged: { if (!open) { scanHold = false
-                     ShellPrefs.publishGlassRects("accessibility", []) }
-                     else { win.publishRects(); rectTimer.restart() } }
+    onOpenChanged: { if (!open) scanHold = false
+                     win.publishRects(); win.trackRects() }
     // Per-rect refraction: the panel plate bends at its own edge
     // (effect reads glass-rects-accessibility.json, Clear study).
     function publishRects() {
-        if (!win.open) return
+        if (!win.open && !win.visible) return
         var p = panel.mapToItem(null, 0, 0)
+        var q = panel.mapToItem(null, panel.width, panel.height)
         ShellPrefs.publishGlassRects("accessibility",
-            [[p.x, p.y, panel.width, panel.height, panel.radius]])
+            [[p.x, p.y, q.x - p.x, q.y - p.y,
+              panel.radius * (q.x - p.x) / panel.width]], win.open)
     }
-    Timer { id: rectTimer; interval: 350
-            onTriggered: win.publishRects() }
+    property int rectTrackTicks: 0
+    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                             rectTimer.restart() }
+    // Bounded tracking through the entrance/exit springs (see
+    // Theme.rectTrackMs): rects follow the panel geometry frame
+    // by frame, then the final empty publish releases identity
+    // once the exit fade is actually done -- closing used to
+    // drop the backdrop instantly under a still-visible panel.
+    Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
+            onTriggered: { if (win.open || win.visible)
+                               win.publishRects()
+                           if (--win.rectTrackTicks <= 0) { stop()
+                               if (!win.open)
+                                   ShellPrefs.publishGlassRects(
+                                       "accessibility", []) } } }
     function speak() {
         if (field.text.trim() === "") return
         win.status = System.speakTyped(field.text) ? ""

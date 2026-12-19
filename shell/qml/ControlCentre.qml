@@ -63,32 +63,42 @@ Window {
     NumberAnimation { id: detailCascadeAnim; target: win
         property: "detailCascade"; from: 0; to: 1
         duration: Theme.cascadeMs; easing.type: Easing.OutQuint }
-    onViewChanged: { pillTimer.restart(); if (win.open) {
+    onViewChanged: { win.trackRects(); if (win.open) {
         if (win.view === "main") cascadeAnim.restart()
         else detailCascadeAnim.restart() } }
     // Publish pill rects for per-pill refraction (effect reads
     // glass-rects-controlcentre.json). Walk visible glassPill items.
     function publishPills() {
-        if (!win.open) return
+        if (!win.open && !win.visible) return
         var out = []
         function walk(item) {
             for (var i = 0; i < item.children.length; ++i) {
                 var c = item.children[i]
                 if (c.glassPill && c.visible && c.width > 4) {
                     var p = c.mapToItem(null, 0, 0)
-                    out.push([p.x, p.y, c.width, c.height,
-                              c.radius !== undefined ? c.radius : 20])
+                    var q = c.mapToItem(null, c.width, c.height)
+                    out.push([p.x, p.y, q.x - p.x, q.y - p.y,
+                              (c.radius !== undefined ? c.radius : 20)
+                              * (q.x - p.x) / c.width])
                 }
                 walk(c)
             }
         }
         walk(panel)
-        ShellPrefs.publishGlassRects("controlcentre", out)
+        ShellPrefs.publishGlassRects("controlcentre", out, win.open)
     }
-    Timer { id: pillTimer; interval: 350; onTriggered: win.publishPills() }
-    onOpenChanged: if (win.open) { win.publishPills(); pillTimer.restart() }
-                   else ShellPrefs.publishGlassRects("controlcentre", [])
-    onHeightChanged: pillTimer.restart()
+    property int rectTrackTicks: 0
+    function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
+                            pillTimer.restart() }
+    Timer { id: pillTimer; interval: Theme.rectTrackMs; repeat: true
+            onTriggered: { if (win.open || win.visible)
+                               win.publishPills()
+                           if (--win.rectTrackTicks <= 0) { stop()
+                               if (!win.open)
+                                   ShellPrefs.publishGlassRects(
+                                       "controlcentre", []) } } }
+    onOpenChanged: { win.publishPills(); win.trackRects() }
+    onHeightChanged: win.trackRects()
     property bool showNearby: true
     property bool showStage: true
     property bool showMirror: true
