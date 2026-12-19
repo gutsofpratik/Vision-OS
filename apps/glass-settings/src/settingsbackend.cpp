@@ -277,13 +277,20 @@ void SettingsBackend::undoLastSettingChange() {
     emit wiredChanged();
 }
 QString SettingsBackend::diagnosticsSummary() const {
-    const bool optedIn = GlassWallpaper::sharedGet(
-        QStringLiteral("customize/advanced-diagnostics-usage-data"),
-        false).toBool();
-    // The whole payload: the opt-in flag. No sender ships and no
-    // usage data is collected, whichever way the toggle sits.
-    return optedIn
-        ? tr("Opted in · payload is this flag only, nothing collected, no sender yet")
+    // The toggle installs a weekly local-report timer
+    // (PersonalInputBackend::setDiagnosticsReport); the timer
+    // file is the store. Reports stay in Documents/Vision
+    // Diagnostics for the user to share by hand -- no sender
+    // exists and nothing is uploaded.
+    QString cfg = qEnvironmentVariable("XDG_CONFIG_HOME");
+    if (cfg.isEmpty())
+        cfg = QDir::homePath() + QStringLiteral("/.config");
+    const bool timerInstalled = QFile::exists(
+        cfg + QStringLiteral(
+                  "/systemd/user/glass-diagnostics.timer"));
+    return timerInstalled
+        ? tr("Weekly local report in Documents/Vision "
+             "Diagnostics · nothing is uploaded")
         : tr("Off · nothing collected");
 }
 QVariantList SettingsBackend::wallpaperBuiltins() const {
