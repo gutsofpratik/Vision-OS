@@ -1,7 +1,7 @@
 pkgbase = glass-store
 	pkgdesc = Vision OS Store: Install apps with a pre-install dry run
 	pkgver = 0.1.0
-	pkgrel = 10
+	pkgrel = 11
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -16,5 +16,11 @@ pkgbase = glass-store
 	depends = networkmanager
 	depends = snapper
 	depends = polkit
+	depends = pacman-contrib
+	optdepends = yay: AUR installs
+	optdepends = paru: AUR installs
+	optdepends = wine: Windows compatibility lane
+	optdepends = waydroid: Android lane
+	optdepends = timeshift: snapshot alternative to snapper
 
 pkgname = glass-store
