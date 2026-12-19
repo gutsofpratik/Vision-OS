@@ -884,7 +884,11 @@ void SettingsBackend::refreshBluetooth() {
         m_btAlias.clear();
         for (const QString& line : r.out.split(QLatin1Char('\n'))) {
             const QString t = line.trimmed();
-            if (t.startsWith(QStringLiteral("Name:")))
+            if (t.startsWith(QStringLiteral("Controller ")))
+                // "Controller AA:BB:CC:DD:EE:FF (public)"
+                m_btAddress = t.mid(11).section(
+                    QLatin1Char(' '), 0, 0).trimmed();
+            else if (t.startsWith(QStringLiteral("Name:")))
                 m_btController = t.mid(5).trimmed();
             else if (t.startsWith(QStringLiteral("Alias:")))
                 m_btAlias = t.mid(6).trimmed();
@@ -983,6 +987,25 @@ void SettingsBackend::setBluetoothDiscoverable(bool on) {
             !r.out.contains(QStringLiteral("succeeded")))
             fail = r.out.trimmed().isEmpty()
                 ? tr("bluetoothctl did not confirm discoverable %1.")
+                      .arg(on ? tr("on") : tr("off"))
+                : r.out.trimmed();
+        if (!fail.isEmpty()) m_btError = fail;
+        emit bluetoothChanged();
+        refreshBluetooth(); // toggle settles on re-read state
+    });
+}
+void SettingsBackend::setBluetoothPairable(bool on) {
+    if (m_btBusy) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    run(QStringLiteral("bluetoothctl"), {QStringLiteral("pairable"),
+        on ? QStringLiteral("on") : QStringLiteral("off")}, 10000, kBtHint,
+        [this, on](const CmdResult& r) {
+        m_btBusy = false;
+        QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        if (fail.isEmpty() &&
+            !r.out.contains(QStringLiteral("succeeded")))
+            fail = r.out.trimmed().isEmpty()
+                ? tr("bluetoothctl did not confirm pairable %1.")
                       .arg(on ? tr("on") : tr("off"))
                 : r.out.trimmed();
         if (!fail.isEmpty()) m_btError = fail;
@@ -3162,6 +3185,9 @@ static QVariantMap readSleepSettings() {
         {QStringLiteral("IdleActionSec"), QStringLiteral("30min")},
         {QStringLiteral("HandleLidSwitch"),
          QStringLiteral("suspend")},
+        // logind's documented default on external power.
+        {QStringLiteral("HandleLidSwitchExternalPower"),
+         QStringLiteral("ignore")},
         {QStringLiteral("HandlePowerKey"),
          QStringLiteral("poweroff")}};
     QMap<QString, bool> configured;
@@ -3891,6 +3917,7 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             [this, readHotspotClients](const CmdResult& r) {
             m_printerSharingKnown = false;
             m_cupsRemoteAdminKnown = false;
+            m_cupsRemoteAnyKnown = false;
             if (r.ok)
                 for (const QString& line :
                      r.out.split(QLatin1Char('\n'))) {
@@ -3904,6 +3931,11 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                         m_cupsRemoteAdminKnown = true;
                         m_cupsRemoteAdmin =
                             t.mid(14).trimmed() == QStringLiteral("1");
+                    } else if (t.startsWith(
+                                   QStringLiteral("_remote_any="))) {
+                        m_cupsRemoteAnyKnown = true;
+                        m_cupsRemoteAny =
+                            t.mid(12).trimmed() == QStringLiteral("1");
                     }
                 }
             run(QStringLiteral("systemctl"),
@@ -4148,6 +4180,44 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                     : v == QStringLiteral("2") ? tr("Off")
                     : v == QStringLiteral("1")
                         ? tr("Driver default") : v;
+            } else if (pr.key == QStringLiteral("wifiHidden")) {
+                m_networkInfo[QStringLiteral("wifiHidden")] =
+                    v == QStringLiteral("yes") ? tr("On") : tr("Off");
+                m_networkInfo[QStringLiteral("wifiHiddenKnown")] =
+                    v == QStringLiteral("yes")
+                    || v == QStringLiteral("no");
+            } else if (pr.key == QStringLiteral("wifiSecurity")) {
+                // 802-11-wireless-security.key-mgmt; empty = open
+                // network (no security setting on the profile).
+                m_networkInfo[QStringLiteral("wifiSecurity")] =
+                    v.isEmpty() ? tr("Open (no password)")
+                    : v == QStringLiteral("wpa-psk")
+                        ? tr("WPA2/WPA3 Personal")
+                    : v == QStringLiteral("sae") ? tr("WPA3 Personal")
+                    : v == QStringLiteral("wpa-eap")
+                        ? tr("WPA2/WPA3 Enterprise")
+                    : v == QStringLiteral("owe")
+                        ? tr("OWE (enhanced open)")
+                    : v == QStringLiteral("none") ? tr("WEP")
+                    : v; // anything else verbatim
+            } else if (pr.key == QStringLiteral("neverDefault")) {
+                m_networkInfo[QStringLiteral("neverDefault")] =
+                    v == QStringLiteral("yes") ? tr("On") : tr("Off");
+                m_networkInfo[QStringLiteral("neverDefaultKnown")] =
+                    v == QStringLiteral("yes")
+                    || v == QStringLiteral("no");
+            } else if (pr.key
+                       == QStringLiteral("hotspotIsolation")) {
+                m_networkInfo[QStringLiteral("hotspotIsolation")] =
+                    v == QStringLiteral("yes") ? tr("On") : tr("Off");
+                m_networkInfo[QStringLiteral(
+                    "hotspotIsolationKnown")] =
+                    v == QStringLiteral("yes")
+                    || v == QStringLiteral("no");
+            } else if (pr.key
+                       == QStringLiteral("manualSearchDomains")) {
+                m_networkInfo[QStringLiteral(
+                    "manualSearchDomains")] = v;
             }
             (*readProps)(i + 1);
         });
@@ -4186,6 +4256,13 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                            QStringLiteral("connection."
                                           "autoconnect-retries"),
                            QStringLiteral("reconnectRetries"),
+                           false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv4.never-default"),
+                           QStringLiteral("neverDefault"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv4.dns-search"),
+                           QStringLiteral("manualSearchDomains"),
                            false});
             // MTU lives on the device-type setting of the profile.
             const QString mtuField =
@@ -4240,6 +4317,13 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                            QStringLiteral("802-11-wireless."
                                           "powersave"),
                            QStringLiteral("wifiPowersave"), false});
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-11-wireless.hidden"),
+                           QStringLiteral("wifiHidden"), false});
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-11-wireless-security."
+                                          "key-mgmt"),
+                           QStringLiteral("wifiSecurity"), false});
         }
         if (!tmp->ethUuid.isEmpty())
             props->append({tmp->ethUuid,
@@ -4256,6 +4340,12 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                            QStringLiteral("hotspotPsk"), true});
             props->append({hs, QStringLiteral("802-11-wireless.band"),
                            QStringLiteral("hotspotBand"), false});
+            props->append({hs,
+                           QStringLiteral("802-11-wireless."
+                                          "ap-isolation"),
+                           QStringLiteral("hotspotIsolation"),
+                           false});
+            m_networkInfo[QStringLiteral("hotspotUuid")] = hs;
         }
         (*readProps)(0);
     };
@@ -4295,6 +4385,33 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                         QStringLiteral("%1.%2.%3.%4")
                             .arg((mask >> 24) & 255).arg((mask >> 16) & 255)
                             .arg((mask >> 8) & 255).arg(mask & 255);
+                }
+            }
+            put("state", "GENERAL.STATE");
+            // Link rate from sysfs (Ethernet reports it; many
+            // Wi-Fi drivers report -1/unknown, shown honestly).
+            {
+                const QString base = sysRootDir()
+                    + QStringLiteral("/class/net/%1/")
+                          .arg(tmp->primaryDevice);
+                bool okSpeed = false;
+                const int speed = readTextFile(
+                    base + QStringLiteral("speed")).toInt(&okSpeed);
+                if (okSpeed && speed > 0) {
+                    const QString duplex = readTextFile(
+                        base + QStringLiteral("duplex"));
+                    m_networkInfo[QStringLiteral("linkSpeed")] =
+                        speed >= 1000
+                            ? tr("%1 Gbps").arg(speed / 1000.0, 0,
+                                                'g', 3)
+                            : tr("%1 Mbps").arg(speed);
+                    if (duplex == QStringLiteral("full")
+                        || duplex == QStringLiteral("half"))
+                        m_networkInfo[QStringLiteral("linkSpeed")] =
+                            m_networkInfo.value(
+                                QStringLiteral("linkSpeed"))
+                                .toString()
+                            + tr(" \u00b7 %1 duplex").arg(duplex);
                 }
             }
             put("gateway", "IP4.GATEWAY");
@@ -5160,6 +5277,62 @@ void SettingsBackend::setWifiPowersave(const QString& label) {
         QStringLiteral("wifiPowersave"), label,
         tr("Wi-Fi power saving"), QStringLiteral("wifiUuid"));
 }
+void SettingsBackend::setWifiHidden(bool on) {
+    setPrimaryProfileField(
+        QStringLiteral("802-11-wireless.hidden"),
+        on ? QStringLiteral("yes") : QStringLiteral("no"),
+        QStringLiteral("wifiHidden"),
+        on ? tr("On") : tr("Off"), tr("Hidden network"),
+        QStringLiteral("wifiUuid"));
+}
+void SettingsBackend::setHotspotIsolation(bool on) {
+    if (m_networkInfo.value(QStringLiteral("hotspotUuid"))
+            .toString().isEmpty()) {
+        networkFail(tr("No hotspot profile yet \u2014 start Personal "
+                       "Hotspot once, then client isolation can "
+                       "be set on its profile."));
+        return;
+    }
+    setPrimaryProfileField(
+        QStringLiteral("802-11-wireless.ap-isolation"),
+        on ? QStringLiteral("yes") : QStringLiteral("no"),
+        QStringLiteral("hotspotIsolation"),
+        on ? tr("On") : tr("Off"), tr("Client isolation"),
+        QStringLiteral("hotspotUuid"));
+}
+void SettingsBackend::setNeverDefault(bool on) {
+    const QString uuid = m_networkInfo
+        .value(QStringLiteral("primaryUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active connection \u2014 local-only routing "
+                       "is set on the joined network's profile."));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear();
+    emit networkChanged();
+    const QString v = on ? QStringLiteral("yes")
+                         : QStringLiteral("no");
+    nmModifyMany({{uuid, QStringLiteral("ipv4.never-default"), v},
+                  {uuid, QStringLiteral("ipv6.never-default"), v}},
+        [this, on](const QString& writeError) {
+        readNetwork([this, on, writeError] {
+            m_networkBusy = false;
+            const QString got = m_networkInfo.value(
+                QStringLiteral("neverDefault")).toString();
+            if (!writeError.isEmpty())
+                m_networkError = writeError;
+            else if (got != (on ? tr("On") : tr("Off")))
+                m_networkError = tr(
+                    "Local-only routing was turned %1, but "
+                    "NetworkManager still reports %2. It applies "
+                    "on the next reconnect.")
+                    .arg(on ? tr("on") : tr("off"),
+                         got.isEmpty() ? tr("unknown") : got);
+            emit networkChanged();
+        });
+    });
+}
 void SettingsBackend::vpnAggregateWrite(bool on, const QString& what,
         const std::function<QVector<QStringList>(const QString&)>&
             makeJobs,
@@ -5291,6 +5464,13 @@ void SettingsBackend::setCupsRemoteAdmin(bool on) {
                   tr("Remote administration"),
                   &SettingsBackend::m_cupsRemoteAdminKnown,
                   &SettingsBackend::m_cupsRemoteAdmin);
+}
+void SettingsBackend::setCupsRemoteAny(bool on) {
+    setCupsToggle(QStringLiteral("--remote-any"),
+                  QStringLiteral("--no-remote-any"), on,
+                  tr("Printing from the internet"),
+                  &SettingsBackend::m_cupsRemoteAnyKnown,
+                  &SettingsBackend::m_cupsRemoteAny);
 }
 void SettingsBackend::setBluetoothSharing(bool on) {
     if (m_networkBusy) return;
@@ -5972,6 +6152,84 @@ void SettingsBackend::setDnsServers(const QString& csv) {
         }
         // Reapply pushes the new DNS to the live device without a
         // full reconnect where NetworkManager allows it.
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("device"), QStringLiteral("reapply"),
+             device},
+            20000, kNmHint,
+            [settle](const CmdResult& r2) {
+                settle(r2.ok ? QString() : r2.error); });
+    });
+}
+void SettingsBackend::setDnsSearchDomains(const QString& csv) {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("primaryUuid")).toString();
+    const QString device =
+        m_networkInfo.value(QStringLiteral("device")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active connection \u2014 search domains "
+                       "are set on the joined network's profile."));
+        return;
+    }
+    static const QRegularExpression domainRe(QStringLiteral(
+        "^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?"
+        "(\\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$"));
+    QStringList domains;
+    for (const QString& tok :
+         csv.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString t = tok.trimmed();
+        if (!domainRe.match(t).hasMatch()) {
+            networkFail(tr("Not a domain: %1 \u2014 search domains "
+                           "look like example.com.").arg(t));
+            return;
+        }
+        domains << t;
+    }
+    if (domains.size() > 6) {
+        networkFail(tr("At most 6 search domains; %1 were given.")
+                        .arg(domains.size()));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear();
+    emit networkChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("modify"),
+         QStringLiteral("uuid"), uuid,
+         QStringLiteral("ipv4.dns-search"),
+         domains.join(QLatin1Char(','))},
+        15000, kNmHint,
+        [this, device, domains](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        auto settle = [this, domains, setError](
+                          const QString& reapplyError) {
+            readNetwork([this, domains, setError, reapplyError] {
+                m_networkBusy = false;
+                const QString got = m_networkInfo.value(
+                    QStringLiteral("manualSearchDomains"))
+                    .toString();
+                if (!setError.isEmpty())
+                    m_networkError = setError;
+                else if (!domains.isEmpty()
+                         && !got.contains(domains.first()))
+                    m_networkError = tr("Search domains were set "
+                        "to %1, but NetworkManager still reports "
+                        "%2.").arg(domains.join(QStringLiteral(", ")),
+                                   got.isEmpty() ? tr("none") : got);
+                else if (domains.isEmpty() && !got.isEmpty())
+                    m_networkError = tr("Search domains were "
+                        "cleared, but NetworkManager still "
+                        "reports %1.").arg(got);
+                else if (!reapplyError.isEmpty())
+                    m_networkError = tr("Saved on the profile; "
+                        "applying it now failed (%1) \u2014 it "
+                        "takes effect on the next reconnect.")
+                        .arg(reapplyError);
+                emit networkChanged();
+            });
+        };
+        if (!setError.isEmpty() || device.isEmpty()) {
+            settle(QString()); return;
+        }
         run(QStringLiteral("nmcli"),
             {QStringLiteral("device"), QStringLiteral("reapply"),
              device},
@@ -14089,6 +14347,7 @@ void SettingsBackend::setSleepPolicy(const QString& key,
         {QStringLiteral("Do nothing"), QStringLiteral("ignore")},
         {QStringLiteral("Shut down"), QStringLiteral("poweroff")}};
     if ((key != QStringLiteral("lid")
+         && key != QStringLiteral("lidExternal")
          && key != QStringLiteral("powerKey"))
         || !actions.contains(label)) {
         m_powerError = tr("Not a lid/power-key policy this pane "
@@ -14102,22 +14361,27 @@ void SettingsBackend::setSleepPolicy(const QString& key,
         emit powerChanged();
         return;
     }
-    // Preserve the other key's current effective value in the
+    // Preserve the other keys' current effective values in the
     // same drop-in (an unrecognised raw value is left out rather
     // than copied into a file logind would reject).
     m_sleep = readSleepSettings();
-    const QString otherKey = key == QStringLiteral("lid")
-        ? QStringLiteral("HandlePowerKey")
-        : QStringLiteral("HandleLidSwitch");
-    const QString otherRaw =
-        m_sleep.value(otherKey).toString();
-    QString content = QStringLiteral("[Login]\n");
-    if (actions.values().contains(otherRaw))
-        content += otherKey + QLatin1Char('=') + otherRaw
-            + QLatin1Char('\n');
     const QString thisKey = key == QStringLiteral("lid")
         ? QStringLiteral("HandleLidSwitch")
-        : QStringLiteral("HandlePowerKey");
+        : key == QStringLiteral("lidExternal")
+            ? QStringLiteral("HandleLidSwitchExternalPower")
+            : QStringLiteral("HandlePowerKey");
+    QString content = QStringLiteral("[Login]\n");
+    for (const QString& otherKey :
+         {QStringLiteral("HandleLidSwitch"),
+          QStringLiteral("HandleLidSwitchExternalPower"),
+          QStringLiteral("HandlePowerKey")}) {
+        if (otherKey == thisKey) continue;
+        const QString otherRaw =
+            m_sleep.value(otherKey).toString();
+        if (actions.values().contains(otherRaw))
+            content += otherKey + QLatin1Char('=') + otherRaw
+                + QLatin1Char('\n');
+    }
     content += thisKey + QLatin1Char('=') + actions.value(label)
         + QLatin1Char('\n');
     const QString path = QStringLiteral(
