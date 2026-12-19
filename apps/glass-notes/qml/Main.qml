@@ -85,6 +85,7 @@ GlassWindow {
     property int sfDays: 0              // 0 = any time
     property bool sfPinned: false
     property bool sfAttachments: false
+    property string sfTagColor: ""      // "" any | "any" | palette name
     property string sfError: ""
     property bool pendingPurge: false
     property string toast: ""
@@ -203,6 +204,7 @@ GlassWindow {
         win.sfDays = sf ? (sf.modifiedWithinDays || 0) : 0
         win.sfPinned = sf ? sf.pinnedOnly === true : false
         win.sfAttachments = sf ? sf.hasAttachments === true : false
+        win.sfTagColor = sf ? (sf.tagColor || "") : ""
         win.sfError = ""
         sfNameField.text = sf ? sf.name : ""
         sfQueryField.text = sf ? (sf.query || "") : (prefillQuery || "")
@@ -215,6 +217,7 @@ GlassWindow {
             query: sfQueryField.text, tag: sfTagField.text,
             folder: win.sfFolder, pinnedOnly: win.sfPinned,
             hasAttachments: win.sfAttachments,
+            tagColor: win.sfTagColor,
             modifiedWithinDays: win.sfDays }
         var r = win.editingSmartId.length > 0
             ? Notes.updateSmartFolder(win.editingSmartId,
@@ -476,10 +479,14 @@ GlassWindow {
         signal picked()
         height: 26; radius: 13
         width: chipText.implicitWidth + 24
+        activeFocusOnTab: true
         color: chip.chosen ? Theme.sidebarSelection
              : (chipArea.containsMouse ? Theme.capsuleHover : Theme.hover)
-        border.width: 1
-        border.color: chip.chosen ? Theme.accent : Theme.hairline
+        border.width: chip.activeFocus ? 2 : 1
+        border.color: chip.activeFocus || chip.chosen
+                      ? Theme.accent : Theme.hairline
+        Keys.onSpacePressed: chip.picked()
+        Keys.onReturnPressed: chip.picked()
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Text { id: chipText; anchors.centerIn: parent
                text: chip.label
@@ -1794,7 +1801,7 @@ GlassWindow {
 
     // Smart-folder editor: name + rules. Every rule left unset is
     // "any"; the backend refuses a folder with no rules at all.
-    GlassSheet { id: smartSheet; sheetWidth: 480; sheetHeight: 560
+    GlassSheet { id: smartSheet; sheetWidth: 480; sheetHeight: 640
         title: win.editingSmartId.length > 0
                ? qsTr("Edit Smart Folder") : qsTr("New Smart Folder")
         Column { width: parent.width; spacing: 12
@@ -1837,6 +1844,24 @@ GlassWindow {
                                      label: modelData.label
                                      chosen: win.sfDays === modelData.days
                                      onPicked: win.sfDays = modelData.days } } } }
+            Column { width: parent.width; spacing: 6
+                SectionLabel { text: qsTr("Tag colour") }
+                Flow { width: parent.width; spacing: 6
+                    ChoiceChip { label: qsTr("Any colour")
+                                 chosen: win.sfTagColor.length === 0
+                                 onPicked: win.sfTagColor = "" }
+                    ChoiceChip { label: qsTr("Coloured tag")
+                                 chosen: win.sfTagColor === "any"
+                                 onPicked: win.sfTagColor = "any" }
+                    Repeater { model: Notes.tagPalette
+                        ChoiceChip { required property var modelData
+                                     label: modelData.name
+                                     chosen: win.sfTagColor === modelData.name
+                                     onPicked: win.sfTagColor = modelData.name } } }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       text: qsTr("Matches notes carrying a tag of that colour. Colour a tag from the sidebar Tags section.") } }
             Row { width: parent.width
                 Text { width: parent.width - 54; height: 26
                        verticalAlignment: Text.AlignVCenter
