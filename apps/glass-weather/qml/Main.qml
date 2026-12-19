@@ -21,6 +21,7 @@ GlassWindow {
             { label: qsTr("Refresh All"), action: "app:refresh" },
             { label: qsTr("Move Place Up"), action: "app:move-place-up" },
             { label: qsTr("Move Place Down"), action: "app:move-place-down" },
+            { label: qsTr("Rename Place…"), action: "app:rename-place" },
             { label: qsTr("Remove Place…"), action: "app:remove-place" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
@@ -40,6 +41,8 @@ GlassWindow {
             Weather.movePlaceBy(Weather.selectedIndex, -1)
         else if (actionId === "move-place-down")
             Weather.movePlaceBy(Weather.selectedIndex, 1)
+        else if (actionId === "rename-place" && win.place)
+            win.requestRenamePlace(Weather.selectedIndex)
         else if (actionId === "remove-place" && win.place)
             win.requestRemovePlace(Weather.selectedIndex)
         else if (actionId === "celsius") Weather.fahrenheit = false
@@ -52,7 +55,7 @@ GlassWindow {
     function requestRemovePlace(index) {
         if (index < 0 || index >= Weather.places.length) return
         win.pendingRemove = index
-        win.pendingRemoveName = Weather.places[index].name
+        win.pendingRemoveName = win.displayName(Weather.places[index])
         removeAlert.open()
     }
     GlassAlert { id: removeAlert; destructive: true
@@ -63,6 +66,46 @@ GlassWindow {
         onConfirmed: { if (win.pendingRemove >= 0)
                            Weather.removePlace(win.pendingRemove)
                        win.pendingRemove = -1 } }
+    // Nickname ("Home") shown instead of the geocoded name, which
+    // stays as the subtitle; empty nickname clears back to it.
+    function displayName(p) {
+        if (!p) return ""
+        return p.nickname && p.nickname.length > 0 ? p.nickname : p.name
+    }
+    property int pendingRename: -1
+    function requestRenamePlace(index) {
+        if (index < 0 || index >= Weather.places.length) return
+        win.pendingRename = index
+        renameField.text = Weather.places[index].nickname || ""
+        renameSheet.open()
+        renameField.forceActiveFocus()
+    }
+    GlassSheet { id: renameSheet; title: qsTr("Rename Place")
+        sheetWidth: 420; sheetHeight: 260
+        Column { anchors.fill: parent; spacing: 14
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: win.pendingRename >= 0
+                       && win.pendingRename < Weather.places.length
+                       ? qsTr("Nickname for %1. The place name stays as the subtitle; leave empty to clear.")
+                             .arg(Weather.places[win.pendingRename].name)
+                       : "" }
+            GlassTextField { id: renameField; width: parent.width
+                             placeholder: qsTr("Home, Office, …")
+                             onAccepted: renameSave.clicked() }
+            Row { anchors.right: parent.right; spacing: 10
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: renameSheet.close() }
+                GlassButton { id: renameSave; label: qsTr("Save")
+                              primary: true
+                              onClicked: {
+                                  if (win.pendingRename >= 0)
+                                      Weather.renamePlace(
+                                          win.pendingRename,
+                                          renameField.text)
+                                  win.pendingRename = -1
+                                  renameSheet.close() } } } } }
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -574,7 +617,7 @@ GlassWindow {
                                 Behavior on border.color { ColorAnimation {
                                     duration: Theme.fadeMs } }
                                 Accessible.role: Accessible.ListItem
-                                Accessible.name: placeCard.modelData.name
+                                Accessible.name: win.displayName(placeCard.modelData)
                                     + ", " + placeCard.modelData.region
                                 gradient: Gradient {
                                     GradientStop { position: 0
@@ -591,7 +634,7 @@ GlassWindow {
                                          anchors.leftMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter
                                          width: 118; spacing: 2
-                                    Text { text: placeCard.modelData.name
+                                    Text { text: win.displayName(placeCard.modelData)
                                            width: parent.width
                                            elide: Text.ElideRight
                                            color: "white"
@@ -666,7 +709,10 @@ GlassWindow {
                                 MouseArea { id: cardArea; anchors.fill: parent
                                             hoverEnabled: true
                                             onClicked: Weather.selectedIndex
-                                                           = placeCard.index }
+                                                           = placeCard.index
+                                            onDoubleClicked:
+                                                win.requestRenamePlace(
+                                                    placeCard.index) }
                                 // Remove on hover (footer trash also works).
                                 Rectangle { anchors.top: parent.top
                                             anchors.topMargin: 6
@@ -707,7 +753,7 @@ GlassWindow {
                                                          ? 1 : 0.35
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Move %1 up")
-                                            .arg(placeCard.modelData.name)
+                                            .arg(win.displayName(placeCard.modelData))
                                         GlassIcon { anchors.centerIn: parent
                                                     name: "chevron-down"
                                                     rotation: 180
@@ -726,7 +772,7 @@ GlassWindow {
                                                          ? 1 : 0.35
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Move %1 down")
-                                            .arg(placeCard.modelData.name)
+                                            .arg(win.displayName(placeCard.modelData))
                                         GlassIcon { anchors.centerIn: parent
                                                     name: "chevron-down"
                                                     width: 11; height: 11
@@ -902,7 +948,7 @@ GlassWindow {
                            elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: Theme.subhead
                            text: qsTr("No severe weather alerts for %1")
-                                     .arg(win.place ? win.place.name : "")
+                                     .arg(win.place ? win.displayName(win.place) : "")
                                  + (win.place && win.place.alertsChecked
                                         ? qsTr(" · checked ")
                                           + win.place.alertsChecked : "") } }
@@ -938,7 +984,7 @@ GlassWindow {
                                width: parent.width
                                horizontalAlignment: Text.AlignHCenter
                                elide: Text.ElideRight
-                               text: win.place ? win.place.name : ""
+                               text: win.place ? win.displayName(win.place) : ""
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.title1; font.weight: Font.DemiBold }
                         Text { width: parent.width; wrapMode: Text.Wrap
@@ -960,7 +1006,7 @@ GlassWindow {
                                ? 236 : 216
                     Column { anchors.centerIn: parent; spacing: 0
                         Text { anchors.horizontalCenter: parent.horizontalCenter
-                               text: win.place ? win.place.name : ""
+                               text: win.place ? win.displayName(win.place) : ""
                                width: Math.min(implicitWidth, mainCol.width - 40)
                                elide: Text.ElideRight
                                horizontalAlignment: Text.AlignHCenter
@@ -973,7 +1019,9 @@ GlassWindow {
                                visible: win.place !== null
                                         && win.place.region.length > 0
                                text: win.place
-                                   ? win.place.region
+                                   ? (win.place.nickname
+                                          ? win.place.name + "  ·  " : "")
+                                     + win.place.region
                                      + (win.hasData
                                         ? "  ·  " + win.placeTime(win.place)
                                               + (win.clockTick, "")
@@ -1083,7 +1131,7 @@ GlassWindow {
                             Text { color: "white"; font.family: Theme.font
                                    width: parent.width; elide: Text.ElideRight
                                    font.pixelSize: Theme.title3; font.weight: Font.DemiBold
-                                   text: win.place ? win.place.name : "" }
+                                   text: win.place ? win.displayName(win.place) : "" }
                             Text { width: parent.width; wrapMode: Text.Wrap
                                    color: Qt.rgba(1,1,1,0.85)
                                    font.family: Theme.font; font.pixelSize: Theme.callout
