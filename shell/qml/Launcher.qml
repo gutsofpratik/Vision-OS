@@ -271,7 +271,7 @@ Window {
                                 epsilon: 0.002 } }
                             Item { width: 72; height: 72
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                Rectangle { anchors.fill: parent; radius: 17
+                                Rectangle { anchors.fill: parent; radius: Theme.radiusLauncherPlate
                                     color: Theme.card
                                     visible: iconImg.status === Image.Error
                                              || !cell.modelData.icon }
