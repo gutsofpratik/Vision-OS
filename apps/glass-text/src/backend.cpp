@@ -1103,6 +1103,8 @@ QVariant TextBackend::hashText(const QString& text) const {
          textdepth::hashHex(text, QStringLiteral("sha256"))},
         {QStringLiteral("md5"),
          textdepth::hashHex(text, QStringLiteral("md5"))},
+        {QStringLiteral("sha1"),
+         textdepth::hashHex(text, QStringLiteral("sha1"))},
         {QStringLiteral("characters"), int(text.size())}});
 }
 
@@ -1513,4 +1515,85 @@ QString TextBackend::newUuid() const {
 
 QString TextBackend::loremIpsum() const {
     return textdepth2::loremIpsum();
+}
+
+// ---- Depth batch 4: depth3 ops, counting/extraction,
+// character codes, checksums, password/lorem inserts ----------
+#include <QRandomGenerator>
+
+QVariant TextBackend::depth3Op(const QString& text, int selectionStart,
+                               int selectionEnd, const QString& op,
+                               int arg, const QString& argText) const {
+    return depthResult(textdepth3::applyDepth3(
+        text, selectionStart, selectionEnd, op, arg, argText));
+}
+
+QVariant TextBackend::countOccurrences(const QString& text,
+                                       const QString& needle) const {
+    const textdepth3::Occurrences r =
+        textdepth3::countOccurrences(text, needle);
+    return QVariant(QVariantMap{
+        {QStringLiteral("count"), r.count},
+        {QStringLiteral("firstOffset"), r.firstOffset}});
+}
+
+namespace {
+QVariantList extractVariant(
+    const QList<textdepth2::ExtractItem>& items) {
+    QVariantList out;
+    for (const textdepth2::ExtractItem& item : items)
+        out.append(QVariantMap{
+            {QStringLiteral("kind"), item.kind},
+            {QStringLiteral("label"), item.label},
+            {QStringLiteral("offset"), item.offset},
+            {QStringLiteral("line"), item.line}});
+    return out;
+}
+} // namespace
+
+QVariantList TextBackend::extractNumbers(const QString& text) const {
+    return extractVariant(textdepth3::extractNumbers(text));
+}
+
+QVariantList TextBackend::extractDates(const QString& text) const {
+    return extractVariant(textdepth3::extractDates(text));
+}
+
+QVariant TextBackend::charCodes(const QString& text) const {
+    if (text.isEmpty())
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("error"),
+             QStringLiteral("select text first")},
+            {QStringLiteral("report"), QString()},
+            {QStringLiteral("count"), 0},
+            {QStringLiteral("truncated"), false}});
+    const textdepth3::CharCodes r = textdepth3::charCodes(text);
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("error"), QString()},
+        {QStringLiteral("report"), r.report},
+        {QStringLiteral("count"), r.count},
+        {QStringLiteral("truncated"), r.truncated}});
+}
+
+int TextBackend::goToPercentOffset(const QString& text, int pct) const {
+    return textdepth3::offsetForPercent(text, pct);
+}
+
+QString TextBackend::checksum(const QString& text,
+                              const QString& algorithm) const {
+    return textdepth3::checksumHex(text, algorithm);
+}
+
+QString TextBackend::generatePassword(int length) const {
+    // System CSPRNG, never a seeded PRNG: a generated password
+    // must not be reproducible from anything in the document.
+    QRandomGenerator* rng = QRandomGenerator::system();
+    return textdepth3::generatePassword(
+        length, [rng](int n) { return int(rng->bounded(quint32(n))); });
+}
+
+QString TextBackend::loremParagraphs(int count) const {
+    return textdepth3::loremParagraphs(count);
 }

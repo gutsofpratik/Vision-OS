@@ -8,6 +8,7 @@
 #include "transform.h"
 #include "depth.h"
 #include "depth2.h"
+#include "depth3.h"
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -299,6 +300,37 @@ public:
     Q_INVOKABLE QVariant printDocument(const QString& text,
                                        const QString& title,
                                        bool markdown) const;
+    // Depth batch 4 (src/depth3.h): invert/smart-title case,
+    // capitalise lines, numeric sort, paragraph dedupe/
+    // numbering, line affixes, sentence split, accent fold,
+    // wrap at a chosen column. Same one-Undo result shape;
+    // arg carries the wrap column, argText the affix.
+    Q_INVOKABLE QVariant depth3Op(const QString& text,
+                                  int selectionStart,
+                                  int selectionEnd,
+                                  const QString& op, int arg,
+                                  const QString& argText) const;
+    // {count, firstOffset} non-overlapping, case-insensitive
+    // like the find capsule's default.
+    Q_INVOKABLE QVariant countOccurrences(const QString& text,
+                                          const QString& needle) const;
+    // Unique numbers / calendar-valid dates:
+    // [{kind,label,offset,line}] like extractItems.
+    Q_INVOKABLE QVariantList extractNumbers(const QString& text) const;
+    Q_INVOKABLE QVariantList extractDates(const QString& text) const;
+    // {ok,error,report,count,truncated} character-code report
+    // for the selection (capped; truncation is reported).
+    Q_INVOKABLE QVariant charCodes(const QString& text) const;
+    // Line-start offset pct% through the document (clamped).
+    Q_INVOKABLE int goToPercentOffset(const QString& text,
+                                      int pct) const;
+    // Checksum hex for "md5"/"sha1"/"sha256", "" otherwise.
+    Q_INVOKABLE QString checksum(const QString& text,
+                                 const QString& algorithm) const;
+    // Password from the system CSPRNG (8-128 chars, all
+    // classes, no ambiguous characters); "" when refused.
+    Q_INVOKABLE QString generatePassword(int length) const;
+    Q_INVOKABLE QString loremParagraphs(int count) const;
     Q_INVOKABLE QString newUuid() const;
     Q_INVOKABLE QString loremIpsum() const;
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;

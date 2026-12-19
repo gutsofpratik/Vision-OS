@@ -750,6 +750,137 @@ GlassWindow {
         editor.selectAndShow(r.selectionStart, r.selectionEnd)
         win.setStatus(win.current,
             qsTr("%1 — undo to revert").arg(doneLabel)) }
+    // Depth batch 4 (src/depth3.h): same one-Undo contract.
+    function applyDepth3(op, doneLabel, arg, argText) {
+        if (!win.doc) return
+        var r = Doc.depth3Op(editor.text, editor.selectionStart,
+                             editor.selectionEnd, op, arg || 0,
+                             argText || "")
+        if (!r.ok) {
+            win.setStatus(win.current, r.error)
+            return }
+        if (!r.changed) {
+            win.setStatus(win.current,
+                          qsTr("already in that form — nothing changed"))
+            return }
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var applied = Doc.replaceRange(editor.textDocument,
+                                       r.rangeStart, r.rangeEnd,
+                                       r.replacement)
+        if (!applied.ok) {
+            win.setStatus(win.current,
+                qsTr("could not apply: %1").arg(applied.error))
+            return }
+        editor.selectAndShow(r.selectionStart, r.selectionEnd)
+        win.setStatus(win.current,
+            qsTr("%1 — undo to revert").arg(doneLabel)) }
+    function countSelectionOccurrences() {
+        if (!win.doc) return
+        if (editor.selectionEnd <= editor.selectionStart) {
+            win.setStatus(win.current, qsTr(
+                "select text first — occurrences are counted "
+                + "for the selection"))
+            return }
+        var r = Doc.countOccurrences(editor.text, editor.selectedText)
+        win.setStatus(win.current, r.count === 1
+            ? qsTr("1 occurrence of the selection (case-insensitive)")
+            : qsTr("%1 occurrences of the selection "
+                   + "(case-insensitive)").arg(r.count)) }
+    function copyExtracted(kind) {
+        if (!win.doc) return
+        var items = kind === "numbers"
+            ? Doc.extractNumbers(editor.text)
+            : Doc.extractDates(editor.text)
+        if (items.length === 0) {
+            win.setStatus(win.current, kind === "numbers"
+                ? qsTr("no numbers found in this document")
+                : qsTr("no valid dates found in this document"))
+            return }
+        Doc.copyText(items.map(function(it) {
+            return it.label }).join("\n"))
+        win.setStatus(win.current, kind === "numbers"
+            ? qsTr("copied %1 unique numbers").arg(items.length)
+            : qsTr("copied %1 unique dates").arg(items.length)) }
+    function copyCharCodes() {
+        if (!win.doc) return
+        var scope = editor.selectedText
+        if (!scope) {
+            var at = Math.min(editor.cursorPosition,
+                              Math.max(0, editor.text.length - 1))
+            scope = editor.text.substring(at, at + 1) }
+        var r = Doc.charCodes(scope)
+        if (!r.ok) {
+            win.setStatus(win.current, r.error)
+            return }
+        Doc.copyText(r.report)
+        win.setStatus(win.current, r.truncated
+            ? qsTr("copied character codes for the first 256 "
+                   + "of %1 characters").arg(r.count)
+            : qsTr("copied character codes for %1 characters")
+                  .arg(r.count)) }
+    function copyChecksum(algorithm, label) {
+        if (!win.doc) return
+        var scope = editor.selectionEnd > editor.selectionStart
+            ? editor.selectedText : editor.text
+        var hash = Doc.checksum(scope, algorithm)
+        if (!hash) {
+            win.setStatus(win.current,
+                          qsTr("unknown checksum algorithm"))
+            return }
+        Doc.copyText(hash)
+        win.setStatus(win.current,
+            qsTr("%1 %2… copied").arg(label)
+                .arg(hash.substring(0, 16))) }
+    function copyFileName() {
+        if (!win.doc) return
+        Doc.copyText(win.baseName(win.doc.path))
+        win.setStatus(win.current,
+            qsTr("copied %1").arg(win.baseName(win.doc.path))) }
+    function goToPercent(pct) {
+        if (!win.doc) return
+        var at = Doc.goToPercentOffset(editor.text, pct)
+        editor.selectAndShow(at, at)
+        win.setStatus(win.current,
+                      qsTr("%1% through the document").arg(pct)) }
+    function insertPassword() {
+        var password = Doc.generatePassword(16)
+        if (!password) {
+            win.setStatus(win.current,
+                          qsTr("could not generate a password"))
+            return }
+        // Status names the length only, never the password.
+        win.insertText(password,
+                       qsTr("inserted 16-character password")) }
+    // Duplicate the current tab into a fresh untitled document
+    // beside it: the same path must never be open twice (Save
+    // would fight the original tab), so the copy starts dirty
+    // under an unused untitled path, bookmarks included.
+    function duplicateTab() {
+        if (!win.doc) return
+        win.stash()
+        var n = win.docs.length + 1, path = ""
+        while (!path) {
+            var candidate = "~/Documents/untitled-" + n + ".txt"
+            var taken = false
+            for (var i = 0; i < win.docs.length; i++)
+                if (Doc.samePath(win.docs[i].path, candidate))
+                    taken = true
+            if (!taken) path = candidate
+            n++ }
+        var copy = win.docs.slice()
+        copy.splice(win.current + 1, 0, {
+            id: win.nextDocId++, path: path, text: win.doc.text,
+            savedText: "", dirty: win.doc.text !== "",
+            formatDirty: false,
+            status: qsTr("duplicated tab — Save As to keep it"),
+            format: win.doc.format, savedFormat: win.doc.format,
+            cursor: editor.cursorPosition,
+            bookmarks: (win.doc.bookmarks || []).slice() })
+        win.docs = copy
+        win.current = win.current + 1
+        win.syncEditor()
+        win.snapshotRecovery() }
     function toggleComment() {
         if (!win.doc) return
         var token = Doc.commentToken(win.doc.path)
@@ -843,15 +974,20 @@ GlassWindow {
     // bulk-close must never silently discard work; closed tabs
     // still land on the reopen stack.
     function closeTabs(rightOnly) {
+        win.closeTabsMode(rightOnly ? "right" : "others") }
+    function closeTabsMode(mode) {
         win.stash()
         var keep = [], closing = []
         for (var i = 0; i < win.docs.length; i++) {
-            if (i === win.current || (rightOnly && i < win.current))
+            if (i === win.current
+                    || (mode === "right" && i < win.current)
+                    || (mode === "left" && i > win.current))
                 keep.push(win.docs[i])
             else closing.push(win.docs[i]) }
         if (closing.length === 0) {
-            win.setStatus(win.current, rightOnly
+            win.setStatus(win.current, mode === "right"
                 ? qsTr("no tabs to the right")
+                : mode === "left" ? qsTr("no tabs to the left")
                 : qsTr("no other tabs"))
             return }
         var dirty = 0
@@ -875,7 +1011,7 @@ GlassWindow {
                          bookmarks: closing[k].bookmarks }) }
         win.closedStack = stack.slice(-10)
         win.docs = keep
-        win.current = rightOnly ? win.current : 0
+        win.current = mode === "right" ? win.current : 0
         win.pendingClose = -1
         win.syncEditor()
         win.snapshotRecovery()
@@ -2105,6 +2241,10 @@ GlassWindow {
               id: "sort-unique" },
             { label: qsTr("Sort by Line Length"), id: "sort-length" },
             { label: qsTr("Sort by Last Word"), id: "sort-last-word" },
+            { label: qsTr("Sort by First Number"),
+              id: "sort-numeric" },
+            { label: qsTr("Sort by First Number, Descending"),
+              id: "sort-numeric-desc" },
             { label: qsTr("Shuffle Lines"), id: "shuffle-lines" },
             { separator: true },
             { label: qsTr("Number Lines"), id: "number-lines" },
@@ -2116,6 +2256,9 @@ GlassWindow {
               shortcut: "Alt+Shift+Right" },
             { label: qsTr("Go to Matching Bracket"),
               id: "matching-bracket", shortcut: "Ctrl+Shift+\\" },
+            { label: qsTr("Go to 25% of Document"), id: "goto-25" },
+            { label: qsTr("Go to 50% of Document"), id: "goto-50" },
+            { label: qsTr("Go to 75% of Document"), id: "goto-75" },
             { separator: true },
             { label: qsTr("Toggle Bookmark"), id: "bookmark",
               shortcut: "Ctrl+F2" },
@@ -2130,6 +2273,14 @@ GlassWindow {
                 win.applyDepth(id, id === "sort-unique"
                     ? qsTr("sorted, duplicates removed")
                     : qsTr("sorted by line length"), 0)
+            else if (id === "sort-numeric"
+                    || id === "sort-numeric-desc")
+                win.applyDepth3(id, id === "sort-numeric"
+                    ? qsTr("sorted by first number")
+                    : qsTr("sorted by first number, descending"),
+                    0, "")
+            else if (id.indexOf("goto-") === 0)
+                win.goToPercent(parseInt(id.substring(5)))
             else if (id === "expand-selection")
                 win.expandSelectionStep()
             else if (id === "matching-bracket")
@@ -2165,7 +2316,13 @@ GlassWindow {
                   ? qsTr("Make Lowercase") : qsTr("Make Word Lowercase"),
               id: "lower" },
             { label: qsTr("Title Case"), id: "title" },
+            { label: qsTr("Smart Title Case"), id: "smart-title" },
             { label: qsTr("Sentence Case"), id: "sentence" },
+            { label: qsTr("Invert Case"), id: "invert-case" },
+            { label: qsTr("Capitalise Each Line"),
+              id: "capitalise-lines" },
+            { label: qsTr("Split Sentences onto Lines"),
+              id: "split-sentences" },
             { separator: true },
             { label: editor.selectionStart !== editor.selectionEnd
                   ? qsTr("Join Selected Lines")
@@ -2193,8 +2350,14 @@ GlassWindow {
             { label: qsTr("Surround with ` `"), id: "surround-code" },
             { separator: true },
             { label: qsTr("Insert Date & Time"), id: "datetime" },
+            { label: qsTr("Insert Date"), id: "insert-date" },
+            { label: qsTr("Insert ISO Timestamp"), id: "insert-iso" },
             { label: qsTr("Insert UUID"), id: "uuid" },
-            { label: qsTr("Insert Lorem Ipsum"), id: "lorem" } ]
+            { label: qsTr("Insert Lorem Ipsum"), id: "lorem" },
+            { label: qsTr("Insert 3 Lorem Paragraphs"),
+              id: "lorem-3" },
+            { label: qsTr("Insert Password (16 Characters)"),
+              id: "password" } ]
         onTriggered: function(index, id) {
             if (id === "increment" || id === "decrement"
                     || id === "reverse-selection")
@@ -2212,6 +2375,28 @@ GlassWindow {
                       "surround-quotes": "\"|\"",
                       "surround-bold": "**|**",
                       "surround-code": "`|`" }[id])
+            else if (id === "smart-title" || id === "invert-case"
+                    || id === "capitalise-lines"
+                    || id === "split-sentences")
+                win.applyDepth3(id,
+                    { "smart-title": qsTr("smart title case applied"),
+                      "invert-case": qsTr("case inverted"),
+                      "capitalise-lines":
+                          qsTr("capitalised each line"),
+                      "split-sentences":
+                          qsTr("split sentences onto lines") }[id],
+                    0, "")
+            else if (id === "insert-date")
+                win.insertText(Qt.formatDateTime(new Date(),
+                                                 "yyyy-MM-dd"),
+                               qsTr("inserted date"))
+            else if (id === "insert-iso")
+                win.insertText(new Date().toISOString(),
+                               qsTr("inserted ISO timestamp"))
+            else if (id === "lorem-3")
+                win.insertText(Doc.loremParagraphs(3),
+                               qsTr("inserted 3 lorem paragraphs"))
+            else if (id === "password") win.insertPassword()
             else if (id === "uuid")
                 win.insertText(Doc.newUuid(), qsTr("inserted UUID"))
             else if (id === "lorem")
@@ -2262,8 +2447,52 @@ GlassWindow {
                   : qsTr("Unwrap Paragraph"),
               id: "unwrap-paragraph" },
             { label: qsTr("Collapse Repeated Spaces"),
-              id: "collapse-spaces" } ]
+              id: "collapse-spaces" },
+            { separator: true },
+            { label: qsTr("Remove Duplicate Paragraphs"),
+              id: "dedupe-paragraphs" },
+            { label: qsTr("Number Paragraphs"),
+              id: "number-paragraphs" },
+            { label: qsTr("Make Bulleted List (- )"),
+              id: "bullet-lines" },
+            { label: qsTr("Add Semicolons to Lines"),
+              id: "semicolon-lines" },
+            { label: qsTr("Strip Leading Whitespace"),
+              id: "strip-leading" },
+            { label: qsTr("Trim Blank Lines at Edges"),
+              id: "trim-blank-edges" },
+            { separator: true },
+            { label: qsTr("Wrap at 80 Columns"), id: "wrap-80" },
+            { label: qsTr("Wrap at 100 Columns"), id: "wrap-100" } ]
         onTriggered: function(index, id) {
+            if (id === "dedupe-paragraphs"
+                    || id === "number-paragraphs"
+                    || id === "strip-leading"
+                    || id === "trim-blank-edges") {
+                win.applyDepth3(id,
+                    { "dedupe-paragraphs":
+                          qsTr("removed duplicate paragraphs"),
+                      "number-paragraphs": qsTr("numbered paragraphs"),
+                      "strip-leading":
+                          qsTr("stripped leading whitespace"),
+                      "trim-blank-edges":
+                          qsTr("trimmed blank lines at edges") }[id],
+                    0, "")
+                return }
+            if (id === "bullet-lines") {
+                win.applyDepth3("prefix-lines",
+                                qsTr("made bulleted list"), 0, "- ")
+                return }
+            if (id === "semicolon-lines") {
+                win.applyDepth3("suffix-lines",
+                                qsTr("added semicolons"), 0, ";")
+                return }
+            if (id === "wrap-80" || id === "wrap-100") {
+                var width = id === "wrap-80" ? 80 : 100
+                win.applyDepth3("wrap-column",
+                                qsTr("wrapped at %1 columns")
+                                    .arg(width), width, "")
+                return }
             if (id === "collapse-spaces") {
                 win.applyDepth2(id, qsTr("collapsed spaces"), 0, "")
                 return }
@@ -2301,6 +2530,19 @@ GlassWindow {
               id: "extract" },
             { label: qsTr("Check Brackets"), id: "brackets" },
             { label: qsTr("Detect Indentation"), id: "indent" },
+            { label: qsTr("Count Occurrences of Selection"),
+              id: "count-selection" },
+            { label: qsTr("Copy Numbers Found"), id: "copy-numbers" },
+            { label: qsTr("Copy Dates Found"), id: "copy-dates" },
+            { label: qsTr("Copy Character Codes"),
+              id: "char-codes" },
+            { separator: true },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Copy MD5 of Selection")
+                  : qsTr("Copy MD5 of Document"), id: "md5" },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Copy SHA-1 of Selection")
+                  : qsTr("Copy SHA-1 of Document"), id: "sha1" },
             { separator: true },
             { label: win.previewOpen ? qsTr("Hide Markdown Preview")
                                      : qsTr("Show Markdown Preview"),
@@ -2310,11 +2552,15 @@ GlassWindow {
               shortcut: "Ctrl+P" },
             { separator: true },
             { label: qsTr("Copy File Path"), id: "copy-path" },
+            { label: qsTr("Copy File Name"), id: "copy-name" },
+            { label: qsTr("Duplicate Tab"), id: "duplicate-tab" },
             { label: qsTr("Move Tab Left"), id: "tab-left",
               shortcut: "Ctrl+Shift+PageUp" },
             { label: qsTr("Move Tab Right"), id: "tab-right",
               shortcut: "Ctrl+Shift+PageDown" },
             { label: qsTr("Close Other Tabs"), id: "close-others" },
+            { label: qsTr("Close Tabs to the Left"),
+              id: "close-left" },
             { label: qsTr("Close Tabs to the Right"),
               id: "close-right" } ]
         onTriggered: function(index, id) {
@@ -2327,7 +2573,18 @@ GlassWindow {
             else if (id === "preview")
                 win.previewOpen = !win.previewOpen
             else if (id === "print") win.printDoc()
+            else if (id === "count-selection")
+                win.countSelectionOccurrences()
+            else if (id === "copy-numbers")
+                win.copyExtracted("numbers")
+            else if (id === "copy-dates") win.copyExtracted("dates")
+            else if (id === "char-codes") win.copyCharCodes()
+            else if (id === "md5") win.copyChecksum("md5", "MD5")
+            else if (id === "sha1") win.copyChecksum("sha1", "SHA-1")
             else if (id === "copy-path") win.copyPath()
+            else if (id === "copy-name") win.copyFileName()
+            else if (id === "duplicate-tab") win.duplicateTab()
+            else if (id === "close-left") win.closeTabsMode("left")
             else if (id === "tab-left") win.moveTab(-1)
             else if (id === "tab-right") win.moveTab(1)
             else if (id === "close-others") win.closeTabs(false)
@@ -2357,6 +2614,8 @@ GlassWindow {
             { label: qsTr("snake_case"), id: "identifier-snake" },
             { label: qsTr("kebab-case"), id: "identifier-kebab" },
             { label: qsTr("Slugify"), id: "slugify" },
+            { label: qsTr("Fold Accents to ASCII"),
+              id: "fold-accents" },
             { separator: true },
             { label: qsTr("HTML Escape / Unescape"), id: "html-escape" },
             { label: qsTr("JSON String Escape / Unescape"),
@@ -2373,7 +2632,10 @@ GlassWindow {
               id: "color-convert" },
             { label: qsTr("Evaluate Maths"), id: "math-eval" } ]
         onTriggered: function(index, id) {
-            if (id === "json-format" || id === "json-minify"
+            if (id === "fold-accents")
+                win.applyDepth3(id, qsTr("accents folded to ASCII"),
+                                0, "")
+            else if (id === "json-format" || id === "json-minify"
                     || id === "xml-format"
                     || id.indexOf("base64-") === 0
                     || id.indexOf("url-") === 0)
@@ -2622,6 +2884,12 @@ GlassWindow {
                               anchors.verticalCenter: parent.verticalCenter
                     onClicked: if (win.hashData)
                                    Doc.copyText(win.hashData.sha256) } }
+            Text { width: parent.width; elide: Text.ElideMiddle
+                   color: Theme.muted; font.family: Theme.monoFont
+                   font.pixelSize: Theme.callout
+                   text: win.hashData
+                       ? "MD5 " + win.hashData.md5
+                         + "\nSHA-1 " + win.hashData.sha1 : "" }
             Text { visible: win.selStatsData !== null
                    width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font

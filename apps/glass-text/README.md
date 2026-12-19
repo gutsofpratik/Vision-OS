@@ -310,3 +310,42 @@ lineHeight needs newer Qt; pre-existing, untouched file). Still missing: multi-c
 TextEdit surface has one cursor); VM session still owed for the
 portal chooser, runtime smoke and the print dialog against a
 real CUPS queue.
+
+Depth batch 4 (Dec 19, 2026): Transform gains Invert Case,
+Smart Title Case (minor words lowercase unless first/last/after
+a colon; acronyms and mixed-case words preserved), Capitalise
+Each Line, Split Sentences onto Lines (paragraph breaks kept;
+abbreviations like "Mr." split like any full stop — no sentence
+lexer), Insert Date, Insert ISO Timestamp, Insert 3 Lorem
+Paragraphs and Insert Password (16 characters from the system
+CSPRNG, all character classes, ambiguous 0/O/1/l/I excluded;
+the status bar names the length, never the password). Cleanup
+gains Remove Duplicate Paragraphs (trimmed comparison, first
+kept), Number Paragraphs, Make Bulleted List and Add Semicolons
+to Lines (blank/already-affixed lines skipped, re-running is a
+no-op), Strip Leading Whitespace, Trim Blank Lines at Edges,
+and Wrap at 80 / 100 Columns (same reflow engine as 72; the
+backend validates the column). Lines gains Sort by First Number
+ascending/descending (stable, unnumbered lines last both ways)
+and Go to 25% / 50% / 75% of Document (snaps to the line start).
+Convert gains Fold Accents to ASCII (case and spacing kept,
+unlike Slugify). Tools gains Count Occurrences of Selection
+(non-overlapping, case-insensitive like Find's default; refuses
+without a selection), Copy Numbers Found and Copy Dates Found
+(unique, document order; numbers glued to letters are
+identifiers and excluded, dates must be calendar-valid —
+ISO, day-first d/m/yyyy and d.m.yyyy, "19 Dec 2026",
+"Dec 19, 2026"), Copy Character Codes (selection, else the
+character at the cursor; one line per code point, capped at
+256 with truncation reported), Copy MD5 / SHA-1 of
+selection/document (Statistics sheet shows both too), Copy
+File Name, Duplicate Tab (fresh unused untitled path beside
+the original, dirty, bookmarks copied — the same path is never
+open twice) and Close Tabs to the Left (same dirty-refusal and
+reopen-stack rules as Close Other/Right). Pure logic in
+src/depth3.h; every edit op is one Undo step with no phantom
+step when unchanged. Verified: tests/run-depth3-test.sh 66/66.
+Still missing: multi-cursor/column selection (the TextEdit
+surface has one cursor); VM session still owed for the portal
+chooser, runtime smoke and the print dialog against a real
+CUPS queue.
