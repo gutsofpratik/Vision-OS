@@ -96,3 +96,17 @@ end-to-end burst on real hardware is unproven in this sandbox
 (no /dev/video, no QtMultimedia); backend compile was verified
 against stub Multimedia headers and qmllint against stub
 modules, both clean. Still missing: video recording, effects.
+
+Photo effects (Dec 19, 2026, app-depth pass): panel Capture gains
+Effect None/Mono/Sepia/Vivid (E cycles it). The effect is baked
+into the saved still on both capture routes — QImageCapture and
+the V4L2 fallback share the one save function, burst frames
+included — and the saved status names it ("Saved … (1280×720,
+Mono)"). Pixel maths lives in pure src/effects.h (BT.601 mono,
+classic sepia matrix, vivid = saturation ×1.35 + gentle contrast,
+alpha preserved, unknown names = no effect). Honest limit,
+labelled in the panel: the live preview stays unfiltered.
+Verified: tests/run-effects-test.sh 11/11 PASS (exact channel
+values, alpha, grey stability, identity cases). End-to-end on
+real hardware remains unproven in this sandbox (no /dev/video).
+Still missing: video recording.
