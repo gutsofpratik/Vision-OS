@@ -1097,3 +1097,72 @@ Team1InputPane shows only the 2 known baseline warnings
 hardware with a real USB gadget controller — presence
 detection is fixture-tested only, and no target-disk gadget
 is configured by this pass.
+
+## Dec 19, 2026 — pending toggles/checks wired (10 rows)
+
+Pending-detail rows 14 → 5 (detail mentions "backend pending"
+or "shell integration pending"). No fakes: missing tools fail
+with their names, writes settle on a re-read, and every row
+states what its backend does not do.
+
+- **Internet Accounts > Contacts / Notes checks** write a
+  vdirsyncer pair (CardDAV / CalDAV VJOURNAL) into
+  `~/.config/vdirsyncer/config` plus an hourly
+  `glass-dav-sync` user timer. The password is fetched from
+  the system keyring via secret-tool (never collected here);
+  first-run `vdirsyncer discover` is the user's, and the
+  status says so. Glass Contacts/Notes do not read the synced
+  folder yet — rows say that too. Missing vdirsyncer or
+  secret-tool fails before anything is written.
+- **Internet Accounts > Reminders check** writes the Glass
+  Calendar account: Calendar syncs VTODO with VEVENT, so
+  reminders sync there. Glass Reminders does not read them
+  yet and the row/status say so.
+- **Accessibility > Live captions** is a user service
+  (`glass-live-captions`) recording the default sink's
+  monitor in ~6s chunks with parec, transcribing on-device
+  with whisper-cli + a ggml model (shell dictation
+  convention) and showing each chunk as a replacing
+  notification. Captions lag by a chunk; missing
+  whisper-cli/model/parec/pactl/notify-send fails honestly.
+- **Accessibility > Head pointer** is eviacam autostart +
+  immediate launch; absent eviacam or no camera fails
+  honestly.
+- **AutoFill > Credit cards** writes the browser's own
+  switch: Firefox `extensions.formautofill.creditCards.enabled`
+  in each profile's user.js and Chromium/Chrome
+  `autofill.credit_card_enabled` in Preferences. No profile
+  found fails honestly; applies at next browser start. The
+  AutoFill summary now reads cards from the profiles.
+  Passkeys still have no consumer and stay pending.
+- **Backup > Exclude folders** is real detection: only
+  folders on their own Btrfs subvolume are left out of a
+  snapper root snapshot; the row lists the subvolume
+  mountpoints `/proc/mounts` reports. This was the last
+  `def="Backend pending"` info row.
+- **Advanced > Diagnostics & usage data** installs a weekly
+  timer writing a local report (system, failed units, recent
+  journal errors, disk/memory) to Documents/Vision
+  Diagnostics, first report immediately. Nothing is
+  uploaded; no sender exists and the row/summary say so.
+- **Family > Location sharing** (both rows) installs a
+  15-minute timer asking GeoClue (`geoclue-where-am-i`) for
+  a fix and writing `/var/lib/vision/family/<user>/location.json`
+  (shared directory created once via pkexec, file
+  world-readable) so other local accounts can read it. No
+  cloud family service; turning it off deletes the file.
+  Purchase/subscription sharing stay pending.
+
+Still honestly pending (5): fn-key picker, hold-Option
+tiling, AutoFill passkeys, family purchase sharing, family
+subscription sharing — no consumer/tool on Vision enforces
+any of them, so they keep their labels.
+Verification: tests/run-pending-wired-test.sh 34/34 (fixture
+profiles/mounts/camera/var tree, stateful systemctl stub,
+stub tools removed for absent-tool failures, vdirsyncer
+config + timer contents, shared location file, first
+diagnostics report); tests/run-pending-info-test.sh 30/30;
+qmllint on the three touched panes shows only baseline
+missing-import noise. Not verified on hardware with a real
+DAV server, camera, GeoClue fix or whisper model — those
+paths are stub/fixture-tested only.
