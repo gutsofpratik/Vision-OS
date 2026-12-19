@@ -26,7 +26,10 @@ Item {
     readonly property real _panelH:
         Math.min(root.sheetHeight, root.height - Theme.toolbarHeight - 24)
     signal cancelled()
-    visible: root._shown || panel.opacity > 0.01
+    // Shared alive gate: visible, backdrop Loader and the square
+    // strip each re-ran shown/opacity per slide frame.
+    readonly property bool _alive: root._shown || panel.opacity > 0.01
+    visible: root._alive
     anchors.fill: parent
     z: 18000
 
@@ -52,7 +55,7 @@ Item {
     // the panel itself stays (it hosts the caller's content slot).
     Loader {
         anchors.fill: parent
-        active: root.visible
+        active: root._alive
         sourceComponent: Item {
             Rectangle { anchors.fill: parent; color: Theme.backdrop
                         opacity: root._shown ? 1 : 0
@@ -84,7 +87,7 @@ Item {
                     : root._shown ? Theme.sheetInMs : Theme.sheetOutMs } }
         // Square off the top corners so the sheet reads as attached to
         // the toolbar, not floating: cover strip in panel colour.
-        Rectangle { visible: root.visible
+        Rectangle { visible: root._alive
                     anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.leftMargin: 1
                     anchors.right: parent.right; anchors.rightMargin: 1

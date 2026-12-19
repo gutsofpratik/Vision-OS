@@ -18,10 +18,11 @@ Rectangle {
     // Shared gates: prominent/focused each fed three bindings.
     readonly property bool _prominent: root.primary || root.danger
     readonly property bool _focused: root.activeFocus && root.enabled
+    readonly property bool _pressed: root.enabled && area.pressed
     implicitWidth: text.implicitWidth + 30; implicitHeight: Theme.buttonH
     radius: Theme.radiusButton
-    opacity: root.enabled && area.pressed ? 0.82 : 1
-    scale: area.pressed && root.enabled && !Theme.reduceMotion ? Theme.pressScale : 1
+    opacity: root._pressed ? 0.82 : 1
+    scale: root._pressed && !Theme.reduceMotion ? Theme.pressScale : 1
     color: !root.enabled ? (root._prominent ? Theme.disabledFill
                                                            : Theme.disabledCapsule)
          : root.danger ? Theme.danger

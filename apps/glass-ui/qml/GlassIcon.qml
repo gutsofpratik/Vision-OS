@@ -38,6 +38,7 @@ Item {
     readonly property string _glyph: IconMap.map[_effectiveName] || ""
     readonly property bool known: _visionOriginal || _glyph.length > 0
     readonly property bool _hasName: name.length > 0
+    readonly property bool _unknown: !known && _hasName
     // One box measure shared by weight choice + raster size (both
     // used to re-run Math.max(width, height) per resize tick).
     readonly property real _box: Math.max(width, height)
@@ -60,8 +61,10 @@ Item {
                          "- add it to assets/system-icons/phosphor/manifest.json")
         }
     }
-    onNameChanged: root._warnUnknown()
-    Component.onCompleted: root._warnUnknown()
+    // Guard inline: known icons (nearly all, hundreds at startup)
+    // skip the function call entirely.
+    onNameChanged: if (root._unknown) root._warnUnknown()
+    Component.onCompleted: if (root._unknown) root._warnUnknown()
 
     readonly property int _raster: Math.max(32,
         Math.ceil(root._box * 2 / 16) * 16)
@@ -102,7 +105,7 @@ Item {
     // for every known icon too.
     Loader {
         anchors.fill: parent
-        active: !root.known && root._hasName
+        active: root._unknown
         sourceComponent: Rectangle {
             color: "transparent"
             border.color: "#ff00ff"; border.width: 2

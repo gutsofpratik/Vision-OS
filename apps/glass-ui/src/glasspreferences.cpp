@@ -38,11 +38,14 @@ GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
     // bool or "true"/"false" string depending on the row kind.
     const QVariant ic = s.value(
         kIncreaseContrast, false);
-    // toString() once: it allocated a fresh QString per compare.
-    const QString icText = ic.toString();
-    m_increaseContrast = ic.toBool()
-        || icText == QLatin1String("true")
-        || icText == QLatin1String("1");
+    // String form only when the bool read is false (the common
+    // bool-stored case allocated a QString for nothing).
+    m_increaseContrast = ic.toBool();
+    if (!m_increaseContrast) {
+        const QString icText = ic.toString();
+        m_increaseContrast = icText == QLatin1String("true")
+            || icText == QLatin1String("1");
+    }
 }
 GlassPreferences::~GlassPreferences() { if (m_dirtyKeys) writeNow(); }
 // Slider drags (glassAlpha) fire setters per tick; writing QSettings

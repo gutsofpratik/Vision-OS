@@ -45,9 +45,9 @@ button tree (first open), GlassWindow fullscreen edge-reveal strips
 and the eight resize MouseAreas (only while resizing is possible),
 GlassSlider value bubble, sheet/popover/menu shadows, and per-control
 focus rings, badges, placeholders, detail/subtitle lines and specular
-strips. GlassIcon's MultiEffect shader exists only when tinting is
-needed (white/unknown icons carry none); GlassChevron uses the shared
-cached SVG caret instead of a per-instance Canvas FBO. Next batch:
+strips. GlassIcon tinting is a cached SVG text swap (no shader:
+MultiEffect rendered nothing under the software RHI backend);
+GlassChevron uses the shared cached SVG caret instead of a per-instance Canvas FBO. Next batch:
 dead Team8Motion type removed from the module (zero consumers; its
 spring lives on as GlassSpring), GlassSpring's FrameAnimation clock
 is created only while a spring runs, GlassWindow entrance/exit

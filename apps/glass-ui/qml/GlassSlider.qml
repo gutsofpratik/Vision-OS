@@ -91,10 +91,6 @@ Item {
     property string _a11yText: ""
     property real _a11yShown: NaN
     readonly property real _decFactor: Math.pow(10, slider.decimals)
-    function _format(v) {
-        var shown = slider._percent ? v * 100 : v
-        return shown.toFixed(slider.decimals) + slider.suffix
-    }
     function _refreshA11y() {
         var shown = slider._percent ? slider.value * 100 : slider.value
         var rounded = (shown < 0 ? -1 : 1)
@@ -104,7 +100,9 @@ Item {
         if (key === slider._a11yShown)
             return
         slider._a11yShown = key
-        slider._a11yText = slider._format(slider.value)
+        // Format from the already-computed shown value: the old
+        // _format() re-ran the percent multiply per refresh.
+        slider._a11yText = shown.toFixed(slider.decimals) + slider.suffix
     }
     function _setValue(v, fromDrag) {
         v = Math.max(slider.from, Math.min(slider.to, v))
@@ -262,7 +260,10 @@ Item {
             slider.forceActiveFocus()
             slider._dragging = true
             slider._thumbScale.setTarget(1.08)
-            slider._bubbleO.response = 0.10
+            // Guarded: writing response re-derives the spring's
+            // omega/zeta constants even when unchanged.
+            if (slider._bubbleO.response !== 0.10)
+                slider._bubbleO.response = 0.10
             slider._bubbleO.setTarget(1)
             slider._dragTo(mouse.x)
         }
@@ -270,26 +271,23 @@ Item {
             if (pressed)
                 slider._dragTo(mouse.x)
         }
-        onReleased: {
-            slider._dragging = false
-            slider._detentHeld = NaN
-            slider._thumbScale.setTarget(1)
-            slider._bubbleO.response = 0.14
-            slider._bubbleO.setTarget(0)
-        }
-        onCanceled: {
-            slider._dragging = false
-            slider._detentHeld = NaN
-            slider._thumbScale.setTarget(1)
-            slider._bubbleO.response = 0.14
-            slider._bubbleO.setTarget(0)
-        }
+        onReleased: slider._endDrag()
+        onCanceled: slider._endDrag()
         onWheel: wheel => {
             if (!slider.enabled)
                 return
             var dir = wheel.angleDelta.y > 0 ? 1 : -1
             slider._setValue(slider.value + dir * slider._step, false)
         }
+    }
+    // Release/cancel shared tail (was duplicated verbatim).
+    function _endDrag() {
+        slider._dragging = false
+        slider._detentHeld = NaN
+        slider._thumbScale.setTarget(1)
+        if (slider._bubbleO.response !== 0.14)
+            slider._bubbleO.response = 0.14
+        slider._bubbleO.setTarget(0)
     }
     function _dragTo(mx) {
         if (!slider.enabled) return
@@ -312,10 +310,11 @@ Item {
                 v = slider._detentHeld
         }
         if (isNaN(slider._detentHeld)) {
-            for (var i = 0; i < slider.detents.length; ++i) {
-                if (Math.abs(v - slider.detents[i]) * pxPerUnit <= 3) {
-                    slider._detentHeld = slider.detents[i]
-                    v = slider.detents[i]
+            var detents = slider.detents
+            for (var i = 0; i < detents.length; ++i) {
+                if (Math.abs(v - detents[i]) * pxPerUnit <= 3) {
+                    slider._detentHeld = detents[i]
+                    v = detents[i]
                     break
                 }
             }

@@ -12,13 +12,15 @@ Rectangle {
     readonly property bool isSidebarItem: true
     readonly property bool _hasIcon: root.icon.length > 0
     readonly property bool _hasBadge: root.badge.length > 0
+    // Shared hot gate for the selected-pill colour (hover or press).
+    readonly property bool _hot: area.containsMouse || area.pressed
     // Right-click for GlassContextMenu call sites; x/y are window
     // coordinates, ready for menu.openAt(x, y). Left click unchanged.
     signal rightClicked(real x, real y)
     width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
     color: root.selected
-         ? ((area.containsMouse || area.pressed) ? Theme.sidebarSelectionHover
-                                                 : Theme.sidebarSelection)
+         ? (root._hot ? Theme.sidebarSelectionHover
+                      : Theme.sidebarSelection)
          : (area.pressed ? Theme.sidebarSelection
             : area.containsMouse ? Theme.hover : "transparent")
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -33,8 +35,9 @@ Rectangle {
         if (!root.parent) return
         var first = null, last = null, prev = null, next = null
         var seenSelf = false
-        for (var i = 0; i < root.parent.children.length; ++i) {
-            var c = root.parent.children[i]
+        var kids = root.parent.children
+        for (var i = 0; i < kids.length; ++i) {
+            var c = kids[i]
             if (!c.isSidebarItem || !c.visible) continue
             if (!first) first = c
             last = c

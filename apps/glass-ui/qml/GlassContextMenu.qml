@@ -97,11 +97,12 @@ Item {
                  : (Window.window ? Window.window.width : 0)
         const rh = root.height > 0 ? root.height
                  : (Window.window ? Window.window.height : 0)
-        root._panelX = Math.max(4, Math.min(x, rw - menuWidth - 4))
-        root._panelY = Math.max(4, Math.min(y, rh - menuHeight - 4))
+        const mw = root.menuWidth, mh = root.menuHeight
+        root._panelX = Math.max(4, Math.min(x, rw - mw - 4))
+        root._panelY = Math.max(4, Math.min(y, rh - mh - 4))
         // Scale out of the corner nearest the requested anchor point.
-        const right = x > root._panelX + menuWidth / 2
-        const bottom = y > root._panelY + menuHeight / 2
+        const right = x > root._panelX + mw / 2
+        const bottom = y > root._panelY + mh / 2
         root._panelOrigin = bottom
             ? (right ? Item.BottomRight : Item.BottomLeft)
             : (right ? Item.TopRight : Item.TopLeft)
@@ -117,11 +118,14 @@ Item {
         return !!e && !e.separator && e.enabled !== false
     }
     function move(dir) {
-        const len = root.model.length
+        const m = root.model, len = m.length
         let i = root.currentIndex
         for (let n = 0; n < len; ++n) {
             i = (i + dir + len) % len
-            if (root.entryEnabled(i)) { root.currentIndex = i; return }
+            const e = m[i]
+            if (e && !e.separator && e.enabled !== false) {
+                root.currentIndex = i; return
+            }
         }
     }
     function activate(i) {
@@ -152,9 +156,12 @@ Item {
         } else if (event.text.length === 1) { // type-select
             const ch = event.text.toLowerCase()
             const firsts = root._metrics.firsts
-            for (let n = 1; n <= root.model.length; ++n) {
-                const i = (root.currentIndex + n) % root.model.length
-                if (root.entryEnabled(i) && firsts[i] === ch) {
+            const m = root.model, len = m.length
+            for (let n = 1; n <= len; ++n) {
+                const i = (root.currentIndex + n) % len
+                const e = m[i]
+                if (e && !e.separator && e.enabled !== false
+                        && firsts[i] === ch) {
                     root.currentIndex = i; break
                 }
             }
@@ -248,6 +255,13 @@ Item {
                     readonly property bool hasTail: !row._sep
                         && (row._hasShortcut
                             || (!row.enabledRow && row._hasWhy))
+                    // One compare per row per hover move: highlight,
+                    // check, glyph, label and tail bindings each
+                    // re-ran currentIndex === index (5N evaluations
+                    // with Theme reads) on every highlight move;
+                    // now only the two flipping rows restyle.
+                    readonly property bool _current:
+                        root.currentIndex === row.index
                     // Row parts that most rows never show (separator,
                     // checkmark, glyph, shortcut tail) are Loader-
                     // built only for rows that actually have them:
@@ -264,8 +278,7 @@ Item {
                     Rectangle { // hover / keyboard highlight: only the
                         // current row's rect is visible at all (every
                         // row used to render a transparent rect).
-                        visible: row.enabledRow
-                                 && root.currentIndex === row.index
+                        visible: row.enabledRow && row._current
                         anchors.fill: parent
                         anchors.leftMargin: 5; anchors.rightMargin: 5
                         radius: 6
@@ -278,8 +291,7 @@ Item {
                         sourceComponent: GlassIcon {
                             anchors.fill: parent
                             name: "check"
-                            color: root.currentIndex === row.index
-                                   ? Theme.accentInk : Theme.text
+                            color: row._current ? Theme.accentInk : Theme.text
                         }
                     }
                     Loader { // glyph column (optional, muted, fixed width)
@@ -291,8 +303,8 @@ Item {
                             font.family: Theme.font
                             font.pixelSize: Theme.subhead
                             opacity: row.enabledRow ? 1 : 0.6
-                            color: root.currentIndex === row.index
-                                   && row.enabledRow ? Theme.accentInk : Theme.muted
+                            color: row._current && row.enabledRow
+                                   ? Theme.accentInk : Theme.muted
                         }
                     }
                     Text {
@@ -306,7 +318,7 @@ Item {
                         text: row._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         opacity: row.enabledRow ? 1 : 0.6
-                        color: root.currentIndex === row.index && row.enabledRow
+                        color: row._current && row.enabledRow
                                ? Theme.accentInk
                                : (row._danger ? Theme.danger : Theme.text)
                     }
@@ -319,8 +331,8 @@ Item {
                             font.family: Theme.font
                             font.pixelSize: Theme.callout
                             opacity: row.enabledRow ? 1 : 0.85
-                            color: root.currentIndex === row.index
-                                   && row.enabledRow ? Theme.accentInk : Theme.muted
+                            color: row._current && row.enabledRow
+                                   ? Theme.accentInk : Theme.muted
                         }
                     }
                     MouseArea {

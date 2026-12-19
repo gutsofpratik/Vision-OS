@@ -5,6 +5,8 @@ Rectangle {
     property string placeholder: ""
     readonly property bool _hasPlaceholder: root.placeholder.length > 0
     readonly property bool _empty: input.text.length === 0
+    readonly property bool _showPlaceholder:
+        root._empty && root._hasPlaceholder
     signal accepted()
     // Edit-menu compat (Team7 polish8): GlassWindow's Edit fallback
     // calls these on the focused item; forward to the inner input.
@@ -27,7 +29,7 @@ Rectangle {
     // Placeholder is a plain Text toggled by visible: the Loader
     // version destroyed/recreated it on every empty<->typed flip
     // (search fields hit that per clear), for one Text object.
-    Text { visible: root._empty && root._hasPlaceholder
+    Text { visible: root._showPlaceholder
            anchors.left: parent.left; anchors.leftMargin: Theme.space10
            anchors.right: parent.right; anchors.rightMargin: Theme.space10
            anchors.verticalCenter: parent.verticalCenter

@@ -116,28 +116,31 @@ Window {
     function _publishMenu() {
         if (win._publishQueued) return
         win._publishQueued = true
-        Qt.callLater(function() {
-            win._publishQueued = false
-            if (!win.active) return
-            if (win._idAppId !== win.appId || win._idAppName !== win.appName
-                    || win._idTitle !== win.title) {
-                win._idAppId = win.appId
-                win._idAppName = win.appName
-                win._idTitle = win.title
-                win._idCache = win.appId !== "" ? win.appId
-                    : "org.glassos." + (win.title || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
-                win._nameCache = win.appName !== "" ? win.appName
-                                                    : (win.title || "App")
-            }
-            var id = win._idCache
-            var name = win._nameCache
-            if (win._menusRef !== win.appMenus) {
-                win._menusRef = win.appMenus
-                win._menusJson = win.appMenus ? JSON.stringify(win.appMenus) : ""
-            }
-            GlassAppMenu.publishFocused(id, name, win.title, win._menusJson,
-                win.canBack, win.canUndo, win.canRedo)
-        })
+        // Named function, not a fresh closure: canUndo flips while
+        // typing queue a publish per frame.
+        Qt.callLater(win._doPublish)
+    }
+    function _doPublish() {
+        win._publishQueued = false
+        if (!win.active) return
+        if (win._idAppId !== win.appId || win._idAppName !== win.appName
+                || win._idTitle !== win.title) {
+            win._idAppId = win.appId
+            win._idAppName = win.appName
+            win._idTitle = win.title
+            win._idCache = win.appId !== "" ? win.appId
+                : "org.glassos." + (win.title || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+            win._nameCache = win.appName !== "" ? win.appName
+                                                : (win.title || "App")
+        }
+        var id = win._idCache
+        var name = win._nameCache
+        if (win._menusRef !== win.appMenus) {
+            win._menusRef = win.appMenus
+            win._menusJson = win.appMenus ? JSON.stringify(win.appMenus) : ""
+        }
+        GlassAppMenu.publishFocused(id, name, win.title, win._menusJson,
+            win.canBack, win.canUndo, win.canRedo)
     }
     onActiveChanged: if (win.active) win._publishMenu()
     // Standard menu actions every app gets for free (compat layer):
@@ -427,6 +430,10 @@ Window {
                 GradientStop { position: 0.45; color: "transparent" } } } }
     // --- Rounded corners + hairline + inner shade (normal state) -------
     Rectangle {
+        // Invisible in maximise/fullscreen (radius 0, border 0):
+        // visible:false drops the full-screen scene node there
+        // instead of repainting a transparent rect per resize.
+        visible: win.chromeActive
         anchors.fill: parent; z: 99990; color: "transparent"
         radius: win._chromeRadius
         border.color: win.active ? Theme.hairline : Theme.separator

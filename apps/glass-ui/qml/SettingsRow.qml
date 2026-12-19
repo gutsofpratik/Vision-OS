@@ -14,8 +14,9 @@ Item {
         if (!item) return null
         if (item.activeFocusOnTab && item.visible && item.enabled !== false)
             return item
-        for (var i = 0; i < item.children.length; ++i) {
-            var hit = root._firstFocusable(item.children[i])
+        var kids = item.children
+        for (var i = 0; i < kids.length; ++i) {
+            var hit = root._firstFocusable(kids[i])
             if (hit) return hit
         }
         return null
@@ -24,8 +25,9 @@ Item {
         if (!root.parent) return
         // Single pass, no row array alloc per arrow key.
         var prev = null, next = null, seenSelf = false
-        for (var i = 0; i < root.parent.children.length; ++i) {
-            var c = root.parent.children[i]
+        var kids = root.parent.children
+        for (var i = 0; i < kids.length; ++i) {
+            var c = kids[i]
             if (!c.isSettingsRow || !c.visible) continue
             if (c === root) seenSelf = true
             else if (!seenSelf) prev = c

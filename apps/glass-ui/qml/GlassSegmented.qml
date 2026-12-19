@@ -54,6 +54,7 @@ Rectangle {
         ? Math.max(0, seg.width - 8) / Math.max(1, seg._count) : 0
     property bool _dragging: false
     property real _dragX: 0
+    property real _dragPillW: 0 // pill width is fixed during a drag
     property int _hoverIndex: -1
 
     // Pill geometry bound to the springs (drag jumpTo drives it
@@ -112,10 +113,11 @@ Rectangle {
         // bindings to cell.selected / cell.modelData.label
         // corrupt the heap on Qt 6.4 unbound inline components
         // (bisected; see DESIGN_ALIGNMENT_ALL.md §9).
+        var optLabel = seg.options[i].label
         var label = item.children[0]
         if (label) {
-            if (label.text !== seg.options[i].label)
-                label.text = seg.options[i].label
+            if (label.text !== optLabel)
+                label.text = optLabel
             // Guarded assignments: _syncCells runs in bursts (resize,
             // theme flip) and rewriting font.weight/opacity/width
             // with the same value still invalidates text layout.
@@ -136,8 +138,8 @@ Rectangle {
             if (label.opacity !== labelOpacity)
                 label.opacity = labelOpacity
         }
-        if (item.Accessible.name !== seg.options[i].label)
-            item.Accessible.name = seg.options[i].label
+        if (item.Accessible.name !== optLabel)
+            item.Accessible.name = optLabel
         if (item.Accessible.selected !== item.selected)
             item.Accessible.selected = item.selected
         var cellW = seg.equalWidths ? seg._cellWidth
@@ -353,6 +355,7 @@ Rectangle {
             pressX = mouse.x
             seg._dragging = false
             seg._dragX = pill.x
+            seg._dragPillW = pill.width
             seg._hoverIndex = seg._indexAt(mouse.x)
             seg._syncHover()
         }
@@ -368,13 +371,15 @@ Rectangle {
                 return
             }
             if (!seg._dragging && Math.abs(mouse.x - pressX) > 4
-                    && mouse.x >= pill.x && mouse.x <= pill.x + pill.width) {
+                    && mouse.x >= pill.x
+                    && mouse.x <= pill.x + seg._dragPillW) {
                 seg._dragging = true
                 seg._syncHover()
             }
             if (seg._dragging) {
                 // Pill tracks 1:1, clamped inside the capsule.
-                var nx = Math.max(4, Math.min(seg.width - 4 - pill.width,
+                var nx = Math.max(4, Math.min(
+                    seg.width - 4 - seg._dragPillW,
                     seg._dragX + (mouse.x - pressX)))
                 seg._pillX.jumpTo(nx)
             }
@@ -393,7 +398,7 @@ Rectangle {
                 // Snap to nearest segment centre; commit if changed.
                 // Equal widths: nearest centre is arithmetic (same
                 // floor as _indexAt, clamped), no delegate walk.
-                var centre = pill.x + pill.width / 2
+                var centre = pill.x + seg._dragPillW / 2
                 if (seg.equalWidths && seg._cellWidth > 0) {
                     seg._select(Math.max(0, Math.min(seg._count - 1,
                         Math.floor((centre - 4) / seg._cellWidth))))

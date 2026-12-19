@@ -28,10 +28,15 @@ QtObject {
     readonly property real _epsVel: spring.epsilon * 8
     readonly property bool _critical: Math.abs(_zeta - 1) < 1e-6
     readonly property real _zw: _zeta * _omega
-    readonly property real _wd: _omega * Math.sqrt(Math.max(0, 1 - _zeta * _zeta))
+    // Branch constants only compute their sqrt in the branch that
+    // uses them: critical chrome springs (the common case) paid
+    // both sqrts on every response/damping change.
+    readonly property real _wd: _zeta < 1
+        ? _omega * Math.sqrt(1 - _zeta * _zeta) : 0
     // Over-damped roots cached like _zw/_wd: step() recomputed the
     // discriminant + both roots on every frame of the branch.
-    readonly property real _disc: Math.sqrt(Math.max(0, _zeta * _zeta - 1))
+    readonly property real _disc: _zeta > 1
+        ? Math.sqrt(_zeta * _zeta - 1) : 0
     readonly property real _r1: -_omega * (_zeta - _disc)
     readonly property real _r2: -_omega * (_zeta + _disc)
 
@@ -40,14 +45,19 @@ QtObject {
             spring.jumpTo(newTarget)
             return
         }
-        spring.target = newTarget
-        if (initialVelocity !== undefined)
-            spring.velocity = initialVelocity
-        if (Math.abs(spring.value - spring.target) <= spring.epsilon
-                && Math.abs(spring.velocity) <= spring._epsVel) {
+        // Settled check before writing target/velocity: a retarget
+        // onto the current value used to notify target bindings,
+        // then jumpTo notified them again with the same value.
+        var vel = initialVelocity !== undefined
+                ? initialVelocity : spring.velocity
+        if (Math.abs(spring.value - newTarget) <= spring.epsilon
+                && Math.abs(vel) <= spring._epsVel) {
             spring.jumpTo(newTarget)
             return
         }
+        spring.target = newTarget
+        if (initialVelocity !== undefined)
+            spring.velocity = initialVelocity
         spring._running = true
         spring._syncClock()
     }
@@ -98,13 +108,13 @@ QtObject {
             x = c1 * e1 + c2 * e2
             vel = c1 * r1 * e1 + c2 * r2 * e2
         } else {
-            var wd = spring._wd
-            var decay = Math.exp(-spring._zw * t)
+            var wd = spring._wd, zw = spring._zw
+            var decay = Math.exp(-zw * t)
             var cos = Math.cos(wd * t), sin = Math.sin(wd * t)
-            var k = (v0 + spring._zw * x0) / wd
+            var k = (v0 + zw * x0) / wd
             x = decay * (x0 * cos + k * sin)
-            vel = decay * ((k * wd - spring._zw * x0) * cos
-                           - (x0 * wd + spring._zw * k) * sin)
+            vel = decay * ((k * wd - zw * x0) * cos
+                           - (x0 * wd + zw * k) * sin)
         }
         if (Math.abs(x) <= epsilon && Math.abs(vel) <= epsVel) {
             spring.velocity = 0

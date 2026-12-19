@@ -97,11 +97,14 @@ Row {
             readonly property string _g: dot.modelData.g
             readonly property string _name: dot.modelData.name
             readonly property bool dotEnabled: dot.index !== 2 || root.zoomEnabled
+            // Shared live gate: glyph/colour each re-ran
+            // windowActive && dotEnabled per hover/active flip.
+            readonly property bool _live: root.windowActive
+                                          && dot.dotEnabled
             readonly property bool _glyphOn: (root.clusterHover
-                        || dot.activeFocus) && root.windowActive
-                        && dot.dotEnabled
+                        || dot.activeFocus) && dot._live
             width: 12; height: 12; radius: 6
-            color: root.windowActive && dot.dotEnabled ? dot._c : Theme.off
+            color: dot._live ? dot._c : Theme.off
             border.color: Theme.hairline; border.width: 1
             scale: area.pressed && dot.dotEnabled && !Theme.reduceMotion ? 0.88 : 1
             Behavior on scale { enabled: !Theme.reduceMotion
@@ -159,12 +162,12 @@ Row {
         width: 12; height: 12
         sourceComponent: Rectangle {
         id: fsDot
+        readonly property bool _live: root.windowActive
+                                      && root.fullScreenEnabled
         readonly property bool _glyphOn: (root.clusterHover
-                    || fsDot.activeFocus) && root.windowActive
-                    && root.fullScreenEnabled
+                    || fsDot.activeFocus) && fsDot._live
         width: 12; height: 12; radius: 6
-        color: root.windowActive && root.fullScreenEnabled
-               ? Theme.accent : Theme.off
+        color: fsDot._live ? Theme.accent : Theme.off
         border.color: Theme.hairline; border.width: 1
         scale: fsArea.pressed && root.fullScreenEnabled
                && !Theme.reduceMotion ? 0.88 : 1

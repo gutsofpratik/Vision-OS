@@ -37,7 +37,10 @@ Item {
     // (and the Loader itself) outlive the exit fade, then destroy.
     readonly property real _panelOpacity:
         dialogLoader.item ? dialogLoader.item.panelOpacity : 0
-    visible: root._shown || root._panelOpacity > 0.01
+    // Shared alive gate: visible + Loader active each re-ran the
+    // same shown/opacity test per fade frame.
+    readonly property bool _alive: root._shown || root._panelOpacity > 0.01
+    visible: root._alive
     anchors.fill: parent
     z: 20000
 
@@ -70,13 +73,15 @@ Item {
     Loader {
         id: dialogLoader
         anchors.fill: parent
-        active: root._shown || root._panelOpacity > 0.01
+        active: root._alive
         sourceComponent: Item {
             id: surface
             readonly property real panelOpacity: panel.opacity
             // Entrance from a freshly built tree: start hidden, flip
             // _entered next frame so opacity/scale Behaviors run.
             property bool _entered: false
+            // Shared in gate for backdrop/panel opacity + scale.
+            readonly property bool _in: root._shown && surface._entered
             Component.onCompleted: Qt.callLater(function() {
                 surface._entered = true
             })
@@ -94,7 +99,7 @@ Item {
                          Math.max(160, root.height - 40))
 
             Rectangle { anchors.fill: parent; color: Theme.backdrop
-                        opacity: root._shown && surface._entered ? 1 : 0
+                        opacity: surface._in ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
                         MouseArea { anchors.fill: parent; enabled: root._shown
                                     onClicked: confirmBtn.forceActiveFocus() } }
@@ -108,8 +113,8 @@ Item {
                 height: surface._panelH; radius: Theme.radiusDialog
                 color: root.panelColor
                 border.color: Theme.hairline; border.width: 1
-                opacity: root._shown && surface._entered ? 1 : 0
-                scale: (root._shown && surface._entered) || Theme.reduceMotion
+                opacity: surface._in ? 1 : 0
+                scale: surface._in || Theme.reduceMotion
                        ? 1 : Theme.dialogScaleFrom
                 Behavior on opacity { NumberAnimation {
                     duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs

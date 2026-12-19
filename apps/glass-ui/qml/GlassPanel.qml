@@ -28,6 +28,10 @@ Rectangle {
         sourceComponent: Rectangle {
             anchors.fill: parent; anchors.margins: 1
             radius: root._innerRadius
+            // Inner glow ring is this rect's own border (was a
+            // separate transparent Rectangle at identical geometry
+            // per panel -- Settings/CC carry dozens of panels).
+            border.width: 1; border.color: Theme.innerGlow
             gradient: Gradient {
                 GradientStop { position: 0.0
                     color: Theme.glassSheenTop }
@@ -35,10 +39,6 @@ Rectangle {
                 GradientStop { position: 1.0
                     color: Theme.glassShadeBottom }
             }
-            Rectangle { anchors.fill: parent
-                                radius: root._innerRadius
-                color: "transparent"
-                border.width: 1; border.color: Theme.innerGlow }
             Rectangle { anchors.top: parent.top
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.leftMargin: root._rimInset

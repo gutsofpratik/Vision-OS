@@ -40,14 +40,15 @@ Item {
         root._deferTries = 0
         const p = anchor.mapToItem(root, 0, 0)
         const cx = p.x + anchor.width / 2
-        root.arrowAbove = (p.y + anchor.height + panel.height + 16 <= root.height)
-        panel.x = Math.max(6, Math.min(cx - panel.width / 2,
-                                       root.width - panel.width - 6))
+        const pw = panel.width, ph = panel.height
+        root.arrowAbove = (p.y + anchor.height + ph + 16 <= root.height)
+        panel.x = Math.max(6, Math.min(cx - pw / 2,
+                                       root.width - pw - 6))
         panel.y = root.arrowAbove ? p.y + anchor.height + 10
-                                  : Math.max(6, p.y - panel.height - 10)
+                                  : Math.max(6, p.y - ph - 10)
         arrow.x = Math.max(panel.x + 14,
-                           Math.min(cx - 7, panel.x + panel.width - 28))
-        arrow.y = root.arrowAbove ? panel.y - 6 : panel.y + panel.height - 8
+                           Math.min(cx - 7, panel.x + pw - 28))
+        arrow.y = root.arrowAbove ? panel.y - 6 : panel.y + ph - 8
         root._shown = true
         root.forceActiveFocus()
     }

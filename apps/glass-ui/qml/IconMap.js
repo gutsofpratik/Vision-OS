@@ -47,11 +47,18 @@ var map = {
 // list of 100 muted icons reads each SVG once.
 var _tintCache = {};
 var _tintCount = 0;
+// Single-entry memo: lists rebind the same glyph+tint row after
+// row; identity hit skips the key concat + hash lookup entirely.
+var _lastUrl = "", _lastHex = "", _lastOut = "";
 function tintedSource(url, hex) {
+    if (url === _lastUrl && hex === _lastHex)
+        return _lastOut;
     var key = url + "|" + hex;
     var hit = _tintCache[key];
-    if (hit !== undefined)
+    if (hit !== undefined) {
+        _lastUrl = url; _lastHex = hex; _lastOut = hit;
         return hit;
+    }
     var out = url;
     try {
         var xhr = new XMLHttpRequest();
@@ -69,5 +76,6 @@ function tintedSource(url, hex) {
     if (_tintCount >= 512) { _tintCache = {}; _tintCount = 0; }
     _tintCache[key] = out;
     _tintCount++;
+    _lastUrl = url; _lastHex = hex; _lastOut = out;
     return out;
 }
