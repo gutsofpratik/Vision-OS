@@ -481,3 +481,20 @@ large cards share the same edge light. Capsule radii that are
 exactly half their height stay literal geometry. Not verified
 here: qmllint/compositor look (no Qt6 tool in sandbox) --
 owed on Arch/VM, as for the rest of the shell.
+
+Broken-icon polish (Dec 19, 2026): one resolver for every shell
+icon -- Apps.resolveIconName covers all freedesktop contexts
+(apps/places/devices/mimes/actions/categories/status/preferences/
+emblems), XDG data dirs, MacTahoe -> hicolor/flatpak -> breeze,
+scalable before fixed sizes. Notification app_icon names resolve
+through it (bell only when truly unresolved); Dock Apps cell and
+Downloads/Trash stacks use it instead of hard-coded theme paths.
+Menu-bar semantics fixed: Display = monitor glyph (not brightness
+sun), Nearby = broadcast arcs (not share nodes), VPN pill gains a
+shield glyph, backup tooltip says Backup. Search calculator rows
+get a calculator glyph; weather widget icon follows the saved
+condition (storm/snow/rain/cloud/sun, cloud when empty). Unknown
+SystemIcon names warn in dev and draw a warning glyph, never a
+quiet ring. Gaps: Phosphor system-symbol adoption (research spec)
+and real-session icon proof on Pratik's VM still owed; redo state
+still has no canRedo backend signal.
