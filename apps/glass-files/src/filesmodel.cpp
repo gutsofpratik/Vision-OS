@@ -679,6 +679,46 @@ int FilesModel::rowForPath(const QString& path) const {
         if (m_entries.at(i).absoluteFilePath() == path) return i;
     return -1;
 }
+QVariantList FilesModel::groupSections() const {
+    QVariantList out;
+    if (m_entries.isEmpty()) return out;
+    if (m_groupBy == QStringLiteral("none")) {
+        out << QVariantMap{{QStringLiteral("label"), QString()},
+                           {QStringLiteral("start"), 0},
+                           {QStringLiteral("count"),
+                            int(m_entries.size())}};
+        return out;
+    }
+    const QDateTime now = QDateTime::currentDateTime();
+    QString label;
+    int start = 0;
+    for (int i = 0; i <= m_entries.size(); ++i) {
+        const QString next = i < m_entries.size()
+            ? groupLabelFor(m_entries.at(i), now) : QString();
+        if (i == 0) { label = next; continue; }
+        if (i == m_entries.size() || next != label) {
+            out << QVariantMap{{QStringLiteral("label"), label},
+                               {QStringLiteral("start"), start},
+                               {QStringLiteral("count"), i - start}};
+            label = next; start = i;
+        }
+    }
+    return out;
+}
+QVariantMap FilesModel::entryForRow(int row) const {
+    QVariantMap m;
+    if (row < 0 || row >= m_entries.size()) return m;
+    const QFileInfo& fi = m_entries.at(row);
+    m[QStringLiteral("name")] = fi.fileName();
+    m[QStringLiteral("path")] = fi.absoluteFilePath();
+    m[QStringLiteral("isDir")] = fi.isDir();
+    m[QStringLiteral("isImage")] =
+        !fi.isDir() && isImageSuffix(fi.suffix());
+    m[QStringLiteral("suffix")] = fi.suffix();
+    m[QStringLiteral("kind")] = kindOf(fi);
+    m[QStringLiteral("tags")] = readTags(fi.absoluteFilePath());
+    return m;
+}
 void FilesModel::sortByGroupOnly() {
     // Recents keeps recency order within each group; only the
     // group order is imposed (stable sort), or headers would
