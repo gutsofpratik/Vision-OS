@@ -210,7 +210,7 @@ Rectangle {
                 Rectangle { width: 7; height: 7; radius: 3.5
                             anchors.verticalCenter: parent.verticalCenter
                             visible: root.item.urgency !== 1
-                            color: root.item.urgency >= 2 ? "#ff453a" : Theme.muted }
+                            color: root.item.urgency >= 2 ? Theme.danger : Theme.muted }
                 // Differentiate without colour: urgency is words,
                 // not only a red/grey dot.
                 Text { visible: Theme.differentiateWithoutColour
