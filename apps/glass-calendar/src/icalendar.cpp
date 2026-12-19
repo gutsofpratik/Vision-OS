@@ -248,12 +248,9 @@ QString serialize(const Calendar& cal) {
 }
 
 
-// Resolve a TZID name to a real zone. IANA names resolve through
-// Qt's tzdata; a leading "/" (some producers) is stripped, and the
-// common Windows zone names Outlook writes map to their IANA
-// equivalents. Anything else stays invalid: the wall time is then
-// kept as-is and the name preserved verbatim -- never guessed.
-static QTimeZone resolveZone(const QString& tzid) {
+// See icalendar.h. Anything unrecognised stays invalid: the wall
+// time is then kept as-is and the name preserved verbatim.
+QTimeZone resolveTimeZone(const QString& tzid) {
     QString name = tzid.trimmed();
     if (name.startsWith(QLatin1Char('/'))) name = name.mid(1);
     if (name.isEmpty()) return {};
@@ -315,7 +312,7 @@ DateTimeValue parseDateTime(const Property& prop) {
         out.tzid = QStringLiteral("UTC");
     } else {
         out.tzid = prop.params.value(QStringLiteral("TZID"));
-        const QTimeZone zone = resolveZone(out.tzid);
+        const QTimeZone zone = resolveTimeZone(out.tzid);
         if (zone.isValid()) {
             // A named-zone wall time is an instant: show it in
             // local time (DST rules of that zone included), keep
@@ -346,7 +343,7 @@ Property makeDateTime(const QString& name, const QDate& date,
                       .toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
     } else {
         if (!tzid.isEmpty()) p.params[QStringLiteral("TZID")] = tzid;
-        const QTimeZone zone = resolveZone(tzid);
+        const QTimeZone zone = resolveTimeZone(tzid);
         // Inverse of parseDateTime: the stored date/time is local
         // wall time; emit the named zone's wall time for the same
         // instant. Unknown zone: wall time unchanged (as parsed).
