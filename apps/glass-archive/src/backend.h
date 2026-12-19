@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QProcess>
+#include <QTimer>
 #include <QStringList>
 #include <QHash>
 #include <QVariantList>
@@ -17,7 +18,11 @@
 // Cancel via resolveExtractConflict()/cancelExtractConflict().
 // Jobs are async with line/percent progress and a real cancel; a failed
 // or cancelled create removes its partial archive, a failed extract
-// says partial files may remain. Create stores entry paths relative to
+// says partial files may remain. The extract safety/conflict probe
+// (listing, plus the zip symlink/encryption checks) is async too: it
+// runs as a child process off the UI thread with busy/probing set, a
+// listing-lines progress count and the same Cancel, and nothing is
+// written until it passes. Create stores entry paths relative to
 // the sources' common parent folder (never absolute home paths) for
 // every format, and refuses a destination inside a source folder.
 // Missing tool or non-zero exit is
@@ -40,6 +45,9 @@ class ArchiveBackend : public QObject {
     Q_PROPERTY(QStringList entries READ entries NOTIFY changed)
     Q_PROPERTY(QVariantList rows READ rows NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    // True while the extract safety/conflict probe runs (busy is set
+    // too, so Cancel/progress show; nothing has been written yet).
+    Q_PROPERTY(bool probing READ probing NOTIFY changed)
     Q_PROPERTY(QString jobLabel READ jobLabel NOTIFY changed)
     Q_PROPERTY(int progressLines READ progressLines NOTIFY changed)
     Q_PROPERTY(int progressPercent READ progressPercent NOTIFY changed)
@@ -68,6 +76,7 @@ public:
     QStringList entries() const { return m_entries; }
     QVariantList rows() const { return m_rows; }
     bool busy() const { return m_busy; }
+    bool probing() const { return m_probing; }
     QString jobLabel() const { return m_job; }
     int progressLines() const { return m_progressLines; }
     int progressPercent() const { return m_progressPercent; }
@@ -85,9 +94,10 @@ public:
     QString passwordError() const { return m_passwordError; }
     bool archiveEncrypted() const { return m_archiveEncrypted; }
     Q_INVOKABLE void list(const QString& path);
-    // Extracts at once when nothing would be overwritten; otherwise
-    // pauses (extractConflictPending) and writes nothing until the
-    // user resolves the conflict.
+    // Probes asynchronously (probing/busy, cancellable via cancel());
+    // then extracts at once when nothing would be overwritten, or
+    // pauses (extractConflictPending / passwordPending) writing
+    // nothing until the user resolves it.
     Q_INVOKABLE void extract(const QString& path, bool intoNewFolder);
     // replace=true overwrites the conflicting items; false keeps the
     // existing items and extracts everything else (unzip -n /
@@ -118,6 +128,10 @@ signals: void changed();
 private:
     enum class Job { None, List, Extract, Create, Verify };
     enum class PwAction { None, List, Extract, Verify };
+    // Extract probe stages, run one child process at a time: the
+    // entry listing, then for zip the symlink scan and (when no
+    // password is stored) the encryption scan.
+    enum class ProbeStage { None, List, ZipLinks, ZipEncryption };
     QString expand(const QString& p) const;
     QString formatOf(const QString& path) const; // zip | tar | 7z
     bool toolFor(const QString& path, QString& exe, QStringList& listArgs,
@@ -133,6 +147,21 @@ private:
     void startExtract(const QString& full, const QString& dest,
                       bool intoNewFolder, int entryCount,
                       bool skipExisting, int conflictCount);
+    // Async extract probe. startProbeStage runs one stage (30 s
+    // timeout, same as the old blocking wait); finishProbeStage
+    // advances or ends it; finishProbeChecks applies the parsed
+    // listing (encryption pause, safety refusal, conflict pause, or
+    // startExtract). endProbe clears busy/probing before any pause
+    // or extract job takes over. The generation guards against a
+    // stale finished/error signal from a previous stage.
+    void startProbeStage(ProbeStage stage, const QString& exe,
+                         const QStringList& args,
+                         const QString& stdinData = QString());
+    void finishProbeStage(int generation, int code,
+                          QProcess::ExitStatus exitStatus,
+                          const QString& startError = QString());
+    void finishProbeChecks();
+    void endProbe();
     void clearConflict();
     // Pause for a password (wrong=true after a failed attempt).
     void askPassword(PwAction action, const QString& path,
@@ -177,4 +206,17 @@ private:
     int m_progressLines = 0, m_progressPercent = -1, m_unsafeCount = 0;
     Job m_jobKind = Job::None;
     QProcess m_proc;
+    // Running extract probe (m_probing while a stage process runs).
+    // No password copy is kept here: it is read from m_passwords when
+    // the listing stage starts and fed on stdin, as before.
+    QProcess m_probeProc;
+    QTimer m_probeTimer;
+    ProbeStage m_probeStage = ProbeStage::None;
+    int m_probeGeneration = 0;
+    bool m_probing = false, m_probeIntoNewFolder = false;
+    bool m_probeHavePassword = false, m_probeCancelled = false;
+    bool m_probeTimedOut = false;
+    QString m_probePath, m_probeDest, m_probeExe;
+    QByteArray m_probeOut, m_probeErr;
+    QVariantList m_probeRows; // parsed listing, kept across zip stages
 };
