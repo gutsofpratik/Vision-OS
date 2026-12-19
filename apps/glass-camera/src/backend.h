@@ -1,4 +1,5 @@
 #pragma once
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <atomic>
@@ -133,15 +134,18 @@ public:
                                   const QString& format = QStringLiteral("jpg"),
                                   const QString& effect = QString());
     // Capture `count` stills in a row (clamped to 2..30) with the
-    // same device/mirror/format rules as captureStill(). burstActive
-    // stays true (and `capturing` with it) until the burst finishes,
-    // is cancelled, or stops after repeated failures; the filmstrip
-    // refreshes once at the end, not per frame.
+    // same device/mirror/format rules as captureStill(). intervalMs
+    // snaps to the burst.h ladder (0 = fastest, else the minimum
+    // spacing between frame starts). burstActive stays true (and
+    // `capturing` with it) until the burst finishes, is cancelled,
+    // or stops after repeated failures; the filmstrip refreshes once
+    // at the end, not per frame.
     Q_INVOKABLE void captureBurst(const QString& devicePath, int count,
                                   int width = 1280, int height = 720,
                                   bool mirror = false,
                                   const QString& format = QStringLiteral("jpg"),
-                                  const QString& effect = QString());
+                                  const QString& effect = QString(),
+                                  int intervalMs = 0);
     // Stop the running burst after the frame in flight; frames
     // already saved stay in Pictures. No-op when no burst runs.
     Q_INVOKABLE void cancelBurst();
@@ -171,7 +175,7 @@ private:
     static BurstResult doCaptureBurst(
         const QString& devicePath, int width, int height, bool mirror,
         const QString& format, const QString& picturesDir, int count,
-        const QString& effect,
+        const QString& effect, int intervalMs,
         const std::shared_ptr<std::atomic<bool>>& cancel,
         const std::function<void(const QString& savedPath, int attempted)>& onFrame);
     // Qt-route burst chaining: fire the next frame, or close the
@@ -181,7 +185,7 @@ private:
     // landed (actualLocation, size checked), or say none did.
     void finishRecording();
     void finishBurst(int ended); // BurstPlan::Next, as int for the header
-    void beginBurstState(int count);
+    void beginBurstState(int count, int intervalMs);
     void applyCameraFormat();
     void stopCamera();
     QStringList m_devices;
@@ -220,4 +224,8 @@ private:
     QStringList m_burstPaths;
     std::shared_ptr<std::atomic<bool>> m_burstCancel;
     int m_burstReadyRetries = 0; // Qt route: waiting for readyForCapture
+    int m_burstIntervalMs = 0;   // snapped frame spacing, 0 = fastest
+    QElapsedTimer m_burstFrameClock; // since the last frame started
+    bool m_burstWaiting = false; // Qt route: spacing wait, no frame
+                                 // in flight (cancel closes at once)
 };
