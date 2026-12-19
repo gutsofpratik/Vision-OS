@@ -42,6 +42,19 @@ QString cleanEntryName(QString name) {
     while (name.endsWith(QLatin1Char('/'))) name.chop(1);
     return name;
 }
+// Entry name with empty and "." components dropped: the path
+// the extraction tool will actually write. "./a/evil",
+// "a/./evil" and "a//evil" all land at a/evil, so every
+// write-through / ancestor judgement must compare this form,
+// never the raw stored name -- a raw prefix check misses all
+// three spellings of writing through a link entry "a".
+QString normalisedEntryPath(const QString& name) {
+    QStringList parts;
+    for (const QString& part : name.split(QLatin1Char('/')))
+        if (!part.isEmpty() && part != QStringLiteral("."))
+            parts << part;
+    return parts.join(QLatin1Char('/'));
+}
 // Selected roots with any root already covered by another
 // selected folder dropped (selection order kept, names verbatim
 // as listed): tar is named only these, because naming a folder
@@ -147,6 +160,19 @@ bool sevenZipLinkDepthRefused(const QString& target) {
 bool sevenZipLinkUnsafe(const QString& name, const QString& target) {
     return linkTargetUnsafe(name, target, false)
         || sevenZipLinkDepthRefused(target);
+}
+// 7z Attributes Unix mode token's type character ('-', 'd',
+// 'l', 'c', 'b', 'p', 's', ...), or '-' when no mode token is
+// present. A special-file token must refuse like tar's does:
+// only regular files, folders and links may extract.
+QChar attrsTypeChar(const QString& attrs) {
+    for (const QString& token
+            : attrs.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+        if (token.size() >= 10
+                && QStringLiteral("-dlcbps").contains(token.at(0))
+                && QStringLiteral("rwx-").contains(token.at(1)))
+            return token.at(0);
+    return QLatin1Char('-');
 }
 // 7z Attributes for a symbolic link carry a Unix mode token
 // ("A lrwxrwxrwx", or bare "lrwxrwxrwx" on some builds).
@@ -438,8 +464,15 @@ bool ArchiveBackend::toolFor(const QString& path, QString& exe,
         // normal user it is already the default, so this only
         // removes the root surprise. Archive Utility likewise
         // never hands extracted files to another owner.
+        // --no-same-permissions (the Files rule, b9caac54): the
+        // umask applies and setuid/setgid/sticky are never
+        // restored, root included -- plain tar as root restores
+        // a recorded 4755 exactly. The post-extract sweep below
+        // still strips anything a tool (unzip/7z, or tar under
+        // a zero umask for other-write) restored anyway.
         extractArgs = {QStringLiteral("-xvf"), path,
                        QStringLiteral("--no-same-owner"),
+                       QStringLiteral("--no-same-permissions"),
                        QStringLiteral("-C"), dest};
         if (skipExisting)
             extractArgs << QStringLiteral("--skip-old-files");
@@ -566,13 +599,25 @@ void ArchiveBackend::cancelPassword() {
               false);
     emit changed();
 }
-void ArchiveBackend::startExtract(const QString& full, const QString& dest,
+void ArchiveBackend::startExtract(const QString& full, QString dest,
                                   bool intoNewFolder, int entryCount,
                                   bool skipExisting, int conflictCount,
                                   const QStringList& entryNames,
                                   const QStringList& skipNames,
                                   const QStringList& selection,
                                   const QStringList& memberNames) {
+    if (intoNewFolder) {
+        // The destination was a free name when the probe ran;
+        // if anything (a folder, a dangling symlink) has been
+        // planted there since -- the conflict pause can last
+        // as long as the user takes -- take the next free
+        // suffix instead of merging into a tree the checks
+        // never saw or writing through a planted link. Done
+        // before the tool arguments name the destination.
+        const QFileInfo di(dest);
+        if (di.exists() || di.isSymbolicLink())
+            dest = extractDestination(full, true);
+    }
     QString exe; QStringList la, ea;
     const bool havePassword = m_passwords.contains(full);
     const bool viaSevenZip = havePassword
@@ -740,7 +785,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
     m_jobExtractNames.clear();
     m_jobImplicitParents.clear();
     int stripped = 0, worldWritable = 0, failed = 0;
-    int implicitStripped = 0;
+    int implicitStripped = 0, specialRemoved = 0;
     // Written entries first, then the implicit parent folders
     // the tool created for them (recorded before the job, when
     // they did not exist — a pre-existing folder is the user's
@@ -758,18 +803,33 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         if (::lstat(QFile::encodeName(path).constData(), &st) != 0)
             continue; // not written (skipped/missing): nothing to strip
         // Links keep no mode of their own here, and chmod would
-        // follow to the target — never touch them. Devices/fifos
-        // are refused by the probe before writing.
-        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) continue;
+        // follow to the target — never touch them (a link entry
+        // was verified inside the destination by the probe).
+        if (S_ISLNK(st.st_mode)) continue;
+        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) {
+            // A device/fifo/socket landed despite the probe's
+            // special-entry refusal: do not leave it in place.
+            // Only entries this job wrote reach here (skipped
+            // conflicts are excluded), so removing the name
+            // cannot take a file the user chose to keep.
+            if (!implicit && ::unlink(
+                    QFile::encodeName(path).constData()) == 0)
+                ++specialRemoved;
+            else
+                ++failed;
+            continue;
+        }
         if (implicit && !S_ISDIR(st.st_mode)) continue;
-        const bool special = st.st_mode & (S_ISUID | S_ISGID);
+        const bool special = st.st_mode & mode_t(07000);
         const bool otherWrite = st.st_mode & S_IWOTH;
         if (!special && !otherWrite) continue;
-        // Only the dangerous bits go: group-writable, sticky and
-        // exec are restored as recorded. An item carrying both
-        // kinds counts in both tallies (one chmod removes both).
+        // Only the dangerous bits go (setuid/setgid/sticky --
+        // the Files 07000 sweep -- plus other-write);
+        // group-writable and exec stay as recorded. An item
+        // carrying both kinds counts in both tallies (one
+        // chmod removes both).
         const mode_t mode = st.st_mode & mode_t(07777)
-            & ~mode_t(S_ISUID | S_ISGID | S_IWOTH);
+            & ~mode_t(07000 | S_IWOTH);
         if (::chmod(QFile::encodeName(path).constData(), mode) == 0) {
             if (special) ++stripped;
             if (otherWrite) ++worldWritable;
@@ -780,8 +840,11 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
     }
     QString note;
     if (stripped > 0)
-        note += QStringLiteral(" Setuid/setgid bits were removed from %1 item(s).")
+        note += QStringLiteral(" Setuid/setgid/sticky bits were removed from %1 item(s).")
                     .arg(stripped);
+    if (specialRemoved > 0)
+        note += QStringLiteral(" Removed %1 unsafe special item(s) the archive produced.")
+                    .arg(specialRemoved);
     if (worldWritable > 0)
         note += QStringLiteral(" World-writable permission was removed from %1 item(s).")
                     .arg(worldWritable);
@@ -789,7 +852,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         note += QStringLiteral(" That includes %1 folder(s) the archive did not list, created during extraction.")
                     .arg(implicitStripped);
     if (failed > 0)
-        note += QStringLiteral(" Could not remove setuid/setgid/world-writable bits from %1 item(s) — check them before running anything extracted.")
+        note += QStringLiteral(" Could not remove setuid/setgid/sticky/world-writable bits from %1 item(s) — check them before running anything extracted.")
                     .arg(failed);
     return note;
 }
@@ -836,9 +899,13 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
         const bool rootRelative = hardLink;
         const bool sevenZipLink = link && !hardLink
             && format == QStringLiteral("7z");
+        // Only regular files, folders and links may extract:
+        // device/fifo/socket (c/b/p/s, tar's '?' for a type it
+        // cannot name) refuse in every format that reports one.
         bool bad = pathUnsafe(name)
-            || type == QLatin1Char('c') || type == QLatin1Char('b')
-            || type == QLatin1Char('p')
+            || (type != QLatin1Char('-') && type != QLatin1Char('d')
+                && type != QLatin1Char('l')
+                && type != QLatin1Char('h'))
             || (link && linkTargetKnown
                 && (sevenZipLink
                         ? sevenZipLinkUnsafe(name, linkTarget)
@@ -917,7 +984,7 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             if (!name.isEmpty())
                 addRow(name, size, isFolder, link,
                        symSeen ? symTarget : hardTarget,
-                       QLatin1Char('-'), encrypted, targetKnown,
+                       attrsTypeChar(attrs), encrypted, targetKnown,
                        hardSeen && !symSeen);
             name.clear(); attrs.clear(); symTarget.clear();
             hardTarget.clear(); size = 0; folder = false;
@@ -974,13 +1041,25 @@ QString ArchiveBackend::unsafeReason(const QVariantList& rows) const {
         if (row.value(QStringLiteral("link")).toBool())
             linkNames << name;
     }
-    // A later entry written through an earlier link can escape the
-    // destination even when every name looks clean on its own.
+    // An entry written through a link entry can escape the
+    // destination (or overwrite a file the conflict check
+    // judged under a different name) even when every name
+    // looks clean on its own. Compare normalised paths: the
+    // tool writes "./a/evil", "a/./evil" and "a//evil" all
+    // through a link stored as "a" (or "./a"), and a raw
+    // prefix check misses every one of those spellings.
+    QStringList normalisedLinks;
+    for (const QString& link : linkNames) {
+        const QString n = normalisedEntryPath(link);
+        if (!n.isEmpty() && !normalisedLinks.contains(n))
+            normalisedLinks << n;
+    }
     for (const QVariant& v : rows) {
-        QString name = v.toMap().value(QStringLiteral("name")).toString();
-        for (const QString& link : linkNames)
-            if (name.size() > link.size()
-                && name.startsWith(link + QLatin1Char('/')))
+        const QString name =
+            v.toMap().value(QStringLiteral("name")).toString();
+        const QString normalised = normalisedEntryPath(name);
+        for (const QString& link : normalisedLinks)
+            if (normalised.startsWith(link + QLatin1Char('/')))
                 return QStringLiteral("entry '%1' writes through link '%2'")
                     .arg(name, link);
     }
@@ -1075,7 +1154,14 @@ QString ArchiveBackend::extractDestination(const QString& path,
     if (base.endsWith(QStringLiteral(".tar"), Qt::CaseInsensitive))
         base.chop(4);
     dest += QLatin1Char('/') + base;
-    for (int n = 2; QFileInfo::exists(dest); ++n)
+    // A dangling symlink at the candidate name is taken too:
+    // QFileInfo::exists follows it and says free, then mkpath
+    // / the tool would write through wherever it points.
+    const auto taken = [](const QString& p) {
+        const QFileInfo fi(p);
+        return fi.exists() || fi.isSymbolicLink();
+    };
+    for (int n = 2; taken(dest); ++n)
         dest = QFileInfo(full).absolutePath() + QLatin1Char('/') + base
              + QStringLiteral(" ") + QString::number(n);
     return dest;
@@ -1390,17 +1476,47 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
         return;
     }
     if (stage == ProbeStage::ZipLinks) {
-        // A failed/timed-out sub-check proceeds, exactly as the old
-        // blocking probe did; only a clean listing can refuse.
-        if (ok && !m_probeTimedOut) {
+        // The zip listing shows no link targets, so this typed
+        // listing is the only proof the archive is link-free:
+        // a failed/timed-out sub-check is unverifiable and
+        // refuses (the Files rule), never proceeds on trust.
+        if (!ok || m_probeTimedOut) {
+            endProbe();
+            setStatus(QStringLiteral("Refused: %1 could not be verified for link entries before extracting. Nothing extracted.")
+                          .arg(QFileInfo(full).fileName()), true);
+            emit changed(); return;
+        }
+        {
+            // "lrwxrwxrwx  2.0 unx  4 b-  4 stor 80-Jan-01
+            // 00:00 name" -- type char first, name after the
+            // date/time columns. Only entries this extract
+            // would write (the scoped probe rows) can refuse;
+            // an unparseable name refuses conservatively.
+            static const QRegularExpression zline(QStringLiteral(
+                "^([bcdlps-])[rwxStTs-]{9}\\s+\\S+\\s+\\S+\\s+\\d+\\s+\\S+\\s+\\d+\\s+\\S+\\s+\\S+\\s+\\S+\\s+(.*\\S)\\s*$"));
+            QSet<QString> scoped;
+            for (const QVariant& rv : m_probeRows)
+                scoped.insert(normalisedEntryPath(rv.toMap()
+                    .value(QStringLiteral("name")).toString()));
             const QStringList zlines = QString::fromUtf8(m_probeOut)
                                            .split(QLatin1Char('\n'));
-            for (const QString& line : zlines)
-                if (line.startsWith(QLatin1Char('l'))) {
-                    endProbe();
-                    setStatus(QStringLiteral("Refused: archive contains a symbolic link entry, whose target cannot be verified from a zip listing. Nothing extracted."), true);
-                    emit changed(); return;
-                }
+            for (const QString& line : zlines) {
+                const auto m = zline.match(line);
+                if (!m.hasMatch()) continue;
+                const QChar type = m.captured(1).at(0);
+                if (type == QLatin1Char('-')
+                        || type == QLatin1Char('d'))
+                    continue;
+                if (!scoped.contains(
+                        normalisedEntryPath(m.captured(2))))
+                    continue;
+                endProbe();
+                setStatus(type == QLatin1Char('l')
+                    ? QStringLiteral("Refused: archive contains a symbolic link entry, whose target cannot be verified from a zip listing. Nothing extracted.")
+                    : QStringLiteral("Refused: archive contains a special file entry ('%1'), which Archive will not extract. Nothing extracted.")
+                          .arg(m.captured(2)), true);
+                emit changed(); return;
+            }
         }
         if (!havePassword) {
             // Zip listings hide encryption; zipinfo -v states it
@@ -1528,6 +1644,51 @@ void ArchiveBackend::finishProbeChecks() {
     if (!reason.isEmpty()) {
         setStatus(QStringLiteral("Refused: %1. Nothing extracted.").arg(reason), true);
         emit changed(); return;
+    }
+    // A pre-existing symlink where an entry's parent folder
+    // must go redirects the write outside the
+    // destination just as surely as a link entry does -- and
+    // Replace cannot fix it, the tool still writes through
+    // it. Refuse outright, naming the entry; the user can
+    // remove the link and extract again. A folder entry whose
+    // own name is a pre-existing symlink merges into the
+    // link's target the same way.
+    for (const QVariant& rv : rows) {
+        const QVariantMap row = rv.toMap();
+        const QString name =
+            row.value(QStringLiteral("name")).toString();
+        const QStringList parts =
+            normalisedEntryPath(name).split(QLatin1Char('/'),
+                                           Qt::SkipEmptyParts);
+        QString cur = dest;
+        QString blocked;
+        for (int i = 0; i + 1 < parts.size(); ++i) {
+            cur += QLatin1Char('/') + parts.at(i);
+            struct stat st {};
+            // Only a symlink redirects; a plain-file ancestor
+            // cannot be written through and stays a conflict
+            // the user can Skip past.
+            if (::lstat(QFile::encodeName(cur).constData(), &st)
+                    == 0
+                && S_ISLNK(st.st_mode))
+                blocked = parts.mid(0, i + 1).join(QLatin1Char('/'));
+        }
+        if (blocked.isEmpty()
+                && row.value(QStringLiteral("folder")).toBool()
+                && !parts.isEmpty()) {
+            struct stat st {};
+            const QString self = dest + QLatin1Char('/')
+                + parts.join(QLatin1Char('/'));
+            if (::lstat(QFile::encodeName(self).constData(), &st)
+                    == 0
+                && S_ISLNK(st.st_mode))
+                blocked = parts.join(QLatin1Char('/'));
+        }
+        if (!blocked.isEmpty()) {
+            setStatus(QStringLiteral("Refused: '%1' already exists in %2 and is not a real folder, so extracting '%3' would write through it. Nothing extracted.")
+                          .arg(blocked, dest, name), true);
+            emit changed(); return;
+        }
     }
     // Never overwrite silently: if entries already exist in the
     // destination, pause with the real list and write nothing until

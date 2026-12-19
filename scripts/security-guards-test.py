@@ -30,6 +30,12 @@ F1: Files whole-archive extraction refuses link/special
 F2: Files/archivebrowse tool runs drain stdout+stderr
     concurrently (no pipe-buffer deadlock on big listings
     or stderr floods).
+A1: Archive extraction link-entry pre-check (normalised
+    write-through, special entries in every format,
+    unverifiable zip link listing refuses, pre-existing
+    destination symlink ancestor refuses) +
+    --no-same-permissions and the 07000 setuid sweep,
+    like Files F1.
 """
 import pathlib
 import re
@@ -221,6 +227,27 @@ check("F2 filesmodel drains both pipes concurrently",
 check("F2 archivebrowse runTool drains stderr unconditionally",
       "const QByteArray err = proc.readAllStandardError();"
       in browse)
+
+# --- A1 Archive extraction ------------------------------------------------------
+archive = read("apps/glass-archive/src/backend.cpp")
+check("A1 normalised write-through pre-check",
+      "normalisedEntryPath" in archive
+      and "writes through link" in archive)
+check("A1 special entries refused in every format",
+      "attrsTypeChar" in archive
+      and "special file entry" in archive)
+check("A1 unverifiable zip link listing refuses",
+      "could not be verified for link entries" in archive)
+check("A1 destination symlink ancestor refuses",
+      "is not a real folder" in archive)
+check("A1 no-same-permissions/owner on tar extract",
+      'QStringLiteral("--no-same-permissions")' in archive
+      and 'QStringLiteral("--no-same-owner")' in archive)
+check("A1 setuid sweep strips 07000 + removes specials",
+      "07000" in archive and "specialRemoved" in archive)
+check("A1 unzip never keeps setuid/owner (-K/-X absent)",
+      'QStringLiteral("-K")' not in archive
+      and 'QStringLiteral("-X")' not in archive)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

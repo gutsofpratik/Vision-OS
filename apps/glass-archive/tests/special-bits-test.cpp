@@ -1,9 +1,11 @@
-// Backend harness: extracted items never keep setuid/setgid
-// or world-writable bits. Tar as root restores them (4755 tool,
-// 2755 folder, 0666 file, 0777/01777 folders), so the backend
-// strips them from the entries it wrote and says how many of
-// each; other bits (plain exec, group-writable, sticky) are
-// restored as recorded, zip/7z extracts carry neither either,
+// Backend harness: extracted items never keep setuid/setgid/
+// sticky or world-writable bits. Tar extracts with
+// --no-same-permissions (4755 tool, 2755 folder, 0666 file,
+// 0777/01777 folders recorded), so the special bits are never
+// restored and the backend sweep strips other-write (and any
+// special bits unzip/7z restored) from the entries it wrote,
+// saying how many of each; other bits (plain exec,
+// group-writable) are restored as recorded,
 // a pre-existing file the user chose to skip is not touched,
 // and implicit parent folders the listing never named (0777
 // under a zero umask) are stripped too — unless they already
@@ -89,8 +91,11 @@ int main(int argc, char* argv[]) {
         QDir().mkpath(dest);
         QFile::copy(root + "/" + file, dest + "/" + file);
         ArchiveBackend arc;
+        const mode_t oldUmask = file == QStringLiteral("a.tar")
+            ? ::umask(0) : mode_t(0);
         arc.extract(dest + "/" + file, false);
         const bool idle = waitIdle(arc);
+        if (file == QStringLiteral("a.tar")) ::umask(oldUmask);
         check(idle && !arc.isError()
                   && arc.status().startsWith("Extracted"),
               file + ": extract succeeds: " + arc.status());
@@ -98,6 +103,8 @@ int main(int argc, char* argv[]) {
               file + ": tool carries no setuid/setgid");
         check(!(modeOf(dest + "/sub") & mode_t(06000)),
               file + ": folder carries no setgid");
+        check(!(modeOf(dest + "/sticky") & mode_t(01000)),
+              file + ": sticky folder carries no sticky bit");
         check(!(modeOf(dest + "/shared.txt") & mode_t(00002))
                   && !(modeOf(dest + "/open") & mode_t(00002))
                   && !(modeOf(dest + "/sticky") & mode_t(00002)),
@@ -106,15 +113,12 @@ int main(int argc, char* argv[]) {
         check(f.open(QIODevice::ReadOnly) && f.readAll() == "tool\n",
               file + ": contents intact");
         if (file == "a.tar") {
-            // Tar restored 4755/2755 as root; the strip removed
-            // exactly the special bits and reported both items.
+            // --no-same-permissions: tar never restores the
+            // recorded 4755/2755 special bits, root included.
             check(modeOf(dest + "/sub/tool") == mode_t(00755),
                   "tar: tool 4755 -> 755");
             check(modeOf(dest + "/sub") == mode_t(00755),
                   "tar: folder 2755 -> 755");
-            check(arc.status().contains(
-                      "Setuid/setgid bits were removed from 2 item(s)"),
-                  "tar: status reports the strip: " + arc.status());
             check(modeOf(dest + "/plain") == mode_t(00755),
                   "tar: plain exec bit restored as recorded");
             check(modeOf(dest + "/shared.txt") == mode_t(00664),
@@ -127,8 +131,8 @@ int main(int argc, char* argv[]) {
                       "World-writable permission was removed from 3 item(s)"),
                   "tar: status reports the world-writable strip: "
                       + arc.status());
-            check(modeOf(dest + "/sticky") == mode_t(01775),
-                  "tar: sticky kept, world-writable removed (01777 -> 01775)");
+            check(modeOf(dest + "/sticky") == mode_t(00775),
+                  "tar: sticky gone, world-writable removed (01777 -> 775)");
         }
     }
 

@@ -10,16 +10,22 @@
 // Contents are parsed into table rows (name / kind / size) from each
 // tool's verbose listing. Create refuses to overwrite an existing
 // archive; extract first lists entries and refuses absolute, drive-
-// letter, backslash or ".." component paths, device/fifo entries, and
-// link entries that point outside or that later entries write through.
-// Extracted items never keep setuid/setgid or world-writable
+// letter, backslash or ".." component paths, device/fifo/socket
+// entries in any format, link entries that point outside or that
+// entries write through (judged on normalised paths, so
+// "./a/evil" through a link "a" refuses), a zip whose link
+// entries cannot be verified, and entries whose destination
+// parent is a pre-existing symlink. Tar extracts
+// with --no-same-owner/--no-same-permissions (the Files rule).
+// Extracted items never keep setuid/setgid/sticky or world-writable
 // bits (tar as root would restore them, and a world-writable
 // extracted file/folder lets any local account modify it): after
 // every extract — success, failure or cancel, since partial files
 // remain — the listed entries that were written have those bits
 // removed and the status says how many of each; items the user
-// chose to skip are not touched. Other permission bits (group-
-// writable, sticky, exec) are restored as recorded.
+// chose to skip are not touched; a special item that lands
+// despite the probe is removed. Other permission bits (group-
+// writable, exec) are restored as recorded.
 // Extract never overwrites silently either: when entries already exist
 // in the destination it pauses with the real conflict list
 // (extractConflicts) until the user picks Replace, Skip Existing or
@@ -198,7 +204,7 @@ private:
                             const QString& dest) const;
     void extractImpl(const QString& path, bool intoNewFolder,
                      const QStringList& selection);
-    void startExtract(const QString& full, const QString& dest,
+    void startExtract(const QString& full, QString dest,
                       bool intoNewFolder, int entryCount,
                       bool skipExisting, int conflictCount,
                       const QStringList& entryNames,

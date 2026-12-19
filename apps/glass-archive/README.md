@@ -382,3 +382,39 @@ zip containing any symlink still refuses even a clean
 selection (zip listings hide link targets, so the scan cannot
 scope itself); tar.lz4 create still needs the lz4 program
 installed.
+
+Link-entry pre-check + permission sweep (Dec 19, 2026,
+security round, the Files b9caac54 rules): the write-through
+check compared raw stored names, so "./a/evil", "a/./evil" and
+"a//evil" all wrote through a link entry "a" (and "a/evil"
+through a link stored as "./a") into its target folder,
+bypassing the conflict check's naming too; it now compares
+normalised paths. Special entries refuse in every format
+(tar socket/'?' and 7z Attributes c/b/p/s joined device/fifo;
+the zip typed listing refuses c/b/p/s as well as links, is
+scoped to the entries being extracted -- a clean selected
+item now extracts past an unselected zip link, closing that
+gap -- and a failed/timed-out zip link listing refuses as
+unverifiable instead of proceeding). A pre-existing symlink
+where an entry's parent folder must go (or at a folder
+entry's own name) refuses instead of writing through it; a
+plain-file ancestor stays a Skip-able conflict. A dangling
+symlink at the new-folder destination name counts as taken,
+and a destination planted during the probe/conflict pause is
+skipped over for the next free suffix. Tar extracts with
+--no-same-permissions beside --no-same-owner, and the
+post-extract sweep strips setuid/setgid/sticky (07000) plus
+other-write and removes a special item that lands despite
+the probe. Safe internal links still extract. Verified:
+tests/run-link-entry-test.sh 13/13 PASS (four write-through
+spellings refused with nothing written, safe link, tar/zip
+specials, zip link whole-refuse vs selected-extract,
+ancestor symlink with outside untouched, dangling-symlink
+destination, setuid/world-writable at umask 0);
+run-special-bits-test.sh tar/zip PASS (49 checks, only the
+3 a.7z checks fail -- no 7z binary in the sandbox);
+run-conflict-test.sh PASS except the 7z fixture;
+ownership/probe/create suites ALL PASS; security-guards A1
+checks pass. NOT live-verified: 7z special-attribute listing
+shape on Arch (no 7z here; attrsTypeChar mirrors the
+documented mode token).
