@@ -492,6 +492,12 @@ GlassWindow {
                        && (win.activeModel.specialMode.length === 0
                            || win.activeModel.specialMode === "saved"),
               why: qsTr("Open a folder first") },
+            { label: win.activeModel.tagScanRunning
+                     ? qsTr("Searching for Tags…")
+                     : qsTr("Find Tags on This Computer"),
+              id: "findtags",
+              enabled: !win.activeModel.tagScanRunning,
+              why: qsTr("A tag search is already running") },
             { label: qsTr("Open Terminal Here"), id: "terminal" },
             { label: qsTr("Undo %1").arg(win.activeModel.undoLabel), id: "undo",
               shortcut: "Ctrl+Z", enabled: win.activeModel.canUndo,
@@ -511,6 +517,7 @@ GlassWindow {
                     savedSearchSheet.openEdit(
                         win.activeModel.activeSavedSearch)
                 else savedSearchSheet.openCreate() }
+            else if (id === "findtags") win.activeModel.findTagsOnThisComputer()
             else if (id === "terminal") win.activeModel.openTerminalHere()
             else if (id === "undo") { win.activeModel.undoLast(); win.refreshOtherPane() }
             else if (id === "emptytrash") emptyTrashAlert.open() } }
