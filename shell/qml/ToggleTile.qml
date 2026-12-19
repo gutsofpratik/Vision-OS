@@ -21,17 +21,20 @@ Rectangle {
     opacity: root.enabled ? 1.0 : 0.5
     scale: area.pressed && root.enabled ? 0.98 : 1.0
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-    Behavior on scale { SpringAnimation { spring: Theme.springSnap
+    Behavior on scale { enabled: !Theme.reduceMotion
+        SpringAnimation { spring: Theme.springSnap
         damping: Theme.springDamping; epsilon: 0.002 } }
     Accessible.role: root.actionMode ? Accessible.Button : Accessible.CheckBox
     Accessible.name: root.label
     Accessible.description: root.subtitle
     Accessible.checked: root.on
+    Accessible.onPressAction: root.press()
     // Full Keyboard Access / Keyboard navigation (Theme, live):
     // Tab stops in shell panels exist only while either row is on.
     activeFocusOnTab: root.enabled && Theme.keyboardNavigation
     Keys.onSpacePressed: root.press()
     Keys.onReturnPressed: root.press()
+    Keys.onEnterPressed: root.press() // keypad Enter
     function press() {
         if (!root.enabled) return
         if (root.actionMode) root.activated()
