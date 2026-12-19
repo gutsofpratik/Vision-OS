@@ -88,6 +88,62 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG:-$(date +%Y.%m.%d)-${GITHUB_SHA::7}}" >> "$GITHUB_OUTPUT"
 
+
+      - name: Check release has no ISO yet (early)
+        # Fail in seconds on a tag-push + release-published double
+        # trigger, not after the ISO build. The identical check runs
+        # again before attach (manual upload during the build); both
+        # execute this one script file so they cannot drift.
+        if: steps.ver.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        shell: bash
+        run: |
+          cat > /tmp/check_existing_iso.py <<'PYEOF'
+          import json, os, sys, time, urllib.request, urllib.error
+          repo, tag = os.environ['GITHUB_REPOSITORY'], os.environ['TAG']
+          def get(url):
+              for attempt in range(4):
+                  req = urllib.request.Request(url, headers={
+                      'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                      'Accept': 'application/vnd.github+json',
+                      'User-Agent': 'vision-iso'})
+                  try:
+                      with urllib.request.urlopen(req, timeout=30) as r:
+                          return json.load(r)
+                  except urllib.error.HTTPError as e:
+                      if e.code == 404:
+                          raise
+                      if (e.code not in (403, 429) and e.code < 500) or attempt == 3:
+                          raise
+                      time.sleep(2 ** attempt)
+                  except urllib.error.URLError:
+                      if attempt == 3:
+                          raise
+                      time.sleep(2 ** attempt)
+          try:
+              rel = get(f'https://api.github.com/repos/{repo}/releases/tags/{tag}')
+          except urllib.error.HTTPError as e:
+              if e.code == 404:
+                  print('no release yet; attach will create it'); sys.exit(0)
+              raise
+          # Paginate assets_url: the assets array embedded in the release
+          # object is not guaranteed complete, and a missed ISO asset
+          # here means softprops silently overwrites a published ISO.
+          assets, page = [], 1
+          while True:
+              batch = get(f"{rel['assets_url']}?per_page=100&page={page}")
+              if not batch: break
+              assets += batch; page += 1
+          want = f'Vision-OS-{tag}-x86_64.iso'
+          if any(a['name'] == want for a in assets):
+              print(f'::error::release {tag} already has an ISO asset ({want}); refusing to overwrite a published version')
+              sys.exit(1)
+          print('release exists without ISO asset; attaching')
+          PYEOF
+          python3 /tmp/check_existing_iso.py
+
       - name: Check out dispatch tag if it exists
         if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
         env:
@@ -288,29 +344,9 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
         shell: bash
         run: |
-          # Tag-push + release-published double-trigger (and re-dispatch
-          # of an existing tag) must not silently replace the ISO a
-          # published version already shipped.
-          python3 - <<'PYEOF'
-          import json, os, sys, urllib.request, urllib.error
-          repo, tag = os.environ['GITHUB_REPOSITORY'], os.environ['TAG']
-          req = urllib.request.Request(
-              f'https://api.github.com/repos/{repo}/releases/tags/{tag}',
-              headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
-                       'Accept': 'application/vnd.github+json',
-                       'User-Agent': 'vision-iso'})
-          try:
-              rel = json.load(urllib.request.urlopen(req, timeout=30))
-          except urllib.error.HTTPError as e:
-              if e.code == 404:
-                  print('no release yet; attach will create it'); sys.exit(0)
-              raise
-          want = f'Vision-OS-{tag}-x86_64.iso'
-          if any(a['name'] == want for a in rel.get('assets', [])):
-              print(f'::error::release {tag} already has an ISO asset ({want}); refusing to overwrite a published version')
-              sys.exit(1)
-          print('release exists without ISO asset; attaching')
-          PYEOF
+          # Re-run of the early check (same script file): a manual ISO
+          # upload during the build must not be overwritten either.
+          python3 /tmp/check_existing_iso.py
 
       - name: Attach ISO to GitHub Release
         if: steps.ver.outputs.tag != ''
