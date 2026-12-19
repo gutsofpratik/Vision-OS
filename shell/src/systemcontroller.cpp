@@ -3,6 +3,8 @@
 #include <QStandardPaths>
 #include <QClipboard>
 #include <QDir>
+#include <QFileInfo>
+#include <QHash>
 #include <QMap>
 #include <QFile>
 #include <QGuiApplication>
@@ -216,20 +218,58 @@ static QStringList splitTerseLine(const QString& line){
     fields.append(cur);
     return fields;
 }
+// Stamp-cached shared-store reads. GlassWallpaper::sharedGet
+// constructs a fresh QSettings, which re-parses the whole INI
+// file -- and the idle polls below (Spaces 2 s, devices 4 s,
+// auto-brightness/True Tone/phone 20 s, network 30 s) each read
+// one or two prefs per tick, so the shell was parsing that file
+// roughly once a second forever. Cache raw values per key and
+// invalidate only when the file stamp (path+size+mtime+birth)
+// changes; a Settings write lands within one poll, as before.
+static QVariant sharedPrefRaw(const QString& fullKey){
+    static QHash<QString,QVariant> cache;
+    static QString cacheStamp;
+    const QString path=GlassWallpaper::sharedConfigPath();
+    const QFileInfo fi(path);
+    const QString stamp=path+QLatin1Char('/')
+        +(fi.exists()
+            ? QString::number(fi.size())+QLatin1Char('/')
+              +QString::number(fi.lastModified()
+                                   .toMSecsSinceEpoch())
+              +QLatin1Char('/')
+              +QString::number(fi.birthTime().toMSecsSinceEpoch())
+            : QStringLiteral("missing"));
+    if(stamp!=cacheStamp){ cache.clear(); cacheStamp=stamp; }
+    const auto it=cache.constFind(fullKey);
+    if(it!=cache.constEnd()) return it.value();
+    const QVariant v=GlassWallpaper::sharedGet(fullKey,QVariant());
+    cache.insert(fullKey,v);
+    return v;
+}
 static bool sharedPrefOn(const char* key,bool fallback){
-    const QVariant v=GlassWallpaper::sharedGet(
-        QStringLiteral("customize/")+QLatin1String(key),QVariant());
+    const QVariant v=sharedPrefRaw(
+        QStringLiteral("customize/")+QLatin1String(key));
     if(!v.isValid() || v.toString().isEmpty()) return fallback;
     return v.toBool() || v.toString()==QLatin1String("true")
         || v.toString()==QLatin1String("1");
 }
 void SystemController::refreshNetwork(){
+    // No nmcli = no NetworkManager to ask: spawning two failing
+    // processes every 30 s forever is pure waste. Presence is
+    // re-probed every 20th poll (10 min) so installing NM later
+    // is still picked up without a shell restart.
+    static int polls=0;
+    static bool nmcliPresent=false;
+    if(polls%20==0)
+        nmcliPresent=!QStandardPaths::findExecutable(
+            QStringLiteral("nmcli")).isEmpty();
+    ++polls;
     QString o;
-    const bool avail=run(QStringLiteral("nmcli"),
+    const bool avail=nmcliPresent && run(QStringLiteral("nmcli"),
         {QStringLiteral("radio"),QStringLiteral("wifi")},&o);
     const bool wifi=avail && o==QLatin1String("enabled");
     QString vpn;
-    if(run(QStringLiteral("nmcli"),
+    if(nmcliPresent && run(QStringLiteral("nmcli"),
            {QStringLiteral("-t"),QStringLiteral("-f"),
             QStringLiteral("NAME,TYPE"),QStringLiteral("connection"),
             QStringLiteral("show"),QStringLiteral("--active")},&o)){
@@ -355,7 +395,7 @@ void SystemController::checkDevices(){
     QMap<QString,QString> usbNames;
     const QDir usbDir(QStringLiteral("/sys/bus/usb/devices"));
     const QStringList usbDirs=usbDir.entryList(
-        QDir::Dirs|QDir::NoDotAndDotDot);
+        QDir::Dirs|QDir::NoDotAndDotDot,QDir::NoSort);
     // Fingerprint first: same device dirs as last tick = same
     // devices, skip the 4 sysfs reads per device every 4s.
     const bool usbSame = m_devicesSeeded && usbDirs==m_usbDirs;
@@ -384,27 +424,32 @@ void SystemController::checkDevices(){
     for(const QString& base:{QStringLiteral("/run/media/")+user,
                              QStringLiteral("/media/")+user})
         for(const QString& e:QDir(base).entryList(
-                QDir::Dirs|QDir::NoDotAndDotDot))
+                QDir::Dirs|QDir::NoDotAndDotDot,QDir::NoSort))
             mountNow<<base+QLatin1Char('/')+e;
     if(!m_devicesSeeded){
         m_devicesSeeded=true;
         m_usbSeen=usbNow; m_mountSeen=mountNow;
         return;
     }
-    if(sharedPrefOn("devices-usb-connection-notifications",true))
-        for(const QString& key:usbNow)
-            if(!m_usbSeen.contains(key))
-                notifyShell(tr("USB device connected"),
-                            tr("%1 is ready to use.")
-                                .arg(usbNames.value(key)));
-    const QVariant actionV=GlassWallpaper::sharedGet(
-        QStringLiteral("customize/apps-removable-media-action"),
-        QVariant());
-    const QString action=actionV.isValid()
-            && !actionV.toString().isEmpty()
-        ? actionV.toString() : QStringLiteral("Ask");
+    // Prefs are read only when a device/mount actually appeared,
+    // not on every 4 s tick (stamp-cached above, but still).
+    for(const QString& key:usbNow)
+        if(!m_usbSeen.contains(key)
+           && sharedPrefOn("devices-usb-connection-notifications",
+                           true))
+            notifyShell(tr("USB device connected"),
+                        tr("%1 is ready to use.")
+                            .arg(usbNames.value(key)));
+    QString action;
     for(const QString& path:mountNow){
         if(m_mountSeen.contains(path)) continue;
+        if(action.isEmpty()){
+            const QVariant actionV=sharedPrefRaw(QStringLiteral(
+                "customize/apps-removable-media-action"));
+            action=actionV.isValid()
+                    && !actionV.toString().isEmpty()
+                ? actionV.toString() : QStringLiteral("Ask");
+        }
         const QString name=path.section(QLatin1Char('/'),-1);
         if(action==QStringLiteral("Open in Files")){
             const QString opener=QStandardPaths::findExecutable(
@@ -420,8 +465,8 @@ void SystemController::checkDevices(){
     m_usbSeen=usbNow; m_mountSeen=mountNow;
 }
 void SystemController::noteSelection(){
-    const QVariant v=GlassWallpaper::sharedGet(
-        QStringLiteral("a11y/a11y-speech-speak-selection"),QVariant());
+    const QVariant v=sharedPrefRaw(
+        QStringLiteral("a11y/a11y-speech-speak-selection"));
     if(!v.isValid() || !(v.toBool()
                          || v.toString()==QLatin1String("true")))
         return;
@@ -1117,24 +1162,59 @@ bool SystemController::switchDesktop(int dir){
 // drivers, in_intensity_both_raw on others. -1 = no sensor.
 // GLASS_SHELL_IIO_ROOT is the harness fixture hook.
 static double ambientLux(){
+    // Called twice per 20 s tick (auto-brightness + True Tone),
+    // each call listing every IIO device and probing two files
+    // per device. Cache the sensor path once found, and the
+    // reading for 5 s so both consumers share one sysfs read.
+    // No sensor: rediscover at most every 30 calls (10 min at
+    // the tick cadence) instead of scanning forever. The
+    // fixture root is part of the cache key, so the harness
+    // pointing GLASS_SHELL_IIO_ROOT elsewhere still works.
+    static QString sensorPath, sensorRoot;
+    static double cachedLux=-1;
+    static qint64 cachedAtMs=0, lastScanMs=0;
     QString root=qEnvironmentVariable("GLASS_SHELL_IIO_ROOT");
     if(root.isEmpty())
         root=QStringLiteral("/sys/bus/iio/devices");
+    const qint64 now=QDateTime::currentMSecsSinceEpoch();
+    if(root!=sensorRoot){
+        sensorRoot=root; sensorPath.clear();
+        cachedLux=-1; cachedAtMs=0; lastScanMs=0;
+    }
+    if(cachedAtMs>0 && now-cachedAtMs<5000) return cachedLux;
+    auto readSensor=[&](const QString& path)->double{
+        QFile f(path);
+        if(!f.open(QIODevice::ReadOnly)) return -1;
+        bool ok=false;
+        const double v=QString::fromUtf8(f.readAll())
+            .trimmed().toDouble(&ok);
+        return ok ? v : -1;
+    };
+    if(!sensorPath.isEmpty()){
+        const double v=readSensor(sensorPath);
+        if(v>=0){ cachedLux=v; cachedAtMs=now; return v; }
+        sensorPath.clear(); // unplugged/driver gone: rescan below
+    }
+    if(now-lastScanMs<600000 && lastScanMs>0){
+        cachedLux=-1; cachedAtMs=now; return -1;
+    }
+    lastScanMs=now;
     for(const QString& dev:QDir(root).entryList(
             {QStringLiteral("iio:device*")},
-            QDir::Dirs|QDir::NoDotAndDotDot)){
+            QDir::Dirs|QDir::NoDotAndDotDot,QDir::NoSort)){
         for(const char* name:{"in_illuminance_input",
                                "in_intensity_both_raw"}){
-            QFile f(root+QLatin1Char('/')+dev+QLatin1Char('/')
-                    +QLatin1String(name));
-            if(f.open(QIODevice::ReadOnly)){
-                bool ok=false;
-                const double v=QString::fromUtf8(f.readAll())
-                    .trimmed().toDouble(&ok);
-                if(ok) return v;
+            const QString path=root+QLatin1Char('/')+dev
+                +QLatin1Char('/')+QLatin1String(name);
+            const double v=readSensor(path);
+            if(v>=0){
+                sensorPath=path;
+                cachedLux=v; cachedAtMs=now;
+                return v;
             }
         }
     }
+    cachedLux=-1; cachedAtMs=now;
     return -1;
 }
 bool SystemController::applyAutoBrightness(){
@@ -1214,8 +1294,8 @@ bool SystemController::applyTrueTone(){
 }
 static bool clipboardHistoryEnabled(){
     auto pref=[](const char* key){
-        const QVariant v=GlassWallpaper::sharedGet(
-            QStringLiteral("customize/")+QLatin1String(key),QVariant());
+        const QVariant v=sharedPrefRaw(
+            QStringLiteral("customize/")+QLatin1String(key));
         return !v.isValid() || v.toBool(); }; // rows default on
     return pref("search-clipboard-history-in-search")
         && pref("search-clipboard-history");
@@ -1235,9 +1315,8 @@ void SystemController::noteClipboard(){
     if(codeOnly.match(text).hasMatch()
             && sharedPrefOn("passwords-keys-autofill-"
                             "verification-codes",true)
-            && GlassWallpaper::sharedGet(
-                   QStringLiteral("customize/autofill-codes"),
-                   QStringLiteral("Delete after use")).toString()
+            && sharedPrefRaw(QStringLiteral(
+                   "customize/autofill-codes")).toString()
                    != QLatin1String("Keep"))
         return;
     if(text.size()>500) text=text.left(500);

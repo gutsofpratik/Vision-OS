@@ -451,13 +451,23 @@ bool AppsModel::launch(int row) {
 static QSet<QString> runningComms(const QSet<QString>& wanted){
     QSet<QString> out;
     if (wanted.isEmpty()) return out;
-    for(const QString& d: QDir(QStringLiteral("/proc")).entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
+    // /proc/<pid>/comm is truncated by the kernel to 15 chars
+    // (TASK_COMM_LEN-1), so a wanted bin longer than that could
+    // never match verbatim: every 3 s Dock tick scanned all of
+    // /proc and still showed no running dot for long-named apps.
+    // Match on the truncated form, report the full bin name.
+    QHash<QString,QString> byComm;
+    for (const QString& bin : wanted)
+        byComm.insert(bin.left(15), bin);
+    for(const QString& d: QDir(QStringLiteral("/proc")).entryList(
+            QDir::Dirs|QDir::NoDotAndDotDot,QDir::NoSort)){
         bool ok=false; d.toInt(&ok); if(!ok) continue;
         QFile f(QStringLiteral("/proc/")+d+QStringLiteral("/comm"));
         if(f.open(QIODevice::ReadOnly)){
             const QString comm=QString::fromUtf8(f.readLine()).trimmed();
-            if (wanted.contains(comm)) {
-                out.insert(comm);
+            const auto it=byComm.constFind(comm);
+            if (it!=byComm.constEnd()) {
+                out.insert(it.value());
                 if (out.size() == wanted.size()) break;
             }
         }

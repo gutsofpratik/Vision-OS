@@ -408,9 +408,13 @@ Window {
         visible: art.status !== Image.Ready
                  || win.fill === "fit" || win.fill === "centre"
         property bool lightSnapshot: Theme.light
-        onLightSnapshotChanged: requestPaint()
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
+        // Invisible (picture ready, fill covers) = do not repaint
+        // the full-screen gradient on every resize/light flip;
+        // becoming visible repaints once via onVisibleChanged.
+        onLightSnapshotChanged: if (visible) requestPaint()
+        onWidthChanged: if (visible) requestPaint()
+        onHeightChanged: if (visible) requestPaint()
+        onVisibleChanged: if (visible) requestPaint()
         onPaint: {
             var ctx = getContext("2d"); ctx.reset()
             var pools = [
@@ -436,7 +440,14 @@ Window {
     // (off = first frame, still shown).
     AnimatedImage { id: art; anchors.fill: parent
         asynchronous: true; cache: false
-        playing: Theme.autoPlayAnimated
+        // Nobody sees the desktop while locked (the lock screen
+        // has its own picture): decoding GIF/WebP frames behind
+        // it is pure battery. Resume on unlock.
+        playing: Theme.autoPlayAnimated && !ShellState.locked
+        // Decode at display size, not the picture's native size:
+        // a 6K photo as wallpaper otherwise holds a 6K pixmap.
+        sourceSize.width: Math.max(1, Math.round(win.width))
+        sourceSize.height: Math.max(1, Math.round(win.height))
         source: win.source
         fillMode: win.fill === "fit" ? Image.PreserveAspectFit
                 : win.fill === "stretch" ? Image.Stretch

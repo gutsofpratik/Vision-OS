@@ -105,7 +105,16 @@ void MprisController::onNameOwnerChanged(const QString& name,
     }
 }
 
-void MprisController::onPropertiesChanged() { refresh(); }
+void MprisController::onPropertiesChanged() {
+    // Players emit PropertiesChanged in bursts (position ticks,
+    // metadata + status + Can* in one go). Each refresh() is a
+    // ListNames plus two GetAll per player, so coalesce a burst
+    // into one re-read 150 ms after the first event instead of
+    // one full re-read per signal. Not restarted per event: a
+    // chatty player cannot starve the update forever.
+    if (!m_refreshTimer->isActive())
+        m_refreshTimer->start(150);
+}
 
 void MprisController::queryPlayer(const QString& service) {
     QDBusConnection bus = QDBusConnection::sessionBus();
