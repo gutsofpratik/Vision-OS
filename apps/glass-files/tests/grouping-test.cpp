@@ -42,7 +42,8 @@ int main(int argc, char** argv) {
 
     // Key normalisation: unknown/empty/garbage -> none, no label.
     expect("key none", grouping::normalisedKey(""), "none");
-    expect("key garbage", grouping::normalisedKey("tags"), "none");
+    expect("key garbage", grouping::normalisedKey("bogus"), "none");
+    expect("key tags", grouping::normalisedKey(" Tags "), "tags");
     expect("key case/space", grouping::normalisedKey(" Kind "), "kind");
     expect("none label", label("none", "a.txt", "Text", false, 1, now), "");
     expect("garbage label", label("bogus", "a.txt", "Text", false, 1, now), "");
@@ -112,6 +113,30 @@ int main(int argc, char** argv) {
     expectRank("size", "Small (< 100 KB)", "Medium (< 10 MB)");
     expectRank("size", "Medium (< 10 MB)", "Large (< 100 MB)");
     expectRank("size", "Large (< 100 MB)", "Huge (≥ 100 MB)");
+
+    // Tags: earliest in Finder order wins whatever the stored
+    // order; preset spelling is canonical; custom tags are
+    // alphabetical; blank entries ignored; untagged last.
+    auto tagLabel = [&](const QStringList& tags) {
+        return grouping::labelFor("tags", "a", "", false, 0, now, now,
+                                  tags);
+    };
+    expect("tags none", tagLabel({}), "No Tags");
+    expect("tags blank", tagLabel({"", "  "}), "No Tags");
+    expect("tags preset", tagLabel({"Blue"}), "Blue");
+    expect("tags preset case", tagLabel({"red"}), "Red");
+    expect("tags stored order ignored", tagLabel({"Blue", "Red"}), "Red");
+    expect("tags stored order ignored 2", tagLabel({"Grey", "Orange"}),
+           "Orange");
+    expect("tags preset beats custom", tagLabel({"Work", "Grey"}), "Grey");
+    expect("tags custom alpha", tagLabel({"Work", "Home"}), "Home");
+    expect("tags custom trimmed", tagLabel({"  Work "}), "Work");
+    expectRank("tags", "Red", "Orange");
+    expectRank("tags", "Purple", "Grey");
+    expectRank("tags", "Grey", "Home"); // presets before custom
+    expectRank("tags", "Home", "Work"); // custom A-Z
+    expectRank("tags", "Work", "No Tags"); // untagged last
+    expectRank("tags", "Red", "No Tags");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
