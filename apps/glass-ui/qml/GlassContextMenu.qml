@@ -138,10 +138,10 @@ Item {
 
     // Soft shadow: two offset translucent rounded rects under the panel
     // (compositor shadow is KWin's job for windows; menus draw their own).
-    Rectangle { x: panel.x; y: panel.y + 5; width: panel.width
+    Rectangle { visible: root.visible; x: panel.x; y: panel.y + 5; width: panel.width
                 height: panel.height; radius: Theme.radiusMenu
                 color: Theme.shadowSoft; opacity: panel.opacity }
-    Rectangle { x: panel.x; y: panel.y + 2; width: panel.width
+    Rectangle { visible: root.visible; x: panel.x; y: panel.y + 2; width: panel.width
                 height: panel.height; radius: Theme.radiusMenu
                 color: Theme.shadowSoft; opacity: panel.opacity * 0.7 }
 
@@ -157,7 +157,12 @@ Item {
                                                easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : root._shown ? Theme.menuInMs : Theme.menuOutMs
                                              easing.type: Easing.OutCubic } }
-        Column {
+        // Rows exist only while the menu is on screen: every menu in
+        // every app was building its full delegate tree at startup.
+        Loader {
+            anchors.fill: parent
+            active: root.visible
+            sourceComponent: Column {
             anchors.fill: parent; anchors.topMargin: 6; anchors.bottomMargin: 6
             Repeater {
                 model: root.model
@@ -243,4 +248,5 @@ Item {
             }
         }
     }
+        }
 }

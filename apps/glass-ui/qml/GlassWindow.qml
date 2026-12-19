@@ -93,13 +93,28 @@ Window {
     signal undoRequested()
     signal redoRequested()
     signal menuAction(string actionId)
+    // Publish is coalesced to one call per frame and the menus JSON
+    // is cached by reference: canUndo flips while typing, and the old
+    // path JSON.stringify'd the whole menu + hit D-Bus per keystroke.
+    property bool _publishQueued: false
+    property var _menusRef: null
+    property string _menusJson: ""
     function _publishMenu() {
-        var id = win.appId !== "" ? win.appId
-               : "org.glassos." + (win.title || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
-        var name = win.appName !== "" ? win.appName : (win.title || "App")
-        GlassAppMenu.publishFocused(id, name, win.title,
-            win.appMenus ? JSON.stringify(win.appMenus) : "",
-            win.canBack, win.canUndo, win.canRedo)
+        if (win._publishQueued) return
+        win._publishQueued = true
+        Qt.callLater(function() {
+            win._publishQueued = false
+            if (!win.active) return
+            var id = win.appId !== "" ? win.appId
+                   : "org.glassos." + (win.title || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+            var name = win.appName !== "" ? win.appName : (win.title || "App")
+            if (win._menusRef !== win.appMenus) {
+                win._menusRef = win.appMenus
+                win._menusJson = win.appMenus ? JSON.stringify(win.appMenus) : ""
+            }
+            GlassAppMenu.publishFocused(id, name, win.title, win._menusJson,
+                win.canBack, win.canUndo, win.canRedo)
+        })
     }
     onActiveChanged: if (win.active) win._publishMenu()
     // Standard menu actions every app gets for free (compat layer):
@@ -129,7 +144,7 @@ Window {
             else if (actionId === "zoom") win.toggleMaximised()
             else if (actionId === "fullscreen") win.toggleFullScreen()
             else if (actionId === "back") win.backRequested()
-            else if (actionId === "about") aboutDialog.open()
+            else if (actionId === "about") aboutLoader.openAbout()
             else if ((actionId === "undo" || actionId === "redo")
                      && (win.canUndo || win.canRedo)) {
                 // App declared undo: it owns it via the signals.
@@ -144,14 +159,25 @@ Window {
     }
     // Built-in About (Help > About <app> + app-name menu): one dialog
     // for every app, no per-app code. Honest text, no fake version.
-    GlassDialog {
-        id: aboutDialog
-        title: win.appName !== "" ? win.appName : win.title
-        glyph: "◉"
-        message: qsTr("A Vision app. Part of the macOS-first, "
-                      + "original-design Glass desktop.")
-        confirmLabel: qsTr("OK")
-        showCancel: false
+    // About dialog is built on first use only: every app window was
+    // instantiating a full dialog (backdrop, panel, buttons) at
+    // startup for a surface most sessions never open.
+    Loader {
+        id: aboutLoader
+        anchors.fill: parent
+        function openAbout() {
+            if (!aboutLoader.item) aboutLoader.active = true
+            if (aboutLoader.item) aboutLoader.item.open()
+        }
+        active: false
+        sourceComponent: GlassDialog {
+            title: win.appName !== "" ? win.appName : win.title
+            glyph: "◉"
+            message: qsTr("A Vision app. Part of the macOS-first, "
+                          + "original-design Glass desktop.")
+            confirmLabel: qsTr("OK")
+            showCancel: false
+        }
     }
     signal edgeRevealRequested(string edge)
     signal edgeRevealEnded(string edge)
@@ -402,30 +428,37 @@ Window {
                     visible: !Theme.reduceTransparency }
         Row { id: controlsRow; anchors.centerIn: parent; spacing: 2
             Repeater {
+                // Static model: embedding win.canBack/canUndo/canRedo
+                // recreated all three delegates (+ Canvas icons) on
+                // every undo-state flip while typing.
                 model: [
-                    { icon: "chevron-left", label: qsTr("Back"), on: win.canBack, act: "back" },
-                    { icon: "undo", label: qsTr("Undo"), on: win.canUndo, act: "undo" },
-                    { icon: "redo", label: qsTr("Redo"), on: win.canRedo, act: "redo" } ]
+                    { icon: "chevron-left", label: qsTr("Back"), act: "back" },
+                    { icon: "undo", label: qsTr("Undo"), act: "undo" },
+                    { icon: "redo", label: qsTr("Redo"), act: "redo" } ]
                 delegate: Item {
                     required property var modelData
+                    required property int index
+                    readonly property bool on: index === 0 ? win.canBack
+                                             : index === 1 ? win.canUndo
+                                                           : win.canRedo
                     width: 28; height: 24
                     function activate() {
                         if (modelData.act === "back") win.backRequested()
                         else if (modelData.act === "undo") win.undoRequested()
                         else win.redoRequested() }
-                    scale: ctlArea.pressed && modelData.on && !Theme.reduceMotion
+                    scale: ctlArea.pressed && on && !Theme.reduceMotion
                            ? Theme.pressScaleIcon : 1
                     Behavior on scale { NumberAnimation {
                         duration: Theme.reduceMotion ? 0 : Theme.pressMs } }
                     GlassIcon { anchors.centerIn: parent; width: 17; height: 17
                                 name: modelData.icon
-                                color: modelData.on ? Theme.text : Theme.muted }
+                                color: on ? Theme.text : Theme.muted }
                     MouseArea { id: ctlArea; anchors.fill: parent
-                                enabled: modelData.on
+                                enabled: on
                                 onClicked: parent.activate() }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.label
-                    Accessible.onPressAction: if (modelData.on) activate()
+                    Accessible.onPressAction: if (on) activate()
                 }
             }
         }

@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QString>
+class QTimer;
 // Persisted appearance preferences shared by shell + apps.
 // Storage: QSettings("GlassOS", "glass-ui") -> ~/.config/GlassOS/glass-ui.conf
 // TODO(arch): live cross-process propagation (D-Bus signal) so changing
@@ -18,6 +19,7 @@ class GlassPreferences : public QObject {
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY changed)
 public:
     explicit GlassPreferences(QObject* parent = nullptr);
+    ~GlassPreferences() override;
     bool dark() const { return m_dark; }
     QString accent() const { return m_accent; }
     double glassAlpha() const { return m_glassAlpha; }
@@ -28,7 +30,10 @@ public:
     void setReduceMotion(bool v);
 signals: void changed();
 private:
-    void save();
+    void save();          // coalesced: schedules writeNow()
+    void writeNow();
+    QTimer* m_saveTimer = nullptr;
+    bool m_dirty = false;
     bool m_dark = true;
     QString m_accent = QStringLiteral("#0a84ff"); // blue ON (Pratik, Dec 16)
     double m_glassAlpha = 0.55; // Clear-side default, visibly glass

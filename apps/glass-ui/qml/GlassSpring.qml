@@ -18,6 +18,11 @@ QtObject {
     readonly property bool running: spring._running
     property bool _running: false
     signal settled()
+    // Cached per-frame constants (were recomputed every frame).
+    readonly property real _omega: 2 * Math.PI / Math.max(0.03, spring.response)
+    readonly property real _zeta: spring.allowOvershoot
+        ? Math.max(0.2, spring.dampingRatio)
+        : Math.max(1.0, spring.dampingRatio)
 
     function setTarget(newTarget, initialVelocity) {
         if (spring.reduceMotion) {
@@ -53,10 +58,8 @@ QtObject {
         if (!spring._running)
             return
         var total = Math.min(dt, 0.033)
-        var omega = 2 * Math.PI / Math.max(0.03, spring.response)
-        var zeta = spring.allowOvershoot
-            ? Math.max(0.2, spring.dampingRatio)
-            : Math.max(1.0, spring.dampingRatio)
+        var omega = spring._omega
+        var zeta = spring._zeta
         var steps = Math.max(1, Math.ceil(total / 0.004))
         var h = total / steps
         for (var i = 0; i < steps; ++i) {

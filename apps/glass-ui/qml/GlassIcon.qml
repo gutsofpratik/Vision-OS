@@ -14,7 +14,18 @@ Canvas {
     antialiasing: true
     // Repaint only when on screen: hidden icons (menus, inactive
     // panes) were repainting their Canvas on every theme/hover tick.
-    function _repaint() { if (visible && width > 0 && height > 0) requestPaint() }
+    renderStrategy: Canvas.Cooperative
+    property bool _paintQueued: false
+    function _repaint() {
+        // Coalesce bursts (theme + hover colour + size in one frame)
+        // into a single Canvas repaint next frame.
+        if (_paintQueued || !visible || width <= 0 || height <= 0) return
+        _paintQueued = true
+        Qt.callLater(function() {
+            _paintQueued = false
+            if (visible && width > 0 && height > 0) requestPaint()
+        })
+    }
     onNameChanged: _repaint()
     onColorChanged: _repaint()
     onStrokeWidthChanged: _repaint()

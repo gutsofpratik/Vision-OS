@@ -52,8 +52,11 @@ Row {
 
     HoverHandler { id: clusterHoverHandler }
 
-    GlassContextMenu {
-        id: zoomMenu
+    Loader {
+        id: zoomLoader
+        visible: false // menu reparents to window; keep Row spacing clean
+        active: false
+        sourceComponent: GlassContextMenu {
         model: [
             { label: qsTr("Fill"), id: "fill" },
             { label: qsTr("Full Screen"), id: "fullscreen", shortcut: "F11" },
@@ -65,19 +68,19 @@ Row {
             else if (id === "fullscreen") root.win.fullScreen()
             else root.win.zoomWindow()
         }
+        }
     }
     function openZoomMenu() {
         // GlassContextMenu fills its parent and takes window coords, so
         // it cannot stay a Row child (it filled the 72px cluster and
         // clamped against that). Reparent to the window content item.
+        if (!zoomLoader.item) zoomLoader.active = true
+        const menu = zoomLoader.item
+        if (!menu) return
         if (root.win && root.win.contentItem)
-            zoomMenu.parent = root.win.contentItem
+            menu.parent = root.win.contentItem
         const p = root.mapToItem(null, 40, 20)
-        zoomMenu.openAt(p.x, p.y)
-    }
-    Component.onCompleted: {
-        if (root.win && root.win.contentItem)
-            zoomMenu.parent = root.win.contentItem
+        menu.openAt(p.x, p.y)
     }
 
     Repeater {
@@ -159,7 +162,10 @@ Row {
                     border.color: Theme.accent
                     visible: fsDot.activeFocus && root.fullScreenEnabled }
         Canvas {
+            id: fsGlyph
+            property bool _painted: false
             anchors.centerIn: parent; width: 8; height: 8
+            onVisibleChanged: if (visible && !_painted) requestPaint()
             visible: (root.clusterHover || fsDot.activeFocus)
                      && root.windowActive
                      && root.fullScreenEnabled
@@ -174,6 +180,7 @@ Row {
                 ctx.moveTo(b, b - l); ctx.lineTo(b, b); ctx.lineTo(b - l, b)
                 ctx.moveTo(a + l, b); ctx.lineTo(a, b); ctx.lineTo(a, b - l)
                 ctx.stroke()
+                fsGlyph._painted = true
             }
         }
         MouseArea { id: fsArea; anchors.fill: parent; hoverEnabled: true

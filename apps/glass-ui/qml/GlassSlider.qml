@@ -171,7 +171,7 @@ Item {
         Text {
             id: bubbleText
             anchors.centerIn: parent
-            text: slider._format(slider.value)
+            text: bubble.visible ? slider._format(slider.value) : ""
             color: Theme.text
             font.family: Theme.font
             font.pixelSize: Theme.subhead

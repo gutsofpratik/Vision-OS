@@ -2,6 +2,8 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QString>
+#include <memory>
+class QDBusInterface;
 
 // Glass app menu API (menu-bar compatibility layer, Pratik Dec 18).
 // Every GlassWindow publishes itself to the shell menu bar on
@@ -19,6 +21,7 @@ class GlassAppMenu : public QObject {
     Q_PROPERTY(QString appName READ appName NOTIFY changed)
 public:
     explicit GlassAppMenu(QObject* parent = nullptr);
+    ~GlassAppMenu() override;
     QString appId() const { return m_appId; }
     QString appName() const { return m_appName; }
     // menusJson: [{title, items:[{label, action, enabled, detail, sep,
@@ -36,4 +39,13 @@ private slots:
     }
 private:
     QString m_appId, m_appName;
+    // Cached shell interface + last payload: publishFocused fires on
+    // every canUndo/canRedo flip (i.e. while typing); rebuilding a
+    // QDBusInterface and re-sending an identical payload each time
+    // was pure churn on the input path.
+    std::unique_ptr<QDBusInterface> m_shell;
+    QString m_lastTitle, m_lastMenus;
+    bool m_lastBack = false, m_lastUndo = false, m_lastRedo = false;
+    bool m_published = false;
+    QDBusInterface* shell();
 };

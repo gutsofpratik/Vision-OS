@@ -15,6 +15,7 @@ Item {
         reduceMotion: chev.reduceMotion
         onValueChanged: glyph.rotation = value
     }
+    onColorChanged: glyph._repaint()
     onExpandedChanged: chev._rot.setTarget(chev.expanded ? 90 : 0)
     Component.onCompleted: {
         chev._rot.jumpTo(chev.expanded ? 90 : 0)
@@ -38,7 +39,17 @@ Item {
             ctx.lineTo(width * 0.38, height * 0.76)
             ctx.stroke()
         }
-        onWidthChanged: requestPaint()
+        renderStrategy: Canvas.Cooperative
+        property bool _queued: false
+        function _repaint() {
+            if (_queued || !visible || width <= 0 || height <= 0) return
+            _queued = true
+            Qt.callLater(function() { _queued = false
+                if (visible && width > 0 && height > 0) requestPaint() })
+        }
+        onWidthChanged: _repaint()
+        onHeightChanged: _repaint()
+        onVisibleChanged: _repaint()
     }
     function stepForTest(dtMs) { chev._rot.stepForTest(dtMs) }
 
