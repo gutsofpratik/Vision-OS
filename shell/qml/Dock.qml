@@ -103,6 +103,8 @@ Window {
     // open its menu; the pressure slider sets how long the
     // press must be held (firmer = shorter). No haptic motor
     // is claimed -- the Settings row says so.
+    property bool prefsApplied: false
+    property bool showRecent: true
     property bool forceClick: true
     property real clickPressure: 0.5
     property bool forceClicked: false
@@ -169,9 +171,19 @@ Window {
             ""), true)
         win.clickPressure = win.clamp01(ShellPrefs.sharedGet(
             "customize/trackpad-click-pressure", 0.5), 0.5)
-        // Recent-apps membership is read in Apps.dock(); re-read it
-        // when the shared store changes (toggle flips live).
-        Apps.refreshRunning()
+        // Recent-apps membership is read in Apps.dock(); re-read
+        // it when that toggle flips. refreshRunning() forces a
+        // dock rebuild + /proc scan, and refreshPrefs runs on
+        // EVERY shared-store write (Settings slider drags), so
+        // gate it on the one value dock() actually depends on.
+        var showRecent = win.asBool(ShellPrefs.sharedGet(
+            "customize/desktop-dock-show-suggested-and-recent-apps-in-dock",
+            ""), true)
+        if (!win.prefsApplied || showRecent !== win.showRecent) {
+            win.showRecent = showRecent
+            Apps.refreshRunning()
+        }
+        win.prefsApplied = true
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }

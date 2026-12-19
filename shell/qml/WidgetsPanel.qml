@@ -174,17 +174,17 @@ Window {
     Timer { id: flipTimer; interval: 80
             onTriggered: win.flipOffsets = ({}) }
     function captureFlip() {
-        var map = {}, list = win.shown()
+        var map = {}, list = win.shown(), ys = win.slotYs()
         for (var i = 0; i < list.length; ++i)
-            map[list[i].id] = win.slotY(i)
+            map[list[i].id] = ys[i]
         return map
     }
     function applyFlip(before) {
-        var list = win.shown(), out = {}
+        var list = win.shown(), out = {}, ys = win.slotYs()
         for (var i = 0; i < list.length; ++i) {
             var id = list[i].id
             if (before[id] === undefined) continue
-            var dy = before[id] - win.slotY(i)
+            var dy = before[id] - ys[i]
             if (win.flipOverride && win.flipOverride.id === id)
                 dy = win.flipOverride.dy
             if (dy !== 0) out[id] = dy
@@ -205,9 +205,11 @@ Window {
     function move(id, dir) {
         // Swap with the next *shown* neighbour: swapping with a hidden
         // widget in between changed nothing on screen.
-        var shownIds = win.shown().map(function(w) { return w.id })
-        var at = shownIds.indexOf(id), to = at + dir
-        if (at < 0 || to < 0 || to >= shownIds.length) return
+        var list = win.shown(), at = -1
+        for (var i = 0; i < list.length; ++i)
+            if (list[i].id === id) { at = i; break }
+        var to = at + dir
+        if (at < 0 || to < 0 || to >= list.length) return
         win.reorderShown(at, to)
     }
     // Reorder the shown widgets; hidden ones keep their layout slots.
@@ -249,13 +251,27 @@ Window {
             y += win.slotHeight(list[i]) + 10
         return y
     }
-    function dragTargetFor(offsetY) {
+    // Every slot top in one pass. slotY(i) inside a loop over
+    // the cards re-walked the column per card (drag ticks,
+    // FLIP capture/apply): O(n^2) string-compare heights for
+    // geometry that is a single prefix sum. ys[length] is the
+    // column bottom + spacing, matching slotY(length).
+    function slotYs() {
+        var list = win.shown(), ys = [], y = 0
+        for (var i = 0; i < list.length; ++i) {
+            ys.push(y)
+            y += win.slotHeight(list[i]) + 10
+        }
+        ys.push(y)
+        return ys
+    }
+    function dragTargetFor(offsetY, ys) {
         var list = win.shown()
-        var centre = win.slotY(win.dragFrom) + offsetY + win.dragHeight / 2
+        var centre = ys[win.dragFrom] + offsetY + win.dragHeight / 2
         var target = win.dragFrom
         for (var i = 0; i < list.length; ++i) {
             if (i === win.dragFrom) continue
-            var mid = win.slotY(i) + win.slotHeight(list[i]) / 2
+            var mid = ys[i] + win.slotHeight(list[i]) / 2
             if (i > win.dragFrom && centre > mid) target = i
             if (i < win.dragFrom && centre < mid) { target = i; break }
         }
@@ -277,25 +293,28 @@ Window {
         win.dragOffsetY = 0; win.dragHeight = height
     }
     function updateDrag(offsetY) {
-        // Keep the dragged card inside the column.
-        var list = win.shown()
-        var total = win.slotY(list.length) - 10
-        var min = -win.slotY(win.dragFrom)
-        var max = total - win.dragHeight - win.slotY(win.dragFrom)
+        // Keep the dragged card inside the column. One slotYs
+        // pass per pointer tick instead of four slotY walks
+        // plus dragTargetFor's per-card walks.
+        var ys = win.slotYs()
+        var total = ys[ys.length - 1] - 10
+        var min = -ys[win.dragFrom]
+        var max = total - win.dragHeight - ys[win.dragFrom]
         win.dragOffsetY = Math.max(min, Math.min(max, offsetY))
-        win.dragTarget = win.dragTargetFor(win.dragOffsetY)
+        win.dragTarget = win.dragTargetFor(win.dragOffsetY, ys)
     }
     function endDrag(commit) {
         var from = win.dragFrom, to = win.dragTarget
         if (commit && from >= 0 && to >= 0 && from !== to) {
             // FLIP from where the pointer actually left the card,
             // not from its old slot.
+            var ys = win.slotYs()
             var newY = to > from
-                ? win.slotY(to + 1) - 10 - win.dragHeight
-                : win.slotY(to)
+                ? ys[to + 1] - 10 - win.dragHeight
+                : ys[to]
             win.flipOverride = {
                 id: win.dragId,
-                dy: win.slotY(from) + win.dragOffsetY - newY }
+                dy: ys[from] + win.dragOffsetY - newY }
         }
         win.dragId = ""; win.dragFrom = -1; win.dragTarget = -1
         win.dragOffsetY = 0

@@ -94,8 +94,14 @@ Window {
         var c24 = win.lockPref("datetime-24-hour-time", true)
         win.clock24 = !(c24 === false || c24 === "false")
     }
+    // While unlocked this surface is invisible: re-reading the
+    // wallpaper + a dozen lock prefs on every shared-store
+    // write (Settings slider drags) is invisible work. Refresh
+    // once on show (onVisibleChanged below) instead; while
+    // locked, changes still apply live.
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
+                      if (!win.visible) return
                       win.light = ShellPrefs.appearanceLight()
                       win.refreshWallpaper()
                       win.refreshLockPrefs() } }
@@ -1034,6 +1040,7 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
         win.refreshNotifs()
         win.light = ShellPrefs.appearanceLight()
         win.refreshWallpaper()
+        win.refreshLockPrefs()
         if (ShellPrefs.getString("qa/lock-revealed", "") === "1") win.revealed = true
         if (ShellPrefs.getString("qa/lock-more", "") === "1") {
             win.moreOpen = true; win.a11yOpen = true }

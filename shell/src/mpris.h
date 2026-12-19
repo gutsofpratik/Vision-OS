@@ -60,6 +60,8 @@ private:
         bool loaded = false; // GetAll answered at least once
     };
     void queryPlayer(const QString& service);
+    void refreshKnown(); // re-read known players, no ListNames
+    const Player* currentPlayer() const;
     void applyPlayerProps(const QString& service, const QVariantMap& props);
     void applyIdentity(const QString& service, const QVariantMap& props);
     void reselect();

@@ -2,6 +2,8 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QVariantList>
+#include <QHash>
+#include <QSet>
 #include <QString>
 #include <QDBusContext>
 #include <QDBusObjectPath>
@@ -50,7 +52,7 @@ public:
     bool canBack() const { return m_canBack; }
     bool canUndo() const { return m_canUndo; }
     bool canRedo() const { return m_canRedo; }
-    bool isGlass() const { return m_appId.startsWith(QStringLiteral("org.glassos.")); }
+    bool isGlass() const { return m_isGlass; }
 
     // org.glassos.ShellMenu (also QML-callable for QA)
 public slots:
@@ -81,9 +83,10 @@ signals:
     void ActionInvoked(const QString& appId, const QString& actionId);
 private:
     void applyQaFixture(const QString& which);
-    QVariantList genericMenus(const QString& appId, const QString& name) const;
+    QVariantList genericMenus(const QString& appId, const QString& name);
     void writeFirstRunProfile(const QString& appId, const QString& name,
-                              const QString& source) const;
+                              const QString& source);
+    void setAppId(const QString& appId);
     void fetchDbusMenu(const QString& service, const QString& path);
     QString m_appId = QStringLiteral("org.glassos.desktop");
     QString m_appName = QStringLiteral("Desktop");
@@ -92,6 +95,18 @@ private:
     bool m_canBack = false, m_canUndo = false, m_canRedo = false;
     QString m_dbusService, m_dbusPath;
     QVariantList m_dbusMenus;
+    bool m_isGlass = true; // org.glassos.desktop, cached for bindings
+    // Last published menusJson: Glass apps republish on title /
+    // canUndo flips while typing, and re-parsing identical JSON
+    // (plus a profile stat) per publish was pure hot-path waste.
+    QString m_lastMenusJson;
+    bool m_haveMenusJson = false;
+    // Generic-menu cache by appId + name (Help carries the name);
+    // bounded, cleared wholesale when full.
+    QHash<QString, QVariantList> m_genericCache;
+    // App ids whose first-run profile is known to exist (or was
+    // just written): no mkpath + stat on every focus publish.
+    QSet<QString> m_profileKnown;
 };
 
 // com.canonical.AppMenu.Registrar: Qt/KDE apps call RegisterWindow with

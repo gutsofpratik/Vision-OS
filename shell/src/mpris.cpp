@@ -1,7 +1,8 @@
 #include "mpris.h"
 #include <QDBusArgument>
 #include <QDBusConnection>
-#include <QDBusInterface>
+#include <QDBusMessage>
+#include <QSet>
 #include <QDBusPendingCall>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -30,7 +31,7 @@ MprisController::MprisController(QObject* parent) : QObject(parent) {
     m_refreshTimer->setSingleShot(true);
     m_refreshTimer->setInterval(350);
     connect(m_refreshTimer, &QTimer::timeout, this,
-            &MprisController::refresh);
+            &MprisController::refreshKnown);
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (!bus.isConnected())
         return; // available stays false; UI shows Nothing playing
@@ -58,25 +59,33 @@ void MprisController::refresh() {
         }
         return;
     }
-    QDBusInterface dbus(QStringLiteral("org.freedesktop.DBus"),
-                        QStringLiteral("/org/freedesktop/DBus"),
-                        QStringLiteral("org.freedesktop.DBus"), bus);
-    QDBusPendingCall call = dbus.asyncCall(QStringLiteral("ListNames"));
-    auto* watcher = new QDBusPendingCallWatcher(call, this);
+    // Bare message, not QDBusInterface: no introspection
+    // round-trip for a call whose signature we already know.
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("/org/freedesktop/DBus"),
+        QStringLiteral("org.freedesktop.DBus"),
+        QStringLiteral("ListNames"));
+    auto* watcher = new QDBusPendingCallWatcher(
+        bus.asyncCall(msg), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
             [this](QDBusPendingCallWatcher* w) {
                 w->deleteLater();
                 QDBusPendingReply<QStringList> reply = *w;
                 if (reply.isError())
                     return;
+                const QStringList names = reply.value();
                 QStringList found;
-                for (const QString& name : reply.value())
-                    if (name.startsWith(kPrefix))
+                QSet<QString> foundSet;
+                for (const QString& name : names)
+                    if (name.startsWith(kPrefix)) {
                         found << name;
+                        foundSet.insert(name);
+                    }
                 // Drop vanished players, query new + known alike so
                 // a missed PropertiesChanged cannot go stale.
                 for (auto it = m_players.begin(); it != m_players.end();) {
-                    if (!found.contains(it.key()))
+                    if (!foundSet.contains(it.key()))
                         it = m_players.erase(it);
                     else
                         ++it;
@@ -105,13 +114,25 @@ void MprisController::onNameOwnerChanged(const QString& name,
     }
 }
 
+void MprisController::refreshKnown() {
+    // PropertiesChanged / post-transport settle: the player set
+    // itself cannot have changed without NameOwnerChanged (which
+    // adds/removes directly), so re-reading known players is
+    // enough -- ListNames on every burst was a full bus scan to
+    // rediscover the same names. refresh() (ListNames) stays for
+    // startup and explicit QML calls.
+    if (m_players.isEmpty()) return;
+    const QStringList services = m_players.keys();
+    for (const QString& service : services)
+        queryPlayer(service);
+}
+
 void MprisController::onPropertiesChanged() {
-    // Players emit PropertiesChanged in bursts (position ticks,
-    // metadata + status + Can* in one go). Each refresh() is a
-    // ListNames plus two GetAll per player, so coalesce a burst
-    // into one re-read 150 ms after the first event instead of
-    // one full re-read per signal. Not restarted per event: a
-    // chatty player cannot starve the update forever.
+    // Players emit PropertiesChanged in bursts (metadata +
+    // status + Can* in one go). Coalesce a burst into one
+    // known-player re-read 150 ms after the first event instead
+    // of one per signal. Not restarted per event: a chatty
+    // player cannot starve the update forever.
     if (!m_refreshTimer->isActive())
         m_refreshTimer->start(150);
 }
@@ -121,10 +142,11 @@ void MprisController::queryPlayer(const QString& service) {
     if (!bus.isConnected())
         return;
     for (const QString& iface : {kPlayerIface, kRootIface}) {
-        QDBusInterface props(service, kPath, kPropsIface, bus);
-        QDBusPendingCall call =
-            props.asyncCall(QStringLiteral("GetAll"), iface);
-        auto* watcher = new QDBusPendingCallWatcher(call, this);
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            service, kPath, kPropsIface, QStringLiteral("GetAll"));
+        msg << iface;
+        auto* watcher = new QDBusPendingCallWatcher(
+            bus.asyncCall(msg), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this,
                 [this, service, iface](QDBusPendingCallWatcher* w) {
                     w->deleteLater();
@@ -151,12 +173,13 @@ void MprisController::queryPlayer(const QString& service) {
 void MprisController::applyPlayerProps(const QString& service,
                                        const QVariantMap& props) {
     Player& p = m_players[service];
-    p.loaded = true;
-    p.status = props.value(QStringLiteral("PlaybackStatus")).toString();
-    p.canPlay = props.value(QStringLiteral("CanPlay")).toBool();
-    p.canPause = props.value(QStringLiteral("CanPause")).toBool();
-    p.canNext = props.value(QStringLiteral("CanGoNext")).toBool();
-    p.canPrev = props.value(QStringLiteral("CanGoPrevious")).toBool();
+    const QString status =
+        props.value(QStringLiteral("PlaybackStatus")).toString();
+    const bool canPlay = props.value(QStringLiteral("CanPlay")).toBool();
+    const bool canPause = props.value(QStringLiteral("CanPause")).toBool();
+    const bool canNext = props.value(QStringLiteral("CanGoNext")).toBool();
+    const bool canPrev =
+        props.value(QStringLiteral("CanGoPrevious")).toBool();
     // Metadata is a nested a{sv}: QtDBus leaves it as a QDBusArgument
     // inside the GetAll map (toMap() on it is empty -- verified with a
     // fake QA player), so demarshal explicitly.
@@ -168,37 +191,60 @@ void MprisController::applyPlayerProps(const QString& service,
     } else {
         meta = metaVar.toMap();
     }
-    p.title = metaString(meta, QStringLiteral("xesam:title"));
-    p.album = metaString(meta, QStringLiteral("xesam:album"));
-    p.artUrl = metaString(meta, QStringLiteral("mpris:artUrl"));
+    const QString title = metaString(meta, QStringLiteral("xesam:title"));
+    const QString album = metaString(meta, QStringLiteral("xesam:album"));
+    const QString artUrl = metaString(meta, QStringLiteral("mpris:artUrl"));
     // xesam:artist is a string list (as); tolerate a plain string.
-    const QVariant artist = meta.value(QStringLiteral("xesam:artist"));
-    p.artist = artist.typeId() == QMetaType::QStringList
-                   ? artist.toStringList().join(QStringLiteral(", "))
-                   : artist.toString();
+    const QVariant artistVar = meta.value(QStringLiteral("xesam:artist"));
+    const QString artist = artistVar.typeId() == QMetaType::QStringList
+                   ? artistVar.toStringList().join(QStringLiteral(", "))
+                   : artistVar.toString();
+    // Volume/position-adjacent bursts re-read identical props:
+    // reselect() emits changed() into every Now Playing binding,
+    // so an unchanged player must not emit at all.
+    if (p.loaded && p.status == status && p.canPlay == canPlay
+        && p.canPause == canPause && p.canNext == canNext
+        && p.canPrev == canPrev && p.title == title
+        && p.album == album && p.artUrl == artUrl
+        && p.artist == artist)
+        return;
+    p.loaded = true;
+    p.status = status;
+    p.canPlay = canPlay; p.canPause = canPause;
+    p.canNext = canNext; p.canPrev = canPrev;
+    p.title = title; p.album = album;
+    p.artUrl = artUrl; p.artist = artist;
     reselect();
 }
 
 void MprisController::applyIdentity(const QString& service,
                                     const QVariantMap& props) {
     Player& p = m_players[service];
-    p.identity = props.value(QStringLiteral("Identity")).toString();
+    const QString identity =
+        props.value(QStringLiteral("Identity")).toString();
+    if (p.identity == identity) return;
+    p.identity = identity;
     if (service == m_current)
         emit changed();
 }
 
 void MprisController::reselect() {
+    // No keys()+sort() allocation per re-read: one hash walk with
+    // the same deterministic tie-break (current player wins a
+    // tie, else the lexicographically first service).
     QString best;
     int bestRank = 3;
-    QStringList services = m_players.keys();
-    services.sort(); // deterministic tie-break
-    for (const QString& service : services) {
-        const Player& p = m_players.value(service);
+    for (auto it = m_players.constBegin(); it != m_players.constEnd();
+         ++it) {
+        const Player& p = it.value();
         if (!p.loaded)
             continue; // never select a player we have not heard from
         const int rank = statusRank(p.status);
+        const QString& service = it.key();
         if (rank < bestRank
-            || (rank == bestRank && service == m_current)) {
+            || (rank == bestRank && service == m_current)
+            || (rank == bestRank && best != m_current
+                && service < best)) {
             best = service;
             bestRank = rank;
         }
@@ -210,9 +256,9 @@ void MprisController::reselect() {
 void MprisController::callPlayer(const QString& method) {
     if (m_current.isEmpty())
         return;
-    QDBusInterface player(m_current, kPath, kPlayerIface,
-                          QDBusConnection::sessionBus());
-    player.asyncCall(method);
+    QDBusConnection::sessionBus().asyncCall(
+        QDBusMessage::createMethodCall(m_current, kPath,
+                                       kPlayerIface, method));
     // PropertiesChanged should follow; re-read anyway in case the
     // player is quiet, so the card never shows a stale status.
     m_refreshTimer->start();
@@ -231,36 +277,49 @@ void MprisController::previous() {
         callPlayer(QStringLiteral("Previous"));
 }
 
+const MprisController::Player* MprisController::currentPlayer() const {
+    // m_players.value() copied the whole Player (five strings)
+    // on every binding read; find() hands out the stored one.
+    if (m_current.isEmpty()) return nullptr;
+    const auto it = m_players.constFind(m_current);
+    return it == m_players.constEnd() ? nullptr : &it.value();
+}
 QString MprisController::title() const {
-    return available() ? m_players.value(m_current).title : QString();
+    const Player* p = currentPlayer();
+    return p ? p->title : QString();
 }
 QString MprisController::artist() const {
-    return available() ? m_players.value(m_current).artist : QString();
+    const Player* p = currentPlayer();
+    return p ? p->artist : QString();
 }
 QString MprisController::album() const {
-    return available() ? m_players.value(m_current).album : QString();
+    const Player* p = currentPlayer();
+    return p ? p->album : QString();
 }
 QString MprisController::artUrl() const {
-    return available() ? m_players.value(m_current).artUrl : QString();
+    const Player* p = currentPlayer();
+    return p ? p->artUrl : QString();
 }
 QString MprisController::playbackStatus() const {
-    return available() ? m_players.value(m_current).status : QString();
+    const Player* p = currentPlayer();
+    return p ? p->status : QString();
 }
 QString MprisController::playerName() const {
-    if (!available())
+    const Player* p = currentPlayer();
+    if (!p)
         return QString();
-    const QString identity = m_players.value(m_current).identity;
-    return identity.isEmpty() ? m_current.mid(kPrefix.size()) : identity;
+    return p->identity.isEmpty() ? m_current.mid(kPrefix.size())
+                                 : p->identity;
 }
 bool MprisController::canPlayPause() const {
-    if (!available())
-        return false;
-    const Player& p = m_players.value(m_current);
-    return p.canPlay || p.canPause;
+    const Player* p = currentPlayer();
+    return p && (p->canPlay || p->canPause);
 }
 bool MprisController::canNext() const {
-    return available() && m_players.value(m_current).canNext;
+    const Player* p = currentPlayer();
+    return p && p->canNext;
 }
 bool MprisController::canPrev() const {
-    return available() && m_players.value(m_current).canPrev;
+    const Player* p = currentPlayer();
+    return p && p->canPrev;
 }

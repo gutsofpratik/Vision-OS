@@ -104,6 +104,7 @@ Window {
     // Settings ▸ Menu Bar (shared customize/*, live via watcher).
     property bool showBackground: true
     property bool clockSeconds: false
+    property string clockSig: ""
     property bool clockDate: true
     property bool clockDay: true
     property bool showWifi: true
@@ -416,12 +417,23 @@ Window {
         win.clockDateFormat = win.prefStr("datetime-date-format",
                                           "d MMM yyyy")
         win.refreshClockItem()
-        clock.tick()
-        clockTimer.interval = (win.clockSeconds || win.clockFlash
-                               || (win.clockItemVisible
-                                   && win.clockItemRunning))
-                              ? 1000 : 60050 - (Date.now() % 60000)
-        clockTimer.restart()
+        // refreshPrefs runs on every shared-store write; the
+        // clock only needs a re-tick + timer restart when a
+        // clock-shaping value actually changed. Restarting the
+        // minute timer on unrelated writes also kept pushing
+        // its alignment around for nothing.
+        var secondMode = win.clockSeconds || win.clockFlash
+            || (win.clockItemVisible && win.clockItemRunning)
+        var clockSig = [secondMode, win.clockDate, win.clockDay,
+                        win.clock24h, win.clockDateFormat,
+                        win.clockStyle].join("|")
+        if (clockSig !== win.clockSig) {
+            win.clockSig = clockSig
+            clock.tick()
+            clockTimer.interval = secondMode
+                ? 1000 : 60050 - (Date.now() % 60000)
+            clockTimer.restart()
+        }
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }

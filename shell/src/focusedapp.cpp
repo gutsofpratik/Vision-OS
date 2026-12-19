@@ -1,7 +1,6 @@
 #include "focusedapp.h"
 #include <QDBusArgument>
 #include <QDBusConnection>
-#include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -25,9 +24,20 @@ static QVariantMap sep() { return {{"sep", true}}; }
 static QVariantMap menu(const QString& title, const QVariantList& items) {
     return {{"title", title}, {"items", items}};
 }
-static QString cleanLabel(QString s) { // dbusmenu mnemonics: _F -> F, __ -> _
-    return s.replace(QStringLiteral("__"), QStringLiteral("\x01"))
-            .remove(QLatin1Char('_')).replace(QLatin1Char('\x01'), QLatin1Char('_'));
+static QString cleanLabel(const QString& s) {
+    // dbusmenu mnemonics: _F -> F, __ -> _. Single pass: the
+    // replace/remove/replace chain allocated three strings and
+    // scanned the label three times per menu item.
+    if (!s.contains(QLatin1Char('_'))) return s;
+    QString out;
+    out.reserve(s.size());
+    for (int i = 0; i < s.size(); ++i) {
+        if (s[i] != QLatin1Char('_')) { out += s[i]; continue; }
+        if (i + 1 < s.size() && s[i + 1] == QLatin1Char('_')) {
+            out += QLatin1Char('_'); ++i;
+        } // a lone _ is a mnemonic marker: drop it
+    }
+    return out;
 }
 
 FocusedApp::FocusedApp(QObject* parent) : QObject(parent) {
@@ -49,7 +59,18 @@ FocusedApp::FocusedApp(QObject* parent) : QObject(parent) {
     if (!qa.isEmpty()) applyQaFixture(qa);
 }
 
-QVariantList FocusedApp::genericMenus(const QString& appId, const QString& name) const {
+void FocusedApp::setAppId(const QString& appId) {
+    m_appId = appId;
+    m_isGlass = appId.startsWith(QStringLiteral("org.glassos."));
+}
+
+QVariantList FocusedApp::genericMenus(const QString& appId, const QString& name) {
+    // Rebuilt on every focus/caption change before; the result
+    // only depends on (appId, name), so cache it. QVariantList
+    // copies are refcounted, handing the cached list out is cheap.
+    const QString cacheKey = appId + QLatin1Char('\x01') + name;
+    const auto cached = m_genericCache.constFind(cacheKey);
+    if (cached != m_genericCache.constEnd()) return cached.value();
     const bool glass = appId.startsWith(QStringLiteral("org.glassos."));
     QVariantList file, edit, view, window, help;
     if (appId == QStringLiteral("org.glassos.files")) {
@@ -101,17 +122,32 @@ QVariantList FocusedApp::genericMenus(const QString& appId, const QString& name)
     help = {item("About " + name, "app:about", glass,
                  glass ? QString() : QStringLiteral("In the app")),
             item("Search Actions…", "search")};
-    return {menu("File", file), menu("Edit", edit), menu("View", view),
-            menu("Window", window), menu("Help", help)};
+    const QVariantList menus = {menu("File", file), menu("Edit", edit),
+                                menu("View", view), menu("Window", window),
+                                menu("Help", help)};
+    if (m_genericCache.size() >= 64) m_genericCache.clear();
+    m_genericCache.insert(cacheKey, menus);
+    return menus;
 }
 
 void FocusedApp::writeFirstRunProfile(const QString& appId, const QString& name,
-                                      const QString& source) const {
+                                      const QString& source) {
+    // Called on every focus publish: once an id is known to have
+    // its profile, skip the mkpath + stat entirely.
+    if (m_profileKnown.contains(appId)) return;
+    // The id becomes a file name; a window class carrying a path
+    // separator (or ..) must never write outside app-profiles.
+    if (appId.isEmpty() || appId.contains(QLatin1Char('/'))
+        || appId.contains(QStringLiteral(".."))) {
+        m_profileKnown.insert(appId);
+        return;
+    }
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
                         + QStringLiteral("/glassos/app-profiles");
     QDir().mkpath(dir);
     QFile f(dir + QLatin1Char('/') + appId + QStringLiteral(".json"));
-    if (f.exists() || !f.open(QIODevice::WriteOnly)) return; // first run only
+    if (f.exists()) { m_profileKnown.insert(appId); return; }
+    if (!f.open(QIODevice::WriteOnly)) return; // retry next publish
     const QJsonObject profile{
         {"appId", appId}, {"name", name}, {"menuSource", source},
         {"decoration", "glass"},          // KWin rule: buttons-left, glass frame
@@ -119,6 +155,7 @@ void FocusedApp::writeFirstRunProfile(const QString& appId, const QString& name,
         {"customControls", QJsonArray{"back", "undo", "redo"}},
         {"created", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
     f.write(QJsonDocument(profile).toJson(QJsonDocument::Indented));
+    m_profileKnown.insert(appId);
 }
 
 void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
@@ -131,19 +168,41 @@ void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
 void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
                                const QString& title, const QString& menusJson,
                                bool canBack, bool canUndo, bool canRedo) {
-    m_appId = appId; m_appName = appName; m_title = title;
+    // Identical republish (activation + title/undo coalescing in
+    // glass-ui can still double-send): no parse, no profile stat,
+    // no changed() storm through every menu-bar binding.
+    if (m_haveMenusJson && m_appId == appId && m_appName == appName
+        && m_title == title && m_lastMenusJson == menusJson
+        && m_canBack == canBack && m_canUndo == canUndo
+        && m_canRedo == canRedo
+        && m_source == QLatin1String("glass"))
+        return;
+    const bool sameMenus = m_haveMenusJson && m_appId == appId
+        && m_lastMenusJson == menusJson;
+    setAppId(appId); m_appName = appName; m_title = title;
     m_canBack = canBack; m_canUndo = canUndo; m_canRedo = canRedo;
     m_source = QStringLiteral("glass");
-    const QJsonDocument doc = QJsonDocument::fromJson(menusJson.toUtf8());
-    m_menus = doc.isArray() ? doc.array().toVariantList()
-                            : genericMenus(appId, appName);
-    writeFirstRunProfile(appId, appName, m_source);
+    if (!sameMenus) {
+        // Title/canUndo-only flips keep the parsed menus: parsing
+        // the same JSON on the typing path bought nothing.
+        const QJsonDocument doc = QJsonDocument::fromJson(menusJson.toUtf8());
+        m_menus = doc.isArray() ? doc.array().toVariantList()
+                                : genericMenus(appId, appName);
+        m_lastMenusJson = menusJson;
+        m_haveMenusJson = true;
+        writeFirstRunProfile(appId, appName, m_source);
+    }
     emit changed();
 }
 
 void FocusedApp::ClearFocusedApp(const QString& appId) {
     if (m_appId != appId) return;
-    m_appId = QStringLiteral("org.glassos.desktop");
+    if (m_appId == QLatin1String("org.glassos.desktop")
+        && m_source == QLatin1String("profile")
+        && !m_canBack && !m_canUndo && !m_canRedo)
+        return; // already the desktop state; no binding storm
+    setAppId(QStringLiteral("org.glassos.desktop"));
+    m_haveMenusJson = false; m_lastMenusJson.clear();
     m_appName = QStringLiteral("Desktop"); m_title.clear();
     m_source = QStringLiteral("profile");
     m_menus = genericMenus(m_appId, m_appName);
@@ -160,9 +219,22 @@ void FocusedApp::SetFocusedWindow(const QString& caption,
     // refresh the title. Otherwise build the first-run profile menus.
     if (isGlass() && cls.contains(m_appId.section(QLatin1Char('.'), -1),
                                    Qt::CaseInsensitive)) {
-        m_title = caption; emit changed(); return;
+        if (m_title != caption) { m_title = caption; emit changed(); }
+        return;
     }
-    m_appId = cls;
+    // Same foreign window, new caption (browser tab titles flip
+    // constantly): menus/name/source cannot change, so skip the
+    // generic-menu rebuild and the profile stat.
+    if (cls == m_appId && m_source != QLatin1String("glass")) {
+        if (m_title != caption || m_canBack || m_canUndo || m_canRedo) {
+            m_title = caption;
+            m_canBack = m_canUndo = m_canRedo = false;
+            emit changed();
+        }
+        return;
+    }
+    setAppId(cls);
+    m_haveMenusJson = false; m_lastMenusJson.clear();
     m_appName = cls.section(QLatin1Char('.'), -1);
     if (!m_appName.isEmpty()) m_appName[0] = m_appName[0].toUpper();
     m_title = caption;
@@ -181,27 +253,35 @@ void FocusedApp::SetFocusedWindow(const QString& caption,
 
 bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
     if (dbusMenuId >= 0 && !m_dbusService.isEmpty()) {
-        QDBusInterface menu(m_dbusService, m_dbusPath,
-                            QStringLiteral("com.canonical.dbusmenu"),
-                            QDBusConnection::sessionBus());
-        menu.asyncCall(QStringLiteral("Event"), dbusMenuId,
-                       QStringLiteral("clicked"), QVariant::fromValue(0),
-                       uint(QDateTime::currentSecsSinceEpoch()));
+        // Bare message, not QDBusInterface: constructing the
+        // interface introspects the service on every menu click.
+        QDBusMessage call = QDBusMessage::createMethodCall(
+            m_dbusService, m_dbusPath,
+            QStringLiteral("com.canonical.dbusmenu"),
+            QStringLiteral("Event"));
+        call << dbusMenuId << QStringLiteral("clicked")
+             << QVariant::fromValue(0)
+             << uint(QDateTime::currentSecsSinceEpoch());
+        QDBusConnection::sessionBus().asyncCall(call);
         return true;
     }
     if (!actionId.startsWith(QStringLiteral("app:"))) return false;
+    const QString verb = actionId.mid(4);
     QDBusMessage signal = QDBusMessage::createSignal(
         QStringLiteral("/org/glassos/ShellMenu"),
         QStringLiteral("org.glassos.ShellMenu"),
         QStringLiteral("ActionInvoked"));
-    signal << m_appId << actionId.mid(4);
+    signal << m_appId << verb;
     QDBusConnection::sessionBus().send(signal);
-    emit ActionInvoked(m_appId, actionId.mid(4));
+    emit ActionInvoked(m_appId, verb);
     return true;
 }
 
 void FocusedApp::registerAppMenu(uint /*windowId*/, const QString& service,
                                  const QString& path) {
+    if (service == m_dbusService && path == m_dbusPath
+        && !m_dbusMenus.isEmpty())
+        return; // same menu re-registered; layout already fetched
     m_dbusService = service; m_dbusPath = path;
     fetchDbusMenu(service, path);
 }
@@ -224,11 +304,13 @@ static QVariantMap parseDbusNode(QDBusArgument arg, int depth) {
 }
 
 void FocusedApp::fetchDbusMenu(const QString& service, const QString& path) {
-    QDBusInterface iface(service, path, QStringLiteral("com.canonical.dbusmenu"),
-                        QDBusConnection::sessionBus());
-    QDBusPendingCall call = iface.asyncCall(QStringLiteral("GetLayout"), 0, -1,
-                                           QStringList{});
-    auto* watcher = new QDBusPendingCallWatcher(call, this);
+    // Bare message (see invokeAction): no introspection round-trip.
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        service, path, QStringLiteral("com.canonical.dbusmenu"),
+        QStringLiteral("GetLayout"));
+    msg << 0 << -1 << QStringList{};
+    auto* watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::sessionBus().asyncCall(msg), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
             [this, watcher] {
         watcher->deleteLater();

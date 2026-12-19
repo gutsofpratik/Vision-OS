@@ -36,6 +36,9 @@ Window {
     property bool stageItems: false
     property bool stageWidgets: false
     readonly property var stageRecents: {
+        // Stage off (the default): don't walk the Dock list on
+        // every dock change for a strip that is not on screen.
+        if (!win.stageOn) return []
         var out = [], list = Apps.dock
         for (var i = 0; i < list.length; ++i)
             if (list[i].recent === true) out.push(list[i])
@@ -46,9 +49,19 @@ Window {
         if (v === "" || v === undefined || v === null) return fallback
         return v === true || v === "true" || v === 1 || v === "1"
     }
-    function refresh() {
+    // Art vs prefs split: an appearance flip only changes which
+    // picture of the pair shows; re-reading fifteen customize
+    // keys (and re-applying the kwinrc park/restore below) on
+    // every light/dark toggle was invisible work. Shared-store
+    // changes still refresh both (wallpaper choice lives there).
+    function refreshArt() {
         win.source = ShellPrefs.wallpaperSource(false, Theme.light, win.qaDir)
         win.fill = ShellPrefs.wallpaperFill(false)
+    }
+    property bool prefsApplied: false
+    property bool holdOption: false
+    function refresh() {
+        win.refreshArt()
         win.revealMode = String(ShellPrefs.sharedGet(
             "customize/desktop-dock-click-wallpaper-to-reveal-desktop",
             "Always"))
@@ -104,14 +117,29 @@ Window {
         // borders while the row is on (restores them when off);
         // the corner hover below then fires the saved action
         // only with Option held, on the desktop surface.
-        win.cornerModifier = win.prefBool(
+        var cornerMod = win.prefBool(
             "hot-corners-require-modifier-key", false)
-        System.applyHotCornerModifier()
+        // applyHotCornerModifier streams kwinrc once per corner;
+        // it only has work when the row flips (or first apply).
+        // Running it on every shared-store write (a Settings
+        // slider drag fires many) re-read the file five times
+        // per write for a state that had not changed.
+        if (!win.prefsApplied || cornerMod !== win.cornerModifier)
+            System.applyHotCornerModifier()
+        win.cornerModifier = cornerMod
         // Settings > Desktop & Dock > Hold Option while
         // dragging to tile: System parks KWin edge tiling
         // while the row is on and enables it only while
-        // Option is held (evdev watcher in System).
-        System.applyHoldOptionTiling()
+        // Option is held (evdev watcher in System, which calls
+        // applyHoldOptionTiling itself on the key edge). Same
+        // flip-only gate as hot corners above.
+        var holdOpt = win.prefBool(
+            "desktop-dock-hold-option-while-dragging-to-tile",
+            false)
+        if (!win.prefsApplied || holdOpt !== win.holdOption)
+            System.applyHoldOptionTiling()
+        win.holdOption = holdOpt
+        win.prefsApplied = true
         win.refreshShuffle()
     }
     property bool ncGesture: true
@@ -336,10 +364,18 @@ Window {
                       || v === "1"
         win.shuffleCadence = String(ShellPrefs.sharedGet(
             "customize/wallpaper-col-change-picture", "Every hour"))
-        shuffleTimer.interval = win.shuffleCadence === "Every day"
+        // Assign only on change: touching interval/running on
+        // every shared-store write restarted the hour/day
+        // countdown, so a busy Settings session could starve
+        // the shuffle indefinitely.
+        var interval = win.shuffleCadence === "Every day"
             ? 24 * 60 * 60 * 1000 : 60 * 60 * 1000
-        shuffleTimer.running = win.shuffle
+        if (shuffleTimer.interval !== interval)
+            shuffleTimer.interval = interval
+        var running = win.shuffle
             && win.shuffleCadence !== "At login"
+        if (shuffleTimer.running !== running)
+            shuffleTimer.running = running
     }
     function rotateWallpaper() {
         if (!win.shuffle) return
@@ -366,7 +402,7 @@ Window {
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refresh() } }
     Connections { target: Theme
-                  function onLightChanged() { win.refresh() } }
+                  function onLightChanged() { win.refreshArt() } }
     // Procedural fallback: broad architectural folds, luminous shoulder,
     // calm centre — same geometry the shipped art was rendered from.
     // The gradient field stays unrotated/unzoomed behind the
