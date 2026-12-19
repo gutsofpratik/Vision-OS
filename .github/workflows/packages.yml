@@ -38,7 +38,7 @@ jobs:
       # Keep in sync with iso-release.yml's SHIPPED.
       SHIPPED: "glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Neither job pushes git; do not leave a write token in the
           # workspace that builder-owned build steps can read.
@@ -134,7 +134,7 @@ jobs:
             || { echo "::error::repo database incomplete"; ls -la; exit 1; }
           cp ../../site/index.html ../index.html
       - name: Publish repo to GitHub Pages
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: repo
       - name: Prune old release assets
@@ -259,13 +259,13 @@ jobs:
       # a new database pointing at not-yet-uploaded packages. Glob
       # order within one step is not a guarantee worth relying on.
       - name: Attach packages to release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: packages-latest
           files: repo/x86_64/*.pkg.tar.*
           fail_on_unmatched_files: true
       - name: Attach repo database to release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: packages-latest
           files: |
@@ -330,7 +330,7 @@ jobs:
           print(f"deploy version ok: artifact={art} published_max={max(published) if published else None}")
           PY
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
       - name: Smoke-test deployed pacman repo
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url }}
