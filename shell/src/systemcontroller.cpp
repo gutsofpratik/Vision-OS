@@ -78,6 +78,8 @@ SystemController::SystemController(QObject* p):QObject(p){
     checkPhonePresence();
 }
 SystemController::~SystemController(){
+    if(m_inhibit){ m_inhibit->kill(); m_inhibit->waitForFinished(500); }
+    if(m_dictProc){ m_dictProc->kill(); m_dictProc->waitForFinished(500); }
 #ifdef __linux__
     for(int fd:m_evdevFds) ::close(fd);
 #endif
