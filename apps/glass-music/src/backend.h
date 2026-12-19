@@ -53,6 +53,10 @@ class MusicBackend : public QObject {
     Q_PROPERTY(QStringList queue READ queue NOTIFY queueChanged)
     Q_PROPERTY(bool shuffle READ shuffle WRITE setShuffle NOTIFY playbackChanged)
     Q_PROPERTY(bool repeatOne READ repeatOne WRITE setRepeatOne NOTIFY playbackChanged)
+    // Playback speed on the fixed ladder (src/playbackrate.h),
+    // persisted; MPRIS Rate reads/writes the same value.
+    Q_PROPERTY(double playbackRate READ playbackRate WRITE setPlaybackRate
+               NOTIFY playbackChanged)
     Q_PROPERTY(QString playbackError READ playbackError NOTIFY playbackChanged)
     Q_PROPERTY(bool mprisAvailable READ mprisAvailable NOTIFY playbackChanged)
     // Tags from the playing file itself; empty when the file has none.
@@ -138,8 +142,8 @@ public:
     Q_INVOKABLE void next();
     Q_INVOKABLE void previous();
     Q_INVOKABLE void seek(qint64 positionMs);
-    double playbackRate() const; // MPRIS Rate (no UI control yet)
-    void setPlaybackRate(double rate);
+    double playbackRate() const;
+    Q_INVOKABLE void setPlaybackRate(double rate);
     Q_INVOKABLE void setVolume(double volume);
     Q_INVOKABLE void setMuted(bool muted);
     Q_INVOKABLE void setShuffle(bool shuffle);
@@ -186,6 +190,7 @@ private:
     bool m_muted = false;
     bool m_shuffle = false;
     bool m_repeatOne = false;
+    double m_rate = 1.0;
     bool m_advancing = false; // end-of-track re-entrancy guard
     bool m_captionsPreferred = false;
     QFileSystemWatcher* m_prefWatcher = nullptr;
