@@ -1099,7 +1099,7 @@ QVariantMap FilesModel::infoMap(int row) const {
             if (passwd* pw = ::getpwuid(st.st_uid))
                 owner = QString::fromLocal8Bit(pw->pw_name);
         if (ok && group.isEmpty())
-            if (group* gr = ::getgrgid(st.st_gid))
+            if (struct group* gr = ::getgrgid(st.st_gid))
                 group = QString::fromLocal8Bit(gr->gr_name);
         if (ok && owner.isEmpty()) owner = QString::number(st.st_uid);
         if (ok && group.isEmpty()) group = QString::number(st.st_gid);
