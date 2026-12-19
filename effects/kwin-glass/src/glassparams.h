@@ -42,19 +42,19 @@ inline GlassParams presetFor(SurfaceKind kind)
         return {8.0f, 7.5f, 2.0f, 1.32f, 0.07f, 0.6f, true};
     case SurfaceKind::Menu:
         // Legibility beats lens at 13px: higher tint, gentler shift.
-        return {8.0f, 7.0f, 4.0f, 1.28f, 0.16f, 0.5f, true};
+        return {8.0f, 7.0f, 4.0f, 1.30f, 0.12f, 0.5f, true};
     case SurfaceKind::Search:
     case SurfaceKind::ControlCentre:
         // Exclusive surfaces: never both displaced at once (perf budget).
         return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true}; // Clear CC/Search pills
     case SurfaceKind::LockCapsule:
-        return {12.0f, 10.0f, 2.0f, 1.25f, 0.10f, 0.8f, true};
+        return {12.0f, 10.0f, 2.0f, 1.32f, 0.06f, 0.8f, true}; // Clear lock capsule
     case SurfaceKind::GenericWindow:
         // ext-background-effect-v1 carries only an integer region — no
         // radius/SDF/light metadata — so third parties get honest plain
         // blur until/unless a private Glass protocol exists. Never fake
         // refraction we cannot shape correctly.
-        return {0.0f, 0.0f, 12.0f, 1.20f, 0.30f, 0.0f, false};
+        return {0.0f, 0.0f, 12.0f, 1.24f, 0.16f, 0.0f, false};
     }
     return presetFor(SurfaceKind::GenericWindow);
 }

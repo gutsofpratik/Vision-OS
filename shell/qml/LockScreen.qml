@@ -111,7 +111,7 @@ Window {
     readonly property color inkSoft: light ? Qt.rgba(0.07,0.09,0.16,0.58) : Qt.rgba(1,1,1,0.68)
     readonly property color panelGlass: reduceTransparency
         ? (light ? Qt.rgba(1,1,1,0.94) : Qt.rgba(0.12,0.12,0.16,0.96))
-        : (light ? Qt.rgba(1,1,1,0.42) : Qt.rgba(0.10,0.11,0.16,0.42))
+        : Qt.rgba(1,1,1,light ? 0.42 : 0.14) // Clear veil, wallpaper colour
     readonly property color glassEdge: light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)
     // Liquid Glass capsule material for lock fields/buttons: top
     // light falloff + fading specular rim, same recipe as shell

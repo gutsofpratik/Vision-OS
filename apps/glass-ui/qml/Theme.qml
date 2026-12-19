@@ -36,12 +36,12 @@ QtObject {
         ? (dark ? "#1d1d24" : "#f4f4f7")
         : Qt.rgba(dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, dark ? 0.15 : 1.0, bodyAlpha)
     readonly property color windowBodyTop: reduceTransparency ? windowBody
-        : Qt.rgba(dark ? 0.16 : 1.0, dark ? 0.17 : 1.0, dark ? 0.23 : 1.0, Math.max(0.4, bodyAlpha - 0.14))
+        : Qt.rgba(dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, Math.max(0.4, bodyAlpha - 0.14))
     readonly property color toolbarGlass: "transparent"
     readonly property color sidebarGlass: reduceTransparency ? windowBody
         : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.22 : 0.24 + glassAlpha * 0.28)
     readonly property color contentGlass: reduceTransparency ? windowBody
-        : Qt.rgba(dark ? 0.09 : 0.97, dark ? 0.10 : 0.97, dark ? 0.13 : 0.99, Math.min(0.92, bodyAlpha + 0.10))
+        : Qt.rgba(dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, Math.min(0.92, bodyAlpha + 0.10))
     readonly property color capsule: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(1,1,1,0.42)
     readonly property color capsuleHover: dark ? Qt.rgba(1,1,1,0.26) : Qt.rgba(1,1,1,0.58)
     // Liquid Glass edges, mirroring shell Theme tokens: top rim

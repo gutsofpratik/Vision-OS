@@ -1320,6 +1320,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                       cy + Math.sin(ma) * 6.5); ctx.stroke()
                        } }
                 Text { id: clock; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
+                       style: Text.Raised; styleColor: Theme.menuTextHalo
                        font.bold: win.clockStyle === "Glass"
                        anchors.verticalCenter: parent.verticalCenter
                        function tick() {

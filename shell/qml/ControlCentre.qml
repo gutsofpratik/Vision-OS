@@ -520,7 +520,7 @@ Window {
                                         "This player can't play or pause"
                                 } else { ShellState.closeOverlays()
                                          Apps.launchExec("glass-music") } }
-                            GlassEdge { anchors.fill: parent; radius: Theme.radius }
+                            GlassEdge { anchors.fill: parent; radius: Theme.radiusControlCard }
                             Column { anchors.fill: parent; anchors.margins: 14
                                      spacing: 7
                                 Rectangle { width: 46; height: 46; radius: 11
