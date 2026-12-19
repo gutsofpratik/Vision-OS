@@ -1,19 +1,18 @@
 # Vision OS glass-store package. Monorepo PKGBUILD: builds ../../apps/glass-store in place.
 # Build on Arch:  cd packaging/glass-store && makepkg -f   (glass-ui first)
-# Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-store
 pkgver=0.1.0
-pkgrel=11
+pkgrel=12
 pkgdesc="Vision OS Store: Install apps with a pre-install dry run"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 # nmcli metered check, snapper pre-update snapshot
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'flatpak' 'zlib' 'networkmanager' 'snapper' 'polkit' 'pacman-contrib')  # pkexec Arch installs; checkupdates update checks
 optdepends=('yay: AUR installs' 'paru: AUR installs'
             'wine: Windows compatibility lane' 'waydroid: Android lane'
             'timeshift: snapshot alternative to snapper')
-makedepends=('cmake' 'ninja' 'zlib')
+makedepends=('cmake' 'ninja' 'zlib' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
 
