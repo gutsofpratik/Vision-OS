@@ -3,7 +3,7 @@
 macOS-first: unified toolbar + traffic lights, 13px chrome density,
 glass chrome via `glass-ui`, original icon (owned by icon team).
 
-- **Offline dictionary**: 839 hand-authored entries (words + phrases)
+- **Offline dictionary**: 958 hand-authored entries (words + phrases)
   across English / Hindi / Marathi. Longest-phrase matching first
   ("good morning", "how are you", "i do not understand"), then word by
   word. This is dictionary lookup, **not** sentence machine translation —
@@ -448,3 +448,61 @@ updated for the exact number table and new categories) —
 PASS 283/283 here; qmllint shows only the unresolved-GlassUI
 module class present when the module is not built locally.
 Live window/keyboard traversal in a real session still owed.
+
+Depth batch 5 (Dec 19, 2026): dictionary 839 → 958 entries
+(family relations incl. elder/younger siblings and
+nephew/niece, body/health incl. ambulance and symptom phrases,
+transport incl. fare/auto-rickshaw/seat phrases, bargaining,
+school/office, directions, animals, food, everyday verbs and
+adjectives) and four new phrasebook categories (Transport/
+Bargaining/Family/Places, eighteen total, every phrase
+harness-checked en→hi and en→mr). **Numbers compose** beyond
+the exact table from stored parts only: Hindi/Marathi on the
+Indian scale (दो सौ पचास, दोनशे पन्नास, एक लाख एक, अरब/अब्ज)
+and English on the thousand/million scale; beyond the composed
+range still refuses. Ordinals stored 21–30, the tens, 100 and
+1000 (इक्कीसवाँ/एकविसावा, सौवाँ/शंभरावा), English composing
+beyond. General fractions read the school way (तीन बटा सात,
+तीन छेद सात, three sevenths; stored आधा/अर्धा forms still win,
+zero denominator refused). Clock times use the idiomatic
+forms for :15/:30/:45 (सवा पाँच बजे, साढ़े पाँच, डेढ़/ढाई बजे,
+पौने छह; सव्वा/साडे/पावणे, दीड/अडीच वाजता; quarter/half past,
+quarter to), other minutes keeping बजकर/वाजून. Negative
+decimals and units compose (ऋण तीन दशमलव पाँच, वजा पाच डिग्री);
+£ minor units are pence (पेंस), not cents. **Stored antonym
+pairs (51) and synonym groups (15)** show as chips for a
+single English word (tap to translate the opposite/similar
+word); verb table 40 → 79 and adjective table 22 → 59, with
+15 more irregular forms resolving via root (drove→drive,
+understood→understand). Contractions i've/we've/they've and
+he'll/she'll/it'll expand. **Reverse quiz** (Tools, View menu,
+Ctrl+Shift+Q): a stored Hindi/Marathi gloss as prompt, four
+stored English options with exactly one right answer
+(distractors have a different gloss), deterministic per seed,
+session score kept in the window. Glossary import now reports
+added/updated/skipped plus duplicate rows in the file and the
+first problems with line numbers and reasons, shown in the
+glossary section; **glossary notes** flag entries overriding
+a bundled headword and headwords sharing one gloss (notes
+only, nothing changed). Flashcard stats carry the next review
+time; dictionary stats count verb/adjective/antonym tables.
+Stored IPA +27 headwords (107), stored examples +12 (40).
+Detection gains characteristic past-tense words (गया/गई vs
+गेला/गेली/पाहिजे). Still missing: sentence MT, live camera
+capture; detection is a dictionary heuristic, not a language
+model; Hindi/Marathi ordinals stop at the stored forms;
+grammar/antonym/synonym tables cover listed words only.
+Harness: tests/run-translate-test.sh now 315 checks
+(32 new: dictionary/phrasebook growth, contractions, composed
+numbers and refusal, ordinals, general fractions, idiomatic
+clock forms, negative decimal/unit, pence, antonym/synonym
+tables and refusals, verb/adjective growth, IPA/example,
+detection, glossary import report and issues, quiz
+determinism/options/refusal, stats/nextDue; the
+101-is-unknown, ordinal-21, fraction-2/7, बजकर-at-5:30 and
+14-category checks were updated for the composed numbers,
+stored ordinals, general fractions, idiomatic clock and new
+categories) — PASS 315/315 here; qmllint shows
+only the unresolved-GlassUI module class present when the
+module is not built locally. Live window/keyboard traversal
+in a real session still owed.

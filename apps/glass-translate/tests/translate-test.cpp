@@ -937,7 +937,7 @@ int main(int argc, char** argv) {
           "i do not speak hindi in Marathi");
     {
         const QVariantList cats = b.phrasebookCategories().toList();
-        bool allKnown = cats.size() == 14;
+        bool allKnown = cats.size() == 18;
         int phraseTotal = 0;
         for (const QVariant& c : cats) {
             for (const QString& phrase
@@ -1005,10 +1005,10 @@ int main(int argc, char** argv) {
               && num(25, "mr").value("word").toString()
                      == QString::fromUtf8("पंचवीस")
               && num(99, "mr").value("known").toBool()
-              && !num(101, "hi").value("known").toBool()
-              && !num(250, "mr").value("known").toBool()
+              && num(101, "hi").value("known").toBool()
+              && num(250, "mr").value("known").toBool()
               && !num(5, "fr").value("known").toBool(),
-          "numberWord: exact 21-99 table, beyond it not invented");
+          "numberWord: exact 21-99 table, composed beyond it");
     r = tr(b, "5 books", "en", "mr");
     check(r.value("numberWords").toList().size() == 1
               && r.value("numberWords").toList().first().toMap()
@@ -1236,9 +1236,12 @@ int main(int argc, char** argv) {
           "lakh/crore + English compound numbers");
     check(b.ordinalWord(3, QStringLiteral("mr")).toMap().value("word")
               .toString() == QString::fromUtf8("तिसरा")
-          && !b.ordinalWord(21, QStringLiteral("en")).toMap()
+          && b.ordinalWord(21, QStringLiteral("en")).toMap()
+                  .value("word").toString()
+              == QStringLiteral("twenty-first")
+          && !b.ordinalWord(31, QStringLiteral("hi")).toMap()
                   .value("known").toBool(),
-          "ordinal table 1-20, refuses beyond");
+          "ordinal table 1-30 stored, English composes, Hindi refuses 31");
     check(b.decimalWord(QStringLiteral("3.5"), QStringLiteral("hi")).toMap()
               .value("word").toString()
               .contains(QString::fromUtf8("दशमलव"))
@@ -1249,13 +1252,17 @@ int main(int argc, char** argv) {
     check(b.fractionWord(QStringLiteral("1/2"), QStringLiteral("mr")).toMap()
               .value("word").toString()
               == QString::fromUtf8("अर्धा")
-          && !b.fractionWord(QStringLiteral("2/7"),
+          && b.fractionWord(QStringLiteral("2/7"),
+                            QStringLiteral("en")).toMap()
+                  .value("word").toString()
+              == QStringLiteral("two sevenths")
+          && !b.fractionWord(QStringLiteral("1/0"),
                              QStringLiteral("en")).toMap()
                   .value("known").toBool(),
-          "fraction table, refuses unknown");
+          "fraction table + general reading, refuses zero denominator");
     check(b.timeWord(QStringLiteral("5:30"), QStringLiteral("hi")).toMap()
               .value("word").toString()
-              .contains(QString::fromUtf8("बजकर"))
+              .contains(QString::fromUtf8("साढ़े"))
           && b.timeWord(QStringLiteral("5:00"), QStringLiteral("en")).toMap()
                  .value("word").toString()
                  == QStringLiteral("five o'clock")
@@ -1412,7 +1419,7 @@ int main(int argc, char** argv) {
 
     // ---- Depth batch 3 ----
     check(b.entryCount() >= 700, "dictionary grew past 700 entries");
-    check(b.phrasebookCategories().toList().size() == 14,
+    check(b.phrasebookCategories().toList().size() == 18,
           "phrasebook has Home and Work categories");
     r = tr(b, "open the window", "en", "mr");
     check(r.value("known").toInt() == r.value("total").toInt()
@@ -1749,8 +1756,8 @@ int main(int argc, char** argv) {
                     catsOk = false;
             }
         }
-        check(catsOk && catCount >= 14,
-              "14 phrasebook categories, all phrases known");
+        check(catsOk && catCount >= 18,
+              "18 phrasebook categories, all phrases known");
         // Devanagari folds: nukta and explicit-nasal spellings.
         r = tr(b, "क़िताब", "hi", "en");
         check(r.value("known").toInt() == 1,
@@ -1810,6 +1817,260 @@ int main(int argc, char** argv) {
         check(b3.flashcardStats().toMap()
                       .value("streak").toInt() >= 1,
               "flashcard streak persists across instances");
+    }
+
+    // ---- Depth batch 5 ----
+    {
+        check(b.entryCount() >= 958,
+              "dictionary grew past 958 entries");
+        // New vocabulary + phrases translate both ways.
+        r = tr(b, "elder sister", "en", "mr");
+        check(r.value("known").toInt() == 1
+                  && r.value("result").toString().contains(
+                         QString::fromUtf8("मोठी बहीण")),
+              "family terms en->mr");
+        r = tr(b, "i do not know", "en", "hi");
+        check(r.value("known").toInt() == r.value("total").toInt()
+                  && r.value("result").toString().contains(
+                         QString::fromUtf8("मुझे नहीं पता")),
+              "i do not know phrase en->hi");
+        r = tr(b, "too expensive", "en", "mr");
+        check(r.value("result").toString().contains(
+                  QString::fromUtf8("खूप महाग आहे")),
+              "bargaining phrase en->mr");
+        r = tr(b, "how much is the fare", "en", "hi");
+        check(r.value("known").toInt() == 1
+                  && r.value("result").toString().contains(
+                         QString::fromUtf8("किराया")),
+              "transport phrase matches whole");
+        r = tr(b, "call an ambulance", "en", "mr");
+        check(r.value("result").toString().contains(
+                  QString::fromUtf8("रुग्णवाहिका")),
+              "emergency phrase en->mr");
+        r = tr(b, "tiger", "en", "mr");
+        check(r.value("result").toString().contains(
+                  QString::fromUtf8("वाघ")),
+              "new animal word en->mr");
+        // Contractions with have/will.
+        r = tr(b, "i've come", "en", "hi");
+        check(r.value("unknown").toStringList().isEmpty(),
+              "i've expands to i have");
+        r = tr(b, "she'll come tomorrow", "en", "mr");
+        check(r.value("unknown").toStringList().isEmpty(),
+              "she'll expands to she will");
+        // Composed numbers on the Indian scale.
+        auto num5 = [&b](qint64 v, const char* lang) {
+            return b.numberWord(v, QString::fromLatin1(lang)).toMap();
+        };
+        check(num5(250, "hi").value("word").toString()
+                  == QString::fromUtf8("दो सौ पचास")
+              && num5(250, "mr").value("word").toString()
+                     == QString::fromUtf8("दोनशे पन्नास")
+              && num5(101, "mr").value("word").toString()
+                     == QString::fromUtf8("एकशे एक"),
+              "composed hundreds hi/mr");
+        check(num5(1250, "hi").value("word").toString()
+                  == QString::fromUtf8("एक हज़ार दो सौ पचास")
+              && num5(100001, "mr").value("word").toString()
+                     == QString::fromUtf8("एक लाख एक")
+              && num5(1000000000LL, "mr").value("word").toString()
+                     == QString::fromUtf8("अब्ज"),
+              "composed thousand/lakh/arab");
+        check(num5(1000000, "en").value("word").toString()
+                  == QStringLiteral("one million")
+              && num5(2500000, "en").value("word").toString()
+                     == QStringLiteral("two million five hundred thousand"),
+              "English million composition");
+        check(!num5(1000000000000LL, "hi").value("known").toBool(),
+              "numbers refuse beyond the composed range");
+        // Ordinals beyond 20.
+        check(b.ordinalWord(25, QStringLiteral("hi")).toMap()
+                  .value("word").toString()
+                  == QString::fromUtf8("पच्चीसवाँ")
+              && b.ordinalWord(30, QStringLiteral("mr")).toMap()
+                     .value("word").toString()
+                  == QString::fromUtf8("तिसावा")
+              && b.ordinalWord(100, QStringLiteral("hi")).toMap()
+                     .value("word").toString()
+                  == QString::fromUtf8("सौवाँ")
+              && b.ordinalWord(33, QStringLiteral("en")).toMap()
+                     .value("word").toString()
+                  == QStringLiteral("thirty-third"),
+              "ordinals 21-30, 100 stored; English composes");
+        r = tr(b, "21st", "en", "hi");
+        check(r.value("numberWords").toList().size() == 1
+                  && r.value("numberWords").toList().first().toMap()
+                         .value("word").toString()
+                      == QString::fromUtf8("इक्कीसवाँ"),
+              "21st token carries spoken ordinal");
+        // General fractions.
+        check(b.fractionWord(QStringLiteral("3/7"),
+                             QStringLiteral("hi")).toMap()
+                  .value("word").toString()
+                  == QString::fromUtf8("तीन बटा सात")
+              && b.fractionWord(QStringLiteral("3/7"),
+                                QStringLiteral("mr")).toMap()
+                     .value("word").toString()
+                  == QString::fromUtf8("तीन छेद सात")
+              && b.fractionWord(QStringLiteral("1/5"),
+                                QStringLiteral("en")).toMap()
+                     .value("word").toString()
+                  == QStringLiteral("one fifth"),
+              "general fraction readings bata/chhed/ordinal");
+        // Idiomatic clock times.
+        check(b.timeWord(QStringLiteral("5:15"), QStringLiteral("hi"))
+                  .toMap().value("word").toString()
+                  == QString::fromUtf8("सवा पाँच बजे")
+              && b.timeWord(QStringLiteral("5:45"),
+                            QStringLiteral("mr")).toMap()
+                     .value("word").toString()
+                  == QString::fromUtf8("पावणे सहा वाजता")
+              && b.timeWord(QStringLiteral("1:30"),
+                            QStringLiteral("hi")).toMap()
+                     .value("word").toString()
+                  == QString::fromUtf8("डेढ़ बजे")
+              && b.timeWord(QStringLiteral("2:30"),
+                            QStringLiteral("mr")).toMap()
+                     .value("word").toString()
+                  == QString::fromUtf8("अडीच वाजता"),
+              "idiomatic quarter/half clock forms hi/mr");
+        check(b.timeWord(QStringLiteral("5:30"), QStringLiteral("en"))
+                  .toMap().value("word").toString()
+                  == QStringLiteral("half past five")
+              && b.timeWord(QStringLiteral("5:45"),
+                            QStringLiteral("en")).toMap()
+                     .value("word").toString()
+                  == QStringLiteral("quarter to six")
+              && b.timeWord(QStringLiteral("5:20"),
+                            QStringLiteral("hi")).toMap()
+                     .value("word").toString()
+                  .contains(QString::fromUtf8("बजकर")),
+              "idiomatic English clock; other minutes keep bajkar");
+        // Negative decimal + unit.
+        check(b.decimalWord(QStringLiteral("-3.5"),
+                            QStringLiteral("hi")).toMap()
+                  .value("word").toString()
+                  .startsWith(QString::fromUtf8("ऋण"))
+              && b.unitWord(QStringLiteral("-5°c"),
+                            QStringLiteral("mr")).toMap()
+                     .value("word").toString()
+                  .startsWith(QString::fromUtf8("वजा")),
+              "negative decimal and unit spoken forms");
+        // Pound minor unit is pence.
+        r = tr(b, "£5.50", "en", "hi");
+        check(r.value("numberWords").toList().size() == 1
+                  && r.value("numberWords").toList().first().toMap()
+                         .value("word").toString()
+                      .contains(QString::fromUtf8("पेंस")),
+              "pound pence spoken form");
+        // Antonyms + synonyms (stored only).
+        const QVariantMap ant =
+            b.antonymFor(QStringLiteral("big")).toMap();
+        check(ant.value("known").toBool()
+                  && ant.value("antonym").toString()
+                         == QStringLiteral("small")
+                  && b.antonymFor(QStringLiteral("small")).toMap()
+                         .value("antonym").toString()
+                      == QStringLiteral("big")
+                  && !b.antonymFor(QStringLiteral("zqxword")).toMap()
+                          .value("known").toBool(),
+              "antonym pairs both ways, unlisted refused");
+        const QVariantList syn =
+            b.synonymsFor(QStringLiteral("big")).toList();
+        check(syn.size() == 1
+                  && syn.first().toMap().value("en").toString()
+                         == QStringLiteral("large")
+                  && b.synonymsFor(QStringLiteral("zqxword"))
+                         .toList().isEmpty(),
+              "synonym groups stored only");
+        // Verb/adjective table growth + irregular resolution.
+        check(b.verbForms(QStringLiteral("drove")).toMap()
+                  .value("base").toString()
+                  == QStringLiteral("drive")
+              && b.verbForms(QStringLiteral("understand")).toMap()
+                     .value("past").toString()
+                  == QStringLiteral("understood")
+              && b.adjectiveForms(QStringLiteral("heavy")).toMap()
+                     .value("comparative").toString()
+                  == QStringLiteral("heavier"),
+              "verb/adjective tables grew, past resolves to base");
+        r = tr(b, "she drove", "en", "hi");
+        check(r.value("unknown").toStringList().isEmpty(),
+              "irregular drove matches via drive");
+        // IPA + examples grew.
+        check(!b.ipaFor(QStringLiteral("tiger")).isEmpty()
+              && b.exampleFor(QStringLiteral("tiger")).toMap()
+                     .value("en").toString()
+                  .contains(QStringLiteral("tiger"),
+                            Qt::CaseInsensitive),
+              "IPA and example for new headword");
+        // Detection characteristic words.
+        check(b.detectLanguage(QString::fromUtf8("वह घर गया"))
+                  .toMap().value("lang").toString()
+                  == QStringLiteral("hi")
+              && b.detectLanguage(QString::fromUtf8("तो घरी गेला"))
+                     .toMap().value("lang").toString()
+                  == QStringLiteral("mr"),
+              "detection: गया Hindi vs गेला Marathi");
+        // Glossary import validation report + duplicate notes.
+        b.clearGlossary();
+        const QVariantMap rep = b.importGlossary(QStringLiteral(
+            "zqxone\tझलक\n"
+            "no separator here\n"
+            "zqxtwo\tचमक\n"
+            "zqxone\tचमक\n"
+            "friend\tदोस्त\n")).toMap();
+        check(rep.value("added").toInt() == 3
+              && rep.value("updated").toInt() == 1
+              && rep.value("skipped").toInt() == 1
+              && rep.value("duplicates").toInt() == 1
+              && rep.value("problems").toList().size() == 2,
+              "glossary import report counts + problems");
+        bool sawOverride = false, sawSameGloss = false;
+        for (const QVariant& v : b.glossaryIssues().toList()) {
+            const QVariantMap issue = v.toMap();
+            if (issue.value("kind").toString()
+                    == QStringLiteral("overrides-dictionary")
+                && issue.value("en").toString()
+                       == QStringLiteral("friend"))
+                sawOverride = true;
+            if (issue.value("kind").toString()
+                    == QStringLiteral("same-hindi"))
+                sawSameGloss = true;
+        }
+        check(sawOverride && sawSameGloss,
+              "glossary issues: override + shared gloss noted");
+        b.clearGlossary();
+        // Reverse quiz: deterministic, one right answer.
+        const QVariantMap q1 =
+            b.quizQuestion(42, QStringLiteral("hi")).toMap();
+        const QVariantMap q2 =
+            b.quizQuestion(42, QStringLiteral("hi")).toMap();
+        const QStringList opts = q1.value("options").toStringList();
+        check(opts.size() == 4
+                  && QSet<QString>(opts.begin(), opts.end()).size() == 4
+                  && opts.value(q1.value("answer").toInt())
+                         == q1.value("en").toString()
+                  && q1.value("en") == q2.value("en")
+                  && q1.value("options") == q2.value("options"),
+              "quiz deterministic, 4 unique options, answer indexed");
+        const QVariantMap qmr =
+            b.quizQuestion(7, QStringLiteral("mr")).toMap();
+        check(!qmr.value("prompt").toString().isEmpty()
+                  && qmr.value("options").toStringList().size() == 4
+                  && b.quizQuestion(7, QStringLiteral("en"))
+                         .toMap().isEmpty(),
+              "quiz Marathi prompt; English prompt refused");
+        // Stats + flashcard nextDue.
+        const QVariantMap ds5 = b.dictionaryStats().toMap();
+        check(ds5.value("verbs").toInt() >= 79
+                  && ds5.value("adjectives").toInt() >= 59
+                  && ds5.value("antonymPairs").toInt() >= 49
+                  && ds5.value("phrasebookCategories").toInt() == 18,
+              "dictionary stats count grammar tables");
+        check(b.flashcardStats().toMap().contains(
+                  QStringLiteral("nextDue")),
+              "flashcard stats carry nextDue");
     }
     b.clearHistory(); b.clearFavourites(); b.clearGlossary();
 

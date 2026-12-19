@@ -65,6 +65,10 @@ GlassWindow {
             { sep: true },
             { label: qsTr("Flashcards from Favourites"),
               action: "app:flashcards" },
+            { label: qsTr("Quiz Hindi to English"),
+              action: "app:quiz-hi" },
+            { label: qsTr("Quiz Marathi to English"),
+              action: "app:quiz-mr" },
             { label: qsTr("My Glossary"), action: "app:glossary" },
             { sep: true },
             { label: qsTr("Larger Pane Text"), action: "app:font-bigger" },
@@ -105,6 +109,8 @@ GlassWindow {
         else if (actionId === "clipboard-watch")
             Translator.setClipboardWatch(!Translator.clipboardWatch)
         else if (actionId === "flashcards") win.startFlashcards()
+        else if (actionId === "quiz-hi") win.startQuiz("hi")
+        else if (actionId === "quiz-mr") win.startQuiz("mr")
         else if (actionId === "glossary") glossEn.forceActiveFocus()
         else if (actionId === "undo-clear") Translator.undoClear()
         else if (actionId === "import-history") win.openImport("history")
@@ -167,6 +173,14 @@ GlassWindow {
     property var practice: ({}) // shuffled entry for practice
     property var grammar: ({}) // stored verb/adjective forms, 1 word
     property var negation: ({}) // negation markers + target words
+    property var antonym: ({}) // stored antonym pair, 1 word
+    property var synonyms: [] // stored synonym group, 1 word
+    property var quiz: ({}) // reverse quiz question (stored entry)
+    property string quizLang: "hi"
+    property int quizScore: 0
+    property int quizTotal: 0
+    property int quizPicked: -1 // -1 until an option is tapped
+    property string importReport: "" // last glossary import result
     property real swapRot: 0 // swap disc spins a half-turn per swap
     readonly property var langOptions: [
         { label: qsTr("English"), value: "en" },
@@ -206,6 +220,16 @@ GlassWindow {
         win.negation = Translator.negationInfo(input.text,
                                                win.fromLang,
                                                win.toLang)
+        // Stored antonym pair + synonym group for one English
+        // word; unlisted words show nothing, never a guess.
+        win.antonym = ({})
+        win.synonyms = []
+        if (win.fromLang === "en" && trimmed.length > 0
+                && trimmed.indexOf(" ") < 0) {
+            var ant = Translator.antonymFor(trimmed)
+            if (ant.known) win.antonym = ant
+            win.synonyms = Translator.synonymsFor(trimmed)
+        }
         var all = Translator.translateAll(input.text, win.fromLang)
         win.alsoOther = ({})
         for (var a = 0; a < all.length; ++a)
@@ -394,6 +418,26 @@ GlassWindow {
         win.flashIndex += 1; win.flashRevealed = false
         if (win.flashIndex >= win.flashQueue.length)
             win.flashActive = false
+    }
+    // Reverse quiz: the prompt is a stored Hindi/Marathi
+    // gloss, the options are stored English headwords with
+    // exactly one right answer (backend quizQuestion).
+    function startQuiz(lang) {
+        win.quizLang = lang
+        win.quizScore = 0; win.quizTotal = 0
+        win.nextQuiz()
+    }
+    function nextQuiz() {
+        win.quiz = Translator.quizQuestion(
+            Date.now() + win.quizTotal * 7919, win.quizLang)
+        win.quizPicked = -1
+    }
+    function pickQuiz(index) {
+        if (win.quizPicked >= 0 || win.quiz.answer === undefined)
+            return
+        win.quizPicked = index
+        win.quizTotal += 1
+        if (index === win.quiz.answer) win.quizScore += 1
     }
     // Sidebar rows with their original index, so removing a
     // filtered row removes the right entry.
@@ -1060,6 +1104,38 @@ GlassWindow {
                                    onTapped: { input.text = modelData
                                                win.run()
                                                input.forceActiveFocus() } } } }
+                    // Stored antonym + synonyms for a single
+                    // English word; tap to translate that word.
+                    Flow { width: parent.width; spacing: 8
+                           visible: win.antonym.known === true
+                                    || win.synonyms.length > 0
+                        Text { text: qsTr("Opposite / similar")
+                               color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               height: 30
+                               verticalAlignment: Text.AlignVCenter }
+                        Chip { visible: win.antonym.known === true
+                               label: qsTr("≠ %1").arg(win.antonym.antonym || "")
+                               sub: win.toLang === "mr"
+                                    ? (win.antonym.mr || "")
+                                    : (win.antonym.hi || "")
+                               Accessible.description: qsTr("Opposite of %1 is %2. Press to translate it.")
+                                   .arg(win.antonym.word || "")
+                                   .arg(win.antonym.antonym || "")
+                               onTapped: { input.text = win.antonym.antonym
+                                           win.run()
+                                           input.forceActiveFocus() } }
+                        Repeater { model: win.synonyms
+                            Chip { required property var modelData
+                                   label: qsTr("≈ %1").arg(modelData.en)
+                                   sub: win.toLang === "mr"
+                                        ? modelData.mr : modelData.hi
+                                   Accessible.description: qsTr("Similar word %1. Press to translate it.")
+                                       .arg(modelData.en)
+                                   onTapped: { input.text = modelData.en
+                                               win.run()
+                                               input.forceActiveFocus() } } } }
                     // Negation helper: the source contains a
                     // negation marker; the target words are the
                     // stored dictionary forms (tap to copy). The
@@ -1172,7 +1248,13 @@ GlassWindow {
                                 label: qsTr("Flashcards (%1 due)")
                                     .arg(Translator.flashcardStats().due)
                                 enabled: Translator.favourites.length > 0
-                                onClicked: win.startFlashcards() } }
+                                onClicked: win.startFlashcards() }
+                            GlassButton {
+                                label: qsTr("Quiz हिंदी → English")
+                                onClicked: win.startQuiz("hi") }
+                            GlassButton {
+                                label: qsTr("Quiz मराठी → English")
+                                onClicked: win.startQuiz("mr") } }
                         Text { width: parent.width; wrapMode: Text.Wrap
                                visible: Translator.clipboardWatch
                                color: Theme.muted; font.family: Theme.font
@@ -1198,6 +1280,12 @@ GlassWindow {
                                                     .arg(fs.accuracy)
                                                     .arg(fs.streak)
                                                     .arg(fs.bestStreak)
+                                              : "")
+                                           + (fs.due === 0 && fs.nextDue > 0
+                                              ? qsTr(" Next review %1.")
+                                                    .arg(Qt.formatDateTime(
+                                                        new Date(fs.nextDue),
+                                                        "dd MMM hh:mm"))
                                               : "") } }
                         Column { width: parent.width; spacing: 8
                                  visible: win.flashActive
@@ -1247,6 +1335,47 @@ GlassWindow {
                                                  win.flashActive = false } }
                                 GlassButton { label: qsTr("End review")
                                     onClicked: win.flashActive = false } } } }
+                    // Reverse quiz: stored gloss prompt, four
+                    // stored English options, one right answer.
+                    Column { width: parent.width; spacing: 8
+                             visible: win.quiz.prompt !== undefined
+                        SectionLabel { text: qsTr("Quiz — %1 to English")
+                                           .arg(win.langName(win.quizLang)) }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               text: win.quizTotal > 0
+                                   ? qsTr("Score %1 of %2.").arg(win.quizScore)
+                                         .arg(win.quizTotal)
+                                   : qsTr("Which English word means this?") }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 20
+                               Accessible.role: Accessible.StaticText
+                               Accessible.name: text
+                               text: (win.quiz.prompt || "")
+                                     + (win.quiz.roman
+                                        ? "  ·  " + win.quiz.roman : "") }
+                        Flow { width: parent.width; spacing: 8
+                            Repeater { model: win.quiz.options || []
+                                Chip { required property string modelData
+                                       required property int index
+                                       label: modelData
+                                       sub: win.quizPicked < 0 ? ""
+                                            : index === win.quiz.answer
+                                              ? qsTr("correct")
+                                              : index === win.quizPicked
+                                                ? qsTr("not this one") : ""
+                                       Accessible.description: qsTr("Option %1. Press to answer.")
+                                           .arg(modelData)
+                                       onTapped: win.pickQuiz(index) } } }
+                        Flow { width: parent.width; spacing: 8
+                            GlassButton { label: qsTr("Next question")
+                                visible: win.quizPicked >= 0
+                                onClicked: win.nextQuiz() }
+                            GlassButton { label: qsTr("End quiz")
+                                onClicked: { win.quiz = ({})
+                                             win.quizPicked = -1 } } } }
                     // Word of the day (deterministic, stored
                     // entries only) plus a shuffled practice word.
                     Column { width: parent.width; spacing: 8
@@ -1303,10 +1432,12 @@ GlassWindow {
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                text: { var ds = Translator.dictionaryStats()
-                                       return qsTr("%1 entries (%2 phrases), %3 with a distinct Marathi form, %4 pronunciations, %5 examples — all stored on this device.")
+                                       return qsTr("%1 entries (%2 phrases), %3 with a distinct Marathi form, %4 pronunciations, %5 examples, %6 verb tables, %7 adjective tables, %8 antonym pairs — all stored on this device.")
                                            .arg(ds.entries).arg(ds.phrases)
                                            .arg(ds.distinctMarathi)
-                                           .arg(ds.ipa).arg(ds.examples) } }
+                                           .arg(ds.ipa).arg(ds.examples)
+                                           .arg(ds.verbs).arg(ds.adjectives)
+                                           .arg(ds.antonymPairs) } }
                         GlassTextField { id: dictField; width: parent.width
                             placeholder: qsTr("Search %1 entries — English, हिंदी, मराठी or romanised…")
                                 .arg(Translator.entryCount)
@@ -1391,6 +1522,32 @@ GlassWindow {
                                text: Translator.glossaryCount > 0
                                    ? qsTr("Your entries win over the bundled dictionary. Tap one to edit it; the × removes it.")
                                    : qsTr("Add your own words and phrases — they override the bundled dictionary and stay on this device.") }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               visible: win.importReport.length > 0
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               Accessible.role: Accessible.StaticText
+                               Accessible.name: text
+                               text: win.importReport }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               visible: Translator.glossaryCount > 0
+                                        && Translator.glossaryIssues().length > 0
+                               text: { var _count = Translator.glossaryCount
+                                       var issues = Translator.glossaryIssues()
+                                       var notes = []
+                                       for (var i = 0; i < issues.length
+                                            && i < 4; ++i) {
+                                           var it = issues[i]
+                                           notes.push(it.kind === "overrides-dictionary"
+                                               ? qsTr("“%1” overrides the dictionary (%2)")
+                                                     .arg(it.en).arg(it.detail)
+                                               : qsTr("“%1” shares a gloss with “%2”")
+                                                     .arg(it.en).arg(it.detail))
+                                       }
+                                       return qsTr("Glossary notes: %1")
+                                           .arg(notes.join("; ")) } }
                         Flow { width: parent.width; spacing: 8
                             Repeater { model: Translator.glossary
                                 Row { required property var modelData
@@ -1666,7 +1823,18 @@ GlassWindow {
                      var r = Translator.readTextFile(String(selectedFile))
                      if (!r.ok) return
                      if (win.importMode === "glossary") {
-                         Translator.importGlossary(r.text); win.run()
+                         var rep = Translator.importGlossary(r.text)
+                         win.importReport = qsTr("Import: %1 added, %2 updated, %3 skipped.")
+                             .arg(rep.added).arg(rep.updated)
+                             .arg(rep.skipped)
+                             + (rep.duplicates > 0
+                                ? qsTr(" %1 duplicate row(s) in the file — the later row won.")
+                                      .arg(rep.duplicates) : "")
+                             + (rep.problems && rep.problems.length > 0
+                                ? qsTr(" First problem: line %1 (%2).")
+                                      .arg(rep.problems[0].line)
+                                      .arg(rep.problems[0].reason) : "")
+                         win.run()
                      } else if (win.importMode === "history"
                                 || win.importMode === "favourites") {
                          Translator.importList(win.importMode, r.text)
@@ -1725,6 +1893,8 @@ GlassWindow {
                onActivated: win.sideTab = "history" }
     Shortcut { sequence: "Ctrl+Shift+K"
                onActivated: win.startFlashcards() }
+    Shortcut { sequence: "Ctrl+Shift+Q"
+               onActivated: win.startQuiz("hi") }
     Shortcut { sequence: "Ctrl+Shift+G"
                onActivated: glossEn.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+Shift+I"

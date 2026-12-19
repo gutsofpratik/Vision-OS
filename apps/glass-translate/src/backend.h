@@ -145,9 +145,11 @@ public:
     // A guess is only ever offered in the UI, never auto-applied.
     Q_INVOKABLE QVariant detectLanguage(const QString& text) const;
     // Spoken form of an integer the dictionary honestly knows:
-    // exact table 0-20 and the tens, plus hundred/thousand
-    // compounds. Returns {value, word, roman, known}; known is
-    // false outside that range — no form is invented.
+    // exact table 0-99 plus hundred/thousand/lakh/crore/arab,
+    // composed from those exact parts (दो सौ पचास, दोनशे
+    // पन्नास); English composes on the thousand/million scale.
+    // Returns {value, word, roman, known}; known is false
+    // outside the composed range — no form is invented.
     Q_INVOKABLE QVariant numberWord(qint64 value,
                                     const QString& lang) const;
     // Plain-text share block ("English: ...\nHindi: ...",
@@ -188,7 +190,15 @@ public:
     // and "english = hindi" lines, skipping blanks/comments and
     // reporting {added, skipped}. Existing headwords are replaced.
     Q_INVOKABLE QString exportGlossary() const;
+    // Returns {added, updated, skipped, duplicates, problems}
+    // where problems lists {line, reason} for skipped or
+    // duplicated rows (no-separator / missing-english /
+    // missing-meaning / duplicate-in-file), capped at 20.
     Q_INVOKABLE QVariant importGlossary(const QString& text);
+    // Glossary health notes [{en, kind, detail}]: entries
+    // overriding a bundled headword, and headwords sharing one
+    // Hindi/Marathi gloss. Notes only; nothing is changed.
+    Q_INVOKABLE QVariant glossaryIssues() const;
     // History/favourites ("history"/"favourites") as a readable
     // text block for export; empty string for an empty list.
     Q_INVOKABLE QString exportList(const QString& kind,
@@ -208,8 +218,9 @@ public:
                                         const QString& from,
                                         const QString& to, bool known);
     Q_INVOKABLE QVariant flashcardStats() const;
-    // Ordinal spoken form 1-10 (first/पहला/पहिला); known=false
-    // beyond the table. Decimal/fraction/time/date/unit spoken
+    // Ordinal spoken form (first/पहला/पहिला): stored Hindi/
+    // Marathi 1-30, tens, 100, 1000; English composes beyond.
+    // Decimal/fraction/time/date/unit spoken
     // forms compose only from forms the dictionary knows and
     // return {word, roman, known} with known=false otherwise.
     Q_INVOKABLE QVariant ordinalWord(qint64 value,
@@ -279,6 +290,20 @@ public:
     // unlisted returns {known:false} — forms are never generated.
     Q_INVOKABLE QVariant verbForms(const QString& word) const;
     Q_INVOKABLE QVariant adjectiveForms(const QString& word) const;
+    // Stored antonym pair for an English word ({known, word,
+    // antonym, hi, roman, mr, mrRoman} — the antonym's own
+    // gloss) and stored synonym group members
+    // ([{en,hi,roman,mr,mrRoman}]). Hand-listed pairs/groups
+    // only; unlisted words return known=false / empty.
+    Q_INVOKABLE QVariant antonymFor(const QString& word) const;
+    Q_INVOKABLE QVariant synonymsFor(const QString& word) const;
+    // Reverse quiz question: stored Hindi/Marathi gloss as
+    // prompt, four English options with exactly one correct
+    // (distractors have a different gloss in that language).
+    // Deterministic per seed. {prompt, roman, lang, options,
+    // answer, en, hi, mr}; empty map for other languages.
+    Q_INVOKABLE QVariant quizQuestion(qint64 seed,
+                                      const QString& lang) const;
     // Possessive pronouns (my/mine/your/yours/his/hers/ours/
     // theirs) from stored entries: [{en,hi,roman,mr,mrRoman}].
     Q_INVOKABLE QVariant possessiveTable() const;
