@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 #include <QString>
@@ -28,6 +29,13 @@
 // api.weather.gov (labelled official). New severe alerts are sent
 // once via org.freedesktop.Notifications (ids persisted, so the
 // 30-minute refresh never re-notifies the same alert).
+//
+// The Air Quality Map is a real OpenStreetMap tile map centred on the
+// selected place (layout math in src/maptiles.*). Only the tiles on
+// screen are fetched, with an identifying User-Agent, and they are
+// cached on disk (30-day expiry, size-capped) per the OSM tile usage
+// policy; the UI shows the required attribution. A tile that cannot
+// be fetched leaves an honest gap + note — never a fake map.
 class WeatherBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Weather)
@@ -42,6 +50,13 @@ class WeatherBackend : public QObject {
     Q_PROPERTY(int selectedIndex READ selectedIndex WRITE setSelectedIndex NOTIFY changed)
     Q_PROPERTY(bool locating READ locating NOTIFY changed)
     Q_PROPERTY(QString locationNote READ locationNote NOTIFY changed)
+    // Air Quality Map: laid-out tiles for the current view (maps:
+    // source file URL (empty until cached), left, top, ready), an
+    // honest failure note, and the persisted zoom level.
+    Q_PROPERTY(QVariantList mapTiles READ mapTiles NOTIFY changed)
+    Q_PROPERTY(QString mapNote READ mapNote NOTIFY changed)
+    Q_PROPERTY(bool mapLoading READ mapLoading NOTIFY changed)
+    Q_PROPERTY(int mapZoom READ mapZoom WRITE setMapZoom NOTIFY changed)
 public:
     explicit WeatherBackend(QObject* parent = nullptr);
     QVariantList places() const { return m_places; }
@@ -58,6 +73,13 @@ public:
     void setSelectedIndex(int v);
     bool locating() const { return m_locating; }
     QString locationNote() const { return m_locationNote; }
+    QVariantList mapTiles() const { return m_mapTiles; }
+    QString mapNote() const { return m_mapNote; }
+    bool mapLoading() const {
+        return !m_mapInFlight.isEmpty() || !m_mapQueue.isEmpty();
+    }
+    int mapZoom() const { return m_mapZoom; }
+    void setMapZoom(int v);
     // Search-as-you-type: fills searchResults (name/region/lat/lon/…).
     Q_INVOKABLE void searchPlaces(const QString& query);
     Q_INVOKABLE void clearSearch();
@@ -89,6 +111,14 @@ public:
     // updating) the "current location" place. Failure sets
     // locationNote with the honest reason + manual-search fallback.
     Q_INVOKABLE void useCurrentLocation();
+    // Centre the Air Quality Map on a place at the current zoom for
+    // a width x height viewport; fetches (or reuses cached) tiles.
+    // Repeat calls with the same view are no-ops, so QML may call it
+    // on every resize/place change. retryMap re-asks for tiles that
+    // failed (e.g. after coming back online).
+    Q_INVOKABLE void setMapView(double lat, double lon,
+                                int width, int height);
+    Q_INVOKABLE void retryMap();
 signals:
     void changed();
 private slots:
@@ -133,6 +163,12 @@ private:
     void sendNotification(const QVariantMap& alert, const QString& placeName);
     void beginRequest();
     void endRequest();
+    // Map tile cache/fetch plumbing (see the class comment). Keys
+    // are the cache-relative paths from weathermap::tileCachePath.
+    QString mapCacheDir() const;
+    void refreshMapTiles(); // relayout current view + queue fetches
+    void processMapQueue();
+    void pruneMapCache() const;
     QVariantList m_places;        // maps, see backend.cpp for keys
     QVariantList m_searchResults; // maps: name, region, lat, lon, tz
     QString m_error;
@@ -155,5 +191,15 @@ private:
     // Alert ids already notified (id -> epoch seconds), persisted so
     // refreshes and restarts do not repeat a notification.
     QHash<QString, qint64> m_notifiedAlerts;
+    // Air Quality Map view + tile fetch state.
+    QVariantList m_mapTiles;
+    QString m_mapNote;
+    int m_mapZoom = 10; // weathermap::kDefaultZoom, set in load()
+    bool m_mapViewSet = false;
+    double m_mapLat = 0, m_mapLon = 0;
+    int m_mapWidth = 0, m_mapHeight = 0;
+    QSet<QString> m_mapInFlight; // cache keys being fetched
+    QSet<QString> m_mapFailed;   // keys that failed (until retry)
+    QStringList m_mapQueue;      // keys waiting for a fetch slot
     QNetworkAccessManager m_net;
 };
