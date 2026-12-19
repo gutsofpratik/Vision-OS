@@ -12,6 +12,12 @@
 // archive; extract first lists entries and refuses absolute, drive-
 // letter, backslash or ".." component paths, device/fifo entries, and
 // link entries that point outside or that later entries write through.
+// Extracted items never keep setuid/setgid bits (tar as root would
+// restore them): after every extract — success, failure or cancel,
+// since partial files remain — the listed entries that were written
+// have those bits removed and the status says how many; items the
+// user chose to skip are not touched. Other permission bits are
+// restored as recorded.
 // Extract never overwrites silently either: when entries already exist
 // in the destination it pauses with the real conflict list
 // (extractConflicts) until the user picks Replace, Skip Existing or
@@ -158,7 +164,14 @@ private:
                             const QString& dest) const;
     void startExtract(const QString& full, const QString& dest,
                       bool intoNewFolder, int entryCount,
-                      bool skipExisting, int conflictCount);
+                      bool skipExisting, int conflictCount,
+                      const QStringList& entryNames,
+                      const QStringList& skipNames);
+    // Remove setuid/setgid from the just-extracted entries
+    // (m_jobExtractNames under m_jobExtractDest; symlinks and
+    // skipped items untouched). Returns the status-line note
+    // ("" when nothing carried the bits) and clears the job list.
+    QString stripExtractedSpecialBits();
     // Async extract probe. startProbeStage runs one stage (30 s
     // timeout, same as the old blocking wait); finishProbeStage
     // advances or ends it; finishProbeChecks applies the parsed
@@ -206,6 +219,7 @@ private:
     QVariantList m_rows, m_sourceRows;
     // Paused extract awaiting the Replace / Skip / Cancel choice.
     QString m_pendingExtractPath, m_pendingDest;
+    QVariantList m_pendingRows; // listing kept across the pause
     int m_pendingEntryCount = 0;
     bool m_pendingIntoNewFolder = false, m_conflictPending = false;
     bool m_busy = false, m_isError = false, m_cancelled = false;
@@ -217,6 +231,10 @@ private:
     // the exact action (extract keeps its new-folder choice).
     QString m_jobArchivePath;
     bool m_jobIntoNewFolder = false, m_jobHadPassword = false;
+    // Running extract's destination + written entry names, for
+    // the setuid/setgid strip when the job ends however it ends.
+    QString m_jobExtractDest;
+    QStringList m_jobExtractNames;
     QString m_pwPath, m_passwordError;
     QHash<QString, QString> m_passwords;
     int m_progressLines = 0, m_progressPercent = -1, m_unsafeCount = 0;
