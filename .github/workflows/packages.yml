@@ -64,9 +64,15 @@ jobs:
         run: |
           dupes=$(echo $SHIPPED | tr ' ' '\n' | sort | uniq -d)
           [ -z "$dupes" ] || { echo "::error::duplicate SHIPPED entries:$dupes"; exit 1; }
-          diff <(echo $SHIPPED | tr ' ' '\n' | sort) \
-               <(grep -E '^(glass-|kwin-effect-glass$)' profile/packages.x86_64 | sort) \
-            || { echo "::error::SHIPPED != glass-* list in profile/packages.x86_64"; exit 1; }
+          # No diff(1) here: this guard runs in the bare archlinux
+          # container before any pacman install, and base has no
+          # diffutils -- diff exited 127 and read as a mismatch.
+          shipped_sorted=$(echo $SHIPPED | tr ' ' '\n' | sort)
+          profile_sorted=$(grep -E '^(glass-|kwin-effect-glass$)' profile/packages.x86_64 | sort)
+          [ "$shipped_sorted" = "$profile_sorted" ] \
+            || { echo "::error::SHIPPED != glass-* list in profile/packages.x86_64"; \
+                 echo "SHIPPED:"; echo "$shipped_sorted"; \
+                 echo "profile:"; echo "$profile_sorted"; exit 1; }
           for name in $SHIPPED; do
             [ -f "packaging/$name/PKGBUILD" ] \
               || { echo "::error::missing packaging/$name/PKGBUILD"; exit 1; }
