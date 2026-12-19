@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
-import QtMultimedia
+import QtMultimedia as MM // aliased: its Camera type must not shadow the GlassCamera singleton
 import GlassUI
 import GlassCamera
 // Camera — full-bleed stage, floating glass control capsule, no side
@@ -108,11 +108,11 @@ GlassWindow {
         if (Camera.playbackEnded(viewerPlayer.position,
                                  viewerPlayer.duration)
                 && viewerPlayer.playbackState
-                   !== MediaPlayer.PlayingState) {
+                   !== MM.MediaPlayer.PlayingState) {
             viewerPlayer.position = 0
             viewerPlayer.play()
         } else if (viewerPlayer.playbackState
-                   === MediaPlayer.PlayingState) {
+                   === MM.MediaPlayer.PlayingState) {
             viewerPlayer.pause()
         } else {
             viewerPlayer.play()
@@ -275,7 +275,7 @@ GlassWindow {
         function onChanged() {
             if (Camera.recording
                     && viewerPlayer.playbackState
-                       === MediaPlayer.PlayingState)
+                       === MM.MediaPlayer.PlayingState)
                 viewerPlayer.pause()
             if (win.wasExportActive && !Camera.exportActive)
                 win.trimNote = Camera.status
@@ -301,6 +301,8 @@ GlassWindow {
         Accessible.role: Accessible.Grouping
         Accessible.name: label
         signal changed(string value)
+        Accessible.role: Accessible.RadioButton
+        Accessible.name: dseg.label
         width: dsegRow.implicitWidth + 8; height: 32; radius: 16
         implicitWidth: width; implicitHeight: 32
         color: Qt.rgba(1, 1, 1, 0.12)
@@ -348,11 +350,11 @@ GlassWindow {
         color: "#0b0b0f"
         // Live preview: QCamera -> CaptureSession -> this sink. The
         // mirror toggle flips the preview to match the saved photo.
-        VideoOutput {
+        MM.VideoOutput {
             id: preview
             anchors.fill: parent
             visible: Camera.previewActive
-            fillMode: VideoOutput.PreserveAspectCrop
+            fillMode: MM.VideoOutput.PreserveAspectCrop
             transform: Scale { origin.x: stage.width / 2
                                xScale: win.mirror ? -1 : 1 }
             Component.onCompleted: Camera.attachPreview(preview.videoSink)
@@ -461,7 +463,7 @@ GlassWindow {
         }
         Rectangle { visible: Camera.capturing
                     anchors.top: parent.top
-                    anchors.topMargin: Theme.toolbarHeight + 12
+                    anchors.topMargin: Theme.toolbarHeight + 60 // below mode pill
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.horizontalCenterOffset: win.stageShift(width)
                     Behavior on anchors.horizontalCenterOffset {
@@ -507,7 +509,7 @@ GlassWindow {
                                    onClicked: Camera.cancelBurst() } } } }
         Rectangle { visible: Camera.recording
                     anchors.top: parent.top
-                    anchors.topMargin: Theme.toolbarHeight + 12
+                    anchors.topMargin: Theme.toolbarHeight + 60 // below mode pill
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.horizontalCenterOffset: win.stageShift(width)
                     Behavior on anchors.horizontalCenterOffset {
@@ -563,7 +565,7 @@ GlassWindow {
                              && !win.panelOpen
                              && !Camera.capturing && !Camera.recording
                anchors.top: parent.top
-               anchors.topMargin: Theme.toolbarHeight + 64
+               anchors.topMargin: Theme.toolbarHeight + 112 // below mode pill
                anchors.horizontalCenter: parent.horizontalCenter
                width: statusText.width + 36
                height: statusText.implicitHeight + 18; radius: Theme.radiusCard
@@ -590,7 +592,8 @@ GlassWindow {
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 10
-        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 20
+        TrafficLights { showFullScreenDisc: false // 3 dots, no blue (frame)
+ anchors.left: parent.left; anchors.leftMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
@@ -600,9 +603,8 @@ GlassWindow {
             Text { text: qsTr("Camera"); color: "white"
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold }
-            Text { text: Camera.deviceDetails.length === 0
-                         ? qsTr("No camera detected")
-                         : (win.device ? win.device.name : "")
+            Text { visible: Camera.deviceDetails.length > 0
+                   text: win.device ? win.device.name : ""
                    color: Qt.rgba(1, 1, 1, 0.78)
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    elide: Text.ElideRight; width: 340 } }
@@ -953,7 +955,7 @@ GlassWindow {
                 Behavior on anchors.horizontalCenterOffset {
                     NumberAnimation { duration: Theme.springMs
                                       easing.type: Easing.OutCubic } }
-                width: modePillSeg.implicitWidth + 12; height: 44; radius: 22
+                width: modePillSeg.implicitWidth + 12; height: 36; radius: 18
                 z: 10
                 color: Qt.rgba(0.08, 0.08, 0.11,
                                Theme.reduceTransparency ? 1 : 0.74)
@@ -1288,15 +1290,15 @@ GlassWindow {
     // is set/cleared by syncViewerPlayer on viewing changes, so
     // closing or stepping to a photo stops playback and frees
     // the file; errors land in viewerError verbatim.
-    MediaPlayer {
+    MM.MediaPlayer {
         id: viewerPlayer
-        audioOutput: AudioOutput { muted: Camera.viewerMuted
+        audioOutput: MM.AudioOutput { muted: Camera.viewerMuted
                                    volume: Camera.viewerVolume }
         videoOutput: viewerVideo
-        loops: win.viewerLoop ? MediaPlayer.Infinite : 1
+        loops: win.viewerLoop ? MM.MediaPlayer.Infinite : 1
         playbackRate: win.viewerRate
         onErrorOccurred: function(error, errorString) {
-            if (error !== MediaPlayer.NoError)
+            if (error !== MM.MediaPlayer.NoError)
                 win.viewerError = errorString.length > 0
                     ? errorString
                     : qsTr("This video could not be played here.")
@@ -1391,10 +1393,10 @@ GlassWindow {
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            lineHeight: 1.35 } }
-                VideoOutput { id: viewerVideo
+                MM.VideoOutput { id: viewerVideo
                               anchors.fill: parent
                               visible: win.viewingVideo
-                              fillMode: VideoOutput.PreserveAspectFit }
+                              fillMode: MM.VideoOutput.PreserveAspectFit }
                 MouseArea { anchors.fill: parent
                             enabled: win.viewingVideo
                             onClicked: win.toggleViewerPlayback() }
@@ -1404,7 +1406,7 @@ GlassWindow {
                             visible: win.viewingVideo
                                      && win.viewerError.length === 0
                                      && viewerPlayer.playbackState
-                                        !== MediaPlayer.PlayingState
+                                        !== MM.MediaPlayer.PlayingState
                             activeFocusOnTab: visible
                             color: centrePlayArea.pressed
                                    ? Qt.rgba(0, 0, 0, 0.62)
@@ -1447,11 +1449,11 @@ GlassWindow {
                          visible: win.viewingVideo
                                   && (win.viewerError.length > 0
                                       || viewerPlayer.mediaStatus
-                                         === MediaPlayer.LoadingMedia
+                                         === MM.MediaPlayer.LoadingMedia
                                       || viewerPlayer.mediaStatus
-                                         === MediaPlayer.BufferingMedia
+                                         === MM.MediaPlayer.BufferingMedia
                                       || viewerPlayer.mediaStatus
-                                         === MediaPlayer.StalledMedia)
+                                         === MM.MediaPlayer.StalledMedia)
                     Text { anchors.horizontalCenter: parent.horizontalCenter
                            width: parent.width; wrapMode: Text.Wrap
                            horizontalAlignment: Text.AlignHCenter
@@ -1473,10 +1475,10 @@ GlassWindow {
                   visible: win.viewingVideo
                 GlassIconButton { id: playBtn;
                                   toolTipAbove: true; icon: viewerPlayer.playbackState
-                                        === MediaPlayer.PlayingState
+                                        === MM.MediaPlayer.PlayingState
                                         ? "pause" : "play"
                                   label: viewerPlayer.playbackState
-                                         === MediaPlayer.PlayingState
+                                         === MM.MediaPlayer.PlayingState
                                          ? qsTr("Pause") : qsTr("Play")
                                   anchors.verticalCenter:
                                       parent.verticalCenter

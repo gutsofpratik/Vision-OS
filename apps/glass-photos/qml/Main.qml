@@ -950,7 +950,8 @@ GlassWindow {
         Behavior on x { NumberAnimation { duration: Theme.springMs
                                           easing.type: Easing.OutCubic } }
         onClicked: win.sidebarOpen = !win.sidebarOpen }
-    TrafficLights { anchors.left: sidebar.left; anchors.leftMargin: 14
+    TrafficLights { showFullScreenDisc: false // 3 dots, no blue (frame)
+ anchors.left: sidebar.left; anchors.leftMargin: 14
                     anchors.top: sidebar.top; anchors.topMargin: 14; z: 6
                     onCloseClicked: win.close()
                     onMinimiseClicked: win.showMinimized()
@@ -974,18 +975,21 @@ GlassWindow {
             width: Math.max(120, toolbar.width - toolbarActions.width - 96)
             color: Theme.text; font.family: Theme.font
             font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
+        // Years/Months/All Photos sits centred in the toolbar
+        // (r1 t=620s), search + actions pinned right.
+        GlassSegmented { visible: !win.current
+                                 && win.section === "library"
+            equalWidths: false
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.verticalCenter: parent.verticalCenter
+            options: [{ label: qsTr("Years"), value: "years" },
+                      { label: qsTr("Months"), value: "months" },
+                      { label: qsTr("All Photos"), value: "all" }]
+            value: win.browseMode
+            onChanged: v => win.browseMode = v }
         Row { id: toolbarActions
               anchors.right: parent.right; anchors.rightMargin: 14
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
-            GlassSegmented { visible: !win.current
-                                     && win.section === "library"
-                equalWidths: false
-                anchors.verticalCenter: parent.verticalCenter
-                options: [{ label: qsTr("Years"), value: "years" },
-                          { label: qsTr("Months"), value: "months" },
-                          { label: qsTr("All Photos"), value: "all" }]
-                value: win.browseMode
-                onChanged: v => win.browseMode = v }
             // Shrinks at minimum window width: segmented + search +
             // actions otherwise overflow the toolbar's left edge.
             SearchPill { id: searchPill; visible: !win.current
@@ -1005,6 +1009,7 @@ GlassWindow {
                                   && Photos.isFavourite(win.current)
                           onClicked: Photos.toggleFavourite(win.current) }
                 IconBtn { kind: "info"; label: qsTr("Info"); checkable: true
+                          visible: !!win.current
                           active: win.panel === "info"
                           onClicked: win.panel = win.panel === "info" ? "" : "info" }
                 // Live Text entry exists only while the shared
@@ -1076,15 +1081,24 @@ GlassWindow {
                               onClicked: win.setSection("deleted", "") }
                     Item { width: 1; height: 14 }
                     Item { width: parent.width; height: 28
+                        MouseArea { id: albumHeadArea; anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.NoButton }
                         Text { text: qsTr("Albums"); color: Theme.muted
                                font.family: Theme.font; font.pixelSize: Theme.subhead
                                font.weight: Font.DemiBold; leftPadding: 10
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
                         GlassGroup { pad: 2
+                            // No + in the resting sidebar (r1
+                            // t=620s): reveal on header hover.
+                            opacity: albumHeadArea.containsMouse
+                                     || albumPlus.activeFocus ? 1 : 0
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.fadeMs } }
                             anchors.right: parent.right; anchors.rightMargin: 4
                             anchors.verticalCenter: parent.verticalCenter
-                            GlassIconButton { icon: "plus"
+                            GlassIconButton { id: albumPlus; icon: "plus"
                                 label: qsTr("New Album")
                                 implicitWidth: 26; implicitHeight: 24
                                 onClicked: { albumNameField.text = ""
@@ -1175,7 +1189,7 @@ GlassWindow {
                              && !(win.section === "map"
                                   && win.placeKey.length === 0)
                     anchors.top: parent.top; anchors.left: parent.left
-                    anchors.right: parent.right; height: 60
+                    anchors.right: parent.right; height: 48
                     GlassTitle {
                         anchors.left: parent.left; anchors.leftMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
@@ -1356,10 +1370,7 @@ GlassWindow {
                                     font.pixelSize: Theme.callout; lineHeight: 1.3 }
                               }
                               } } }
-                    Item { width: 1; height: 10 }
-                    GlassButton { anchors.horizontalCenter: parent.horizontalCenter
-                        label: qsTr("Refresh")
-                        onClicked: Photos.refresh() } }
+                    }
                 // Honest pinned sections with no backend yet
                 EmptyState { anchors.centerIn: parent
                     visible: !win.current && win.honestSection

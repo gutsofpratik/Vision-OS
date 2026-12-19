@@ -634,9 +634,11 @@ GlassWindow {
         Behavior on anchors.leftMargin { NumberAnimation {
             duration: Theme.springMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 20
-        Row { anchors.left: parent.left; anchors.leftMargin: 14
+        Row { anchors.left: parent.left
+              anchors.leftMargin: win.sidebarOpen ? -54 : 14
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
-            TrafficLights { visible: !win.sidebarOpen
+            TrafficLights { showFullScreenDisc: false // 3 dots, no blue (frame)
+ visible: !win.sidebarOpen
                 anchors.verticalCenter: parent.verticalCenter
                 onCloseClicked: win.close()
                 onMinimiseClicked: win.showMinimized()
@@ -666,19 +668,10 @@ GlassWindow {
                              } }
             Timer { id: searchTimer; interval: 320
                     onTriggered: Weather.searchPlaces(searchField.text) }
-            GlassGroup {
-                GlassIconButton { icon: "globe"
-                    label: Weather.locating ? qsTr("Locating…")
-                                            : qsTr("Use Current Location")
-                    selected: win.place !== null
-                              && win.place.isCurrentLocation === true
-                    enabled: !Weather.locating
-                    onClicked: Weather.useCurrentLocation() } }
-            GlassGroup {
-                GlassIconButton { icon: "refresh"
-                    label: Weather.busy ? qsTr("Updating") : qsTr("Refresh")
-                    enabled: !Weather.busy
-                    onClicked: Weather.refreshAll() } } }
+            // No globe/refresh capsules in the toolbar (r1
+            // t=720s: sidebar toggle only); refresh is in the
+            // menu, current location in the empty sidebar.
+            }
     }
 
     // Reorder the selected place in the sidebar (persisted order).
@@ -889,7 +882,8 @@ GlassWindow {
                     Column { id: sideCol; x: 12; y: 12
                              width: parent.width - 24; spacing: 8
                         Item { width: parent.width; height: 28
-                            TrafficLights { anchors.left: parent.left
+                            TrafficLights { showFullScreenDisc: false // 3 dots, no blue (frame)
+ anchors.left: parent.left
                                             anchors.leftMargin: 2
                                             anchors.verticalCenter: parent.verticalCenter
                                             onCloseClicked: win.close()
@@ -909,7 +903,13 @@ GlassWindow {
                                 anchors.leftMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter } }
                         Rectangle { id: locRow
-                                    width: parent.width; height: 36
+                                    // Frame sidebar is search +
+                                    // place cards only (r1
+                                    // t=720s); this row is the
+                                    // empty-state action.
+                                    visible: Weather.places.length === 0
+                                    width: parent.width
+                                    height: visible ? 36 : 0
                                     radius: Theme.radiusRow
                                     color: locArea.containsMouse
                                            ? Qt.rgba(1,1,1,0.14) : "transparent"

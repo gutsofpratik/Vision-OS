@@ -227,11 +227,22 @@ GlassWindow {
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
-        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 20
+        TrafficLights { showFullScreenDisc: false // 3 dots, no blue (frame)
+ anchors.left: parent.left; anchors.leftMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
+        Column { anchors.left: parent.left; anchors.leftMargin: 106
+                 anchors.verticalCenter: parent.verticalCenter; spacing: 0
+            Text { text: qsTr("Screenshot"); color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   font.weight: Font.DemiBold }
+            Text { visible: Shot.lastFile.length > 0
+                   text: Shot.lastName + " · " + Shot.lastInfo
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   elide: Text.ElideRight; width: 340 } }
         GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { icon: "folder"
@@ -249,11 +260,6 @@ GlassWindow {
     Column { anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
              anchors.leftMargin: 20; anchors.rightMargin: 20
              anchors.bottomMargin: 44; spacing: 12
-        Item { width: 1; height: 2 }
-        GlassTitle { width: parent.width; size: Theme.title1
-                     title: qsTr("Screenshot")
-                     subtitle: Shot.lastFile.length > 0
-                               ? Shot.lastName + " · " + Shot.lastInfo : "" }
         Item { width: parent.width; height: 40
           Row { anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter; spacing: 10
@@ -315,13 +321,17 @@ GlassWindow {
                // (below) so the stage keeps usable room instead
                // of collapsing to ~150px under both capsules.
                height: parent.height - (Shot.recents.length > 0
-                                        ? (win.height < 680 ? 282 : 322)
-                                        : 204)
+                                        ? (win.height < 680 ? 230 : 270)
+                                        : 152)
                Behavior on height { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
+            // Plain stage when empty (no office card); the
+            // grouped plate only frames a real capture.
             Rectangle { anchors.fill: parent; radius: Theme.radiusCard
-                        color: Theme.grouped
-                        border.width: 1; border.color: Theme.separator }
+                        color: Shot.lastFile.length > 0
+                               ? Theme.grouped : "transparent"
+                        border.width: Shot.lastFile.length > 0 ? 1 : 0
+                        border.color: Theme.separator }
             Image { id: shotImg; anchors.fill: parent; anchors.margins: 1
                     fillMode: Image.PreserveAspectFit; asynchronous: true
                     source: Shot.lastFile ? "file://" + Shot.lastFile : ""
