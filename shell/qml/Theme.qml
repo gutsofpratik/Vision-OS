@@ -91,14 +91,13 @@ QtObject {
     readonly property color stylePlate:
         iconWidgetStyle === "Dark" ? Qt.rgba(0.09, 0.09, 0.09, 0.92)
         : iconWidgetStyle === "Clear"
-          ? Qt.rgba(light ? 1 : 0.10, light ? 1 : 0.10,
-                    light ? 1 : 0.10, 0.18)
+          ? Qt.rgba(1, 1, 1, light ? 0.30 : 0.14)
         : iconWidgetStyle === "Tinted"
           ? Qt.tint(chrome, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
           : chrome
     // Settings ▸ Appearance glass strength (shared appearance/glassAlpha,
-    // applied in Main.qml). 0.55 reproduces the original alphas below.
-    property real glassAlpha: 0.55
+    // applied in Main.qml). Default 0.2 = Clear preset; Tinted is 0.78.
+    property real glassAlpha: 0.2
     // Reduce Transparency (Accessibility): every glass surface goes
     // near-opaque so wallpaper contrast can never wash out text --
     // previously only LockScreen honoured the flag and the Dock /
@@ -122,8 +121,8 @@ QtObject {
     readonly property color glassStrong:
         reduceTransparency
         ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.11, 0.11, 0.11, 0.99))
-        : Qt.rgba(1, 1, 1, light ? 0.34 + glassAlpha * 0.30
-                                  : 0.16 + glassAlpha * 0.26)
+        : Qt.rgba(1, 1, 1, light ? 0.26 + glassAlpha * 0.30
+                                  : 0.10 + glassAlpha * 0.26)
     readonly property color chromeBase:
         reduceTransparency || increaseContrast
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
@@ -135,12 +134,12 @@ QtObject {
         : chromeBase
     readonly property color card: light
         ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.05)
-                              : Qt.rgba(1, 1, 1, 0.28))
-        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.10 : 0.16)
+                              : Qt.rgba(1, 1, 1, 0.22))
+        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.10 : 0.12)
     readonly property color cardHover: light
         ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.09)
-                              : Qt.rgba(1, 1, 1, 0.72))
-        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.16 : 0.26)
+                              : Qt.rgba(1, 1, 1, 0.48))
+        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.16 : 0.20)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))
         : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.38)
@@ -173,7 +172,7 @@ QtObject {
     readonly property color glassShadeBottom: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(0, 0, 0, 0.04) : Qt.rgba(0, 0, 0, 0.12)
-    readonly property color shadow: light ? Qt.rgba(0.10, 0.10, 0.18, 0.22)
+    readonly property color shadow: light ? Qt.rgba(0, 0, 0, 0.20)
                                           : Qt.rgba(0, 0, 0, 0.45)
     readonly property color text: light ? "#1d1d1f" : "white"
     // Muted carries real text (subtitles, details) over glass on
@@ -319,7 +318,7 @@ QtObject {
     readonly property color pressedShade:
         light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(0, 0, 0, 0.22)
     readonly property color knobShadow:
-        light ? Qt.rgba(0.10, 0.10, 0.18, 0.28) : Qt.rgba(0, 0, 0, 0.50)
+        light ? Qt.rgba(0, 0, 0, 0.26) : Qt.rgba(0, 0, 0, 0.50)
     // Warning amber (caps-lock / caution): light mode needs the
     // darker step to stay readable on bright glass.
     readonly property color warning: filtered("#ffb340")

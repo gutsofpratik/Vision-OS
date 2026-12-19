@@ -46,3 +46,9 @@ panel 24, CC card 26, menu 14). Notification Centre panel-less
 like CC (cards float, radius 22). Remaining blue-charcoal solids
 neutralised (shell/glass-ui Theme, lock scrim): material holds
 no colour anywhere, wallpaper is the colour. VM verdict owed.
+Default material is Clear: glassAlpha defaults to 0.2 (the
+Settings Clear preset) in shell, glass-ui and preferences,
+with a one-time migration off the old 0.55 default, which read
+as Tinted. Remaining blue-charcoal solids (Reduce Transparency
+fills, dialog panel, window body, shadows, Clear icon plate)
+are neutral grey/white -- the material holds no colour.

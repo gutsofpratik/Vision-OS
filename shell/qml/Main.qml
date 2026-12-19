@@ -26,7 +26,7 @@ Item {
         Theme.light = ShellPrefs.appearanceLight()
         var accent = String(ShellPrefs.sharedGet("appearance/accent", ""))
         if (accent !== "") Theme.accentBase = accent
-        var alpha = Number(ShellPrefs.sharedGet("appearance/glassAlpha", 0.55))
+        var alpha = Number(ShellPrefs.sharedGet("appearance/glassAlpha", 0.2))
         if (alpha > 0) Theme.glassAlpha = Math.min(0.95, Math.max(0.1, alpha))
         Theme.reduceMotion = asBool(
             ShellPrefs.sharedGet("a11y/reduceMotion", ""),

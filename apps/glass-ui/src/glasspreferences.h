@@ -36,7 +36,7 @@ private:
     quint32 m_dirtyKeys = 0; // bitmask: write only changed keys
     bool m_dark = true;
     QString m_accent = QStringLiteral("#0a84ff"); // blue ON (Pratik, Dec 16)
-    double m_glassAlpha = 0.55; // Clear-side default, visibly glass
+    double m_glassAlpha = 0.2; // Clear default (Settings Clear preset)
     bool m_reduceTransparency = false;
     bool m_reduceMotion = false;
 };

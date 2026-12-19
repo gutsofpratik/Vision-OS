@@ -9,19 +9,19 @@ import QtQuick
 QtObject {
     property bool dark: true
     property color accent: "#0a84ff" // blue ON, per Pratik Dec 16
-    property real glassAlpha: 0.55   // Clear/Tinted slider, Clear-side default
+    property real glassAlpha: 0.2    // Clear default; Tinted preset is 0.78
     property bool reduceTransparency: false
     property bool reduceMotion: false
     // CLEAR material mirror of shell Theme: neutral white low
     // alpha, colour comes from wallpaper behind, not own tint.
     readonly property color glass: reduceTransparency
-        ? (dark ? "#232329" : "#f2f2f5")
+        ? (dark ? "#232323" : "#f2f2f5")
         : Qt.rgba(1, 1, 1, dark ? 0.06 + glassAlpha * 0.20
                                  : 0.16 + glassAlpha * 0.22)
     readonly property color glassStrong: reduceTransparency
-        ? (dark ? "#232329" : "#f2f2f5")
-        : Qt.rgba(1, 1, 1, dark ? 0.16 + glassAlpha * 0.26
-                                 : 0.34 + glassAlpha * 0.30)
+        ? (dark ? "#232323" : "#f2f2f5")
+        : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.26
+                                 : 0.26 + glassAlpha * 0.30)
     readonly property color hairline: dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.16)
     readonly property color text: dark ? "white" : "#1c1c20"
     readonly property color muted: dark ? Qt.rgba(1, 1, 1, 0.65) : Qt.rgba(0, 0, 0, 0.55)
@@ -33,8 +33,8 @@ QtObject {
     readonly property real bodyAlpha: reduceTransparency ? 1
         : Math.max(0.88, Math.min(0.97, 0.82 + glassAlpha * 0.18))
     readonly property color windowBody: reduceTransparency
-        ? (dark ? "#1d1d24" : "#f4f4f7")
-        : Qt.rgba(dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, dark ? 0.15 : 1.0, bodyAlpha)
+        ? (dark ? "#1d1d1d" : "#f4f4f7")
+        : Qt.rgba(dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, bodyAlpha)
     readonly property color windowBodyTop: reduceTransparency ? windowBody
         : Qt.rgba(dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, Math.max(0.4, bodyAlpha - 0.14))
     readonly property color toolbarGlass: "transparent"
@@ -67,7 +67,7 @@ QtObject {
         : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
     readonly property color separator: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10)
     readonly property color grouped: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(1,1,1,0.66)
-    readonly property color content: dark ? "#1e1e21" : "#ffffff"
+    readonly property color content: dark ? "#1e1e1e" : "#ffffff"
     readonly property color sidebarSelection: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
     readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)
     // Disabled controls (mac grammar): desaturate to grey, do NOT fade
@@ -87,7 +87,7 @@ QtObject {
     // Sub-dialog panel: near-opaque glassStrong (content must not ghost
     // through dialog/menu text). One token, was recomputed identically
     // in Dialog/Sheet/Popover/ContextMenu.
-    // Dialogs stay near-opaque charcoal/white (not Clear fill):
+    // Dialogs stay near-opaque neutral grey/white (not Clear fill):
     // modal text must never ghost over window content.
     readonly property color panelColor: dark ? Qt.rgba(0.14, 0.14, 0.14, 0.97)
                                              : Qt.rgba(0.97, 0.97, 0.97, 0.97)

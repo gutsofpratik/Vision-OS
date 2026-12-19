@@ -6,6 +6,15 @@ GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent) {
     m_dark = s.value("appearance/dark", true).toBool();
     m_accent = s.value("appearance/accent", m_accent).toString();
     m_glassAlpha = s.value("appearance/glassAlpha", m_glassAlpha).toDouble();
+    // One-time Clear migration: 0.55 was the old shipped default and
+    // reads as Tinted in Settings; Clear is the default material now.
+    // A user who deliberately re-picks 0.55 afterwards keeps it (the
+    // version key is already set by then).
+    if (!s.contains("appearance/glassAlphaVersion")) {
+        if (qFuzzyCompare(m_glassAlpha, 0.55)) m_glassAlpha = 0.2;
+        s.setValue("appearance/glassAlpha", m_glassAlpha);
+        s.setValue("appearance/glassAlphaVersion", 2);
+    }
     m_reduceTransparency = s.value("a11y/reduceTransparency", false).toBool();
     m_reduceMotion = s.value("a11y/reduceMotion", false).toBool();
 }
