@@ -13,12 +13,13 @@ import GlassMusic
 // the folder, overridden for the playing track by embedded tags when
 // the file has them. No audio device / undecodable file is stated in
 // the bar, with Open in Default Player as the explicit fallback.
-// Lyrics (button / Ctrl+L): sidecar .lrc or embedded ID3/FLAC/MP4
-// tags from the backend, synced lines highlight and auto-scroll,
+// Lyrics (button / Ctrl+L): sidecar .lrc or embedded tags
+// (ID3/FLAC/Ogg/Opus/MP4/WAV) from the backend, synced lines
+// highlight and auto-scroll,
 // click a synced line to seek; no lyrics is stated, never invented.
 // Genres / Composers group the embedded genre/composer tags the
-// backend reads at scan time (ID3/FLAC/MP4); untagged tracks stay
-// out of those views and the empty state says where tags come from.
+// backend reads at scan time (ID3/FLAC/Ogg/Opus/MP4/WAV);
+// untagged tracks stay out of those views and the empty state says where tags come from.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
