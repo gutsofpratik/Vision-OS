@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "playbackrate.h"
 #include "glassa11y.h"
 #include "lyrics.h"
 #include "mpris.h"
@@ -59,6 +60,9 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
     m_muted = settings.value(QStringLiteral("music/muted"), false).toBool();
     m_audio->setVolume(float(m_volume));
     m_audio->setMuted(m_muted);
+    m_rate = PlaybackRate::snap(
+        settings.value(QStringLiteral("music/rate"), 1.0).toDouble());
+    m_player->setPlaybackRate(m_rate);
     connect(m_player, &QMediaPlayer::playbackStateChanged, this,
             [this] { emit playbackChanged(); publishMpris(); });
     connect(m_player, &QMediaPlayer::positionChanged, this,
@@ -366,11 +370,16 @@ bool MusicBackend::seekable() const {
 bool MusicBackend::mprisAvailable() const {
     return m_mpris && m_mpris->available();
 }
-double MusicBackend::playbackRate() const {
-    return m_player ? m_player->playbackRate() : 1.0;
-}
+double MusicBackend::playbackRate() const { return m_rate; }
 void MusicBackend::setPlaybackRate(double rate) {
-    if (m_player) m_player->setPlaybackRate(rate);
+    const double snapped = PlaybackRate::snap(rate);
+    if (snapped == m_rate && m_player
+            && m_player->playbackRate() == snapped)
+        return;
+    m_rate = snapped;
+    if (m_player) m_player->setPlaybackRate(m_rate);
+    QSettings().setValue(QStringLiteral("music/rate"), m_rate);
+    emit playbackChanged();
     publishMpris();
 }
 QVariantMap MusicBackend::trackFacts(const QString& path) const {
@@ -445,6 +454,7 @@ void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
         m_player->setPosition(0); // repeat-one / replay after finishing
     else
         m_player->setSource(url);
+    m_player->setPlaybackRate(m_rate);
     m_player->play();
     emit playbackChanged();
     publishMpris();
