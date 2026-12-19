@@ -24,7 +24,9 @@ watches it, fires org.freedesktop.Notifications with a Snooze
 action, handles missed alarms (15-min late-fire window, older
 recorded missed + "Missed alarm" notification, listed in Clock
 until cleared), and ships systemd-user + D-Bus activation units
-in daemon/ for packaging at ISO go. Clock shows real daemon
+in daemon/, enabled by default via the shipped systemd user
+preset (`90-glass-clock.preset`, `WantedBy=default.target`).
+Clock shows real daemon
 running/not-running status in the Alarms pane; while it runs the
 in-window banner stays silent (no double ring).
 
