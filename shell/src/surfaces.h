@@ -20,8 +20,12 @@ namespace ShellSurfaces {
 enum class KeyboardMode { None, OnDemand, Exclusive };
 
 inline KeyboardMode keyboardModeFor(QStringView name, bool menuOpen) {
-    if (name == u"wallpaper" || name == u"banners")
-        return KeyboardMode::None; // never take keys
+    if (name == u"wallpaper" || name == u"banners"
+        || name == u"stage")
+        // Never take keys. Stage cells are click targets;
+        // Accessible press + dwell are their non-pointer routes,
+        // so a click must not steal focus from the app.
+        return KeyboardMode::None;
     if (name == u"lock")
         return KeyboardMode::Exclusive;
     if (name == u"menubar" || name == u"dock")

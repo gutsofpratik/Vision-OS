@@ -81,6 +81,21 @@ static void configure(QQuickWindow* w) {
         ls->setLayer(LS::LayerBackground);
         ls->setAnchors({LS::AnchorTop, LS::AnchorBottom, LS::AnchorLeft, LS::AnchorRight});
         ls->setExclusiveZone(-1);
+    } else if (name == QLatin1String("stage")) {
+        // Stage strip (StageStrip.qml, spec 58db874): Bottom sits
+        // above the wallpaper Background but below app windows,
+        // menu bar and Dock, so apps cover it like a desktop
+        // widget. Single left anchor centres the 96-wide surface
+        // vertically (12 inset + 84 strip, inside the glass
+        // effect's Stage band at x=0); exclusive -1 centres it
+        // on the full output, ignoring the menu-bar/Dock zones
+        // (QML caps the strip height at Screen.height-128).
+        // Keyboard None via surfaces.h: clicks must never steal
+        // keys from the app. No show() below: QML visible drives
+        // mapping like the panels.
+        ls->setLayer(LS::LayerBottom);
+        ls->setAnchors({LS::AnchorLeft});
+        ls->setExclusiveZone(-1);
     } else if (name == QLatin1String("menubar")) {
         ls->setLayer(LS::LayerTop);
         ls->setAnchors({LS::AnchorTop, LS::AnchorLeft, LS::AnchorRight});
