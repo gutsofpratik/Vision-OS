@@ -1,6 +1,8 @@
 #!/bin/sh
-# Build + run the genre/composer tag parser harness (ID3v2.2/2.3/2.4,
-# ID3v1 fallback, FLAC Vorbis, MP4 ©gen/gnre/©wrt, corrupt fixtures).
+# Build + run the track-tag parser harness: title/artist/album +
+# genre/composer (ID3v2.2/2.3/2.4, ID3v1 gap-fill, FLAC/Ogg/Opus
+# Vorbis, MP4 ©nam/©ART/aART/©alb/©gen/gnre/©wrt, WAV ID3/INFO,
+# per-field fallback, corrupt fixtures).
 # Needs Qt6 Core dev files. Honours TMPDIR for the build dir.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
