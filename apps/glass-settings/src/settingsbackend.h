@@ -307,6 +307,12 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool cupsRemoteAdminKnown READ cupsRemoteAdminKnown NOTIFY networkChanged)
     Q_PROPERTY(bool cupsRemoteAny READ cupsRemoteAny NOTIFY networkChanged)
     Q_PROPERTY(bool cupsRemoteAnyKnown READ cupsRemoteAnyKnown NOTIFY networkChanged)
+    // CUPS _debug_logging / _user_cancel_any via cupsctl, same
+    // known rules (batch 3).
+    Q_PROPERTY(bool cupsDebugLogging READ cupsDebugLogging NOTIFY networkChanged)
+    Q_PROPERTY(bool cupsDebugLoggingKnown READ cupsDebugLoggingKnown NOTIFY networkChanged)
+    Q_PROPERTY(bool cupsUserCancelAny READ cupsUserCancelAny NOTIFY networkChanged)
+    Q_PROPERTY(bool cupsUserCancelAnyKnown READ cupsUserCancelAnyKnown NOTIFY networkChanged)
     Q_PROPERTY(bool bluetoothSharing READ bluetoothSharing NOTIFY networkChanged)
     Q_PROPERTY(bool bluetoothSharingKnown READ bluetoothSharingKnown NOTIFY networkChanged)
     // File sharing = Samba smb.service active; media sharing =
@@ -558,6 +564,9 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool askToBuyKnown READ askToBuyKnown NOTIFY wiredChanged)
     Q_PROPERTY(bool crashReports READ crashReports NOTIFY wiredChanged)
     Q_PROPERTY(bool crashReportsKnown READ crashReportsKnown NOTIFY wiredChanged)
+    // System log storage: journald Storage= drop-in label
+    // (Automatic|Persistent|Volatile, other values verbatim).
+    Q_PROPERTY(QString journalStorage READ journalStorage NOTIFY wiredChanged)
     // Communication limits + Always Allowed: {known,on,
     // duringScreenTime,duringDowntime,alwaysAllowed,
     // specificApps} from the glass-comm-limits user timer
@@ -910,6 +919,12 @@ public:
     bool cupsRemoteAdminKnown() const { return m_cupsRemoteAdminKnown; }
     bool cupsRemoteAny() const { return m_cupsRemoteAny; }
     bool cupsRemoteAnyKnown() const { return m_cupsRemoteAnyKnown; }
+    bool cupsDebugLogging() const { return m_cupsDebugLogging; }
+    bool cupsDebugLoggingKnown() const {
+        return m_cupsDebugLoggingKnown; }
+    bool cupsUserCancelAny() const { return m_cupsUserCancelAny; }
+    bool cupsUserCancelAnyKnown() const {
+        return m_cupsUserCancelAnyKnown; }
     bool bluetoothSharing() const { return m_bluetoothSharing; }
     bool bluetoothSharingKnown() const { return m_bluetoothSharingKnown; }
     // Addressing on the active connection profile (networkInfo keys
@@ -945,6 +960,23 @@ public:
     Q_INVOKABLE void setWifiHidden(bool on);
     Q_INVOKABLE void setNeverDefault(bool on);
     Q_INVOKABLE void setHotspotIsolation(bool on);
+    // Connect batch 3: more active-profile fields, nmcli modify
+    // + readNetwork re-read (networkInfo labels +Known flags).
+    // dhcpHostname/dhcp6Hostname are ipv4/ipv6.dhcp-send-hostname,
+    // ignoreAutoRoutes/ignoreAutoRoutes6 are
+    // ipv4/ipv6.ignore-auto-routes, ipv6AddrGen is
+    // ipv6.addr-gen-mode, dhcpTimeout is ipv4.dhcp-timeout,
+    // authRetries is connection.auth-retries (802.1X), and
+    // wifiScanRandMac is 802-11-wireless.scan-rand-mac-address
+    // on the joined Wi-Fi profile.
+    Q_INVOKABLE void setDhcpHostname(bool on);
+    Q_INVOKABLE void setDhcp6Hostname(bool on);
+    Q_INVOKABLE void setIgnoreAutoRoutes(bool on);
+    Q_INVOKABLE void setIgnoreAutoRoutes6(bool on);
+    Q_INVOKABLE void setIpv6AddrGen(const QString& label);
+    Q_INVOKABLE void setDhcpTimeout(const QString& label);
+    Q_INVOKABLE void setAuthRetries(const QString& label);
+    Q_INVOKABLE void setWifiScanRandMac(bool on);
     // resolvectl mdns/llmnr on the primary device, like DNSSEC;
     // networkInfo mdns/llmnr (+Known) settle on the re-read.
     Q_INVOKABLE void setMdns(bool on);
@@ -963,6 +995,10 @@ public:
     // cupsctl --remote-any / --no-remote-any; _remote_any re-read
     // confirms. Lets other machines print from the internet side.
     Q_INVOKABLE void setCupsRemoteAny(bool on);
+    // cupsctl --[no-]debug-logging / --[no-]user-cancel-any;
+    // _debug_logging / _user_cancel_any re-reads confirm.
+    Q_INVOKABLE void setCupsDebugLogging(bool on);
+    Q_INVOKABLE void setCupsUserCancelAny(bool on);
     // systemctl --user start/stop obex; is-active confirms.
     Q_INVOKABLE void setBluetoothSharing(bool on);
     bool fileSharing() const { return m_fileSharing; }
@@ -1511,6 +1547,7 @@ public:
     bool askToBuyKnown() const { return m_askToBuyKnown; }
     bool crashReports() const { return m_crashReports; }
     bool crashReportsKnown() const { return m_crashReportsKnown; }
+    QString journalStorage() const { return m_journalStorage; }
     // Logind lid/power-key policy (98-vision-energy.conf drop-in,
     // HUP reload, config re-read); key: lid|powerKey, label:
     // Sleep|Hibernate|Lock|Do nothing|Shut down.
@@ -1527,6 +1564,9 @@ public:
     Q_INVOKABLE void setHostName(const QString& name);
     Q_INVOKABLE void setAskToBuy(bool on);
     Q_INVOKABLE void setCrashReports(bool on);
+    // journald Storage= drop-in (pkexec install + journald
+    // restart in one approval); config re-read settles it.
+    Q_INVOKABLE void setJournalStorage(const QString& label);
     QVariantMap commLimits() const { return m_commLimits; }
     // Master toggle + levels. duringScreenTime label:
     // Everyone|Contacts Only|Specific Contacts;
@@ -1722,6 +1762,8 @@ private:
     bool m_printerSharing = false, m_printerSharingKnown = false;
     bool m_cupsRemoteAdmin = false, m_cupsRemoteAdminKnown = false;
     bool m_cupsRemoteAny = false, m_cupsRemoteAnyKnown = false;
+    bool m_cupsDebugLogging = false, m_cupsDebugLoggingKnown = false;
+    bool m_cupsUserCancelAny = false, m_cupsUserCancelAnyKnown = false;
     bool m_bluetoothSharing = false, m_bluetoothSharingKnown = false;
     bool m_fileSharing = false, m_fileSharingKnown = false;
     bool m_mediaSharing = false, m_mediaSharingKnown = false;
@@ -1913,9 +1955,11 @@ private:
     QStringList m_governorOptions;
     bool m_askToBuy = false, m_askToBuyKnown = false;
     bool m_crashReports = false, m_crashReportsKnown = false;
+    QString m_journalStorage = QStringLiteral("Automatic");
     void readCpuGovernor(); // sync cpufreq sysfs read
     void readAskToBuy();    // sync polkit rules marker parse
     void readCrashReports(); // sync coredump drop-in parse
+    void readJournalStorage(); // sync journald drop-in parse
     // busctl set-property Alias on each adapter until one
     // accepts; done("") or the last exact error.
     void setBluezAlias(const QString& suffix, const QString& iface,
