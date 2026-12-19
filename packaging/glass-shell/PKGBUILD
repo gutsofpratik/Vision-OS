@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -14,9 +14,9 @@ depends=('qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'pam'
          'networkmanager' 'bluez-utils' 'bluez' 'libpulse' 'wireplumber'
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
          'espeak-ng' 'orca' 'pipewire' 'pipewire-pulse' 'wtype' 'iputils' 'procps-ng'
-         'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font')
+         'qt6-wayland' 'qt6-svg' 'kdeconnect' 'inter-font' 'konsole')
 optdepends=('whisper-cpp: dictation speech-to-text (whisper-cli)'
-            'konsole: Terminal=true desktop apps'
+            'alsa-utils: aplay fallback sound player'
             'glass-about: menu About entry' 'glass-settings: menu Settings entry'
             'glass-store: menu Store entry' 'glass-files: menu Files entry'
             'glass-terminal: menu Terminal entry' 'glass-music: Control Centre Now Playing'
@@ -34,4 +34,16 @@ build() {
 }
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  # KWin focus-reporter script: CMake installs no rule for it, so the
+  # menu-bar focus reporter was dead on installed systems.
+  install -Dm644 "$startdir/../../shell/data/kwin/glass-focus-reporter/metadata.json" \
+    "$pkgdir/usr/share/kwin/scripts/glass-focus-reporter/metadata.json"
+  install -Dm644 "$startdir/../../shell/data/kwin/glass-focus-reporter/contents/code/main.js" \
+    "$pkgdir/usr/share/kwin/scripts/glass-focus-reporter/contents/code/main.js"
+  # Degraded-build asserts: LayerShellQt/PAM are QUIET finds and the
+  # wallpaper glob is guarded; never ship degraded at the same pkgrel.
+  ldd "$pkgdir/usr/bin/glass-shell" | grep -qE 'libpam|LayerShellQt' \
+    || { echo "glass-shell built without PAM/LayerShellQt"; return 1; }
+  test -f "$pkgdir/usr/share/backgrounds/glassos/wallpapers.json" \
+    || { echo "glass-shell wallpapers missing from package"; return 1; }
 }
