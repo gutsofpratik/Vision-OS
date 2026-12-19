@@ -583,6 +583,28 @@ int main(int argc, char** argv) {
         both.albumArtists = {QStringLiteral("The Band")};
         expectIdentity("resolve artist wins", both, "Fallback Title",
                        "Singer", "Fallback Album");
+        // Grouping artist: tagged album artist when present, else
+        // the resolved artist (compilation vs ordinary album).
+        expect("resolve albumArtist tagged",
+               TrackTags::resolveDisplay(both, "T", "F", "A")
+                   .albumArtist,
+               "The Band");
+        expect("resolve albumArtist album-only",
+               TrackTags::resolveDisplay(albumArtistOnly, "T", "F",
+                                         "A")
+                   .albumArtist,
+               "The Band");
+        TrackTags::Tags artistOnly;
+        artistOnly.artists = {QStringLiteral("Singer")};
+        expect("resolve albumArtist falls back to artist",
+               TrackTags::resolveDisplay(artistOnly, "T", "F", "A")
+                   .albumArtist,
+               "Singer");
+        expect("resolve albumArtist untagged fallback",
+               TrackTags::resolveDisplay(TrackTags::Tags{}, "T",
+                                         "Fallback Artist", "A")
+                   .albumArtist,
+               "Fallback Artist");
     }
     // ID3v2.3 full identity, UTF-16 title; TPE1 wins over TPE2.
     {
