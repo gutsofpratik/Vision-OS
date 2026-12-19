@@ -49,6 +49,20 @@
 // it appears on every day it spans (month cells, all-day strip,
 // agenda, upcoming while still running).
 //
+// Time zones: stored date/time/endDate are always LOCAL wall time;
+// tzid names the zone the event was created in ("" = local/floating,
+// "UTC", an IANA name, a Windows name from Outlook, or an
+// unrecognised name kept verbatim). The editor's date/time fields
+// are wall time IN tzid; add/updateEventEx convert them to the
+// local stored form, and CalDAV/.ics export converts back, so the
+// zone and its wall time are preserved. All-day events carry no
+// zone (an iCalendar DATE has none). Recurrence expansion steps in
+// local wall time, so a foreign-zone series crossing that zone's
+// DST change can drift an hour from the origin zone's wall clock
+// in local display (the exported RRULE + TZID DTSTART still expand
+// correctly on a server); EXDATE/override anchors and RRULE UNTIL
+// dates are local occurrence dates.
+//
 // Recurrence: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, COUNT,
 // UNTIL, BYDAY (incl. ordinal 2TU/-1FR for monthly/yearly),
 // BYMONTHDAY (incl. negative), BYMONTH, BYSETPOS and WKST. DTSTART
@@ -172,13 +186,21 @@ public:
     // start (see the field comment above). Default keeps older
     // callers/tests compiling; the legacy add/updateEvent preserve
     // any existing alert instead of stripping it.
+    // tzid: zone the date/time/endDate fields are wall time in
+    // ("" = local/floating, the default for new events; "UTC" or an
+    // IANA/Windows name converts to local storage and is kept for
+    // export; an unrecognised name keeps its wall time verbatim,
+    // matching import). A wall time inside a spring-forward gap is
+    // refused by name; an ambiguous fall-back time is its second
+    // occurrence. All-day events store no zone.
     Q_INVOKABLE QString addEventEx(const QString& title, const QString& date,
                                    const QString& time, const QString& endTime,
                                    const QString& location, const QString& notes,
                                    const QString& color, const QString& rrule,
                                    const QStringList& exdates,
                                    const QString& endDate,
-                                   int alertMinutes = -1);
+                                   int alertMinutes = -1,
+                                   const QString& tzid = QString());
     Q_INVOKABLE bool updateEventEx(const QString& id, const QString& title,
                                    const QString& date, const QString& time,
                                    const QString& endTime,
@@ -189,7 +211,33 @@ public:
                                    const QString& scope,
                                    const QString& occurrenceDate,
                                    const QString& endDate,
-                                   int alertMinutes = -1);
+                                   int alertMinutes = -1,
+                                   const QString& tzid = QString());
+    // Time-zone picker support. timeZones: [{id, label}] IANA zones
+    // (tzdata plumbing hidden, UTC kept), label "City — Region/Id"
+    // style for search; the local entry is the caller's "" value.
+    Q_INVOKABLE QVariantList timeZones() const;
+    Q_INVOKABLE QString localTimeZoneId() const;
+    // "" -> "Local (Asia/Kolkata)"; a known zone -> its id; an
+    // unrecognised name -> itself + " (unrecognised)".
+    Q_INVOKABLE QString timeZoneLabel(const QString& tzid) const;
+    // Convert a wall date/time between zones, preserving the
+    // instant ("" = local on either side). Returns
+    // {ok, date, time, error}: ok=false with a named error when a
+    // zone is unrecognised or the wall time does not exist in the
+    // source zone (spring-forward gap). An ambiguous wall time
+    // (fall-back) converts as its second occurrence; see
+    // wallTimeIssue for the label the UI shows before saving.
+    Q_INVOKABLE QVariantMap convertWallTime(const QString& date,
+                                            const QString& time,
+                                            const QString& fromTzid,
+                                            const QString& toTzid) const;
+    // "" when the wall time is ordinary in tzid ("" = local), else
+    // a human sentence naming the spring-forward gap (the save is
+    // refused) or the fall-back repeat (second occurrence used).
+    Q_INVOKABLE QString wallTimeIssue(const QString& date,
+                                      const QString& time,
+                                      const QString& tzid) const;
     // "None" / "At time of event" / "15 minutes before" / … for an
     // alertMinutes value ("" only for out-of-range input).
     Q_INVOKABLE QString alertLabel(int alertMinutes) const;
@@ -216,7 +264,7 @@ signals: void changed();
 private:
     bool validate(const QString& title, const QString& date, const QString& time,
                   const QString& endTime, const QString& endDate,
-                  QVariantMap& fields);
+                  const QString& tzid, QVariantMap& fields);
     bool validateRecurrenceFields(const QString& rrule, const QString& date,
                                   const QStringList& exdates,
                                   QVariantMap& fields);
