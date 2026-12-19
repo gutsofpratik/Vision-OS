@@ -571,6 +571,10 @@ static QFileInfo newestProof() {
         QDir::Time);
     return files.isEmpty() ? QFileInfo() : files.first();
 }
+static QString airplayUnitPath() {
+    return configDir()
+        + QStringLiteral("/systemd/user/glass-airplay.service");
+}
 static QString warrantyUnit(const QString& ext) {
     return configDir()
         + QStringLiteral("/systemd/user/glass-warranty-remind.")
@@ -1509,6 +1513,34 @@ void PersonalInputBackend::readAll() {
                 {QStringLiteral("--user"),
                  QStringLiteral("is-enabled"),
                  QStringLiteral("glass-warranty-remind.timer")},
+                out, err, 3000)
+                && out == QStringLiteral("enabled");
+        }
+    }
+
+    // AirPlay receiver: the unit file is the store for the
+    // allow/PIN choices; enabled state comes from systemd.
+    {
+        m_airplayAllow = tr("Anyone on the Same Network");
+        m_airplayRequirePin = false;
+        QFile unit(airplayUnitPath());
+        if (unit.open(QIODevice::ReadOnly)) {
+            const QString exec = iniGet(
+                airplayUnitPath(), QStringLiteral("Service"),
+                QStringLiteral("ExecStart"), QString());
+            if (exec.contains(QStringLiteral(" -restrict")))
+                m_airplayAllow = tr("Only allowed devices");
+            m_airplayRequirePin =
+                exec.contains(QStringLiteral(" -pin"));
+        }
+        m_airplayReceiver = false;
+        if (QFile::exists(airplayUnitPath())) {
+            QString out, err;
+            m_airplayReceiver = runCapture(
+                QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("is-enabled"),
+                 QStringLiteral("glass-airplay.service")},
                 out, err, 3000)
                 && out == QStringLiteral("enabled");
         }
