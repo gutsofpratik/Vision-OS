@@ -15,7 +15,8 @@ Column {
            horizontalAlignment: Text.AlignHCenter; text: root.title
            color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
            font.weight: Font.DemiBold }
-    Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.detail
+    Text { visible: root.detail.length > 0
+           anchors.horizontalCenter: parent.horizontalCenter; text: root.detail
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout
            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; width: parent.width }
 }

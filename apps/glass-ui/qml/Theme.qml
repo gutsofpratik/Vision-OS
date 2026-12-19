@@ -78,6 +78,16 @@ QtObject {
     readonly property color hover: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(0,0,0,0.045)
     readonly property color selection: Qt.rgba(accent.r, accent.g, accent.b, 0.28)
     readonly property color danger: "#e5484d"
+    // Sub-dialog panel: near-opaque glassStrong (content must not ghost
+    // through dialog/menu text). One token, was recomputed identically
+    // in Dialog/Sheet/Popover/ContextMenu.
+    readonly property color panelColor: Qt.rgba(glassStrong.r, glassStrong.g,
+        glassStrong.b, Math.max(0.96, glassStrong.a))
+    readonly property color backdrop: Qt.rgba(0, 0, 0, 0.34)
+    readonly property color segmentedPill: dark ? Qt.rgba(1,1,1,0.22) : "white"
+    readonly property color segmentedPillDisabled: dark ? Qt.rgba(1,1,1,0.10)
+                                                         : Qt.rgba(1,1,1,0.55)
+    readonly property color windowSheen: Qt.rgba(1,1,1,dark ? 0.05 : 0.10)
     readonly property string font: "Inter"
     readonly property string monoFont: "JetBrains Mono"
     readonly property int fontSize: 13

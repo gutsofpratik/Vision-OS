@@ -16,9 +16,7 @@ Item {
     property int panelWidth: 300
     property int panelHeight: 200
     property bool arrowAbove: true // arrow on top edge (panel below anchor)
-    readonly property color panelColor: Qt.rgba(Theme.glassStrong.r,
-        Theme.glassStrong.g, Theme.glassStrong.b,
-        Math.max(0.96, Theme.glassStrong.a))
+    readonly property color panelColor: Theme.panelColor
     readonly property bool shown: _shown
     property bool _shown: false
     signal dismissed()

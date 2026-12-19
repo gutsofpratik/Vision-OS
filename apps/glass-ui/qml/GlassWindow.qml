@@ -319,9 +319,10 @@ Window {
             GradientStop { position: 0.18; color: Theme.windowBody }
             GradientStop { position: 1; color: Theme.windowBody } } }
     Rectangle { anchors.fill: parent; z: -9
+        visible: !Theme.reduceTransparency
         radius: win.chromeActive ? Theme.windowRadius : 0
         gradient: Gradient { orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Qt.rgba(1,1,1,Theme.dark?0.05:0.10) }
+            GradientStop { position: 0; color: Theme.windowSheen }
             GradientStop { position: 0.45; color: "transparent" } } }
     // --- Rounded corners + hairline + inner shade (normal state) -------
     Rectangle {

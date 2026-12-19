@@ -12,10 +12,15 @@ Canvas {
     property real strokeWidth: 2.0
     width: 16; height: 16
     antialiasing: true
-    onNameChanged: requestPaint()
-    onColorChanged: requestPaint()
-    onWidthChanged: requestPaint()
-    onHeightChanged: requestPaint()
+    // Repaint only when on screen: hidden icons (menus, inactive
+    // panes) were repainting their Canvas on every theme/hover tick.
+    function _repaint() { if (visible && width > 0 && height > 0) requestPaint() }
+    onNameChanged: _repaint()
+    onColorChanged: _repaint()
+    onStrokeWidthChanged: _repaint()
+    onWidthChanged: _repaint()
+    onHeightChanged: _repaint()
+    onVisibleChanged: _repaint()
     onPaint: {
         var ctx = getContext("2d")
         ctx.reset()

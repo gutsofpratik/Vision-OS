@@ -10,11 +10,11 @@ Rectangle {
     property bool reduceMotion: Theme.reduceMotion
     signal toggled(bool value)
 
-    width: 44
-    height: 26
-    implicitWidth: 44
-    implicitHeight: 26
-    radius: 13
+    width: Theme.toggleW
+    height: Theme.toggleH
+    implicitWidth: Theme.toggleW
+    implicitHeight: Theme.toggleH
+    radius: Theme.toggleH / 2
     color: toggle.on ? Theme.accent : Theme.off
     border.width: 1
     border.color: Theme.hairline
@@ -28,17 +28,17 @@ Rectangle {
     // Disabling mid-drag/focus: cancel cleanly, never commit, ring off.
     onEnabledChanged: if (!toggle.enabled) {
         toggle._dragging = false
-        toggle._knobW.setTarget(20)
+        toggle._knobW.setTarget(Theme.toggleKnob)
         toggle._spring.setTarget(toggle.on ? 1 : 0)
     }
 
     Behavior on color {
         ColorAnimation {
-            duration: toggle.reduceMotion ? 80 : 140
+            duration: toggle.reduceMotion ? Theme.reduceMotionColorMs : Theme.fadeMs
         }
     }
     Behavior on opacity {
-        NumberAnimation { duration: 120 }
+        NumberAnimation { duration: Theme.fadeMs }
     }
 
     // Knob travel: inset 3, knob 20 (24 while pressed — the glass
@@ -71,13 +71,13 @@ Rectangle {
     Component.onCompleted: {
         toggle._spring.jumpTo(toggle.on ? 1 : 0)
         toggle._pos = toggle.on ? 1 : 0
-        toggle._knobW.jumpTo(20)
+        toggle._knobW.jumpTo(Theme.toggleKnob)
     }
 
     Rectangle {
         id: knob
-        width: 20
-        height: 20
+        width: Theme.toggleKnob
+        height: Theme.toggleKnob
         radius: height / 2
         color: "white"
         border.width: 1
@@ -140,7 +140,7 @@ Rectangle {
             }
         }
         onReleased: mouse => {
-            toggle._knobW.setTarget(20)
+            toggle._knobW.setTarget(Theme.toggleKnob)
             if (toggle._dragging) {
                 toggle._dragging = false
                 // Flick velocity beats position (27-C05).
@@ -155,7 +155,7 @@ Rectangle {
             }
         }
         onCanceled: {
-            toggle._knobW.setTarget(20)
+            toggle._knobW.setTarget(Theme.toggleKnob)
             toggle._dragging = false
             toggle._spring.setTarget(toggle.on ? 1 : 0)
         }

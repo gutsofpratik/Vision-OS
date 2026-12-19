@@ -22,9 +22,7 @@ Item {
     property bool destructive: false
     // Near-opaque panel: Theme.glassStrong alpha (~0.69) lets window
     // content ghost through dialog text; mac alerts are solid.
-    readonly property color panelColor: Qt.rgba(Theme.glassStrong.r,
-        Theme.glassStrong.g, Theme.glassStrong.b,
-        Math.max(0.96, Theme.glassStrong.a))
+    readonly property color panelColor: Theme.panelColor
     readonly property bool shown: _shown
     property bool _shown: false
     signal confirmed(); signal cancelled()
@@ -49,7 +47,7 @@ Item {
     function doConfirm() { root.close(); root.confirmed() }
     function doCancel() { root.close(); root.cancelled() }
 
-    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.35)
+    Rectangle { anchors.fill: parent; color: Theme.backdrop
                 opacity: root._shown ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
                 MouseArea { anchors.fill: parent; enabled: root._shown

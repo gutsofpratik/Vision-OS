@@ -24,9 +24,7 @@ Item {
     // (glyph = small muted symbol column; why = why-disabled explanation)
     property var model: []
     property int currentIndex: -1
-    readonly property color panelColor: Qt.rgba(Theme.glassStrong.r,
-        Theme.glassStrong.g, Theme.glassStrong.b,
-        Math.max(0.96, Theme.glassStrong.a))
+    readonly property color panelColor: Theme.panelColor
     readonly property bool shown: _shown
     property bool _shown: false
     signal triggered(int index, string id)

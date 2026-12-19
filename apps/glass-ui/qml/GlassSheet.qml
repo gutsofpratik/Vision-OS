@@ -17,9 +17,7 @@ Item {
     property string title: ""
     property int sheetWidth: 460
     property int sheetHeight: 300
-    readonly property color panelColor: Qt.rgba(Theme.glassStrong.r,
-        Theme.glassStrong.g, Theme.glassStrong.b,
-        Math.max(0.96, Theme.glassStrong.a))
+    readonly property color panelColor: Theme.panelColor
     readonly property bool shown: _shown
     property bool _shown: false
     signal cancelled()
@@ -45,7 +43,7 @@ Item {
     focus: root._shown
     Keys.onEscapePressed: { root.close(); root.cancelled() }
 
-    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.32)
+    Rectangle { anchors.fill: parent; color: Theme.backdrop
                 opacity: root._shown ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
                 MouseArea { anchors.fill: parent; enabled: root._shown

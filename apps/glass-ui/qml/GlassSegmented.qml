@@ -175,9 +175,7 @@ Rectangle {
         y: (Theme.segmentedH - Theme.segmentedPillH) / 2
         height: Theme.segmentedPillH
         radius: Theme.segmentedPillH / 2
-        color: !seg.enabled ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.10)
-                                          : Qt.rgba(1, 1, 1, 0.55))
-             : Theme.dark ? Qt.rgba(1, 1, 1, 0.22) : "white"
+        color: seg.enabled ? Theme.segmentedPill : Theme.segmentedPillDisabled
         border.width: 1
         border.color: Theme.hairline
         visible: seg._index >= 0
