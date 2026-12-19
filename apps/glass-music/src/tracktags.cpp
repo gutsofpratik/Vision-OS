@@ -630,7 +630,7 @@ Tags fromEmbedded(const QString& trackPath) {
     if (magic.startsWith("fLaC")) return fromFlac(file);
     // MP4 family: first box is usually ftyp, but moov-first is legal;
     // the box walk validates sizes before trusting anything.
-    if (magic.size() == 8
+    if (magic.size() >= 8
             && (magic.mid(4, 4) == "ftyp" || magic.mid(4, 4) == "moov"
                 || magic.mid(4, 4) == "free" || magic.mid(4, 4) == "skip"
                 || magic.mid(4, 4) == "mdat"))
