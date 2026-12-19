@@ -48,6 +48,13 @@ systemctl enable systemd-resolved.service
 # Keep the shipped mirrorlist fresh; without this the live system
 # keeps the single geo mirror forever.
 systemctl enable reflector.timer
+# Correct clock for TLS/pacman signatures even if the RTC drifted;
+# weekly SSD TRIM and pacman cache pruning on the installed system
+# (enablement is inherited from the live image). All three are
+# stock systemd/pacman-contrib units, no custom code.
+systemctl enable systemd-timesyncd.service
+systemctl enable fstrim.timer
+systemctl enable paccache.timer
 # resolved stub so resolvectl rows and NM DNS agree.
 ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
 # First-party user daemons (Calendar alerts, Clock alarm/timer ring,
