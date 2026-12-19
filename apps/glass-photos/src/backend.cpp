@@ -1,5 +1,7 @@
 #include "backend.h"
+#include "audiodescription.h"
 #include "exif.h"
+#include "glassa11y.h"
 #include "livetext.h"
 #include "selection.h"
 #include <QClipboard>
@@ -33,6 +35,8 @@
 PhotosBackend::PhotosBackend(QObject* parent) : QObject(parent) {
     loadFavourites();
     m_liveTextEnabled = readLiveTextEnabled();
+    m_audioDescriptions =
+        GlassA11y::readBool(GlassA11y::audioDescriptionsKey(), false);
     m_liveTextTimeout = new QTimer(this);
     m_liveTextTimeout->setSingleShot(true);
     connect(m_liveTextTimeout, &QTimer::timeout, this, [this] {
@@ -619,11 +623,13 @@ void PhotosBackend::watchLiveTextPref() {
                 [this](const QString&) {
                     watchLiveTextPref(); // atomic writes drop watches
                     refreshLiveTextEnabled();
+                    refreshAudioDescriptions();
                 });
         connect(m_prefWatcher, &QFileSystemWatcher::directoryChanged,
                 this, [this](const QString&) {
                     watchLiveTextPref();
                     refreshLiveTextEnabled();
+                    refreshAudioDescriptions();
                 });
     }
     const QString dir = QStandardPaths::writableLocation(
@@ -913,4 +919,34 @@ void PhotosBackend::liveTextStartOcr(int generation,
                  QStringLiteral("-l"),
                  m_liveTextLangs.join(QLatin1Char('+')),
                  QStringLiteral("--psm"), QStringLiteral("3")});
+}
+
+// --- Audio descriptions -------------------------------------------
+// Settings > Accessibility > Audio descriptions (shared a11y/*):
+// opening a photo speaks its embedded EXIF description, or the
+// name/date/dimensions/camera the file carries
+// (src/audiodescription.h; GPS is never spoken). Speech goes
+// through spd-say/espeak like the shell's spoken content; no tool
+// installed means an honest false, never a pretend success.
+void PhotosBackend::refreshAudioDescriptions() {
+    const bool on =
+        GlassA11y::readBool(GlassA11y::audioDescriptionsKey(), false);
+    if (on == m_audioDescriptions) return;
+    m_audioDescriptions = on;
+    emit audioDescriptionsChanged();
+}
+bool PhotosBackend::speakDescription(const QString& path) {
+    refreshAudioDescriptions(); // belt-and-braces read on open
+    if (!m_audioDescriptions || path.isEmpty()) return false;
+    const QString text =
+        GlassAudioDescription::spokenText(metadata(path));
+    if (text.isEmpty()) return false;
+    for (const QString& tool : {QStringLiteral("spd-say"),
+                                QStringLiteral("espeak-ng"),
+                                QStringLiteral("espeak")}) {
+        const QString exe = QStandardPaths::findExecutable(tool);
+        if (!exe.isEmpty())
+            return QProcess::startDetached(exe, {text.left(500)});
+    }
+    return false;
 }
