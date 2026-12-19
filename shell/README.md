@@ -247,3 +247,19 @@ smoke with no Search QML errors, and a qmltestrunner
 micro-test of the chip Tab walk/wrap + activation keys.
 Not compositor-proven: layer-shell focus behaviour on Arch
 still owed, as for the rest of the shell.
+
+Search chips dwell route (Dec 19, 2026): the prefix chips were
+the one Search control Dwell control could not reach (Dock,
+PillButton and ToggleTile already dwell). Resting the pointer
+on a chip now fills a 2px bar along its foot (white on the
+accent-filled active chip) and activates after the same 1.2 s
+pause through the same activate() as tap/keys/Accessible press;
+moving >8px restarts, leaving cancels, once per entry. A pause
+that outlives the overlay cannot fire into a closed Search
+(win.open guard + cancel on hide, since hiding may not deliver
+onExited). Springs audit re-run with this: 84 SpringAnimations
+in shell/qml, all Reduce Motion-gated, 0 ungated. Verified:
+qmllint against the built GlassShell module shows only the one
+pre-existing warning (line 79 join), full shell build + 4 s
+offscreen smoke clean. Not compositor-proven: real pointer
+dwell on Arch still owed, as for the rest of the shell.
