@@ -1,13 +1,14 @@
 #pragma once
 #include <QDateTime>
 #include <QString>
+#include <QStringList>
 
 // Finder "Group by" (View menu): items are ordered first by their
 // group, then by the active sort within the group, and the views
 // draw a header whenever the group label changes. Pure logic over
 // plain values (no QFileInfo) so the harness can pin every bucket
 // boundary without touching a disk. Keys: "none" (no grouping, the
-// default), "name", "kind", "modified", "size". Anything else is
+// default), "name", "kind", "modified", "size", "tags". Anything else is
 // invalid and normalised to "none" — a hand-edited QSettings value
 // must never produce a phantom grouping.
 namespace grouping {
@@ -21,15 +22,23 @@ QString normalisedKey(const QString& key);
 // computed, so folders form their own group under "size" rather
 // than pretending to be 0 bytes), `modified` may be invalid
 // (filesystems without mtime) and `now` is injectable for tests.
+// `tags` is the item's real tag list, read only under "tags": an
+// item appears once, under its earliest tag in Finder order
+// (preset colours Red…Grey first, then custom tags A–Z), so the
+// group is deterministic whatever order the tags were stored in;
+// untagged items form "No Tags".
 QString labelFor(const QString& key, const QString& name,
                  const QString& kind, bool isDir, qint64 sizeBytes,
-                 const QDateTime& modified, const QDateTime& now);
+                 const QDateTime& modified, const QDateTime& now,
+                 const QStringList& tags = {});
 
 // Group order: lower sorts first. Date buckets run newest-first
 // (Today … Earlier, unknown last) regardless of sort direction,
 // matching Finder; name runs A–Z with non-letters ("#") last;
 // size runs smallest-first with Folders before every bucket;
-// kind is alphabetical with Folder first (folders-first grammar).
+// kind is alphabetical with Folder first (folders-first grammar);
+// tags run preset colours in Finder order, then custom tags A–Z,
+// with "No Tags" last.
 // Labels sharing a rank are ordered by the caller comparing the
 // label text itself.
 int rankFor(const QString& key, const QString& label);
