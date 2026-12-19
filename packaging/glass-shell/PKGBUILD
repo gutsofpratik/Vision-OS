@@ -2,12 +2,19 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=7
+pkgrel=8
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
 arch=('x86_64')
 url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
-depends=('qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'pam')
+# Control Centre/menu-bar tools: nmcli, bluetoothctl, pactl/wpctl,
+# brightnessctl, kscreen-doctor, xdg-open, spd-say/espeak-ng announce,
+# orca screen reader, pw-record+wtype dictation, ping connectivity
+depends=('qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'pam'
+         'networkmanager' 'bluez-utils' 'libpulse' 'wireplumber'
+         'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
+         'espeak-ng' 'orca' 'pipewire' 'wtype' 'iputils' 'procps-ng')
+optdepends=('whisper.cpp: dictation speech-to-text (whisper-cli)')
 makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
