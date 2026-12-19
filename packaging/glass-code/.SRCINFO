@@ -1,7 +1,7 @@
 pkgbase = glass-code
 	pkgdesc = Vision OS Code: Code editor with line numbers and local run
 	pkgver = 0.1.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -10,5 +10,7 @@ pkgbase = glass-code
 	depends = glass-ui
 	depends = qt6-base
 	depends = qt6-declarative
+	optdepends = python: run Python code
+	optdepends = nodejs: run JavaScript code
 
 pkgname = glass-code
