@@ -1168,7 +1168,7 @@ GlassWindow {
                 Column { anchors.fill: parent; spacing: 10
                     Text { id: notesIntro; width: parent.width
                            wrapMode: Text.Wrap
-                           text: qsTr("One calculation per line — answers on the right. “rent = 12400” names a variable; “trip = 5 km”, then “trip in mi”, converts it. “72 F in C”, “2 kg in lb” and “1 GiB in MiB” (GiB ≠ GB) convert directly, and “y = x^2” graphs. Unknown or mixed units show an error, currency has no rates source, other lines stay as notes.")
+                           text: qsTr("One calculation per line — answers on the right; click an answer to copy it with its unit. “rent = 12400” names a variable; “trip = 5 km”, then “trip in mi”, converts it. “5 km in miles”, “100 cm to m”, “72 f in c”, “2 kg in lb” and “1 GiB in MiB” (GiB ≠ GB) convert directly, and “y = x^2” graphs. Unknown or mixed units show an error, currency has no rates source, other lines stay as notes.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     Rectangle { width: parent.width
@@ -1198,7 +1198,8 @@ GlassWindow {
                                 Column { width: 150; spacing: 0
                                          y: -notesFlick.contentY
                                     Repeater { model: win.notesAnswers(notesEdit.text)
-                                        Text { required property string modelData
+                                        Text { id: answerText
+                                               required property string modelData
                                                width: 150
                                                height: notesMetrics.height
                                                horizontalAlignment: Text.AlignRight
@@ -1209,7 +1210,20 @@ GlassWindow {
                                                                  : "#b25e00"
                                                font.family: Theme.font
                                                font.pixelSize: 15
-                                               font.weight: Font.Medium } } } } } }
+                                               font.weight: Font.Medium
+                                               // Click an answer to copy it,
+                                               // unit included ("3.106… mi",
+                                               // "22.22… °C"); errors/notes
+                                               // are not copyable results.
+                                               Accessible.role: Accessible.Button
+                                               Accessible.name: modelData.startsWith("= ")
+                                                   ? qsTr("Copy answer %1").arg(modelData.substring(2))
+                                                   : modelData
+                                               MouseArea { anchors.fill: parent
+                                                   enabled: answerText.modelData.startsWith("= ")
+                                                   cursorShape: Qt.PointingHandCursor
+                                                   onClicked: Calc.copyText(
+                                                       answerText.modelData.substring(2)) } } } } } } }
                     Row { id: notesFooter; width: parent.width; spacing: 10
                         Text { anchors.verticalCenter: parent.verticalCenter
                                width: parent.width - 290; elide: Text.ElideRight
