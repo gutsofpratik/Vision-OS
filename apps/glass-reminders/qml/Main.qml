@@ -31,6 +31,7 @@ GlassWindow {
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.reduceMotion = Prefs.reduceMotion
+        win.notifyDaemonOn = Reminders.notificationDaemonRunning()
         var st = Reminders.initialState()
         if (st === "new") win.openInspector(null)
         else if (st === "inspector" || st === "subtasks"
@@ -89,6 +90,10 @@ GlassWindow {
     property bool editTimeOn: false
     property string editRepeat: "Never"
     property string editEarly: "None"
+    // True only when glass-remindd actually owns its D-Bus name
+    // (checked via ListNames, never activating it); the inspector
+    // caption labels honestly whether notifications will fire.
+    property bool notifyDaemonOn: false
     // Manual is the default ordering (macOS grammar): drag the
     // grip handle or Ctrl+Up/Down to reorder, persisted as
     // sortOrder. Due/Title/Priority are view sorts -- manual order
@@ -255,6 +260,7 @@ GlassWindow {
         if (!Reminders.error) quickField.text = ""
     }
     function openInspector(item) {
+        win.notifyDaemonOn = Reminders.notificationDaemonRunning()
         win.creating = !item
         win.editingId = item ? item.id : ""
         win.selectedId = item ? item.id : ""
@@ -2050,7 +2056,10 @@ GlassWindow {
                                              "1 hour before","1 day before"])) } } }
                             Text { anchors.left: parent.left; anchors.leftMargin: 10
                                    width: parent.width - 20; wrapMode: Text.Wrap
-                                   text: qsTr("Completing a repeating reminder schedules its next occurrence. Early-reminder notifications need a daemon — not built yet.")
+                                   text: qsTr("Completing a repeating reminder schedules its next occurrence. ")
+                                         + (win.notifyDaemonOn
+                                            ? qsTr("Due and early reminders notify even when Reminders is closed.")
+                                            : qsTr("Notification service isn't running — due reminders won't notify."))
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.caption } } }
                     GroupedSection { title: qsTr("Priority")
