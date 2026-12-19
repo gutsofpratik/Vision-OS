@@ -43,7 +43,7 @@ Rectangle {
     readonly property bool captionLarge:
         Theme.captionStyle === "Large text"
     readonly property color ink: root.captionClassic
-        ? "#ffffff" : Theme.text
+        ? Theme.onAccent : Theme.text
     readonly property color inkMuted: root.captionClassic
         ? Qt.rgba(1, 1, 1, 0.75) : Theme.muted
     radius: Theme.radiusCapsule
@@ -88,7 +88,7 @@ Rectangle {
         if (root.activeFocus) {
             root.cardClicked(); event.accepted = true } }
     border.color: root.activeFocus
-        ? (root.captionClassic ? "#ffffff" : Theme.focusRing)
+        ? (root.captionClassic ? Theme.onAccent : Theme.focusRing)
         : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
     // Liquid Glass card material (same tokens as GlassPanel):
@@ -174,7 +174,7 @@ Rectangle {
     // Dwell pause filling along the card foot (white on the
     // Classic caption plate, like the focus ring).
     Rectangle { height: 2; radius: 1; z: 1
-        color: root.captionClassic ? "#ffffff" : Theme.accent
+        color: root.captionClassic ? Theme.onAccent : Theme.accent
         anchors.left: parent.left; anchors.leftMargin: 14
         anchors.bottom: parent.bottom; anchors.bottomMargin: 5
         width: (parent.width - 28) * root.dwellProgress
