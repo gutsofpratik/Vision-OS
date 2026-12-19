@@ -8,8 +8,9 @@
 // (QtCore only) and bounds-checked like the Photos EXIF parser:
 //   - sidecar .lrc next to the track (synced or plain), and
 //   - embedded: ID3v2 USLT/SYLT (MP3/AAC, sniffed by magic),
-//     FLAC Vorbis comments (LYRICS / UNSYNCEDLYRICS), and the
-//     MP4/M4A ©lyr atom.
+//     Vorbis comments (LYRICS / UNSYNCEDLYRICS) in FLAC blocks and
+//     Ogg Vorbis/Opus comment packets, the MP4/M4A ©lyr atom, and
+//     WAV ID3 chunks (LIST INFO ILYR as fallback).
 // Container walking is seek-based: audio data is never read, every
 // offset/length is checked, and corrupt tags yield an empty
 // document rather than a crash or invented text. Nothing is fetched
