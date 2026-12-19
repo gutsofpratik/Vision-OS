@@ -923,7 +923,7 @@ Window {
                                 field.forceActiveFocus()
                                 event.accepted = true
                             } else event.accepted = false }
-                        scale: chipArea.pressed ? 0.94
+                        scale: chipArea.pressed ? Theme.pressScale
                                : chip.active ? 1.04 : 1.0
                         Behavior on scale { enabled: !Theme.reduceMotion
                             SpringAnimation {
@@ -1050,7 +1050,7 @@ Window {
                                 duration: Theme.reduceMotion ? 0 : 320
                                 easing.type: Easing.OutQuint }
                             running: !win.primed }
-                        Rectangle { id: tile; width: 36; height: 36; radius: 10
+                        Rectangle { id: tile; width: 36; height: 36; radius: Theme.radiusTile
                             color: row.index === list.currentIndex
                                    ? Qt.rgba(1,1,1,0.22) : Theme.card
                             anchors.left: parent.left; anchors.leftMargin: 8
