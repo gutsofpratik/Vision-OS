@@ -4610,3 +4610,118 @@ void PersonalInputBackend::setWarrantyRemind(bool on) {
                 "as written."));
     else emit changed();
 }
+
+// AirPlay receiver (see header). The unit is kept when the
+// receiver is turned off so the allow/PIN choices survive.
+bool PersonalInputBackend::writeAirplayUnit(QString& error) {
+    QString uxplay =
+        QStandardPaths::findExecutable(QStringLiteral("uxplay"));
+    if (uxplay.isEmpty()) uxplay = QStringLiteral("uxplay");
+    QString exec = uxplay + QStringLiteral(" -n \"Vision OS\"");
+    if (m_airplayAllow == tr("Only allowed devices"))
+        exec += QStringLiteral(" -restrict");
+    if (m_airplayRequirePin) exec += QStringLiteral(" -pin");
+    const QString unit = QStringLiteral(
+        "[Unit]\nDescription=Vision AirPlay receiver (UxPlay)\n"
+        "After=network-online.target\n\n[Service]\n"
+        "ExecStart=%1\nRestart=on-failure\nRestartSec=3\n\n"
+        "[Install]\nWantedBy=default.target\n").arg(exec);
+    return writeText(airplayUnitPath(), unit, error);
+}
+
+void PersonalInputBackend::setAirplayReceiver(bool on) {
+    m_error.clear(); m_status.clear();
+    if (on && QStandardPaths::findExecutable(
+                  QStringLiteral("uxplay")).isEmpty()) {
+        fail(tr("UxPlay is not installed, so this computer "
+                "cannot receive AirPlay yet. It is in the AUR "
+                "(uxplay); install it from the Store, then turn "
+                "this on."));
+        return;
+    }
+    QString error;
+    if (!writeAirplayUnit(error)) { fail(error); return; }
+    QString out;
+    const bool ok = runTool(QStringLiteral("systemctl"),
+        {QStringLiteral("--user"),
+         QStringLiteral("daemon-reload")}, out)
+        && runTool(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             on ? QStringLiteral("enable")
+                : QStringLiteral("disable"),
+             QStringLiteral("--now"),
+             QStringLiteral("glass-airplay.service")}, out);
+    if (!ok) {
+        fail(tr("systemd could not %1 the AirPlay receiver: %2")
+                 .arg(on ? tr("start") : tr("stop"), out));
+        return;
+    }
+    readAll();
+    if (m_airplayReceiver != on)
+        fail(tr("The AirPlay receiver did not re-read as %1.")
+                 .arg(on ? tr("on") : tr("off")));
+    else {
+        m_status = on
+            ? tr("AirPlay receiver on: this computer appears "
+                 "as “Vision OS” on this network.")
+            : tr("AirPlay receiver off.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setAirplayAllow(const QString& label) {
+    m_error.clear(); m_status.clear();
+    const QString before = m_airplayAllow;
+    m_airplayAllow = label == tr("Only allowed devices")
+        ? tr("Only allowed devices")
+        : tr("Anyone on the Same Network");
+    QString error;
+    if (!writeAirplayUnit(error)) {
+        m_airplayAllow = before; fail(error); return;
+    }
+    QString out;
+    runTool(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             QStringLiteral("daemon-reload")}, out);
+    if (m_airplayReceiver)
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("restart"),
+                 QStringLiteral("glass-airplay.service")}, out);
+    readAll();
+    if (m_airplayAllow != label)
+        fail(tr("AirPlay access was set to %1, but the unit "
+                "still reports %2.").arg(label, m_airplayAllow));
+    else emit changed();
+}
+
+void PersonalInputBackend::setAirplayRequirePin(bool on) {
+    m_error.clear(); m_status.clear();
+    const bool before = m_airplayRequirePin;
+    m_airplayRequirePin = on;
+    QString error;
+    if (!writeAirplayUnit(error)) {
+        m_airplayRequirePin = before; fail(error); return;
+    }
+    QString out;
+    runTool(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             QStringLiteral("daemon-reload")}, out);
+    if (m_airplayReceiver)
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("restart"),
+                 QStringLiteral("glass-airplay.service")}, out);
+    readAll();
+    if (m_airplayRequirePin != on)
+        fail(tr("The AirPlay PIN setting did not re-read as "
+                "written."));
+    else {
+        m_status = on
+            ? tr("A one-time PIN is required; UxPlay prints it "
+                 "to the service journal (journalctl --user "
+                 "-u glass-airplay).")
+            : tr("No PIN required for AirPlay.");
+        emit changed();
+    }
+}
