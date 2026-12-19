@@ -27,7 +27,11 @@ GlassWindow {
             { label: qsTr("Paste"), action: "app:paste" },
             { label: qsTr("Select All"), action: "app:select-all" } ] },
         { title: qsTr("View"), items: [
-            { label: qsTr("Swap Languages"), action: "app:swap" } ] },
+            { label: qsTr("Swap Languages"), action: "app:swap" },
+            { sep: true },
+            { label: qsTr("Listen to Source"), action: "app:listen-source" },
+            { label: qsTr("Listen to Translation"), action: "app:listen-target" },
+            { label: qsTr("Stop Speaking"), action: "app:stop-speaking" } ] },
         { title: qsTr("Window"), items: [
             { label: qsTr("Minimise"), action: "app:minimise" },
             { label: qsTr("Zoom"), action: "app:zoom" },
@@ -40,6 +44,9 @@ GlassWindow {
         else if (actionId === "clear-history"
                  && Translator.history.length > 0) clearDialog.open()
         else if (actionId === "swap") win.swap()
+        else if (actionId === "listen-source") win.listenSource()
+        else if (actionId === "listen-target") win.listenTarget()
+        else if (actionId === "stop-speaking") Translator.stopSpeaking()
     }
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -124,6 +131,21 @@ GlassWindow {
             if (favs[i].source === source && favs[i].from === win.fromLang
                 && favs[i].to === win.toLang) return true
         return false
+    }
+    // Listen toggles: tapping the speaking pane stops it; tapping
+    // the other pane replaces the utterance. The backend owns the
+    // speech process, so speaking/speakingSide are the real state.
+    function listenSource() {
+        if (Translator.speaking && Translator.speakingSide === "source")
+            Translator.stopSpeaking()
+        else
+            Translator.speak(input.text, win.fromLang, "source")
+    }
+    function listenTarget() {
+        if (Translator.speaking && Translator.speakingSide === "target")
+            Translator.stopSpeaking()
+        else
+            Translator.speak(win.result, win.toLang, "target")
     }
     function restore(entry) {
         win.fromLang = entry.from; win.toLang = entry.to
@@ -259,6 +281,20 @@ GlassWindow {
                                                   - fromActions.width - 16
                                            height: 1 }
                                     GlassGroup { id: fromActions
+                                        GlassIconButton {
+                                            icon: Translator.speaking
+                                                  && Translator.speakingSide === "source"
+                                                  ? "sound-mute" : "sound"
+                                            label: Translator.speaking
+                                                   && Translator.speakingSide === "source"
+                                                   ? qsTr("Stop speaking")
+                                                   : qsTr("Listen")
+                                            selected: Translator.speaking
+                                                      && Translator.speakingSide === "source"
+                                            enabled: input.text.trim().length > 0
+                                                     || (Translator.speaking
+                                                         && Translator.speakingSide === "source")
+                                            onClicked: win.listenSource() }
                                         GlassIconButton { icon: "copy"
                                             label: qsTr("Paste")
                                             onClicked: { input.text = Translator.clipboardText(); win.run() } }
@@ -314,6 +350,20 @@ GlassWindow {
                                                   - toActions.width - 16
                                            height: 1 }
                                     GlassGroup { id: toActions
+                                        GlassIconButton {
+                                            icon: Translator.speaking
+                                                  && Translator.speakingSide === "target"
+                                                  ? "sound-mute" : "sound"
+                                            label: Translator.speaking
+                                                   && Translator.speakingSide === "target"
+                                                   ? qsTr("Stop speaking")
+                                                   : qsTr("Listen")
+                                            selected: Translator.speaking
+                                                      && Translator.speakingSide === "target"
+                                            enabled: win.result.length > 0
+                                                     || (Translator.speaking
+                                                         && Translator.speakingSide === "target")
+                                            onClicked: win.listenTarget() }
                                         GlassIconButton { icon: "star"
                                             label: qsTr("Favourite")
                                             selected: win.isFav(input.text.trim())
@@ -413,9 +463,17 @@ GlassWindow {
                                                    input.text = modelData; win.run()
                                                    input.forceActiveFocus() } } } } }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: Translator.error.length > 0
+                           color: Theme.danger; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           text: Translator.error }
+                    Text { width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
-                           text: qsTr("Phrases match whole, contractions expand (don't → do not), and derived forms match via their root word, underlined (books → book). Unknown words are marked, never guessed. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).") }
+                           text: qsTr("Phrases match whole, contractions expand (don't → do not), and derived forms match via their root word, underlined (books → book). Unknown words are marked, never guessed. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).")
+                                 + " " + (Translator.speechAvailable
+                                     ? qsTr("Listen speaks with the system voice; Hindi and Marathi need a matching voice installed in the speech tool.")
+                                     : qsTr("Listen needs a system speech tool (speech-dispatcher or espeak), which is not installed.")) }
                 }
             }
         }
