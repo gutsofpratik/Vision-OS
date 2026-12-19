@@ -34,6 +34,10 @@ public:
     QVariant data(const QModelIndex& i, int role) const override;
     QHash<int,QByteArray> roleNames() const override;
     Q_INVOKABLE void reload();
+    // Freedesktop icon name (or absolute path) -> loadable file,
+    // "" when unresolved. Notification app_icon is a NAME, not a
+    // path; QML must resolve it here instead of showing a bell.
+    Q_INVOKABLE QString resolveIconName(const QString& icon) { return resolveIcon(icon); }
     Q_INVOKABLE void refreshRunning() { emit countChanged(); }
     QVariantList dock() const;
     // Snapshot for search/launcher JS: [{index,name,exec,icon,comment,keywords,categories,terminal}]
