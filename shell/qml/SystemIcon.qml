@@ -134,6 +134,10 @@ Canvas {
         else if (n === "backup") { // circular arrow + clock hand
             A(12, 12, 7.5, -0.4, 4.6); P([19.2, 5.2, 19.6, 9.4, 15.6, 8.2])
             P([12, 8.8, 12, 12, 14.6, 13.6]) }
+        else if (n === "undo") { A(13, 12, 6.5, Math.PI * 0.75, Math.PI * 1.9);
+            P([5.2, 5.2, 5.6, 10, 10, 8.2]) }
+        else if (n === "redo") { A(11, 12, 6.5, Math.PI * 1.1, Math.PI * 0.25, true);
+            P([18.8, 5.2, 18.4, 10, 14, 8.2]) }
         else if (n === "display") { // monitor, not brightness sun
             RR(3, 5, 18, 12, 1.8); L(12, 17, 12, 20.2); L(8, 20.8, 16, 20.8) }
         else if (n === "nearby") { // broadcast arcs from a point
