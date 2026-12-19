@@ -94,3 +94,14 @@ logic is pure in `src/placeorder.*` with a harness in `tests/`
 (36 checks: bounds, adjacent/long moves, selection-follows,
 no-op/invalid rejection, payload rides along). Full app build +
 qmllint (no new warnings) + offscreen smoke verified.
+
+Place nicknames (Dec 19, 2026): File ▸ Rename Place… (or
+double-click a sidebar card) sets a nickname ("Home") shown in
+the sidebar, hero, alerts and notifications, with the geocoded
+name kept as the hero subtitle; empty clears it. Nickname is
+stored beside the name in places.json (trimmed, 40-char cap),
+so coordinate-keyed fetches and the current-location place
+survive renames and re-locates. Pure logic in
+src/placeorder.* — harness now 47 checks. Build + offscreen
+smoke verified; qmllint shows 5 pre-existing Theme.lineHeightBody5
+warnings against the shared prefix (not from this change).
