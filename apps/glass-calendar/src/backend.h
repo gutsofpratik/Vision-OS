@@ -191,8 +191,8 @@ public:
     // of dropping them silently. Both return a result map:
     // export {ok, path, count, error},
     // import {ok, added, duplicates, skipped, error}.
-    Q_INVOKABLE QVariantMap exportIcs(const QString& path);
-    Q_INVOKABLE QVariantMap importIcs(const QString& path);
+    Q_INVOKABLE QVariant exportIcs(const QString& path);
+    Q_INVOKABLE QVariant importIcs(const QString& path);
 signals: void changed();
 private:
     bool validate(const QString& title, const QString& date, const QString& time,
