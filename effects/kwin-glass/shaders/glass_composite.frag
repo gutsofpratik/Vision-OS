@@ -73,15 +73,29 @@ float ign(vec2 px)
 
 void main()
 {
-    vec2 px = texcoord0 * textureSizePx;
-    vec2 centre = surfaceRectPx.xy + surfaceRectPx.zw * 0.5;
-    vec2 halfSize = surfaceRectPx.zw * 0.5;
+    // Safety caps in-shader (defence in depth: host presets are
+    // not trusted blindly). Small capsules keep a neutral centre:
+    // bezel/rim can never exceed the smaller half-dimension.
+    vec2 texSize = max(textureSizePx, vec2(1.0));
+    vec2 surfSize = max(surfaceRectPx.zw, vec2(1.0));
+    vec2 px = texcoord0 * texSize;
+    vec2 centre = surfaceRectPx.xy + surfSize * 0.5;
+    vec2 halfSize = surfSize * 0.5;
     vec2 p = px - centre;
-    float radius = min(cornerRadiusPx, min(halfSize.x, halfSize.y));
+    float minHalf = min(halfSize.x, halfSize.y);
+    float radius = clamp(cornerRadiusPx, 0.0, minHalf);
+    float bezel = clamp(bezelPx, 1.0, max(minHalf, 1.0));
+    float rimShift = clamp(rimShiftPx, 0.0, bezel);
+    float saturation = clamp(glassSaturation, 0.0, 2.0);
+    float tintA = clamp(tintColor.a, 0.0, 1.0);
+    float specStrength = clamp(specularStrength, 0.0, 1.0);
+    float dispersion = clamp(dispersionPx, 0.0, 1.0);
+    float dither = clamp(ditherAmount, 0.0, 4.0);
+    float alpha = clamp(opacity, 0.0, 1.0);
 
     float d = sdRoundRect(p, halfSize, radius);
     // AA mask from the SDF itself: 1px feather, no hard clip edge.
-    float mask = smoothstep(0.5, -0.5, d);
+    float mask = 1.0 - smoothstep(-0.5, 0.5, d);
     if (debugSolid > 0.5) { fragColor = vec4(1.0, 0.0, 1.0, mask); return; }
     if (mask <= 0.0) {
         fragColor = vec4(0.0);
@@ -90,14 +104,17 @@ void main()
 
     vec2 normal = sdGradient(p, halfSize, radius); // points outward
     float inset = -d;                              // px inside the edge
-    float t = clamp(1.0 - inset / max(bezelPx, 1.0), 0.0, 1.0);
+    float t = clamp(1.0 - inset / bezel, 0.0, 1.0);
     float strength = pow(t, 2.2);                  // meniscus easing
 
     // Sample toward the centre through the bezel: wallpaper lines bend at
     // the rim, centre (t=0) is untouched. Sign is an A/B visual choice
     // (concave slab vs convex dome) — flip here if Pratik's eye says so.
-    vec2 displacedPx = px - normal * (strength * rimShiftPx);
-    vec2 uv = displacedPx / textureSizePx;
+    vec2 displacedPx = px - normal * (strength * rimShift);
+    // Clamp inside the capture (half-texel inset) so screen-edge
+    // surfaces never smear edge pixels through GL_CLAMP_TO_EDGE.
+    displacedPx = clamp(displacedPx, vec2(0.5), texSize - 0.5);
+    vec2 uv = displacedPx / texSize;
     // Capture-space px above are y-down (KWin Rect convention). If the
     // blit stored the backdrop GL-upright (row 0 = capture bottom), flip
     // v for sampling only; SDF math stays in y-down space. Host sets
@@ -106,7 +123,7 @@ void main()
         uv.y = 1.0 - uv.y;
 
     // Dispersion: <=1px, scaled by bezel strength, along the normal.
-    vec2 dispUv = normal * (dispersionPx * strength) / textureSizePx;
+    vec2 dispUv = normal * (dispersion * strength) / texSize;
     if (flipBackdropY > 0.5)
         dispUv.y = -dispUv.y;
     vec3 col;
@@ -116,28 +133,32 @@ void main()
 
     // Saturation before tint: glass enriches what is behind it.
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma), col, glassSaturation);
+    col = mix(vec3(luma), col, saturation);
 
     // Adaptive tint (host picks light/dark + Clear/Tinted strength).
-    col = mix(col, tintColor.rgb, tintColor.a);
+    col = mix(col, clamp(tintColor.rgb, 0.0, 1.0), tintA);
 
     // Inner shadow: soft darkening just inside the rim sells thickness.
-    float innerShadow = smoothstep(6.0, 0.0, inset) * 0.10;
+    float innerShadow = (1.0 - smoothstep(0.0, 6.0, inset)) * 0.10;
     col *= 1.0 - innerShadow;
 
     // Specular: one arc where the rim normal faces the light, plus a
     // 35% counter-arc opposite. Band sits on the rim (inset ~1.5px).
     vec2 lightDir = vec2(cos(lightAngleRad), sin(lightAngleRad));
-    float rimBand = smoothstep(3.5, 1.5, inset) * smoothstep(0.0, 1.0, inset);
+    float rimBand = (1.0 - smoothstep(1.5, 3.5, inset))
+                  * smoothstep(0.0, 1.0, inset);
     float facing = pow(max(dot(normal, lightDir), 0.0), 3.0);
     float counter = pow(max(dot(normal, -lightDir), 0.0), 3.0) * 0.35;
     // Fresnel-ish boost at the very edge of the bezel.
     float fresnel = pow(t, 3.0) * 0.25;
-    col += vec3(1.0) * rimBand * (facing + counter + fresnel)
-         * specularStrength;
+    // Cap the combined arc so specular can never blow past white
+    // before the final clamp (facing+counter+fresnel peaks > 1).
+    float specular = min(rimBand * (facing + counter + fresnel)
+                         * specStrength, 0.85);
+    col += vec3(1.0) * specular;
 
     // Dither last, ~1/255, before masking.
-    col += (ign(px) - 0.5) * (ditherAmount / 255.0);
+    col += (ign(px) - 0.5) * (dither / 255.0);
 
-    fragColor = vec4(col, mask * opacity);
+    fragColor = vec4(clamp(col, 0.0, 1.0), mask * alpha);
 }
