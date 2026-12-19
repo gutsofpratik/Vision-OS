@@ -572,7 +572,7 @@ void GlassEffect::ensureSceneRegistration(KWin::EffectWindow *window,
         const GlassParams params =
             applyOverrides(presetFor(state.kind), m_overrides);
         state.sceneItem->setPixelsToExpandRepaintsBelowOpaqueRegions(
-            uint32_t(params.rimShiftPx + params.blurPx * 2.0f + 4.0f));
+            uint32_t(marginFor(params)));
         state.localBounds = KWin::RectF(); // force bounds set below
     }
     // WINDOW-LOCAL bounds. updateGeometry() intersects these with
@@ -690,7 +690,7 @@ void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
             }
             const GlassParams params = applyOverrides(
                 presetFor(it.value().kind), m_overrides);
-            const qreal margin = params.rimShiftPx + params.blurPx * 2.0 + 4.0;
+            const qreal margin = marginFor(params);
             const KWin::RectF geo = w->frameGeometry();
             const KWin::Rect expanded(
                 int(std::floor(geo.x() - margin)),
@@ -917,11 +917,10 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     }
     GlassParams params = applyOverrides(presetFor(kind), m_overrides);
     if (params.displaced && m_displacedThisFrame >= m_maxDisplaced) {
-        // Perf budget: beyond N displaced surfaces, degrade this one to
-        // Tier A frosted (finished look, no lens) for this frame.
-        params.displaced = false;
-        params.rimShiftPx = 0.0f;
-        params.blurPx = std::max(params.blurPx, 12.0f);
+        // Perf budget: beyond N displaced surfaces, degrade this one
+        // to Tier A frost for this frame (preset blur kept: raising
+        // it made the fallback pricier than the lens).
+        params = frostFallback(params);
     }
 
     const KWin::RectF geo = window->frameGeometry();
@@ -936,7 +935,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         }
     }
     const double scale = viewport.scale();
-    const qreal margin = params.rimShiftPx + params.blurPx * 2.0 + 4.0;
+    const qreal margin = marginFor(params);
     const KWin::RectF expandedGeo(geo.x() - margin, geo.y() - margin,
                                   geo.width() + margin * 2.0,
                                   geo.height() + margin * 2.0);
@@ -973,9 +972,8 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     if (qint64(captureSize.width()) * captureSize.height()
         > m_maxCapturePixels) {
         // Perf cap: huge surface (e.g. full-width menubar at 4K) gets
-        // Tier A frosted, never an unbounded capture+blur per frame.
-        params.displaced = false;
-        params.rimShiftPx = 0.0f;
+        // Tier A frost, never an unbounded capture+blur per frame.
+        params = frostFallback(params);
     }
     if (!m_capture.ensure(captureSize) || !m_blurred.ensure(captureSize)) {
         if (!m_loggedRender) qCInfo(lcGlass) << "render bail: FBO ensure failed" << captureSize;
@@ -1011,7 +1009,9 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     const int levels = params.blurPx < 2.0f ? 2
         : params.blurPx < 6.0f               ? 3
                                              : 4;
-    const float offset = 1.0f + params.blurPx * 0.25f;
+    // blurPx is logical; the Kawase offset walks DEVICE texels, so
+    // scale it or HiDPI surfaces get half the intended frost.
+    const float offset = 1.0f + params.blurPx * float(scale) * 0.25f;
     if (int(m_levels.size()) < levels) {
         m_levels.resize(levels);
     }
@@ -1109,11 +1109,13 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         shader->setUniform("tintColor", tintColor);
         shader->setUniform("lightAngleRad", m_lightAngleRad);
         shader->setUniform("specularStrength",
-                           params.displaced ? 0.8f : 0.0f); // Clear specular, never blown
+                           params.displaced ? params.specular : 0.0f);
+        shader->setUniform("deviceScale", float(scale));
         shader->setUniform("dispersionPx",
                            params.displaced
                                ? params.dispersionPx * float(scale)
                                : 0.0f); // no fringing on Tier A / solid
+        // (deviceScale above scales the shader's fixed band widths)
         shader->setUniform("ditherAmount", 1.0f);
         shader->setUniform("opacity", std::clamp(opacity, 0.0f, 1.0f));
         shader->setUniform("flipBackdropY", m_flipBackdropY ? 1.0f : 0.0f);

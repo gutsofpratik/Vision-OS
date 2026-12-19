@@ -38,42 +38,43 @@ struct GlassParams {
     float tintStrength;  // 0..1, light theme; host raises for dark
     float dispersionPx;  // <= 1, rim only
     bool displaced;      // false = Tier A frosted fallback for this surface
+    float specular;      // rim arc strength; legibility surfaces gentler
 };
 
 inline GlassParams presetFor(SurfaceKind kind)
 {
     switch (kind) {
     case SurfaceKind::Dock:
-        return {12.0f, 10.0f, 3.0f, 1.35f, 0.05f, 0.8f, true}; // Clear Dock: wallpaper colour, near-zero tint
+        return {12.0f, 10.0f, 3.0f, 1.35f, 0.05f, 0.8f, true, 0.80f}; // Clear Dock: wallpaper colour, near-zero tint
     case SurfaceKind::ToolbarCapsule:
-        return {8.0f, 7.5f, 2.0f, 1.32f, 0.06f, 0.6f, true}; // Clear capsule
+        return {8.0f, 7.5f, 2.0f, 1.32f, 0.06f, 0.6f, true, 0.70f}; // Clear capsule
     case SurfaceKind::Menu:
         // Legibility beats lens at 13px: higher tint, gentler shift.
-        return {8.0f, 7.0f, 4.0f, 1.32f, 0.10f, 0.5f, true};
+        return {8.0f, 7.0f, 4.0f, 1.32f, 0.10f, 0.5f, true, 0.55f};
     case SurfaceKind::Search:
     case SurfaceKind::ControlCentre:
         // Exclusive surfaces: never both displaced at once (perf budget).
-        return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true}; // Clear CC/Search pills
+        return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true, 0.75f}; // Clear CC/Search pills
     case SurfaceKind::LockCapsule:
-        return {12.0f, 10.0f, 2.0f, 1.32f, 0.06f, 0.8f, true}; // Clear lock capsule
+        return {12.0f, 10.0f, 2.0f, 1.32f, 0.06f, 0.8f, true, 0.90f}; // Clear lock capsule
     case SurfaceKind::MenuBar:
         // Clear bar itself: NO glass at all (fully transparent strip,
         // text on wallpaper). Effect bails while height <= 40; when a
         // dropdown expands the surface these Menu-like values apply to
         // the published menu rects only.
-        return {8.0f, 7.0f, 4.0f, 1.32f, 0.10f, 0.5f, true};
+        return {8.0f, 7.0f, 4.0f, 1.32f, 0.10f, 0.5f, true, 0.55f};
     case SurfaceKind::Launcher:
     case SurfaceKind::Widgets:
     case SurfaceKind::Notifications:
     case SurfaceKind::Accessibility:
     case SurfaceKind::Banners:
-        return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true}; // Clear overlay
+        return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true, 0.75f}; // Clear overlay
     case SurfaceKind::GenericWindow:
         // ext-background-effect-v1 carries only an integer region — no
         // radius/SDF/light metadata — so third parties get honest plain
         // blur until/unless a private Glass protocol exists. Never fake
         // refraction we cannot shape correctly.
-        return {0.0f, 0.0f, 12.0f, 1.28f, 0.07f, 0.0f, false}; // Clear frost, wallpaper colour
+        return {0.0f, 0.0f, 12.0f, 1.28f, 0.07f, 0.0f, false, 0.0f}; // Clear frost, wallpaper colour
     }
     return presetFor(SurfaceKind::GenericWindow);
 }
@@ -91,19 +92,26 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     if (o.reduceTransparency) {
         p.displaced = false;
         p.rimShiftPx = 0.0f;
+        p.dispersionPx = 0.0f;
+        p.specular = 0.0f; // solid surface, no rim arc / inner shadow
         p.tintStrength = 1.0f; // solid surface, host picks the colour
         p.saturation = 1.0f;
     } else if (o.lowPower) {
         // Automatic degradation target: finished frosted Tier A, never a
-        // broken half-lens.
+        // broken half-lens. Blur is CAPPED, not raised: forcing 12px
+        // made the low-power path the most expensive blur on screen.
         p.displaced = false;
         p.rimShiftPx = 0.0f;
-        p.blurPx = std::max(p.blurPx, 12.0f);
+        p.dispersionPx = 0.0f;
+        p.specular = 0.0f;
+        p.blurPx = std::clamp(p.blurPx, 6.0f, 10.0f);
         p.saturation = std::min(p.saturation, 1.25f); // frosted, not vivid
     }
     if (o.increaseContrast) {
         p.tintStrength = std::min(1.0f, p.tintStrength + 0.25f);
         p.saturation = std::min(p.saturation, 1.15f); // legibility over colour
+        if (p.displaced)
+            p.specular = std::min(0.95f, p.specular + 0.15f); // firmer rim
     }
     // Hard caps from the study, whatever the caller asked for.
     p.dispersionPx = std::clamp(p.dispersionPx, 0.0f, 1.0f);
@@ -111,7 +119,31 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 10.0f);
     p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
     p.tintStrength = std::clamp(p.tintStrength, 0.0f, 1.0f);
+    p.specular = std::clamp(p.specular, 0.0f, 1.0f);
     return p;
+}
+
+// Tier A frost for ONE frame (displaced-surface budget spent, or
+// capture over the pixel cap): lens/specular/dispersion off, but
+// blur stays at the preset -- raising it to 12px (the old budget
+// path) made degradation cost MORE capture+blur than the lens it
+// replaced. The mask/veil/saturation still read as finished glass.
+inline GlassParams frostFallback(GlassParams p)
+{
+    p.displaced = false;
+    p.rimShiftPx = 0.0f;
+    p.dispersionPx = 0.0f;
+    p.specular = 0.0f;
+    return p;
+}
+
+// Backdrop capture / repaint-expansion margin (logical px), one
+// formula for scene registration, prePaint expansion and capture:
+// rim travel + blur reach + slack. Three open-coded copies could
+// drift and clip the bend at a surface edge.
+inline float marginFor(const GlassParams &p)
+{
+    return p.rimShiftPx + p.blurPx * 2.0f + 4.0f;
 }
 
 // Tint actually composited: the Clear<->Tinted slider scales the

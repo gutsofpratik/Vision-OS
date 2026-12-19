@@ -165,3 +165,21 @@ fixed [10] was out-of-bounds for NC/accessibility/banners),
 GlassPanel material:false enforces no fill/shadow itself, lock
 capsules honour Increase Contrast, and light grouped cards are
 Clear (0.46) not Tinted (0.66). VM/video verdict owed.
+Batch Dec 19 (next): scale-true bands + cheaper frost. Shader
+band widths (mask feather, specular rim band, inner shadow,
+SDF gradient epsilon) were fixed device px while surface/pill
+rects arrive scaled, so HiDPI got half-width rims; a deviceScale
+uniform now scales them, and the Kawase offset scales with the
+viewport (blurPx is logical). Specular is per-kind in the preset
+(Menu/MenuBar 0.55 legibility, Lock 0.90 hero, Dock 0.80,
+CC/overlays 0.75, capsule 0.70) instead of one 0.8 for all;
+Increase Contrast firms it, Reduce Transparency/low-power zero
+it with dispersion. Inner shadow is directional (shaded inner
+wall away from the light) and 6px. Budget/capture-cap frost
+keeps preset blur -- raising it to 12px made degradation pricier
+than the lens -- and low-power blur is capped 6-10, not forced
+12. One marginFor() formula for registration/expansion/capture.
+Glass-ui Theme tokens re-mirrored to shell (hairline dark,
+muted, off, separator/sidebarSelection under Increase
+Contrast, windowSheen off under Reduce Transparency).
+VM/video verdict owed.

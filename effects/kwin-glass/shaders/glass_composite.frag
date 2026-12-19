@@ -39,6 +39,7 @@ uniform float specularStrength;    // 0..1, host scales (unfocused x0.45)
 uniform float dispersionPx;        // 0..1, rim only
 uniform float ditherAmount;        // ~1.0 = 1/255 amplitude
 uniform float opacity;             // materialize/fade, host-driven
+uniform float deviceScale;         // logical->device px (band widths)
 uniform float flipBackdropY;
 uniform float debugSolid;
 uniform vec4 pillRects[24];  // xy=top-left zw=size, capture px
@@ -56,9 +57,10 @@ float sdRoundRect(vec2 p, vec2 b, float r)
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
-vec2 sdGradient(vec2 p, vec2 b, float r)
+vec2 sdGradient(vec2 p, vec2 b, float r, float e)
 {
-    const float e = 0.75; // px; SDF is smooth, small epsilon is stable
+    // e in device px (host scale applied): SDF is smooth, small
+    // epsilon is stable at any scale.
     float dx = sdRoundRect(p + vec2(e, 0.0), b, r)
              - sdRoundRect(p - vec2(e, 0.0), b, r);
     float dy = sdRoundRect(p + vec2(0.0, e), b, r)
@@ -95,6 +97,10 @@ void main()
     float dispersion = clamp(dispersionPx, 0.0, 1.0);
     float dither = clamp(ditherAmount, 0.0, 4.0);
     float alpha = clamp(opacity, 0.0, 1.0);
+    // Fixed band widths below are logical px; the surface rect /
+    // pill rects arrive in device px, so scale the bands or a 2x
+    // display gets half-width specular/inner-shadow/mask feather.
+    float dscale = clamp(deviceScale, 0.5, 4.0);
 
     float d = sdRoundRect(p, halfSize, radius);
     // Per-pill refraction: nearest pill SDF wins, so displacement,
@@ -113,14 +119,14 @@ void main()
         }
     }
     // AA mask from the SDF itself: 1px feather, no hard clip edge.
-    float mask = 1.0 - smoothstep(-0.5, 0.5, d);
+    float mask = 1.0 - smoothstep(-0.5 * dscale, 0.5 * dscale, d);
     if (debugSolid > 0.5) { fragColor = vec4(1.0, 0.0, 1.0, mask); return; }
     if (mask <= 0.0) {
         fragColor = vec4(0.0);
         return;
     }
 
-    vec2 normal = sdGradient(gradP, gradHalf, gradR); // points outward
+    vec2 normal = sdGradient(gradP, gradHalf, gradR, 0.75 * dscale);
     float inset = -d;                              // px inside the edge
     // Bezel clamps to the WINNING pill, not the surface: a small
     // pill (banner card, search capsule) under a 12px bezel never
@@ -162,18 +168,23 @@ void main()
     // Adaptive tint (host picks light/dark + Clear/Tinted strength).
     col = mix(col, clamp(tintColor.rgb, 0.0, 1.0), tintA);
 
-    // Inner shadow: soft darkening just inside the rim sells thickness.
-    // Gated by specular strength so Tier A frost / solid surfaces
-    // (host specular 0) get no dark rim band.
-    float innerShadow = (1.0 - smoothstep(0.0, 8.0, inset)) * 0.06
+    // Inner shadow: soft darkening just inside the rim sells
+    // thickness, stronger on the side away from the light (the
+    // slab's shaded inner wall), faint on the lit side. Gated by
+    // specular strength so Tier A frost / solid surfaces (host
+    // specular 0) get no dark rim band.
+    vec2 lightDir0 = vec2(cos(lightAngleRad), sin(lightAngleRad));
+    float shadeSide = 0.45 + 0.55 * max(dot(normal, -lightDir0), 0.0);
+    float innerShadow = (1.0 - smoothstep(0.0, 6.0 * dscale, inset))
+                        * 0.06 * shadeSide
                         * min(specStrength * 1.25, 1.0);
     col *= 1.0 - innerShadow;
 
     // Specular: one arc where the rim normal faces the light, plus a
     // 35% counter-arc opposite. Band sits on the rim (inset ~1.5px).
     vec2 lightDir = vec2(cos(lightAngleRad), sin(lightAngleRad));
-    float rimBand = (1.0 - smoothstep(1.5, 4.5, inset))
-                  * smoothstep(0.0, 1.0, inset);
+    float rimBand = (1.0 - smoothstep(1.5 * dscale, 4.5 * dscale, inset))
+                  * smoothstep(0.0, 1.0 * dscale, inset);
     float facing = pow(max(dot(normal, lightDir), 0.0), 3.0);
     float counter = pow(max(dot(normal, -lightDir), 0.0), 3.0) * 0.35;
     // Fresnel-ish boost at the very edge of the bezel.

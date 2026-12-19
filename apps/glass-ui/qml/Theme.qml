@@ -97,12 +97,12 @@ QtObject {
                                  : 0.26 + glassAlpha * 0.30)
     readonly property color hairline: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45))
-        : dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.16)
+        : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.16) // shell mirror
     readonly property color text: dark ? "white" : "#1c1c20"
     readonly property color muted: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
-        : dark ? Qt.rgba(1, 1, 1, 0.65) : Qt.rgba(0, 0, 0, 0.55)
-    readonly property color off: dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.14)
+        : dark ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(0, 0, 0, 0.62) // shell mirror: 0.55/0.65 under 4.5:1 on bright art
+    readonly property color off: dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10) // shell mirror
     // Liquid Glass material (Dec 18 overhaul): translucent body, clearer
     // chrome, white-glass capsules, one specular hairline.
     // V2 mac grammar: CONTENT is near-opaque (glass is chrome only);
@@ -152,14 +152,18 @@ QtObject {
     readonly property color glassShadeBottom: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
-    readonly property color separator: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10)
+    readonly property color separator: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.40))
+        : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10) // shell mirror
     // Light grouped was 0.66 white at Clear -- a Tinted slab on a
     // Clear window. 0.46 at Clear, firmer only as the slider moves.
     readonly property color grouped: solidGlass ? _solidCard
         : Qt.rgba(1,1,1, dark ? 0.04 + _ga10
                               : 0.38 + _ga40)
     readonly property color content: dark ? "#1e1e1e" : "#ffffff"
-    readonly property color sidebarSelection: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
+    readonly property color sidebarSelection: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.24) : Qt.rgba(0,0,0,0.16))
+        : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
     readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)
     // Disabled controls (mac grammar): desaturate to grey, do NOT fade
     // the whole control with opacity — blanket 0.45 put a disabled
@@ -188,7 +192,8 @@ QtObject {
         : dark ? Qt.rgba(1,1,1,0.16 + glassAlpha * 0.30) : "white"
     readonly property color segmentedPillDisabled: dark ? Qt.rgba(1,1,1,0.10)
                                                          : Qt.rgba(1,1,1,0.55)
-    readonly property color windowSheen: Qt.rgba(1,1,1,dark ? 0.05 : 0.10)
+    readonly property color windowSheen: !edgesOn ? "transparent"
+        : Qt.rgba(1,1,1,dark ? 0.05 : 0.10)
     readonly property string font: "Inter"
     readonly property string monoFont: "JetBrains Mono"
     readonly property int fontSize: 13
