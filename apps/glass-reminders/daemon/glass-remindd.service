@@ -14,6 +14,11 @@ BusName=org.glassos.RemindersDaemon
 ExecStart=/usr/bin/glass-remindd
 Restart=on-failure
 RestartSec=5
+# Exit 75 = bus name already owned by another instance: not a
+# failure to retry every 5s (Type=dbus would otherwise loop).
+RestartPreventExitStatus=75
+NoNewPrivileges=true
+PrivateTmp=true
 
 [Install]
 WantedBy=default.target

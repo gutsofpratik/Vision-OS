@@ -30,7 +30,7 @@ Proton-GE is AUR (`proton-ge-custom`) → do not bake in, offer via Store
 as a user install into `~/.steam/root/compatibilitytools.d/`. DXVK is
 bundled in Proton; standalone Wine prefixes get DXVK via
 `winetricks dxvk` (dxvk-bin is AUR — not baked).
-Per-app prefix root: `~/.local/share/glass-compat/prefixes/<app>/`
+Per-app prefix root: `~/.local/share/glass-compat/wine/<app>/`
 (one prefix per app, never shared; uninstall = delete prefix + .desktop).
 
 ## 2. Android lane — Waydroid (NOW installable from extra)

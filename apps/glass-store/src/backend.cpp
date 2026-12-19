@@ -26,6 +26,12 @@ static QString humanSize(qint64 n) {
     if (n < 1024LL * 1024 * 1024) return QStringLiteral("%1 MB").arg(n / (1024 * 1024));
     return QStringLiteral("%1 GB").arg(QString::number(n / 1073741824.0, 'f', 1));
 }
+// First bytes of a file, for verdict magic checks: an extension
+// alone must not earn a routable score (a text file named .exe).
+static QByteArray fileMagic(const QString& path, int n = 4) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.read(n) : QByteArray();
+}
 static QSettings storeSettings() {
     return QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-store"));
 }
@@ -1255,7 +1261,8 @@ QVariantList StoreBackend::lanes() const {
     };
     return {
         lane(QStringLiteral("Linux"), QStringLiteral("Arch (pacman) / Flatpak / AppImage"),
-             QStringLiteral("pacman"),
+             QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()
+                 ? QStringLiteral("flatpak") : QStringLiteral("pacman"),
              QStringLiteral("Arch core/extra system packages + per-user Flatpak")),
         lane(QStringLiteral("Windows"), QStringLiteral("Wine / Proton + DXVK"), QStringLiteral("wine"),
              QStringLiteral("per-app prefix; kernel anti-cheat refused")),
@@ -1584,9 +1591,15 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
         verdict = QStringLiteral("Install via Flatpak (dry-run first)");
         route = QStringLiteral("flatpak install --user <file>");
         blockers = QStringLiteral("Remote must be configured; permissions shown before install.");
+    } else if (ext == QLatin1String("appimage")
+               && fileMagic(path) != QByteArray("\x7f""ELF")) {
+        lane = QStringLiteral("Linux"); score = 5; routable = false;
+        verdict = QStringLiteral("Blocked: not an AppImage (no ELF signature)");
+        route = QStringLiteral("—");
+        blockers = QStringLiteral("The name says .AppImage but the contents are not an ELF binary.");
     } else if (ext == QLatin1String("appimage")) {
         lane = QStringLiteral("Linux"); score = 85; tool = QStringLiteral("fusermount3");
-        verdict = QStringLiteral("Run as AppImage (per-app permissions)");
+        verdict = QStringLiteral("Run as AppImage (FUSE; permissions are whatever the app asks for)");
         route = QStringLiteral("AppImage launcher (FUSE)");
         blockers = QStringLiteral("Needs FUSE; no auto-update unless the app ships it.");
     } else if (ext == QLatin1String("deb") || ext == QLatin1String("rpm")) {
@@ -1594,6 +1607,12 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
         verdict = QStringLiteral("Verdict only — prefer Flatpak/native");
         route = QStringLiteral("Dependency check before any install");
         blockers = QStringLiteral("Vision is Arch-based; .deb/.rpm dependencies may not resolve. Not auto-installed.");
+    } else if ((ext == QLatin1String("exe") || ext == QLatin1String("msi"))
+               && !fileMagic(path, 2).startsWith("MZ")) {
+        lane = QStringLiteral("Windows"); score = 5; routable = false;
+        verdict = QStringLiteral("Blocked: not a Windows binary (no MZ signature)");
+        route = QStringLiteral("—");
+        blockers = QStringLiteral("The name says .%1 but the contents are not a Windows executable.").arg(ext);
     } else if (ext == QLatin1String("exe") || ext == QLatin1String("msi")) {
         lane = QStringLiteral("Windows"); tool = QStringLiteral("wine");
         route = QStringLiteral("Wine/Proton per-app prefix + DXVK/VKD3D");
@@ -1608,6 +1627,12 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
             score = 70; verdict = QStringLiteral("Run via Wine/Proton prefix");
             blockers = QStringLiteral("Per-app GPU choice; some Adobe/Office features incomplete.");
         }
+    } else if (ext == QLatin1String("apk")
+               && !fileMagic(path).startsWith("PK")) {
+        lane = QStringLiteral("Android"); score = 5; routable = false;
+        verdict = QStringLiteral("Blocked: not an APK (no ZIP signature)");
+        route = QStringLiteral("—");
+        blockers = QStringLiteral("The name says .apk but the contents are not an Android package.");
     } else if (ext == QLatin1String("apk")) {
         lane = QStringLiteral("Android"); tool = QStringLiteral("waydroid");
         route = QStringLiteral("Waydroid container: waydroid app install <file>");
@@ -1618,7 +1643,8 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
             score = 70; verdict = QStringLiteral("Install in Waydroid");
             blockers = QStringLiteral("ARM-native games and NVIDIA GPU acceleration not promised; iGPU path preferred.");
         }
-    } else if (ext == QLatin1String("app") || ext == QLatin1String("dmg")) {
+    } else if (ext == QLatin1String("app") || ext == QLatin1String("dmg")
+               || ext == QLatin1String("pkg")) {
         lane = QStringLiteral("macOS"); score = 15; tool = QStringLiteral("darling"); routable = false;
         verdict = QStringLiteral("Darling experimental — command-line tools mainly");
         route = QStringLiteral("Darling (experimental lane)");
@@ -1689,13 +1715,22 @@ void StoreBackend::routeFile(const QString& rawPath) {
     } else if (lane == QStringLiteral("Linux") && ext == QLatin1String("appimage")) {
         QFile::setPermissions(path, QFile::permissions(path) | QFileDevice::ExeOwner);
         const bool ok = QProcess::startDetached(path, {});
-        m_status = ok ? QStringLiteral("launched AppImage %1").arg(QFileInfo(path).fileName())
+        // startDetached only proves exec started; a FUSE/arch
+        // failure exits async, so do not claim it is running.
+        m_status = ok ? QStringLiteral("started AppImage %1 — if no window appears, FUSE or CPU architecture is the usual cause").arg(QFileInfo(path).fileName())
                       : QStringLiteral("could not launch AppImage %1 (FUSE missing?)").arg(path);
         emit changed();
     } else if (lane == QStringLiteral("Windows")) {
         // Per-app prefix under ~/.local/share/glass-compat/wine/<name>.
+        // Sanitise the prefix name: completeBaseName("...exe") is
+        // "..", which would make the prefix glass-compat/ itself.
+        QString appName = QFileInfo(path).completeBaseName();
+        appName.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]+")),
+                        QStringLiteral("-"));
+        while (appName.startsWith(QLatin1Char('.'))) appName.remove(0, 1);
+        if (appName.isEmpty()) appName = QStringLiteral("windows-app");
         const QString prefix = QDir::homePath() + QStringLiteral("/.local/share/glass-compat/wine/")
-            + QFileInfo(path).completeBaseName();
+            + appName;
         QDir().mkpath(prefix);
         run(ext == QLatin1String("msi")
                 ? QStringList{QStringLiteral("msiexec"), QStringLiteral("/i"), path}
@@ -1704,6 +1739,10 @@ void StoreBackend::routeFile(const QString& rawPath) {
             QStandardPaths::findExecutable(QStringLiteral("wine")),
             {QStringLiteral("WINEPREFIX=") + prefix});
     } else if (lane == QStringLiteral("Android")) {
+        if (!QFileInfo::exists(QStringLiteral("/var/lib/waydroid/images/system.img"))) {
+            m_status = QStringLiteral("Waydroid is installed but not initialised — run 'sudo waydroid init' once (downloads the Android image), then 'waydroid session start', and retry. Nothing was installed.");
+            emit changed(); return;
+        }
         run({QStringLiteral("app"), QStringLiteral("install"), path},
             QStringLiteral("Android install of %1").arg(QFileInfo(path).fileName()),
             QStandardPaths::findExecutable(QStringLiteral("waydroid")));

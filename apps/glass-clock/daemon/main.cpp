@@ -237,7 +237,7 @@ private:
             logLine(QStringLiteral(
                 "org.glassos.AlarmDaemon already owned -- another instance "
                 "is running; exiting"));
-            QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+            QTimer::singleShot(0, qApp, [] { qApp->exit(75); }); // EX_TEMPFAIL
             return;
         }
         // Notification action callbacks (Snooze / Dismiss).

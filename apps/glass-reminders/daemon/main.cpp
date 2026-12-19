@@ -602,7 +602,7 @@ int main(int argc, char* argv[]) {
             std::fprintf(stderr,
                          "[glass-remindd] org.glassos.RemindersDaemon "
                          "already owned; another instance is running\n");
-            return 0;
+            return 75; // EX_TEMPFAIL: unit RestartPreventExitStatus
         }
     } else {
         // No session bus: keep scheduling; delivery failures are
