@@ -436,6 +436,7 @@ GlassWindow {
             { label: qsTr("Group by Name"), id: "group:name", checked: win.activeModel.groupBy === "name" },
             { label: qsTr("Group by Kind"), id: "group:kind", checked: win.activeModel.groupBy === "kind" },
             { label: qsTr("Group by Date Modified"), id: "group:modified", checked: win.activeModel.groupBy === "modified" },
+            { label: qsTr("Group by Date Added"), id: "group:added", checked: win.activeModel.groupBy === "added" },
             { label: qsTr("Group by Size"), id: "group:size", checked: win.activeModel.groupBy === "size" },
             { label: qsTr("Group by Tags"), id: "group:tags", checked: win.activeModel.groupBy === "tags" },
             { separator: true },
