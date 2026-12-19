@@ -1,5 +1,7 @@
 #include "backend.h"
+#include <QClipboard>
 #include <QDir>
+#include <QGuiApplication>
 #include <QSettings>
 #include <QUrl>
 #include <QFile>
@@ -116,9 +118,11 @@ int TerminalBackend::createSessionIn(int cols, int rows, const QString& cwd) {
     return id;
 }
 bool TerminalBackend::write(int id, const QString& text) {
+    return writeBytes(id, text.toUtf8());
+}
+bool TerminalBackend::writeBytes(int id, const QByteArray& bytes) {
     auto it = m_sessions.find(id);
     if (it == m_sessions.end() || it->master < 0) { emit error(id, QStringLiteral("session is not running")); return false; }
-    QByteArray bytes = text.toUtf8();
     qint64 off = 0;
     while (off < bytes.size()) {
         qint64 n = ::write(it->master, bytes.constData() + off, size_t(bytes.size() - off));
@@ -135,6 +139,40 @@ bool TerminalBackend::write(int id, const QString& text) {
         }
         off += n;
     }
+    return true;
+}
+bool TerminalBackend::sendMouse(int id, int button, bool pressed,
+                                bool motion, int col, int row,
+                                int modifiers) {
+    auto it = m_sessions.find(id);
+    if (it == m_sessions.end()) return false;
+    const QByteArray bytes = it->grid.encodeMouse(
+        button, pressed, motion, col, row, modifiers);
+    return !bytes.isEmpty() && writeBytes(id, bytes);
+}
+bool TerminalBackend::pasteText(int id, const QString& text) {
+    auto it = m_sessions.find(id);
+    if (it == m_sessions.end() || text.isEmpty()) return false;
+    return writeBytes(id, it->grid.encodePaste(text));
+}
+bool TerminalBackend::bracketedPaste(int id) const {
+    auto it = m_sessions.constFind(id);
+    return it != m_sessions.constEnd() && it->grid.bracketedPaste();
+}
+void TerminalBackend::sendFocus(int id, bool focused) {
+    auto it = m_sessions.find(id);
+    if (it == m_sessions.end() || !it->grid.focusReporting()) return;
+    writeBytes(id, focused ? QByteArray("\x1b[I")
+                           : QByteArray("\x1b[O"));
+}
+QString TerminalBackend::clipboardText() const {
+    QClipboard* clip = QGuiApplication::clipboard();
+    return clip ? clip->text() : QString();
+}
+bool TerminalBackend::copyText(const QString& text) {
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (!clip || text.isEmpty()) return false;
+    clip->setText(text);
     return true;
 }
 void TerminalBackend::resize(int id, int cols, int rows) {
@@ -159,7 +197,8 @@ void TerminalBackend::emitScreen(int id) {
     const VtGrid& g = it->grid;
     emit screenChanged(id, g.richText(m_fg, m_bg), g.plainText(),
                        g.scrollbackLines() + g.cursorRow(),
-                       g.cursorCol(), g.alternate());
+                       g.cursorCol(), g.alternate(),
+                       g.scrollbackLines());
 }
 void TerminalBackend::setProfileColors(const QString& fg,
                                        const QString& bg) {
@@ -204,6 +243,10 @@ void TerminalBackend::drain(int id) {
     for (int i = 0; i < ev.bells; ++i) emit bell(id);
     if (ev.marksChanged)
         emit promptMarksChanged(id, marksVariant(it->grid));
+    if (ev.modesChanged)
+        emit modesChanged(id, it->grid.mouseMode(),
+                          it->grid.bracketedPaste(),
+                          it->grid.focusReporting());
     emitScreen(id);
 }
 void TerminalBackend::reap() {
