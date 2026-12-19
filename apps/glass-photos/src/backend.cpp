@@ -4,6 +4,7 @@
 #include "exif.h"
 #include "glassa11y.h"
 #include "livetext.h"
+#include "people.h"
 #include "places.h"
 #include "selection.h"
 #include <QClipboard>
@@ -31,11 +32,15 @@
 #include <QUrl>
 #include <QDateTime>
 #include <QSaveFile>
+#include <QSet>
+#include <QUuid>
 #include <algorithm>
 #include <cmath>
 
 PhotosBackend::PhotosBackend(QObject* parent) : QObject(parent) {
     loadFavourites();
+    loadPeople();
+    rebuildPeople(); // names visible before first refresh counts
     m_liveTextEnabled = readLiveTextEnabled();
     m_audioDescriptions =
         GlassA11y::readBool(GlassA11y::audioDescriptionsKey(), false);
@@ -73,6 +78,42 @@ bool PhotosBackend::saveFavourites() {
     QByteArray bytes = QJsonDocument(arr).toJson();
     return f.write(bytes) == bytes.size() && f.commit();
 }
+static QString peopleFile() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+        + QStringLiteral("/people.json");
+}
+void PhotosBackend::loadPeople() {
+    QFile f(peopleFile());
+    if (!f.exists()) return;
+    if (!f.open(QIODevice::ReadOnly)) {
+        m_peopleUnreadable = true;
+        return;
+    }
+    bool ok = false;
+    m_people = GlassPeople::parsePeople(f.readAll(), &ok);
+    // A file that is not people data is never overwritten blind:
+    // mutations refuse until the user fixes/removes it.
+    m_peopleUnreadable = !ok;
+}
+bool PhotosBackend::savePeople() {
+    QDir().mkpath(QFileInfo(peopleFile()).absolutePath());
+    QSaveFile f(peopleFile());
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes = GlassPeople::serializePeople(m_people);
+    return f.write(bytes) == bytes.size() && f.commit();
+}
+// Card data against the live library (src/people.* summarize):
+// tags pointing outside the library count as missing, never as
+// photos shown, and stay in the file so a restored file returns.
+void PhotosBackend::rebuildPeople() {
+    const QSet<QString> live(m_all.begin(), m_all.end());
+    m_peopleCards = GlassPeople::summarize(m_people, live);
+    QSet<QString> tagged;
+    for (const GlassPeople::Person& person : m_people)
+        for (const QString& path : person.paths)
+            if (live.contains(path)) tagged.insert(path);
+    m_peoplePhotoCount = tagged.size();
+}
 QString PhotosBackend::picturesDir() const {
     return QDir::homePath() + QStringLiteral("/Pictures");
 }
@@ -89,6 +130,12 @@ static QDateTime exifCaptureDate(const QString& path) {
 }
 void PhotosBackend::rebuildItems() {
     m_items.clear();
+    // Tagged people per photo, so grid search finds "Mom" as
+    // well as the filename. Names only -- ids stay in metadata.
+    QHash<QString, QStringList> namesByPath;
+    for (const GlassPeople::Person& person : m_people)
+        for (const QString& path : person.paths)
+            namesByPath[path] << person.name;
     for (const QString& path : m_photos) {
         QFileInfo info(path);
         QImageReader reader(path);
@@ -112,6 +159,7 @@ void PhotosBackend::rebuildItems() {
             {QStringLiteral("dateSource"), fromExif
                  ? QStringLiteral("exif") : QStringLiteral("file")},
             {QStringLiteral("favourite"), m_favourites.contains(path)},
+            {QStringLiteral("people"), namesByPath.value(path)},
             {QStringLiteral("format"), QString::fromLatin1(reader.format()).toUpper()}});
     }
 }
@@ -175,6 +223,7 @@ void PhotosBackend::refresh() {
         emit duplicatesChanged();
     }
     rebuildPlaces();
+    rebuildPeople();
     setAlbum(m_album);
 }
 // Map places from real GPS EXIF across the whole library. Header
@@ -233,6 +282,17 @@ void PhotosBackend::setAlbum(const QString& albumPath) {
         m_photos.removeIf([](const QString& p) {
             return !QFileInfo::exists(p);
         });
+    } else if (albumPath.startsWith(QStringLiteral("person:"))) {
+        const int at = GlassPeople::indexOfId(
+            m_people, albumPath.mid(7));
+        m_photos.clear();
+        if (at >= 0) {
+            const QSet<QString> live(m_all.begin(), m_all.end());
+            for (const QString& p : m_people[at].paths)
+                if (live.contains(p)) m_photos.append(p);
+        }
+        // An unknown/removed person is an empty view, never the
+        // whole library by fallback (same rule as places).
     } else if (albumPath == QStringLiteral("recents")) {
         m_photos = m_all;
         std::sort(m_photos.begin(), m_photos.end(), [](const QString& a, const QString& b) {
@@ -268,6 +328,7 @@ QVariantMap PhotosBackend::metadata(const QString& path) const {
                  ? QStringLiteral("exif") : QStringLiteral("file")},
             {QStringLiteral("exif"), exif},
             {QStringLiteral("hasExif"), !exif.isEmpty()},
+            {QStringLiteral("people"), peopleForPhoto(path)},
             {QStringLiteral("width"), size.width()}, {QStringLiteral("height"), size.height()},
             {QStringLiteral("format"), QString::fromLatin1(reader.format()).toUpper()},
             {QStringLiteral("readable"), reader.canRead()},
@@ -651,6 +712,214 @@ QVariantMap PhotosBackend::moveManyToTrash(const QStringList& paths) {
             {QStringLiteral("missing"), missing},
             {QStringLiteral("saved"), saved},
             {QStringLiteral("succeeded"), succeeded}};
+}
+// --- People & Pets (manual tags) ----------------------------------
+// People are named/tagged by the user only (src/people.*): no
+// recognition, no scanning, tags live in people.json on this
+// computer. Every mutation saves atomically and rolls back on
+// save failure, so the UI never shows a tag that is not on disk;
+// an unreadable people.json refuses mutations outright instead
+// of being overwritten blind.
+static QString peopleUnreadableStatus() {
+    return QStringLiteral(
+               "could not read %1 as people data — tags were not "
+               "changed, so the file is not overwritten. Fix or "
+               "remove it, then reopen Photos.")
+        .arg(peopleFile());
+}
+// Persist after a mutation; on failure restore `before`. Then
+// rebuild cards + the current view (a person grid, search names
+// and Info chips all read from the same state) and report.
+bool PhotosBackend::commitPeople(
+    const QList<GlassPeople::Person>& before, const QString& message) {
+    if (!savePeople()) {
+        m_people = before;
+        rebuildPeople();
+        setAlbum(m_album);
+        m_status = QStringLiteral(
+                       "could not write %1 — the change was not saved.")
+                       .arg(peopleFile());
+        emit changed();
+        return false;
+    }
+    rebuildPeople();
+    setAlbum(m_album);
+    m_status = message;
+    emit changed();
+    return true;
+}
+QString PhotosBackend::createPerson(const QString& name) {
+    if (m_peopleUnreadable) {
+        m_status = peopleUnreadableStatus();
+        emit changed();
+        return QString();
+    }
+    if (!GlassPeople::validName(name)) {
+        m_status = QStringLiteral(
+            "a person's name cannot be blank or longer than 80 "
+            "characters.");
+        emit changed();
+        return QString();
+    }
+    if (GlassPeople::indexOfName(m_people, name) >= 0) {
+        m_status = QStringLiteral("“%1” is already in People.")
+                       .arg(GlassPeople::normalizedName(name));
+        emit changed();
+        return QString();
+    }
+    const auto before = m_people;
+    const QString id =
+        QUuid::createUuid().toString(QUuid::WithoutBraces);
+    if (!GlassPeople::addPerson(m_people, id, name)) {
+        m_status = QStringLiteral("could not add that person.");
+        emit changed();
+        return QString();
+    }
+    if (!commitPeople(before,
+                      QStringLiteral("added “%1” to People. Tag "
+                                     "photos from the grid or the "
+                                     "Info panel.")
+                          .arg(GlassPeople::normalizedName(name))))
+        return QString();
+    return id;
+}
+bool PhotosBackend::renamePerson(const QString& id,
+                                 const QString& name) {
+    if (m_peopleUnreadable) {
+        m_status = peopleUnreadableStatus();
+        emit changed();
+        return false;
+    }
+    const int at = GlassPeople::indexOfId(m_people, id);
+    if (at < 0) {
+        m_status = QStringLiteral("that person is no longer in People.");
+        emit changed();
+        return false;
+    }
+    if (!GlassPeople::validName(name)) {
+        m_status = QStringLiteral(
+            "a person's name cannot be blank or longer than 80 "
+            "characters.");
+        emit changed();
+        return false;
+    }
+    if (GlassPeople::indexOfName(m_people, name, id) >= 0) {
+        m_status = QStringLiteral("“%1” is already in People.")
+                       .arg(GlassPeople::normalizedName(name));
+        emit changed();
+        return false;
+    }
+    const auto before = m_people;
+    const QString oldName = m_people[at].name;
+    GlassPeople::renamePerson(m_people, id, name);
+    return commitPeople(
+        before, QStringLiteral("renamed “%1” to “%2”.")
+                    .arg(oldName,
+                         GlassPeople::normalizedName(name)));
+}
+bool PhotosBackend::removePerson(const QString& id) {
+    if (m_peopleUnreadable) {
+        m_status = peopleUnreadableStatus();
+        emit changed();
+        return false;
+    }
+    const int at = GlassPeople::indexOfId(m_people, id);
+    if (at < 0) {
+        m_status = QStringLiteral("that person is no longer in People.");
+        emit changed();
+        return false;
+    }
+    const auto before = m_people;
+    const QString name = m_people[at].name;
+    const int tags = m_people[at].paths.size();
+    GlassPeople::removePerson(m_people, id);
+    return commitPeople(
+        before,
+        QStringLiteral("removed “%1” and %2 tag(s) — the photos "
+                       "stay in your library.")
+            .arg(name)
+            .arg(tags));
+}
+// Shared tag/untag: only library photos can change; paths
+// outside it count as missing, already-/not-tagged as unchanged,
+// and every count lands in both the return map and the status.
+QVariantMap PhotosBackend::setPeopleTagged(
+    const QStringList& paths, const QString& personId, bool tagged) {
+    QVariantMap result{{QStringLiteral("changed"), 0},
+                       {QStringLiteral("unchanged"), 0},
+                       {QStringLiteral("missing"), 0},
+                       {QStringLiteral("saved"), false}};
+    if (m_peopleUnreadable) {
+        m_status = peopleUnreadableStatus();
+        emit changed();
+        return result;
+    }
+    const int at = GlassPeople::indexOfId(m_people, personId);
+    if (at < 0) {
+        m_status = QStringLiteral("that person is no longer in People.");
+        emit changed();
+        return result;
+    }
+    const QString name = m_people[at].name;
+    const QSet<QString> live(m_all.begin(), m_all.end());
+    QStringList inLibrary;
+    int missing = 0;
+    for (const QString& path : GlassSelection::dedupe(paths)) {
+        if (live.contains(path))
+            inLibrary << path;
+        else
+            ++missing;
+    }
+    const auto before = m_people;
+    const GlassPeople::TagOutcome outcome =
+        tagged ? GlassPeople::tagPaths(m_people, personId, inLibrary)
+               : GlassPeople::untagPaths(m_people, personId, inLibrary);
+    result[QStringLiteral("unchanged")] = outcome.unchanged;
+    result[QStringLiteral("missing")] = missing;
+    QString message;
+    if (outcome.changed > 0) {
+        message = tagged
+            ? QStringLiteral("tagged %1 as “%2”.")
+                  .arg(photosNoun(outcome.changed), name)
+            : QStringLiteral("removed “%1” from %2.")
+                  .arg(name, photosNoun(outcome.changed));
+    } else {
+        message = tagged
+            ? QStringLiteral("nothing tagged as “%1”.").arg(name)
+            : QStringLiteral("nothing removed from “%1”.").arg(name);
+    }
+    if (outcome.unchanged > 0)
+        message += tagged
+            ? QStringLiteral(" %1 already tagged.")
+                  .arg(photosNoun(outcome.unchanged))
+            : QStringLiteral(" %1 not tagged.")
+                  .arg(photosNoun(outcome.unchanged));
+    if (missing > 0)
+        message += QStringLiteral(
+                       " %1 not in the library, left alone.")
+                       .arg(photosNoun(missing));
+    if (outcome.changed == 0) {
+        // Nothing to persist; still report the exact counts.
+        m_status = message;
+        emit changed();
+        result[QStringLiteral("saved")] = true;
+        return result;
+    }
+    if (!commitPeople(before, message)) return result;
+    result[QStringLiteral("changed")] = outcome.changed;
+    result[QStringLiteral("saved")] = true;
+    return result;
+}
+QVariantMap PhotosBackend::tagPeople(const QStringList& paths,
+                                     const QString& personId) {
+    return setPeopleTagged(paths, personId, true);
+}
+QVariantMap PhotosBackend::untagPeople(const QStringList& paths,
+                                       const QString& personId) {
+    return setPeopleTagged(paths, personId, false);
+}
+QVariantList PhotosBackend::peopleForPhoto(const QString& path) const {
+    return GlassPeople::peopleForPath(m_people, path);
 }
 bool PhotosBackend::revealInFolder(const QString& path) {
     return QDesktopServices::openUrl(
