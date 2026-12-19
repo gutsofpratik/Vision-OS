@@ -1,4 +1,8 @@
-// Vision OS KWin effect — glass composite pass. Original code, GPL-3.0-or-later.
+// Vision OS KWin effect — glass composite pass. GPL-3.0-or-later.
+// Exponential magnification profile + angular glow adapted from
+// OverShifted/LiquidGlass (MIT, (c) Sepehr Kalanaki) — see
+// docs/LIQUID_GLASS_SOURCES.md for attribution. Ingredient checklist
+// cross-checked against ybouane/liquidglass (reference only, no code).
 //
 // Pipeline position (per GITHUB_LIQUID_GLASS_STUDY.md ISO direction):
 //   backdrop capture (expanded margin)
@@ -255,14 +259,17 @@ void main()
     // of the pill and inverting the bend at the middle.
     rimShift = min(rimShift, bezelEff);
     float t = clamp(1.0 - inset / bezelEff, 0.0, 1.0);
-    float strength = pow(t, 2.2);                  // meniscus easing
+    // OverShifted exponential magnification profile (MIT, adapted):
+    // sharper bend at the rim, smoother neutral centre than t^2.2,
+    // closer to macOS Liquid Glass edge lensing. t=1 at edge, 0 centre.
+    float strength = (exp(-2.6 * (1.0 - t)) - 0.07427358) / 0.92572642;
     // The SDF gradient (4 extra SDF evals) is only read by the
     // bezel displacement and the rim arc/shade bands. Deep in the
     // neutral centre -- most pixels of a large plate -- none of
     // them apply, so skip it there.
     // (arc/shade bands reach 6px, past a tiny pill's bezelEff,
     // so the gate is the wider of the two reaches)
-    bool edgeWork = inset < max(bezelEff, 6.0 * dscale)
+    bool edgeWork = inset < max(bezelEff, 9.0 * dscale)
         && (rimShift > 0.0 || specStrength > 0.0
             || innerShadowAmp > 0.0);
     vec2 normal = edgeWork
@@ -343,7 +350,7 @@ void main()
     // on inset so centre pixels of large plates skip the
     // pow/dot arc math entirely, not just its result.
     if ((specStrength > 0.0 || innerShadowAmp > 0.0)
-        && inset < 6.0 * dscale) {
+        && inset < 9.0 * dscale) {
         float shadeSide = 0.45 + 0.55 * max(dot(normal, -light), 0.0);
         float innerShadow = (1.0 - smoothstep(0.0, 6.0 * dscale, inset))
                             * innerShadowAmp * shadeSide;
@@ -375,6 +382,26 @@ void main()
         // near-white: blend the arc colour toward the saturated
         // local backdrop away from the top, then screen-blend
         // so no channel clips or shifts hue.
+        // ybouane checklist (reference only): second fill light from
+        // lower-opposite, bevel highlight band just inside the rim,
+        // faint caustic brightening opposite the key light, plus
+        // OverShifted-style angular glow gated to the bezel band.
+        // All kept faint: macOS rim never closes into a chalk ring.
+        vec2 fillLight = normalize(vec2(-light.y, -light.x) * 0.6
+                                   + vec2(0.0, 0.8));
+        float fill = pow(max(dot(normal, fillLight), 0.0), 4.0) * 0.10;
+        float bevelBand = smoothstep(2.5 * dscale, 4.5 * dscale, inset)
+                        * (1.0 - smoothstep(4.5 * dscale, 8.0 * dscale, inset));
+        float bevel = bevelBand * (0.25 + 0.75 * topWrap) * 0.12;
+        float caustic = (1.0 - smoothstep(0.0, 9.0 * dscale, inset))
+                      * pow(max(dot(normal, -light), 0.0), 2.0) * 0.05;
+        float rimAngle = atan(normal.y, normal.x);
+        float lightAngle = atan(light.y, light.x);
+        float angularGlow = pow(max(sin(rimAngle - lightAngle + 1.5707963), 0.0), 6.0)
+                          * strength * 0.08;
+        specular = min(specular + rimBand * fill * specStrength
+                       + bevel * specStrength + caustic * specStrength
+                       + rimBand * angularGlow * specStrength, 0.70);
         vec3 arcColour = mix(vec3(1.0),
                              clamp(col * 1.7, 0.0, 1.0),
                              (1.0 - topWrap) * 0.45);

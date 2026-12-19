@@ -396,6 +396,12 @@ QtObject {
     readonly property real springSnap: 5.0
     readonly property real springGentle: 3.0
     readonly property real springDamping: 0.55
+    // Press-only jelly (sdegenaar/liquid_glass_widgets concept, MIT):
+    // slight overshoot on press squash/stretch; panels keep zero
+    // overshoot above so surfaces never bounce like macOS never does.
+    readonly property real springJelly: 5.6
+    readonly property real jellyDamping: 0.38
+    readonly property real jellySquash: 0.035
     readonly property int cascadeMs: reduceMotion ? 0 : 460
     // Menu tracking: submenu hover-intent (diagonal travel to a
     // submenu must not close it crossing the row below).

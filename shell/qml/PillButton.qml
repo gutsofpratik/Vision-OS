@@ -17,10 +17,16 @@ Rectangle {
          : area.containsMouse ? Theme.cardHover : Theme.off
     border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: root.activeFocus ? 1 : 1
-    scale: area.pressed ? Theme.pressScale : 1.0
-    Behavior on scale { enabled: !Theme.reduceMotion
-        SpringAnimation { spring: Theme.springSnap
-        damping: Theme.springDamping; epsilon: 0.002 } }
+    // Jelly press: squash Y, stretch X (volume-preserving).
+    transform: Scale { origin.x: root.width / 2; origin.y: root.height / 2
+        xScale: area.pressed && !Theme.reduceMotion ? 1.0 + Theme.jellySquash : 1.0
+        yScale: area.pressed && !Theme.reduceMotion ? 1.0 - Theme.jellySquash : 1.0
+        Behavior on xScale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springJelly
+            damping: Theme.jellyDamping; epsilon: 0.002 } }
+        Behavior on yScale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springJelly
+            damping: Theme.jellyDamping; epsilon: 0.002 } } }
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Accessible.role: Accessible.Button
     Accessible.name: root.accessibleName !== ""

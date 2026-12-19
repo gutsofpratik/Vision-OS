@@ -20,11 +20,17 @@ Rectangle {
     border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: root.activeFocus ? 1 : 1
     opacity: root.enabled ? 1.0 : 0.5
-    scale: area.pressed && root.enabled ? Theme.pressScale : 1.0
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-    Behavior on scale { enabled: !Theme.reduceMotion
-        SpringAnimation { spring: Theme.springSnap
-        damping: Theme.springDamping; epsilon: 0.002 } }
+    // Jelly press: squash Y, stretch X (volume-preserving).
+    transform: Scale { origin.x: root.width / 2; origin.y: root.height / 2
+        xScale: area.pressed && root.enabled && !Theme.reduceMotion ? 1.0 + Theme.jellySquash : 1.0
+        yScale: area.pressed && root.enabled && !Theme.reduceMotion ? 1.0 - Theme.jellySquash : 1.0
+        Behavior on xScale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springJelly
+            damping: Theme.jellyDamping; epsilon: 0.002 } }
+        Behavior on yScale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springJelly
+            damping: Theme.jellyDamping; epsilon: 0.002 } } }
     Accessible.role: root.actionMode ? Accessible.Button : Accessible.CheckBox
     Accessible.name: root.label
     Accessible.description: root.subtitle
