@@ -3,7 +3,11 @@
 // rules, case-insensitive dedupe, tag views across folders, query
 // matching, rename-merge, delete incl. Recently Deleted, the
 // 20-tag cap, persistence + hand-edited-file normalisation,
-// duplicates, locked-note visibility, Markdown export, folder sync.
+// duplicates, locked-note visibility, Markdown export, folder sync,
+// and body hashtags auto-tagging (merge/dedupe/cap, heading/URL/
+// double-hash/digits-only non-matches, additive removal, HTML
+// bodies, locked notes never leaking body hashtags into tags,
+// load + sync-import merges).
 // Run via tests/run-tag-test.sh.
 #include "backend.h"
 #include <QDir>
@@ -46,7 +50,7 @@ int main(int argc, char* argv[]) {
         QStandardPaths::AppDataLocation);
     QDir().mkpath(dir);
 
-    QString a, c, d;
+    QString a, c, d, e, g, h;
     {
         NotesBackend b;
         a = b.createNote("Notes");
@@ -196,6 +200,157 @@ int main(int argc, char* argv[]) {
         check(r.value("ok").toBool()
                   && tagsOf(b, a) == QStringList{"from-remote"},
               "remote tags pull normalised (invalid/dup dropped)");
+
+        // A remote-only note pulls with its body hashtags merged
+        // into tags (sync import is a load), and the merged tags
+        // push back on the next sync without a conflict copy.
+        const QString remoteId =
+            QStringLiteral("12345678-1234-1234-1234-123456789abc");
+        const QJsonObject remoteNote{
+            {"id", remoteId}, {"title", "RemoteHash"},
+            {"body", "from elsewhere #synctag"}, {"folder", "Notes"},
+            {"pinned", false}, {"deleted", false}, {"tags", QJsonArray{}},
+            {"created", "2026-12-19T00:00:00.000"},
+            {"updated", "2026-12-19T00:00:00.000"}};
+        QFile nf(syncDir + "/notes/" + remoteId + ".json");
+        if (nf.open(QIODevice::WriteOnly))
+            nf.write(QJsonDocument(remoteNote).toJson());
+        nf.close();
+        r = b.syncNow();
+        check(r.value("ok").toBool()
+                  && tagsOf(b, remoteId) == QStringList{"synctag"},
+              "sync import merges body hashtags");
+        r = b.syncNow();
+        QFile rf2(syncDir + "/notes/" + remoteId + ".json");
+        const QJsonObject pushed = rf2.open(QIODevice::ReadOnly)
+            ? QJsonDocument::fromJson(rf2.readAll()).object() : QJsonObject();
+        check(r.value("ok").toBool()
+                  && pushed.value("tags").toArray().contains("synctag")
+                  && b.search("RemoteHash", "All Notes").size() == 1,
+              "merged tags push back, no conflict copy");
+
+        // ---- body hashtags auto-tag -------------------------------
+        // Basic merge: manual tag first and keeps its casing, body
+        // tags follow in body order, case-insensitive dedupe,
+        // trailing punctuation excluded, opening punctuation and
+        // start-of-body count, Unicode letters allowed.
+        e = b.createNote("Notes");
+        b.updateNote(e, "Echo", "plain start");
+        check(b.addTag(e, "WORK").value("ok").toBool(),
+              "manual tag before body hashtags");
+        b.updateNote(e, "Echo",
+                     "#start then #Work, and (#paren) '#quoted' "
+                     "#café #日本語 #q3-2026_plan. #home!");
+        check(tagsOf(b, e) == QStringList{"WORK", "start", "paren",
+                                          "quoted", "café", "日本語",
+                                          "q3-2026_plan", "home"},
+              "body hashtags merge after manual, deduped");
+        check(hasTitle(b.search("", "tag:home"), "Echo"),
+              "auto-tagged note in tag view");
+        // Export: the hashtag line lists each tag once; the body's
+        // own #Work stays body text, not a second tag entry.
+        const QString md2Path = dir + "/export2.md";
+        r = b.exportNote(e, "md", md2Path);
+        QFile md2(md2Path);
+        const QString md2Text = md2.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(md2.readAll()) : QString();
+        check(r.value("ok").toBool() && md2Text.count("#WORK") == 1
+                  && md2Text.count("#home") == 2, // tag line + body
+              "export hashtag line has no duplicate tags");
+
+        // Non-matches: markdown heading, URL fragments, double
+        // hash, digits-only, '#' joined to a word, title hashtags.
+        const QString n = b.createNote("Notes");
+        b.updateNote(n, "#titletag",
+                     "# Heading\nsee example.com/#frag and "
+                     "https://x.test/#anchor ##double #123 "
+                     "end#joined a#b done.#afterdot");
+        check(tagsOf(b, n).isEmpty(),
+              "heading/URL/double-hash/digits/title never tag");
+        // Digits are fine with a letter; an over-long run is
+        // rejected whole, like a manual tag.
+        b.updateNote(n, "November",
+                     "#123abc #" + QString(41, 'x') + " end");
+        check(tagsOf(b, n) == QStringList{"123abc"},
+              "digits+letter tags, 41-char run rejected");
+
+        // Additive only: removing hashtags from the body keeps
+        // the tags; removing the chip removes the tag; a chip
+        // removed while its hashtag remains reappears on save.
+        b.updateNote(e, "Echo", "no hashtags here any more");
+        check(tagsOf(b, e).contains("home")
+                  && tagsOf(b, e).contains("WORK"),
+              "removing body hashtag keeps the tag");
+        check(b.removeTag(e, "home").value("ok").toBool(),
+              "chip removal removes auto-tag");
+        b.updateNote(e, "Echo", "still no hashtags, edited");
+        check(!tagsOf(b, e).contains("home"),
+              "removed chip stays removed without body hashtag");
+        b.updateNote(e, "Echo", "back again #home");
+        check(tagsOf(b, e).contains("home"),
+              "hashtag back in body re-tags on save");
+
+        // HTML body: extraction runs on the plain text, so markup
+        // and link fragments never tag, formatted hashtags do.
+        const QString html = b.createNote("Notes");
+        b.updateNote(html, "Hotel",
+                     "<h1># Heading</h1><p>Plan #htmltag</p>"
+                     "<p><b>#bold</b> and <a "
+                     "href=\"https://example.com/#frag\">link</a></p>");
+        check(tagsOf(b, html) == QStringList{"htmltag", "bold"},
+              "HTML body hashtags from plain text only");
+
+        // Cap: existing tags first, body order after, 20 max.
+        const QString f = b.createNote("Notes");
+        b.updateNote(f, "Foxtrot", "plain");
+        b.addTag(f, "manual");
+        QString many;
+        for (int i = 0; i < 25; ++i)
+            many += QStringLiteral("#cap%1 ").arg(i);
+        b.updateNote(f, "Foxtrot", many);
+        check(tagsOf(b, f).size() == 20
+                  && tagsOf(b, f).first() == "manual"
+                  && tagsOf(b, f).contains("cap18")
+                  && !tagsOf(b, f).contains("cap19"),
+              "body hashtag merge respects 20 cap, manual first");
+
+        // Locked notes never extract: a tag gained before locking
+        // stays visible metadata, but hashtags typed while
+        // session-unlocked must not leak into plaintext tags.
+        g = b.createNote("Notes");
+        b.updateNote(g, "Golf", "plan #visible");
+        check(tagsOf(b, g) == QStringList{"visible"},
+              "hashtag tags before locking");
+        check(b.lockNote(g, "hunter22").value("ok").toBool()
+                  && b.relockNote(g).value("ok").toBool(),
+              "lock auto-tagged note");
+        check(tagsOf(b, g) == QStringList{"visible"},
+              "pre-lock auto-tag stays visible locked-shut");
+        check(b.unlockNote(g, "hunter22").value("ok").toBool(),
+              "unlock for edit");
+        b.updateNote(g, "Golf", "plan #visible #leak");
+        check(tagsOf(b, g) == QStringList{"visible"},
+              "session-unlocked edit does not extract hashtags");
+        check(b.relockNote(g).value("ok").toBool()
+                  && b.search("", "tag:leak").isEmpty(),
+              "locked body hashtag never reaches tag metadata");
+        check(b.removeLock(g, "hunter22").value("ok").toBool()
+                  && tagsOf(b, g) == QStringList{"visible"},
+              "removing lock does not itself extract");
+        b.updateNote(g, "Golf", "plan #visible #leak edited");
+        check(tagsOf(b, g) == QStringList{"visible", "leak"},
+              "unlocked save after lock removal extracts");
+
+        // For the reload block: a locked note whose only tag was
+        // removed while locked -- load must not resurrect it from
+        // the (ciphertext) body.
+        h = b.createNote("Notes");
+        b.updateNote(h, "Hotel2", "secret plan #shut");
+        check(b.lockNote(h, "hunter22").value("ok").toBool()
+                  && b.relockNote(h).value("ok").toBool()
+                  && b.removeTag(h, "shut").value("ok").toBool()
+                  && tagsOf(b, h).isEmpty(),
+              "locked note with tag removed while locked");
     }
 
     // Hand-edited local file: invalid tags normalised on load.
@@ -204,10 +359,19 @@ int main(int argc, char* argv[]) {
         QJsonArray arr = f.open(QIODevice::ReadOnly)
             ? QJsonDocument::fromJson(f.readAll()).array() : QJsonArray();
         f.close();
+        QString eUpdated;
         for (int i = 0; i < arr.size(); ++i) {
             QJsonObject o = arr[i].toObject();
             if (o.value("id").toString() == c) {
                 o["tags"] = QJsonArray{"kept", "bad tag", "KEPT", 42};
+                arr[i] = o;
+            }
+            if (o.value("id").toString() == e) {
+                // A pre-existing note (older build / hand-edited):
+                // hashtags in the body, only a manual tag stored.
+                eUpdated = o.value("updated").toString();
+                o["body"] = "old note #fromdisk and #Manual";
+                o["tags"] = QJsonArray{"manual"};
                 arr[i] = o;
             }
         }
@@ -220,6 +384,13 @@ int main(int argc, char* argv[]) {
               "hand-edited tags normalised on load");
         check(tagsOf(b, a) == QStringList{"from-remote"},
               "tags persist across reload");
+        check(tagsOf(b, e) == QStringList{"manual", "fromdisk"},
+              "load merges body hashtags, manual first");
+        check(b.noteById(e).value("updated").toString() == eUpdated,
+              "load merge does not bump updated");
+        check(tagsOf(b, h).isEmpty()
+                  && b.noteById(h).value("locked").toBool(),
+              "load never extracts from a locked note");
     }
 
     std::printf("%s\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
