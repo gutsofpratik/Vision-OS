@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include "alarmstore.h"
 
 // World clock uses real QTimeZone data; alarms/zones persist as JSON in
 // the app data folder. The background daemon (glass-alarmd, ../daemon)
@@ -60,14 +61,22 @@ class ClockBackend : public QObject {
     // [{label, at}] alarms the daemon recorded missed, until cleared.
     Q_PROPERTY(QVariantList missedAlarms READ missedAlarms NOTIFY changed)
     // Sleep Schedule: bedtime/wake "HH:mm", sleepDays = WAKE-UP days
-    // CSV ("" = every day). The wake side is a managed alarm record
-    // (id/kind "sleep-wake", label "Wake Up") in alarms.json, so the
-    // daemon rings it like any alarm; toggling/editing/deleting that
-    // row in the list drives the schedule, never a divergent copy.
+    // CSV ("" = every day), plus optional per-day overrides
+    // (sleepPerDay below). The wake side is managed alarm records
+    // (ids "sleep-wake"/"sleep-wake-<day>", kind "sleep-wake", label
+    // "Wake Up") in alarms.json, one per distinct wake time, so the
+    // daemon rings them like any alarm; toggling/editing/deleting
+    // those rows in the list drives the schedule, never a divergent
+    // copy.
     Q_PROPERTY(bool sleepEnabled READ sleepEnabled NOTIFY changed)
     Q_PROPERTY(QString bedtime READ bedtime NOTIFY changed)
     Q_PROPERTY(QString wakeTime READ wakeTime NOTIFY changed)
     Q_PROPERTY(QString sleepDays READ sleepDays NOTIFY changed)
+    // Per-day schedule, Mon..Sun: [{day 1..7, mode
+    // "default"|"custom"|"off", on, bedtime, wakeTime}] where the
+    // times are the effective pair (the base pair for default/off,
+    // so the editor can seed custom fields from them).
+    Q_PROPERTY(QVariantList sleepPerDay READ sleepPerDay NOTIFY changed)
     // "8 hr in bed · Bedtime 23:00 tonight · Wake Up 07:00 tomorrow",
     // or the same duration with "Wake alarm off" when disabled.
     Q_PROPERTY(QString sleepSummary READ sleepSummary NOTIFY changed)
@@ -94,6 +103,7 @@ public:
     QString bedtime() const { return m_bedtime; }
     QString wakeTime() const { return m_wakeTime; }
     QString sleepDays() const { return m_sleepDays; }
+    QVariantList sleepPerDay() const;
     QString sleepSummary() const;
     bool sleepReminder() const { return m_sleepReminder; }
     Q_INVOKABLE void saveSleepReminder(bool on);
@@ -102,6 +112,14 @@ public:
     Q_INVOKABLE void saveSleepSchedule(bool enabled, const QString& bedtime,
                                        const QString& wakeTime,
                                        const QString& daysCsv);
+    // Per-day override for one wake day (1=Mon..7=Sun): mode
+    // "default" clears the override, "off" never wakes that day,
+    // "custom" uses the given bedtime/wake pair (validated like the
+    // base pair; the last remaining wake day cannot be switched
+    // off). Invalid input sets error and changes nothing.
+    Q_INVOKABLE void saveSleepDay(int day, const QString& mode,
+                                  const QString& bedtime,
+                                  const QString& wakeTime);
     // Also refreshes missedAlarms/wakeStatus from the daemon state file.
     Q_INVOKABLE void refreshDaemonStatus();
     Q_INVOKABLE void saveAlarmSound(const QString& name);
@@ -167,9 +185,10 @@ signals:
     void changed();
 private:
     void persist();
-    // Upsert the managed "sleep-wake" alarm from the schedule fields
-    // (created only when enabling; an existing row is kept, disabled,
-    // when the schedule is switched off). Caller persists.
+    // Reconcile the managed wake records with the schedule (one per
+    // distinct wake time; created only when enabling, existing rows
+    // kept disabled when the schedule is switched off, stale groups
+    // removed). Caller persists.
     void syncSleepAlarm();
     // On load, the alarm record is what the daemon will ring, so it
     // wins over settings if the two drifted (manual toggle/edit of
@@ -201,6 +220,7 @@ private:
     QString m_bedtime = QStringLiteral("23:00");
     QString m_wakeTime = QStringLiteral("07:00");
     QString m_sleepDays = QStringLiteral("1,2,3,4,5");
+    QMap<int, GlassAlarm::SleepDayOverride> m_sleepPerDay;
     bool m_sleepReminder = true;
     // settings.json fields this backend does not own (e.g.
     // alarmSoundFile) -- preserved verbatim on every persist instead
