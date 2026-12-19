@@ -1,4 +1,20 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (same trap GlassIcon
+// documents): on Qt 6.4 a Loader cannot instantiate ANY bound
+// sourceComponent -- "Cannot instantiate bound component outside
+// its creation context", item stays null, even for a self-contained
+// component or one passed via a property/id Component (verified
+// with a minimal harness, Dec 19). Under Bound every lazy piece
+// below silently never existed: sheen, top rim, the eight resize
+// edges, F11/Escape shortcuts, About dialog, fullscreen edge
+// strips + hint pill, back/undo/redo capsule (4 warnings per
+// resizable app at startup, 2 per fixed-size). Unbound, Loader
+// captures of win.* work and the controls delegate's required
+// modelData/index properties still bind (also verified). Keep
+// accesses qualified (win./delegate id) so qmllint stays honest
+// without the pragma. The win.* captures inside those components
+// are exactly what qmllint calls unqualified access without Bound;
+// they are deliberate and id-qualified, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Window
 // Self-import: forces the GlassUI plugin (C++ singletons GlassAppMenu
@@ -604,6 +620,7 @@ Window {
                     { icon: "undo", label: qsTr("Undo"), act: "undo" },
                     { icon: "redo", label: qsTr("Redo"), act: "redo" } ]
                 delegate: Item {
+                    id: ctl
                     required property var modelData
                     required property int index
                     // Fields cached once (modelData walks per
@@ -619,19 +636,19 @@ Window {
                         if (_act === "back") win.backRequested()
                         else if (_act === "undo") win.undoRequested()
                         else win.redoRequested() }
-                    scale: ctlArea.pressed && on && !Theme.reduceMotion
+                    scale: ctlArea.pressed && ctl.on && !Theme.reduceMotion
                            ? Theme.pressScaleIcon : 1
                     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs } }
                     GlassIcon { anchors.centerIn: parent; width: 17; height: 17
-                                name: _icon
-                                color: on ? Theme.text : Theme.muted }
+                                name: ctl._icon
+                                color: ctl.on ? Theme.text : Theme.muted }
                     MouseArea { id: ctlArea; anchors.fill: parent
-                                enabled: on
-                                onClicked: parent.activate() }
+                                enabled: ctl.on
+                                onClicked: ctl.activate() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: _label
-                    Accessible.onPressAction: if (on) activate()
+                    Accessible.name: ctl._label
+                    Accessible.onPressAction: if (ctl.on) ctl.activate()
                 }
             }
         }
