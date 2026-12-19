@@ -8,14 +8,22 @@ QtObject {
     property bool widgetsOpen: false
     property bool accessibilityOpen: false
     property bool locked: false
+    // Lock is the central invariant, not each caller's job: some
+    // lock paths closed overlays first and some did not, so a
+    // panel could stay open under (same layer as) the lock
+    // surface and reappear, still focused, after unlock. Locking
+    // now always closes every panel and drops any half-finished
+    // swipe; toggles below refuse to OPEN while locked (closing
+    // stays allowed, so Escape paths never wedge).
+    onLockedChanged: if (locked) { closeOverlays(); swipeAccum = 0 }
     // Look-up word handed from another panel (Launcher) to Search.
     property string pendingSearchText: ""
-    function toggleSearch() { searchOpen = !searchOpen; if (searchOpen) { launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
-    function toggleLauncher() { launcherOpen = !launcherOpen; if (launcherOpen) { searchOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
-    function toggleControlCentre() { controlCentreOpen = !controlCentreOpen; if (controlCentreOpen) { searchOpen = false; launcherOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
-    function toggleNotifications() { notificationsOpen = !notificationsOpen; if (notificationsOpen) { searchOpen = false; launcherOpen = false; controlCentreOpen = false; widgetsOpen = false; accessibilityOpen = false } }
-    function toggleWidgets() { widgetsOpen = !widgetsOpen; if (widgetsOpen) { searchOpen = false; launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; accessibilityOpen = false } }
-    function toggleAccessibility() { accessibilityOpen = !accessibilityOpen; if (accessibilityOpen) { searchOpen = false; launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false } }
+    function toggleSearch() { if (locked && !searchOpen) return; searchOpen = !searchOpen; if (searchOpen) { launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
+    function toggleLauncher() { if (locked && !launcherOpen) return; launcherOpen = !launcherOpen; if (launcherOpen) { searchOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
+    function toggleControlCentre() { if (locked && !controlCentreOpen) return; controlCentreOpen = !controlCentreOpen; if (controlCentreOpen) { searchOpen = false; launcherOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
+    function toggleNotifications() { if (locked && !notificationsOpen) return; notificationsOpen = !notificationsOpen; if (notificationsOpen) { searchOpen = false; launcherOpen = false; controlCentreOpen = false; widgetsOpen = false; accessibilityOpen = false } }
+    function toggleWidgets() { if (locked && !widgetsOpen) return; widgetsOpen = !widgetsOpen; if (widgetsOpen) { searchOpen = false; launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; accessibilityOpen = false } }
+    function toggleAccessibility() { if (locked && !accessibilityOpen) return; accessibilityOpen = !accessibilityOpen; if (accessibilityOpen) { searchOpen = false; launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false } }
     function closeOverlays() { searchOpen = launcherOpen = controlCentreOpen = notificationsOpen = widgetsOpen = accessibilityOpen = false }
     // Settings > Mouse > Swipe between pages (Theme.mouseSwipePages,
     // shared customize/*): horizontal scrolling inside an open
@@ -26,10 +34,16 @@ QtObject {
     // on |x| > |y|). No panel open = nothing to page.
     property real swipeAccum: 0
     property double swipeCooldownUntil: 0
+    property double swipeLastAt: 0
     function noteHorizontalScroll(deltaX) {
         if (!Theme.mouseSwipePages || locked) return
         var now = Date.now()
         if (now < swipeCooldownUntil) return
+        // Partial travel decays: without this, a few stray
+        // horizontal ticks minutes apart (or in another panel)
+        // summed past the notch and paged out of nowhere.
+        if (now - swipeLastAt > 800) swipeAccum = 0
+        swipeLastAt = now
         swipeAccum += deltaX
         if (Math.abs(swipeAccum) < 120) return
         var dir = swipeAccum > 0 ? 1 : -1
