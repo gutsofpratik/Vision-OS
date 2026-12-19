@@ -2,9 +2,12 @@
 # Install MacTahoe icon theme (upstream data files only; upstream
 # install.sh is never executed) as MacTahoe / MacTahoe-light /
 # MacTahoe-dark under $2, plus org.glassos.* aliases from $3.
-# Usage: install-theme.sh <upstream-dir> <icons-dest-dir> <aliases.tsv>
+# Usage: install-theme.sh <upstream-dir> <icons-dest-dir> <aliases.tsv> [phosphor-dir]
+# Optional phosphor-dir adds the Vision symbolic theme (Phosphor MIT
+# system glyphs, Inherits=MacTahoe for app icons): foreign apps get
+# Vision system symbols first, MacTahoe app icons as fallback.
 set -euo pipefail
-SRC=$1 DEST=$2 ALIASES=$3
+SRC=$1 DEST=$2 ALIASES=$3 PHOSPHOR=${4:-}
 mkdir -p "$DEST/MacTahoe" "$DEST/MacTahoe-light" "$DEST/MacTahoe-dark"
 
 # --- base theme: src/ then links/ overlay (symlinks preserved,
@@ -142,6 +145,149 @@ dirs="$dirs,places/scalable"
   IFS=$oldifs
 } > "$DEST/MacTahoe-dark/index.theme"
 
+# --- Vision symbolic theme: Phosphor bold glyphs under freedesktop
+# symbolic names (research docs/LIQUID_GLASS_AND_ICONS_RESEARCH.md
+# section 3). Symbolic SVGs use currentColor so GTK/Qt recolour
+# them for light/dark; app icons fall through to MacTahoe. ---
+if [ -n "$PHOSPHOR" ]; then
+  V="$DEST/Vision"
+  mkdir -p "$V/status/symbolic" "$V/actions/symbolic" \
+           "$V/devices/symbolic" "$V/places/symbolic" \
+           "$V/categories/symbolic" "$V/apps/symbolic"
+  cp "$PHOSPHOR/LICENSE" "$V/"
+  # freedesktop-name:phosphor-glyph (bold weight, 16px register)
+  while IFS=: read -r dir name glyph; do
+    case "$dir" in ''|'#'*) continue;; esac
+    test -f "$PHOSPHOR/bold/$glyph.svg" || {
+      echo "error: phosphor glyph missing: $glyph" >&2; exit 1; }
+    sed 's/#ffffff/currentColor/g' "$PHOSPHOR/bold/$glyph.svg" \
+      > "$V/$dir/symbolic/$name-symbolic.svg"
+  done <<'MAP'
+status:network-wireless-signal-excellent:wifi-high
+status:network-wireless-signal-good:wifi-medium
+status:network-wireless-signal-ok:wifi-low
+status:network-wireless-signal-none:wifi-none
+status:network-wireless-offline:wifi-slash
+status:network-wireless-acquiring:wifi-medium
+status:bluetooth-active:bluetooth
+status:bluetooth-disabled:bluetooth-slash
+status:audio-volume-high:speaker-simple-high
+status:audio-volume-low:speaker-simple-low
+status:audio-volume-muted:speaker-simple-slash
+status:battery-full:battery-full
+status:battery-good:battery-high
+status:battery-low:battery-low
+status:battery-caution:battery-warning
+status:battery-empty:battery-empty
+status:battery-full-charging:battery-charging
+status:display-brightness:sun-dim
+status:weather-clear:sun
+status:weather-overcast:cloud
+status:weather-showers:cloud-sun
+status:alarm:alarm
+status:appointment-soon:clock
+status:security-high:shield-check
+status:security-medium:shield
+actions:system-search:magnifying-glass
+actions:edit-copy:copy
+actions:edit-paste:clipboard-text
+actions:edit-undo:arrow-counter-clockwise
+actions:edit-redo:arrow-clockwise
+actions:document-save:floppy-disk
+actions:document-open:folder
+actions:go-previous:caret-left
+actions:go-next:caret-right
+actions:go-down:caret-down
+actions:go-up:caret-up
+actions:list-add:plus
+actions:list-remove:minus
+actions:window-close:x
+actions:view-refresh:arrows-clockwise
+actions:view-fullscreen:arrows-out
+actions:document-send:export
+actions:edit-delete:trash
+actions:object-select:check
+actions:media-playback-start:play
+actions:media-playback-pause:pause
+actions:media-skip-forward:skip-forward
+actions:media-skip-backward:skip-back
+actions:media-record:stop
+actions:view-sidebar:sidebar-simple
+actions:open-menu:list
+actions:document-properties:sliders-horizontal
+devices:camera-photo:camera
+devices:camera-video:video-camera
+devices:drive-harddisk:hard-drive
+devices:printer:printer
+devices:input-keyboard:keyboard
+devices:input-mouse:mouse
+devices:display:monitor
+devices:phone:devices
+places:user-home:house
+places:folder:folder
+places:user-trash:trash
+places:folder-download:download-simple
+categories:preferences-system:gear
+categories:applications-system:wrench
+categories:applications-multimedia:music-note
+categories:applications-office:note
+apps:accessories-calculator:calculator
+apps:accessories-text-editor:pen
+apps:system-file-manager:folder
+apps:preferences-desktop-accessibility:person-arms-spread
+MAP
+  cat > "$V/index.theme" <<'EOF'
+[Icon Theme]
+Name=Vision
+Comment=Vision OS system symbols (Phosphor, MIT); app icons inherit MacTahoe
+Inherits=MacTahoe,hicolor,breeze
+Example=folder
+Directories=status/symbolic,actions/symbolic,devices/symbolic,places/symbolic,categories/symbolic,apps/symbolic
+
+[status/symbolic]
+Size=16
+Context=Status
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[actions/symbolic]
+Size=16
+Context=Actions
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[devices/symbolic]
+Size=16
+Context=Devices
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[places/symbolic]
+Size=16
+Context=Places
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[categories/symbolic]
+Size=16
+Context=Categories
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[apps/symbolic]
+Size=16
+Context=Applications
+MinSize=8
+MaxSize=512
+Type=Scalable
+EOF
+fi
+
 # No icon-theme.cache in the package: contents must not depend on
 # the build environment; the pacman hook regenerates it on install.
-echo "installed MacTahoe{,-light,-dark} + org.glassos aliases -> $DEST"
+echo "installed MacTahoe{,-light,-dark} + org.glassos aliases${PHOSPHOR:+ + Vision symbolic} -> $DEST"

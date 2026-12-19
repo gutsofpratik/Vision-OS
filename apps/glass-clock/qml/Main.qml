@@ -1088,18 +1088,9 @@ GlassWindow {
                    height: Math.max(96, parent.height - alarmFooter.height
                              - sleepCard.height - 84)
                 Column { anchors.centerIn: parent; spacing: 10
-                    Canvas { anchors.horizontalCenter: parent.horizontalCenter
-                             width: 54; height: 54
-                             property color stroke: Theme.muted
-                             onStrokeChanged: requestPaint()
-                        onPaint: { var c = getContext("2d"); c.reset()
-                            c.strokeStyle = stroke; c.lineWidth = 3
-                            c.lineCap = "round"
-                            c.beginPath(); c.arc(27, 30, 17, 0, Math.PI * 2); c.stroke()
-                            c.beginPath(); c.moveTo(27, 30); c.lineTo(27, 20)
-                            c.moveTo(27, 30); c.lineTo(34, 34); c.stroke()
-                            c.beginPath(); c.moveTo(12, 12); c.lineTo(17, 17)
-                            c.moveTo(42, 12); c.lineTo(37, 17); c.stroke() } }
+                    GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
+                                name: "alarm"; width: 54; height: 54
+                                color: Theme.muted }
                     Text { anchors.horizontalCenter: parent.horizontalCenter
                            text: qsTr("No Alarms")
                            color: Theme.muted; font.family: Theme.font

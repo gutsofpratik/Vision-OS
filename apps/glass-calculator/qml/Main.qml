@@ -674,23 +674,9 @@ GlassWindow {
                    : key.label.length === 2 ? 17
                    : key.keyH >= 50 ? 24 : 20
                font.weight: Font.Medium }
-        // Drawn delete glyph, never a font character.
-        Canvas { id: backGlyph; anchors.centerIn: parent; width: 24; height: 24
-                 visible: key.act === "back"
-                 onPaint: {
-                     var ctx = getContext("2d"); ctx.reset()
-                     ctx.strokeStyle = key.fg; ctx.lineWidth = 1.7
-                     ctx.lineCap = "round"; ctx.lineJoin = "round"
-                     ctx.beginPath()
-                     ctx.moveTo(9, 5); ctx.lineTo(20, 5); ctx.lineTo(20, 19)
-                     ctx.lineTo(9, 19); ctx.lineTo(3.5, 12); ctx.closePath()
-                     ctx.stroke()
-                     ctx.beginPath()
-                     ctx.moveTo(12, 9); ctx.lineTo(17, 15)
-                     ctx.moveTo(17, 9); ctx.lineTo(12, 15); ctx.stroke()
-                 } }
-        Connections { target: key
-                      function onFgChanged() { backGlyph.requestPaint() } }
+        GlassIcon { anchors.centerIn: parent; name: "backspace"
+                    width: 24; height: 24; color: key.fg
+                    visible: key.act === "back" }
         MouseArea { id: keyArea; anchors.fill: parent; hoverEnabled: true
                     enabled: key.keyEnabled
                     onClicked: key.tapped(key.act) }

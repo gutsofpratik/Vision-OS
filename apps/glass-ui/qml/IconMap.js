@@ -4,9 +4,9 @@
 // literal each icon allocated its own 146-entry JS object.
 var map = {
         "accessibility": "person-arms-spread", "airplane": "airplane", "app-window": "app-window", "appearance": "circle-half",
-        "archive": "archive", "at": "at", "battery": "battery-full", "battery-charging": "battery-charging",
+        "alarm": "alarm", "archive": "archive", "at": "at", "battery": "battery-full", "battery-charging": "battery-charging",
         "battery-empty": "battery-empty", "battery-full": "battery-full", "battery-high": "battery-high", "battery-low": "battery-low",
-        "battery-medium": "battery-medium", "battery-warning": "battery-warning", "bell": "bell", "bell-off": "bell-slash",
+        "battery-medium": "battery-medium", "backspace": "backspace", "battery-warning": "battery-warning", "bell": "bell", "bell-off": "bell-slash",
         "bluetooth": "bluetooth", "bluetooth-off": "bluetooth-slash", "brightness": "sun-dim", "calculator": "calculator",
         "calendar": "calendar", "camera": "camera", "check": "check", "chevron-down": "caret-down",
         "chevron-left": "caret-left", "chevron-right": "caret-right", "chevron-up": "caret-up", "clock": "clock",
@@ -19,7 +19,7 @@ var map = {
         "flashlight": "flashlight", "focus": "moon", "folder": "folder", "gallery": "images",
         "gear": "gear", "gear-six": "gear-six", "globe": "globe", "grid": "squares-four",
         "heart": "heart", "help": "question", "home": "house", "hourglass": "hourglass",
-        "image": "image", "import": "download-simple", "info": "info", "key": "key",
+        "image": "image", "import": "download-simple", "info": "info", "invitations": "tray", "key": "key",
         "keyboard": "keyboard", "library": "books", "lightning": "lightning", "list": "list",
         "livetext": "scan", "lock": "lock", "lyrics": "list-dashes", "map": "map-trifold",
         "mic": "microphone", "mini": "picture-in-picture", "minus": "minus", "mirror": "screencast",

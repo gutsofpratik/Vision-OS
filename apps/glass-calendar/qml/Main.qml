@@ -783,13 +783,9 @@ GlassWindow {
                     color: win.sidebarMode === "invitations" ? Theme.sidebarSelection
                         : (swArea_invitations.containsMouse ? Theme.hover : "transparent")
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                    Canvas { anchors.centerIn: parent; width: 18; height: 17
-                        property color stroke: Theme.text
-                        onStrokeChanged: requestPaint()
-                        onPaint: { const c=getContext("2d"); c.strokeStyle=stroke; c.lineWidth=1.4
-                            c.beginPath(); c.moveTo(1,5); c.lineTo(4,2); c.lineTo(14,2); c.lineTo(17,5)
-                            c.lineTo(17,14); c.lineTo(12,14); c.lineTo(10.5,11); c.lineTo(7.5,11)
-                            c.lineTo(6,14); c.lineTo(1,14); c.closePath(); c.stroke() } }
+                    GlassIcon { anchors.centerIn: parent; name: "invitations"
+                                width: Theme.iconGlyph; height: Theme.iconGlyph
+                                color: Theme.text }
                     Rectangle { visible: win.newInviteCount > 0
                         anchors.top: parent.top; anchors.right: parent.right
                         anchors.topMargin: -4; anchors.rightMargin: -4
