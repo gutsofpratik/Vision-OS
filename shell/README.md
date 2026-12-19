@@ -222,3 +222,28 @@ Also `SliderLike` used `Keys.onPageUp/PageDown/Home/EndPressed`,
 which QtQuick does not provide — the shell failed to load at
 all in the Ubuntu Qt 6.4 offscreen smoke; those four keys are
 now handled via a generic `Keys.onPressed` guard.
+
+Search prefix chips keyboard/a11y (Dec 19, 2026): the chips
+(All / > Actions / a: Apps / f: Files / c: Controls / = Calc)
+were mouse/typing-only. Under Keyboard navigation they now
+join the field's Tab cycle — Tab walks results, then the
+chips, then wraps back to the field with the selection reset
+(Shift-Tab mirrors; with no results Tab goes straight to the
+chips) — while typing and arrow selection never leave the
+field. Space/Return/keypad-Enter and Accessible press run
+the same activate() as a tap: the prefix is inserted, the
+typed term kept, focus handed back to the field. Escape on a
+chip returns to the field (Escape there still closes). Chips
+are Accessible RadioButtons ("Apps only", description names
+the inserted prefix, checked = current mode) with a focus
+ring — white on the accent-filled active chip, where the
+accent ring token would be invisible. The press scale spring
+was already Reduce Motion-gated; the ring is instant.
+Verified: structural lint 0 errors, qmllint parses (61
+warnings, all the pre-existing unresolved-GlassShell-import
+class; baseline 58, the delta is the new Theme references),
+consumer harness 126 checks, shell build + 4 s offscreen
+smoke with no Search QML errors, and a qmltestrunner
+micro-test of the chip Tab walk/wrap + activation keys.
+Not compositor-proven: layer-shell focus behaviour on Arch
+still owed, as for the rest of the shell.
