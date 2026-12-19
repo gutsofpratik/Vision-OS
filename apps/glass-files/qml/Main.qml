@@ -443,7 +443,7 @@ GlassWindow {
             onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
             onNewFolderRequested: newFolderSheet.open() } }
     GetInfo { id: info
-        visible: win.inspectorOn && win.selected >= 0 && win.activeModel.viewMode !== "columns"
+        visible: win.inspectorOn && win.activeModel.viewMode !== "columns"
         anchors.top: toolbar.bottom; anchors.bottom: pathBar.top
         anchors.bottomMargin: 6
         anchors.right: parent.right; anchors.rightMargin: 8

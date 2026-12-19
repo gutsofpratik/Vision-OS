@@ -217,10 +217,18 @@ GlassPanel {
                                     root.row, aclRow.entry.tag,
                                     aclRow.entry.id) } }
     }
+    Text { visible: root.row < 0; anchors.centerIn: parent
+           width: parent.width - 32; horizontalAlignment: Text.AlignHCenter
+           wrapMode: Text.Wrap
+           text: qsTr("Select a file to preview it here.")
+           color: Theme.muted; font.family: Theme.font
+           font.pixelSize: Theme.callout; lineHeight: 1.35 }
     Flickable { id: infoFlick; anchors.fill: parent; clip: true
+        visible: root.row >= 0
         contentHeight: col.implicitHeight + 28
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
             anchors.margins: 16; y: 16; spacing: 10
+            visible: root.row >= 0
             Item { width: parent.width; height: 128
                 Rectangle { anchors.fill: parent
                             radius: Theme.radiusMedia

@@ -28,6 +28,16 @@ GlassWindow {
     property var pendingInstall: null // app awaiting install confirm
     property bool pendingSystemUpdate: false
     property string sortMode: "name"
+    property bool discoverSeeded: false
+    Connections { target: Store
+        function onChanged() {
+            if (!win.discoverSeeded && !Store.busy
+                    && win.page === "discover"
+                    && Store.results.length === 0) {
+                win.discoverSeeded = true
+                Store.browseCategory("Create")
+            }
+        } }
     readonly property bool browsePage: page === "discover"
         || page === "create" || page === "work" || page === "play"
         || page === "develop" || page === "categories"
@@ -276,6 +286,7 @@ GlassWindow {
                 radius: Theme.radiusCard + 2; color: Theme.shadowSoft
                 opacity: Theme.reduceTransparency ? 0 : 0.55 }
     GlassSidebar { id: sidebar; z: 2
+        color: Theme.dark ? "#242424" : Theme.sidebarGlass
         anchors.left: parent.left; anchors.leftMargin: Theme.sidebarInset
         anchors.top: parent.top; anchors.topMargin: Theme.sidebarInset
         anchors.bottom: parent.bottom; anchors.bottomMargin: Theme.sidebarInset
@@ -419,8 +430,8 @@ GlassWindow {
                 Rectangle { width: 34; height: 34; radius: 17; clip: true
                             anchors.verticalCenter: parent.verticalCenter
                     gradient: Gradient { orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "#5e5ce6" }
-                        GradientStop { position: 1; color: "#64d2ff" } }
+                        GradientStop { position: 0; color: "#48484e" }
+                        GradientStop { position: 1; color: "#2c2c30" } }
                     Rectangle { width: 12; height: 12; radius: 6; color: "white"
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 y: 7 }
@@ -560,11 +571,11 @@ GlassWindow {
 
                 // ---------- Discover hero ----------
                 Rectangle { id: hero; visible: win.page === "discover"
-                    width: parent.width; height: 188; radius: Theme.radiusPanel; clip: true
+                    width: parent.width; height: 148; radius: Theme.radiusPanel; clip: true
                     gradient: Gradient { orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "#1b1b4d" }
-                        GradientStop { position: 0.55; color: "#4a2a8f" }
-                        GradientStop { position: 1; color: "#0a5c6e" } }
+                        GradientStop { position: 0; color: "#141416" }
+                        GradientStop { position: 0.55; color: "#242428" }
+                        GradientStop { position: 1; color: "#141416" } }
                     Rectangle { width: 340; height: 340; radius: 170
                                 x: parent.width - 210; y: -150
                                 color: Qt.rgba(1, 1, 1, 0.07) }
@@ -625,9 +636,9 @@ GlassWindow {
                                     // ring in the pill's own ink,
                                     // accentText lightens in dark
                                     // theme and vanishes on white.
-                                    border.color: "#1b1b4d"
+                                    border.color: "#141416"
                             Text { id: heroBtn; anchors.centerIn: parent
-                                   text: qsTr("Browse categories"); color: "#1b1b4d"
+                                   text: qsTr("Browse categories"); color: "#141416"
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize
                                    font.weight: Font.DemiBold }
@@ -643,7 +654,7 @@ GlassWindow {
                 Row { visible: win.page === "discover"
                       width: parent.width; spacing: 20
                     Rectangle { id: createCard
-                                width: (parent.width - 20) / 2; height: 148
+                                width: (parent.width - 20) / 2; height: 112
                                 radius: Theme.radiusPanel; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
@@ -695,7 +706,7 @@ GlassWindow {
                         Accessible.focusable: true
                         Accessible.onPressAction: win.openCategory("create", "Create") }
                     Rectangle { id: compatCard
-                                width: (parent.width - 20) / 2; height: 148
+                                width: (parent.width - 20) / 2; height: 112
                                 radius: Theme.radiusPanel; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true

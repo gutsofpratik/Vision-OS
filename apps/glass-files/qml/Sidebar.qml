@@ -9,6 +9,8 @@ import GlassFiles
 // volumes and Trash are drop targets, tags tag the dropped files.
 GlassSidebar {
     id: root
+    // Dark sidebar darker than content (Finder dark frame).
+    color: Theme.dark ? "#161618" : Theme.sidebarGlass
     property var model: Files
     property var dropHandler: null
     // Main's SpringLoader: favourite/volume rows spring-load
@@ -331,7 +333,13 @@ GlassSidebar {
                           && root.model.path === dest
                 onClicked: root.model.navigateStandard("trash") }
             Section { text: qsTr("Tags") }
-            Repeater { model: root.model.allTags
+            Repeater { model: {
+                    const colours = ["Red", "Orange", "Yellow", "Green",
+                                     "Blue", "Purple", "Gray"]
+                    const out = colours.slice()
+                    for (const t of root.model.allTags)
+                        if (out.indexOf(t) < 0) out.push(t)
+                    return out }
                 delegate: Rectangle { id: tagItem
                     required property string modelData
                     width: parent ? parent.width : 200
@@ -418,8 +426,7 @@ GlassSidebar {
                 font.pixelSize: Theme.subhead
                 wrapMode: Text.WordWrap; width: parent.width - 8
                 leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
-            Text { visible: root.model.allTags.length === 0
-                            && !root.model.tagScanRunning
+            Text { visible: false
                 text: qsTr("No tags yet.")
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.subhead

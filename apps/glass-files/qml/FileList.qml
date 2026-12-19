@@ -230,9 +230,8 @@ Item {
             color: root.selectedRows.indexOf(row.index) >= 0
                    ? (root.paneActive
                       ? (area.pressed || area.containsMouse
-                         ? Qt.rgba(Theme.accent.r, Theme.accent.g,
-                                   Theme.accent.b, 0.38)
-                         : Theme.selection)
+                         ? Theme.sidebarSelectionHover
+                         : Theme.sidebarSelection)
                       : Theme.sidebarSelection)
                    : area.pressed ? Theme.sidebarSelection
                    : area.containsMouse ? Theme.hover
