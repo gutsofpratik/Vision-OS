@@ -13,7 +13,11 @@
 // definitions where they exist; temperature is affine; SI data units
 // (KB = 1000 B) and binary units (KiB = 1024 B) stay honestly separate.
 // Tape + memory + Math Notes + UI prefs persist in QSettings
-// (per-user config, local only).
+// (per-user config, local only). Currency conversion uses only
+// manual rates the user saved (units per 1 USD, QSettings, with
+// the date they were last changed) — rates are never fetched,
+// seeded or guessed, and without a saved rate for a currency
+// every conversion touching it is an honest error.
 class CalcBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Calc)
@@ -39,7 +43,7 @@ public:
     // unless it is the recording call. Unit conversion works here
     // too ("5 km in mi", "72 F in C"): text carries the canonical
     // unit, value/ans stay numeric, unknown or cross-category units
-    // and currency (no rates source) are honest errors.
+    // and currency without a saved manual rate are honest errors.
     Q_INVOKABLE QVariant evaluateEx(const QString& expr, bool degrees, bool record);
     // Math Notes document: one answer string per line ("" = note,
     // "⚠ ..." = honest error). "name = expr" assigns a variable
@@ -78,6 +82,20 @@ public:
                                    const QString& from, const QString& to, bool record);
     Q_INVOKABLE QVariant convert(double value, const QString& category,
                                  const QString& from, const QString& to);
+    // Manual currency rates (units per 1 USD; USD is the base and
+    // needs no rate). currencyRates returns only the saved rates
+    // ({INR: 83, ...}); setCurrencyRate validates the code against
+    // currencyCodes and the rate as finite and > 0, persists it
+    // with today's date, and returns false (saving nothing) for
+    // anything else, USD included. clearCurrencyRate removes one
+    // rate; clearing the last one turns currency conversion off
+    // again. currencyRatesUpdated is the ISO date of the last
+    // change, "" when no rates are saved.
+    Q_INVOKABLE QStringList currencyCodes() const;
+    Q_INVOKABLE QVariantMap currencyRates() const;
+    Q_INVOKABLE bool setCurrencyRate(const QString& code, double rate);
+    Q_INVOKABLE bool clearCurrencyRate(const QString& code);
+    Q_INVOKABLE QString currencyRatesUpdated() const;
     Q_INVOKABLE bool copyText(const QString& text);
     // Next free "Calculator Graph.png" path in Documents ("… 2.png"
     // when taken) for the graph sheet's Save PNG — the caller grabs
