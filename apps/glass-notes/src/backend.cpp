@@ -38,6 +38,10 @@
 #include <QUrl>
 #include <QCryptographicHash>
 #include <QSet>
+#include <cerrno>
+#include <cstdlib>
+#include <sys/stat.h>
+#include <unistd.h>
 namespace {
 QString dataFile(const QString& name) {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -82,6 +86,95 @@ QString attachmentDir(const QString& noteId) {
 }
 void deleteAttachments(const QVariantMap& m) {
     QDir(attachmentDir(m.value(QStringLiteral("id")).toString())).removeRecursively();
+}
+// ---- private temp dirs -------------------------------------------
+// Decrypted attachment copies and share PDFs must never land
+// in a predictable temp path: another local user could
+// pre-plant /tmp/glass-notes-unlocked as a symlink and have
+// plaintext written through it (or have the startup cleanup
+// delete through it). Every such dir is mkdtemp-created
+// 0700 under a verified temp base, and any pre-existing
+// path is lstat-checked -- a symlink is refused, never
+// followed.
+bool tempBaseUsable(const QString& base) {
+    if (base.isEmpty() || !base.startsWith(QLatin1Char('/')))
+        return false;
+    struct stat st {};
+    if (::lstat(QFile::encodeName(base).constData(), &st) != 0
+        || !S_ISDIR(st.st_mode))
+        return false; // symlink or missing: refuse
+    if (st.st_uid != ::getuid() && st.st_uid != 0) return false;
+    // World-writable without the sticky bit lets another user
+    // rename our fresh dir away and plant a symlink in its
+    // place; /tmp (1777) and a private runtime dir pass.
+    if ((st.st_mode & S_IWOTH) != 0 && (st.st_mode & S_ISVTX) == 0)
+        return false;
+    return ::access(QFile::encodeName(base).constData(),
+                    W_OK | X_OK) == 0;
+}
+QString makePrivateTempDir(const QString& prefix) {
+    QStringList bases{
+        QStandardPaths::writableLocation(
+            QStandardPaths::TempLocation),
+        QStringLiteral("/tmp")};
+    bases.removeDuplicates();
+    for (const QString& base : bases) {
+        if (!tempBaseUsable(base)) continue;
+        QByteArray tmpl = QFile::encodeName(
+            base + QLatin1Char('/') + prefix
+            + QStringLiteral("-XXXXXX"));
+        if (!::mkdtemp(tmpl.data())) continue;
+        const QString dir = QFile::decodeName(tmpl);
+        struct stat st {};
+        // mkdtemp already creates 0700; verify rather than
+        // trust, and tighten in case of a strange umask/libc.
+        if (::lstat(tmpl.constData(), &st) != 0
+            || !S_ISDIR(st.st_mode) || st.st_uid != ::getuid()
+            || ::chmod(tmpl.constData(), 0700) != 0) {
+            ::rmdir(tmpl.constData());
+            continue;
+        }
+        return dir;
+    }
+    return QString();
+}
+// Create path as a private dir, or verify the existing one
+// is a real directory owned by this user (never a symlink).
+bool ensurePrivateDir(const QString& path) {
+    if (path.isEmpty()) return false;
+    const QByteArray bytes = QFile::encodeName(path);
+    if (::mkdir(bytes.constData(), 0700) == 0) return true;
+    if (errno != EEXIST) return false;
+    struct stat st {};
+    if (::lstat(bytes.constData(), &st) != 0
+        || !S_ISDIR(st.st_mode) || st.st_uid != ::getuid())
+        return false; // symlink squat or foreign dir: refuse
+    return ::chmod(bytes.constData(), 0700) == 0;
+}
+// Remove a tree without following a top-level symlink: a
+// symlink is unlinked itself, its target is never touched;
+// a foreign-owned directory is left alone entirely.
+void removeTreeNoFollow(const QString& path) {
+    struct stat st {};
+    if (::lstat(QFile::encodeName(path).constData(), &st) != 0)
+        return;
+    if (!S_ISDIR(st.st_mode)) {
+        QFile::remove(path); // unlinks the link/file itself
+        return;
+    }
+    if (st.st_uid != ::getuid()) return;
+    QDir(path).removeRecursively();
+}
+// A note id as one safe path component. Ids are uuids we
+// minted, but a hand-edited/synced id must not steer the
+// session dir with "/" or "..": anything outside the uuid
+// alphabet is hashed instead.
+QString sessionComponent(const QString& id) {
+    static const QRegularExpression safe(
+        QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_-]*$"));
+    if (safe.match(id).hasMatch()) return id;
+    return QString::fromLatin1(QCryptographicHash::hash(
+               id.toUtf8(), QCryptographicHash::Sha256).toHex());
 }
 bool isPseudo(const QString& f) {
     return f == QStringLiteral("All Notes") || f == QStringLiteral("Pinned")
@@ -541,8 +634,13 @@ void NotesBackend::reconcileFolderRecords(int* renamed, int* deleted) {
 NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
     // Decrypted attachment copies from a crashed/killed previous run
     // must not linger in temp: a fresh process starts fully locked.
-    QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-         + QStringLiteral("/glass-notes-unlocked")).removeRecursively();
+    // The legacy predictable path is only ever removed without
+    // following a symlink planted on it (removeTreeNoFollow);
+    // new session copies live under a per-process mkdtemp root.
+    removeTreeNoFollow(
+        QStandardPaths::writableLocation(QStandardPaths::TempLocation)
+        + QStringLiteral("/glass-notes-unlocked"));
+    removeTreeNoFollow(QStringLiteral("/tmp/glass-notes-unlocked"));
     // Sync state first: the folder rename/deletion records in it
     // decide where folders, notes and smart criteria pointing at
     // an old name belong (a crash between recording a rename and
@@ -674,9 +772,36 @@ bool NotesBackend::isLocked(const QVariantMap& m) {
     return m.value(QStringLiteral("locked")).toBool()
         && m.contains(QStringLiteral("lock"));
 }
+NotesBackend::~NotesBackend() {
+    // Session plaintext copies die with the process; the
+    // root is our own mkdtemp dir, removed without ever
+    // following a symlink swapped onto its path.
+    if (!m_sessionTempRoot.isEmpty())
+        removeTreeNoFollow(m_sessionTempRoot);
+}
+QString NotesBackend::sessionTempRoot() const {
+    if (!m_sessionTempRoot.isEmpty()) {
+        // Still ours? A vanished or swapped root (symlink
+        // squat included) is abandoned for a fresh mkdtemp
+        // rather than written through.
+        struct stat st {};
+        if (::lstat(QFile::encodeName(m_sessionTempRoot)
+                        .constData(), &st) != 0
+            || !S_ISDIR(st.st_mode) || st.st_uid != ::getuid())
+            m_sessionTempRoot.clear();
+    }
+    if (m_sessionTempRoot.isEmpty())
+        m_sessionTempRoot =
+            makePrivateTempDir(QStringLiteral("glass-notes-unlocked"));
+    return m_sessionTempRoot;
+}
 QString NotesBackend::sessionTempDir(const QString& id) const {
-    return QStandardPaths::writableLocation(QStandardPaths::TempLocation)
-        + QStringLiteral("/glass-notes-unlocked/") + id;
+    const QString root = sessionTempRoot();
+    if (root.isEmpty()) return QString();
+    return root + QLatin1Char('/') + sessionComponent(id);
+}
+bool NotesBackend::ensureSessionTempDir(const QString& id) const {
+    return ensurePrivateDir(sessionTempDir(id));
 }
 void NotesBackend::dropSession(const QString& id) {
     auto it = m_session.find(id);
@@ -684,7 +809,8 @@ void NotesBackend::dropSession(const QString& id) {
     notecrypto::cleanse(it->key);
     it->body.clear();
     m_session.erase(it);
-    QDir(sessionTempDir(id)).removeRecursively();
+    const QString dir = sessionTempDir(id);
+    if (!dir.isEmpty()) removeTreeNoFollow(dir);
 }
 bool NotesBackend::sealSession(const QString& id) {
     auto sit = m_session.find(id);
@@ -737,11 +863,15 @@ QVariantMap NotesBackend::enriched(const QVariantMap& m) const {
     if (unlocked) {
         out[QStringLiteral("body")] = sit->body;
         QVariantList atts;
+        const QString sessionDir = sessionTempDir(id);
         for (const QVariant& av : sit->attachments) {
             QVariantMap a = av.toMap();
-            a[QStringLiteral("path")] = sessionTempDir(id) + QLatin1Char('/')
-                + a.value(QStringLiteral("id")).toString() + QLatin1Char('-')
-                + a.value(QStringLiteral("name")).toString();
+            a[QStringLiteral("path")] = sessionDir.isEmpty()
+                ? QString()
+                : sessionDir + QLatin1Char('/')
+                      + a.value(QStringLiteral("id")).toString()
+                      + QLatin1Char('-')
+                      + a.value(QStringLiteral("name")).toString();
             a.remove(QStringLiteral("enc"));
             atts << a;
         }
@@ -1712,7 +1842,9 @@ QVariantMap NotesBackend::addAttachment(const QString& id, const QString& url) {
                 QStringLiteral("Unlock this note before adding attachments."));
             // Plaintext copy only in the session temp dir; at rest the
             // attachment is an encrypted .enc file like the others.
-            QDir().mkpath(sessionTempDir(id));
+            if (!ensureSessionTempDir(id)) return errResult(
+                QStringLiteral("Could not create a private temporary "
+                               "folder for the attachment."));
             const QString tmp = sessionTempDir(id) + QLatin1Char('/') + aid
                 + QLatin1Char('-') + info.fileName();
             const QString enc = attachmentDir(id) + QLatin1Char('/') + aid
@@ -1763,9 +1895,12 @@ void NotesBackend::removeAttachment(const QString& id, const QString& attachment
                 if (a.value(QStringLiteral("id")).toString() == attachmentId) {
                     QFile::remove(attachmentDir(id) + QLatin1Char('/')
                         + a.value(QStringLiteral("enc")).toString());
-                    QFile::remove(sessionTempDir(id) + QLatin1Char('/')
-                        + attachmentId + QLatin1Char('-')
-                        + a.value(QStringLiteral("name")).toString());
+                    const QString sessionDir = sessionTempDir(id);
+                    if (!sessionDir.isEmpty())
+                        QFile::remove(sessionDir + QLatin1Char('/')
+                            + attachmentId + QLatin1Char('-')
+                            + a.value(QStringLiteral("name"))
+                                  .toString());
                 } else kept << a;
             }
             sit->attachments = kept;
@@ -1843,15 +1978,13 @@ QVariantMap NotesBackend::lockNote(const QString& id, const QString& password) {
         for (const QVariant& av : m.value(QStringLiteral("attachments")).toList())
             QFile::remove(av.toMap().value(QStringLiteral("path")).toString());
         persist();
-        // Decrypted copies for the still-open session (temp, 0700).
-        QDir().mkpath(sessionTempDir(id));
-        QFile::setPermissions(sessionTempDir(id),
-            QFileDevice::ReadOwner | QFileDevice::WriteOwner
-            | QFileDevice::ExeOwner);
+        // Decrypted copies for the still-open session, in the
+        // private mkdtemp session dir (0700, symlink-refusing).
+        const bool sessionDirOk = ensureSessionTempDir(id);
         QString warning;
         for (const QVariant& av : payloadAtts) {
             const QVariantMap a = av.toMap();
-            if (!decryptFileTo(key,
+            if (!sessionDirOk || !decryptFileTo(key,
                     attachmentDir(id) + QLatin1Char('/')
                         + a.value(QStringLiteral("enc")).toString(),
                     sessionTempDir(id) + QLatin1Char('/')
@@ -1895,14 +2028,11 @@ QVariantMap NotesBackend::unlockNote(const QString& id, const QString& password)
         session.attachments =
             payload.value(QStringLiteral("attachments")).toArray().toVariantList();
         m_session.insert(id, session);
-        QDir().mkpath(sessionTempDir(id));
-        QFile::setPermissions(sessionTempDir(id),
-            QFileDevice::ReadOwner | QFileDevice::WriteOwner
-            | QFileDevice::ExeOwner);
+        const bool sessionDirOk = ensureSessionTempDir(id);
         QString warning;
         for (const QVariant& av : session.attachments) {
             const QVariantMap a = av.toMap();
-            if (!decryptFileTo(key,
+            if (!sessionDirOk || !decryptFileTo(key,
                     attachmentDir(id) + QLatin1Char('/')
                         + a.value(QStringLiteral("enc")).toString(),
                     sessionTempDir(id) + QLatin1Char('/')
@@ -2251,10 +2381,15 @@ QVariantMap NotesBackend::emailNotePdf(const QString& id) {
     QString error;
     const QVariantMap n = shareableNote(*this, id, error);
     if (n.isEmpty()) return errResult(error);
-    const QString dir = QStandardPaths::writableLocation(
-                            QStandardPaths::TempLocation)
-        + QStringLiteral("/glass-notes-share");
-    QDir().mkpath(dir);
+    // Fresh mkdtemp dir per share: a predictable
+    // /tmp/glass-notes-share could be pre-planted as a
+    // symlink and the PDF written through it.
+    const QString dir =
+        makePrivateTempDir(QStringLiteral("glass-notes-share"));
+    if (dir.isEmpty())
+        return errResult(QStringLiteral(
+            "Could not create a private temporary folder "
+            "for the PDF."));
     const QString path = dir + QLatin1Char('/')
         + safeFileStem(n.value(QStringLiteral("title")).toString())
         + QStringLiteral(".pdf");

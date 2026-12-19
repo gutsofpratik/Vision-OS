@@ -146,6 +146,7 @@ class NotesBackend : public QObject {
     Q_PROPERTY(QString lastSync READ lastSync NOTIFY changed)
 public:
     explicit NotesBackend(QObject* parent = nullptr);
+    ~NotesBackend() override;
     QVariantList notes() const;
     QStringList folders() const { return m_folders; }
     QVariantList tags() const;
@@ -323,7 +324,18 @@ private:
     // Re-encrypt session plaintext into the stored map (fresh IV).
     bool sealSession(const QString& id);
     void dropSession(const QString& id); // cleanse key, delete temp files
+    // Decrypted session copies live under a per-process
+    // mkdtemp root (0700, created on first use, removed in
+    // the destructor) -- never a predictable temp path an
+    // attacker could pre-plant as a symlink. Empty when the
+    // private root cannot be created/verified; callers must
+    // refuse to write rather than fall back.
+    QString sessionTempRoot() const;
     QString sessionTempDir(const QString& id) const;
+    // Create (or verify) the per-note session dir as a real
+    // 0700 directory owned by this user; false on a symlink
+    // or anything else squatting on the path.
+    bool ensureSessionTempDir(const QString& id) const;
     // Folder-sync internals (see the header comment). m_syncBase is
     // the last-synced content hash per note id; m_tombstones records
     // permanent deletions so a purge propagates instead of the note
@@ -380,6 +392,7 @@ private:
     QVariantList m_smartFolders;
     QVariantList m_tagColors; // [{tag, color, updated}]
     QHash<QString, SessionUnlock> m_session;
+    mutable QString m_sessionTempRoot; // mkdtemp root, lazy
     QString m_syncFolder, m_syncError, m_lastSync, m_lastSummary;
     QHash<QString, QString> m_syncBase, m_tombstones;
     QHash<QString, QString> m_smartTombstones;

@@ -32,6 +32,7 @@ struct Entry {
                      // all; zip patterns match the stored name)
     bool isDir = false;
     bool isSymlink = false;
+    bool isHardlink = false; // tar only; listed, never opened/extracted
     bool isSpecial = false; // device/fifo/socket: listed, never opened
     bool encrypted = false; // zip only; listing still works
     bool implicit = false;  // folder synthesised from a child path
@@ -47,6 +48,12 @@ struct Listing {
     QList<Entry> entries; // deduped (last wins), implicit folders added
     bool truncated = false; // entry cap hit: listing is a floor
     int skipped = 0;     // unsafe/unparseable entries refused
+    // Any stored entry (before last-wins dedupe, so a link
+    // overwritten by a later same-name file still counts) is a
+    // symlink, hardlink or special file. Whole-archive
+    // extraction refuses on this: a link entry can redirect a
+    // later entry's write outside the destination folder.
+    bool hasLinkOrSpecial = false;
 };
 
 // Cap keeps a hostile or merely huge archive from hanging the
@@ -62,7 +69,8 @@ struct Extracted {
 };
 
 // Extract one entry's bytes to memory, capped. Refuses folders,
-// symlinks, special files, encrypted entries and unsafe paths.
+// symlinks, hardlinks, special files, encrypted entries and
+// unsafe paths.
 // The caller decides where (whether) the bytes land on disk, so
 // zip-slip has nowhere to go.
 Extracted extractEntry(const QString& archivePath, const Entry& entry,

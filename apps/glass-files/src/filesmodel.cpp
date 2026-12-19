@@ -28,6 +28,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QPointer>
+#include <QElapsedTimer>
 #include <QProcess>
 #include <QThread>
 #include <QStandardPaths>
@@ -45,6 +46,73 @@
 #include <unistd.h>
 
 static const char* kTagXattr = TagScan::kTagXattr;
+
+// Run a tool to completion draining stdout and stderr
+// CONCURRENTLY. A bare waitForFinished() deadlocks against
+// any tool that writes more than the 64K pipe buffer before
+// exiting (an archive listing does this routinely): the tool
+// blocks writing, we block waiting, and only the timeout
+// breaks it. waitForReadyRead only reports stdout, so both
+// channels are drained on every pass regardless; bytes past
+// the keep caps are read and discarded, never left in the
+// pipe. stdin is the null device so a prompt can never hang
+// the UI. outTruncated means stdout exceeded maxOutKeep and
+// the kept prefix must not be treated as the whole output.
+struct DrainedRun {
+    bool started = false;
+    bool finished = false; // exited on its own before timeout
+    bool outTruncated = false;
+    int exitCode = -1;
+    QByteArray out;
+    QByteArray err; // first 64K kept
+};
+static DrainedRun runToolDrained(const QString& program,
+                                 const QStringList& args,
+                                 int timeoutMs, qint64 maxOutKeep) {
+    DrainedRun r;
+    QProcess proc;
+    proc.setProgram(program);
+    proc.setArguments(args);
+    proc.setStandardInputFile(QProcess::nullDevice());
+    proc.start();
+    if (!proc.waitForStarted(5000)) return r;
+    r.started = true;
+    QElapsedTimer clock;
+    clock.start();
+    qint64 totalOut = 0;
+    const auto drain = [&proc, &r, maxOutKeep, &totalOut] {
+        const QByteArray out = proc.readAllStandardOutput();
+        totalOut += out.size();
+        if (totalOut > maxOutKeep) r.outTruncated = true;
+        if (r.out.size() < maxOutKeep)
+            r.out += out.left(qsizetype(qMin<qint64>(
+                maxOutKeep - r.out.size(), out.size())));
+        const QByteArray err = proc.readAllStandardError();
+        if (r.err.size() < 65536)
+            r.err += err.left(65536 - r.err.size());
+    };
+    bool timedOut = false;
+    while (proc.state() != QProcess::NotRunning) {
+        proc.waitForReadyRead(50); // wakeup only; drain regardless
+        drain();
+        if (proc.state() != QProcess::NotRunning
+            && clock.elapsed() > timeoutMs) {
+            timedOut = true;
+            proc.kill();
+            break;
+        }
+    }
+    // Reap, but do not trust waitForFinished's return alone:
+    // it returns false when the process already finished
+    // during the drain loop, which is the common case.
+    const bool reaped = proc.state() == QProcess::NotRunning
+        || proc.waitForFinished(5000);
+    r.finished = !timedOut && reaped
+        && proc.exitStatus() == QProcess::NormalExit;
+    drain();
+    r.exitCode = proc.exitCode();
+    return r;
+}
 static bool isImageSuffix(const QString& suffix) {
     static const QSet<QString> exts = {QStringLiteral("png"), QStringLiteral("jpg"),
         QStringLiteral("jpeg"), QStringLiteral("gif"), QStringLiteral("webp"),
@@ -550,8 +618,8 @@ QString FilesModel::extractEntryToTemp(
         if (errorOut) *errorOut = why;
         return QString();
     };
-    if (entry.isDir || entry.isSymlink || entry.isSpecial
-        || entry.encrypted)
+    if (entry.isDir || entry.isSymlink || entry.isHardlink
+        || entry.isSpecial || entry.encrypted)
         return fail(ArchiveBrowse::extractEntry(archive, entry, 0)
                         .error);
     const QFileInfo afi(archive);
@@ -3481,14 +3549,16 @@ bool FilesModel::ejectVolume(const QString& device) {
     if (exe.isEmpty()) {
         emit error(tr("Eject needs udisksctl, which is not installed.")); return false;
     }
-    QProcess proc;
-    proc.start(exe, {QStringLiteral("unmount"), QStringLiteral("--block-device"), device});
-    if (!proc.waitForFinished(15000)) {
+    const DrainedRun run = runToolDrained(
+        exe, {QStringLiteral("unmount"),
+              QStringLiteral("--block-device"), device},
+        15000, 65536);
+    if (!run.finished) {
         emit error(tr("Eject timed out for %1.").arg(device)); return false;
     }
-    if (proc.exitCode() != 0) {
+    if (run.exitCode != 0) {
         emit error(tr("Could not eject %1: %2").arg(device,
-            QString::fromUtf8(proc.readAllStandardError()).trimmed()));
+            QString::fromUtf8(run.err).trimmed()));
         return false;
     }
     emit notice(tr("Ejected %1.").arg(device)); reload(); return true;
@@ -3638,6 +3708,49 @@ static bool archiveEntryUnsafe(const QString& name) {
         || name.split(QLatin1Char('/'))
                .contains(QStringLiteral(".."));
 }
+// Post-extraction sweep, defence in depth behind the
+// link-entry pre-check: strip setuid/setgid/sticky bits the
+// tool may have restored (unzip without -K already drops
+// them; tar/bsdtar get --no-same-permissions), and refuse the
+// tree if anything that is not a plain file/folder slipped
+// through anyway -- a symlink, device, fifo, or a regular
+// file with extra hard links (a hardlink entry pointing
+// outside the destination). lstat throughout: never follow
+// a link while judging it. False + *bad set on refusal.
+static bool sanitiseExtractedTree(const QString& dst, QString* bad) {
+    const auto checkOne = [bad](const QString& p) {
+        struct stat st {};
+        if (::lstat(QFile::encodeName(p).constData(), &st) != 0) {
+            if (bad) *bad = p;
+            return false;
+        }
+        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) {
+            if (bad) *bad = p;
+            return false;
+        }
+        if (S_ISREG(st.st_mode) && st.st_nlink > 1) {
+            if (bad) *bad = p;
+            return false;
+        }
+        if ((st.st_mode & 07000) != 0
+            && ::chmod(QFile::encodeName(p).constData(),
+                       st.st_mode & ~mode_t(07000)) != 0) {
+            if (bad) *bad = p;
+            return false;
+        }
+        return true;
+    };
+    if (!checkOne(dst)) return false;
+    QDirIterator it(dst,
+                    QDir::AllEntries | QDir::NoDotAndDotDot
+                        | QDir::Hidden | QDir::System,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next();
+        if (!checkOne(it.filePath())) return false;
+    }
+    return true;
+}
 bool FilesModel::extractPath(const QString& path) {
     QString archive, inner;
     if (splitArchivePath(path, &archive, &inner)
@@ -3690,29 +3803,84 @@ bool FilesModel::extractArchiveTo(const QString& path,
         return false;
     }
     // Refuse traversal entries before extracting anything.
-    QProcess list;
-    list.start(tool, archiveListArgs(tool, path));
-    if (!list.waitForFinished(30000) || list.exitCode() != 0) {
+    // The listing is drained concurrently (runToolDrained):
+    // a big archive's name list alone overflows the pipe
+    // buffer and would deadlock a bare waitForFinished.
+    const DrainedRun list = runToolDrained(
+        tool, archiveListArgs(tool, path), 30000, 128 * 1024 * 1024);
+    if (!list.finished || list.exitCode != 0 || list.outTruncated) {
         emit error(tr("Could not list %1: %2").arg(fi.fileName(),
-            QString::fromUtf8(list.readAllStandardError()).trimmed()));
+            list.outTruncated
+                ? tr("too many entries to verify safely")
+                : QString::fromUtf8(list.err).trimmed()));
         return false;
     }
-    for (const QString& name : QString::fromUtf8(list.readAllStandardOutput())
+    for (const QString& name : QString::fromUtf8(list.out)
              .split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         if (archiveEntryUnsafe(name)) {
             emit error(tr("Refused: %1 contains an unsafe path (%2).").arg(fi.fileName(), name));
             return false;
         }
     }
+    // Refuse link/special entries before extracting anything:
+    // a symlink (or hardlink) entry followed by a file entry
+    // under it writes outside the destination folder, however
+    // safe each name looks alone. The typed listing judges
+    // the raw stored entries, so a link later overwritten by
+    // a same-name file still refuses. A listing we cannot
+    // fully parse (truncated/skipped) cannot prove the
+    // archive link-free, so it refuses too.
+    const ArchiveBrowse::Listing typed =
+        ArchiveBrowse::listArchive(path, 500000);
+    if (!typed.ok || typed.truncated || typed.skipped > 0) {
+        emit error(tr("Refused: %1 could not be fully verified "
+                      "before extracting (%2).")
+                       .arg(fi.fileName(),
+                            typed.ok ? tr("unreadable entries")
+                                     : typed.error));
+        return false;
+    }
+    if (typed.hasLinkOrSpecial) {
+        emit error(tr("Refused: %1 contains a link or special "
+                      "file entry, which could redirect "
+                      "extraction outside its folder.")
+                       .arg(fi.fileName()));
+        return false;
+    }
     const QString dst = uniquePathIn(destParent, fi.completeBaseName(), true);
     if (!QDir().mkpath(dst)) { emit error(tr("Could not create %1.").arg(dst)); return false; }
-    QProcess proc;
-    proc.start(tool, QFileInfo(tool).fileName() == QStringLiteral("unzip")
-        ? QStringList{QStringLiteral("-o"), path, QStringLiteral("-d"), dst}
-        : QStringList{QStringLiteral("-xf"), path, QStringLiteral("-C"), dst});
-    if (!proc.waitForFinished(120000) || proc.exitCode() != 0) {
+    // Never restore the archive's permissions/ownership:
+    // --no-same-permissions applies the umask and drops
+    // setuid/setgid/sticky (bsdtar and GNU tar spell it the
+    // same); unzip drops those bits unless -K is given, and
+    // -X (restore uid/gid) is never passed. The post sweep
+    // strips anything a tool restored anyway.
+    const bool isUnzip = QFileInfo(tool).fileName()
+        == QStringLiteral("unzip");
+    const DrainedRun proc = runToolDrained(
+        tool,
+        isUnzip
+            ? QStringList{QStringLiteral("-o"), path,
+                          QStringLiteral("-d"), dst}
+            : QStringList{QStringLiteral("-xf"), path,
+                          QStringLiteral("--no-same-permissions"),
+                          QStringLiteral("--no-same-owner"),
+                          QStringLiteral("-C"), dst},
+        120000, 1024 * 1024);
+    if (!proc.finished || proc.exitCode != 0) {
         emit error(tr("Extract failed: %1")
-                       .arg(QString::fromUtf8(proc.readAllStandardError()).trimmed()));
+                       .arg(QString::fromUtf8(proc.err).trimmed()));
+        return false;
+    }
+    QString badEntry;
+    if (!sanitiseExtractedTree(dst, &badEntry)) {
+        // Something link-like or special landed despite the
+        // pre-check; do not leave it in place.
+        QDir(dst).removeRecursively();
+        emit error(tr("Refused: %1 produced an unsafe entry "
+                      "(%2); the extracted folder was removed.")
+                       .arg(fi.fileName(),
+                            QFileInfo(badEntry).fileName()));
         return false;
     }
     pushUndo(tr("Extract"), {QString()}, {dst});
@@ -3745,11 +3913,14 @@ QVariantMap FilesModel::archiveListing(const QString& path) {
     if (tool.isEmpty())
         return fail(tr("Browsing an archive needs bsdtar%1, which is not installed.")
                         .arg(isZip ? tr(" or unzip") : tr(" or tar")));
-    QProcess list;
-    list.start(tool, archiveListArgs(tool, path));
-    if (!list.waitForFinished(30000) || list.exitCode() != 0)
+    // Drained concurrently: a big archive's name list
+    // overflows the pipe buffer and deadlocks a bare wait.
+    const DrainedRun list = runToolDrained(
+        tool, archiveListArgs(tool, path), 30000,
+        128 * 1024 * 1024);
+    if (!list.finished || list.exitCode != 0)
         return fail(tr("Could not list %1: %2").arg(fi.fileName(),
-            QString::fromUtf8(list.readAllStandardError()).trimmed()));
+            QString::fromUtf8(list.err).trimmed()));
     // Cap the rows handed to QML; total/truncated keep the
     // sheet honest about what it is not showing.
     constexpr int kMaxRows = 1000;
@@ -3768,8 +3939,7 @@ QVariantMap FilesModel::archiveListing(const QString& path) {
         entries.append(row);
         return true;
     };
-    for (const QString& raw : QString::fromUtf8(
-             list.readAllStandardOutput())
+    for (const QString& raw : QString::fromUtf8(list.out)
              .split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
         if (raw == QStringLiteral("./") || raw == QStringLiteral("."))
             continue; // the archive root itself, not an entry

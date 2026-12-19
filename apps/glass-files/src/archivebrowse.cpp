@@ -40,26 +40,36 @@ RunResult runTool(const QString& program, const QStringList& args,
     r.started = true;
     QElapsedTimer clock;
     clock.start();
+    // Drain BOTH pipes on every pass, whether or not
+    // waitForReadyRead fired: it only reports the stdout read
+    // channel, so a tool flooding stderr (or flooding it past
+    // the kept cap) while stdout stays quiet would fill the
+    // 64K pipe buffer and deadlock against our wait. Bytes
+    // past the stderr cap are read and discarded, never left
+    // in the pipe.
+    const auto drain = [&proc, &r] {
+        r.out += proc.readAllStandardOutput();
+        const QByteArray err = proc.readAllStandardError();
+        if (r.err.size() < 65536)
+            r.err += err.left(65536 - r.err.size());
+    };
     while (proc.state() != QProcess::NotRunning) {
-        if (proc.waitForReadyRead(100)) {
-            r.out += proc.readAllStandardOutput();
-            if (r.err.size() < 65536)
-                r.err += proc.readAllStandardError();
-            if (r.out.size() > maxOutBytes) {
-                r.cappedOut = true;
-                proc.kill();
-                break;
-            }
+        proc.waitForReadyRead(50); // wakeup only; drain regardless
+        drain();
+        if (r.out.size() > maxOutBytes) {
+            r.cappedOut = true;
+            proc.kill();
+            break;
         }
-        if (clock.elapsed() > timeoutMs) {
+        if (proc.state() != QProcess::NotRunning
+            && clock.elapsed() > timeoutMs) {
             r.timedOut = true;
             proc.kill();
             break;
         }
     }
     proc.waitForFinished(5000);
-    r.out += proc.readAllStandardOutput();
-    if (r.err.size() < 65536) r.err += proc.readAllStandardError();
+    drain();
     r.exitCode = proc.exitCode();
     return r;
 }
@@ -108,13 +118,25 @@ int modeFromPerms(const QString& perms) {
 // would produce, so it is what browsing shows) and synthesise
 // the folders an archive implies but never stored ("a/b/c.txt"
 // with no "a/" or "a/b/" entry still browses as folders).
-Listing finalise(QList<Entry> raw, bool truncated, int skipped) {
+Listing finalise(QList<Entry> raw, bool truncated, int skipped,
+                 bool linkOrSpecialSeen = false) {
     Listing out;
     out.ok = true;
     out.truncated = truncated;
     out.skipped = skipped;
+    // Link/special entries whose path was refused (root or
+    // unsafe) never reach raw; callers report them here so
+    // they cannot evade the extraction pre-check.
+    out.hasLinkOrSpecial = linkOrSpecialSeen;
     QHash<QString, int> index;
     for (const Entry& e : raw) {
+        // Judge link/special presence on the raw stored
+        // entries, before dedupe: extraction processes every
+        // entry in order, so a symlink later overwritten by a
+        // same-name regular file has already redirected the
+        // writes that passed through it.
+        if (e.isSymlink || e.isHardlink || e.isSpecial)
+            out.hasLinkOrSpecial = true;
         const auto it = index.constFind(e.path);
         if (it != index.constEnd()) out.entries[it.value()] = e;
         else {
@@ -139,6 +161,17 @@ Listing finalise(QList<Entry> raw, bool truncated, int skipped) {
         }
     }
     return out;
+}
+
+// The archive root itself ("." / "./", stored by tar created
+// from "." and some zippers): not an entry, and not an
+// unsafe skip either -- whole-archive extraction refuses on
+// skipped entries it could not verify, and the root must
+// not trip that.
+bool isRootEntryName(const QString& raw) {
+    QString name = raw;
+    while (name.endsWith(QLatin1Char('/'))) name.chop(1);
+    return name == QStringLiteral(".");
 }
 
 // ---- Zip: central-directory parse -------------------------------
@@ -265,6 +298,7 @@ Listing listZip(const QString& archivePath, int cap) {
     const QByteArray cd = f.read(cdRead);
     QList<Entry> raw;
     int skipped = 0;
+    bool linkOrSpecialSeen = false;
     bool truncated = count > quint64(cap);
     qsizetype at = 0;
     for (quint64 n = 0; n < count; ++n) {
@@ -333,7 +367,17 @@ Listing listZip(const QString& archivePath, int cap) {
         }
         bool wasDir = false;
         const QString path = normaliseEntryPath(name, &wasDir);
-        if (path.isEmpty()) { ++skipped; continue; }
+        if (path.isEmpty()) {
+            if ((madeBy >> 8) == 3) {
+                const int unixMode = int(extAttrs >> 16);
+                if (S_ISLNK(unixMode)
+                    || (unixMode != 0 && !S_ISREG(unixMode)
+                        && !S_ISDIR(unixMode)))
+                    linkOrSpecialSeen = true;
+            }
+            if (!isRootEntryName(name)) ++skipped;
+            continue;
+        }
         Entry entry;
         entry.path = path;
         entry.rawPath = name;
@@ -352,7 +396,7 @@ Listing listZip(const QString& archivePath, int cap) {
         if (entry.isDir) entry.size = 0;
         raw.append(entry);
     }
-    return finalise(raw, truncated, skipped);
+    return finalise(raw, truncated, skipped, linkOrSpecialSeen);
 }
 
 // ---- Tar: bsdtar / GNU tar listing ------------------------------
@@ -402,6 +446,7 @@ Listing listTar(const QString& archivePath, int cap) {
         {QStringLiteral("Nov"), 11}, {QStringLiteral("Dec"), 12}};
     QList<Entry> raw;
     int skipped = 0;
+    bool linkOrSpecialSeen = false;
     bool truncated = run.cappedOut;
     const QStringList lines =
         QString::fromUtf8(run.out).split(QLatin1Char('\n'));
@@ -432,12 +477,19 @@ Listing listTar(const QString& archivePath, int cap) {
         }
         bool wasDir = false;
         const QString path = normaliseEntryPath(name, &wasDir);
-        if (path.isEmpty()) { ++skipped; continue; }
+        if (path.isEmpty()) {
+            if (type != QLatin1Char('-')
+                && type != QLatin1Char('d'))
+                linkOrSpecialSeen = true;
+            if (!isRootEntryName(name)) ++skipped;
+            continue;
+        }
         Entry entry;
         entry.path = path;
         entry.rawPath = name;
         entry.isDir = type == QLatin1Char('d') || wasDir;
         entry.isSymlink = type == QLatin1Char('l');
+        entry.isHardlink = type == QLatin1Char('h');
         entry.isSpecial = type != QLatin1Char('-')
             && type != QLatin1Char('d') && type != QLatin1Char('l')
             && type != QLatin1Char('h');
@@ -502,7 +554,7 @@ Listing listTar(const QString& archivePath, int cap) {
                          .arg(QFileInfo(archivePath).fileName());
         return fail;
     }
-    return finalise(raw, truncated, skipped);
+    return finalise(raw, truncated, skipped, linkOrSpecialSeen);
 }
 
 } // namespace
@@ -572,10 +624,10 @@ Extracted extractEntry(const QString& archivePath, const Entry& entry,
                         .arg(entryName, archiveName);
         return out;
     }
-    if (entry.isSymlink) {
+    if (entry.isSymlink || entry.isHardlink) {
         out.error = QStringLiteral(
             "%1 is an alias inside %2; Files will not follow it "
-            "out of the archive. Extract the archive to use it.")
+            "out of the archive.")
                         .arg(entryName, archiveName);
         return out;
     }

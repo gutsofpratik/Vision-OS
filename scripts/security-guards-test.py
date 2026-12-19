@@ -19,6 +19,17 @@ S2: GLASS_SETTINGS_*_ROOT test hooks honoured only under the
     real home/temp via gatedTestRoot, else the system path.
 Wi-Fi: nmcli password via --ask + stdin, never argv.
 Sleep: logind delay inhibitor held/released/reacquired.
+N1: Notes decrypted session copies under a per-process
+    mkdtemp 0700 root, never the predictable
+    /tmp/glass-notes-unlocked path (symlink pre-plant);
+    legacy path removed without following a symlink.
+F1: Files whole-archive extraction refuses link/special
+    entries before extracting, passes
+    --no-same-permissions/--no-same-owner, and strips
+    setuid/setgid/sticky afterwards.
+F2: Files/archivebrowse tool runs drain stdout+stderr
+    concurrently (no pipe-buffer deadlock on big listings
+    or stderr floods).
 """
 import pathlib
 import re
@@ -171,6 +182,45 @@ check("Sleep delay inhibitor held/released/reacquired",
       and "m_sleepInhibitFd" in system
       and "acquireSleepInhibitor" in system
       and "releaseSleepInhibitor" in system)
+
+# --- N1 Notes private temp --------------------------------------------------
+notes = read("apps/glass-notes/src/backend.cpp")
+check("N1 session root is mkdtemp 0700",
+      "makePrivateTempDir" in notes and "::mkdtemp" in notes
+      and "0700" in notes and "ensureSessionTempDir" in notes)
+check("N1 no predictable session path writes",
+      'QStringLiteral("/glass-notes-unlocked/")' not in notes
+      and "mkpath(sessionTempDir" not in notes)
+check("N1 legacy cleanup never follows symlink",
+      "removeTreeNoFollow" in notes and "::lstat" in notes)
+check("N1 share PDF dir is mkdtemp, not predictable",
+      'makePrivateTempDir(QStringLiteral("glass-notes-share"))'
+      in notes)
+
+# --- F1 Files extraction ------------------------------------------------------
+files = read("apps/glass-files/src/filesmodel.cpp")
+browse = read("apps/glass-files/src/archivebrowse.cpp")
+check("F1 link/special pre-check before extract",
+      "hasLinkOrSpecial" in files and "hasLinkOrSpecial" in browse
+      and "isHardlink" in browse)
+check("F1 no-same-permissions/owner on extract",
+      'QStringLiteral("--no-same-permissions")' in files
+      and 'QStringLiteral("--no-same-owner")' in files)
+check("F1 setuid strip sweep after extract",
+      "sanitiseExtractedTree" in files and "07000" in files)
+check("F1 unzip never keeps setuid/owner (-K/-X absent)",
+      'QStringLiteral("-K")' not in files
+      and 'QStringLiteral("-X")' not in files)
+
+# --- F2 concurrent pipe drain ---------------------------------------------------
+check("F2 filesmodel drains both pipes concurrently",
+      "runToolDrained" in files
+      and files.count("runToolDrained(") >= 4
+      and "readAllStandardOutput" in files
+      and "readAllStandardError" in files)
+check("F2 archivebrowse runTool drains stderr unconditionally",
+      "const QByteArray err = proc.readAllStandardError();"
+      in browse)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

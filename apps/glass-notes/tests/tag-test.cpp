@@ -21,6 +21,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <cstdio>
+#include <sys/stat.h>
 
 static int failures = 0;
 static void check(bool ok, const QString& what) {
@@ -553,6 +554,76 @@ int main(int argc, char* argv[]) {
         check(b.tagColorName("work") == "purple"
                   && b.tagColorName("home") == "gray",
               "hand-edited tagcolors normalised, newest duplicate wins");
+    }
+
+    // Session temp: decrypted attachment copies live under a
+    // per-process mkdtemp 0700 root, never the predictable
+    // /tmp/glass-notes-unlocked path; a symlink planted on
+    // the legacy path is unlinked, never followed/deleted
+    // through.
+    {
+        NotesBackend b;
+        const QString n = b.createNote("Notes");
+        b.updateNote(n, "Session temp", "body");
+        const QString attSrc =
+            QDir::tempPath() + "/glass-notes-test-att.txt";
+        QFile att(attSrc);
+        if (att.open(QIODevice::WriteOnly)) att.write("att-bytes");
+        att.close();
+        check(b.addAttachment(n, attSrc).value("ok").toBool(),
+              "session-temp attachment added");
+        check(b.lockNote(n, "hunter22").value("ok").toBool(),
+              "session-temp note locked");
+        const QVariantList atts =
+            b.noteById(n).value("attachments").toList();
+        const QString attPath = atts.isEmpty()
+            ? QString()
+            : atts.first().toMap().value("path").toString();
+        check(attPath.contains("glass-notes-unlocked-")
+                  && !attPath.contains("/glass-notes-unlocked/"),
+              "decrypted copy under mkdtemp root, not predictable path");
+        check(QFileInfo(attPath).isFile(),
+              "decrypted session copy exists");
+        struct stat st {};
+        const QString sessionDir = QFileInfo(attPath).absolutePath();
+        check(::stat(QFile::encodeName(sessionDir).constData(),
+                     &st) == 0
+                  && (st.st_mode & 0777) == 0700,
+              "session dir is 0700");
+        const QString rootDir = QFileInfo(sessionDir).absolutePath();
+        check(::stat(QFile::encodeName(rootDir).constData(), &st) == 0
+                  && (st.st_mode & 0777) == 0700,
+              "session temp root is 0700");
+        check(b.relockNote(n).value("ok").toBool(),
+              "session-temp relock");
+        check(!QFileInfo(attPath).exists(),
+              "relock removes decrypted session copy");
+        QFile::remove(attSrc);
+    }
+    {
+        const QString legacy = QStandardPaths::writableLocation(
+                                   QStandardPaths::TempLocation)
+            + "/glass-notes-unlocked";
+        const QFileInfo legacyInfo(legacy);
+        if (!legacyInfo.exists() && !legacyInfo.isSymLink()) {
+            QDir sentinel;
+            const QString sentinelDir =
+                QDir::tempPath() + "/glass-notes-sentinel";
+            sentinel.mkpath(sentinelDir);
+            QFile keep(sentinelDir + "/keep.txt");
+            if (keep.open(QIODevice::WriteOnly)) keep.write("keep");
+            keep.close();
+            check(QFile::link(sentinelDir, legacy),
+                  "legacy symlink planted");
+            { NotesBackend b; } // constructor cleanup
+            check(QFileInfo(sentinelDir + "/keep.txt").isFile(),
+                  "legacy cleanup never deletes through symlink");
+            check(!QFileInfo(legacy).isSymLink(),
+                  "planted legacy symlink unlinked");
+            QDir(sentinelDir).removeRecursively();
+        } else {
+            std::printf("SKIP legacy symlink check: path in use\n");
+        }
     }
 
     std::printf("%s\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT");

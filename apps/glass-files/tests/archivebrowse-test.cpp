@@ -11,6 +11,8 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <cstdio>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static int failures = 0, checks = 0;
 static void check(bool ok, const char* what) {
@@ -149,6 +151,22 @@ int main(int argc, char** argv) {
     check(find(listing, "link.txt")
               && find(listing, "link.txt")->isSymlink,
           "symlink entry read");
+    check(listing.hasLinkOrSpecial,
+          "listing flags link/special for extract pre-check");
+    // A link overwritten by a later same-name regular file
+    // dedupes away in the listing, but extraction would
+    // still process it first: the flag must survive.
+    const QString dupLink = root.filePath("dup-link.zip");
+    check(writeZip(dupLink, {
+        {"dup.txt", "docs/readme.txt", 0x0800,
+         quint32(0120777) << 16},
+        {"dup.txt", "regular"},
+    }), "dup-link zip fixture");
+    const auto dupListing = ArchiveBrowse::listArchive(dupLink);
+    check(dupListing.ok && find(dupListing, "dup.txt")
+              && !find(dupListing, "dup.txt")->isSymlink
+              && dupListing.hasLinkOrSpecial,
+          "overwritten link still flags hasLinkOrSpecial");
     check(find(listing, "dup.txt")
               && find(listing, "dup.txt")->size == 6,
           "duplicate: last wins");
@@ -217,6 +235,8 @@ int main(int argc, char** argv) {
         check(find(tl, "alias.txt")
                   && find(tl, "alias.txt")->isSymlink,
               "tar symlink entry");
+        check(tl.hasLinkOrSpecial && tl.skipped == 0,
+              "tar link flagged; ./ root entry not a skip");
         if (ta) {
             const auto tg = ArchiveBrowse::extractEntry(tgz, *ta, 1024);
             check(tg.ok && tg.data == "tar hello",
@@ -237,6 +257,53 @@ int main(int argc, char** argv) {
                 std::printf("SKIP: tar cannot create %s here\n", ext);
             }
         }
+        // Hardlink entries are flagged and never opened.
+        root.mkpath("tree2");
+        QFile orig(root.filePath("tree2/orig.txt"));
+        orig.open(QIODevice::WriteOnly); orig.write("orig"); orig.close();
+        check(::link(QFile::encodeName(root.filePath("tree2/orig.txt"))
+                         .constData(),
+                     QFile::encodeName(root.filePath("tree2/hard.txt"))
+                         .constData()) == 0,
+              "hardlink fixture link");
+        const QString hardTar = root.filePath("hard.tar");
+        QProcess hp;
+        hp.start(tar, {"-cf", hardTar, "-C",
+                       root.filePath("tree2"), "."});
+        check(hp.waitForFinished(10000) && hp.exitCode() == 0,
+              "hardlink tar fixture");
+        const auto hl = ArchiveBrowse::listArchive(hardTar);
+        // tar stores one name as the file, the other as the
+        // hardlink entry (order is the tool's choice).
+        const auto* hard = find(hl, "hard.txt");
+        if (!hard || !hard->isHardlink) hard = find(hl, "orig.txt");
+        check(hl.ok && hl.hasLinkOrSpecial && hard
+                  && hard->isHardlink,
+              "tar hardlink entry flagged");
+        if (hard)
+            check(!ArchiveBrowse::extractEntry(hardTar, *hard, 1024).ok,
+                  "hardlink entry never opened");
+        // Stderr flood: a tool writing far past the 64K pipe
+        // buffer to stderr before its listing must not
+        // deadlock runTool (fake bsdtar floods, then lists).
+        root.mkpath("fakebin");
+        const QString fake = root.filePath("fakebin/bsdtar");
+        QFile ff(fake);
+        ff.open(QIODevice::WriteOnly);
+        ff.write("#!/bin/sh\n"
+                 "python3 -c \"import sys; "
+                 "sys.stderr.write('x' * 300000)\"\n"
+                 "echo '-rw-r--r-- 0 user group 5 Dec 19 2026 a.txt'\n");
+        ff.close();
+        QFile::setPermissions(fake, QFileDevice::ReadOwner
+            | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        const QByteArray oldPath = qgetenv("PATH");
+        qputenv("PATH", QFile::encodeName(root.filePath("fakebin"))
+                            + ":" + oldPath);
+        const auto flood = ArchiveBrowse::listArchive(hardTar);
+        qputenv("PATH", oldPath);
+        check(flood.ok && find(flood, "a.txt") != nullptr,
+              "stderr flood drained, listing survives");
         // Corrupt tar.gz: tool error surfaces.
         const QString badTgz = root.filePath("bad.tar.gz");
         QFile bf(badTgz);

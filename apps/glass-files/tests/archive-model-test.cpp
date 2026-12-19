@@ -14,6 +14,8 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <cstdio>
+#include <sys/stat.h>
+#include <unistd.h>
 
 static int failures = 0, checks = 0;
 static void check(bool ok, const char* what) {
@@ -37,34 +39,39 @@ static quint32 crc32Of(const QByteArray& data) {
         crc = table[(crc ^ uchar(ch)) & 0xFF] ^ (crc >> 8);
     return crc ^ 0xFFFFFFFFu;
 }
+struct ZipFixture {
+    QString name;
+    QByteArray data;
+    quint32 extAttrs = 0; // unix mode << 16 when set
+};
 static bool writeZip(const QString& path,
-                     const QList<QPair<QString, QByteArray>>& entries) {
+                     const QList<ZipFixture>& entries) {
     QFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     auto w16 = [&](quint16 v) { char b[2]; qToLittleEndian(v, b); f.write(b, 2); };
     auto w32 = [&](quint32 v) { char b[4]; qToLittleEndian(v, b); f.write(b, 4); };
-    struct Central { QString name; QByteArray data; quint32 crc; quint32 offset; };
+    struct Central { ZipFixture e; quint32 crc; quint32 offset; };
     QList<Central> centrals;
     for (const auto& e : entries) {
-        const QByteArray name = e.first.toUtf8();
-        const quint32 crc = crc32Of(e.second);
-        centrals.append({e.first, e.second, crc, quint32(f.pos())});
+        const QByteArray name = e.name.toUtf8();
+        const quint32 crc = crc32Of(e.data);
+        centrals.append({e, crc, quint32(f.pos())});
         w32(0x04034b50); w16(20); w16(0x0800); w16(0);
         w16(0); w16(0x21);
-        w32(crc); w32(quint32(e.second.size()));
-        w32(quint32(e.second.size()));
+        w32(crc); w32(quint32(e.data.size()));
+        w32(quint32(e.data.size()));
         w16(quint16(name.size())); w16(0);
-        f.write(name); f.write(e.second);
+        f.write(name); f.write(e.data);
     }
     const quint32 cdStart = quint32(f.pos());
     for (const Central& c : centrals) {
-        const QByteArray name = c.name.toUtf8();
+        const QByteArray name = c.e.name.toUtf8();
         w32(0x02014b50); w16((3 << 8) | 20); w16(20); w16(0x0800);
         w16(0); w16(0); w16(0x21);
-        w32(c.crc); w32(quint32(c.data.size()));
-        w32(quint32(c.data.size()));
+        w32(c.crc); w32(quint32(c.e.data.size()));
+        w32(quint32(c.e.data.size()));
         w16(quint16(name.size())); w16(0); w16(0); w16(0); w16(0);
-        w32(0); w32(c.offset);
+        w32(c.e.extAttrs); w32(c.offset);
         f.write(name);
     }
     const quint32 cdSize = quint32(f.pos()) - cdStart;
@@ -290,6 +297,98 @@ int main(int argc, char** argv) {
           "nested extract ok");
     check(QFileInfo(root.filePath("home/inner/deep.txt")).isFile(),
           "nested extract landed beside outer archive");
+
+    // Extraction security: link entries refuse the whole
+    // archive before anything is written; setuid bits are
+    // stripped; a listing past the 64K pipe buffer drains.
+    {
+        const QString linkZip = root.filePath("home/link.zip");
+        check(writeZip(linkZip, {
+            {"ok.txt", "fine"},
+            {"alias", "ok.txt", quint32(0120777) << 16},
+        }), "symlink zip fixture");
+        check(!model.extractPath(linkZip),
+              "zip symlink entry refuses extraction");
+        check(!QFileInfo(root.filePath("home/link")).exists(),
+              "refused zip extraction wrote nothing");
+    }
+    if (!tar.isEmpty()) {
+        // Symlink entry + file entry through it: the write
+        // would land in outside/ if extraction ran.
+        root.mkpath("outside");
+        root.mkpath("evil");
+        QFile sentinel(root.filePath("outside/planted.txt"));
+        sentinel.open(QIODevice::WriteOnly);
+        sentinel.write("sentinel"); sentinel.close();
+        QFile::link(root.filePath("outside"),
+                    root.filePath("evil/link"));
+        const QString evilTar = root.filePath("home/evil.tar");
+        QProcess ep;
+        ep.start(tar, {"-cf", evilTar, "-C", root.filePath("evil"),
+                       "link", "link/planted.txt"});
+        check(ep.waitForFinished(10000) && ep.exitCode() == 0,
+              "evil tar fixture");
+        check(!model.extractPath(evilTar),
+              "tar symlink entry refuses extraction");
+        QFile after(root.filePath("outside/planted.txt"));
+        after.open(QIODevice::ReadOnly);
+        check(after.readAll() == "sentinel",
+              "outside file untouched by refused extraction");
+        check(!QFileInfo(root.filePath("home/evil")).exists(),
+              "refused tar extraction wrote nothing");
+        // Hardlink entry refuses too.
+        root.mkpath("hardtree");
+        QFile ho(root.filePath("hardtree/orig.txt"));
+        ho.open(QIODevice::WriteOnly); ho.write("orig"); ho.close();
+        ::link(QFile::encodeName(root.filePath("hardtree/orig.txt"))
+                   .constData(),
+               QFile::encodeName(root.filePath("hardtree/hard.txt"))
+                   .constData());
+        const QString hardTar = root.filePath("home/hard.tar");
+        QProcess hp2;
+        hp2.start(tar, {"-cf", hardTar, "-C",
+                        root.filePath("hardtree"), "."});
+        check(hp2.waitForFinished(10000) && hp2.exitCode() == 0,
+              "hardlink tar fixture");
+        check(!model.extractPath(hardTar),
+              "tar hardlink entry refuses extraction");
+        // Setuid file extracts with the bit stripped.
+        root.mkpath("suidtree");
+        const QString suidFile = root.filePath("suidtree/tool");
+        QFile sf(suidFile);
+        sf.open(QIODevice::WriteOnly); sf.write("#!/bin/sh\n");
+        sf.close();
+        ::chmod(QFile::encodeName(suidFile).constData(), 04755);
+        const QString suidTar = root.filePath("home/suid.tar");
+        QProcess sp;
+        sp.start(tar, {"-cf", suidTar, "-C",
+                       root.filePath("suidtree"), "."});
+        check(sp.waitForFinished(10000) && sp.exitCode() == 0,
+              "setuid tar fixture");
+        check(model.extractPath(suidTar), "setuid tar extracts");
+        struct stat st {};
+        const QString landed = root.filePath("home/suid/tool");
+        check(::stat(QFile::encodeName(landed).constData(), &st) == 0
+                  && (st.st_mode & 07000) == 0,
+              "extracted setuid bit stripped");
+    }
+    {
+        // 4000 entries: the name listing alone is >64K, so
+        // extraction only completes if the pipe is drained
+        // while the tool runs.
+        QList<ZipFixture> many;
+        for (int i = 0; i < 4000; ++i)
+            many.append({QStringLiteral("dir/file-%1.txt")
+                             .arg(i, 4, 10, QLatin1Char('0')),
+                         "x"});
+        const QString manyZip = root.filePath("home/many.zip");
+        check(writeZip(manyZip, many), "many-entry zip fixture");
+        check(model.extractPath(manyZip),
+              "many-entry extraction drains listing pipe");
+        check(QDir(root.filePath("home/many/dir"))
+                  .entryList(QDir::Files).size() == 4000,
+              "all many-entry files extracted");
+    }
 
     std::printf("%s: %d/%d checks passed\n",
                 failures ? "FAIL" : "PASS", checks - failures, checks);

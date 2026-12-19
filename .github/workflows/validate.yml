@@ -10,9 +10,9 @@ name: Validate workflows, packaging and profile
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'apps/glass-settings/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'shell/src/**', 'shell/qml/**']
   pull_request:
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'apps/glass-settings/src/**', 'shell/src/**', 'shell/qml/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html', 'scripts/security-guards-test.py', 'apps/glass-settings/src/**', 'apps/glass-notes/src/**', 'apps/glass-files/src/**', 'shell/src/**', 'shell/qml/**']
   workflow_dispatch:
 
 permissions:
