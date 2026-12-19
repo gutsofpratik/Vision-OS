@@ -1,0 +1,19 @@
+[Unit]
+Description=Glass Reminders notification daemon
+Documentation=file:///usr/share/doc/glass-reminders/daemon-README.md
+# WantedBy=default.target (below), not graphical-session.target: the
+# Glass session never starts graphical-session.target, so a unit
+# wanted only by it would never run. default.target is reached by
+# every user manager at login. After= only orders us when both are
+# in the same transaction.
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.glassos.RemindersDaemon
+ExecStart=/usr/bin/glass-remindd
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
