@@ -31,7 +31,11 @@
 // here and encoded by encodeMouse()/encodePaste() so the backend
 // and harness share one implementation. Character sets are real:
 // G0–G3 designation (ESC ( / ) / * / +), SI/SO and ESC n/o locking
-// shifts into GL, SS2/SS3 single shifts, DEC special graphics
+// shifts into GL, ESC ~/}/| locking shifts into GR (LS1R/LS2R/
+// LS3R: U+00A0–U+00FF map through the invoked set; no GR set is
+// invoked until asked, so UTF-8 Latin-1 text is never remapped
+// by a mere G1 designation), SS2/SS3 single shifts, DEC special
+// graphics
 // (line drawing, the set ncurses apps draw borders with) and the
 // UK set (# → £); other national/ROM sets designate as ASCII.
 // Save/restore cursor (ESC 7/8, CSI s/u) carries the charset
@@ -43,7 +47,10 @@
 // SU/SD, line feed or reverse index at a region edge): a mark
 // whose prompt line is shifted out of the region is dropped, a
 // command line shifted out becomes unknown (-1), and shifts on
-// the alternate screen never move main-screen marks.
+// the alternate screen never move main-screen marks. A shrinking
+// resize truncates the main screen's bottom rows (the saved
+// screen while the alternate is up) and drops/unknowns marks
+// on those rows the same way; scrollback marks never move.
 class VtGrid {
 public:
     struct Cell {
@@ -148,17 +155,20 @@ private:
     void csiDispatch(const QByteArray& params, char finalByte);
     void oscDispatch(const QString& body);
     // Character sets: which set is designated into each of
-    // G0–G3, which of them GL currently invokes, and a pending
-    // SS2/SS3 single shift for the next printed character.
+    // G0–G3, which of them GL and GR currently invoke, and a
+    // pending SS2/SS3 single shift for the next printed char.
     enum class Charset { Ascii, DecSpecial, Uk };
     struct CharsetState {
         Charset g[4] = {Charset::Ascii, Charset::Ascii,
                         Charset::Ascii, Charset::Ascii};
         int gl = 0;          // G-set invoked into GL (SI/SO/LS2/LS3)
+        int gr = -1;         // G-set invoked into GR (LS1R/2R/3R);
+                             // -1 = none, Latin-1 passes through
         int singleShift = -1; // 2 or 3: next char only, then GL
     };
-    // Map one printable ASCII char through the invoked set
-    // (single shift wins and is consumed by the caller).
+    // Map one printable char through the invoked set: ASCII via
+    // GL (single shift wins, consumed by the caller), U+00A0–
+    // U+00FF via GR when a set is invoked there.
     QChar mapCharset(QChar c) const;
     void saveCursor();
     void restoreCursor();

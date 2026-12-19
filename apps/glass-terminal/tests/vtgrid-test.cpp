@@ -847,6 +847,103 @@ int main(int argc, char** argv) {
               "copied grid keeps charset state");
     }
 
+    // GR invocation (LS1R/LS2R/LS3R): U+00F1 is the GR position
+    // of 'q', so with DEC special invoked into GR it draws ─;
+    // without an explicit GR invocation Latin-1 passes through
+    // even when G1 is designated special.
+    {
+        VtGrid g(40, 6);
+        g.feed("\x1b)0\xc3\xb1"); // G1=DEC, no LS1R: ñ stays ñ
+        check(g.plainText() == QStringLiteral("ñ"),
+              "no GR invocation: Latin-1 unmapped");
+        VtGrid g2(40, 6);
+        g2.feed("\x1b)0\x1b~\xc3\xb1\xc3\xbe\xc3\x80");
+        // ñ->─ (q), þ->· (~), À unclaimed (base @) stays À
+        check(g2.plainText() == QStringLiteral("─·À"),
+              "LS1R invokes G1 into GR");
+        VtGrid g3(40, 6);
+        g3.feed("\x1b*0\x1b}\xc3\xb1"); // LS2R: G2 into GR
+        check(g3.plainText() == QStringLiteral("─"),
+              "LS2R invokes G2 into GR");
+        VtGrid g4(40, 6);
+        g4.feed("\x1b+0\x1b|\xc3\xb1"); // LS3R: G3 into GR
+        check(g4.plainText() == QStringLiteral("─"),
+              "LS3R invokes G3 into GR");
+        VtGrid g5(40, 6);
+        g5.feed("\x1b)B\x1b~\xc3\xb1"); // ASCII in GR: ñ stays
+        check(g5.plainText() == QStringLiteral("ñ"),
+              "ASCII invoked into GR keeps Latin-1");
+        VtGrid g6(40, 6);
+        // Save/restore carries GR; RIS clears it.
+        g6.feed("\x1b)0\x1b~\x1b" "7\x1b)B\x1b~\xc3\xb1"
+                "\x1b" "8\x1b[2C\xc3\xb1"); // restore homes cursor
+        check(g6.plainText() == QStringLiteral("ñ ─"),
+              "ESC 7/8 save and restore GR invocation");
+        VtGrid g7(40, 6);
+        g7.feed("\x1b)0\x1b~\x1b" "c\xc3\xb1");
+        check(g7.plainText() == QStringLiteral("ñ"),
+              "RIS clears GR invocation");
+        VtGrid g8(40, 6);
+        // GL and GR side by side: G0 ASCII, G1 DEC in GR.
+        g8.feed("\x1b)0\x1b~q\xc3\xb1");
+        check(g8.plainText() == QStringLiteral("q─"),
+              "GL ASCII and GR DEC coexist");
+    }
+
+    // Shrinking resize truncates bottom rows: marks there drop,
+    // a truncated command line becomes unknown, scrollback marks
+    // and growing/cols-only resizes leave marks alone.
+    {
+        VtGrid g(40, 8);
+        promptRows(g, 7); // marks on rows 0..6
+        g.takeEvents();
+        g.resize(40, 5);
+        auto marks = g.promptMarks();
+        check(marks.size() == 5 && markTextIs(g, 4, "$ r4"),
+              "shrinking resize drops marks on truncated rows");
+        check(g.takeEvents().marksChanged,
+              "resize truncation signals marksChanged");
+        g.resize(40, 8); // grow back: nothing returns, no signal
+        check(g.promptMarks().size() == 5
+                  && !g.takeEvents().marksChanged,
+              "growing resize leaves marks alone");
+        g.resize(30, 8); // cols only
+        check(g.promptMarks().size() == 5
+                  && !g.takeEvents().marksChanged,
+              "cols-only resize leaves marks alone");
+    }
+    {
+        VtGrid g(40, 8);
+        g.feed("\x1b[4;1H"); g.feed(esc("133;A")); g.feed("$ cmd");
+        g.feed("\x1b[7;1H"); g.feed(esc("133;C")); g.feed("out");
+        g.resize(40, 5); // command row 6 truncated, prompt row 3 kept
+        auto marks = g.promptMarks();
+        check(marks.size() == 1 && marks[0].line == 3
+                  && marks[0].commandLine == -1,
+              "truncated command line becomes unknown");
+    }
+    {
+        VtGrid g(40, 6);
+        g.feed(esc("133;A")); g.feed("$ old\r\n");
+        lines(g, 8); // prompt scrolls into scrollback
+        g.takeEvents();
+        const int before = g.promptMarks().size();
+        g.resize(40, 5);
+        check(before == 1 && g.promptMarks().size() == 1
+                  && markTextIs(g, 0, "$ old"),
+              "scrollback mark survives shrinking resize");
+    }
+    {
+        VtGrid g(40, 8);
+        promptRows(g, 7);
+        g.feed("\x1b[?1049h"); // alt screen: main is saved
+        g.resize(40, 5);
+        g.feed("\x1b[?1049l");
+        check(g.promptMarks().size() == 5
+                  && markTextIs(g, 4, "$ r4"),
+              "alt-screen shrink truncates saved main marks");
+    }
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;

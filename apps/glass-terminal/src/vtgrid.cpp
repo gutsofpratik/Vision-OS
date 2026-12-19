@@ -182,9 +182,26 @@ QVector<VtGrid::PromptMark> VtGrid::promptMarks() const {
 // and friends draw borders with. Indexed by char - 0x5f for
 // 0x5f–0x7e; below that the set is plain ASCII.
 QChar VtGrid::mapCharset(QChar c) const {
-    const int which = m_charsets.singleShift >= 0
-        ? m_charsets.singleShift : m_charsets.gl;
-    const Charset set = m_charsets.g[which];
+    // GR range (U+00A0–U+00FF): the invoked G-set's glyph at
+    // c - 0x80, but only where that set actually defines one —
+    // ASCII in GR and unclaimed positions keep the Latin-1
+    // character itself, so accented UTF-8 text survives.
+    Charset set;
+    if (c.unicode() >= 0xa0 && c.unicode() <= 0xff) {
+        if (m_charsets.gr < 0) return c;
+        set = m_charsets.g[m_charsets.gr];
+        const QChar base(c.unicode() - 0x80);
+        if (set == Charset::Uk)
+            return base == QLatin1Char('#') ? QChar(0x00a3) : c;
+        if (set != Charset::DecSpecial) return c;
+        if (base.unicode() < 0x5f || base.unicode() > 0x7e)
+            return c;
+        c = base; // DEC table below, indexed by the GL position
+    } else {
+        const int which = m_charsets.singleShift >= 0
+            ? m_charsets.singleShift : m_charsets.gl;
+        set = m_charsets.g[which];
+    }
     if (set == Charset::Uk)
         return c == QLatin1Char('#') ? QChar(0x00a3) : c; // £
     if (set != Charset::DecSpecial) return c;
@@ -243,6 +260,29 @@ void VtGrid::resize(int cols, int rows) {
         for (Line& line : g) { line.resize(cols); repairLine(line); }
     };
     invalidateLast();
+    // Shrinking rows truncates the main screen's bottom lines
+    // (the saved screen while the alternate is up): a prompt
+    // mark on a truncated line is gone with its text, and a
+    // command line truncated away becomes unknown while its
+    // prompt survives — same rule as a scroll-region shift.
+    // Scrollback marks and growing resizes never move.
+    if (rows < m_rows && !m_marks.isEmpty()) {
+        const qint64 firstGone = m_scrolledTotal + rows;
+        QVector<StoredMark> kept;
+        kept.reserve(m_marks.size());
+        bool changed = false;
+        for (StoredMark m : m_marks) {
+            if (m.line >= firstGone) { changed = true; continue; }
+            if (m.commandLine >= firstGone) {
+                m.commandLine = -1; changed = true;
+            }
+            kept.append(m);
+        }
+        if (changed) {
+            m_marks = kept;
+            m_events.marksChanged = true;
+        }
+    }
     fit(m_screen);
     if (!m_savedScreen.isEmpty()) fit(m_savedScreen);
     m_cols = cols; m_rows = rows;
@@ -824,7 +864,9 @@ void VtGrid::feed(const QByteArray& bytes) {
                 if (c.isHighSurrogate() && i + 1 < text.size()
                     && text[i + 1].isLowSurrogate())
                     putChar(text.mid(i++, 2));
-                else if (c.unicode() < 0x7f)
+                else if (c.unicode() < 0x7f
+                         || (c.unicode() >= 0xa0
+                             && c.unicode() <= 0xff))
                     putChar(QString(mapCharset(c)));
                 else putChar(QString(c));
                 m_charsets.singleShift = -1;
@@ -838,6 +880,9 @@ void VtGrid::feed(const QByteArray& bytes) {
             else if (c == QLatin1Char('8')) restoreCursor();
             else if (c == QLatin1Char('n')) m_charsets.gl = 2; // LS2
             else if (c == QLatin1Char('o')) m_charsets.gl = 3; // LS3
+            else if (c == QLatin1Char('~')) m_charsets.gr = 1; // LS1R
+            else if (c == QLatin1Char('}')) m_charsets.gr = 2; // LS2R
+            else if (c == QLatin1Char('|')) m_charsets.gr = 3; // LS3R
             else if (c == QLatin1Char('N')) m_charsets.singleShift = 2;
             else if (c == QLatin1Char('O')) m_charsets.singleShift = 3;
             else if (c == QLatin1Char('c')) { // RIS

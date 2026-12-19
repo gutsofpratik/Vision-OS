@@ -193,3 +193,20 @@ private-use (Nerd Font) icons are one cell, marks on rows
 truncated by a shrinking resize are not adjusted (the grid does
 not reflow), and clustering beyond the cases above (e.g.
 prepend/format characters) is not modelled.
+
+GR invocation + resize marks (Dec 19, 2026, depth chunk):
+LS1R/LS2R/LS3R (ESC ~/}/|) are real — U+00A0–U+00FF map
+through the G-set invoked into GR where that set defines a
+glyph (DEC special positions, UK £), and unclaimed positions
+keep the Latin-1 character, so accented UTF-8 text survives.
+No GR set is invoked until asked: merely designating G1 never
+remaps Latin-1. Save/restore and RIS carry/clear GR like GL.
+A shrinking resize now drops prompt marks on truncated main-
+screen rows (the saved screen while the alternate is up) and
+unknowns a truncated command line, signalling marksChanged;
+scrollback marks, growing and cols-only resizes never move
+marks. Harness: `tests/run-vtgrid-test.sh` (169 checks).
+Still missing: sixel/kitty graphics, a VS16 symbol with no
+free cell to its right stays one cell, private-use (Nerd
+Font) icons are one cell, the grid does not reflow on resize,
+and clustering beyond the cases above is not modelled.
