@@ -2,14 +2,14 @@
 # Build on Arch:  cd packaging/glass-translate && makepkg -f   (glass-ui first)
 pkgname=glass-translate
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Vision OS Translate: Offline English–Hindi word dictionary"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative')
 optdepends=('speech-dispatcher: Listen spoken output' 'espeak-ng: Listen spoken output')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
 
