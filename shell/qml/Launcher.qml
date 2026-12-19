@@ -232,7 +232,7 @@ Window {
                         property real dwellY: 0
                         NumberAnimation { id: cellDwellAnim
                             target: cell; property: "dwellProgress"
-                            from: 0; to: 1; duration: 1200
+                            from: 0; to: 1; duration: Theme.dwellMs
                             onFinished: { cell.dwellDone = true
                                 if (Theme.dwellControl && win.open) {
                                     grid.currentIndex = cell.index
