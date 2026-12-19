@@ -88,6 +88,13 @@ Rectangle {
         border.color: Theme.hairline
         anchors.verticalCenter: parent.verticalCenter
         x: 3 + toggle._pos * toggle._travel
+        // Tahoe press lens (MacShell GlassSwitch): while held/dragged
+        // the knob becomes clear glass refracting the track colour;
+        // resting knob stays solid white as on mac.
+        Loader { anchors.fill: parent; active: toggle._dragging
+            sourceComponent: GlassSlab { cornerR: height / 2
+                baseColor: toggle.on ? Theme.appAccent : Theme.off
+                thickness: 18; blurPx: 1.5; tint: 0.23; rim: 0.45 } }
     }
     // Focus ring: instant, outside the track, never animated in.
     // Direct rect, visible-toggled: a Loader per toggle was an

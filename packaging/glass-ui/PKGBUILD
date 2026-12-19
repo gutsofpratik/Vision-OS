@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-ui && makepkg -f
 pkgname=glass-ui
 pkgver=0.1.0
-pkgrel=46
+pkgrel=47
 pkgdesc="Vision OS shared Qt6/QML design system (glass material, controls, theme)"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -11,7 +11,7 @@ license=('GPL-3.0-or-later')
 # every app icon installed into share/icons/hicolor.
 depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'qt6-svg'
          'inter-font' 'ttf-jetbrains-mono' 'hicolor-icon-theme')
-makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'qt6-shadertools')
 source=()
 sha256sums=()
 options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')

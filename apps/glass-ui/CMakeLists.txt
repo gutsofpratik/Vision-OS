@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus ShaderTools)
 # Shared design-system library: one QML module (URI GlassUI) + a small
 # C++ preferences object. Apps `import GlassUI` and link GlassUI::glass-ui.
 # Compiled 2026-12-17 on Ubuntu Qt 6.4.2 (see iso/build-logs/); Arch Qt is
@@ -44,7 +44,7 @@ qt_add_qml_module(glass-ui
         qml/GlassSegmented.qml qml/GlassTitle.qml
         qml/GlassSpring.qml qml/GlassChevron.qml qml/GlassTooltip.qml
         qml/GlassPopupButton.qml qml/GlassScrollBar.qml
-        qml/GlassSharePopover.qml
+        qml/GlassSharePopover.qml qml/GlassSlab.qml qml/GlassContourGlow.qml
         qml/IconMap.js)
 target_link_libraries(glass-ui PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
 # MacTahoe symbolic system-icon subset (GPL-3.0, vendored;
@@ -59,6 +59,14 @@ endif()
 qt_add_resources(glass-ui "glass-system-icons"
     PREFIX "/glass-ui/system-icons" BASE "${GLASSUI_ICON_DIR}"
     FILES ${GLASSUI_ICON_FILES})
+# Tahoe Liquid Glass shaders (MacShell, MIT): qsb-compiled into
+# resources; GlassSlab loads qrc:/glass-ui/shaders/liquidglass.frag.qsb.
+# dockglass/contourglow/genie ship alongside for Dock/Spotlight/
+# minimise surfaces as they adopt them.
+qt_add_shaders(glass-ui "glass-shaders"
+    PREFIX "/glass-ui/shaders"
+    FILES shaders/liquidglass.frag shaders/dockglass.frag
+          shaders/contourglow.frag shaders/genie.frag shaders/genie.vert)
 install(TARGETS glass-ui EXPORT GlassUITargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

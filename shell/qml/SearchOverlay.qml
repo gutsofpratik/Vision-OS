@@ -910,6 +910,13 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     color: Theme.searchGlass
                     border.color: Theme.hairline; border.width: 1 }
+            // Tahoe contour glow (MacShell): outline lights up
+            // nearest the cursor while hovering the capsule.
+            GlassUI.GlassContourGlow { id: capsuleGlow
+                anchors.fill: field; cornerR: 30; z: 2
+                amount: capsuleHover.hovered && !win.expanded ? 1 : 0
+                mouse: capsuleHover.point.position }
+            HoverHandler { id: capsuleHover; target: field }
             TextFieldLike { id: field; height: 60; radius: 30
                 fill: Theme.searchGlass; bare: win.expanded
                 width: win.expanded ? morphRow.width

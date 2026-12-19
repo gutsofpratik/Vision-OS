@@ -40,3 +40,11 @@ adapted.
 | Terminal | lxqt/qterminal, Swordfish90/cool-retro-term | Viability only: Vision Terminal already has tabs/split/find/profiles/OSC 133 marks/clear-scrollback; nothing from either moves it closer to Terminal.app. |
 | Shell | Finn-Technologies/FinnOS | Architecture reference only; Vision shell already layer-shell + own Dock/menu bar. |
 | Settings / Spotlight / Calendar | thin on GitHub | Studied from Pratik's macOS frames (per-second screenshots), frontend rounds own these; no repo adopted. |
+## Tahoe track (2026-12-19)
+
+| Repo | Verdict |
+|---|---|
+| 0-ss/MacShell (MIT) | **Shader used.** liquidglass/dockglass/contourglow/genie shaders vendored in apps/glass-ui/shaders, qsb-compiled via qt_add_shaders; GlassSlab component + GlassCapsule on it. KWin effect keeps cross-window refraction (ShaderEffectSource cannot see other windows); slab is the in-scene layer. |
+| lestercorderomurillo/macos-tahoe-liquid-kde | Water/Normal/Frosting preset grammar -> Theme.glassPreset (blur/tint/thickness). |
+| jaxparrow07/liquidglass-kde-widgets, kelian-4/lickintosh, kayozxo ulauncher | Widget/Spotlight pattern references; Vision widgets/Search already screenshot-spec. |
+| lgarron/folderify | Folder-icon geometry reference; MacTahoe folders already shipped. |

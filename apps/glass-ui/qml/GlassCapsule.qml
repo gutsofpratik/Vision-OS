@@ -1,16 +1,13 @@
 import QtQuick
-// White-glass capsule control, hairline, specular top.
-Rectangle {
+// Tahoe white-glass capsule: MacShell liquidglass shader slab
+// (GlassSlab) under a hover wash. API unchanged (hovered + children).
+Item {
     id: root; property bool hovered: false
-    radius: height / 2
-    color: root.hovered ? Theme.capsuleHover : Theme.capsule
-    border.color: Theme.hairline; border.width: 1
-    // Specular strip: direct rect, invisible under Reduce
-    // Transparency (Loader+rect was two objects for one strip).
-    Rectangle { visible: Theme.edgesOn
-        x: root.radius; y: 1; width: root.width - root.radius * 2
-        height: 1; color: Theme.specular; opacity: 0.6 }
-    // Hover flip at hoverMs (80) not fadeMs (140): fewer repaint
-    // frames for a pure hover wash, matching Button/SidebarItem.
-    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+    default property alias content: contentItem.data
+    GlassSlab { anchors.fill: parent; cornerR: height / 2
+        baseColor: Theme.dark ? "#3a3a3c" : "#f2f2f5" }
+    Rectangle { anchors.fill: parent; radius: height / 2
+        color: root.hovered ? Theme.capsuleHover : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } } }
+    Item { id: contentItem; anchors.fill: parent }
 }
