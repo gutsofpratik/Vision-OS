@@ -2,8 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 // Window controls, macOS-first placement (top-left): close / minimise /
-// maximise discs + ONE blue fullscreen disc after green (Pratik
-// locked decision: 4 discs -- never remove the 4th), all
+// maximise discs only (3, Pratik Dec 19 -- no 4th blue disc), all
 // 12px on one centre line, 8px spacing. Glyphs appear when hovering the
 // whole cluster (one HoverHandler, so moving disc-to-disc never
 // flickers); discs grey out when the window is inactive. Green =
@@ -53,7 +52,7 @@ Row {
         else if (index === 1) root.minimiseClicked()
         else root.zoomClicked()
     }
-    property bool showFullScreenDisc: true // LOCKED (Pratik): 4th blue fullscreen disc always beside traffic lights -- never remove
+    property bool showFullScreenDisc: false // 3 discs only (Pratik Dec 19); fullscreen via green menu/F11
     readonly property bool windowActive: !root.win || root.win.active
     readonly property bool clusterHover: clusterHoverHandler.hovered
     spacing: 8

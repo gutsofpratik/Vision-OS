@@ -1249,8 +1249,8 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     // turned the transparent bar + dropdown area into an opaque
     // black slab in Pratik's VMware session. QML veil only.
     if (kind == SurfaceKind::MenuBar) {
-        refreshPillRects(kind);
-        if (m_pillRects.empty())
+        if (refreshPillRects(kind, window->frameGeometry().size())
+                .rects.empty())
             return false;
     }
     if (!std::isfinite(opacity) || opacity <= 0.001f) {
