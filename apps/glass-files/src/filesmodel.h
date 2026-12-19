@@ -34,7 +34,8 @@ class FilesModel : public QAbstractListModel {
     Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
     Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY sortChanged)
     // Finder Group by (src/grouping.*): "none" (default) / "name" /
-    // "kind" / "modified" / "size" / "tags", persisted. Entries order by
+    // "kind" / "modified" / "added" (birth time) / "size" / "tags",
+    // persisted. Entries order by
     // group first, then the active sort within the group; the
     // groupLabel role feeds the views' section headers ("" when
     // ungrouped, so no header draws).
