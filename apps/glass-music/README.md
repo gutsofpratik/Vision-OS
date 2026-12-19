@@ -141,3 +141,24 @@ or embedded) opens the lyrics panel by itself; closing it by
 hand sticks for that track, and turning the row on mid-track
 opens it live (shared a11y/* pref, watched). Tracks without
 lyrics open nothing and invent nothing.
+
+Ogg/Opus + WAV tags (Dec 19, 2026, app-depth chunk): the twice-
+labelled "OGG/Opus embedded comments and WAV LIST chunks are not
+read" gap is closed for both lyrics and genre/composer. Ogg pages
+are walked and packets reassembled (a comment packet with cover art
+or long lyrics spans pages; 255-byte segments continue it), first
+logical stream only, comment packet second or the search ends:
+Vorbis (\x03vorbis) and Opus (OpusTags) comments feed the same
+Vorbis-comment parser as FLAC, so LYRICS/UNSYNCEDLYRICS (LRC values
+sync) and repeated GENRE/COMPOSER work identically. WAV
+(RIFF/RIFX/RF64, ds64 data size honoured, chunks seek-walked so
+tags after the audio are found): lyrics from an embedded ID3 "id3 "
+chunk with LIST INFO ILYR as fallback (ICMT comments are never
+shown as lyrics); genre/composer from the ID3 chunk with INFO
+IGNR / ICOM / IMUS filling whichever field it lacks. Harnesses:
+tests/run-lyrics-test.sh 91/91 (was 79), tests/run-tracktags-
+test.sh 73/73 — multi-page comment packets, Opus, Speex unread,
+odd-size data pad, RF64/RIFX, corrupt page/chunk fixtures.
+Still missing: FLAC-in-Ogg and Speex comments, tag editing,
+title/artist/album still filename/folder except the playing track,
+mini player.
