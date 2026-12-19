@@ -17,7 +17,10 @@ import GlassPhotos
 // Ctrl+A takes the visible set; batch favourite / add-to-album /
 // trash report partial success honestly (backend counts). No
 // seeded photos, no fake EXIF: every number shown comes from the
-// file/header. Utilities > Duplicates lists exact byte-for-byte
+// file/header. People & Pets is manual tagging only: the user
+// names people/pets and tags photos (grid menu, Info chips);
+// there is no face recognition and the UI says so. Utilities >
+// Duplicates lists exact byte-for-byte
 // copies only (SHA-256, backend scan off the UI thread); merging
 // a group keeps one copy and trashes the rest after the backend
 // re-hashes each extra, so a copy edited since the scan is kept.
@@ -57,6 +60,19 @@ GlassWindow {
         }
         if (Photos.qaState === "duplicates")
             win.setSection("duplicates", "")
+        if (Photos.qaState === "people")
+            win.setSection("people", "")
+        if (Photos.qaState === "person" && Photos.people.length > 0) {
+            win.setSection("people", "")
+            win.openPerson(Photos.people[0])
+            if (Photos.items.length > 0) {
+                win.selected = Photos.items[0].path
+                win.selectedPaths = [win.selected]
+                win.anchorPath = win.selected
+                win.meta = Photos.metadata(win.selected)
+                win.panel = "info"
+            }
+        }
         if (Photos.qaState === "livetext" && Photos.items.length > 0
                 && Photos.liveTextEnabled) {
             win.openPhoto(Photos.items[0].path)
@@ -92,6 +108,15 @@ GlassWindow {
     property string section: "library" // library|collections|favourites|recent|map|videos|screenshots|people|deleted|album|imports|duplicates
     property string placeKey: ""     // Map: open place ("" = place list)
     property string placeLabel: ""
+    property string personId: ""     // People: open person ("" = list)
+    property string personName: ""
+    property var pendingTagPaths: [] // photos a New Person sheet tags
+    property string personSheetMode: "create" // create | rename
+    property string renamePersonId: ""
+    property string personSheetError: ""
+    property string removePersonId: ""
+    property string removePersonName: ""
+    property int removePersonTags: 0
     property string browseMode: "all"  // years|months|days|all
     property bool sidebarOpen: true
     property bool slideshow: false
@@ -155,12 +180,14 @@ GlassWindow {
         && win.section !== "collections"
         && win.section !== "duplicates"
         && !(win.section === "map" && win.placeKey.length === 0)
+        && !(win.section === "people" && win.personId.length === 0)
     readonly property bool honestSection: win.section === "videos"
-        || win.section === "people" || win.section === "deleted"
+        || win.section === "deleted"
     function setSection(sec, album) {
-        // Entering any section (Map included) starts at its list;
-        // opening a place does not go through setSection.
+        // Entering any section (Map/People included) starts at its
+        // list; opening a place/person does not go through here.
         win.placeKey = ""; win.placeLabel = ""
+        win.personId = ""; win.personName = ""
         win.section = sec; win.current = ""
         win.selectedPaths = []; win.anchorPath = ""; win.selected = ""
         if (album !== undefined) Photos.setAlbum(album)
@@ -168,6 +195,77 @@ GlassWindow {
         // result is already showing or a scan is running).
         if (sec === "duplicates") Photos.scanDuplicates()
         win.rebuildRows()
+    }
+
+    // People & Pets: manual tags only (backend src/people.*).
+    // Opening a person reuses the normal grid via the backend's
+    // "person:<id>" album, exactly like a Map place.
+    function openPerson(card) {
+        win.personId = card.id
+        win.personName = card.name
+        win.clearSelection()
+        Photos.setAlbum("person:" + card.id)
+        win.rebuildRows()
+    }
+    function backToPeople() {
+        win.personId = ""; win.personName = ""
+        win.clearSelection()
+        Photos.setAlbum("")
+        win.rebuildRows()
+    }
+    function filteredPeople() {
+        var q = win.query.trim().toLowerCase()
+        var out = []
+        for (var i = 0; i < Photos.people.length; i++)
+            if (q.length === 0
+                    || Photos.people[i].name.toLowerCase()
+                           .indexOf(q) >= 0)
+                out.push(Photos.people[i])
+        return out
+    }
+    function photoCountLabel(n) {
+        return n === 1 ? qsTr("1 photo") : qsTr("%1 photos").arg(n)
+    }
+    function peopleSubtitle() {
+        var people = Photos.people.length
+        var tagged = Photos.peoplePhotoCount
+        return (people === 1 ? qsTr("1 person")
+                             : qsTr("%1 people").arg(people))
+            + qsTr(" · ")
+            + (tagged === 1 ? qsTr("1 tagged photo")
+                            : qsTr("%1 tagged photos").arg(tagged))
+    }
+    function personNameTaken(name, excludeId) {
+        var want = name.trim().toLowerCase()
+        for (var i = 0; i < Photos.people.length; i++)
+            if (Photos.people[i].id !== excludeId
+                    && Photos.people[i].name.toLowerCase() === want)
+                return true
+        return false
+    }
+    function openNewPerson(paths) {
+        win.personSheetMode = "create"
+        win.renamePersonId = ""
+        win.pendingTagPaths = paths
+        win.personSheetError = ""
+        personNameField.text = ""
+        personSheet.open()
+        personFieldFocus.restart()
+    }
+    function openRenamePerson(card) {
+        win.personSheetMode = "rename"
+        win.renamePersonId = card.id
+        win.pendingTagPaths = []
+        win.personSheetError = ""
+        personNameField.text = card.name
+        personSheet.open()
+        personFieldFocus.restart()
+    }
+    function askRemovePerson(card) {
+        win.removePersonId = card.id
+        win.removePersonName = card.name
+        win.removePersonTags = card.count + card.missingCount
+        removePersonDialog.open()
     }
 
     readonly property string albumName: {
@@ -181,8 +279,17 @@ GlassWindow {
         var q = win.query.trim().toLowerCase()
         var items = Photos.items
         for (var i = 0; i < items.length; i++) {
-            if (q.length > 0 && items[i].name.toLowerCase().indexOf(q) < 0)
-                continue
+            if (q.length > 0
+                    && items[i].name.toLowerCase().indexOf(q) < 0) {
+                // Search also matches tagged people ("Mom" finds
+                // her photos whatever the filenames are).
+                var tagged = items[i].people || []
+                var hit = false
+                for (var t = 0; t < tagged.length; t++)
+                    if (tagged[t].toLowerCase().indexOf(q) >= 0)
+                        hit = true
+                if (!hit) continue
+            }
             if (win.section === "screenshots"
                     && items[i].name.toLowerCase().indexOf("screenshot") < 0
                     && items[i].name.toLowerCase().indexOf("screen shot") < 0
@@ -451,8 +558,23 @@ GlassWindow {
     Connections {
         target: Photos
         function onChanged() {
+            // Keep an open person in step: a rename updates the
+            // header, a removal returns to the People list.
+            if (win.section === "people" && win.personId.length > 0) {
+                var found = null
+                for (var i = 0; i < Photos.people.length; i++)
+                    if (Photos.people[i].id === win.personId)
+                        found = Photos.people[i]
+                if (found) win.personName = found.name
+                else if (!win.current) {
+                    win.personId = ""; win.personName = ""
+                    Photos.setAlbum("")
+                }
+            }
             win.rebuildRows()
             if (win.current) win.meta = Photos.metadata(win.current)
+            else if (win.selected)
+                win.meta = Photos.metadata(win.selected)
         }
         function onDuplicatesChanged() {
             // Library changed under a finished scan while the
@@ -937,6 +1059,7 @@ GlassWindow {
                               active: win.section === "screenshots"
                               onClicked: win.setSection("screenshots", "") }
                     SideRow { label: qsTr("People & Pets"); iconKind: "people"
+                              count: Photos.people.length
                               active: win.section === "people"
                               onClicked: win.setSection("people", "") }
                     SideRow { label: qsTr("Recently Deleted"); iconKind: "trash"
@@ -1071,7 +1194,9 @@ GlassWindow {
                                ? (win.placeKey.length > 0 ? win.placeLabel
                                                           : qsTr("Map"))
                              : win.section === "videos" ? qsTr("Videos")
-                             : win.section === "people" ? qsTr("People & Pets")
+                             : win.section === "people"
+                               ? (win.personId.length > 0 ? win.personName
+                                                          : qsTr("People & Pets"))
                              : win.section === "deleted" ? qsTr("Recently Deleted")
                              : win.section === "duplicates" ? qsTr("Duplicates")
                              : win.albumName
@@ -1080,6 +1205,9 @@ GlassWindow {
                             ? qsTr("%1 places · %2 photos with location")
                                   .arg(Photos.places.length)
                                   .arg(Photos.locatedCount)
+                            : win.section === "people"
+                              && win.personId.length === 0
+                            ? win.peopleSubtitle()
                             : win.section === "duplicates"
                             ? (Photos.duplicatesState === "scanning"
                                ? qsTr("Scanning…")
@@ -1102,6 +1230,8 @@ GlassWindow {
                                  && win.section !== "duplicates"
                                  && !(win.section === "map"
                                       && win.placeKey.length === 0)
+                                 && !(win.section === "people"
+                                      && win.personId.length === 0)
                         anchors.right: parent.right; anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
@@ -1113,6 +1243,10 @@ GlassWindow {
                                          Photos.setAlbum("")
                                          win.clearSelection()
                                          win.rebuildRows() } }
+                        GlassButton { label: qsTr("‹ People")
+                            visible: win.section === "people"
+                                     && win.personId.length > 0
+                            onClicked: win.backToPeople() }
                         // Multi-selection actions replace sort/zoom
                         // (header width is finite at minimum size).
                         Row { visible: win.multiSelected; spacing: 8
@@ -1132,6 +1266,11 @@ GlassWindow {
                                     var pt = addToAlbumBtn.mapToItem(
                                         win, 0, addToAlbumBtn.height + 6)
                                     tileMenu.openAt(pt.x, pt.y) } }
+                            GlassButton { label: qsTr("Remove from Person")
+                                visible: win.section === "people"
+                                         && win.personId.length > 0
+                                onClicked: Photos.untagPeople(
+                                    win.selectedPaths, win.personId) }
                             GlassButton { label: qsTr("Move to Trash")
                                 onClicked: win.trashSelection() }
                             GlassButton { label: qsTr("Deselect")
@@ -1204,19 +1343,27 @@ GlassWindow {
                             && win.placeKey.length === 0
                             && Photos.places.length === 0))
                     icon: win.section === "map" ? "map"
-                        : win.section === "videos" ? "video"
-                        : win.section === "people" ? "people" : "trash"
+                        : win.section === "videos" ? "video" : "trash"
                     title: win.section === "map" ? qsTr("No places yet")
                          : win.section === "videos" ? qsTr("No videos")
-                         : win.section === "people" ? qsTr("People & Pets")
                          : qsTr("Recently Deleted")
                     detail: win.section === "map"
                         ? qsTr("None of your photos carry GPS location data, so there are no places to show. Nothing is placed by guesswork.")
                         : win.section === "videos"
                         ? qsTr("Videos in Pictures aren't shown in Photos yet.")
-                        : win.section === "people"
-                        ? qsTr("Face and pet recognition isn't available yet. Nothing is scanned or uploaded.")
                         : qsTr("Deleted photos go to the system trash. Restore them from Files.") }
+                // People & Pets, nobody named yet: manual tagging,
+                // honestly labelled (no recognition is claimed).
+                Column { anchors.centerIn: parent; spacing: 14
+                    visible: !win.current && win.section === "people"
+                             && win.personId.length === 0
+                             && Photos.people.length === 0
+                    EmptyState { icon: "people"
+                        title: qsTr("People & Pets")
+                        detail: qsTr("Name the people and pets in your photos and tag them yourself. Photos doesn't recognise faces yet — nothing is scanned or uploaded, and tags stay on this computer.") }
+                    GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                        label: qsTr("Add Person"); primary: true
+                        onClicked: win.openNewPerson([]) } }
                 Column { anchors.centerIn: parent; spacing: 14
                     visible: !win.current && win.section === "collections"
                              && !win.hasAlbums
@@ -1270,16 +1417,25 @@ GlassWindow {
                              && Photos.totalCount > 0 && !win.honestSection
                              && win.section !== "collections"
                              && win.section !== "duplicates"
+                             && !(win.section === "people"
+                                  && win.personId.length === 0)
                     EmptyState {
-                        icon: Photos.album === "favourites" ? "star" : "gallery"
+                        icon: Photos.album === "favourites" ? "star"
+                              : win.section === "people" ? "people"
+                              : "gallery"
                         title: Photos.album === "favourites"
                                ? qsTr("No favourites yet")
+                               : win.section === "people"
+                               ? qsTr("No photos of %1 yet").arg(win.personName)
                                : qsTr("No photos here")
                         detail: Photos.album === "favourites"
                             ? qsTr("Open a photo and tap the heart to keep it here.")
+                            : win.section === "people"
+                            ? qsTr("Tag photos in the library: select them, right-click, and choose Add to “%1”. Or open a photo and use People in the Info panel.").arg(win.personName)
                             : qsTr("Pictures saved to your Pictures folder appear here.") }
                     GlassButton { anchors.horizontalCenter: parent.horizontalCenter
                         visible: Photos.album !== "favourites"
+                                 && win.section !== "people"
                         label: qsTr("Refresh"); primary: true
                         onClicked: Photos.refresh() } }
                 EmptyState {
@@ -1288,8 +1444,12 @@ GlassWindow {
                              && win.rows.length === 0 && !win.honestSection
                              && win.section !== "collections"
                              && win.section !== "duplicates"
+                             && !(win.section === "people"
+                                  && win.personId.length === 0)
+                             && !(win.section === "map"
+                                  && win.placeKey.length === 0)
                     icon: "search"; title: qsTr("No matches")
-                    detail: qsTr("No photo name in this album matches “%1”.").arg(win.query)
+                    detail: qsTr("No photo name or tagged person in this album matches “%1”.").arg(win.query)
                 }
 
                 // Duplicates (Utilities): exact copies only, from
@@ -1502,9 +1662,130 @@ GlassWindow {
                                            color: Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout } } } } } }
+                // People list: user-named people/pets with real
+                // tagged-photo counts and covers. No recognition:
+                // a person exists only because the user made them.
+                Flickable {
+                    visible: !win.current && win.section === "people"
+                             && win.personId.length === 0
+                             && Photos.people.length > 0
+                    anchors.fill: parent
+                    anchors.topMargin: gridHeader.visible ? 70 : 10
+                    clip: true
+                    contentHeight: peopleCol.implicitHeight + 64
+                    Column { id: peopleCol
+                        x: 20; y: 8; width: gridArea.width - 40
+                        spacing: 14
+                        Row { width: parent.width; spacing: 12
+                            Text { width: parent.width - 132
+                                   anchors.verticalCenter:
+                                       parent.verticalCenter
+                                   wrapMode: Text.Wrap
+                                   color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   lineHeight: 1.3
+                                   text: qsTr("People and pets you name and tag yourself. Photos doesn't recognise faces yet — nothing is scanned or uploaded.") }
+                            GlassButton {
+                                anchors.verticalCenter:
+                                    parent.verticalCenter
+                                label: qsTr("Add Person")
+                                onClicked: win.openNewPerson([]) } }
+                        EmptyState {
+                            visible: win.filteredPeople().length === 0
+                            icon: "search"; title: qsTr("No matches")
+                            detail: qsTr("No person matches “%1”.")
+                                        .arg(win.query) }
+                        Grid { id: peopleGrid; spacing: 20
+                            columns: Math.max(1, Math.floor((gridArea.width - 40) / 208))
+                            readonly property real cellW:
+                                (gridArea.width - 40
+                                 - (columns - 1) * spacing) / columns
+                            Repeater { model: win.filteredPeople()
+                                delegate: Column { id: personCard
+                                    required property var modelData
+                                    width: peopleGrid.cellW; spacing: 8
+                                    Rectangle { width: parent.width
+                                                height: parent.width * 0.745
+                                                radius: 12; clip: true
+                                                color: Theme.capsule
+                                                border.width: 1
+                                                border.color: Theme.hairline
+                                                activeFocusOnTab: true
+                                                Accessible.role: Accessible.Button
+                                                Accessible.name: personCard.modelData.name
+                                                Keys.onReturnPressed:
+                                                    win.openPerson(personCard.modelData)
+                                                Keys.onSpacePressed:
+                                                    win.openPerson(personCard.modelData)
+                                        Image { anchors.fill: parent
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            source: personCard.modelData.cover
+                                                ? "file://" + personCard.modelData.cover : "" }
+                                        Icon { anchors.centerIn: parent
+                                               kind: "people"
+                                               visible: !personCard.modelData.cover
+                                               width: 34; height: 34
+                                               stroke: Theme.muted }
+                                        MouseArea { id: personArea
+                                            anchors.fill: parent
+                                            acceptedButtons:
+                                                Qt.LeftButton | Qt.RightButton
+                                            onClicked: mouse => {
+                                                if (mouse.button
+                                                        === Qt.RightButton) {
+                                                    personMenu.personId =
+                                                        personCard.modelData.id
+                                                    personMenu.personName =
+                                                        personCard.modelData.name
+                                                    personMenu.rebuild()
+                                                    var pt = personArea.mapToItem(
+                                                        win, mouse.x, mouse.y)
+                                                    personMenu.openAt(pt.x, pt.y)
+                                                } else {
+                                                    win.openPerson(
+                                                        personCard.modelData)
+                                                }
+                                            } }
+                                        GlassButton { label: "…"
+                                            width: 30
+                                            anchors.top: parent.top
+                                            anchors.right: parent.right
+                                            anchors.margins: 8
+                                            onClicked: {
+                                                personMenu.personId =
+                                                    personCard.modelData.id
+                                                personMenu.personName =
+                                                    personCard.modelData.name
+                                                personMenu.rebuild()
+                                                var pt = mapToItem(
+                                                    win, 0, height + 6)
+                                                personMenu.openAt(pt.x, pt.y)
+                                            } } }
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           text: personCard.modelData.name
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.weight: Font.DemiBold }
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           text: (personCard.modelData.count > 0
+                                                  ? win.photoCountLabel(
+                                                        personCard.modelData.count)
+                                                  : qsTr("No photos yet"))
+                                               + (personCard.modelData.missingCount > 0
+                                                  ? qsTr(" · %1 not in library")
+                                                        .arg(personCard.modelData.missingCount)
+                                                  : "")
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout } } } } } }
                 Flickable {
                     id: gridFlick
-                    visible: !win.current && win.rows.length > 0 && win.section !== "collections" && win.section !== "duplicates" && !win.honestSection && !(win.section === "map" && win.placeKey.length === 0)
+                    visible: !win.current && win.rows.length > 0 && win.section !== "collections" && win.section !== "duplicates" && !win.honestSection && !(win.section === "map" && win.placeKey.length === 0) && !(win.section === "people" && win.personId.length === 0)
                     anchors.fill: parent
                     anchors.topMargin: gridHeader.visible ? 70 : 10
                     clip: true
@@ -1907,6 +2188,77 @@ GlassWindow {
                                 color: Theme.muted; font.family: Theme.font
                                 font.pixelSize: Theme.subhead; lineHeight: 1.3
                             }
+                            // People: manual tags on this photo.
+                            // Chips untag; Add opens the person
+                            // sheet (existing people + new name).
+                            Text {
+                                visible: !!(win.current || win.selected)
+                                text: qsTr("People")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead
+                                font.weight: Font.DemiBold
+                            }
+                            Flow {
+                                visible: !!(win.current || win.selected)
+                                         && (win.meta.people || []).length > 0
+                                width: parent.width; spacing: 6
+                                Repeater {
+                                    model: win.meta.people || []
+                                    delegate: Rectangle {
+                                        id: personChip
+                                        required property var modelData
+                                        height: 26; radius: 13
+                                        width: chipName.implicitWidth + 40
+                                        color: Theme.capsule
+                                        border.width: 1
+                                        border.color: Theme.hairline
+                                        Text { id: chipName
+                                               anchors.left: parent.left
+                                               anchors.leftMargin: 11
+                                               anchors.verticalCenter:
+                                                   parent.verticalCenter
+                                               text: personChip.modelData.name
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize }
+                                        Text { anchors.right: parent.right
+                                               anchors.rightMargin: 10
+                                               anchors.verticalCenter:
+                                                   parent.verticalCenter
+                                               text: "×"
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize }
+                                        MouseArea { anchors.fill: parent
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: qsTr(
+                                                "Remove %1 from this photo")
+                                                .arg(personChip.modelData.name)
+                                            onClicked: Photos.untagPeople(
+                                                [win.current || win.selected],
+                                                personChip.modelData.id) } }
+                                }
+                            }
+                            Text {
+                                visible: !!(win.current || win.selected)
+                                         && (win.meta.people || []).length === 0
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: qsTr("No one tagged in this photo.")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead; lineHeight: 1.3
+                            }
+                            GlassButton {
+                                visible: !!(win.current || win.selected)
+                                label: qsTr("Add to Person…")
+                                onClicked: win.openNewPerson(
+                                    [win.current || win.selected]) }
+                            Text {
+                                visible: !!(win.current || win.selected)
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: qsTr("Tags are yours — Photos doesn't recognise faces yet.")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead; lineHeight: 1.3
+                            }
                         }
                         // Edit
                         Column {
@@ -2184,6 +2536,29 @@ GlassWindow {
                                      : qsTr("Add to \u201c%1\u201d")
                                            .arg(albums[i].name),
                                  id: "album:" + albums[i].path })
+            // People: manual tags. Single photo toggles (checked
+            // = tagged); a multi-selection always adds, labelled
+            // with the real count like albums above.
+            var people = Photos.people
+            var taggedIds = []
+            if (!multi) {
+                var inPhoto = Photos.peopleForPhoto(tileMenu.path)
+                for (var p = 0; p < inPhoto.length; p++)
+                    taggedIds.push(inPhoto[p].id)
+            }
+            for (var j = 0; j < people.length; j++) {
+                var tagged = taggedIds.indexOf(people[j].id) >= 0
+                items.push({ label: multi
+                                 ? qsTr("Add %1 Photos to “%2”")
+                                       .arg(n).arg(people[j].name)
+                                 : tagged
+                                 ? qsTr("Remove from “%1”")
+                                       .arg(people[j].name)
+                                 : qsTr("Add to “%1”").arg(people[j].name),
+                             id: "person:" + people[j].id,
+                             checked: tagged })
+            }
+            items.push({ label: qsTr("New Person…"), id: "newperson" })
             items.push({ separator: true })
             items.push({ label: qsTr("Show in Folder"), id: "reveal" })
             items.push({ label: multi
@@ -2213,6 +2588,27 @@ GlassWindow {
                                            id.substring(6))
                 else
                     Photos.copyToAlbum(tileMenu.path, id.substring(6))
+            }
+            else if (id.indexOf("person:") === 0) {
+                var personId = id.substring(7)
+                if (win.multiSelected
+                        && win.isSelectedPath(tileMenu.path)) {
+                    Photos.tagPeople(win.selectedPaths, personId)
+                } else {
+                    var inPhoto = Photos.peopleForPhoto(tileMenu.path)
+                    var tagged = false
+                    for (var i = 0; i < inPhoto.length; i++)
+                        if (inPhoto[i].id === personId) tagged = true
+                    if (tagged)
+                        Photos.untagPeople([tileMenu.path], personId)
+                    else
+                        Photos.tagPeople([tileMenu.path], personId)
+                }
+            }
+            else if (id === "newperson") {
+                win.openNewPerson(win.multiSelected
+                        && win.isSelectedPath(tileMenu.path)
+                    ? win.selectedPaths.slice() : [tileMenu.path])
             }
             else if (id === "reveal") Photos.revealInFolder(tileMenu.path)
             else if (id === "trash") {
@@ -2267,6 +2663,150 @@ GlassWindow {
                               } }
             }
         }
+    }
+    GlassContextMenu {
+        id: personMenu
+        property string personId: ""
+        property string personName: ""
+        function rebuild() {
+            personMenu.model = [
+                { label: qsTr("Open"), id: "open", shortcut: "Return" },
+                { label: qsTr("Rename…"), id: "rename" },
+                { separator: true },
+                { label: qsTr("Remove Person…"), id: "remove",
+                  danger: true }
+            ]
+        }
+        function card() {
+            for (var i = 0; i < Photos.people.length; i++)
+                if (Photos.people[i].id === personMenu.personId)
+                    return Photos.people[i]
+            return null
+        }
+        onTriggered: (index, id) => {
+            var card = personMenu.card()
+            if (!card) return
+            if (id === "open") win.openPerson(card)
+            else if (id === "rename") win.openRenamePerson(card)
+            else if (id === "remove") win.askRemovePerson(card)
+        }
+    }
+    Timer { id: personFieldFocus; interval: 60
+            onTriggered: if (personNameField.children.length > 0)
+                             personNameField.children[0].forceActiveFocus() }
+    GlassSheet {
+        id: personSheet
+        title: win.personSheetMode === "rename" ? qsTr("Rename Person")
+               : win.pendingTagPaths.length > 0 ? qsTr("Add to Person")
+               : qsTr("New Person")
+        sheetHeight: win.personSheetMode === "create"
+                     && win.pendingTagPaths.length > 0
+                     && Photos.people.length > 0 ? 430 : 300
+        onCancelled: win.pendingTagPaths = []
+        Column { width: parent.width; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: win.personSheetMode === "rename"
+                       ? qsTr("Renames this person everywhere. Their photo tags stay as they are.")
+                       : qsTr("Name a person or pet, then tag their photos yourself. Photos doesn't recognise faces yet — nothing is scanned or uploaded.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.fontSize; lineHeight: 1.3 }
+            GlassTextField { id: personNameField; width: parent.width
+                             placeholder: qsTr("Name")
+                             onAccepted: if (personSheetBtn.enabled)
+                                             personSheetBtn.clicked() }
+            Text { height: 16; width: parent.width; elide: Text.ElideRight
+                   text: win.personSheetError
+                   color: Theme.danger; font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+            Column { width: parent.width; spacing: 8
+                visible: win.personSheetMode === "create"
+                         && win.pendingTagPaths.length > 0
+                         && Photos.people.length > 0
+                Text { text: qsTr("Or add to:")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.subhead
+                       font.weight: Font.DemiBold }
+                Flickable { width: parent.width
+                            height: Math.min(Photos.people.length * 38, 152)
+                            clip: true
+                            contentHeight: personPickCol.implicitHeight
+                    Column { id: personPickCol; width: parent.width
+                             spacing: 6
+                        Repeater { model: Photos.people
+                            delegate: GlassButton {
+                                id: personPick
+                                required property var modelData
+                                width: personPickCol.width
+                                label: personPick.modelData.name
+                                    + qsTr(" · ")
+                                    + win.photoCountLabel(
+                                          personPick.modelData.count)
+                                onClicked: {
+                                    Photos.tagPeople(
+                                        win.pendingTagPaths,
+                                        personPick.modelData.id)
+                                    win.pendingTagPaths = []
+                                    personSheet.close()
+                                } } } } } }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: { win.pendingTagPaths = []
+                                           personSheet.close() } }
+                GlassButton { id: personSheetBtn
+                              label: win.personSheetMode === "rename"
+                                     ? qsTr("Save") : qsTr("Create")
+                              primary: true
+                              enabled: personNameField.text.trim().length > 0
+                                       && personNameField.text.trim().length <= 80
+                                       && !win.personNameTaken(
+                                              personNameField.text,
+                                              win.renamePersonId)
+                              onClicked: {
+                                  if (win.personSheetMode === "rename") {
+                                      if (Photos.renamePerson(
+                                              win.renamePersonId,
+                                              personNameField.text)) {
+                                          personSheet.close()
+                                      } else {
+                                          win.personSheetError =
+                                              Photos.status
+                                      }
+                                      return
+                                  }
+                                  var id = Photos.createPerson(
+                                      personNameField.text)
+                                  if (!id) {
+                                      win.personSheetError = Photos.status
+                                      return
+                                  }
+                                  var pending = win.pendingTagPaths
+                                  win.pendingTagPaths = []
+                                  personSheet.close()
+                                  if (pending.length > 0) {
+                                      Photos.tagPeople(pending, id)
+                                  } else if (win.section === "people"
+                                             && win.personId.length === 0) {
+                                      // Made from the People list:
+                                      // open them so the empty
+                                      // state can explain tagging.
+                                      for (var i = 0;
+                                           i < Photos.people.length; i++)
+                                          if (Photos.people[i].id === id)
+                                              win.openPerson(
+                                                  Photos.people[i])
+                                  }
+                              } } }
+        }
+    }
+    GlassDialog {
+        id: removePersonDialog
+        destructive: true
+        title: qsTr("Remove Person?")
+        message: qsTr("“%1” and their %2 tag(s) will be removed. The photos themselves stay in your library.")
+                     .arg(win.removePersonName)
+                     .arg(win.removePersonTags)
+        confirmLabel: qsTr("Remove Person")
+        onConfirmed: Photos.removePerson(win.removePersonId)
     }
     GlassDialog {
         id: trashDialog
@@ -2323,12 +2863,14 @@ GlassWindow {
                onActivated: win.current = "" }
     Shortcut { sequence: "Escape"
                enabled: !win.current && win.multiSelected
-                        && !newAlbumSheet.visible && !trashDialog.shown
+                        && !newAlbumSheet.visible && !personSheet.visible
+                        && !trashDialog.shown && !removePersonDialog.shown
                onActivated: win.clearSelection() }
     Shortcut { sequence: "Escape"
                enabled: !win.current && !win.multiSelected
                         && win.query.length > 0
-                        && !newAlbumSheet.visible && !trashDialog.shown
+                        && !newAlbumSheet.visible && !personSheet.visible
+                        && !trashDialog.shown && !removePersonDialog.shown
                onActivated: searchPill.text = "" }
     Shortcut { sequence: "Ctrl+A"
                enabled: !win.current && win.gridSection
@@ -2363,6 +2905,7 @@ GlassWindow {
     Shortcut { sequence: "Space"
                enabled: !win.current && win.gridSection && win.selected.length > 0
                         && !searchPill.focused && !newAlbumSheet.visible
+                        && !personSheet.visible
                         && win.focusIsBare()
                onActivated: win.openPhoto(win.selected) }
     Shortcut { sequence: "Ctrl+I"
