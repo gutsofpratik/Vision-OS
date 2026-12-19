@@ -58,6 +58,17 @@ Window {
     property string monthText: ""
     property var weather: ({})
     function refreshWeather() { win.weather = System.weatherWidget() }
+    function weatherIcon() {
+        var c = String(win.weather.condition || "").toLowerCase()
+        if (c.indexOf("thunder") >= 0 || c.indexOf("storm") >= 0) return "storm"
+        if (c.indexOf("snow") >= 0 || c.indexOf("sleet") >= 0) return "snow"
+        if (c.indexOf("rain") >= 0 || c.indexOf("drizzle") >= 0
+                || c.indexOf("shower") >= 0) return "rain"
+        if (c.indexOf("cloud") >= 0 || c.indexOf("overcast") >= 0
+                || c.indexOf("fog") >= 0 || c.indexOf("mist") >= 0) return "cloud"
+        if (c.indexOf("clear") >= 0 || c.indexOf("sun") >= 0) return "sun"
+        return "cloud"
+    }
     function weatherTemp(c) {
         if (c === undefined || c === null) return "—"
         return Math.round(win.weather.fahrenheit
@@ -589,6 +600,11 @@ Window {
                                     Row { visible: card.modelData.id === "weather"
                                                    && win.weather.available
                                           spacing: 10
+                                        SystemIcon { Accessible.ignored: true
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               name: win.weatherIcon()
+                                               width: 30; height: 30
+                                               color: Theme.text }
                                         Text { Accessible.ignored: true
                                                text: win.weatherTemp(
                                                          win.weather.temp)
@@ -632,7 +648,7 @@ Window {
                                            font.pixelSize: Theme.subhead }
                                     SystemIcon { visible: card.modelData.id === "weather"
                                                    && !win.weather.available
-                                           name: "sun"; width: 30; height: 30
+                                           name: "cloud"; width: 30; height: 30
                                            color: Theme.muted }
                                     Text { visible: card.modelData.id === "weather"
                                                    && !win.weather.available
