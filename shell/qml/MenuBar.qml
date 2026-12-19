@@ -84,11 +84,38 @@ Window {
     // cache inside the titles binding was a binding loop
     // (render log Dec 19) -- a binding must never write a
     // property it reads.
+    // App-name/menu-title collision (Pratik Dec 19: "Files File
+    // two times in the top bar"): mac grammar is Apple, bold app
+    // name, then File/Edit/... -- Finder never collides, but our
+    // file manager is called Files, so "Files File" read as a
+    // duplicate. Same class: Vision Help/Help, Text Editor/Edit.
+    // A menu title that merely restates the app name (exact,
+    // singular/plural, or the app name's last word) is dropped
+    // from the bar and its items merge into the app menu below,
+    // so no command is lost.
+    function _stem(s) {
+        var w = (s || "").toLowerCase().trim().split(/\s+/).pop()
+        return w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w
+    }
+    function isDupTitle(title) {
+        var app = FocusedApp.appName
+        if (!title || !app || app === "Vision") return false
+        if (title.toLowerCase() === app.toLowerCase()) return true
+        var a = win._stem(app), b = win._stem(title)
+        return a === b || (b.length >= 4 && a.startsWith(b))
+    }
     function refreshTitles() {
         var t = ["Vision", FocusedApp.appName]
         var menus = FocusedApp.menus
-        for (var i = 0; i < menus.length; ++i)
-            if (t.indexOf(menus[i].title) < 0) t.push(menus[i].title)
+        for (var i = 0; i < menus.length; ++i) {
+            var title = menus[i].title
+            if (win.isDupTitle(title)) continue
+            var seen = false
+            for (var j = 0; j < t.length; ++j)
+                if (t[j].toLowerCase() === title.toLowerCase())
+                    seen = true
+            if (!seen) t.push(title)
+        }
         var sig = t.join("\u0001")
         if (sig === win._titlesSig) return
         win._titlesSig = sig
@@ -682,17 +709,35 @@ Window {
                      ? "Confirm Log Out"
                      : "Log Out " + user + "…", action: "logout" } ]
         }
-        if (name === FocusedApp.appName && name !== "Vision") return [
+        if (name === FocusedApp.appName && name !== "Vision") {
+            var appItems = [
             { label: "About " + FocusedApp.appName, action: "app:about",
               enabled: FocusedApp.isGlass,
               detail: FocusedApp.isGlass ? "" : "In the app" },
             { sep: true },
-            { label: FocusedApp.appName + " Settings…", action: "app-settings" },
-            { sep: true },
+            { label: FocusedApp.appName + " Settings…", action: "app-settings" } ]
+            // Items of a deduped menu (Files/File) live here now.
+            var focusedMenus = FocusedApp.menus
+            for (var mi = 0; mi < focusedMenus.length; ++mi) {
+                if (!win.isDupTitle(focusedMenus[mi].title)) continue
+                var merged = win.withoutUndoRedo(focusedMenus[mi].items)
+                if (merged.length === 0) continue
+                appItems.push({ sep: true })
+                for (var ii = 0; ii < merged.length; ++ii) {
+                    // Quit below already closes; a merged
+                    // "Close Window" would duplicate it.
+                    if (merged[ii].action === "app:close"
+                            || merged[ii].action === "close") continue
+                    appItems.push(merged[ii])
+                }
+            }
+            appItems.push({ sep: true },
             { label: "Hide " + FocusedApp.appName, enabled: false, detail: "" },
             { label: "Quit " + FocusedApp.appName, action: "app:close",
               enabled: FocusedApp.isGlass,
-              detail: FocusedApp.isGlass ? "" : "In the app" } ]
+              detail: FocusedApp.isGlass ? "" : "In the app" })
+            return appItems
+        }
         var focused = FocusedApp.menus
         for (var i = 0; i < focused.length; ++i)
             if (focused[i].title === name)
