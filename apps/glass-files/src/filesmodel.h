@@ -26,6 +26,12 @@ class FilesModel : public QAbstractListModel {
     Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY pathChanged)
     Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
     Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY sortChanged)
+    // Finder Group by (src/grouping.*): "none" (default) / "name" /
+    // "kind" / "modified" / "size", persisted. Entries order by
+    // group first, then the active sort within the group; the
+    // groupLabel role feeds the views' section headers ("" when
+    // ungrouped, so no header draws).
+    Q_PROPERTY(QString groupBy READ groupBy WRITE setGroupBy NOTIFY groupChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
     Q_PROPERTY(bool searchRecursive READ searchRecursive WRITE setSearchRecursive NOTIFY filterChanged)
     Q_PROPERTY(QString specialMode READ specialMode NOTIFY pathChanged) // "", "recents", "saved"
@@ -45,7 +51,8 @@ class FilesModel : public QAbstractListModel {
     Q_PROPERTY(bool savedSearchTruncated READ savedSearchTruncated NOTIFY pathChanged)
 public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
-                 ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole };
+                 ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole,
+                 GroupRole };
     explicit FilesModel(QObject* parent = nullptr);
     ~FilesModel() override;
     int rowCount(const QModelIndex& parent = {}) const override;
@@ -64,6 +71,8 @@ public:
     void setSortKey(const QString& k);
     bool sortAscending() const { return m_sortAscending; }
     void setSortAscending(bool a);
+    QString groupBy() const { return m_groupBy; }
+    void setGroupBy(const QString& k); // unknown keys -> "none"
     bool showHidden() const { return m_showHidden; }
     void setShowHidden(bool v);
     bool searchRecursive() const { return m_searchRecursive; }
@@ -192,7 +201,8 @@ public:
     Q_INVOKABLE bool undoLast();
 signals:
     void pathChanged(); void filterChanged(); void viewModeChanged();
-    void tagsChanged(); void sortChanged(); void showHiddenChanged();
+    void tagsChanged(); void sortChanged(); void groupChanged();
+    void showHiddenChanged();
     void clipboardChanged(); void error(const QString& message);
     void undoChanged(); void notice(const QString& message);
     void dualPaneChanged(); void savedSearchesChanged();
@@ -209,6 +219,7 @@ private:
     QStringList m_back, m_forward;
     QString m_sortKey = QStringLiteral("name");
     bool m_sortAscending = true;
+    QString m_groupBy = QStringLiteral("none");
     bool m_showHidden = false;
     bool m_searchRecursive = false;
     QString m_special;
