@@ -456,6 +456,69 @@ int main(int argc, char* argv[]) {
     expectError(calc, "y = x km in kg", 0, "incompatible");
     expectError(calc, "y = x in mi", 0, "missing source unit");
 
+    // Manual currency rates: nothing saved -> refused (above);
+    // only rates the user saves ever convert, at exactly those
+    // rates, and clearing them turns currency off again.
+    check(calc.currencyRates().isEmpty()
+              && calc.currencyRatesUpdated().isEmpty(),
+          "no manual rates saved at first");
+    check(!calc.setCurrencyRate("USD", 1)
+              && !calc.setCurrencyRate("XXX", 2)
+              && !calc.setCurrencyRate("INR", 0)
+              && !calc.setCurrencyRate("INR", -80)
+              && calc.currencyRates().isEmpty(),
+          "base/unknown/non-positive rates refused, nothing saved");
+    check(calc.setCurrencyRate("inr", 80)
+              && calc.setCurrencyRate("EUR", 0.8),
+          "manual rates saved (code case-insensitive)");
+    check(calc.currencyRates().value("INR").toDouble() == 80
+              && !calc.currencyRatesUpdated().isEmpty(),
+          "saved rates + change date readable");
+    expectConv(calc, "100 usd in inr", 8000, "INR");
+    expectConv(calc, "8000 rupees in dollars", 100, "USD");
+    expectConv(calc, "100 eur in inr", 10000, "INR");
+    expectConv(calc, "five dollars in rupees", 400, "INR");
+    expectConv(calc, "50 $ in inr", 4000, "INR");
+    a = notes(calc, "rent = 500 dollars\nrent in rupees");
+    check(a.size() == 2 && valueIs(a.at(1), 40000, "INR"),
+          "currency quantity variable converts: " + a.join(" | "));
+    expectError(calc, "100 usd in gbp", 0, "no currency rates");
+    expectError(calc, "5 km in dollars", 0, "incompatible: km/USD");
+    r = calc.convertEx(100, "Currency", "USD", "INR", false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 8000
+              && r.value("formula").toString().contains("manual rate"),
+          "convertEx currency at the manual rate, labelled: "
+              + r.value("formula").toString());
+    r = calc.convertEx(100, "Currency", "USD", "GBP", false).toMap();
+    check(!r.value("ok").toBool()
+              && r.value("error").toString()
+                     .contains("no manual rate for GBP"),
+          "convertEx names the missing rate: "
+              + r.value("error").toString());
+    r = calc.convertEx(7, "Currency", "INR", "INR", false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 7,
+          "convertEx same currency is identity");
+    check(calc.categories().contains("Currency")
+              && calc.units("Currency").contains("INR")
+              && calc.unitName("Currency", "INR") == "Indian rupees",
+          "Currency category lists codes with names");
+    {
+        CalcBackend second;
+        check(second.currencyRates().value("INR").toDouble() == 80,
+              "manual rates persist across instances");
+    }
+    check(calc.setCurrencyRate("INR", 100), "rate updated");
+    expectConv(calc, "100 usd in inr", 10000, "INR");
+    check(calc.clearCurrencyRate("EUR")
+              && !calc.clearCurrencyRate("EUR"),
+          "clearing a rate once, then it is gone");
+    expectError(calc, "100 eur in inr", 0, "no currency rates");
+    check(calc.clearCurrencyRate("INR")
+              && calc.currencyRates().isEmpty()
+              && calc.currencyRatesUpdated().isEmpty(),
+          "last rate cleared, currency off again");
+    expectError(calc, "100 usd in inr", 0, "no currency rates");
+
     std::printf("%d checks, %s\n", checks,
                 failures ? qPrintable(QStringLiteral("FAILURES: %1")
                                           .arg(failures))
