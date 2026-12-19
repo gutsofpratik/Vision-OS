@@ -28,7 +28,10 @@ GlassWindow {
             { label: qsTr("Close Window"), action: "app:close" } ] },
         { title: qsTr("View"), items: [
             { label: qsTr("Celsius"), action: "app:celsius" },
-            { label: qsTr("Fahrenheit"), action: "app:fahrenheit" } ] },
+            { label: qsTr("Fahrenheit"), action: "app:fahrenheit" },
+            { sep: true },
+            { label: qsTr("Zoom Map In"), action: "app:map-zoom-in" },
+            { label: qsTr("Zoom Map Out"), action: "app:map-zoom-out" } ] },
         { title: qsTr("Window"), items: [
             { label: qsTr("Minimise"), action: "app:minimise" },
             { label: qsTr("Zoom"), action: "app:zoom" },
@@ -50,6 +53,10 @@ GlassWindow {
             win.requestRemovePlace(Weather.selectedIndex)
         else if (actionId === "celsius") Weather.fahrenheit = false
         else if (actionId === "fahrenheit") Weather.fahrenheit = true
+        else if (actionId === "map-zoom-in")
+            Weather.mapZoom = Weather.mapZoom + 1
+        else if (actionId === "map-zoom-out")
+            Weather.mapZoom = Weather.mapZoom - 1
     }
     // Removing a saved place was one hover-click with no undo; the
     // place (and its cached forecast) is gone until re-searched.
@@ -190,6 +197,18 @@ GlassWindow {
         return uv < 3 ? qsTr("Low") : uv < 6 ? qsTr("Moderate")
              : uv < 8 ? qsTr("High") : uv < 11 ? qsTr("Very high")
              : qsTr("Extreme")
+    }
+    // Marker colour on the Air Quality Map, matching the AQI scale
+    // gradient in the panel beside it.
+    function aqiColor(a) {
+        if (a === undefined || a === null) return Theme.accent
+        return a <= 50 ? "#39d353" : a <= 100 ? "#f2d13d"
+             : a <= 150 ? "#f28c3d" : "#e5484d"
+    }
+    function mapAnyReady() {
+        for (var i = 0; i < Weather.mapTiles.length; ++i)
+            if (Weather.mapTiles[i].ready) return true
+        return false
     }
     function aqiWord(a) {
         if (a === undefined || a === null) return ""
@@ -1226,10 +1245,12 @@ GlassWindow {
                                    ? qsTr("Last known location — tap the location button to update")
                                    : qsTr("Current location via GeoClue2") } } }
 
-                // Air quality + map (honest: AQI real when fetched,
-                // no tile source bundled so no fake map is drawn)
+                // Air quality + map (AQI real when fetched; the map
+                // is real OpenStreetMap tiles centred on the place,
+                // fetched/cached by the backend — a tile that fails
+                // leaves an honest gap + note, never a fake map)
                 Row { width: parent.width; spacing: 12; visible: win.hasData
-                    GlassPanel { width: (parent.width - 12) / 2; height: 150
+                    GlassPanel { width: (parent.width - 12) / 2; height: 186
                                  radius: 16; color: Qt.rgba(1,1,1,0.16)
                                  border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 16; y: 14; width: parent.width - 32; spacing: 4
@@ -1275,31 +1296,243 @@ GlassWindow {
                                          + Number(win.place.pm10).toFixed(0)
                                          + qsTr(" µg/m³ (Open-Meteo)")
                                        : qsTr("Open-Meteo returned no air-quality data here.") } } }
-                    GlassPanel { width: (parent.width - 12) / 2; height: 150
+                    GlassPanel { width: (parent.width - 12) / 2; height: 186
                                  radius: 16; color: Qt.rgba(1,1,1,0.16)
                                  border.color: Qt.rgba(1,1,1,0.22)
-                        Column { x: 16; y: 14; width: parent.width - 32; spacing: 4
-                            Text { text: qsTr("AIR QUALITY MAP")
-                                   width: parent.width; elide: Text.ElideRight
-                                   color: Qt.rgba(1,1,1,0.65)
-                                   font.family: Theme.font; font.pixelSize: Theme.subhead
-                                   font.weight: Font.DemiBold }
-                            Text { color: "white"; font.family: Theme.font
-                                   width: parent.width; elide: Text.ElideRight
-                                   font.pixelSize: Theme.title3; font.weight: Font.DemiBold
-                                   text: win.place ? win.displayName(win.place) : "" }
-                            Text { width: parent.width; wrapMode: Text.Wrap
+                        Column { x: 12; y: 10; width: parent.width - 24
+                                 spacing: 6
+                            Row { width: parent.width; spacing: 6
+                                Text { text: qsTr("AIR QUALITY MAP")
+                                       width: parent.width - 72
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       elide: Text.ElideRight
+                                       color: Qt.rgba(1,1,1,0.65)
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.subhead
+                                       font.weight: Font.DemiBold }
+                                Rectangle { id: zoomOutBtn
+                                    width: 30; height: 22; radius: 7
+                                    color: Qt.rgba(0,0,0,0.28)
+                                    opacity: Weather.mapZoom > 3 ? 1 : 0.35
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Zoom map out")
+                                    Accessible.description:
+                                        Weather.mapZoom > 3 ? ""
+                                        : qsTr("Already at minimum zoom")
+                                    Accessible.onPressAction:
+                                        Weather.mapZoom = Weather.mapZoom - 1
+                                    Keys.onPressed: event => {
+                                        if (event.key === Qt.Key_Space
+                                                || event.key === Qt.Key_Return
+                                                || event.key === Qt.Key_Enter) {
+                                            Weather.mapZoom = Weather.mapZoom - 1
+                                            event.accepted = true } }
+                                    Rectangle { anchors.fill: parent
+                                        radius: 7; color: "transparent"
+                                        border.width: 2; border.color: "white"
+                                        visible: zoomOutBtn.activeFocus }
+                                    Text { anchors.centerIn: parent; text: "−"
+                                           color: "white"; font.family: Theme.font
+                                           font.pixelSize: 15
+                                           font.weight: Font.DemiBold }
+                                    MouseArea { anchors.fill: parent
+                                        onClicked: Weather.mapZoom
+                                                   = Weather.mapZoom - 1 } }
+                                Rectangle { id: zoomInBtn
+                                    width: 30; height: 22; radius: 7
+                                    color: Qt.rgba(0,0,0,0.28)
+                                    opacity: Weather.mapZoom < 16 ? 1 : 0.35
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Zoom map in")
+                                    Accessible.description:
+                                        Weather.mapZoom < 16 ? ""
+                                        : qsTr("Already at maximum zoom")
+                                    Accessible.onPressAction:
+                                        Weather.mapZoom = Weather.mapZoom + 1
+                                    Keys.onPressed: event => {
+                                        if (event.key === Qt.Key_Space
+                                                || event.key === Qt.Key_Return
+                                                || event.key === Qt.Key_Enter) {
+                                            Weather.mapZoom = Weather.mapZoom + 1
+                                            event.accepted = true } }
+                                    Rectangle { anchors.fill: parent
+                                        radius: 7; color: "transparent"
+                                        border.width: 2; border.color: "white"
+                                        visible: zoomInBtn.activeFocus }
+                                    Text { anchors.centerIn: parent; text: "+"
+                                           color: "white"; font.family: Theme.font
+                                           font.pixelSize: 15
+                                           font.weight: Font.DemiBold }
+                                    MouseArea { anchors.fill: parent
+                                        onClicked: Weather.mapZoom
+                                                   = Weather.mapZoom + 1 } } }
+                            Item { id: mapArea; width: parent.width
+                                   height: 112; clip: true
+                                   activeFocusOnTab: true
+                                   Accessible.role: Accessible.StaticText
+                                   Accessible.name: win.hasData
+                                       ? qsTr("Map of %1").arg(
+                                             win.displayName(win.place))
+                                       : qsTr("Map")
+                                   Accessible.description: win.hasData
+                                       ? Number(win.place.lat).toFixed(3)
+                                         + ", "
+                                         + Number(win.place.lon).toFixed(3)
+                                         + (win.place.aqi !== undefined
+                                            ? qsTr(" · US AQI ")
+                                              + win.place.aqi + " ("
+                                              + win.aqiWord(win.place.aqi)
+                                              + ")" : "")
+                                         + qsTr(" · zoom ")
+                                         + Weather.mapZoom
+                                         + qsTr(". Press plus or minus to zoom.")
+                                       : ""
+                                   Keys.onPressed: event => {
+                                       if (event.text === "+"
+                                               || event.text === "=") {
+                                           Weather.mapZoom
+                                               = Weather.mapZoom + 1
+                                           event.accepted = true
+                                       } else if (event.text === "-"
+                                                  || event.text === "_") {
+                                           Weather.mapZoom
+                                               = Weather.mapZoom - 1
+                                           event.accepted = true } }
+                                // Re-centre on place/resize, debounced
+                                // so a drag-resize is one tile request
+                                // set, not one per pixel.
+                                Timer { id: mapDebounce; interval: 200
+                                    onTriggered: {
+                                        if (win.hasData)
+                                            Weather.setMapView(
+                                                win.place.lat, win.place.lon,
+                                                Math.round(mapArea.width),
+                                                Math.round(mapArea.height)) } }
+                                Connections { target: win
+                                    function onPlaceChanged() {
+                                        mapDebounce.restart() }
+                                    function onHasDataChanged() {
+                                        mapDebounce.restart() } }
+                                Component.onCompleted: mapDebounce.restart()
+                                onWidthChanged: mapDebounce.restart()
+                                Rectangle { anchors.fill: parent; radius: 10
+                                    color: Qt.rgba(0,0,0,0.18) }
+                                Repeater { model: Weather.mapTiles
+                                    Image { required property var modelData
+                                        x: modelData.left; y: modelData.top
+                                        width: 256; height: 256
+                                        source: modelData.source
+                                        visible: modelData.ready
+                                        cache: false; asynchronous: true
+                                        smooth: true } }
+                                MouseArea { anchors.fill: parent
+                                    onDoubleClicked: Weather.mapZoom
+                                                     = Weather.mapZoom + 1 }
+                                // Place marker: AQI-coloured dot at
+                                // the exact centre, name/AQI chip.
+                                Rectangle { z: 2; width: 14; height: 14
+                                    radius: 7; anchors.centerIn: parent
+                                    color: win.hasData
+                                        ? win.aqiColor(win.place.aqi)
+                                        : Theme.accent
+                                    border.width: 2.5
+                                    border.color: "white" }
+                                Rectangle { z: 2; radius: 10; height: 20
+                                    width: mapChipText.implicitWidth + 16
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    y: parent.height / 2 - 34
+                                    color: Qt.rgba(0,0,0,0.55)
+                                    Text { id: mapChipText
+                                        anchors.centerIn: parent
+                                        color: "white"; font.family: Theme.font
+                                        font.pixelSize: Theme.subhead
+                                        font.weight: Font.DemiBold
+                                        text: win.hasData
+                                            ? win.displayName(win.place)
+                                              + (win.place.aqi !== undefined
+                                                 ? qsTr(" · AQI ")
+                                                   + win.place.aqi : "")
+                                            : "" } }
+                                Text { z: 2; anchors.centerIn: parent
+                                    visible: Weather.mapLoading
+                                             && !win.mapAnyReady()
+                                    color: Qt.rgba(1,1,1,0.85)
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.callout
+                                    text: qsTr("Loading map…") }
+                                Column { z: 3; x: 8; y: 8; spacing: 6
+                                    width: parent.width - 16
+                                    visible: Weather.mapNote.length > 0
+                                    Rectangle { radius: 8
+                                        width: Math.min(parent.width,
+                                            mapNoteText.implicitWidth + 16)
+                                        height: mapNoteText.implicitHeight + 12
+                                        color: Qt.rgba(0,0,0,0.55)
+                                        Text { id: mapNoteText; x: 8; y: 6
+                                            width: mapArea.width - 32
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 3
+                                            elide: Text.ElideRight
+                                            color: "white"
+                                            font.family: Theme.font
+                                            font.pixelSize: Theme.subhead
+                                            text: Weather.mapNote } }
+                                    Rectangle { id: mapRetryBtn
+                                        width: 64; height: 22; radius: 7
+                                        color: Qt.rgba(0,0,0,0.55)
+                                        activeFocusOnTab: true
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("Retry loading map tiles")
+                                        Accessible.onPressAction:
+                                            Weather.retryMap()
+                                        Keys.onPressed: event => {
+                                            if (event.key === Qt.Key_Space
+                                                    || event.key === Qt.Key_Return
+                                                    || event.key === Qt.Key_Enter) {
+                                                Weather.retryMap()
+                                                event.accepted = true } }
+                                        Rectangle { anchors.fill: parent
+                                            radius: 7; color: "transparent"
+                                            border.width: 2
+                                            border.color: "white"
+                                            visible: mapRetryBtn.activeFocus }
+                                        Text { anchors.centerIn: parent
+                                            text: qsTr("Retry")
+                                            color: "white"
+                                            font.family: Theme.font
+                                            font.pixelSize: Theme.subhead
+                                            font.weight: Font.DemiBold }
+                                        MouseArea { anchors.fill: parent
+                                            onClicked: Weather.retryMap() } } }
+                                Rectangle { z: 2; radius: 6; height: 16
+                                    width: mapAttrText.implicitWidth + 10
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 6
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 6
+                                    color: Qt.rgba(0,0,0,0.45)
+                                    Text { id: mapAttrText
+                                        anchors.centerIn: parent
+                                        color: "white"; font.family: Theme.font
+                                        font.pixelSize: 10
+                                        text: qsTr("© OpenStreetMap contributors") } }
+                                Rectangle { z: 4; anchors.fill: parent
+                                    radius: 10; color: "transparent"
+                                    border.width: 2; border.color: "white"
+                                    visible: mapArea.activeFocus } }
+                            Text { width: parent.width; elide: Text.ElideRight
                                    color: Qt.rgba(1,1,1,0.85)
-                                   font.family: Theme.font; font.pixelSize: Theme.callout
-                                   lineHeight: Theme.lineHeightBody5
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout
                                    text: win.hasData
-                                       ? Number(win.place.lat).toFixed(3) + ", "
+                                       ? Number(win.place.lat).toFixed(3)
+                                         + ", "
                                          + Number(win.place.lon).toFixed(3)
                                          + qsTr(" · elevation ")
-                                         + Math.round(win.place.elevation) + " m\n"
-                                         + qsTr("Map tiles are not bundled, so no map is drawn rather than a fake one.")
-                                       : "" } } } }
-
+                                         + Math.round(win.place.elevation)
+                                         + " m" : "" } } } }
                 // Hourly
                 GlassPanel { width: parent.width; radius: 16
                              color: Qt.rgba(1,1,1,0.16)
@@ -1587,7 +1820,7 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody5
-                           text: qsTr("Alerts: derived from Open-Meteo forecast thresholds (labelled, not official); US places also get official National Weather Service alerts (api.weather.gov). Severe alerts notify once via desktop notifications. Current location comes from GeoClue2 (the system location service) only — never guessed from your IP address; the place name for a fix is looked up from its coordinates via BigDataCloud.") }
+                           text: qsTr("Alerts: derived from Open-Meteo forecast thresholds (labelled, not official); US places also get official National Weather Service alerts (api.weather.gov). Severe alerts notify once via desktop notifications. Current location comes from GeoClue2 (the system location service) only — never guessed from your IP address; the place name for a fix is looked up from its coordinates via BigDataCloud. Map tiles are © OpenStreetMap contributors, fetched for the visible map only and cached on this device.") }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody5
