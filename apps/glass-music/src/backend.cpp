@@ -10,6 +10,7 @@
 #include <QMediaMetaData>
 #include <QMediaPlayer>
 #include <QRandomGenerator>
+#include <QSet>
 #include <QSettings>
 #include <QDesktopServices>
 #include <QDirIterator>
@@ -72,7 +73,7 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
     connect(m_player, &QMediaPlayer::seekableChanged, this,
             [this] { emit playbackChanged(); publishMpris(); });
     connect(m_player, &QMediaPlayer::metaDataChanged, this, [this] {
-        // Embedded tags, when the file has them, beat the filename.
+        // Player-reported tags, when present, beat the library row.
         const QMediaMetaData md = m_player->metaData();
         m_metaTitle = md.value(QMediaMetaData::Title).toString();
         m_metaAlbum = md.value(QMediaMetaData::AlbumTitle).toString();
@@ -125,8 +126,19 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
 QString MusicBackend::musicDir() const {
     return QStandardPaths::writableLocation(QStandardPaths::MusicLocation);
 }
+TrackTags::Tags MusicBackend::tagsFor(const QString& path, qint64 size,
+                                      qint64 modifiedMs) {
+    const auto cached = m_tagCache.constFind(path);
+    if (cached != m_tagCache.constEnd() && cached->size == size
+            && cached->modifiedMs == modifiedMs)
+        return cached->tags;
+    TrackTags::Tags tags = TrackTags::fromEmbedded(path);
+    m_tagCache.insert(path, CachedTags{size, modifiedMs, tags});
+    return tags;
+}
 void MusicBackend::rescan() {
     m_tracks.clear();
+    QSet<QString> scanned;
     QStringList exts{QStringLiteral("*.mp3"), QStringLiteral("*.flac"),
         QStringLiteral("*.ogg"), QStringLiteral("*.opus"), QStringLiteral("*.m4a"),
         QStringLiteral("*.wav"), QStringLiteral("*.aac")};
@@ -134,10 +146,11 @@ void MusicBackend::rescan() {
                     QDirIterator::Subdirectories);
     while (it.hasNext() && m_tracks.size() < 5000) {
         QString path = it.next(); QFileInfo fi(path);
-        // "Artist - Title" filename convention; anything else stays a
-        // plain title with an honest Unknown Artist. (Genre/composer
-        // below do come from embedded tags; title/artist/album tags
-        // are still only read for the playing track.)
+        scanned.insert(path);
+        // Filename/folder fallback facts, used per field only where
+        // the embedded tags (below) carry nothing: "Artist - Title"
+        // filename convention; anything else stays a plain title
+        // with an honest Unknown Artist, album = containing folder.
         QString base = fi.completeBaseName();
         // Strip a leading track number ("01. ", "01 - ", "1 ") so it is
         // never mistaken for the artist.
@@ -169,14 +182,19 @@ void MusicBackend::rescan() {
             if (parent != musicDir() && !parent.isEmpty())
                 artist = QFileInfo(parent).fileName();
         }
-        // Genre/composer from the file's embedded tags (seek-based,
-        // src/tracktags.*); untagged tracks honestly carry none and
-        // stay out of the Genres/Composers views.
-        const TrackTags::Tags tags = TrackTags::fromEmbedded(path);
+        // Embedded tags (seek-based, src/tracktags.*, cached by
+        // path+size+mtime): title/artist/album override the filename/
+        // folder fallback field by field, genre/composer group the
+        // Genres/Composers views; untagged tracks honestly carry no
+        // genre/composer and keep the fallback identity.
+        const TrackTags::Tags tags = tagsFor(
+            path, fi.size(), fi.lastModified().toMSecsSinceEpoch());
+        const TrackTags::Display display =
+            TrackTags::resolveDisplay(tags, title, artist, album);
         m_tracks << QVariantMap{
-            {QStringLiteral("title"), title},
-            {QStringLiteral("artist"), artist},
-            {QStringLiteral("album"), album},
+            {QStringLiteral("title"), display.title},
+            {QStringLiteral("artist"), display.artist},
+            {QStringLiteral("album"), display.album},
             {QStringLiteral("genre"),
              tags.genres.join(QStringLiteral(", "))},
             {QStringLiteral("genres"), tags.genres},
@@ -191,6 +209,13 @@ void MusicBackend::rescan() {
             {QStringLiteral("modified"), fi.lastModified().toString(QStringLiteral("yyyy-MM-dd"))},
             {QStringLiteral("modifiedEpoch"), fi.lastModified().toSecsSinceEpoch()},
             {QStringLiteral("favourite"), m_favourites.contains(path)}};
+    }
+    // Drop cache entries for files no longer scanned (deleted,
+    // moved, or past the cap) so the cache tracks the library.
+    for (auto cached = m_tagCache.begin();
+         cached != m_tagCache.end();) {
+        if (scanned.contains(cached.key())) ++cached;
+        else cached = m_tagCache.erase(cached);
     }
     if (m_tracks.size() >= 5000 && it.hasNext())
         m_error = QStringLiteral("Showing the first 5,000 tracks — this library is larger than Music can list yet.");
