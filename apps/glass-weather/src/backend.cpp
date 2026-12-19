@@ -1,8 +1,11 @@
 #include "backend.h"
 #include "placeorder.h"
+#include "summary.h"
 #include <algorithm>
 #include <functional>
+#include <QClipboard>
 #include <QDate>
+#include <QGuiApplication>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -595,6 +598,20 @@ bool WeatherBackend::renamePlace(int index, const QString& nickname) {
         return false;
     save();
     emit changed();
+    return true;
+}
+
+QString WeatherBackend::summaryText(int index) const {
+    if (index < 0 || index >= m_places.size()) return QString();
+    return weathersummary::summaryText(m_places.at(index).toMap(),
+                                       m_fahrenheit);
+}
+
+bool WeatherBackend::copySummary(int index) {
+    QString text = summaryText(index);
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (text.isEmpty() || !clip) return false;
+    clip->setText(text);
     return true;
 }
 
