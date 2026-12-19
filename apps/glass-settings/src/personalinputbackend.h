@@ -213,6 +213,19 @@
 //     first); the phone-side plugin must also be on. Handoff is
 //     file/link sharing to a paired device, not app-state
 //     handoff.
+//   AirPlay receiver             -> a systemd user service
+//     (glass-airplay) running UxPlay, the open-source AirPlay
+//     mirror/audio receiver. Allow-from maps to UxPlay's
+//     -restrict (only device IDs listed with allow lines in
+//     ~/.uxplayrc may connect; an empty list blocks everyone)
+//     vs no restriction (anyone on this network; UxPlay has no
+//     peer-to-peer mode, so there is no "Everyone" beyond the
+//     network). Require-password maps to -pin: a one-time PIN
+//     UxPlay prints to its terminal output, i.e. the service
+//     journal (journalctl --user -u glass-airplay). UxPlay is
+//     AUR-only on Arch, so enabling without it installed fails
+//     honestly; the unit file itself is the read-back store for
+//     the allow/PIN choices while the receiver is off.
 //   Warranty                     -> proof-of-purchase files the
 //     user adds are copied to ~/Documents/Vision Care/ and read
 //     back for the coverage row (no Vision Care cover record
