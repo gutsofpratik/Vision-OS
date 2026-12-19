@@ -85,6 +85,13 @@ Item {
             // the identical Math.max over both implicit widths).
             readonly property real _btnWidth: Math.max(96,
                 cancelBtn.implicitWidth, confirmBtn.implicitWidth)
+            // Panel clamp cached (shadow + panel bindings each
+            // re-ran the same Math.min/max on window resize).
+            readonly property real _panelW:
+                Math.max(200, Math.min(400, root.width - 40))
+            readonly property real _panelH:
+                Math.min(col.implicitHeight + 44,
+                         Math.max(160, root.height - 40))
 
             Rectangle { anchors.fill: parent; color: Theme.backdrop
                         opacity: root._shown && surface._entered ? 1 : 0
@@ -97,9 +104,8 @@ Item {
             Rectangle {
                 id: panel
                 anchors.centerIn: parent
-                width: Math.max(200, Math.min(400, root.width - 40))
-                height: Math.min(col.implicitHeight + 44,
-                                 Math.max(160, root.height - 40)); radius: Theme.radiusDialog
+                width: surface._panelW
+                height: surface._panelH; radius: Theme.radiusDialog
                 color: root.panelColor
                 border.color: Theme.hairline; border.width: 1
                 opacity: root._shown && surface._entered ? 1 : 0

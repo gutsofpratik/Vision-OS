@@ -24,36 +24,42 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     // Keyboard: Tab-focusable, Space/Return activate, inset focus ring.
     activeFocusOnTab: true
-    Keys.onSpacePressed: root.clicked()
     // Arrow nav (mac sidebar): Up/Down move + select sibling row,
     // Home/End jump; clamped, no wrap. Siblings found via marker
     // so section headers/dividers in the same Column are skipped.
-    function _siblings() {
-        var out = []
-        if (!root.parent) return out
+    // Single pass, no sibling array alloc per arrow key: track
+    // first/last/prev/next visible sidebar rows around root.
+    function _move(dir) {
+        if (!root.parent) return
+        var first = null, last = null, prev = null, next = null
+        var seenSelf = false
         for (var i = 0; i < root.parent.children.length; ++i) {
             var c = root.parent.children[i]
-            if (c.isSidebarItem && c.visible) out.push(c)
+            if (!c.isSidebarItem || !c.visible) continue
+            if (!first) first = c
+            last = c
+            if (c === root) seenSelf = true
+            else if (!seenSelf) prev = c
+            else if (!next) next = c
         }
-        return out
+        var target = dir === 0 ? first : dir === 2 ? last
+                   : dir < 0 ? prev : next
+        if (target && target !== root) {
+            target.forceActiveFocus(); target.clicked()
+        }
     }
-    function _move(dir) {
-        var sibs = root._siblings(), idx = sibs.indexOf(root)
-        var next = dir === 0 ? sibs[0]
-                 : dir === 2 ? sibs[sibs.length - 1]
-                 : sibs[idx + dir]
-        if (next && next !== root) { next.forceActiveFocus(); next.clicked() }
-    }
-    Keys.onUpPressed: root._move(-1)
-    Keys.onDownPressed: root._move(1)
+    // One key handler (was five).
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Home) root._move(0)
+        if (event.key === Qt.Key_Up) root._move(-1)
+        else if (event.key === Qt.Key_Down) root._move(1)
+        else if (event.key === Qt.Key_Home) root._move(0)
         else if (event.key === Qt.Key_End) root._move(2)
+        else if (event.key === Qt.Key_Space
+                 || event.key === Qt.Key_Return
+                 || event.key === Qt.Key_Enter) root.clicked()
         else return
         event.accepted = true
     }
-    Keys.onReturnPressed: root.clicked()
-    Keys.onEnterPressed: root.clicked()
     // Focus ring direct rect: Loader creation on focus added a
     // frame of latency to keyboard navigation for one rectangle.
     Rectangle { anchors.fill: parent; visible: root.activeFocus

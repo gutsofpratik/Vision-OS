@@ -83,12 +83,28 @@ Item {
         : 10 + Math.max(0, Math.min(1,
               (slider._display - slider.from) / slider._range))
               * slider._trackW
-    // Cached a11y string: _format (toFixed + concat) ran on every
-    // drag tick even when the rounded text was unchanged.
+    // Cached a11y string, gated numerically: _format (toFixed +
+    // concat) ran on every drag tick even when the rounded text
+    // was unchanged. Compare the rounded shown value as a number
+    // (sign-aware, matching toFixed's half-away-from-zero) and
+    // only format when it actually moves.
     property string _a11yText: ""
+    property real _a11yShown: NaN
+    readonly property real _decFactor: Math.pow(10, slider.decimals)
     function _format(v) {
         var shown = slider._percent ? v * 100 : v
         return shown.toFixed(slider.decimals) + slider.suffix
+    }
+    function _refreshA11y() {
+        var shown = slider._percent ? slider.value * 100 : slider.value
+        var rounded = (shown < 0 ? -1 : 1)
+            * Math.round(Math.abs(shown) * slider._decFactor)
+        // -0 formats as "-0" but === 0: sign sentinel for zero.
+        var key = rounded === 0 ? (shown < 0 ? -0.5 : 0.5) : rounded
+        if (key === slider._a11yShown)
+            return
+        slider._a11yShown = key
+        slider._a11yText = slider._format(slider.value)
     }
     function _setValue(v, fromDrag) {
         v = Math.max(slider.from, Math.min(slider.to, v))
@@ -104,11 +120,14 @@ Item {
     }
     // Suffix/decimals are part of the cached string: refresh it
     // when they change, not only when the value moves.
-    onSuffixChanged: slider._a11yText = slider._format(slider.value)
-    onDecimalsChanged: slider._a11yText = slider._format(slider.value)
+    onSuffixChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
+    // Range flips the percent gate: refresh the cached text too
+    // (it used to stay stale until the next value change).
+    onFromChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
+    onToChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
+    onDecimalsChanged: { slider._a11yShown = NaN; slider._refreshA11y() }
     onValueChanged: {
-        var t = slider._format(slider.value)
-        if (t !== slider._a11yText) slider._a11yText = t
+        slider._refreshA11y()
         if (!slider._dragging
                 && Math.abs(slider._spring.target - slider.value) > 1e-9)
             slider._spring.setTarget(slider.value)
@@ -133,7 +152,7 @@ Item {
     }
     onDetentsChanged: slider._syncDetents()
     Component.onCompleted: {
-        slider._a11yText = slider._format(slider.value)
+        slider._refreshA11y()
         slider._syncDetents()
         slider._spring.jumpTo(slider.value)
         slider._thumbScale.jumpTo(1)
@@ -303,11 +322,14 @@ Item {
         }
         slider._setValue(v, true)
     }
-    Keys.onLeftPressed: if (slider.enabled) slider._setValue(slider.value - slider._step, false)
-    Keys.onRightPressed: if (slider.enabled) slider._setValue(slider.value + slider._step, false)
+    // One key handler (was three).
     Keys.onPressed: event => {
         if (!slider.enabled) return // focus can outlive enabled
-        if (event.key === Qt.Key_PageUp)
+        if (event.key === Qt.Key_Left)
+            slider._setValue(slider.value - slider._step, false)
+        else if (event.key === Qt.Key_Right)
+            slider._setValue(slider.value + slider._step, false)
+        else if (event.key === Qt.Key_PageUp)
             slider._setValue(slider.value + slider._step * 10, false)
         else if (event.key === Qt.Key_PageDown)
             slider._setValue(slider.value - slider._step * 10, false)

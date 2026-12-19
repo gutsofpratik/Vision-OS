@@ -22,18 +22,27 @@ Item {
     }
     function _moveRow(dir) {
         if (!root.parent) return
-        var rows = []
+        // Single pass, no row array alloc per arrow key.
+        var prev = null, next = null, seenSelf = false
         for (var i = 0; i < root.parent.children.length; ++i) {
             var c = root.parent.children[i]
-            if (c.isSettingsRow && c.visible) rows.push(c)
+            if (!c.isSettingsRow || !c.visible) continue
+            if (c === root) seenSelf = true
+            else if (!seenSelf) prev = c
+            else if (!next) { next = c; break }
         }
-        var next = rows[rows.indexOf(root) + dir]
-        if (!next) return
-        var target = next._firstFocusable(next)
+        var row = dir < 0 ? prev : next
+        if (!row) return
+        var target = row._firstFocusable(row)
         if (target) target.forceActiveFocus()
     }
-    Keys.onUpPressed: root._moveRow(-1)
-    Keys.onDownPressed: root._moveRow(1)
+    // One key handler (was two).
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Up) root._moveRow(-1)
+        else if (event.key === Qt.Key_Down) root._moveRow(1)
+        else return
+        event.accepted = true
+    }
     width: parent ? parent.width : 520
     implicitHeight: root._hasDetail ? Theme.rowHeightDetail : Theme.rowHeight
     // Label/detail anchored directly (no Column layout object per

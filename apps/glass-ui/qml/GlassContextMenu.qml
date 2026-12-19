@@ -55,6 +55,10 @@ Item {
         // 268px Calculator window (reference menu is ~60% of it).
         let glyph = false, labelled = false
         let w = 0, h = 12
+        // Type-select first letters cached in the same walk: the
+        // key handler used to charAt+toLowerCase every label on
+        // every keystroke.
+        const firsts = []
         for (let i = 0; i < model.length; ++i) {
             const e = model[i]
             h += (e && e.separator) ? 9 : rowHeight
@@ -62,6 +66,7 @@ Item {
             if (e.glyph) glyph = true
             if (!e.label) continue
             labelled = true
+            firsts[i] = e.label.charAt(0).toLowerCase()
             let need = 26 + e.label.length * 7.2 + 16
             const tail = e.shortcut !== undefined ? String(e.shortcut)
                        : (e.enabled === false && e.why !== undefined
@@ -74,7 +79,7 @@ Item {
         // adding 28 to the floored width widened short menus.
         w = Math.max(150, w)
         return { hasGlyph: glyph, width: Math.min(Math.ceil(w), 368),
-                 height: h }
+                 height: h, firsts: firsts }
     }
     // Panel geometry lives on root so the panel tree itself can be
     // Loader-built on first open (below) and destroyed after exit.
@@ -112,9 +117,10 @@ Item {
         return !!e && !e.separator && e.enabled !== false
     }
     function move(dir) {
+        const len = root.model.length
         let i = root.currentIndex
-        for (let n = 0; n < root.model.length; ++n) {
-            i = (i + dir + root.model.length) % root.model.length
+        for (let n = 0; n < len; ++n) {
+            i = (i + dir + len) % len
             if (root.entryEnabled(i)) { root.currentIndex = i; return }
         }
     }
@@ -126,24 +132,29 @@ Item {
     }
 
     focus: root._shown
-    Keys.onEscapePressed: root.close()
-    Keys.onUpPressed: root.move(-1)
-    Keys.onDownPressed: root.move(1)
-    Keys.onReturnPressed: root.activate(root.currentIndex)
-    Keys.onEnterPressed: root.activate(root.currentIndex)
-    Keys.onSpacePressed: root.activate(root.currentIndex)
+    // One key handler (was six): Space must be claimed here before
+    // the type-select branch below sees its " " text.
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Home) {
+        if (event.key === Qt.Key_Escape) {
+            root.close(); event.accepted = true
+        } else if (event.key === Qt.Key_Up) {
+            root.move(-1); event.accepted = true
+        } else if (event.key === Qt.Key_Down) {
+            root.move(1); event.accepted = true
+        } else if (event.key === Qt.Key_Return
+                   || event.key === Qt.Key_Enter
+                   || event.key === Qt.Key_Space) {
+            root.activate(root.currentIndex); event.accepted = true
+        } else if (event.key === Qt.Key_Home) {
             root.currentIndex = -1; root.move(1); event.accepted = true
         } else if (event.key === Qt.Key_End) {
             root.currentIndex = 0; root.move(-1); event.accepted = true
         } else if (event.text.length === 1) { // type-select
             const ch = event.text.toLowerCase()
+            const firsts = root._metrics.firsts
             for (let n = 1; n <= root.model.length; ++n) {
                 const i = (root.currentIndex + n) % root.model.length
-                const e = root.model[i]
-                if (root.entryEnabled(i) && e.label
-                        && e.label.charAt(0).toLowerCase() === ch) {
+                if (root.entryEnabled(i) && firsts[i] === ch) {
                     root.currentIndex = i; break
                 }
             }
@@ -215,17 +226,28 @@ Item {
                         row.modelData.label !== undefined
                         ? String(row.modelData.label) : ""
                     readonly property bool _danger: !!row.modelData.danger
+                    readonly property bool _checked: !!row.modelData.checked
+                    readonly property string _glyph:
+                        row.modelData.glyph !== undefined
+                        ? String(row.modelData.glyph) : ""
+                    readonly property bool _hasShortcut:
+                        row.modelData.shortcut !== undefined
+                    readonly property bool _hasWhy:
+                        row.modelData.why !== undefined
+                    readonly property string _shortcutText: row._hasShortcut
+                        ? String(row.modelData.shortcut) : ""
+                    readonly property string _whyText: row._hasWhy
+                        ? String(row.modelData.why) : ""
                     height: row._sep ? 9 : root.rowHeight
-                    readonly property bool enabledRow: root.entryEnabled(row.index)
+                    // From modelData directly: entryEnabled(index)
+                    // re-walked root.model[row.index] per row.
+                    readonly property bool enabledRow: !row._sep
+                        && row.modelData.enabled !== false
                     readonly property string tail: row.enabledRow
-                        ? (row.modelData.shortcut !== undefined
-                           ? String(row.modelData.shortcut) : "")
-                        : (row.modelData.why !== undefined
-                           ? String(row.modelData.why) : "")
+                        ? row._shortcutText : row._whyText
                     readonly property bool hasTail: !row._sep
-                        && (row.modelData.shortcut !== undefined
-                            || (!row.enabledRow
-                                && row.modelData.why !== undefined))
+                        && (row._hasShortcut
+                            || (!row.enabledRow && row._hasWhy))
                     // Row parts that most rows never show (separator,
                     // checkmark, glyph, shortcut tail) are Loader-
                     // built only for rows that actually have them:
@@ -250,7 +272,7 @@ Item {
                         color: Theme.accent
                     }
                     Loader { // checkmark, drawn never unicode
-                        active: !!row.modelData.checked
+                        active: row._checked
                         x: 6; width: 14; height: 14
                         anchors.verticalCenter: parent.verticalCenter
                         sourceComponent: GlassIcon {
@@ -265,8 +287,7 @@ Item {
                         x: 26; width: 24
                         anchors.verticalCenter: parent.verticalCenter
                         sourceComponent: Text {
-                            text: row.modelData.glyph !== undefined
-                                  ? String(row.modelData.glyph) : ""
+                            text: row._glyph
                             font.family: Theme.font
                             font.pixelSize: Theme.subhead
                             opacity: row.enabledRow ? 1 : 0.6

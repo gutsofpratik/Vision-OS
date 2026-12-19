@@ -91,12 +91,17 @@ Row {
             id: dot
             required property var modelData
             required property int index
+            // Fields cached once: colour/glyph/name bindings used
+            // to re-walk modelData on every window-active flip.
+            readonly property string _c: dot.modelData.c
+            readonly property string _g: dot.modelData.g
+            readonly property string _name: dot.modelData.name
             readonly property bool dotEnabled: dot.index !== 2 || root.zoomEnabled
             readonly property bool _glyphOn: (root.clusterHover
                         || dot.activeFocus) && root.windowActive
                         && dot.dotEnabled
             width: 12; height: 12; radius: 6
-            color: root.windowActive && dot.dotEnabled ? dot.modelData.c : Theme.off
+            color: root.windowActive && dot.dotEnabled ? dot._c : Theme.off
             border.color: Theme.hairline; border.width: 1
             scale: area.pressed && dot.dotEnabled && !Theme.reduceMotion ? 0.88 : 1
             Behavior on scale { enabled: !Theme.reduceMotion
@@ -118,7 +123,7 @@ Row {
             // Glyph text built only on cluster hover / focus.
             Loader { anchors.centerIn: parent
                    active: dot._glyphOn
-                   sourceComponent: Text { text: dot.modelData.g
+                   sourceComponent: Text { text: dot._g
                    color: Qt.rgba(0, 0, 0, 0.55)
                    font.family: Theme.font; font.pixelSize: 9; font.bold: true } }
             MouseArea { id: area; anchors.fill: parent // no hoverEnabled: containsMouse unused, cluster HoverHandler owns hover
@@ -136,7 +141,7 @@ Row {
                 } }
             Accessible.role: Accessible.Button
             Accessible.focusable: dot.dotEnabled
-            Accessible.name: dot.modelData.name
+            Accessible.name: dot._name
             Accessible.onPressAction: if (dot.dotEnabled)
                 root.activate(dot.index)
         }

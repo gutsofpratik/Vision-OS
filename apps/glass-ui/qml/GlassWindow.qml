@@ -541,26 +541,31 @@ Window {
                 delegate: Item {
                     required property var modelData
                     required property int index
+                    // Fields cached once (modelData walks per
+                    // canUndo flip while typing).
+                    readonly property string _icon: modelData.icon
+                    readonly property string _label: modelData.label
+                    readonly property string _act: modelData.act
                     readonly property bool on: index === 0 ? win.canBack
                                              : index === 1 ? win.canUndo
                                                            : win.canRedo
                     width: 28; height: 24
                     function activate() {
-                        if (modelData.act === "back") win.backRequested()
-                        else if (modelData.act === "undo") win.undoRequested()
+                        if (_act === "back") win.backRequested()
+                        else if (_act === "undo") win.undoRequested()
                         else win.redoRequested() }
                     scale: ctlArea.pressed && on && !Theme.reduceMotion
                            ? Theme.pressScaleIcon : 1
                     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs } }
                     GlassIcon { anchors.centerIn: parent; width: 17; height: 17
-                                name: modelData.icon
+                                name: _icon
                                 color: on ? Theme.text : Theme.muted }
                     MouseArea { id: ctlArea; anchors.fill: parent
                                 enabled: on
                                 onClicked: parent.activate() }
                     Accessible.role: Accessible.Button
-                    Accessible.name: modelData.label
+                    Accessible.name: _label
                     Accessible.onPressAction: if (on) activate()
                 }
             }

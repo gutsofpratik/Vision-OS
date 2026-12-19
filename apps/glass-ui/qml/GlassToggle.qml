@@ -163,8 +163,13 @@ Rectangle {
             toggle._spring.setTarget(toggle.on ? 1 : 0)
         }
     }
-    Keys.onSpacePressed: if (toggle.enabled) toggle._commit(!toggle.on)
-    Keys.onReturnPressed: if (toggle.enabled) toggle._commit(!toggle.on)
+    // One key handler (was two).
+    Keys.onPressed: event => {
+        if (!toggle.enabled) return
+        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return) {
+            toggle._commit(!toggle.on); event.accepted = true
+        }
+    }
     function stepForTest(dtMs) {
         toggle._spring.stepForTest(dtMs)
         toggle._knobW.stepForTest(dtMs)

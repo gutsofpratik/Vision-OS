@@ -37,6 +37,7 @@ Item {
             : name
     readonly property string _glyph: IconMap.map[_effectiveName] || ""
     readonly property bool known: _visionOriginal || _glyph.length > 0
+    readonly property bool _hasName: name.length > 0
     // One box measure shared by weight choice + raster size (both
     // used to re-run Math.max(width, height) per resize tick).
     readonly property real _box: Math.max(width, height)
@@ -53,7 +54,7 @@ Item {
     // recycle, and the old pair warned on every rebind.
     property string _warnedName: ""
     function _warnUnknown() {
-        if (name.length > 0 && !known && _warnedName !== name) {
+        if (_hasName && !known && _warnedName !== name) {
             _warnedName = name
             console.warn("GlassIcon: unknown icon name", name,
                          "- add it to assets/system-icons/phosphor/manifest.json")
@@ -101,7 +102,7 @@ Item {
     // for every known icon too.
     Loader {
         anchors.fill: parent
-        active: !root.known && root.name.length > 0
+        active: !root.known && root._hasName
         sourceComponent: Rectangle {
             color: "transparent"
             border.color: "#ff00ff"; border.width: 2

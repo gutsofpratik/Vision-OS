@@ -79,6 +79,8 @@ QtObject {
         var target = spring.target
         var x0 = spring.value - target
         var v0 = spring.velocity
+        var epsilon = spring.epsilon
+        var epsVel = spring._epsVel
         var x, vel
         if (spring._critical) {
             // Critically damped (all chrome): x=(A+Bt)e^-wt.
@@ -104,8 +106,7 @@ QtObject {
             vel = decay * ((k * wd - spring._zw * x0) * cos
                            - (x0 * wd + spring._zw * k) * sin)
         }
-        if (Math.abs(x) <= spring.epsilon
-                && Math.abs(vel) <= spring._epsVel) {
+        if (Math.abs(x) <= epsilon && Math.abs(vel) <= epsVel) {
             spring.velocity = 0
             spring.value = target   // land pixel-exact
             spring._running = false

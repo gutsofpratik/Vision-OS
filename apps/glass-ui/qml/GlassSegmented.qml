@@ -184,13 +184,16 @@ Rectangle {
         }
         // Old/new cells change weight/opacity/width; the cell right
         // of each changes separator visibility. Nothing else moves.
-        var touched = [prev, prev + 1, seg._index, seg._index + 1]
-        for (var t = 0; t < touched.length; ++t) {
-            var i = touched[t]
-            if (i >= 0 && i < seg._count
-                    && touched.indexOf(i) === t)
-                seg._syncCell(i)
-        }
+        // Unrolled (was an array alloc + indexOf dedupe per move);
+        // _syncCell writes are guarded, so an overlap re-sync is
+        // already a no-op and needs no dedupe bookkeeping.
+        if (prev >= 0 && prev < seg._count) seg._syncCell(prev)
+        if (prev + 1 >= 0 && prev + 1 < seg._count
+                && prev + 1 !== seg._index) seg._syncCell(prev + 1)
+        if (seg._index >= 0 && seg._index < seg._count)
+            seg._syncCell(seg._index)
+        if (seg._index + 1 >= 0 && seg._index + 1 < seg._count
+                && seg._index + 1 !== prev) seg._syncCell(seg._index + 1)
         // Natural width is a max over cached cell widths: rescan
         // the numbers only, no label rewrites or re-measures.
         var natural = 92
@@ -245,7 +248,10 @@ Rectangle {
     // so a theme flip used to restyle every segmented for nothing).
     Connections {
         target: Theme
-        function onDarkChanged() { if (!seg.enabled) seg._syncCells() }
+        // Enabled segmented alphas are appearance-invariant: don't
+        // even deliver the signal while enabled (the common case).
+        enabled: !seg.enabled
+        function onDarkChanged() { seg._syncCells() }
     }
 
     Rectangle { // hover / pressed wash under the pill
@@ -385,7 +391,14 @@ Rectangle {
                     return
                 }
                 // Snap to nearest segment centre; commit if changed.
+                // Equal widths: nearest centre is arithmetic (same
+                // floor as _indexAt, clamped), no delegate walk.
                 var centre = pill.x + pill.width / 2
+                if (seg.equalWidths && seg._cellWidth > 0) {
+                    seg._select(Math.max(0, Math.min(seg._count - 1,
+                        Math.floor((centre - 4) / seg._cellWidth))))
+                    return
+                }
                 var best = seg._index
                 var bestDist = 1e9
                 for (var i = 0; i < seg._count; ++i) {
@@ -429,12 +442,13 @@ Rectangle {
             seg._select(Math.max(0, Math.min(seg._count - 1,
                                              seg._index + dir)))
     }
-    Keys.onLeftPressed: seg._step(-1)
-    Keys.onUpPressed: seg._step(-1)
-    Keys.onRightPressed: seg._step(1)
-    Keys.onDownPressed: seg._step(1)
+    // One key handler (was five).
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Home)
+        if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
+            seg._step(-1)
+        else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
+            seg._step(1)
+        else if (event.key === Qt.Key_Home)
             seg._select(0)
         else if (event.key === Qt.Key_End)
             seg._select(seg._count - 1)

@@ -98,9 +98,11 @@ Item {
                    font.pixelSize: Theme.title3; font.bold: true }
             Item { id: contentHolder
                    width: parent.width
-                   height: parent.height
-                           - (root._hasTitle
-                              ? sheetTitle.implicitHeight + 12 : 0) }
+                   // Title space cached on the title itself: the
+                   // height binding re-ran the ternary per resize.
+                   readonly property real _titleSpace:
+                       root._hasTitle ? sheetTitle.implicitHeight + 12 : 0
+                   height: parent.height - _titleSpace }
         }
     }
 }
