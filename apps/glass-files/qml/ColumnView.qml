@@ -277,7 +277,7 @@ Item {
                                 column.colIndex, entryRow.modelData,
                                 0, entryRow.index)
                             border.width: folderDrop.containsDrag ? 2 : 0
-                            border.color: Theme.accentText
+                            border.color: Theme.focusRing
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                             opacity: dragHandler.active ? 0.55 : 1

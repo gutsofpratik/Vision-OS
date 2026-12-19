@@ -24,6 +24,7 @@
 #include <QStandardPaths>
 #include <QTextBlock>
 #include <QTextBlockFormat>
+#include <QtQuick/qquicktextdocument.h>
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTextDocument>
@@ -3964,4 +3965,38 @@ void NotesBackend::formatSelection(QObject* document, int selStart,
 
 QString NotesBackend::initialState() const {
     return QString::fromLocal8Bit(qgetenv("GLASS_NOTES_STATE"));
+}
+
+// TextEdit has no lineHeight property in QML (assigning one is a
+// fatal load error -- the window never opens). Leading lives on
+// the document's block formats instead: merge the proportional
+// factor into every block that lacks it. No-op when already set,
+// so calling this on every text change neither pollutes the undo
+// stack nor flips the modified flag; a fresh paragraph inherits
+// its predecessor's block format, paste/load are the cases caught.
+void NotesBackend::applyLineHeight(QObject* document, qreal factor) {
+    auto* quickDoc = qobject_cast<QQuickTextDocument*>(document);
+    if (!quickDoc || !quickDoc->textDocument() || factor <= 0) return;
+    QTextDocument* doc = quickDoc->textDocument();
+    bool needed = false;
+    for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
+        const QTextBlockFormat f = b.blockFormat();
+        if (f.lineHeightType() != QTextBlockFormat::ProportionalHeight
+            || qAbs(f.lineHeight() - factor * 100.0) > 0.5) {
+            needed = true; break;
+        }
+    }
+    if (!needed) return;
+    const bool wasModified = doc->isModified();
+    QTextCursor cursor(doc);
+    cursor.beginEditBlock();
+    for (QTextBlock b = doc->begin(); b.isValid(); b = b.next()) {
+        QTextBlockFormat fmt;
+        fmt.setLineHeight(factor * 100.0,
+                          QTextBlockFormat::ProportionalHeight);
+        QTextCursor bc(b);
+        bc.mergeBlockFormat(fmt);
+    }
+    cursor.endEditBlock();
+    doc->setModified(wasModified);
 }

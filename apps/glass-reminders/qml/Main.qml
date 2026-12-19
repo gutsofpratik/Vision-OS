@@ -23,7 +23,7 @@ GlassWindow {
         return item ? item.Accessible.role : Accessible.NoRole
         // qmllint enable plugin
     }
-    width: 1040; height: 680; minimumWidth: 960; minimumHeight: 580
+    width: 1040; height: 680; minimumWidth: 860; minimumHeight: 540
     visible: true; title: qsTr("Reminders")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -733,7 +733,7 @@ GlassWindow {
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         border.width: chip.activeFocus ? 1 : 1
         border.color: chip.activeFocus ? Theme.focusRing
-                      : chip.chosen ? Theme.accentText : Theme.hairline
+                      : chip.chosen ? Theme.focusRing : Theme.hairline
         Keys.onSpacePressed: chip.picked()
         Keys.onReturnPressed: chip.picked()
         Keys.onEnterPressed: chip.picked()
@@ -822,7 +822,7 @@ GlassWindow {
                                 Rectangle {
                                     id: smartCard
                                     required property var modelData
-                                    width: (sideCol.width - 8) / 2; height: 62
+                                    width: (sideCol.width - 8) / 2; height: 54
                                     radius: Theme.radiusCard
                                     border.width: smartCard.activeFocus ? 1 : 0
                                     border.color: Theme.focusRing
@@ -838,7 +838,7 @@ GlassWindow {
                                     color: smartArea.pressed
                                         ? Theme.sidebarSelectionHover
                                         : win.mode === modelData.id
-                                        ? Theme.selection
+                                        ? Theme.sidebarSelectionHover
                                         : smartArea.containsMouse ? Theme.hover
                                                                   : Theme.grouped
                                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -862,7 +862,7 @@ GlassWindow {
                                            anchors.topMargin: 8
                                            text: win.countFor(smartCard.modelData.id)
                                            color: Theme.text; font.family: Theme.font
-                                           font.pixelSize: Theme.title2
+                                           font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
                                     Text { anchors.left: parent.left
                                            anchors.leftMargin: 10
@@ -1024,7 +1024,7 @@ GlassWindow {
                                                 : win.editListColor === modelData
                                                 ? Theme.text
                                                 : swatchArea.containsMouse
-                                                  ? Theme.accentText : Theme.hairline
+                                                  ? Theme.focusRing : Theme.hairline
                                             border.width: listSwatch.activeFocus
                                                 || win.editListColor === modelData
                                                 || swatchArea.containsMouse ? 2 : 1
@@ -1224,7 +1224,7 @@ GlassWindow {
                                                 : win.smartColor === modelData
                                                 ? Theme.text
                                                 : smartSwatchArea.containsMouse
-                                                  ? Theme.accentText : Theme.hairline
+                                                  ? Theme.focusRing : Theme.hairline
                                             border.width: smartSwatch.activeFocus
                                                 || win.smartColor === modelData
                                                 || smartSwatchArea.containsMouse

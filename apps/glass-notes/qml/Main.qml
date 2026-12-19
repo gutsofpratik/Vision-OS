@@ -16,7 +16,12 @@ import GlassNotes
 GlassWindow {
     id: win
     width: 1120; height: 720
-    minimumWidth: 960; minimumHeight: 580
+    minimumWidth: 880; minimumHeight: 540
+    // Notes is yellow end-to-end (mac grammar), not system blue:
+    // sidebar icon/label, chips, caret and selection all follow.
+    readonly property color notesAccent: Theme.dark ? "#ffd60a" : "#8a5a00"
+    readonly property color notesSelection: Theme.dark
+        ? Qt.rgba(1, 0.84, 0.04, 0.32) : Qt.rgba(1, 0.84, 0.04, 0.45)
     visible: true; title: qsTr("Notes")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -530,7 +535,7 @@ GlassWindow {
         Accessible.onPressAction: if (tb.enabledBtn) tb.clicked()
     }
 
-    // Sidebar row: accent-tint selection pill, blue text when selected.
+    // Sidebar row: quiet selection pill, yellow icon/label selected.
     component SideRow: Rectangle {
         id: sr
         property string label: ""; property string icon: ""
@@ -553,7 +558,7 @@ GlassWindow {
         GlassIcon { visible: sr.icon.length > 0; name: sr.icon
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            width: 16; height: 16; color: Theme.accentText }
+            width: 16; height: 16; color: win.notesAccent }
         Text { anchors.left: parent.left
                anchors.leftMargin: sr.icon.length > 0 ? 32 : 10
                anchors.right: parent.right
@@ -561,7 +566,7 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: sr.label
-               color: Theme.text
+               color: sr.selected ? win.notesAccent : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: sr.selected ? Font.DemiBold : Font.Normal }
         Text { id: badgeText
@@ -609,7 +614,7 @@ GlassWindow {
                width: Math.min(implicitWidth, 236)
                elide: Text.ElideRight
                text: chip.label
-               color: chip.chosen ? Theme.accentText : Theme.text
+               color: chip.chosen ? win.notesAccent : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: chip.chosen ? Font.DemiBold : Font.Normal }
         MouseArea { id: chipArea; anchors.fill: parent
@@ -2159,13 +2164,20 @@ GlassWindow {
                                height: Math.max(noteBody.implicitHeight, 320)
                             TextEdit { id: noteBody; anchors.fill: parent
                                 color: Theme.text; font.family: Theme.font
-                                font.pixelSize: 14; lineHeight: 1.4
+                                font.pixelSize: 14
                                 textFormat: TextEdit.RichText
+                                Component.onCompleted:
+                                    Notes.applyLineHeight(textDocument, 1.4)
+                                cursorDelegate: Rectangle {
+                                    width: 2; color: win.notesAccent
+                                    visible: noteBody.activeFocus }
                                 wrapMode: TextEdit.Wrap
                                 selectByMouse: true
-                                selectionColor: Theme.selection
+                                selectionColor: win.notesSelection
                                 selectedTextColor: Theme.text
-                                onTextChanged: win.queueSave()
+                                onTextChanged: {
+                                    Notes.applyLineHeight(textDocument, 1.4)
+                                    win.queueSave() }
                                 onCursorRectangleChanged: {
                                     var y = cursorRectangle.y
                                     if (y < editScroll.contentY)

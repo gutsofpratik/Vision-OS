@@ -14,7 +14,7 @@ import GlassCalendar
 GlassWindow {
     id: win
     width: 1120; height: 740
-    minimumWidth: 1040; minimumHeight: 620
+    minimumWidth: 880; minimumHeight: 560
     visible: true; title: qsTr("Calendar")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -1106,7 +1106,7 @@ GlassWindow {
                         width: 20; height: 20; radius: 10
                         border.width: win.selected === md.modelData.date
                                       ? 2 : 0
-                        border.color: Theme.accentText
+                        border.color: win.calRed
                         color: md.modelData.isToday ? win.calRed
                              : (win.selected === md.modelData.date
                                 ? Theme.selection
@@ -1123,7 +1123,7 @@ GlassWindow {
                     Rectangle { width: 4; height: 4; radius: 2
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom; anchors.bottomMargin: 0
-                        color: Theme.accentText
+                        color: Theme.muted
                         visible: win.dayEvents(md.modelData.date, win.rev).length > 0
                                  && !md.modelData.isToday }
                     MouseArea { id: mdArea; anchors.fill: parent
@@ -1269,7 +1269,7 @@ GlassWindow {
                                             border.color: rsvpBtn.activeFocus
                                                           ? (rsvpBtn.chosen
                                                              ? Theme.accentInk
-                                                             : Theme.accentText)
+                                                             : win.calRedText)
                                                           : Theme.hairline
                                             border.width: rsvpBtn.activeFocus
                                                           ? 1 : 1
@@ -1503,7 +1503,7 @@ GlassWindow {
                         GlassIcon { name: "check"; width: 12; height: 12
                             anchors.right: parent.right; anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            color: Theme.accentText
+                            color: win.calRedText
                             visible: Calendar.defaultCalendarHref
                                      === remoteCal.modelData.href }
                         MouseArea { id: remoteCalArea; anchors.fill: parent
@@ -1848,7 +1848,7 @@ GlassWindow {
                                            font.underline: moreText.activeFocus
                                                || moreArea.containsMouse
                                            color: moreText.activeFocus
-                                               ? Theme.accentText : Theme.muted
+                                               ? win.calRedText : Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: Theme.subhead
                                            Keys.onSpacePressed: moreText.openDay()
@@ -2285,7 +2285,7 @@ GlassWindow {
                                  ? qsTr("Today")
                                  : Calendar.dateLabel(win.selected, "dddd")
                            width: parent.width; elide: Text.ElideRight
-                           color: Theme.accentText; font.family: Theme.font
+                           color: win.calRedText; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold }
                     Text { text: Calendar.dateLabel(win.selected, "d MMMM yyyy")
@@ -2441,7 +2441,7 @@ GlassWindow {
                             Item { id: im; required property var modelData; width: 22; height: 20
                                 Rectangle { anchors.centerIn: parent; width: 19; height: 19; radius: 9.5
                                     border.width: win.selected === im.modelData.date ? 2 : 0
-                                    border.color: Theme.accentText
+                                    border.color: win.calRed
                                     visible: im.modelData.isToday
                                              || win.selected === im.modelData.date
                                              || imArea.containsMouse
@@ -2506,7 +2506,7 @@ GlassWindow {
                                 border.color: typeSeg.activeFocus
                                               ? (win.editorType
                                                  === typeSeg.modelData.value
-                                                 ? "white" : Theme.accentText)
+                                                 ? "white" : win.calRedText)
                                               : "transparent"
                                 border.width: typeSeg.activeFocus ? 1 : 0
                                 objectName: "localFocus"; activeFocusOnTab: true
@@ -2559,7 +2559,7 @@ GlassWindow {
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
                                     height: 2; radius: 1
-                                    color: Theme.accentText
+                                    color: win.calRedText
                                     visible: insTitle.activeFocus }
                                 Text { visible: insTitle.text.length === 0
                                     anchors.verticalCenter: parent.verticalCenter
@@ -2621,7 +2621,7 @@ GlassWindow {
                                     anchors.right: parent.right
                                     anchors.bottom: parent.bottom
                                     height: 2; radius: 1
-                                    color: Theme.accentText
+                                    color: win.calRedText
                                     visible: insLocation.activeFocus }
                             Text { visible: insLocation.text.length === 0
                                 anchors.verticalCenter: parent.verticalCenter
@@ -2880,7 +2880,7 @@ GlassWindow {
                                                                    : Theme.hover
                                         border.color: dayChip.activeFocus
                                                       ? (dayChip.on ? "white"
-                                                         : Theme.accentText)
+                                                         : Theme.focusRing)
                                                       : "transparent"
                                         border.width: dayChip.activeFocus
                                                       ? 1 : 0
@@ -3375,7 +3375,7 @@ GlassWindow {
                            text: pickOpt.modelData.label; color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: pickOpt.current; name: "check"
-                        width: 13; height: 13; color: Theme.accentText
+                        width: 13; height: 13; color: win.calRedText
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
                     MouseArea { id: pickOptArea; anchors.fill: parent
@@ -3432,7 +3432,7 @@ GlassWindow {
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: tzOpt.current; name: "check"
-                        width: 13; height: 13; color: Theme.accentText
+                        width: 13; height: 13; color: win.calRedText
                         anchors.right: parent.right
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
@@ -3580,7 +3580,7 @@ GlassWindow {
                                           : win.editorColor === sw.modelData.key
                                           ? Theme.text
                                           : swArea.containsMouse
-                                          ? Theme.accentText : Theme.hairline
+                                          ? Theme.focusRing : Theme.hairline
                             border.width: sw.activeFocus
                                           || win.editorColor === sw.modelData.key
                                           || swArea.containsMouse ? 2 : 1
@@ -3905,7 +3905,7 @@ GlassWindow {
                             GlassIcon { name: "check"; width: 14; height: 14
                                 anchors.right: parent.right; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: Theme.accentText
+                                color: win.calRedText
                                 visible: Calendar.defaultCalendarHref
                                          === acctCal.modelData.href }
                             MouseArea { id: acctCalArea; anchors.fill: parent

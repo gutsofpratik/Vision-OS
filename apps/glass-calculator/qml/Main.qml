@@ -21,7 +21,7 @@ import GlassCalculator
 GlassWindow {
     id: win
     width: 240; height: 396; visible: true; title: qsTr("Calculator")
-    minimumWidth: 260; minimumHeight: 380
+    minimumWidth: 240; minimumHeight: 380
     color: "transparent"
     toolbarHeight: 44
     resizable: false // fixed-size utility window, per reference
@@ -700,9 +700,9 @@ GlassWindow {
              : key.active && (key.kind === "op" || key.kind === "eq") ? "white"
              : key.active ? (Theme.dark ? "#f5f5f7" : "#1c1c20")
              : key.kind === "op" || key.kind === "eq" ? "#ff9f0a"
-             : key.kind === "func" ? (Theme.dark ? "#a5a5a8" : "#c9c9ce")
-             : key.kind === "sci" ? (Theme.dark ? "#2c2c2f" : "#dbdbe0")
-             : (Theme.dark ? "#333336" : "#ededf0")
+             : key.kind === "func" ? (Theme.dark ? "#a5a5a8" : "#b8b8bf")
+             : key.kind === "sci" ? (Theme.dark ? "#2c2c2f" : "#cfcfd6")
+             : (Theme.dark ? "#333336" : "#e2e2e8")
         border.color: Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.08)
         border.width: 1
         scale: keyArea.pressed && key.keyEnabled && !Theme.reduceMotion
@@ -778,7 +778,7 @@ GlassWindow {
         Text { anchors.left: parent.left; anchors.leftMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                width: 58; elide: Text.ElideRight; text: unitRow.symbol
-               color: unitRow.selected ? Theme.accentText : Theme.text
+               color: unitRow.selected ? (Theme.dark ? "#ff9f0a" : "#b25e00") : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: Font.DemiBold }
         Text { anchors.left: parent.left; anchors.leftMargin: 74
@@ -790,7 +790,7 @@ GlassWindow {
                width: 14; height: 14
                anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
-               color: Theme.accentText }
+               color: (Theme.dark ? "#ff9f0a" : "#b25e00") }
         MouseArea { id: unitArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: unitRow.tapped() }
         Accessible.role: Accessible.ListItem; Accessible.name: unitRow.name
@@ -838,7 +838,7 @@ GlassWindow {
             easing.type: Easing.OutCubic } }
         Text { id: capText; anchors.centerIn: parent; text: cap.label
                color: !cap.enabled ? Theme.disabledText
-                    : cap.selected ? Theme.accentText : Theme.text
+                    : cap.selected ? (Theme.dark ? "#ff9f0a" : "#b25e00") : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: cap.selected ? Font.DemiBold : Font.Normal }
         MouseArea { id: capArea; anchors.fill: parent; hoverEnabled: true
@@ -906,7 +906,7 @@ GlassWindow {
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             GlassIcon { anchors.centerIn: parent; name: "calculator"
                         width: Theme.iconGlyph; height: Theme.iconGlyph
-                        color: modeMenu.shown ? Theme.accentText : Theme.text }
+                        color: modeMenu.shown ? (Theme.dark ? "#ff9f0a" : "#b25e00") : Theme.text }
             MouseArea { id: modeArea; anchors.fill: parent; hoverEnabled: true
                         onClicked: { modeBtn.forceActiveFocus()
                                      modeMenu.shown ? modeMenu.close()
@@ -931,13 +931,16 @@ GlassWindow {
                     Row { width: parent.width
                           visible: Calc.tapeEntries.length > 0
                         Text { id: historyTitle; text: qsTr("History")
+                               visible: Calc.tapeEntries.length > 0
                                color: Theme.text
                                font.family: Theme.font; font.pixelSize: Theme.title3
                                font.weight: Font.DemiBold
                                anchors.verticalCenter: parent.verticalCenter }
-                        Item { width: parent.width - historyTitle.width
-                                      - clearBtn.width; height: 1 }
+                        Item { width: parent.width
+                                      - (historyTitle.visible ? historyTitle.width : 0)
+                                      - (clearBtn.visible ? clearBtn.width : 0); height: 1 }
                         CapsuleBtn { id: clearBtn; label: qsTr("Clear")
+                                     visible: Calc.tapeEntries.length > 0
                                      returnFocus: false
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.pendingClear = "tape"

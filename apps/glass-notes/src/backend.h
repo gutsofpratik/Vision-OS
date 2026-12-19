@@ -281,6 +281,9 @@ public:
     //       monospaced|bullet|numbered|checklist|checkdone|quote|table
     Q_INVOKABLE void formatSelection(QObject* document, int selStart,
                                      int selEnd, const QString& kind);
+    // Leading for the editor surface (TextEdit.lineHeight does not
+    // exist in QML and is fatal); see backend.cpp.
+    Q_INVOKABLE void applyLineHeight(QObject* document, qreal factor);
     // QA hook: GLASS_NOTES_STATE env
     // (empty|all|pinned|deleted|search|tags|smart|smart-edit)
     // for screenshot states; empty normally.

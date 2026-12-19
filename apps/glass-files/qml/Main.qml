@@ -521,7 +521,7 @@ GlassWindow {
                         radius: Theme.radiusChip
                         color: "transparent"
                         visible: crumbDrop.containsDrag
-                        border.width: 2; border.color: Theme.accentText }
+                        border.width: 2; border.color: Theme.focusRing }
                     MouseArea { id: crumbArea; anchors.fill: parent
                         hoverEnabled: true
                         onClicked: win.activeModel.navigate(win.activeModel.pathParts()[crumb.index + 1]) }

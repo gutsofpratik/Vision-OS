@@ -249,9 +249,9 @@ Item {
                          && paneDrop.dropAction.length > 0 ? 1 : 0
                 Behavior on opacity { NumberAnimation {
                     duration: Theme.fadeMs } }
-                color: Qt.rgba(Theme.accent.r, Theme.accent.g,
-                               Theme.accent.b, 0.10)
-                border.width: 2; border.color: Theme.accentText
+                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.07)
+                                  : Qt.rgba(0, 0, 0, 0.05)
+                border.width: 2; border.color: Theme.focusRing
                 Rectangle { anchors.top: parent.top; anchors.topMargin: 12
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(dropLabel.implicitWidth + 28,
@@ -272,10 +272,10 @@ Item {
                               ? qsTr("Move / Copy to %1").arg(root.title())
                               : qsTr("Move to %1").arg(root.title()) } } } }
     }
-    // Keyboard-pane ring in dual mode (hairline, accent when active).
+    // Keyboard-pane ring in dual mode (neutral, stronger when active).
     Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
         color: "transparent"
         visible: root.dual; z: 20
         border.width: root.active ? 2 : 1
-        border.color: root.active ? Theme.accentText : Theme.hairline }
+        border.color: root.active ? Theme.focusRing : Theme.hairline }
 }

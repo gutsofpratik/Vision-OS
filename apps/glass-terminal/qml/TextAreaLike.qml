@@ -9,7 +9,14 @@ Rectangle {
     // already cols wide; wrapping would shear curses screens).
     property string richText: ""
     readonly property real contentY: flick.contentY
-    readonly property real lineHeight: Math.round(root.fontSize * 1.35)
+    // Actual rendered leading, measured from the TextEdit itself.
+    // TextEdit has no lineHeight property in QML (assigning one is
+    // fatal -- the window never opens), and assuming 1.35em here
+    // drifted scroll-to-prompt / cursor math off the real lines.
+    readonly property real lineHeight: {
+        var deps = [root.fontSize, root.fontFamily, area.implicitHeight]
+        var h = area.positionToRectangle(0).height
+        return h > 0 ? h : Math.round(root.fontSize * 1.2) }
     readonly property real charWidth: root.fontSize * 0.62
     property alias cursorPosition: area.cursorPosition
     property alias selectedText: area.selectedText
@@ -57,10 +64,6 @@ Rectangle {
             selectedTextColor: root.fgColor
             font.family: root.fontFamily.length > 0 ? root.fontFamily : (root.mono ? Theme.monoFont : Theme.font)
             font.pixelSize: root.fontSize
-            // Must match root.lineHeight (1.35em): the inline input
-            // and cursor cell math assume it; the default ~1.2em
-            // drifted the input off the prompt line by line.
-            lineHeight: 1.35
             Accessible.role: Accessible.StaticText
             Accessible.name: qsTr("Terminal output")
             wrapMode: root.richText.length > 0 ? TextEdit.NoWrap : TextEdit.Wrap

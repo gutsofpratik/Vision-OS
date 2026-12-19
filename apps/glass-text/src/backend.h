@@ -49,6 +49,9 @@ public:
     // Attach/re-tint the highlighter; returns the language label shown in UI.
     Q_INVOKABLE QString attachHighlighter(QObject* quickDocument,
                                           const QString& path, bool dark);
+    // Leading for the editor surface (TextEdit.lineHeight does not
+    // exist in QML and is fatal); see backend.cpp.
+    Q_INVOKABLE void applyLineHeight(QObject* document, qreal factor);
     // Find/replace on the editor's QTextDocument itself (never by
     // assigning editor.text, which would wipe the undo stack):
     // replaceAll applies every non-overlapping match inside ONE

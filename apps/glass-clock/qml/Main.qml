@@ -47,7 +47,7 @@ GlassWindow {
         return item ? item.Accessible.role : Accessible.NoRole
         // qmllint enable plugin
     }
-    width: 980; height: 680; minimumWidth: 900; minimumHeight: 600
+    width: 980; height: 680; minimumWidth: 820; minimumHeight: 560
     visible: true; title: qsTr("Clock")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -357,6 +357,9 @@ GlassWindow {
     property var editDays: [true, true, true, true, true, true, true]
 
     readonly property color success: Theme.dark ? "#30d158" : "#1a7f37"
+    // Clock is orange end-to-end; Start is the bright system
+    // green with dark ink (white on bright green fails contrast).
+    readonly property color clockOrange: Theme.dark ? "#ff9f0a" : "#b25e00"
     readonly property color startGreen: "#1da851"
     readonly property var dayNames: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     // Two-letter chip labels: single letters made Tue/Thu and
@@ -543,7 +546,7 @@ GlassWindow {
                                               easing.type: Easing.OutCubic } }
         Row { id: bannerRow; anchors.centerIn: parent; spacing: 12
             GlassIcon { name: "bell"; width: 18; height: 18
-                        color: Theme.accentText
+                        color: win.clockOrange
                         anchors.verticalCenter: parent.verticalCenter }
             Text { anchors.verticalCenter: parent.verticalCenter
                    width: Math.min(implicitWidth, win.width - 340)
@@ -1165,7 +1168,7 @@ GlassWindow {
                                     visible: win.sleepDayMode(parent.index + 1)
                                                  !== "default"
                                     color: win.sleepDayOn(parent.index)
-                                               ? Theme.accentInk : Theme.accentText }
+                                               ? Theme.accentInk : win.clockOrange }
                                 MouseArea { id: sleepDayArea
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: win.toggleSleepDay(parent.index) }
@@ -1233,7 +1236,7 @@ GlassWindow {
                                        anchors.top: parent.top
                                        anchors.topMargin: 5
                                        color: win.sleepEditDay === parent.day
-                                                  ? Theme.accentInk : Theme.accentText }
+                                                  ? Theme.accentInk : win.clockOrange }
                                 GlassIcon { visible: parent.dayMode === "off"
                                        name: "x"; width: 9; height: 9
                                        anchors.right: parent.right
@@ -1704,7 +1707,7 @@ GlassWindow {
             Item { width: parent.width; height: 190
                 Text { anchors.centerIn: parent
                        text: win.fmtSw(win.swElapsed); color: Theme.text
-                       font.family: Theme.font; font.pixelSize: 92
+                       font.family: Theme.font; font.pixelSize: 72
                        font.weight: Font.Light
                        font.features: { "tnum": 1 } } }
             Item { width: parent.width; height: 26
@@ -1829,7 +1832,8 @@ GlassWindow {
                             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent
                            text: win.swRunning ? qsTr("Stop") : qsTr("Start")
-                           color: "white"; font.family: Theme.font
+                           color: win.swRunning ? "white" : "#063d16"
+                           font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
                     MouseArea { id: swArea; anchors.fill: parent
@@ -1878,11 +1882,11 @@ GlassWindow {
                     validator: IntValidator { bottom: 0; top: 99 }
                     horizontalAlignment: TextInput.AlignRight
                     verticalAlignment: TextInput.AlignVCenter
-                    color: activeFocus ? Theme.accentText : Theme.text
+                    color: activeFocus ? win.clockOrange : Theme.text
                     selectionColor: Theme.selection
                     selectedTextColor: Theme.text
                     font.family: Theme.font
-                    font.pixelSize: 76; font.weight: Font.Light; clip: true
+                    font.pixelSize: 64; font.weight: Font.Light; clip: true
                     font.features: { "tnum": 1 }
                     text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 3600))
                     enabled: !win.timerRunning
@@ -1893,14 +1897,14 @@ GlassWindow {
                         anchors.bottomMargin: 12
                         height: parent.activeFocus ? 2 : 1
                         radius: height / 2
-                        color: parent.activeFocus ? Theme.accentText
+                        color: parent.activeFocus ? win.clockOrange
                              : win.timerRunning ? "transparent"
                                                 : Theme.separator } }
                 Text { width: 36; height: 84; text: ":"
                        horizontalAlignment: TextInput.AlignHCenter
                        verticalAlignment: TextInput.AlignVCenter
                        color: Theme.text; font.family: Theme.font
-                       font.pixelSize: 76; font.weight: Font.Light }
+                       font.pixelSize: 64; font.weight: Font.Light }
                 TextInput { id: timerM; width: 100; height: 84
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Minutes")
@@ -1908,11 +1912,11 @@ GlassWindow {
                     validator: IntValidator { bottom: 0; top: 59 }
                     horizontalAlignment: TextInput.AlignHCenter
                     verticalAlignment: TextInput.AlignVCenter
-                    color: activeFocus ? Theme.accentText : Theme.text
+                    color: activeFocus ? win.clockOrange : Theme.text
                     selectionColor: Theme.selection
                     selectedTextColor: Theme.text
                     font.family: Theme.font
-                    font.pixelSize: 76; font.weight: Font.Light; clip: true
+                    font.pixelSize: 64; font.weight: Font.Light; clip: true
                     font.features: { "tnum": 1 }
                     text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 60) % 60)
                     enabled: !win.timerRunning
@@ -1923,14 +1927,14 @@ GlassWindow {
                         anchors.bottomMargin: 12
                         height: parent.activeFocus ? 2 : 1
                         radius: height / 2
-                        color: parent.activeFocus ? Theme.accentText
+                        color: parent.activeFocus ? win.clockOrange
                              : win.timerRunning ? "transparent"
                                                 : Theme.separator } }
                 Text { width: 36; height: 84; text: ":"
                        horizontalAlignment: TextInput.AlignHCenter
                        verticalAlignment: TextInput.AlignVCenter
                        color: Theme.text; font.family: Theme.font
-                       font.pixelSize: 76; font.weight: Font.Light }
+                       font.pixelSize: 64; font.weight: Font.Light }
                 TextInput { id: timerS; width: 100; height: 84
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Seconds")
@@ -1938,11 +1942,11 @@ GlassWindow {
                     validator: IntValidator { bottom: 0; top: 59 }
                     horizontalAlignment: TextInput.AlignLeft
                     verticalAlignment: TextInput.AlignVCenter
-                    color: activeFocus ? Theme.accentText : Theme.text
+                    color: activeFocus ? win.clockOrange : Theme.text
                     selectionColor: Theme.selection
                     selectedTextColor: Theme.text
                     font.family: Theme.font
-                    font.pixelSize: 76; font.weight: Font.Light; clip: true
+                    font.pixelSize: 64; font.weight: Font.Light; clip: true
                     font.features: { "tnum": 1 }
                     text: win.pad2(Math.ceil(win.timerRemainingMs / 1000) % 60)
                     enabled: !win.timerRunning
@@ -1953,7 +1957,7 @@ GlassWindow {
                         anchors.bottomMargin: 12
                         height: parent.activeFocus ? 2 : 1
                         radius: height / 2
-                        color: parent.activeFocus ? Theme.accentText
+                        color: parent.activeFocus ? win.clockOrange
                              : win.timerRunning ? "transparent"
                                                 : Theme.separator } } }
             Item { visible: win.timerActive
@@ -2073,7 +2077,7 @@ GlassWindow {
                         border.color: presetChip.activeFocus
                                       || win.timerTotal
                                          === presetChip.modelData * 60
-                                      ? Theme.accentText : Theme.hairline
+                                      ? win.clockOrange : Theme.hairline
                         border.width: presetChip.activeFocus ? 1 : 1
                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                         Text { anchors.centerIn: parent
@@ -2120,7 +2124,7 @@ GlassWindow {
                            anchors.verticalCenter: parent.verticalCenter }
                     Text { id: clearRecents; text: qsTr("Clear")
                            color: win.timerRunning ? Theme.disabledText
-                                                   : Theme.accentText
+                                                   : win.clockOrange
                            activeFocusOnTab: !win.timerRunning
                            Keys.onSpacePressed: if (!win.timerRunning) Clock.clearTimerRecents()
                            Keys.onReturnPressed: if (!win.timerRunning) Clock.clearTimerRecents()
@@ -2275,7 +2279,7 @@ GlassWindow {
                                : win.timerRemainingMs < win.timerTotal * 1000
                                  && win.timerRemainingMs > 0 ? qsTr("Resume")
                                  : qsTr("Start")
-                           color: win.timerRunning ? "#1c1c20" : "white"
+                           color: win.timerRunning ? "#1c1c20" : "#063d16"
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
@@ -2310,7 +2314,7 @@ GlassWindow {
                            color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: Clock.alarmSound === alarmSndOpt.modelData
-                        name: "check"; width: 13; height: 13; color: Theme.accentText
+                        name: "check"; width: 13; height: 13; color: win.clockOrange
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
                     MouseArea { id: alarmSndArea; anchors.fill: parent
@@ -2349,7 +2353,7 @@ GlassWindow {
                            color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: win.timerSound === sndOpt.modelData
-                        name: "check"; width: 13; height: 13; color: Theme.accentText
+                        name: "check"; width: 13; height: 13; color: win.clockOrange
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
                     MouseArea { id: sndArea; anchors.fill: parent

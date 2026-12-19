@@ -1,5 +1,6 @@
 import QtQuick
 import GlassUI
+// Doc singleton is this module's own (GlassTextEditor).
 // Multiline editor surface (text-editor copy): exposes the QTextDocument
 // for the C++ syntax highlighter, wrap/mono/font-size, cursor-keep-
 // visible. Borderless near-opaque content, generous margins, measured
@@ -68,9 +69,11 @@ Rectangle {
             readOnly: root.readOnly
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Document text")
-            lineHeight: 1.4
+            // No TextEdit.lineHeight in QML (fatal); leading is
+            // merged into block formats by the backend.
+            Component.onCompleted: Doc.applyLineHeight(textDocument, 1.4)
             cursorDelegate: Rectangle {
-                width: 2; color: Theme.accentText
+                width: 2; color: Theme.text
                 visible: area.activeFocus }
             color: Theme.text
             selectionColor: Theme.selection
@@ -78,7 +81,8 @@ Rectangle {
             font.family: root.mono ? Theme.monoFont : Theme.font
             font.pixelSize: root.fontSize
             wrapMode: root.wrap ? TextEdit.Wrap : TextEdit.NoWrap
-            onTextChanged: root.textEdited()
+            onTextChanged: { Doc.applyLineHeight(textDocument, 1.4)
+                             root.textEdited() }
             Keys.onTabPressed: function(event) {
                 if (area.selectedText.indexOf("\n") >= 0) {
                     root.indentRequested(false)
@@ -98,4 +102,19 @@ Rectangle {
                         flick.contentX = Math.max(0, r.x + area.x - 16)
                     else if (r.x + area.x > flick.contentX + flick.width)
                         flick.contentX = r.x + area.x - flick.width + 32 } } } }
+    // Overlay scrollbar: thin thumb at the trailing edge, present
+    // only when the document actually scrolls (no reserved gutter).
+    Rectangle { anchors.right: parent.right; anchors.rightMargin: 3
+                width: 5; radius: 2.5; z: 5
+                visible: flick.contentHeight > flick.height
+                height: Math.max(36, flick.height * flick.height
+                                     / Math.max(1, flick.contentHeight))
+                y: (flick.height - height)
+                   * Math.max(0, Math.min(1, flick.contentY
+                       / Math.max(1, flick.contentHeight - flick.height)))
+                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.28)
+                                  : Qt.rgba(0, 0, 0, 0.24)
+                opacity: flick.moving || flick.flicking ? 1 : 0.55
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs } } }
 }

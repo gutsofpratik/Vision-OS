@@ -96,7 +96,7 @@ GlassSidebar {
         Rectangle { anchors.fill: parent; radius: Theme.sidebarRowRadius
             color: "transparent"
             visible: rowDrop.containsDrag
-            border.width: 2; border.color: Theme.accent }
+            border.width: 2; border.color: Theme.focusRing }
         SpringProgress {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.leftMargin: 8; anchors.rightMargin: 8

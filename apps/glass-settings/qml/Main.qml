@@ -8,7 +8,9 @@ import GlassSettings
 // (Hinglish included). No Windows layout or naming.
 GlassWindow {
     id: win
-    width: 940; height: 660; minimumWidth: 860; minimumHeight: 560; visible: true; title: qsTr("Settings")
+    // Tall, narrow pane column like the reference, not a wide
+    // landscape slab: label and value stay neighbours.
+    width: 880; height: 680; minimumWidth: 800; minimumHeight: 560; visible: true; title: qsTr("Settings")
     appId: "org.glassos.Settings"; appName: qsTr("Settings")
     // Sheets/dialogs already exist where grammar needs them (Add
     // User, Change Password, Join Network, Forget Network); no new
@@ -86,7 +88,7 @@ GlassWindow {
     GlassSidebar { id: sidebar
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left; anchors.margins: Theme.sidebarInset
-                 width: 242
+                 width: Theme.sidebarWidth
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2
                         onCloseClicked: win.close()
@@ -123,8 +125,8 @@ GlassWindow {
                     Rectangle { width: 40; height: 40; radius: 20
                         anchors.verticalCenter: parent.verticalCenter
                         gradient: Gradient {
-                            GradientStop { position: 0; color: Qt.lighter(Theme.accent, 1.35) }
-                            GradientStop { position: 1; color: Theme.accent } }
+                            GradientStop { position: 0; color: Theme.dark ? "#636366" : "#aeaeb2" }
+                            GradientStop { position: 1; color: Theme.dark ? "#48484a" : "#8e8e93" } }
                         border.color: Qt.rgba(1, 1, 1, 0.25); border.width: 1
                         Text { anchors.centerIn: parent
                                text: Backend.userName.length > 0
@@ -358,17 +360,12 @@ GlassWindow {
                 GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
                                   enabled: win.forwardStack.length > 0
                                   onClicked: win.goForward() } }
-            Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                Text { text: win.pane; color: Theme.text
-                       width: Math.min(implicitWidth, 420)
-                       elide: Text.ElideRight
-                       font.family: Theme.font; font.pixelSize: Theme.title3
-                       font.weight: Font.DemiBold }
-                Text { text: Backend.paneSubtitle(win.pane)
-                       width: Math.min(implicitWidth, 420)
-                       elide: Text.ElideRight
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.subhead } } }
+            Text { anchors.verticalCenter: parent.verticalCenter
+                   text: win.pane; color: Theme.text
+                   width: Math.min(implicitWidth, 420)
+                   elide: Text.ElideRight
+                   font.family: Theme.font; font.pixelSize: Theme.title3
+                   font.weight: Font.DemiBold } }
         // Search-to-row results replace the pane while searching.
         Flickable { id: resFlick; visible: search.text.length > 0
                     anchors.fill: parent; clip: true

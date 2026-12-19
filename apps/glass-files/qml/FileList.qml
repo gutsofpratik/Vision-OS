@@ -100,7 +100,7 @@ Item {
             // margin 12 + row insets), so headers sit over their
             // columns: name 54, modified -370, size -206, kind -112.
             model: [
-                { label: qsTr("Name"), key: "name", x: 54, w: 0 },
+                { label: qsTr("Name"), key: "name", x: 50, w: 0 },
                 { label: qsTr("Date Modified"), key: "modified", x: -358, w: 150 },
                 { label: qsTr("Size"), key: "size", x: -206, w: 82 },
                 { label: qsTr("Kind"), key: "kind", x: -112, w: 90 } ]
@@ -118,7 +118,7 @@ Item {
                 // shown (hidden Date/Kind used to shrink its
                 // hover/focus box to a stub).
                 width: colHead.modelData.w > 0 ? colHead.modelData.w
-                     : Math.max(80, header.width - 54
+                     : Math.max(80, header.width - 50
                          - (root.showModified ? 160 : 0)
                          - 92 - (root.showKind ? 104 : 10))
                 height: header.height
@@ -214,7 +214,7 @@ Item {
                 row.groupStart && row.groupLabel.length > 0 ? 26 : 0
             readonly property bool isSelected:
                 root.selectedRows.indexOf(row.index) >= 0
-            width: list.width; height: 34 + row.headerH
+            width: list.width; height: 28 + row.headerH
             Text { visible: row.headerH > 0
                 anchors.left: parent.left; anchors.leftMargin: 8
                 anchors.right: parent.right; anchors.rightMargin: 8
@@ -225,7 +225,7 @@ Item {
                 font.weight: Font.DemiBold }
             Rectangle {
             id: rowBg
-            y: row.headerH; width: parent.width; height: 34
+            y: row.headerH; width: parent.width; height: 28
             radius: Theme.radiusRow
             color: root.selectedRows.indexOf(row.index) >= 0
                    ? (root.paneActive
@@ -249,17 +249,17 @@ Item {
                 root.selectedRows.indexOf(row.index) >= 0
             Accessible.onPressAction: root.clickRow(row.index, 0)
             border.width: folderDrop.containsDrag ? 2 : 0
-            border.color: Theme.accentText
+            border.color: Theme.focusRing
             opacity: dragHandler.active ? 0.55 : 1
             Behavior on opacity { NumberAnimation {
                 duration: Theme.fadeMs
                 easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
             FileIcon { anchors.left: parent.left; anchors.leftMargin: 8
-                anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24
+                anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20
                 name: row.name; suffix: row.suffix; kind: row.kind
                 isDir: row.isDir; iconSource: row.iconUrl }
-            Text { anchors.left: parent.left; anchors.leftMargin: 42
+            Text { anchors.left: parent.left; anchors.leftMargin: 38
                 anchors.right: dots.left; anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.displayName; color: Theme.text; elide: Text.ElideRight

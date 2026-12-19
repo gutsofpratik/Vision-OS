@@ -14,8 +14,8 @@ import GlassStore
 // copy or account. Installs are per-user; there is no store account.
 GlassWindow {
     id: win
-    width: 1180; height: 760; visible: true; title: qsTr("Store")
-    minimumWidth: 980; minimumHeight: 640
+    width: 1120; height: 720; visible: true; title: qsTr("Store")
+    minimumWidth: 900; minimumHeight: 600
     color: "transparent"
     // Danger as small text/glyph: Theme.dangerText (>=5:1 both
     // bodies; the old local copy kept raw Theme.danger in dark).
@@ -1886,4 +1886,5 @@ GlassWindow {
             Row { spacing: 8; anchors.right: parent.right
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: permissionsSheet.close() } } } }
+
 }
