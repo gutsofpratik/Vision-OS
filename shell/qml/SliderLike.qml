@@ -46,10 +46,19 @@ Item {
         event.modifiers & Qt.AltModifier ? -1 : -5)
     Keys.onUpPressed: event => root.step(
         event.modifiers & Qt.AltModifier ? 1 : 5)
-    Keys.onPageUpPressed: root.step(25)
-    Keys.onPageDownPressed: root.step(-25)
-    Keys.onHomePressed: root.setTo(0)
-    Keys.onEndPressed: root.setTo(100)
+    // No Keys.onPageUp/PageDown/Home/EndPressed handlers in
+    // QtQuick (6.4 offscreen-smoke Qt verified): any one made
+    // the whole shell fail to load. Generic handler for
+    // those four keys only, everything else falls through.
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_PageUp) {
+            root.step(25); event.accepted = true }
+        else if (event.key === Qt.Key_PageDown) {
+            root.step(-25); event.accepted = true }
+        else if (event.key === Qt.Key_Home) {
+            root.setTo(0); event.accepted = true }
+        else if (event.key === Qt.Key_End) {
+            root.setTo(100); event.accepted = true } }
     function step(d) { root.setTo(root.shown + d) }
     function setTo(v) {
         if (!root.enabled) return
