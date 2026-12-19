@@ -178,10 +178,22 @@ Window {
             return { name: a[0], comment: "", keywords: "", categories: "",
                      exec: "", index: i, icon: dir + "/" + a[1] } })
     }
+    // hasApp scanned every entry 3x per keystroke (actionList);
+    // cache per entries-array identity (reassigned on reload).
+    property var _hasAppFor: null
+    property var _hasAppCache: ({})
     function hasApp(bin) {
+        if (win._hasAppFor !== win.appEntries) {
+            win._hasAppFor = win.appEntries
+            win._hasAppCache = {}
+        }
+        if (bin in win._hasAppCache) return win._hasAppCache[bin]
+        var found = null
         for (var i = 0; i < win.appEntries.length; ++i)
-            if (win.appEntries[i].exec.indexOf(bin) >= 0) return win.appEntries[i]
-        return null
+            if (win.appEntries[i].exec.indexOf(bin) >= 0) {
+                found = win.appEntries[i]; break }
+        win._hasAppCache[bin] = found
+        return found
     }
     function appRow(a) {
         return { kind: "app", label: a.name, detail: a.comment || a.categories || "",
@@ -196,6 +208,11 @@ Window {
             return out
         }
         var scored = []
+        // Hoisted out of the per-app loop: alias lookup and the
+        // multi-word split were redone for every installed app on
+        // every keystroke.
+        var alias = win.aliases[t]
+        var parts = t.indexOf(" ") > 0 ? t.split(/\s+/) : null
         for (i = 0; i < win.appEntries.length; ++i) {
             a = win.appEntries[i]
             // Apps.entries() precomputes these per scan; the
@@ -209,10 +226,9 @@ Window {
             else if ((a.keywordsLower
                       || (a.keywords || "").toLowerCase()).indexOf(t) >= 0) score = 60
             else if (hay.indexOf(t) >= 0) score = 50
-            var alias = win.aliases[t]
             if (alias && hay.indexOf(alias) >= 0) score = Math.max(score, 95)
-            if (score === 0 && t.indexOf(" ") > 0) {
-                var parts = t.split(/\s+/), all = true
+            if (score === 0 && parts) {
+                var all = true
                 for (var p = 0; p < parts.length; ++p)
                     if (hay.indexOf(parts[p]) < 0) all = false
                 if (all) score = 70
@@ -225,13 +241,19 @@ Window {
         for (i = 0; i < Math.min(limit, scored.length); ++i) out.push(scored[i].row)
         return out
     }
+    property string _historyRaw: "\u0000"
+    property var _historyCache: []
     function searchHistory() {
         if (!win.showHistory) return []
+        // JSON.parse per keystroke before; parse only on change.
+        var raw = ShellPrefs.getString("search/history", "[]")
+        if (raw === win._historyRaw) return win._historyCache
+        win._historyRaw = raw
         try {
-            var arr = JSON.parse(ShellPrefs.getString("search/history",
-                                                      "[]"))
-            return Array.isArray(arr) ? arr : []
-        } catch (e) { return [] }
+            var arr = JSON.parse(raw)
+            win._historyCache = Array.isArray(arr) ? arr : []
+        } catch (e) { win._historyCache = [] }
+        return win._historyCache
     }
     function recordHistory(q) {
         if (!win.showHistory || q.trim() === "") return
@@ -316,11 +338,13 @@ Window {
         if (!top) return []
         var cats = []
         for (var j = 0; j < win.appEntries.length; ++j)
-            if (win.appEntries[j].index === top.index)
+            if (win.appEntries[j].index === top.index) {
                 cats = (win.appEntries[j].categoryList
                         || (win.appEntries[j].categories || "")
                             .split(/\s+/)).filter(function(c) {
                         return c.length > 2 })
+                break
+            }
         if (cats.length === 0) return []
         var out = []
         for (var k = 0; k < win.appEntries.length
@@ -347,19 +371,34 @@ Window {
                   detail: "Opens in your default browser",
                   icon: "", query: q.trim() }]
     }
+    readonly property var settingsPanesLower:
+        win.settingsPanes.map(function(s) {
+            return s.pane.toLowerCase() })
     function settingsResults(t, limit) {
         if (!win.showSettings) return []
-        var out = []
+        var out = [], alias = win.aliases[t]
         for (var i = 0; i < win.settingsPanes.length && out.length < limit; ++i) {
             var s = win.settingsPanes[i]
-            if (t === "" || s.pane.toLowerCase().indexOf(t) >= 0
-                    || s.keys.indexOf(t) >= 0 || win.aliases[t] === s.pane.toLowerCase())
+            if (t === "" || win.settingsPanesLower[i].indexOf(t) >= 0
+                    || s.keys.indexOf(t) >= 0
+                    || alias === win.settingsPanesLower[i])
                 out.push({ kind: "settings", label: s.pane, pane: s.pane, icon: "",
                            detail: "Settings" })
         }
         return out
     }
+    // Rebuilt only when a label input flips (wifi/bluetooth/mute
+    // state or the app list), not per keystroke: 12-15 objects +
+    // lowercased labels each rebuild before.
+    property var _actionCache: null
+    property string _actionCacheKey: ""
     function actionList() {
+        var key = [System.wifiOn, System.bluetoothOn,
+                   System.volumeMuted,
+                   win.appEntries.length].join(",")
+        if (win._actionCache && win._actionCacheKey === key
+                && win._hasAppFor === win.appEntries)
+            return win._actionCache
         var list = [
             { action: "lock", label: "Lock", keys: "lock band karo screen" },
             { action: "launcher", label: "Open Launcher", keys: "launcher apps grid" },
@@ -382,6 +421,10 @@ Window {
             list[list.length] = { action: "files", label: "Open Files", keys: "files finder folder" }
         if (win.hasApp("glass-terminal"))
             list[list.length] = { action: "terminal", label: "Open Terminal", keys: "terminal shell console" }
+        for (var j = 0; j < list.length; ++j)
+            list[j].labelLower = list[j].label.toLowerCase()
+        win._actionCache = list
+        win._actionCacheKey = key
         return list
     }
     function actionResults(t, limit, controlsOnly) {
@@ -390,7 +433,7 @@ Window {
             var a = list[i]
             if (controlsOnly && ["wifi", "bluetooth", "mute", "vol-up", "vol-down",
                                  "bright-up", "bright-down"].indexOf(a.action) < 0) continue
-            if (t === "" || a.label.toLowerCase().indexOf(t) >= 0 || a.keys.indexOf(t) >= 0)
+            if (t === "" || a.labelLower.indexOf(t) >= 0 || a.keys.indexOf(t) >= 0)
                 out.push({ kind: "action", label: a.label, detail: "Action", icon: "", action: a.action })
         }
         return out
@@ -536,8 +579,8 @@ Window {
     // the word "emoji"; picking one copies it for pasting --
     // Search fields are the shell's, so copy is the honest
     // insert. Symbols ride along (© ® ™ ° ± × ÷ → ← ↑ ↓ ♥ ★).
-    function emojiResults(t, limit) {
-        var all = [
+    // Static table: built once, not 45 fresh arrays per keystroke.
+    readonly property var emojiTable: [
             ["😀", "grinning face smile"], ["😂", "joy laugh tears"],
             ["🙂", "slight smile"], ["😉", "wink"],
             ["😍", "heart eyes love"], ["🤔", "thinking"],
@@ -560,8 +603,10 @@ Window {
             ["÷", "divide symbol"], ["→", "arrow right symbol"],
             ["←", "arrow left symbol"], ["↑", "arrow up symbol"],
             ["↓", "arrow down symbol"], ["♥", "heart suit symbol"],
-            ["★", "star symbol"]
-        ]
+        ["★", "star symbol"]
+    ]
+    function emojiResults(t, limit) {
+        var all = win.emojiTable
         var out = new Array()
         for (var i = 0; i < all.length && out.length < limit; ++i) {
             if (t === "emoji" || t === "symbol"

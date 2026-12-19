@@ -37,6 +37,14 @@ Window {
     property string lastMenu: ""
     readonly property string shownMenu: win.openMenu !== ""
                                         ? win.openMenu : win.lastMenu
+    // itemsFor() builds a fresh array+objects per call; the pill
+    // bindings + Repeater model each called it, so one highlight
+    // move allocated the menu ~5x and any dependency flip inside
+    // itemsFor (Theme.light, ShellState panels, confirmAction)
+    // handed the Repeater a new model identity, recreating every
+    // row delegate. One cached property: rebuilt only when a real
+    // input changes, shared by pill and rows.
+    readonly property var shownItems: win.itemsFor(win.shownMenu)
     property var lastSubmenu: []
     readonly property var shownSubmenu: win.submenu.length > 0
                                         ? win.submenu : win.lastSubmenu
@@ -1500,7 +1508,8 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                   ? win.clockDateFormat + "  " : "")
                                + timeFmt
                            text = Qt.formatDateTime(new Date(), fmt)
-                           analogue.requestPaint() }
+                           if (analogue.visible)
+                               analogue.requestPaint() }
                        Component.onCompleted: tick()
                        // Wake on the minute boundary (+50ms slack):
                        // a flat 10s poll showed the old minute for
@@ -1553,12 +1562,11 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
         Rectangle { id: menuPill; x: 6; width: menuPanel.width - 12
             height: 28; radius: Theme.radiusChip
             color: Theme.accent
-            y: 6 + win.itemY(win.itemsFor(win.shownMenu),
-                              win.highlightRow)
+            y: 6 + win.itemY(win.shownItems, win.highlightRow)
             opacity: win.openMenu !== "" && win.highlight >= 0
-                     && win.itemsFor(win.shownMenu)[win.highlight]
-                     && !win.itemsFor(win.shownMenu)[win.highlight].sep
-                     && win.itemsFor(win.shownMenu)[win.highlight].enabled !== false
+                     && win.shownItems[win.highlight]
+                     && !win.shownItems[win.highlight].sep
+                     && win.shownItems[win.highlight].enabled !== false
                      ? 1 : 0
             Behavior on y { enabled: menuPill.opacity > 0.5
                             && !Theme.reduceMotion
@@ -1568,7 +1576,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                 duration: Theme.reduceMotion ? 0 : 90 } } }
         Column { id: menuCol; anchors.left: parent.left; anchors.right: parent.right
                  anchors.top: parent.top; anchors.margins: 6; spacing: 0
-            Repeater { model: win.itemsFor(win.shownMenu)
+            Repeater { model: win.shownItems
                 Item { id: menuItem; required property var modelData
                        required property int index
                     width: menuCol.width
@@ -1613,14 +1621,18 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                     Rectangle { anchors.centerIn: parent; width: parent.width - 16
                         height: 1; color: Theme.hairline
                         visible: menuItem.modelData.sep === true }
-                    GlassUI.GlassIcon { anchors.left: parent.left; anchors.leftMargin: 7
+                    // Loader-gated: most rows are unchecked, so the
+                    // check/chevron icon trees (Image+Loaders each)
+                    // are built only on rows that show them.
+                    Loader { anchors.left: parent.left; anchors.leftMargin: 7
                            anchors.verticalCenter: parent.verticalCenter
-                           name: "check"; width: 13; height: 13
-                           visible: !menuItem.modelData.sep
-                                    && menuItem.modelData.checked === true
-                           color: win.highlight === menuItem.index
-                                  && menuItem.modelData.enabled !== false
-                                  ? "white" : Theme.text }
+                           active: !menuItem.modelData.sep
+                                   && menuItem.modelData.checked === true
+                           sourceComponent: GlassUI.GlassIcon {
+                               name: "check"; width: 13; height: 13
+                               color: win.highlight === menuItem.index
+                                      && menuItem.modelData.enabled !== false
+                                      ? "white" : Theme.text } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 26
                            anchors.right: parent.right
                            anchors.rightMargin: menuItem.modelData.submenu
@@ -1632,13 +1644,14 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            color: menuItem.modelData.enabled === false ? Theme.muted
                                 : win.highlight === menuItem.index ? "white" : Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                    GlassUI.GlassIcon { anchors.right: parent.right
+                    Loader { anchors.right: parent.right
                            anchors.rightMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
-                           visible: !!menuItem.modelData.submenu
-                           name: "chevron-right"; width: 13; height: 13
-                           color: win.highlight === menuItem.index
-                                  ? "white" : Theme.muted }
+                           active: !!menuItem.modelData.submenu
+                           sourceComponent: GlassUI.GlassIcon {
+                               name: "chevron-right"; width: 13; height: 13
+                               color: win.highlight === menuItem.index
+                                      ? "white" : Theme.muted } }
                     Text { anchors.right: parent.right; anchors.rightMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
                            visible: !menuItem.modelData.sep
@@ -1749,11 +1762,13 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                             parts.push(qsTr("Highlighted"))
                         return parts.join(", ") }
                     Accessible.onPressAction: subItem.activate()
-                    GlassUI.GlassIcon { anchors.left: parent.left; anchors.leftMargin: 7
+                    Loader { anchors.left: parent.left; anchors.leftMargin: 7
                            anchors.verticalCenter: parent.verticalCenter
-                           name: "check"; width: 13; height: 13
-                           visible: subItem.modelData.checked === true
-                           color: win.subHighlight === subItem.index ? "white" : Theme.text }
+                           active: subItem.modelData.checked === true
+                           sourceComponent: GlassUI.GlassIcon {
+                               name: "check"; width: 13; height: 13
+                               color: win.subHighlight === subItem.index
+                                      ? "white" : Theme.text } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 26
                            anchors.right: parent.right
                            anchors.rightMargin: 10; elide: Text.ElideRight

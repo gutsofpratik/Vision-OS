@@ -389,14 +389,24 @@ Window {
         out.splice(Math.min(1, out.length), 0, win.launchpadEntry)
         return out
     }
+    // Magnification constants, computed once per size/amount
+    // change instead of per icon per pointer move (scaleFor +
+    // shiftFor run for every cell on every mouse pixel).
+    readonly property real magAmp: 0.15 + 0.5 * win.magAmount
+    // Falloff width tracks icon size + amount: a fixed 86px
+    // sigma over-magnified small docks and under-magnified big.
+    readonly property real magSigma: win.pitch
+                                     * (1.1 + 0.7 * win.magAmount)
+    readonly property real magPeak: win.magAmp * win.iconSize * 0.34
+    readonly property real magShiftSigma: win.pitch * 1.35
     function scaleFor(centreX) {
         if (!win.magnify || Theme.reduceMotion) return 1
         var d = centreX - win.pointerX
-        // Falloff width tracks icon size + amount: a fixed 86px
-        // sigma over-magnified small docks and under-magnified big.
-        var sigma = win.pitch * (1.1 + 0.7 * win.magAmount)
-        return 1 + (0.15 + 0.5 * win.magAmount)
-                   * Math.exp(-(d / sigma) * (d / sigma))
+        // Beyond 4 pitches the Gaussian is <0.001 of peak: skip
+        // the exp for the far half of the Dock entirely.
+        if (d > win.pitch * 4 || d < -win.pitch * 4) return 1
+        var q = d / win.magSigma
+        return 1 + win.magAmp * Math.exp(-q * q)
     }
     // Warped-ruler displacement: neighbours ease outward from the
     // magnified peak instead of being overlapped by it. Zero at the
@@ -405,10 +415,9 @@ Window {
         if (!win.magnify || Theme.reduceMotion) return 0
         var d = centreX - win.pointerX
         if (Math.abs(d) < 1 || Math.abs(d) > win.pitch * 3.2) return 0
-        var peak = (0.15 + 0.5 * win.magAmount) * win.iconSize * 0.34
-        var fall = Math.exp(-Math.pow((Math.abs(d) - win.pitch)
-                                      / (win.pitch * 1.35), 2))
-        return Math.sign(d) * peak * fall
+        var q = (Math.abs(d) - win.pitch) / win.magShiftSigma
+        var fall = Math.exp(-q * q)
+        return Math.sign(d) * win.magPeak * fall
                * Math.min(1, Math.abs(d) / win.pitch)
     }
     property string launchingName: ""
@@ -416,18 +425,19 @@ Window {
             onTriggered: win.launchingName = "" }
     // Along-axis centres in plate coordinates (x for bottom,
     // y for left/right); scaleFor/shiftFor/pointerX share the axis.
+    // Row origin along the plate, shared by every centre lookup
+    // (was plate/row length reads + arithmetic per cell per
+    // binding: scale, translate x and y each recomputed it).
+    readonly property real rowOrigin:
+        ((win.vertical ? plate.height : plate.width)
+         - (win.vertical ? row.height : row.width)) / 2
+         + (win.iconSize + 6) / 2
     function cellCentre(index) {
-        var plateLen = win.vertical ? plate.height : plate.width
-        var rowLen = win.vertical ? row.height : row.width
-        return plateLen / 2 - rowLen / 2 + index * win.pitch
-               + (win.iconSize + 6) / 2
+        return win.rowOrigin + index * win.pitch
     }
     function stackCentre(index) {
-        var plateLen = win.vertical ? plate.height : plate.width
-        var rowLen = win.vertical ? row.height : row.width
-        return plateLen / 2 - rowLen / 2
-               + win.entries.length * win.pitch + 17
-               + index * win.pitch + (win.iconSize + 6) / 2
+        return win.rowOrigin + win.entries.length * win.pitch + 17
+               + index * win.pitch
     }
     // Plate cross-axis thickness per edge (anchors themselves
     // are declarative on the plate): imperative because opposing
@@ -645,6 +655,10 @@ Window {
                             && (cell.index === 0
                                 || win.entries[cell.index - 1].recent
                                    !== true) }
+                    // One centre eval per delegate, shared by the
+                    // scale + shift bindings below.
+                    readonly property real centre:
+                        win.cellCentre(cell.index)
                     z: Math.round(iconRect.scale * 100)
                     Rectangle { id: iconRect; anchors.centerIn: parent
                         width: win.iconSize; height: win.iconSize
@@ -653,7 +667,7 @@ Window {
                         // an empty hole in the Dock.
                         color: iconImg.status === Image.Ready
                                ? "transparent" : Theme.off
-                        scale: win.scaleFor(win.cellCentre(cell.index))
+                        scale: win.scaleFor(cell.centre)
                                * (cellMouse.pressed ? Theme.pressScale : 1.0)
                         transformOrigin: win.vertical
                             ? (win.dockLeft ? Item.Left : Item.Right)
@@ -665,11 +679,9 @@ Window {
                             // for bottom/right, flipped for left).
                             x: win.vertical
                                ? (win.dockLeft ? -bounce.y : bounce.y)
-                               : win.shiftFor(
-                                     win.cellCentre(cell.index))
+                               : win.shiftFor(cell.centre)
                             y: win.vertical
-                               ? win.shiftFor(
-                                     win.cellCentre(cell.index))
+                               ? win.shiftFor(cell.centre)
                                : bounce.y
                             Behavior on x { enabled: !Theme.reduceMotion
                                 SpringAnimation {
@@ -835,6 +847,8 @@ Window {
                         : qsTr("Press to open the Downloads folder.")
                     Accessible.onPressAction:
                         win.activateStack(stackCell.modelData)
+                    readonly property real centre:
+                        win.stackCentre(stackCell.index)
                     z: Math.round(stackRect.scale * 100)
                     Rectangle { id: stackRect; anchors.centerIn: parent
                         width: win.iconSize; height: win.iconSize
@@ -883,18 +897,16 @@ Window {
                                color: Theme.text
                                visible: stackIcon.status === Image.Error
                                font.family: Theme.font; font.pixelSize: Theme.dockLetterSize }
-                        scale: win.scaleFor(win.stackCentre(stackCell.index))
+                        scale: win.scaleFor(stackCell.centre)
                                * (stackMouse.pressed ? Theme.pressScale : 1.0)
                         transformOrigin: win.vertical
                             ? (win.dockLeft ? Item.Left : Item.Right)
                             : Item.Bottom
                         transform: Translate {
                             x: win.vertical ? 0
-                               : win.shiftFor(
-                                     win.stackCentre(stackCell.index))
+                               : win.shiftFor(stackCell.centre)
                             y: win.vertical
-                               ? win.shiftFor(
-                                     win.stackCentre(stackCell.index))
+                               ? win.shiftFor(stackCell.centre)
                                : 0
                             Behavior on x { enabled: !Theme.reduceMotion
                                 SpringAnimation {
