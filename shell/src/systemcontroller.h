@@ -128,6 +128,45 @@ public:
     // wtype is absent. Missing tool/model = unavailable state
     // naming the piece, never a fake transcript.
     Q_INVOKABLE bool dictationToggle();
+    // Settings > Accessibility > Voice control (+ its
+    // Accessibility Shortcut check): same on-device recorder +
+    // whisper pipeline as dictation, but the transcript is
+    // parsed as a command (lock, show desktop, next/previous
+    // Space, mute/volume, brightness, Wi-Fi/Bluetooth, open a
+    // named Vision app) and executed here, never typed. Gated
+    // by a11y/accessibility-voice-control in this class, not
+    // only in QML; missing tool/model = unavailable naming the
+    // piece. voiceCommandFor is the pure parser (command id or
+    // empty); runVoiceCommand executes one transcript (the
+    // recorder path and QA both go through it).
+    Q_INVOKABLE bool voiceControlToggle();
+    Q_INVOKABLE QString voiceCommandFor(
+        const QString& transcript) const;
+    Q_INVOKABLE bool runVoiceCommand(const QString& transcript);
+    // Settings > Keyboard > Press fn key to + Dictation
+    // Shortcut, and Accessibility > Keyboard > Press the fn
+    // key to show accessibility controls: the shell watches
+    // readable evdev keyboards for fn/Control presses ONLY
+    // (every other key code is discarded unread, nothing is
+    // stored or logged; needs input-group read access, like
+    // the Caps LED evdev path). fn runs the chosen action
+    // (emoji Search / input-source switch / dictation / the
+    // Accessibility panel when that row is on); a double fn or
+    // double Control starts dictation when the Shortcut row
+    // says so. noteModifierKey is that decision, invokable so
+    // the harness can drive it with explicit timestamps;
+    // returns the action id taken ("none"/"pending-double"
+    // when a possible second press is being awaited).
+    Q_INVOKABLE QString noteModifierKey(const QString& key,
+                                        qint64 atMs);
+    // Settings > Desktop & Dock > Hot Corners > Require
+    // modifier key: while the row is on, KWin's own electric
+    // borders are parked (labels saved to the shared store,
+    // kwinrc ElectricBorders set to None) and the shell
+    // desktop fires the corner action only with Option held;
+    // turning it off restores the saved borders. Idempotent;
+    // called by the desktop surface on pref changes and QA.
+    Q_INVOKABLE bool applyHotCornerModifier();
     // Settings > Displays > Automatically adjust brightness:
     // ambient-light sensor (IIO illuminance) -> backlight, only
     // while the pref is on and a sensor exists. Returns true when
@@ -219,6 +258,11 @@ public:
 signals:
     void changed();
     void authFinished(bool ok, const QString& message);
+    // fn-key actions the QML surfaces own (Main.qml listens):
+    // open the Accessibility panel, or Search on the emoji
+    // results. Emitted only from noteModifierKey's fn path.
+    void accessibilityRequested();
+    void emojiRequested();
 private:
     bool run(const QString& prog,const QStringList& args,QString* out=nullptr,
              int timeoutMs=3000) const;
@@ -229,6 +273,9 @@ private:
     void setPhoneNearby(bool near);
     void setDictation(const QString& state, const QString& status);
     void finishDictation();   // recorder stopped -> transcribe
+    bool startRecording(bool voice); // dictation/voice shared
+    void pollModifierKeys();  // evdev fn/Control drain (50ms)
+    QString runFnAction();    // Press-fn-key-to choice, executed
     // 30s network poll: VPN state for the menu bar + the Settings >
     // Wi-Fi > Notify when a known network is available consumer.
     // Known = saved 802-11-wireless profile SSID (hotspot excluded);
@@ -284,7 +331,19 @@ private:
     QString m_dictStatus;
     QString m_dictWav;
     QProcess* m_dictProc = nullptr; // pw-record, then whisper-cli
+    bool m_voiceMode = false;  // recording is a voice command
     QVector<int> m_evdevFds;   // readable keyboards with a Caps LED
     int m_capsPolls=0;
+    // fn/Control watcher: own fds (keyboards with fn or Control
+    // in their EV_KEY bits), a 50ms drain that only runs while
+    // a fn/dictation-shortcut row needs it, and the last press
+    // times the double-press decision compares against. The
+    // pending single-fn action waits out the double window.
+    QVector<int> m_keyFds;
+    QTimer m_keyTimer;
+    QTimer m_fnSingleTimer;
+    int m_keyPolls = 0;
+    bool m_keyWatchActive = false;
+    qint64 m_lastFnMs = -1, m_lastCtrlMs = -1;
     int m_vol=-1,m_bright=-1,m_batt=-1;
 };
