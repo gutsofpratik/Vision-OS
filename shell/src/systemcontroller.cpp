@@ -1113,6 +1113,57 @@ QVariantList SystemController::calendarEvents(const QString& term,
     }
     return out;
 }
+QVariantMap SystemController::weatherWidget() const {
+    QVariantMap out{{QStringLiteral("available"), false},
+                    {QStringLiteral("hasPlace"), false}};
+    // glass-weather: org GlassOS, app glass-weather, AppDataLocation
+    // = <GenericData>/GlassOS/glass-weather/places.json.
+    const QString path = QStandardPaths::writableLocation(
+                             QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/GlassOS/glass-weather/places.json");
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    QJsonArray places;
+    bool fahrenheit = false;
+    int selected = 0;
+    if (doc.isArray()) {
+        places = doc.array(); // v1 format: bare array
+    } else if (doc.isObject()) {
+        const QJsonObject root = doc.object();
+        places = root.value(QStringLiteral("places")).toArray();
+        fahrenheit = root.value(QStringLiteral("fahrenheit")).toBool();
+        selected = root.value(QStringLiteral("selected")).toInt();
+    } else {
+        return out;
+    }
+    if (places.isEmpty()) return out;
+    out[QStringLiteral("hasPlace")] = true;
+    if (selected < 0 || selected >= places.size()) selected = 0;
+    const QVariantMap place =
+        places.at(selected).toObject().toVariantMap();
+    const QString nickname =
+        place.value(QStringLiteral("nickname")).toString().trimmed();
+    out[QStringLiteral("name")] = nickname.isEmpty()
+        ? place.value(QStringLiteral("name")).toString() : nickname;
+    out[QStringLiteral("fahrenheit")] = fahrenheit;
+    if (!place.value(QStringLiteral("hasData")).toBool()) return out;
+    out[QStringLiteral("available")] = true;
+    out[QStringLiteral("condition")] =
+        place.value(QStringLiteral("condition")).toString();
+    out[QStringLiteral("temp")] =
+        place.value(QStringLiteral("temp")).toDouble();
+    out[QStringLiteral("hi")] =
+        place.value(QStringLiteral("hi")).toDouble();
+    out[QStringLiteral("lo")] =
+        place.value(QStringLiteral("lo")).toDouble();
+    out[QStringLiteral("updated")] =
+        place.value(QStringLiteral("updated")).toString();
+    // A saved snapshot is last-known until Weather refreshes it;
+    // the widget labels it with the updated stamp, never as live.
+    out[QStringLiteral("stale")] = true;
+    return out;
+}
 namespace {
 // Read-only JSON list from a Glass app's data folder
 // (<GenericData>/GlassOS/<app>/<file>), [] when absent/corrupt.
