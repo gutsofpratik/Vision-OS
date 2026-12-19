@@ -988,6 +988,24 @@ Window {
                         required property int index
                         width: list.width; height: 52; radius: 14
                         color: "transparent"
+                        // Screen-reader route to a result: keyboard
+                        // focus stays in the field (arrows + Enter),
+                        // so rows take no Tab stop, but a reader
+                        // user can hear label/kind/detail and press
+                        // runs the same activate() as click/Enter.
+                        // "Selected" mirrors the accent pill.
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: row.modelData.label
+                        Accessible.description:
+                            [win.kindLabel(row.modelData.kind),
+                             row.modelData.detail || "",
+                             row.index === list.currentIndex
+                                 ? "Selected" : ""]
+                                .filter(function(s) { return s !== "" })
+                                .join(". ")
+                        Accessible.onPressAction: {
+                            list.currentIndex = row.index
+                            win.activate(row.modelData) }
                         property real entered: win.primed ? 1 : 0
                         opacity: entered
                         transform: Translate {
@@ -1075,14 +1093,18 @@ Window {
                        width: parent.width - 48; elide: Text.ElideRight
                        horizontalAlignment: Text.AlignHCenter
                        text: win.emptyText(); color: Theme.muted
-                       font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                       font.family: Theme.font; font.pixelSize: Theme.fontSize
+                       Accessible.role: Accessible.StaticText
+                       Accessible.name: win.emptyText() }
             }
             // Status is feedback (Copied / couldn't launch), not
             // decoration: full text colour, not muted.
             Text { text: win.status; height: 14
                    color: Theme.text; elide: Text.ElideRight
                    width: parent.width
-                   font.family: Theme.font; font.pixelSize: Theme.callout }
+                   font.family: Theme.font; font.pixelSize: Theme.callout
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: win.status }
         }
     }
     Component.onCompleted: win.refreshPrefs()
