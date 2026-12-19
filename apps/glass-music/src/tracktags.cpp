@@ -395,18 +395,63 @@ TrackTags::Tags fromFlac(QFile& file) {
     return {};
 }
 
-// ---- Ogg Vorbis / Opus comments ---------------------------------------
+// ---- Ogg comments (Vorbis / Opus / Speex / FLAC-in-Ogg) ------------
 // Pages are walked and packets reassembled (a comment packet with
-// cover art spans pages; 255-byte segments continue it). Only the
-// first logical stream is read: pages of another serial
-// (multiplexed/chained files) are skipped by seeking, and the search
-// ends at the second packet — audio is never read. Page CRCs are not
-// checked; every length is bounds-checked against the file instead.
+// cover art or long lyrics spans pages; 255-byte segments continue
+// it). Only the first logical stream is read: pages of another
+// serial (multiplexed/chained files) are skipped by seeking, and
+// the search ends once the header packets are exhausted -- audio is
+// never read. Page CRCs are not checked; every length is
+// bounds-checked against the file instead.
+//
+// FLAC-in-Ogg (Xiph mapping): packet 1 is 0x7F "FLAC", version,
+// a big-endian header-packet count, then the native FLAC stream
+// ("fLaC" + metadata blocks); each following header packet carries
+// the next metadata block(s). Concatenating the header packets
+// (minus the 9-byte identification prefix) therefore rebuilds the
+// native metadata stream, whose Vorbis-comment block (type 4) is
+// the tag body. A header count of 0 (some muxers) scans at most 64
+// packets and stops at the last metadata block, so audio frames
+// are never mistaken for tags. Speex: packet 1 is the "Speex   "
+// header, packet 2 is the Vorbis comment body verbatim.
+
+// Walk a rebuilt native-FLAC metadata stream. Sets *done when the
+// stream is conclusively finished (comment found, last block seen,
+// or corrupt) and returns the comment body when found.
+QByteArray flacCommentFromStream(const QByteArray& stream, bool* done) {
+    *done = false;
+    if (!stream.startsWith("fLaC")) { *done = true; return {}; }
+    qint64 pos = 4;
+    for (int block = 0; block < 64; ++block) {
+        if (pos + 4 > stream.size()) return {}; // need more packets
+        const quint8 head = quint8(stream[int(pos)]);
+        const bool last = head & 0x80;
+        const int type = head & 0x7F;
+        const qint64 length = (qint64(quint8(stream[int(pos) + 1])) << 16)
+                            | (qint64(quint8(stream[int(pos) + 2])) << 8)
+                            | quint8(stream[int(pos) + 3]);
+        if (type == 127 || length > kMaxTagBytes) { *done = true; return {}; }
+        if (pos + 4 + length > stream.size()) return {}; // incomplete
+        if (type == 4) { // Vorbis comment
+            *done = true;
+            return stream.mid(int(pos + 4), int(length));
+        }
+        pos += 4 + length;
+        if (last) { *done = true; return {}; }
+    }
+    *done = true;
+    return {};
+}
+
 QByteArray oggCommentBody(QFile& file) {
     qint64 at = 0;
     qint64 serial = -1;
     QByteArray packet;
     int packets = 0;
+    enum class Kind { Unknown, Vorbis, Opus, Speex, Flac };
+    Kind kind = Kind::Unknown;
+    QByteArray flacStream;      // rebuilt native metadata stream
+    int flacHeaderPackets = 0;  // packets still allowed (incl. id)
     for (int page = 0; page < 512; ++page) {
         if (!file.seek(at)) return {};
         const QByteArray head = file.read(27);
@@ -430,24 +475,51 @@ QByteArray oggCommentBody(QFile& file) {
             if (!file.seek(pos)) return {};
             packet += file.read(len);
             pos += len;
-            if (len < 255) { // packet complete
-                ++packets;
-                if (packets == 1) {
-                    // Identification packet: Vorbis or Opus only.
-                    // (FLAC-in-Ogg and Speex stay unread, labelled.)
-                    if (!packet.startsWith(QByteArray("\x01vorbis", 7))
-                            && !packet.startsWith("OpusHead"))
-                        return {};
-                } else if (packet.startsWith(
-                               QByteArray("\x03vorbis", 7))) {
-                    return packet.mid(7);
-                } else if (packet.startsWith("OpusTags")) {
-                    return packet.mid(8);
+            if (len >= 255) continue; // packet continues
+            ++packets; // packet complete
+            if (packets == 1) {
+                if (packet.startsWith(QByteArray("\x01vorbis", 7)))
+                    kind = Kind::Vorbis;
+                else if (packet.startsWith("OpusHead"))
+                    kind = Kind::Opus;
+                else if (packet.startsWith("Speex   "))
+                    kind = Kind::Speex;
+                else if (packet.startsWith(QByteArray("\x7f""FLAC", 5))
+                         && packet.size() >= 13) {
+                    kind = Kind::Flac;
+                    const int declared = (quint8(packet[7]) << 8)
+                                       | quint8(packet[8]);
+                    flacHeaderPackets = declared > 0
+                        ? qMin(declared, 64) : 64;
+                    flacStream = packet.mid(9);
+                    bool done = false;
+                    const QByteArray body =
+                        flacCommentFromStream(flacStream, &done);
+                    if (done) return body;
                 } else {
-                    return {}; // setup/audio first: no comment here
+                    return {}; // unknown codec: no comment layout known
                 }
-                packet.clear();
+            } else if (kind == Kind::Vorbis
+                       && packet.startsWith(QByteArray("\x03vorbis", 7))) {
+                return packet.mid(7);
+            } else if (kind == Kind::Opus && packet.startsWith("OpusTags")) {
+                return packet.mid(8);
+            } else if (kind == Kind::Speex) {
+                return packet; // comment body verbatim
+            } else if (kind == Kind::Flac) {
+                if (packets > flacHeaderPackets) return {};
+                if (flacStream.size() + packet.size() > kMaxTagBytes)
+                    return {};
+                flacStream += packet;
+                bool done = false;
+                const QByteArray body =
+                    flacCommentFromStream(flacStream, &done);
+                if (done) return body;
+                if (packets >= flacHeaderPackets) return {};
+            } else {
+                return {}; // setup/audio first: no comment here
             }
+            packet.clear();
         }
         at = pageEnd;
     }
