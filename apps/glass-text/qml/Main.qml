@@ -29,12 +29,17 @@ GlassWindow {
         return true
     }
     color: "transparent"
-    // Edit-menu Undo/Redo (menu bar) act on the document, with real
-    // availability published to the shell.
-    canUndo: editor.canUndo
-    canRedo: editor.canRedo
-    onUndoRequested: editor.undo()
-    onRedoRequested: editor.redo()
+    // Edit-menu Undo/Redo (menu bar) act on the per-tab snapshot
+    // history (backend), with real availability published to the
+    // shell. The native QTextDocument stack cannot be used: one
+    // editor surface serves every tab and assigning text on a tab
+    // switch clears it, which used to lose undo across switches.
+    canUndo: (win.historyRev, win.doc
+              ? Doc.historyCanUndo(win.doc.id) : false)
+    canRedo: (win.historyRev, win.doc
+              ? Doc.historyCanRedo(win.doc.id) : false)
+    onUndoRequested: win.undoEdit()
+    onRedoRequested: win.redoEdit()
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
@@ -71,6 +76,10 @@ GlassWindow {
     property int fontSize: 15
     property string language: qsTr("plain text")
     property bool syncing: false // programmatic editor loads aren't edits
+    property int nextDocId: 1
+    property int historyRev: 0 // bumps so canUndo/canRedo re-read
+    property string lastText: "" // text before the current edit
+    property int lastCursor: 0
     property var recentsList: []
     property var outlineList: []
     Timer { id: outlineTimer; interval: 350
@@ -83,7 +92,8 @@ GlassWindow {
         if (win.docs.length === 0) return Doc.defaultPath()
         return "~/Documents/untitled-" + (win.docs.length + 1) + ".txt" }
     function newTab(path, text, format) {
-        win.docs = win.docs.concat([{ path: path, text: text,
+        win.docs = win.docs.concat([{ id: win.nextDocId++,
+                                       path: path, text: text,
                                        savedText: text, dirty: false,
                                        status: qsTr("new document"),
                                        format: format || qsTr("UTF-8 · LF") }])
@@ -96,6 +106,10 @@ GlassWindow {
         Qt.callLater(function() {
             if (win.doc) win.language = Doc.attachHighlighter(
                 editor.textDocument, win.doc.path, Theme.dark) })
+        win.lastText = win.doc.text
+        win.lastCursor = editor.cursorPosition
+        Doc.historyBreakGroup(win.doc.id)
+        win.historyRev++
         win.outlineList = win.outline()
         win.refreshSidebar() }
     function stash() {
@@ -137,6 +151,7 @@ GlassWindow {
                     copy[win.current].savedText = r.text
                     copy[win.current].dirty = false; copy[win.current].status = qsTr("opened")
                     win.syncing = true; editor.text = r.text; win.syncing = false
+                    Doc.historyReset(copy[win.current].id)
                     Doc.noteRecent(r.path) }
         else copy[win.current].status = qsTr("could not open: %1").arg(r.error)
         win.docs = copy; win.syncEditor() }
@@ -161,6 +176,7 @@ GlassWindow {
             win.pendingClose = idx
             win.setStatus(idx, qsTr("unsaved changes — close again to discard"))
             return }
+        Doc.historyForget(win.docs[idx].id)
         var rest = win.docs.slice(); rest.splice(idx, 1); win.docs = rest
         win.pendingClose = -1
         win.current = Math.min(win.current, win.docs.length - 1)
@@ -206,8 +222,10 @@ GlassWindow {
                                     : sel.toLowerCase() === findField.text.toLowerCase()
         if (!matches) { win.findNext(false); return }
         var at = editor.selectionStart
-        // Edit the document, never assign editor.text: assignment
-        // would wipe the undo stack.
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        // Edit the document, never assign editor.text here: the
+        // snapshot above is the undo step for this replace.
         var r = Doc.replaceRange(editor.textDocument, at,
                                  editor.selectionEnd, replaceField.text)
         if (!r.ok) { win.findStatus = qsTr("could not replace: %1").arg(r.error); return }
@@ -215,8 +233,10 @@ GlassWindow {
         win.findNext(false) }
     function replaceAll() {
         if (!findField.text) { win.findStatus = qsTr("Type something to find"); return }
-        // One backend edit block over the real document: the whole
+        // One forced snapshot + one backend edit block: the whole
         // Replace All is a single Undo step (Edit menu / Ctrl+Z).
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
         var r = Doc.replaceAll(editor.textDocument, findField.text,
                                replaceField.text, win.matchCase)
         if (!r.ok) { win.findStatus = qsTr("could not replace: %1").arg(r.error); return }
@@ -234,6 +254,21 @@ GlassWindow {
         copy[win.current] = Object.assign({}, copy[win.current],
                                           { dirty: dirty })
         win.docs = copy }
+    function applyHistory(r) {
+        if (!r.ok) return
+        win.syncing = true; editor.text = r.text; win.syncing = false
+        editor.cursorPosition = Math.min(r.cursor, editor.text.length)
+        win.lastText = editor.text
+        win.lastCursor = editor.cursorPosition
+        win.historyRev++
+        win.refreshDirty(); outlineTimer.restart()
+        editor.forceActiveFocus() }
+    function undoEdit() {
+        if (win.doc) win.applyHistory(Doc.historyUndo(
+            win.doc.id, editor.text, editor.cursorPosition)) }
+    function redoEdit() {
+        if (win.doc) win.applyHistory(Doc.historyRedo(
+            win.doc.id, editor.text, editor.cursorPosition)) }
     function cursorLineCol() {
         var before = editor.text.substring(0, editor.cursorPosition)
         var line = before.split("\n").length
@@ -494,7 +529,13 @@ GlassWindow {
                                height: parent.height - 72
                                mono: win.mono; wrap: win.wrap
                                fontSize: win.fontSize
-                               onTextEdited: if (!win.syncing) {
+                               onTextEdited: if (!win.syncing && win.doc) {
+                                   Doc.historyRecord(win.doc.id,
+                                       win.lastText, win.lastCursor,
+                                       false)
+                                   win.lastText = editor.text
+                                   win.lastCursor = editor.cursorPosition
+                                   win.historyRev++
                                    win.refreshDirty(); outlineTimer.restart()
                                } }
                 Row { width: parent.width; height: 20; spacing: 16
@@ -615,6 +656,9 @@ GlassWindow {
         }
     }
     Shortcut { sequence: "Ctrl+S"; onActivated: win.saveCurrent() }
+    Shortcut { sequence: "Ctrl+Z"; onActivated: win.undoEdit() }
+    Shortcut { sequence: "Ctrl+Shift+Z"; onActivated: win.redoEdit() }
+    Shortcut { sequence: "Ctrl+Y"; onActivated: win.redoEdit() }
     Shortcut { sequence: "Ctrl+T"
                onActivated: { win.stash(); win.newTab(win.untitledPath(), "") } }
     Shortcut { sequence: "Ctrl+W"; onActivated: win.closeTab(win.current) }
