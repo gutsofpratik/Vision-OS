@@ -37,6 +37,11 @@ class StoreBackend : public QObject {
     QML_SINGLETON
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QVariantList installed READ installed NOTIFY changed)
+    // Family sharing (Settings > Family): other local
+    // accounts' shared app libraries / Flatpak remotes, read
+    // from /var/lib/vision/family/<user>/*.json.
+    Q_PROPERTY(QVariantList familyShared READ familyShared
+               NOTIFY changed)
     Q_PROPERTY(QVariantList results READ results NOTIFY changed)
     Q_PROPERTY(QVariantList updates READ updates NOTIFY changed)
     Q_PROPERTY(QVariantList categories READ categories CONSTANT)
@@ -82,6 +87,7 @@ public:
     explicit StoreBackend(QObject* parent = nullptr);
     QString status() const { return m_status; }
     QVariantList installed() const { return m_installed; }
+    QVariantList familyShared() const { return m_familyShared; }
     QVariantList results() const { return m_results; }
     QVariantList updates() const { return m_updates; }
     QVariantList categories() const;
@@ -130,6 +136,7 @@ public:
     bool offloadUnusedEnabled() const { return m_offloadPref; }
     QString offloadStatus() const { return m_offloadStatus; }
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void refreshFamilyShared();
     Q_INVOKABLE void search(const QString& query);
     Q_INVOKABLE void browseCategory(const QString& category);
     Q_INVOKABLE void detail(const QString& remote, const QString& appId);
@@ -188,6 +195,7 @@ private:
     QString m_exe, m_pacman, m_aur, m_status, m_output, m_parseOutput, m_job, m_jobExe;
     QString m_chainQuery; bool m_appendStage = false;
     QVariantList m_installed, m_updates, m_results, m_remotes;
+    QVariantList m_familyShared;
     QVariantList m_systemUpdates;
     QStringList m_archRepos;
     QString m_snapshotStatus = QStringLiteral("Snapshot status not checked yet.");

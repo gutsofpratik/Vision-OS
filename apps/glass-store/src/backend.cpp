@@ -1237,7 +1237,65 @@ void StoreBackend::cancel() {
     m_status = QStringLiteral("cancelling %1…").arg(m_job);
     emit changed();
 }
+void StoreBackend::refreshFamilyShared() {
+    // Settings > Family purchase/subscription sharing writes
+    // purchases.json / subscriptions.json under
+    // /var/lib/vision/family/<user>/ (world-readable, daily
+    // timer). Other accounts' entries only; malformed files
+    // are skipped, never guessed at.
+    QString varRoot = qEnvironmentVariable("GLASS_STORE_VAR_ROOT");
+    if (varRoot.isEmpty()) varRoot = QStringLiteral("/var");
+    const QString base = varRoot
+        + QStringLiteral("/lib/vision/family");
+    const QString me = qEnvironmentVariable("USER");
+    QVariantList out;
+    for (const QString& user :
+         QDir(base).entryList(QDir::Dirs | QDir::NoDotAndDotDot,
+                              QDir::Name)) {
+        if (user == me) continue;
+        for (const QString& file :
+             {QStringLiteral("purchases.json"),
+              QStringLiteral("subscriptions.json")}) {
+            QFile f(base + QLatin1Char('/') + user
+                    + QLatin1Char('/') + file);
+            if (!f.open(QIODevice::ReadOnly)) continue;
+            const QJsonDocument doc =
+                QJsonDocument::fromJson(f.readAll());
+            if (!doc.isObject()) continue;
+            const QJsonObject root = doc.object();
+            const QString updated = root.value(
+                QStringLiteral("updated")).toString();
+            const bool apps = file.startsWith(
+                QStringLiteral("purchases"));
+            const QJsonArray rows = root.value(
+                apps ? QStringLiteral("apps")
+                     : QStringLiteral("remotes")).toArray();
+            for (const QJsonValue& v : rows) {
+                const QJsonObject row = v.toObject();
+                QVariantMap entry;
+                entry[QStringLiteral("user")] = user;
+                entry[QStringLiteral("kind")] = apps
+                    ? QStringLiteral("app")
+                    : QStringLiteral("remote");
+                entry[QStringLiteral("name")] = row.value(
+                    QStringLiteral("name")).toString();
+                entry[QStringLiteral("appId")] = row.value(
+                    QStringLiteral("appId")).toString();
+                entry[QStringLiteral("url")] = row.value(
+                    QStringLiteral("url")).toString();
+                entry[QStringLiteral("version")] = row.value(
+                    QStringLiteral("version")).toString();
+                entry[QStringLiteral("updated")] = updated;
+                if (!entry.value(QStringLiteral("name"))
+                         .toString().isEmpty())
+                    out.append(entry);
+            }
+        }
+    }
+    m_familyShared = out;
+}
 void StoreBackend::refresh() {
+    refreshFamilyShared();
     m_appendStage = false; m_chainQuery = QStringLiteral("");
     if (!m_pacman.isEmpty()) {
         run({QStringLiteral("-Qe")}, QStringLiteral("arch installed"), m_pacman);
