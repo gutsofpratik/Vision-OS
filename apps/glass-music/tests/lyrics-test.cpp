@@ -3,6 +3,7 @@
 // crafted ID3v2.2/2.3/2.4 (USLT encodings, SYLT), FLAC Vorbis
 // comments, MP4 ©lyr (UTF-8/UTF-16, moov after mdat), sidecar
 // discovery, sidecar-vs-embedded precedence, indexAt boundaries and
+// Ogg Vorbis/Opus comments (multi-page packets), WAV id3/INFO/RF64,
 // corrupt/truncated fixtures. Temp dir only; no real library touched.
 #include "lyrics.h"
 #include <QCoreApplication>
@@ -130,6 +131,96 @@ static QByteArray mp4(const QByteArray& lyrText, quint32 dataType,
     QByteArray ftyp = box("ftyp", "M4A " + be32(0) + "M4A mp42");
     QByteArray mdat = box("mdat", QByteArray(4096, '\x55'));
     return moovLast ? ftyp + mdat + moov : ftyp + moov + mdat;
+}
+
+// Vorbis comment body (vendor + counted KEY=value), as in FLAC/Ogg.
+static QByteArray vorbisBody(const QList<QByteArray>& comments) {
+    QByteArray b;
+    b += le32(6); b += "vendor";
+    b += le32(quint32(comments.size()));
+    for (const QByteArray& c : comments) {
+        b += le32(quint32(c.size()));
+        b += c;
+    }
+    return b;
+}
+// One Ogg page carrying the given segment sizes of payload.
+static QByteArray oggPage(quint32 serial, quint32 seq, quint8 flags,
+                          const QList<int>& segments,
+                          const QByteArray& payload) {
+    QByteArray b = "OggS";
+    b += char(0); b += char(flags);
+    b += QByteArray(8, '\0'); // granule
+    b += le32(serial); b += le32(seq); b += le32(0); // CRC unchecked
+    b += char(segments.size());
+    for (int s : segments) b += char(s);
+    b += payload;
+    return b;
+}
+// Pages for one packet, at most maxSegments segments per page, so a
+// long comment packet genuinely spans pages (continued flag set).
+static QByteArray oggPacketPages(quint32 serial, quint32& seq,
+                                 const QByteArray& packet,
+                                 int maxSegments = 255) {
+    QList<int> segments;
+    int left = packet.size();
+    while (left >= 255) { segments += 255; left -= 255; }
+    segments += left; // final segment (< 255, may be 0)
+    QByteArray out;
+    int at = 0;
+    for (int i = 0; i < segments.size(); i += maxSegments) {
+        const QList<int> pageSegs = segments.mid(i, maxSegments);
+        int bytes = 0;
+        for (int s : pageSegs) bytes += s;
+        out += oggPage(serial, seq++, i == 0 ? 0 : 0x01, pageSegs,
+                       packet.mid(at, bytes));
+        at += bytes;
+    }
+    return out;
+}
+static QByteArray oggVorbis(const QList<QByteArray>& comments,
+                            bool spanPages = false) {
+    quint32 seq = 0;
+    QByteArray id = QByteArray("\x01vorbis", 7) + QByteArray(23, '\0');
+    QByteArray comment = QByteArray("\x03vorbis", 7)
+        + vorbisBody(comments) + char(1); // framing bit
+    QByteArray setup = QByteArray("\x05vorbis", 7) + "setup";
+    return oggPacketPages(42, seq, id)
+        + oggPacketPages(42, seq, comment, spanPages ? 1 : 255)
+        + oggPacketPages(42, seq, setup);
+}
+static QByteArray oggOpus(const QList<QByteArray>& comments) {
+    quint32 seq = 0;
+    QByteArray head = QByteArray("OpusHead") + QByteArray(11, '\0');
+    QByteArray tags = QByteArray("OpusTags") + vorbisBody(comments);
+    return oggPacketPages(7, seq, head)
+        + oggPacketPages(7, seq, tags, 1)
+        + oggPacketPages(7, seq, QByteArray("audio-packet"));
+}
+// WAV chunk (pad byte for odd sizes), RIFF/RIFX/RF64 wrapper, INFO list.
+static QByteArray wavChunk(const QByteArray& type,
+                           const QByteArray& body, bool be = false) {
+    QByteArray b = type;
+    b += be ? be32(quint32(body.size())) : le32(quint32(body.size()));
+    b += body;
+    if (body.size() & 1) b += char(0);
+    return b;
+}
+static QByteArray wavFile(const QByteArray& chunks,
+                          const QByteArray& form = "RIFF") {
+    QByteArray b = form;
+    b += le32(quint32(4 + chunks.size()));
+    b += "WAVE";
+    b += chunks;
+    return b;
+}
+static QByteArray wavInfo(
+        const QList<QPair<QByteArray, QByteArray>>& entries,
+        bool be = false) {
+    QByteArray body = "INFO";
+    for (const auto& e : entries)
+        body += wavChunk(e.first, e.second + char(0), be);
+    return wavChunk("LIST", body, be);
 }
 
 int main(int argc, char** argv) {
@@ -396,6 +487,82 @@ int main(int argc, char** argv) {
     d = Lyrics::loadForTrack(track5, &source, &sourceName);
     expect("empty sidecar falls through", d.lines.value(0).text,
            "still here");
+
+
+    // ---- Ogg Vorbis / Opus --------------------------------------------
+    // Comment packet padded past 255 bytes and split one segment per
+    // page: reassembly must join it before parsing.
+    path = writeFile(dir, "song.ogg", oggVorbis({
+        "TITLE=Song",
+        QByteArray("DESCRIPTION=") + QByteArray(300, 'x'),
+        "LYRICS=[00:01.00]Ogg line\n[00:03.00]Second"}, true));
+    d = Lyrics::fromEmbedded(path);
+    expectTrue("ogg vorbis synced", d.synced);
+    expect("ogg vorbis text", d.lines.value(0).text, "Ogg line");
+    path = writeFile(dir, "song.opus", oggOpus({
+        "UNSYNCEDLYRICS=Opus line one\nOpus line two"}));
+    d = Lyrics::fromEmbedded(path);
+    expect("opus lyrics", d.lines.value(0).text, "Opus line one");
+    path = writeFile(dir, "bare.ogg", oggVorbis({"TITLE=Only"}));
+    expectTrue("ogg no lyrics", Lyrics::fromEmbedded(path).isEmpty());
+    // Speex identification: unread, honestly empty.
+    {
+        quint32 seq = 0;
+        const QByteArray speex = oggPacketPages(
+            9, seq, QByteArray("Speex   ") + QByteArray(72, '\0'));
+        path = writeFile(dir, "song.spx", speex);
+        expectTrue("speex unread", Lyrics::fromEmbedded(path).isEmpty());
+    }
+    // Corrupt page: segment table claims more than the file holds.
+    path = writeFile(dir, "corrupt.ogg",
+                     oggPage(1, 0, 0, {255, 255}, "short"));
+    expectTrue("corrupt ogg", Lyrics::fromEmbedded(path).isEmpty());
+
+    // ---- WAV ------------------------------------------------------------
+    // Embedded ID3 chunk (after an odd-sized data chunk: pad byte).
+    {
+        const QByteArray id3chunk = wavChunk("id3 ", id3(3, frame(
+            "USLT", usltBody(3, "", "Wav id3 line"), 3)));
+        path = writeFile(dir, "song.wav", wavFile(
+            wavChunk("fmt ", QByteArray(16, '\0'))
+            + wavChunk("data", QByteArray(101, '\x55')) + id3chunk));
+        d = Lyrics::fromEmbedded(path);
+        expect("wav id3 lyrics", d.lines.value(0).text, "Wav id3 line");
+    }
+    // LIST INFO ILYR fallback; ICMT is a comment, never lyrics.
+    path = writeFile(dir, "info.wav", wavFile(
+        wavInfo({{"ICMT", "just a comment"},
+                 {"ILYR", "Info line one\nInfo line two"}})
+        + wavChunk("data", QByteArray(64, '\x55'))));
+    d = Lyrics::fromEmbedded(path);
+    expect("wav info lyrics", d.lines.value(0).text, "Info line one");
+    path = writeFile(dir, "comment.wav", wavFile(
+        wavInfo({{"ICMT", "not lyrics"}})));
+    expectTrue("wav comment not lyrics",
+               Lyrics::fromEmbedded(path).isEmpty());
+    // RF64: ds64 carries the real data size; INFO sits after data.
+    {
+        QByteArray ds64 = le32(0) + le32(0)      // riff size 64
+                        + le32(4) + le32(0)      // data size 64 = 4
+                        + le32(0) + le32(0) + le32(0);
+        QByteArray dataHead = "data" + le32(0xFFFFFFFF)
+                            + QByteArray(4, '\x55');
+        path = writeFile(dir, "rf64.wav", wavFile(
+            wavChunk("ds64", ds64) + dataHead
+            + wavInfo({{"ILYR", "Rf64 line"}}), "RF64"));
+        d = Lyrics::fromEmbedded(path);
+        expect("rf64 info lyrics", d.lines.value(0).text, "Rf64 line");
+    }
+    // RIFX: big-endian chunk sizes.
+    path = writeFile(dir, "rifx.wav", wavFile(
+        wavInfo({{"ILYR", "Rifx line"}}, true), "RIFX"));
+    d = Lyrics::fromEmbedded(path);
+    expect("rifx info lyrics", d.lines.value(0).text, "Rifx line");
+    // Truncated chunk size: nothing invented.
+    path = writeFile(dir, "trunc.wav",
+                     wavFile(QByteArray("LIST") + le32(0x7FFFFFFF)
+                             + "INFO"));
+    expectTrue("truncated wav", Lyrics::fromEmbedded(path).isEmpty());
 
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
