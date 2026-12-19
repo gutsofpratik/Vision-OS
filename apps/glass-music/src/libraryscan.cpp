@@ -1,4 +1,5 @@
 #include "libraryscan.h"
+#include "librarywatch.h"
 #include <QDateTime>
 #include <QDirIterator>
 #include <QFileInfo>
@@ -37,11 +38,10 @@ Result scan(const QString& musicDir, const QStringList& favourites,
     const QSet<QString> favouriteSet(favourites.begin(),
                                      favourites.end());
     QSet<QString> scanned;
-    QStringList exts{QStringLiteral("*.mp3"), QStringLiteral("*.flac"),
-        QStringLiteral("*.ogg"), QStringLiteral("*.oga"),
-        QStringLiteral("*.opus"), QStringLiteral("*.spx"),
-        QStringLiteral("*.m4a"), QStringLiteral("*.wav"),
-        QStringLiteral("*.aac")};
+    // One extension list for scan + watcher (librarywatch.h).
+    QStringList exts;
+    for (const QString& ext : LibraryWatch::audioExtensions())
+        exts << QStringLiteral("*.") + ext;
     QDirIterator it(musicDir, exts, QDir::Files,
                     QDirIterator::Subdirectories);
     while (it.hasNext() && result.tracks.size() < cap) {
