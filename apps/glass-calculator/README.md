@@ -94,4 +94,14 @@ errors); per-answer click-to-copy includes the unit. Still missing:
 currency conversion (needs a rates source, never faked),
 spelled-out numbers ("five km"), derived
 compound units beyond the table (e.g. m·m → m2), implicit
-equations, graph export/share image.
+equations. (Graph export landed below.)
+
+Graph export (Dec 19, 2026, app-depth pass): the graph sheet's
+canvas + legend now sit on a solid card, and Save PNG grabs that
+card at 2x into Documents as "Calculator Graph.png" (next saves
+take "… 2.png", … — never overwriting), with the real path or
+error in the sheet's status line. Verified:
+tests/run-export-test.sh 6/6 PASS for the path rules; the grab
+itself is QML-scene code (qmllint-clean, not harness-run).
+Still missing: currency conversion (rates source), spelled-out
+numbers, derived compound units, implicit equations.
