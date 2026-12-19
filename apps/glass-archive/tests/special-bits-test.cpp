@@ -1,0 +1,141 @@
+// Backend harness: extracted items never keep setuid/setgid
+// bits. Tar as root restores them (4755 tool, 2755 folder), so
+// the backend strips them from the entries it wrote and says
+// how many; other bits (plain exec, sticky) are restored as
+// recorded, zip/7z extracts carry no special bits either, and
+// a pre-existing file the user chose to skip is not touched.
+// Real tools, real backend, asserted on stat() modes.
+// Run via tests/run-special-bits-test.sh.
+#include "backend.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QProcess>
+#include <QTemporaryDir>
+#include <QThread>
+#include <cstdio>
+#include <sys/stat.h>
+
+static int failures = 0, checks = 0;
+static void check(bool ok, const QString& what) {
+    ++checks;
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", qPrintable(what));
+    if (!ok) ++failures;
+}
+static bool waitIdle(ArchiveBackend& arc) {
+    for (int i = 0; i < 1500 && arc.busy(); ++i) {
+        QCoreApplication::processEvents();
+        QThread::msleep(10);
+    }
+    QCoreApplication::processEvents();
+    return !arc.busy();
+}
+static mode_t modeOf(const QString& path) {
+    struct stat st {};
+    return ::stat(QFile::encodeName(path).constData(), &st) == 0
+        ? st.st_mode & mode_t(07777) : mode_t(0);
+}
+static void writeFile(const QString& path, const QByteArray& body,
+                      mode_t mode) {
+    QFile f(path);
+    f.open(QIODevice::WriteOnly);
+    f.write(body);
+    f.close();
+    ::chmod(QFile::encodeName(path).constData(), mode);
+}
+static bool makeArchive(const QString& exe, const QStringList& args,
+                        const QString& cwd) {
+    QProcess make;
+    make.setWorkingDirectory(cwd);
+    make.start(exe, args);
+    return make.waitForFinished(30000) && make.exitCode() == 0;
+}
+
+int main(int argc, char* argv[]) {
+    QCoreApplication app(argc, argv);
+    QTemporaryDir tmp;
+    if (!tmp.isValid()) { std::printf("FAIL temp dir\n"); return 1; }
+    const QString root = tmp.path();
+    QDir().mkpath(root + "/src/sub");
+    QDir().mkpath(root + "/src/sticky");
+    writeFile(root + "/src/sub/tool", "tool\n", 04755);
+    writeFile(root + "/src/plain", "plain\n", 00755);
+    writeFile(root + "/src/sticky/note.txt", "note\n", 00644);
+    ::chmod(QFile::encodeName(root + "/src/sub").constData(), 02755);
+    ::chmod(QFile::encodeName(root + "/src/sticky").constData(), 01755);
+
+    const QStringList files = {"a.tar", "a.zip", "a.7z"};
+    check(makeArchive("tar", {"-cf", root + "/a.tar", "sub", "plain",
+                              "sticky"}, root + "/src"),
+          "tar fixture created");
+    check(makeArchive("zip", {"-qr", root + "/a.zip", "sub", "plain",
+                              "sticky"}, root + "/src"),
+          "zip fixture created");
+    check(makeArchive("7z", {"a", "-bd", root + "/a.7z", "sub",
+                             "plain", "sticky"}, root + "/src"),
+          "7z fixture created");
+
+    for (const QString& file : files) {
+        const QString dest = root + "/" + file + "-dest";
+        QDir().mkpath(dest);
+        QFile::copy(root + "/" + file, dest + "/" + file);
+        ArchiveBackend arc;
+        arc.extract(dest + "/" + file, false);
+        const bool idle = waitIdle(arc);
+        check(idle && !arc.isError()
+                  && arc.status().startsWith("Extracted"),
+              file + ": extract succeeds: " + arc.status());
+        check(!(modeOf(dest + "/sub/tool") & mode_t(06000)),
+              file + ": tool carries no setuid/setgid");
+        check(!(modeOf(dest + "/sub") & mode_t(06000)),
+              file + ": folder carries no setgid");
+        QFile f(dest + "/sub/tool");
+        check(f.open(QIODevice::ReadOnly) && f.readAll() == "tool\n",
+              file + ": contents intact");
+        if (file == "a.tar") {
+            // Tar restored 4755/2755 as root; the strip removed
+            // exactly the special bits and reported both items.
+            check(modeOf(dest + "/sub/tool") == mode_t(00755),
+                  "tar: tool 4755 -> 755");
+            check(modeOf(dest + "/sub") == mode_t(00755),
+                  "tar: folder 2755 -> 755");
+            check(arc.status().contains(
+                      "Setuid/setgid bits were removed from 2 item(s)"),
+                  "tar: status reports the strip: " + arc.status());
+            check(modeOf(dest + "/plain") == mode_t(00755),
+                  "tar: plain exec bit restored as recorded");
+            check(modeOf(dest + "/sticky") == mode_t(01755),
+                  "tar: sticky bit restored as recorded");
+        }
+    }
+
+    // Skip Existing: the user's own setuid file is not an entry
+    // this extract wrote, so it keeps its bits untouched.
+    QDir().mkpath(root + "/skip-src");
+    writeFile(root + "/skip-src/tool", "new\n", 04755);
+    writeFile(root + "/skip-src/other.txt", "other\n", 00644);
+    check(makeArchive("tar", {"-cf", root + "/skip.tar", "tool",
+                              "other.txt"}, root + "/skip-src"),
+          "skip fixture created");
+    const QString dest = root + "/skip-dest";
+    QDir().mkpath(dest);
+    QFile::copy(root + "/skip.tar", dest + "/skip.tar");
+    writeFile(dest + "/tool", "mine\n", 04755);
+    ArchiveBackend arc;
+    arc.extract(dest + "/skip.tar", false);
+    check(waitIdle(arc) && arc.extractConflictPending(),
+          "skip: conflict pauses before writing");
+    arc.resolveExtractConflict(false); // Skip Existing
+    check(waitIdle(arc) && !arc.isError(),
+          "skip: extract completes: " + arc.status());
+    check(modeOf(dest + "/tool") == mode_t(04755),
+          "skip: pre-existing setuid file untouched");
+    QFile mine(dest + "/tool");
+    check(mine.open(QIODevice::ReadOnly) && mine.readAll() == "mine\n",
+          "skip: pre-existing contents kept");
+    check(QFile::exists(dest + "/other.txt"),
+          "skip: non-conflicting entry extracted");
+
+    std::printf("%d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}
