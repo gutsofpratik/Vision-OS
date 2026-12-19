@@ -1,0 +1,274 @@
+// Harness for src/summary.* — the Copy Weather Summary text must
+// match the on-screen units/rounding, label stale data and alert
+// provenance honestly, omit fields the API never reported (never
+// invent zeros), and refuse to summarise a place with no forecast.
+#include "summary.h"
+#include <QCoreApplication>
+#include <QVariantList>
+#include <QVariantMap>
+#include <cmath>
+#include <cstdio>
+
+static int failures = 0, checks = 0;
+static void check(bool ok, const char* what) {
+    checks++;
+    if (!ok) { failures++; std::printf("FAIL: %s\n", what); }
+}
+static void checkHas(const QString& text, const QString& needle,
+                     const char* what) {
+    checks++;
+    if (!text.contains(needle)) {
+        failures++;
+        std::printf("FAIL: %s\n  missing: %s\n  in:\n%s\n", what,
+                    qPrintable(needle), qPrintable(text));
+    }
+}
+static void checkLacks(const QString& text, const QString& needle,
+                       const char* what) {
+    checks++;
+    if (text.contains(needle)) {
+        failures++;
+        std::printf("FAIL: %s\n  unexpected: %s\n  in:\n%s\n", what,
+                    qPrintable(needle), qPrintable(text));
+    }
+}
+
+using namespace weathersummary;
+
+// A place map shaped exactly like the backend stores it (metric).
+static QVariantMap pune() {
+    return QVariantMap{
+        {QStringLiteral("name"), QStringLiteral("Pune")},
+        {QStringLiteral("region"),
+         QStringLiteral("Maharashtra, India")},
+        {QStringLiteral("hasData"), true},
+        {QStringLiteral("stale"), false},
+        {QStringLiteral("temp"), 31.4},
+        {QStringLiteral("feels"), 33.6},
+        {QStringLiteral("hi"), 34.2},
+        {QStringLiteral("lo"), 21.5},
+        {QStringLiteral("condition"), QStringLiteral("Partly cloudy")},
+        {QStringLiteral("wind"), 14.0},
+        {QStringLiteral("gusts"), 29.0},
+        {QStringLiteral("windCompass"), QStringLiteral("NW")},
+        {QStringLiteral("humidity"), 41},
+        {QStringLiteral("precip"), 0.0},
+        {QStringLiteral("uvMax"), 7.3},
+        {QStringLiteral("aqi"), 86},
+        {QStringLiteral("sunrise"), QStringLiteral("06:58")},
+        {QStringLiteral("sunset"), QStringLiteral("18:12")},
+        {QStringLiteral("updated"),
+         QStringLiteral("2026-12-19 09:15")},
+        {QStringLiteral("hourly"), QVariantList{
+            QVariantMap{{QStringLiteral("label"), QStringLiteral("Now")},
+                        {QStringLiteral("temp"), 31.4},
+                        {QStringLiteral("precipProb"), 0}},
+            QVariantMap{{QStringLiteral("label"), QStringLiteral("10 AM")},
+                        {QStringLiteral("temp"), 32.1},
+                        {QStringLiteral("precipProb"), 40}}}},
+        {QStringLiteral("daily"), QVariantList{
+            QVariantMap{{QStringLiteral("day"), QStringLiteral("Today")}},
+            QVariantMap{{QStringLiteral("day"), QStringLiteral("Sun")},
+                        {QStringLiteral("condition"),
+                         QStringLiteral("Light rain")},
+                        {QStringLiteral("hi"), 29.0},
+                        {QStringLiteral("lo"), 20.4},
+                        {QStringLiteral("precipProb"), 70}}}}};
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+
+    // No forecast -> no summary (never invented weather).
+    check(summaryText(QVariantMap{}, false).isEmpty(),
+          "empty place yields empty summary");
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("hasData")] = false;
+        check(summaryText(p, false).isEmpty(),
+              "hasData=false yields empty summary");
+        p = pune();
+        p.remove(QStringLiteral("temp"));
+        check(summaryText(p, false).isEmpty(),
+              "missing temp yields empty summary");
+        p = pune();
+        p[QStringLiteral("temp")] = std::nan("");
+        check(summaryText(p, false).isEmpty(),
+              "NaN temp yields empty summary");
+    }
+
+    // Metric summary: title, now line, details, hours, tomorrow,
+    // provenance — with the same rounding as the UI.
+    {
+        QString s = summaryText(pune(), false);
+        checkHas(s, QStringLiteral("Pune (Maharashtra, India)"),
+                 "title carries region");
+        checkHas(s, QStringLiteral(
+                        "Partly cloudy, 31°C (feels like 34°C) "
+                        "· H 34°C / L 22°C"),
+                 "now line in Celsius");
+        checkHas(s, QStringLiteral(
+                        "Wind 14 km/h from NW, gusts 29 km/h"),
+                 "wind line metric");
+        checkHas(s, QStringLiteral("Humidity 41%"), "humidity shown");
+        checkHas(s, QStringLiteral("Precipitation 0.0 mm last hour"),
+                 "reported zero precip is shown, not dropped");
+        checkHas(s, QStringLiteral("UV max 7.3"), "UV shown");
+        checkHas(s, QStringLiteral("US AQI 86"), "AQI shown");
+        checkHas(s, QStringLiteral(
+                        "Sunrise 06:58, sunset 18:12 (place local)"),
+                 "sun times labelled place-local");
+        checkHas(s, QStringLiteral(
+                        "Next hours: Now 31°C · 10 AM 32°C 40% precip"),
+                 "hourly strip, zero precip chance omitted");
+        checkHas(s, QStringLiteral(
+                        "Tomorrow (Sun) · Light rain · H 29°C / L 20°C "
+                        "· 70% precip"),
+                 "tomorrow line");
+        checkHas(s, QStringLiteral(
+                        "Updated 2026-12-19 09:15 · Source: Open-Meteo"),
+                 "fresh provenance footer");
+        checkLacks(s, QStringLiteral("Stale"), "fresh data not stale");
+        checkLacks(s, QStringLiteral("Alert"), "no alerts, no alert line");
+    }
+
+    // Imperial: every temperature and wind speed converts.
+    {
+        QString s = summaryText(pune(), true);
+        checkHas(s, QStringLiteral("89°F (feels like 92°F)"),
+                 "now line in Fahrenheit");
+        checkHas(s, QStringLiteral("H 94°F / L 71°F"),
+                 "range in Fahrenheit");
+        checkHas(s, QStringLiteral("Wind 9 mph from NW, gusts 18 mph"),
+                 "wind in mph");
+        checkLacks(s, QStringLiteral("°C"), "no Celsius left behind");
+        checkLacks(s, QStringLiteral("km/h"), "no km/h left behind");
+    }
+
+    // Nickname leads, geocoded name + region stay; current-location
+    // places say so.
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("nickname")] = QStringLiteral("Home");
+        p[QStringLiteral("isCurrentLocation")] = true;
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral(
+                        "Home (Pune, Maharashtra, India) "
+                        "· current location"),
+                 "nickname title keeps geocoded name");
+    }
+
+    // Stale snapshot is labelled with its fetch time.
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("stale")] = true;
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral(
+                        "Stale — last fetched 2026-12-19 09:15"),
+                 "stale footer");
+        checkLacks(s, QStringLiteral("Updated "),
+                   "stale data never called updated");
+    }
+
+    // Omitted optional fields are left out, not zero-filled; a
+    // minimal place still summarises.
+    {
+        QVariantMap p{
+            {QStringLiteral("name"), QStringLiteral("Oslo")},
+            {QStringLiteral("hasData"), true},
+            {QStringLiteral("temp"), -2.4},
+            {QStringLiteral("condition"), QStringLiteral("Snow")}};
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral("Oslo\nSnow, -2°C"),
+                 "minimal summary");
+        checkLacks(s, QStringLiteral("Wind"), "no invented wind");
+        checkLacks(s, QStringLiteral("Humidity"),
+                   "no invented humidity");
+        checkLacks(s, QStringLiteral("feels like"),
+                   "no invented feels-like");
+        checkLacks(s, QStringLiteral("Next hours"),
+                   "no invented hours");
+        checkLacks(s, QStringLiteral("Tomorrow"),
+                   "no invented tomorrow");
+        checkHas(s, QStringLiteral("Source: Open-Meteo"),
+                 "source still credited");
+    }
+    {
+        // Null (JSON-restored omission) and NaN optionals drop out.
+        QVariantMap p = pune();
+        p[QStringLiteral("aqi")] = QVariant();
+        p[QStringLiteral("uvMax")] = std::nan("");
+        p.remove(QStringLiteral("sunrise"));
+        QString s = summaryText(p, false);
+        checkLacks(s, QStringLiteral("AQI"), "null AQI omitted");
+        checkLacks(s, QStringLiteral("UV max"), "NaN UV omitted");
+        checkLacks(s, QStringLiteral("Sunrise"),
+                   "half a sun pair omitted");
+        checkLacks(s, QStringLiteral("nan"), "no nan text leaks");
+    }
+
+    // Alerts: severity + official/derived labelling; the footer
+    // credits NWS only when an official alert is present.
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("alerts")] = QVariantList{
+            QVariantMap{
+                {QStringLiteral("severity"), QStringLiteral("warning")},
+                {QStringLiteral("title"),
+                 QStringLiteral("Heat Advisory")},
+                {QStringLiteral("when"), QStringLiteral("Today")},
+                {QStringLiteral("official"), true}},
+            QVariantMap{
+                {QStringLiteral("severity"), QStringLiteral("severe")},
+                {QStringLiteral("title"),
+                 QStringLiteral("Thunderstorm with hail")},
+                {QStringLiteral("when"), QStringLiteral("14:00")},
+                {QStringLiteral("official"), false}}};
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral(
+                        "Alert (Warning, official): Heat Advisory "
+                        "· Today"),
+                 "official alert labelled");
+        checkHas(s, QStringLiteral(
+                        "Alert (Severe, derived, not official): "
+                        "Thunderstorm with hail · 14:00"),
+                 "derived alert labelled not official");
+        checkHas(s, QStringLiteral(
+                        "official alerts: National Weather Service"),
+                 "NWS credited in footer");
+    }
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("alerts")] = QVariantList{QVariantMap{
+            {QStringLiteral("severity"), QStringLiteral("watch")},
+            {QStringLiteral("title"), QStringLiteral("Fog expected")},
+            {QStringLiteral("official"), false}}};
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral("Alert (Watch, derived"),
+                 "derived-only alert line");
+        checkLacks(s, QStringLiteral("National Weather Service"),
+                   "NWS not credited without official alerts");
+    }
+
+    // Hourly strip caps at six entries and skips malformed ones.
+    {
+        QVariantMap p = pune();
+        QVariantList hours;
+        hours << QVariantMap{{QStringLiteral("label"),
+                              QStringLiteral("bad")}};
+        for (int i = 0; i < 9; ++i)
+            hours << QVariantMap{
+                {QStringLiteral("label"),
+                 QStringLiteral("H%1").arg(i)},
+                {QStringLiteral("temp"), 20.0 + i}};
+        p[QStringLiteral("hourly")] = hours;
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral("H5 25°C"), "sixth hour included");
+        checkLacks(s, QStringLiteral("H6"), "seventh hour capped");
+        checkLacks(s, QStringLiteral("bad"), "malformed hour skipped");
+    }
+
+    std::printf("%s: %d checks, %d failures\n",
+                failures ? "FAILED" : "OK", checks, failures);
+    return failures ? 1 : 0;
+}
