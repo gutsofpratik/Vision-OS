@@ -204,6 +204,18 @@ int main(int argc, char* argv[]) {
               && !b.accessibilityShortcut().contains("F5"),
           "a11y shortcut: no unimplemented binding claimed");
 
+    // Headphone accommodations + Screen Time share: real
+    // backends, off by default in a fresh home; enabling
+    // Screen Time without kdeconnect-cli (absent in the
+    // harness PATH) fails honestly and stays off.
+    check(!b.headphoneAccommodations(),
+          "headphone EQ: off without the PipeWire conf");
+    check(!b.screenTimeShare(),
+          "screen time share: off without the timer");
+    b.setScreenTimeShare(true);
+    check(!b.screenTimeShare() && !b.error().isEmpty(),
+          "screen time share: no kdeconnect-cli = honest error");
+
     std::printf("%d/%d checks passed\n", checks - failures,
                 checks);
     return failures == 0 ? 0 : 1;
