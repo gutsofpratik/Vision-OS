@@ -92,8 +92,8 @@ GlassWindow {
         e[name] = !e[name]; win.expanded = e
     }
 
-    // Toolbar glyph button, locally drawn (shared GlassIcon has no
-    // refresh/copy names, which rendered as empty rings).
+    // Toolbar glyph button on the shared GlassIcon set (refresh /
+    // copy / check / download), canonical icon-button geometry.
     component GlyphButton: Rectangle {
         id: gb
         property string glyph: "refresh"
@@ -101,7 +101,8 @@ GlassWindow {
         property bool selected: false
         property real spin: 0
         signal clicked()
-        implicitWidth: 34; implicitHeight: 28; radius: 14
+        implicitWidth: Theme.iconButtonW; implicitHeight: Theme.iconButtonH
+        radius: Theme.radiusCard
         objectName: "localFocus"
         activeFocusOnTab: true
         Keys.onSpacePressed: gb.clicked()
@@ -111,54 +112,17 @@ GlassWindow {
         color: gb.selected ? Theme.selection
              : (gbArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-        scale: gbArea.pressed && !Theme.reduceMotion ? 0.92 : 1
-        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
+        scale: gbArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
+        Behavior on scale { NumberAnimation { duration: Theme.pressMs
                                               easing.type: Easing.OutCubic } }
-        Canvas { id: gbCanvas
-            anchors.centerIn: parent; width: 17; height: 17
+        GlassIcon { id: gbCanvas
+            anchors.centerIn: parent
+            width: Theme.iconGlyph; height: Theme.iconGlyph
             rotation: gb.spin
             Behavior on rotation { NumberAnimation {
                 duration: Theme.springMs; easing.type: Easing.OutCubic } }
-            antialiasing: true
-            // Repaint when the glyph/state/theme changes (copy -> check).
-            property string g: gb.glyph
-            property bool sel: gb.selected
-            property bool dk: Theme.dark
-            onGChanged: requestPaint()
-            onSelChanged: requestPaint()
-            onDkChanged: requestPaint()
-            onPaint: {
-                var ctx = getContext("2d"); ctx.reset()
-                var s = width / 24; ctx.scale(s, s)
-                ctx.strokeStyle = gb.selected ? Theme.accent : Theme.text
-                ctx.lineWidth = 2.0; ctx.lineCap = "round"; ctx.lineJoin = "round"
-                if (gb.glyph === "check") {
-                    ctx.beginPath(); ctx.moveTo(4.5, 12.8); ctx.lineTo(9.5, 17.8)
-                    ctx.lineTo(19.5, 6.8); ctx.stroke()
-                } else if (gb.glyph === "save") {
-                    ctx.beginPath(); ctx.moveTo(12, 4); ctx.lineTo(12, 15)
-                    ctx.moveTo(7.5, 10.5); ctx.lineTo(12, 15)
-                    ctx.lineTo(16.5, 10.5); ctx.stroke()
-                    ctx.beginPath(); ctx.moveTo(4.5, 16.5)
-                    ctx.lineTo(4.5, 19.5); ctx.lineTo(19.5, 19.5)
-                    ctx.lineTo(19.5, 16.5); ctx.stroke()
-                } else if (gb.glyph === "copy") {
-                    ctx.beginPath()
-                    ctx.moveTo(9, 9); ctx.lineTo(19, 9)
-                    ctx.arcTo(20.5, 9, 20.5, 10.5, 1.5)
-                    ctx.lineTo(20.5, 18.5); ctx.arcTo(20.5, 20, 19, 20, 1.5)
-                    ctx.lineTo(10.5, 20); ctx.arcTo(9, 20, 9, 18.5, 1.5)
-                    ctx.closePath(); ctx.stroke()
-                    ctx.beginPath(); ctx.moveTo(15, 5.5); ctx.lineTo(6, 5.5)
-                    ctx.arcTo(4.5, 5.5, 4.5, 7, 1.5); ctx.lineTo(4.5, 15)
-                    ctx.stroke()
-                } else {
-                    ctx.beginPath(); ctx.arc(12, 12, 7.5, -0.4, Math.PI * 1.45)
-                    ctx.stroke()
-                    ctx.beginPath(); ctx.moveTo(19.8, 5.2); ctx.lineTo(19.6, 10.4)
-                    ctx.lineTo(14.6, 9.2); ctx.stroke()
-                }
-            } }
+            name: gb.glyph === "save" ? "download" : gb.glyph
+            color: gb.selected ? Theme.accent : Theme.text }
         MouseArea { id: gbArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: gb.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: gb.label
@@ -173,7 +137,8 @@ GlassWindow {
         property bool isExpanded: true
         signal clicked()
         signal chevronClicked()
-        width: parent ? parent.width : 220; height: 24; radius: 7
+        width: parent ? parent.width : 220; height: 24
+        radius: Theme.sidebarRowRadius
         objectName: "localFocus"
         activeFocusOnTab: true
         Keys.onSpacePressed: tr.clicked()
@@ -208,7 +173,7 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                text: tr.label
                color: tr.selected ? "white" : Theme.text
-               font.family: Theme.font; font.pixelSize: 12
+               font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: tr.isCategory ? Font.DemiBold : Font.Normal }
         MouseArea { id: trArea; anchors.fill: parent; hoverEnabled: true
                     z: -1; onClicked: tr.clicked() }
@@ -218,7 +183,7 @@ GlassWindow {
     // Floating tree sidebar; traffic lights live inside it.
     GlassSidebar { id: sidebar
                  anchors.top: parent.top; anchors.bottom: parent.bottom
-                 anchors.left: parent.left; anchors.margins: 8
+                 anchors.left: parent.left; anchors.margins: Theme.sidebarInset
                  width: 248
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2
@@ -230,7 +195,8 @@ GlassWindow {
                     boundsBehavior: Flickable.StopAtBounds
             Column { id: treeCol
                      anchors.left: parent.left; anchors.right: parent.right
-                     anchors.leftMargin: 8; anchors.rightMargin: 8
+                     anchors.leftMargin: Theme.sidebarPad
+                     anchors.rightMargin: Theme.sidebarPad
                      y: 44; spacing: 1
                 Repeater { model: About.tree
                     delegate: Column { id: cat
@@ -270,8 +236,9 @@ GlassWindow {
     Item { id: content
            x: sidebar.x + sidebar.width + 8; y: 0
            width: parent.width - x; height: parent.height
-        Row { anchors.top: parent.top; anchors.topMargin: 16
-              anchors.left: parent.left; anchors.leftMargin: 24
+        Row { id: titleRow
+              anchors.top: parent.top; anchors.topMargin: 20
+              anchors.left: parent.left; anchors.leftMargin: Theme.pageMargin
               anchors.right: parent.right; anchors.rightMargin: 190
               spacing: 12
             Text { text: About.deviceName; color: Theme.text
@@ -280,11 +247,14 @@ GlassWindow {
                                    parent.width - byline.implicitWidth - 12)
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    font.weight: Font.DemiBold }
-            Text { id: byline
+            Text { id: byline; topPadding: 1
                    text: qsTr("Vision OS by Open Horizon Lab")
                    color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.callout } }
-        Text { anchors.top: parent.top; anchors.topMargin: 17
+        Text { anchors.top: parent.top; anchors.topMargin: 21
+               anchors.left: parent.left
+               anchors.leftMargin: Theme.pageMargin
+                   + titleRow.implicitWidth + Theme.space12
                anchors.right: parent.right; anchors.rightMargin: 142
                visible: opacity > 0.01
                opacity: (win.copied || win.saveStatus.length > 0) ? 1 : 0
@@ -294,7 +264,7 @@ GlassWindow {
                                                : qsTr("Report copied")
                color: win.saveFailed && win.saveStatus.length > 0
                       ? Theme.danger : Theme.accent
-               elide: Text.ElideMiddle; width: Math.min(420, win.width - 520)
+               elide: Text.ElideMiddle
                horizontalAlignment: Text.AlignRight
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: Font.DemiBold }
@@ -323,13 +293,14 @@ GlassWindow {
                          duration: Theme.fadeMs
                          easing.type: Easing.OutCubic }
                      anchors.left: parent.left; anchors.right: parent.right
-                     anchors.leftMargin: 24; anchors.rightMargin: 24
+                     anchors.leftMargin: Theme.pageMargin
+                     anchors.rightMargin: Theme.pageMargin
                      y: 4; spacing: 4
                 Text { text: (win.currentNode ? win.currentNode.name : "")
                              + (win.childName.length === 0
                                 ? qsTr(" Overview:") : ":")
                        color: Theme.text; font.family: Theme.font
-                       font.pixelSize: 12; font.weight: Font.DemiBold
+                       font.pixelSize: Theme.callout; font.weight: Font.DemiBold
                        bottomPadding: 6 }
                 Repeater { model: win.currentNode ? win.currentNode.rows : []
                     delegate: Row { id: kv
@@ -339,11 +310,17 @@ GlassWindow {
                                elide: Text.ElideRight
                                text: kv.modelData.label + ":"
                                color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: 12 }
+                               font.pixelSize: Theme.callout }
                         Text { width: parent.width - 180
                                text: kv.modelData.value
                                color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 12; wrapMode: Text.Wrap } } }
+                               font.pixelSize: Theme.callout; wrapMode: Text.Wrap } } }
+                Text { visible: !win.currentNode
+                                || win.currentNode.rows.length === 0
+                       width: parent.width; wrapMode: Text.Wrap
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       text: qsTr("No information available for this section.") }
                 Item { width: 1; height: 14 }
                 // Usage bars stay on the Hardware overview only.
                 Column { visible: win.catIndex === 0
@@ -358,13 +335,13 @@ GlassWindow {
                               fraction: About.storageUsedFraction } ]
                         delegate: Column { id: usage
                             required property var modelData
-                            width: parent ? parent.width : 560; spacing: 5
+                            width: parent ? parent.width : 560; spacing: Theme.space6
                             Row { id: usageHead; width: parent.width
                                 Text { id: usageLabel
                                        text: usage.modelData.label
                                        color: Theme.text
                                        font.family: Theme.font
-                                       font.pixelSize: 12
+                                       font.pixelSize: Theme.callout
                                        font.weight: Font.DemiBold }
                                 Item { height: 1
                                        width: Math.max(0, usageHead.width
@@ -398,47 +375,34 @@ GlassWindow {
             Rectangle { anchors.top: parent.top; anchors.left: parent.left
                         anchors.right: parent.right; height: 1
                         color: Theme.separator }
-            Row { anchors.left: parent.left; anchors.leftMargin: 24
+            Row { anchors.left: parent.left
+                  anchors.leftMargin: Theme.pageMargin
                   anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                Canvas { id: crumbCanvas; width: 15; height: 15
+                GlassIcon { name: "display"; width: 15; height: 15
                     anchors.verticalCenter: parent.verticalCenter
-                    property bool dk: Theme.dark
-                    onDkChanged: requestPaint()
-                    onPaint: {
-                        var ctx = getContext("2d"); ctx.reset()
-                        ctx.strokeStyle = Theme.muted; ctx.lineWidth = 1.4
-                        ctx.lineJoin = "round"
-                        ctx.beginPath()
-                        ctx.moveTo(2, 2.5); ctx.lineTo(13, 2.5)
-                        ctx.lineTo(13, 10); ctx.lineTo(2, 10)
-                        ctx.closePath(); ctx.stroke()
-                        ctx.beginPath(); ctx.moveTo(5.5, 13.5)
-                        ctx.lineTo(9.5, 13.5); ctx.stroke()
-                        ctx.beginPath(); ctx.moveTo(7.5, 10)
-                        ctx.lineTo(7.5, 13.5); ctx.stroke()
-                    } }
+                    color: Theme.muted }
                 Text { text: About.deviceName; color: Theme.muted
                        elide: Text.ElideRight
                        width: Math.min(implicitWidth, 180)
-                       font.family: Theme.font; font.pixelSize: 12
+                       font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
-                Text { text: "›"; color: Theme.muted
-                       font.family: Theme.font; font.pixelSize: 12
+                GlassIcon { name: "chevron-right"; width: 11; height: 11
+                       color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { text: win.category ? win.category.name : ""
                        color: win.childName.length === 0 ? Theme.text
                                                          : Theme.muted
-                       font.family: Theme.font; font.pixelSize: 12
+                       font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter
                     MouseArea { anchors.fill: parent; anchors.margins: -4
                                 enabled: win.childName.length > 0
                                 onClicked: win.select(win.catIndex, "") } }
-                Text { visible: win.childName.length > 0; text: "›"
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: 12
+                GlassIcon { visible: win.childName.length > 0
+                       name: "chevron-right"; width: 11; height: 11
+                       color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { visible: win.childName.length > 0
                        text: win.childName; color: Theme.text
-                       font.family: Theme.font; font.pixelSize: 12
+                       font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter } } } }
 }

@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Calculator</id>
   <name>Calculator</name>
-  <summary>Basic and scientific, with tape and memory</summary>
+  <summary>Basic, scientific and programmer calculator with Convert and Math Notes</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <description><p>Vision Calculator (skeleton, not yet released).</p></description>
+  <description><p>Circular-key calculator with scientific, programmer, RPN, unit conversion and Math Notes modes, a persistent history tape and memory.</p></description>
   <launchable type="desktop-id">org.glassos.Calculator.desktop</launchable>
   <icon type="stock">org.glassos.Calculator</icon>
 </component>

@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Archive</id>
   <name>Archive</name>
   <summary>Open, extract and create archives</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <description><p>Vision Archive (skeleton, not yet released).</p></description>
+  <description><p>Inspect zip, tar and 7z archives before extracting, extract beside the archive or into a fresh folder, or create a new archive — optionally password-protected. Unsafe entry paths are refused and nothing is overwritten silently.</p></description>
   <launchable type="desktop-id">org.glassos.Archive.desktop</launchable>
   <icon type="stock">org.glassos.Archive</icon>
 </component>

@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.About</id>
   <name>About</name>
-  <summary>Real system information about this Vision OS device</summary>
+  <summary>Real system information about this Vision device</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <description><p>Vision OS About (skeleton, not yet released).</p></description>
+  <description><p>Hardware, network and software details read live from this device, with memory and storage usage and a copyable support report. Serial numbers and network addresses are never collected.</p></description>
   <launchable type="desktop-id">org.glassos.About.desktop</launchable>
   <icon type="stock">org.glassos.About</icon>
 </component>

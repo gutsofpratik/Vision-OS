@@ -97,7 +97,7 @@ GlassWindow {
     property bool remLocationOn: false
     property string remRepeat: "Never"; property string remPriority: "None"
     // Exact sidebar switch states (Pratik refs Dec 18): Calendar +
-    // Scheduled Reminders filter real local data; Birthdays / Siri
+    // Scheduled Reminders filter real local data; Birthdays / Suggestions
     // Suggestions have no account source yet (labelled in the sidebar).
     property bool showCalendar: true
     property bool showReminders: true
@@ -696,7 +696,7 @@ GlassWindow {
         property bool focused: input.activeFocus
         signal accepted()
         function forceFocus() { input.forceActiveFocus() }
-        implicitHeight: 32; radius: 16
+        implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
         border.color: input.activeFocus ? Theme.accent : Theme.hairline
         border.width: 1
@@ -721,7 +721,7 @@ GlassWindow {
         id: searchPill
         property alias text: pillInput.text
         function forceFocus() { pillInput.forceActiveFocus() }
-        implicitWidth: 180; implicitHeight: 32; radius: 16
+        implicitWidth: 180; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
         border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
         border.width: 1
@@ -766,21 +766,20 @@ GlassWindow {
                     onCloseClicked: win.close()
                     onMinimiseClicked: win.showMinimized()
                     onZoomClicked: win.toggleMaximised() }
-            GlassGroup { pad: 3
-                Rectangle { width: 36; height: 28; radius: 14
+            GlassGroup {
+                Rectangle { width: Theme.iconButtonW
+                    height: Theme.iconButtonH; radius: Theme.radiusCard
                     color: win.sidebarMode === "calendars" ? Theme.sidebarSelection
                         : (swArea_calendars.containsMouse ? Theme.hover : "transparent")
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                    Canvas { anchors.centerIn: parent; width: 17; height: 17
-                        property color stroke: Theme.text
-                        onStrokeChanged: requestPaint()
-                        onPaint: { const c=getContext("2d"); c.strokeStyle=stroke; c.lineWidth=1.4
-                            c.strokeRect(1.5,3,14,12.5); c.beginPath(); c.moveTo(1.5,7); c.lineTo(15.5,7)
-                            c.moveTo(5,1.5); c.lineTo(5,4.5); c.moveTo(12,1.5); c.lineTo(12,4.5); c.stroke() } }
+                    GlassIcon { anchors.centerIn: parent; name: "calendar"
+                        width: Theme.iconGlyph; height: Theme.iconGlyph
+                        color: Theme.text }
                     MouseArea { id: swArea_calendars; anchors.fill: parent; hoverEnabled: true
                         onClicked: win.sidebarMode = win.sidebarMode === "calendars" ? "hidden" : "calendars" }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Calendars") }
-                Rectangle { width: 36; height: 28; radius: 14
+                Rectangle { width: Theme.iconButtonW
+                    height: Theme.iconButtonH; radius: Theme.radiusCard
                     color: win.sidebarMode === "invitations" ? Theme.sidebarSelection
                         : (swArea_invitations.containsMouse ? Theme.hover : "transparent")
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -798,14 +797,13 @@ GlassWindow {
                         height: 16; radius: 8; color: win.calRed; z: 2
                         Text { id: badgeText; anchors.centerIn: parent
                                text: win.newInviteCount; color: "white"
-                               font.family: Theme.font; font.pixelSize: 10
+                               font.family: Theme.font; font.pixelSize: Theme.caption
                                font.weight: Font.Bold } }
                     MouseArea { id: swArea_invitations; anchors.fill: parent; hoverEnabled: true
                         onClicked: win.sidebarMode = win.sidebarMode === "invitations" ? "hidden" : "invitations" }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Invitations") } }
-            GlassGroup { pad: 3
+            GlassGroup {
                 GlassIconButton { icon: "plus"; label: qsTr("New Event")
-                    implicitWidth: 30; implicitHeight: 28
                     onClicked: { win.editorType = "event"; win.openNew(win.selected, "") } } } }
         GlassSegmented { id: viewSeg; anchors.horizontalCenter: parent.horizontalCenter
             anchors.verticalCenter: parent.verticalCenter
@@ -822,23 +820,27 @@ GlassWindow {
                 Behavior on width { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
                 onTextChanged: win.query = text }
-            GlassGroup { pad: 3; visible: !win.searchOpen
+            GlassGroup { visible: !win.searchOpen
                 GlassIconButton { id: searchBtn; icon: "search"; label: qsTr("Search")
-                    implicitWidth: 30; implicitHeight: 28
                     onClicked: { win.searchOpen = true; searchField.forceFocus() } } }
-            GlassGroup { pad: 3
+            GlassGroup {
                 GlassIconButton { icon: "gear"; label: qsTr("Calendar Accounts")
-                    implicitWidth: 30; implicitHeight: 28
                     onClicked: win.openAccount() } } }
     }
 
     // Search results popover
+    Rectangle { visible: searchPop.visible
+        anchors.top: parent.top
+        anchors.topMargin: Theme.toolbarHeight + 14
+        anchors.right: parent.right; anchors.rightMargin: 14
+        width: searchPop.width; height: searchPop.height
+        radius: Theme.radiusPopover; color: Theme.shadowSoft; z: 69 }
     GlassPanel {
         id: searchPop
         visible: win.query.trim().length > 0
         anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 8
         anchors.right: parent.right; anchors.rightMargin: 14
-        width: 380; radius: 16; z: 70
+        width: 380; radius: Theme.radiusPopover; z: 70
         height: Math.min(searchCol.implicitHeight + 20, 420)
         color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
         opacity: visible ? 1 : 0
@@ -862,7 +864,7 @@ GlassWindow {
                        width: parent.width }
                 Repeater { model: Calendar.search(win.query)
                     Rectangle { id: hit; required property var modelData
-                        width: searchCol.width; height: 44; radius: 9
+                        width: searchCol.width; height: Theme.rowHeight; radius: Theme.radiusRow
                         color: hitArea.containsMouse ? Theme.hover : "transparent"
                         Rectangle { width: 4; height: 28; radius: 2
                                     anchors.left: parent.left; anchors.leftMargin: 8
@@ -878,14 +880,14 @@ GlassWindow {
                             Text { text: Calendar.dateLabel(hit.modelData.date, "ddd d MMM yyyy")
                                        + "  ·  " + win.timeRange(hit.modelData)
                                        + (hit.modelData.rrule
-                                          ? "  ·  ↻ " + Calendar.describeRecurrence(
+                                          ? "  ·  " + Calendar.describeRecurrence(
                                                 hit.modelData.rrule,
                                                 hit.modelData.seriesDate
                                                 || hit.modelData.date) : "")
                                        + (hit.modelData.location
                                           ? "  ·  " + hit.modelData.location : "")
                                    color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: 11; elide: Text.ElideRight
+                                   font.pixelSize: Theme.subhead; elide: Text.ElideRight
                                    width: parent.width } }
                         MouseArea { id: hitArea; anchors.fill: parent
                                     hoverEnabled: true
@@ -898,8 +900,8 @@ GlassWindow {
 
     // ---- body ---------------------------------------------------------
     // Sidebar content (inside the floating GlassSidebar): exact switch
-    // states from Pratik's refs -- Calendars: On My Mac > Calendar,
-    // Other > Scheduled Reminders / Birthdays / Siri Suggestions, with
+    // states from Pratik's refs -- Calendars: On My Vision > Calendar,
+    // Other > Scheduled Reminders / Birthdays / Suggestions, with
     // the mini-month pinned at the bottom; Invitations: New/Replied
     // segmented over an empty list, same mini-month at the bottom.
     component CheckRow: Rectangle {
@@ -910,7 +912,7 @@ GlassWindow {
         property bool checked: true
         property bool selected: false
         signal toggled()
-        width: parent ? parent.width : 192; height: 28; radius: 8
+        width: parent ? parent.width : 192; height: 28; radius: Theme.radiusRow
         objectName: "localFocus"
         activeFocusOnTab: true
         Keys.onSpacePressed: crow.toggled()
@@ -995,7 +997,7 @@ GlassWindow {
                                color: md.modelData.isToday ? "white"
                                     : md.modelData.inMonth ? Theme.text
                                     : Theme.muted
-                               font.family: Theme.font; font.pixelSize: 11
+                               font.family: Theme.font; font.pixelSize: Theme.subhead
                                font.weight: md.modelData.isToday
                                             ? Font.DemiBold : Font.Normal } }
                     Rectangle { width: 4; height: 4; radius: 2
@@ -1018,9 +1020,10 @@ GlassWindow {
         Column { visible: win.sidebarMode === "invitations"
             anchors.top: parent.top; anchors.left: parent.left
             anchors.right: parent.right; anchors.margins: 12; spacing: 12
-            Rectangle { width: parent.width; height: 30; radius: 15
+            Rectangle { width: parent.width; height: Theme.segmentedH
+                radius: Theme.radiusCapsule
                 color: Theme.capsule; border.color: Theme.hairline; border.width: 1
-                Row { anchors.fill: parent; anchors.margins: 3; spacing: 2
+                Row { anchors.fill: parent; anchors.margins: 4; spacing: 2
                     Repeater { model: [{label: qsTr("New"), value: "new"},
                                        {label: qsTr("Replied"), value: "replied"}]
                         Rectangle { id: invSeg; required property var modelData
@@ -1034,7 +1037,7 @@ GlassWindow {
                             Text { anchors.centerIn: parent; text: invSeg.modelData.label
                                 color: win.inviteTab === invSeg.modelData.value
                                        && invSeg.modelData.value === "new" ? "white" : Theme.text
-                                font.family: Theme.font; font.pixelSize: 12
+                                font.family: Theme.font; font.pixelSize: Theme.callout
                                 font.weight: Font.DemiBold }
                             MouseArea { id: invSegArea; anchors.fill: parent
                                 hoverEnabled: true
@@ -1102,7 +1105,7 @@ GlassWindow {
                                             { label: qsTr("Decline"), value: "declined" } ]
                                         Rectangle { id: rsvpBtn; required property var modelData
                                             width: (invCardCol.width - 12) / 3
-                                            height: 26; radius: 13
+                                            height: 28; radius: 14
                                             readonly property bool chosen:
                                                 (rsvpBtn.modelData.value === "accepted"
                                                  && invCard.modelData.selfPartstat === "ACCEPTED")
@@ -1110,7 +1113,10 @@ GlassWindow {
                                                     && invCard.modelData.selfPartstat === "TENTATIVE")
                                                 || (rsvpBtn.modelData.value === "declined"
                                                     && invCard.modelData.selfPartstat === "DECLINED")
-                                            color: rsvpBtn.chosen ? Theme.accent
+                                            color: Calendar.syncing
+                                                 ? (rsvpBtn.chosen ? Theme.disabledFill
+                                                                   : Theme.disabledCapsule)
+                                                 : rsvpBtn.chosen ? Theme.accent
                                                  : (rsvpArea.containsMouse ? Theme.capsuleHover
                                                                            : Theme.capsule)
                                             border.color: Theme.hairline; border.width: 1
@@ -1120,7 +1126,9 @@ GlassWindow {
                                                    horizontalAlignment: Text.AlignHCenter
                                                    elide: Text.ElideRight
                                                    text: rsvpBtn.modelData.label
-                                                   color: rsvpBtn.chosen ? "white" : Theme.text
+                                                   color: Calendar.syncing
+                                                       ? Theme.disabledText
+                                                       : rsvpBtn.chosen ? "white" : Theme.text
                                                    font.family: Theme.font
                                                    font.pixelSize: Theme.subhead
                                                    font.weight: Font.DemiBold }
@@ -1222,7 +1230,7 @@ GlassWindow {
                 CheckRow { label: qsTr("Birthdays"); checkColor: "#98989f"
                            checked: win.showBirthdays
                            onToggled: win.showBirthdays = !win.showBirthdays }
-                CheckRow { label: qsTr("Siri Suggestions"); checkColor: "#e8b93e"
+                CheckRow { label: qsTr("Suggestions"); checkColor: "#e8b93e"
                            checked: win.showSuggestions
                            onToggled: win.showSuggestions = !win.showSuggestions }
                 Text { width: parent.width - 16; x: 8; topPadding: 6
@@ -1240,7 +1248,7 @@ GlassWindow {
                                leftPadding: 8; bottomPadding: 4 }
                 Repeater { model: Calendar.remoteCalendars
                     Rectangle { id: remoteCal; required property var modelData
-                        width: parent.width; height: 28; radius: 8
+                        width: parent.width; height: 28; radius: Theme.radiusRow
                         color: remoteCalArea.containsMouse ? Theme.hover
                                                            : "transparent"
                         Rectangle { width: 12; height: 12; radius: 6
@@ -1332,12 +1340,12 @@ GlassWindow {
                     Item { width: Math.max(10, parent.width - titleRow.width
                                            - navRow.width - 24); height: 1 }
                     Row { id: navRow; spacing: 6
-                        GlassGroup { pad: 2
+                        GlassGroup {
                             GlassIconButton { icon: "chevron-left"; label: qsTr("Previous")
-                                implicitWidth: 28; implicitHeight: 26
                                 onClicked: win.shiftPeriod(-1) } }
-                        GlassGroup { pad: 2
-                            Rectangle { width: todayText.implicitWidth + 22; height: 26; radius: 13
+                        GlassGroup {
+                            Rectangle { width: todayText.implicitWidth + 22
+                                height: Theme.iconButtonH; radius: Theme.radiusCard
                                 color: todayArea.containsMouse ? Theme.hover : "transparent"
                                 Text { id: todayText; anchors.centerIn: parent
                                     text: qsTr("Today"); color: Theme.text
@@ -1347,9 +1355,8 @@ GlassWindow {
                                     hoverEnabled: true; onClicked: win.goToday() }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Today") } }
-                        GlassGroup { pad: 2
+                        GlassGroup {
                             GlassIconButton { icon: "chevron-right"; label: qsTr("Next")
-                                implicitWidth: 28; implicitHeight: 26
                                 onClicked: win.shiftPeriod(1) } } } }
                 Text { visible: win.viewMode === "day"; width: parent.width
                        elide: Text.ElideRight
@@ -1379,7 +1386,7 @@ GlassWindow {
                                         Text { anchors.centerIn: parent; text: yd.modelData.day
                                                color: yd.modelData.isToday ? "white"
                                                     : yd.modelData.inMonth ? Theme.text : Theme.muted
-                                               font.family: Theme.font; font.pixelSize: 10 }
+                                               font.family: Theme.font; font.pixelSize: Theme.caption }
                                         MouseArea { id: ydArea; anchors.fill: parent
                                             hoverEnabled: true
                                             onClicked: { win.selectDate(yd.modelData.date); win.viewMode = "month" } } } } } } } }
@@ -1449,7 +1456,7 @@ GlassWindow {
                                          height: parent.height - 38
                                     Repeater { model: win.dayEvents(cell.modelData.date, win.rev).slice(0, monthGrid.cellH > 108 ? 3 : 2)
                                         Rectangle { id: pill; required property var modelData
-                                            width: parent.width; height: 19; radius: 5
+                                            width: parent.width; height: 19; radius: Theme.radiusChip
                                             border.width: 1
                                             border.color: pillArea.containsMouse
                                                 ? Theme.hairline : "transparent"
@@ -1462,13 +1469,19 @@ GlassWindow {
                                                 radius: 1.5; x: 3
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 color: win.colorFor(pill.modelData.color) }
+                                            GlassIcon { visible: !!pill.modelData.rrule
+                                                   name: "repeat"
+                                                   width: 10; height: 10
+                                                   anchors.left: parent.left
+                                                   anchors.leftMargin: 8
+                                                   anchors.verticalCenter: parent.verticalCenter
+                                                   color: Theme.muted }
                                             Text { anchors.left: parent.left
-                                                   anchors.leftMargin: 9
+                                                   anchors.leftMargin: pill.modelData.rrule ? 21 : 9
                                                    anchors.right: parent.right
                                                    anchors.rightMargin: 4
                                                    anchors.verticalCenter: parent.verticalCenter
-                                                   text: (pill.modelData.rrule ? "↻ " : "")
-                                                         + (pill.modelData.isMultiDay
+                                                   text: (pill.modelData.isMultiDay
                                                             && !pill.modelData.isSpanStart
                                                           ? "… "
                                                           : pill.modelData.time
@@ -1590,7 +1603,7 @@ GlassWindow {
                                                             && adPill.modelData.endTime
                                                           ? " –" + win.compactTime(adPill.modelData.endTime) : "")
                                                    color: Theme.text; font.family: Theme.font
-                                                   font.pixelSize: 11; elide: Text.ElideRight }
+                                                   font.pixelSize: Theme.subhead; elide: Text.ElideRight }
                                             MouseArea { id: adArea; anchors.fill: parent
                                                 hoverEnabled: true
                                                 onClicked: win.openEdit(adPill.modelData) } } } }
@@ -1682,13 +1695,13 @@ GlassWindow {
                                         Text { visible: blk.height >= 36
                                                text: win.timeRange(blk.modelData.ev)
                                                color: Theme.muted; font.family: Theme.font
-                                               font.pixelSize: 11; elide: Text.ElideRight
+                                               font.pixelSize: Theme.subhead; elide: Text.ElideRight
                                                width: parent.width }
                                         Text { visible: blk.height >= 52
                                                         && blk.modelData.ev.location.length > 0
                                                text: blk.modelData.ev.location
                                                color: Theme.muted; font.family: Theme.font
-                                               font.pixelSize: 11; elide: Text.ElideRight
+                                               font.pixelSize: Theme.subhead; elide: Text.ElideRight
                                                width: parent.width } }
                                     MouseArea { id: blkArea; anchors.fill: parent
                                         hoverEnabled: true
@@ -1721,7 +1734,7 @@ GlassWindow {
             anchors.bottomMargin: 8
             anchors.right: parent.right; anchors.rightMargin: 8
             width: (win.viewMode === "day" || win.inspectorOpen) ? 320 : 0
-            visible: width > 4; clip: true; radius: 14
+            visible: width > 4; clip: true; radius: Theme.radiusCard
             color: Theme.grouped; border.width: 0
             Behavior on width { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
@@ -1766,7 +1779,7 @@ GlassWindow {
                             detail: qsTr("Double-click a day to add an event.") }
                         Repeater { model: win.dayEvents(win.selected, win.rev)
                             GlassPanel { id: card; required property var modelData
-                                width: agendaCol.width; radius: 14
+                                width: agendaCol.width; radius: Theme.radiusCard
                                 color: cardArea.containsMouse
                                        ? Theme.capsuleHover : Theme.capsule
                                 border.width: 0
@@ -1844,7 +1857,7 @@ GlassWindow {
                         Repeater { model: ["M","T","W","T","F","S","S"]
                             Text { required property string modelData; text: modelData
                                 width: 22; height: 16; horizontalAlignment: Text.AlignHCenter
-                                color: Theme.muted; font.family: Theme.font; font.pixelSize: 10 } }
+                                color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.caption } }
                         Repeater { model: Calendar.monthGrid(win.year, win.month)
                             Item { id: im; required property var modelData; width: 22; height: 20
                                 Rectangle { anchors.centerIn: parent; width: 19; height: 19; radius: 9.5
@@ -1857,7 +1870,7 @@ GlassWindow {
                                 Text { anchors.centerIn: parent; text: im.modelData.day
                                     color: im.modelData.isToday ? "white"
                                          : im.modelData.inMonth ? Theme.text : Theme.muted
-                                    font.family: Theme.font; font.pixelSize: 11
+                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                     font.weight: win.selected === im.modelData.date ? Font.Bold : Font.Normal }
                                 MouseArea { id: imArea; anchors.fill: parent
                                     hoverEnabled: true
@@ -1881,13 +1894,14 @@ GlassWindow {
                                     implicitWidth: 26; implicitHeight: 24
                                     onClicked: win.shiftPeriod(1) } } } } }
                 // Event / Reminder segmented, selected red
-                Rectangle { width: parent.width; height: 34; radius: 17
+                Rectangle { width: parent.width; height: Theme.segmentedH
+                    radius: Theme.radiusCapsule
                     color: Theme.capsule; border.color: Theme.hairline; border.width: 1
-                    Row { anchors.fill: parent; anchors.margins: 3; spacing: 2
+                    Row { anchors.fill: parent; anchors.margins: 4; spacing: 2
                         Repeater { model: [{label: qsTr("Event"), value: "event"},
                                            {label: qsTr("Reminder"), value: "reminder"}]
                             Rectangle { id: typeSeg; required property var modelData
-                                width: (parent.width - 2) / 2; height: parent.height; radius: 14
+                                width: (parent.width - 2) / 2; height: parent.height; radius: 12
                                 color: win.editorType === typeSeg.modelData.value ? win.calRed
                                      : typeSegArea.containsMouse ? Theme.hover
                                                                  : "transparent"
@@ -1900,23 +1914,23 @@ GlassWindow {
                                     hoverEnabled: true
                                     onClicked: win.editorType = typeSeg.modelData.value } } } } }
                 // Title / calendar picker / location card
-                GlassPanel { width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
+                GlassPanel { width: parent.width; radius: Theme.radiusCard; color: Theme.capsule; border.width: 0
                     height: titleCol.implicitHeight + 24
                     Column { id: titleCol; anchors.fill: parent; anchors.margins: 12; spacing: 8
                         Row { width: parent.width; spacing: 8
                             Item { width: parent.width - 118; height: 26
                                 TextInput { id: insTitle; anchors.fill: parent
                                     text: evTitle.text; clip: true
-                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 15
+                                    color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
                                     font.weight: Font.DemiBold
                                     verticalAlignment: TextInput.AlignVCenter
                                     onTextChanged: evTitle.text = text }
                                 Text { visible: insTitle.text.length === 0
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: win.editorType === "reminder" ? qsTr("Title") : qsTr("New Event")
-                                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 15
+                                    color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.title3
                                     font.weight: Font.DemiBold } }
-                            Rectangle { width: 110; height: 26; radius: 8; color: calPickArea.containsMouse ? Theme.selection : Theme.capsule
+                            Rectangle { width: 110; height: 26; radius: Theme.radiusRow; color: calPickArea.containsMouse ? Theme.selection : Theme.capsule
                                 Row { anchors.centerIn: parent; spacing: 5
                                     Rectangle { width: 9; height: 9; radius: 4.5
                                         anchors.verticalCenter: parent.verticalCenter
@@ -1924,7 +1938,7 @@ GlassWindow {
                                              : win.colorFor(win.editorColor) }
                                     Text { text: win.editorType === "reminder" ? qsTr("Reminders")
                                                : win.calendars.filter(function(c){return c.key===win.editorColor})[0].name
-                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     GlassIcon { name: "chevron-down"; width: 11; height: 11
                                         anchors.verticalCenter: parent.verticalCenter; color: Theme.muted } }
                                 MouseArea { id: calPickArea; anchors.fill: parent
@@ -1974,7 +1988,7 @@ GlassWindow {
                                 Text { width: 150; horizontalAlignment: Text.AlignRight
                                     text: win.editorAllDay ? qsTr("All day")
                                           : win.fmt12(evStart.text) + " – " + win.fmt12(evEnd.text)
-                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 12 } }
+                                    color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout } }
                             MouseArea { anchors.fill: parent
                                 onClicked: win.dateFieldsOpen = !win.dateFieldsOpen }
                             Accessible.role: Accessible.Button
@@ -2028,11 +2042,11 @@ GlassWindow {
                                 elide: Text.ElideRight
                                 text: qsTr("Time Zone"); color: Theme.text
                                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                            Rectangle { width: 150; height: 26; radius: 8
+                            Rectangle { width: 150; height: 26; radius: Theme.radiusRow
                                 color: insTzArea.containsMouse ? Theme.selection : Theme.capsule
                                 Text { anchors.centerIn: parent
                                     text: Calendar.timeZoneLabel(win.editingTzid)
-                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 12
+                                    color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
                                     elide: Text.ElideRight; width: parent.width - 16
                                     horizontalAlignment: Text.AlignHCenter }
                                 MouseArea { id: insTzArea; anchors.fill: parent
@@ -2059,10 +2073,10 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: pickRow.modelData.label; color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: 8; color: pickArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow; color: pickArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent
                                         text: win[pickRow.modelData.prop]
-                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
                                         elide: Text.ElideRight; width: parent.width - 16
                                         horizontalAlignment: Text.AlignHCenter }
                                     MouseArea { id: pickArea; anchors.fill: parent
@@ -2081,14 +2095,14 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Every"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: 8; color: intervalArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow; color: intervalArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent
                                         text: win.repeatInterval + " "
                                             + (win.repeatChoice === "Daily" ? qsTr("day(s)")
                                                : win.repeatChoice === "Weekly" ? qsTr("week(s)")
                                                : win.repeatChoice === "Monthly" ? qsTr("month(s)")
                                                : qsTr("year(s)"))
-                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: intervalArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: win.openPicker(intervalArea.parent,
@@ -2112,7 +2126,7 @@ GlassWindow {
                                         Text { anchors.centerIn: parent
                                             text: ["M","T","W","T","F","S","S"][dayChip.index]
                                             color: dayChip.on ? "white" : Theme.text
-                                            font.family: Theme.font; font.pixelSize: 12
+                                            font.family: Theme.font; font.pixelSize: Theme.callout
                                             font.weight: Font.DemiBold }
                                         MouseArea { id: dayChipArea
                                             anchors.fill: parent
@@ -2135,11 +2149,11 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Monthly on"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: 8; color: monthlyArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow; color: monthlyArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent
                                         text: win.monthlyMode === "weekday"
                                               ? qsTr("Nth weekday") : qsTr("Same date")
-                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: monthlyArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: win.openPicker(monthlyArea.parent,
@@ -2152,9 +2166,9 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Ends"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: 8; color: endsArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow; color: endsArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.repeatEnd
-                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: endsArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: win.openPicker(endsArea.parent,
@@ -2260,7 +2274,7 @@ GlassWindow {
                 // Reminder Date & Time / Organization
                 Column { visible: win.editorType === "reminder"; width: parent.width; spacing: 8
                     SectionLabel { text: qsTr("Date & Time") }
-                    GlassPanel { width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
+                    GlassPanel { width: parent.width; radius: Theme.radiusCard; color: Theme.capsule; border.width: 0
                         height: remCol.implicitHeight + 24
                         Column { id: remCol; anchors.fill: parent; anchors.margins: 12; spacing: 10
                             Row { width: parent.width
@@ -2270,7 +2284,7 @@ GlassWindow {
                                     Text { text: evDate.text === Calendar.today
                                                ? qsTr("Today")
                                                : Calendar.dateLabel(evDate.text, "d MMM yyyy")
-                                        color: "#ff6482"; font.family: Theme.font; font.pixelSize: 12 } }
+                                        color: "#ff6482"; font.family: Theme.font; font.pixelSize: Theme.callout } }
                                 GlassToggle { on: win.remDateOn
                                     onToggled: value => win.remDateOn = value } }
                             Rectangle { width: parent.width; height: 1; color: Theme.separator }
@@ -2279,7 +2293,7 @@ GlassWindow {
                                     Text { text: qsTr("Time"); color: Theme.text
                                         font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                     Text { text: win.fmt12(evStart.text); color: win.calRed
-                                        font.family: Theme.font; font.pixelSize: 12 } }
+                                        font.family: Theme.font; font.pixelSize: Theme.callout } }
                                 GlassToggle { on: win.remTimeOn
                                     onToggled: value => { win.remTimeOn = value; win.editorAllDay = !value } } }
                             Rectangle { width: parent.width; height: 1; color: Theme.separator }
@@ -2289,11 +2303,11 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Time Zone"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: 8
+                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow
                                     color: remTzArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent
                                         text: Calendar.timeZoneLabel(win.editingTzid)
-                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
                                         elide: Text.ElideRight; width: parent.width - 16
                                         horizontalAlignment: Text.AlignHCenter }
                                     MouseArea { id: remTzArea; anchors.fill: parent
@@ -2313,9 +2327,9 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Repeat"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 110; height: 26; radius: 8; color: remRepeatArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { width: 110; height: 26; radius: Theme.radiusRow; color: remRepeatArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.remRepeat
-                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: remRepeatArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: win.openPicker(remRepeatArea.parent,
@@ -2332,7 +2346,7 @@ GlassWindow {
                                     color: Theme.muted; font.family: Theme.font
                                     font.pixelSize: Theme.caption } } } }
                     SectionLabel { text: qsTr("Organization") }
-                    GlassPanel { width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
+                    GlassPanel { width: parent.width; radius: Theme.radiusCard; color: Theme.capsule; border.width: 0
                         height: orgCol.implicitHeight + 24
                         Column { id: orgCol; anchors.fill: parent; anchors.margins: 12; spacing: 10
                             Row { width: parent.width
@@ -2345,7 +2359,7 @@ GlassWindow {
                                     Rectangle { width: 9; height: 9; radius: 4.5
                                         anchors.verticalCenter: parent.verticalCenter; color: Theme.accent }
                                     Text { text: qsTr("Reminders"); color: Theme.text
-                                        font.family: Theme.font; font.pixelSize: 12 }
+                                        font.family: Theme.font; font.pixelSize: Theme.callout }
                                     GlassIcon { name: "chevron-down"; width: 11; height: 11
                                         anchors.verticalCenter: parent.verticalCenter; color: Theme.muted } } }
                             Rectangle { width: parent.width; height: 1; color: Theme.separator }
@@ -2355,9 +2369,9 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Priority"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 110; height: 26; radius: 8; color: remPrioArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { width: 110; height: 26; radius: Theme.radiusRow; color: remPrioArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.remPriority
-                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: remPrioArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: win.openPicker(remPrioArea.parent,
@@ -2396,7 +2410,7 @@ GlassWindow {
                                       : (win.editingId.length > 0 ? qsTr("Save") : qsTr("Add Event"))
                         primary: true; onClicked: win.saveInspector() } }
                 Text { visible: Calendar.error.length > 0; text: Calendar.error
-                    color: Theme.danger; font.family: Theme.font; font.pixelSize: 12
+                    color: Theme.danger; font.family: Theme.font; font.pixelSize: Theme.callout
                     width: parent.width; wrapMode: Text.Wrap }
             } }
 
@@ -2419,7 +2433,7 @@ GlassWindow {
         Column { anchors.fill: parent; spacing: 2
             Repeater { model: win.pickerOptions
                 Rectangle { id: pickOpt; required property var modelData
-                    width: parent.width; height: 30; radius: 8
+                    width: parent.width; height: 30; radius: Theme.radiusRow
                     readonly property bool current:
                         win.pickerProp === "editorColor"
                             ? win.editorColor === pickOpt.modelData.value
@@ -2467,7 +2481,7 @@ GlassWindow {
                 model: win.tzFiltered()
                 delegate: Rectangle { id: tzOpt
                     required property var modelData
-                    width: tzList.width; height: 30; radius: 8
+                    width: tzList.width; height: 30; radius: Theme.radiusRow
                     readonly property bool current:
                         win.editingTzid === tzOpt.modelData.id
                     color: tzOptArea.containsMouse ? Theme.hover
@@ -2498,13 +2512,22 @@ GlassWindow {
     MouseArea { anchors.fill: parent; z: 190; visible: win.ctxOpen
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: win.ctxOpen = false }
+    Rectangle { visible: win.ctxOpen; z: 199
+        x: Math.max(6, Math.min(win.ctxX, win.width - 196))
+        y: Math.max(6, Math.min(win.ctxY, win.height - 150)) + 6
+        width: 188; height: 118; radius: Theme.radiusMenu
+        color: Theme.shadowSoft }
     GlassPanel { visible: win.ctxOpen; z: 200
         opacity: win.ctxOpen ? 1 : 0
-        scale: win.ctxOpen ? 1 : 0.96
+        scale: win.ctxOpen || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
         transformOrigin: Item.TopLeft
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
-                                              easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                    : win.ctxOpen ? Theme.menuInMs : Theme.menuOutMs } }
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0
+                    : win.ctxOpen ? Theme.menuInMs : Theme.menuOutMs
+            easing.type: Easing.OutCubic } }
         x: Math.max(6, Math.min(win.ctxX, win.width - 196))
         y: Math.max(6, Math.min(win.ctxY, win.height - 150))
         width: 188; height: 118; radius: Theme.radiusMenu; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
@@ -2516,7 +2539,7 @@ GlassWindow {
                     { label: qsTr("Paste Here"), id: "paste", icon: "copy", enabled: false } ]
                 Rectangle { id: ctxRow; required property var modelData
                     required property int index
-                    width: parent.width; height: 32; radius: 9
+                    width: parent.width; height: 32; radius: Theme.radiusRow
                     readonly property bool hot: ctxRow.modelData.enabled
                         && win.ctxHighlight === ctxRow.index
                     color: ctxRow.hot ? win.calRed : "transparent"
@@ -2549,7 +2572,11 @@ GlassWindow {
         id: editor
         title: win.editingId.length > 0 ? qsTr("Edit event") : qsTr("New event")
         sheetWidth: 500; sheetHeight: 720
-        Column { width: parent.width; spacing: 12
+        Flickable { width: parent.width; height: parent.height
+                    clip: true; contentHeight: editorCol.implicitHeight
+                    boundsBehavior: Flickable.DragAndOvershootBounds
+                    flickDeceleration: 2200; maximumFlickVelocity: 4200
+        Column { id: editorCol; width: parent.width; spacing: 12
             Field { id: evTitle; width: parent.width
                     placeholder: qsTr("Event title")
                     onAccepted: win.saveEvent() }
@@ -2693,13 +2720,13 @@ GlassWindow {
                         text: qsTr("Time Zone"); color: Theme.text
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
-                    Rectangle { width: 230; height: 26; radius: 8
+                    Rectangle { width: 230; height: 26; radius: Theme.radiusRow
                         color: sheetTzArea.containsMouse
                                ? Theme.selection : Theme.capsule
                         Text { anchors.centerIn: parent
                             text: Calendar.timeZoneLabel(win.editingTzid)
                             color: Theme.text; font.family: Theme.font
-                            font.pixelSize: 12; elide: Text.ElideRight
+                            font.pixelSize: Theme.callout; elide: Text.ElideRight
                             width: parent.width - 16
                             horizontalAlignment: Text.AlignHCenter }
                         MouseArea { id: sheetTzArea; anchors.fill: parent
@@ -2719,13 +2746,13 @@ GlassWindow {
                         text: qsTr("Alert"); color: Theme.text
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
-                    Rectangle { width: 180; height: 26; radius: 8
+                    Rectangle { width: 180; height: 26; radius: Theme.radiusRow
                         color: sheetAlertArea.containsMouse
                                ? Theme.selection : Theme.capsule
                         Text { anchors.centerIn: parent
                             text: win.alertChoice
                             color: Theme.text; font.family: Theme.font
-                            font.pixelSize: 12; elide: Text.ElideRight
+                            font.pixelSize: Theme.callout; elide: Text.ElideRight
                             width: parent.width - 16
                             horizontalAlignment: Text.AlignHCenter }
                         MouseArea { id: sheetAlertArea; anchors.fill: parent
@@ -2746,7 +2773,7 @@ GlassWindow {
             Column { width: parent.width; spacing: 6
                 SectionLabel { text: qsTr("Notes") }
                 Rectangle { width: parent.width; height: 60
-                            radius: 14; color: Theme.capsule
+                            radius: Theme.radiusCard; color: Theme.capsule
                             border.color: evNotes.activeFocus
                                           ? Theme.accent : Theme.hairline
                             border.width: 1
@@ -2762,7 +2789,7 @@ GlassWindow {
                            font.pixelSize: Theme.fontSize } } }
             Text { visible: Calendar.error.length > 0
                    text: Calendar.error; color: Theme.danger
-                   font.family: Theme.font; font.pixelSize: 12
+                   font.family: Theme.font; font.pixelSize: Theme.callout
                    width: parent.width; wrapMode: Text.Wrap }
             Row { width: parent.width; spacing: 8
                 GlassButton { label: qsTr("Delete"); danger: true
@@ -2774,7 +2801,7 @@ GlassWindow {
                 GlassButton { label: win.editingId.length > 0
                                      ? qsTr("Save") : qsTr("Add event")
                               primary: true; onClicked: win.saveEvent() } }
-        }
+        } }
     }
 
     // ---- calendar account sheet (mac sheet grammar) -------------------
@@ -2823,17 +2850,17 @@ GlassWindow {
                 Text { width: parent.width; wrapMode: Text.Wrap
                        visible: Calendar.syncError.length > 0
                        text: Calendar.syncError; color: Theme.danger
-                       font.family: Theme.font; font.pixelSize: 12 }
+                       font.family: Theme.font; font.pixelSize: Theme.callout }
                 Text { width: parent.width; wrapMode: Text.Wrap
                        visible: Calendar.accountConfigured
                        text: Calendar.syncStatus; color: Theme.muted
-                       font.family: Theme.font; font.pixelSize: 12 }
+                       font.family: Theme.font; font.pixelSize: Theme.callout }
                 Column { width: parent.width; spacing: 6
                          visible: Calendar.remoteCalendars.length > 0
                     SectionLabel { text: qsTr("Calendars — new events go to the ticked one") }
                     Repeater { model: Calendar.remoteCalendars
                         Rectangle { id: acctCal; required property var modelData
-                            width: parent.width; height: 34; radius: 10
+                            width: parent.width; height: 34; radius: Theme.radiusRow
                             color: acctCalArea.containsMouse ? Theme.hover
                                                              : Theme.capsule
                             border.color: Theme.hairline; border.width: 1
@@ -2870,7 +2897,7 @@ GlassWindow {
                     SectionLabel { text: qsTr("Sync conflicts — changed here and on the server") }
                     Repeater { model: Calendar.conflicts
                         Rectangle { id: conflictCard; required property var modelData
-                            width: parent.width; radius: 12
+                            width: parent.width; radius: Theme.radiusMedia
                             height: conflictCol.implicitHeight + 16
                             color: Theme.capsule
                             border.color: Theme.danger; border.width: 1

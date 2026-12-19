@@ -137,7 +137,7 @@ GlassWindow {
         property alias text: pfInput.text
         property string placeholder: ""
         property string accessibleName: ""
-        height: 36; radius: Theme.radiusCapsule
+        height: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule; border.width: 1
         border.color: pfInput.activeFocus ? Theme.accent : Theme.hairline
         TextInput { id: pfInput; anchors.fill: parent
@@ -193,24 +193,24 @@ GlassWindow {
                     anchors.centerIn: parent
                     width: Math.min(640, parent.width)
                     height: Math.min(300, parent.height)
-                    radius: 18
+                    radius: Theme.radiusPanel
                     color: Theme.dark ? Theme.grouped
                                       : Qt.rgba(0, 0, 0, 0.035)
                     border.width: 1; border.color: Theme.hairline }
         Column { id: dropCol; visible: Arc.rows.length === 0
                  anchors.centerIn: parent
-                 width: Math.min(560, parent.width - 40); spacing: 18
+                 width: Math.min(560, parent.width - 40); spacing: Theme.space16
             EmptyState { anchors.horizontalCenter: parent.horizontalCenter
                          icon: "archive"; title: qsTr("Drop an archive")
                          detail: qsTr("Zip, tar, tar.gz, tar.xz, tar.bz2 and 7z. Contents are listed before anything is extracted, and unsafe paths are refused.") }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
                 GlassTextField { id: path
-                                 width: Math.max(180, dropCol.width - 110)
-                                 height: 36
+                                 width: Math.max(180, dropCol.width
+                                     - openBtn.width - Theme.space8)
                                  placeholder: qsTr("~/Downloads/example.zip")
                                  anchors.verticalCenter: parent.verticalCenter
                                  onAccepted: Arc.list(path.text) }
-                GlassButton { label: qsTr("Open"); primary: true
+                GlassButton { id: openBtn; label: qsTr("Open"); primary: true
                               enabled: !Arc.busy && path.text.length > 0
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: Arc.list(path.text) } }
@@ -240,7 +240,7 @@ GlassWindow {
                            - verifyBtn.width - 10
                            - (filterCount.visible ? filterCount.width + 10 : 0)
                            - 30) }
-                GlassTextField { id: filterField; width: 210; height: 36
+                GlassTextField { id: filterField; width: 210
                                  placeholder: qsTr("Filter")
                                  anchors.verticalCenter: parent.verticalCenter
                                  onTextChanged: win.filter = text }
@@ -267,9 +267,9 @@ GlassWindow {
                    font.pixelSize: Theme.callout
                    text: qsTr("%1 entr(ies) point outside the destination and block extraction.")
                          .arg(Arc.unsafeCount) }
-            Rectangle { width: parent.width; radius: 14
+            Rectangle { width: parent.width; radius: Theme.radiusCard
                         color: Theme.dark ? Theme.grouped
-                                          : Qt.rgba(0, 0, 0, 0.03)
+                                          : Qt.rgba(0, 0, 0, 0.035)
                         border.width: 1; border.color: Theme.hairline
                         clip: true
                         height: parent.height - (Arc.unsafeCount > 0 ? 198 : 168)
@@ -362,14 +362,19 @@ GlassWindow {
         }
     }
 
-    Text { anchors.centerIn: parent
+    Column { anchors.centerIn: parent; spacing: Theme.space8
            width: Math.min(560, parent.width - 80)
-           horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
            visible: win.mode === "open" && Arc.rows.length > 0
                     && win.visibleRows().length === 0
-           text: qsTr("No entries match “%1”").arg(win.filter)
-           color: Theme.muted; font.family: Theme.font
-           font.pixelSize: Theme.fontSize }
+        GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
+                    name: "search"; width: 24; height: 24
+                    color: Theme.muted }
+        Text { width: parent.width
+               horizontalAlignment: Text.AlignHCenter
+               elide: Text.ElideRight
+               text: qsTr("No entries match \u201c%1\u201d").arg(win.filter)
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.fontSize } }
 
     // ---- Create ----
     Column { visible: opacity > 0.01; enabled: win.mode === "create"
@@ -390,22 +395,25 @@ GlassWindow {
                                      .arg(Arc.sourcesTotalText)
                                : qsTr("Drop files or folders anywhere in this window") }
         Row { id: addRow; width: parent.width; spacing: 8
-            GlassTextField { id: addPath; width: parent.width - 220; height: 36
+            GlassTextField { id: addPath
+                             width: parent.width - addGroup.width
+                                 - clearBtn.width - Theme.space16
                              placeholder: qsTr("Path to a file or folder")
                              anchors.verticalCenter: parent.verticalCenter
                              onAccepted: { Arc.addSources([addPath.text])
                                            addPath.text = "" } }
-            GlassGroup { anchors.verticalCenter: parent.verticalCenter
+            GlassGroup { id: addGroup
+                         anchors.verticalCenter: parent.verticalCenter
                 GlassIconButton { icon: "plus"; label: qsTr("Add")
                                   onClicked: { Arc.addSources([addPath.text])
                                                addPath.text = "" } } }
-            GlassButton { label: qsTr("Clear")
+            GlassButton { id: clearBtn; label: qsTr("Clear")
                           enabled: Arc.sources.length > 0
                           anchors.verticalCenter: parent.verticalCenter
                           onClicked: Arc.clearSources() } }
-        Rectangle { width: parent.width; radius: 14
+        Rectangle { width: parent.width; radius: Theme.radiusCard
                     color: Theme.dark ? Theme.grouped
-                                      : Qt.rgba(0, 0, 0, 0.03)
+                                      : Qt.rgba(0, 0, 0, 0.035)
                     border.width: 1; border.color: Theme.hairline
                     clip: true
                     height: Math.max(90, parent.height - createTitle.height
@@ -429,7 +437,7 @@ GlassWindow {
                 delegate: Item { id: srow; required property var modelData
                     required property int index
                     width: sourceList.width; height: 48
-                    Rectangle { anchors.fill: parent; radius: 10
+                    Rectangle { anchors.fill: parent; radius: Theme.radiusRow
                                 color: srowHover.containsMouse
                                        ? Theme.hover : "transparent"
                                 Behavior on color { ColorAnimation {
@@ -437,7 +445,9 @@ GlassWindow {
                     MouseArea { id: srowHover; anchors.fill: parent
                                 hoverEnabled: true; z: -1 }
                     Item { width: 42; height: parent.height
-                        GlassIcon { anchors.centerIn: parent; name: "file"
+                        GlassIcon { anchors.centerIn: parent
+                                    name: srow.modelData.kind === "Folder"
+                                          ? "folder" : "file"
                                     width: 17; height: 17; color: Theme.muted } }
                     Column { anchors.left: parent.left; anchors.leftMargin: 42
                              anchors.right: parent.right
@@ -505,6 +515,8 @@ GlassWindow {
                             placeholder: qsTr("Confirm password")
                             accessibleName: qsTr("Confirm new archive password") }
             Text { visible: win.encrypt
+                   width: Math.max(120, pwRow.width - 610)
+                   wrapMode: Text.Wrap
                    anchors.verticalCenter: parent.verticalCenter
                    color: Theme.danger; font.family: Theme.font
                    font.pixelSize: Theme.callout
@@ -515,11 +527,14 @@ GlassWindow {
                            && createPw.text !== createPw2.text
                            ? qsTr("Passwords do not match.") : "" } }
         Row { id: destRow; width: parent.width; spacing: 8
-            GlassTextField { id: destPath; width: parent.width - 176; height: 36
+            GlassTextField { id: destPath
+                             width: parent.width - createBtn.width
+                                 - Theme.space8
                              text: "~/Documents/archive.zip"
                              placeholder: qsTr("~/Documents/archive.zip")
                              anchors.verticalCenter: parent.verticalCenter }
-            GlassButton { label: qsTr("Create Archive"); primary: true
+            GlassButton { id: createBtn
+                          label: qsTr("Create Archive"); primary: true
                           enabled: !Arc.busy && Arc.sources.length > 0
                                    && win.passwordReady
                                    && !Arc.destinationExists(destPath.text)
@@ -643,9 +658,8 @@ GlassWindow {
                             width: 52; height: 52; radius: Theme.radiusCard
                             color: Theme.danger
                             border.color: Theme.hairline; border.width: 1
-                    Text { anchors.centerIn: parent; text: "!"
-                           color: "white"; font.family: Theme.font
-                           font.pixelSize: 24; font.bold: true } }
+                    GlassIcon { anchors.centerIn: parent; name: "warning"
+                                width: 26; height: 26; color: "white" } }
                 Text { id: conflictTitle; width: parent.width
                        wrapMode: Text.Wrap
                        horizontalAlignment: Text.AlignHCenter
@@ -661,9 +675,9 @@ GlassWindow {
                        font.pixelSize: Theme.fontSize; lineHeight: 1.25
                        text: qsTr("Extracting into %1 would replace:")
                                  .arg(Arc.extractConflictDestination) }
-                Rectangle { width: parent.width; radius: 10; clip: true
+                Rectangle { width: parent.width; radius: Theme.radiusRow; clip: true
                             color: Theme.dark ? Theme.grouped
-                                              : Qt.rgba(0, 0, 0, 0.03)
+                                              : Qt.rgba(0, 0, 0, 0.035)
                             border.width: 1; border.color: Theme.hairline
                             height: nameCol.implicitHeight + 16
                     Column { id: nameCol; anchors.left: parent.left
@@ -845,7 +859,7 @@ GlassWindow {
             if (drop.hasUrls) win.handleDrop(drop.urls)
             drop.acceptProposedAction()
         }
-        Rectangle { anchors.fill: parent; anchors.margins: 12; radius: 18
+        Rectangle { anchors.fill: parent; anchors.margins: 12; radius: Theme.radiusPanel
                     visible: opacity > 0.01
                     opacity: parent.containsDrag ? 1 : 0
                     scale: parent.containsDrag ? 1 : 0.99
