@@ -50,16 +50,17 @@ GlassWindow {
     property string saveFormat: "jpg"
     property bool mirror: false
     property int burstCount: 1       // 1 = single photo | 5 | 10 | 20
+    property string effect: ""       // "" | mono | sepia | vivid
     function captureNow() {
         var parts = win.resolution.split("x")
         if (win.burstCount > 1)
             Camera.captureBurst(win.selectedDevice, win.burstCount,
                                 parseInt(parts[0]), parseInt(parts[1]),
-                                win.mirror, win.saveFormat)
+                                win.mirror, win.saveFormat, win.effect)
         else
             Camera.captureStill(win.selectedDevice, parseInt(parts[0]),
                                 parseInt(parts[1]), win.mirror,
-                                win.saveFormat)
+                                win.saveFormat, win.effect)
     }
     function cancelCountdown() {
         countdownTimer.stop(); win.countdown = 0
@@ -730,6 +731,25 @@ GlassWindow {
                            text: qsTr("The shutter saves that many photos in a row to Pictures. Press Esc or the shutter to cancel — photos already saved stay.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
+                    Item { width: parent.width; height: 34
+                        Text { text: qsTr("Effect"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassSegmented { equalWidths: false
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            options: [{ label: qsTr("None"), value: "" },
+                                      { label: qsTr("Mono"), value: "mono" },
+                                      { label: qsTr("Sepia"), value: "sepia" },
+                                      { label: qsTr("Vivid"), value: "vivid" }]
+                            value: win.effect
+                            onChanged: v => win.effect = v } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: qsTr("The effect is baked into the saved photo (burst frames too). The live preview stays unfiltered.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                 }
                 Column { width: parent.width; spacing: 8
                     Text { text: qsTr("Save to"); color: Theme.muted
@@ -855,6 +875,11 @@ GlassWindow {
                    win.burstCount === 1 ? 5
                    : (win.burstCount === 5 ? 10
                       : (win.burstCount === 10 ? 20 : 1)) }
+    Shortcut { sequence: "E"; enabled: win.viewing === null
+               onActivated: win.effect =
+                   win.effect === "" ? "mono"
+                   : (win.effect === "mono" ? "sepia"
+                      : (win.effect === "sepia" ? "vivid" : "")) }
     Shortcut { sequence: "I"; enabled: win.viewing === null
                onActivated: win.panelOpen = !win.panelOpen }
     Shortcut { sequence: "Ctrl+R"
