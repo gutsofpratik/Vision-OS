@@ -1793,16 +1793,30 @@ GlassWindow {
                            text: qsTr("%1 selected")
                                .arg(editor.selectionEnd
                                     - editor.selectionStart) }
-                    Text { id: lineColText
-                           color: activeFocus ? Theme.accentText : Theme.muted
-                           font.family: Theme.monoFont
-                           font.pixelSize: Theme.subhead
-                           text: win.cursorLineCol()
+                    Rectangle { id: lineColBtn
+                           width: lineColText.implicitWidth + 16
+                           height: 20; radius: 10
+                           anchors.verticalCenter: parent.verticalCenter
+                           color: activeFocus ? Theme.selection
+                                  : lineColArea.containsMouse
+                                    ? Theme.hover : "transparent"
+                           Behavior on color { ColorAnimation {
+                               duration: Theme.hoverMs } }
+                           border.width: activeFocus ? 2 : 0
+                           border.color: Theme.accentText
                            activeFocusOnTab: true
                         Keys.onSpacePressed: win.openGoTo()
                         Keys.onReturnPressed: win.openGoTo()
                         Keys.onEnterPressed: win.openGoTo()
-                        MouseArea { anchors.fill: parent
+                        Text { id: lineColText
+                               anchors.centerIn: parent
+                               color: lineColBtn.activeFocus
+                                      ? Theme.accentText : Theme.muted
+                               font.family: Theme.monoFont
+                               font.pixelSize: Theme.subhead
+                               text: win.cursorLineCol() }
+                        MouseArea { id: lineColArea; anchors.fill: parent
+                                    hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                             onClicked: win.openGoTo() }
                         Accessible.role: Accessible.Button
@@ -1827,7 +1841,7 @@ GlassWindow {
                            // its spacing, or the selection
                            // count pushed status off-row.
                            width: Math.max(60, parent.width
-                               - countsText.width - lineColText.width
+                               - countsText.width - lineColBtn.width
                                - (selText.visible ? selText.width + 16 : 0)
                                - (langText.visible ? langText.width + 16 : 0)
                                - (formatText.visible ? formatText.width + 16 : 0)
@@ -2093,7 +2107,7 @@ GlassWindow {
                 Flow { id: formatRow; anchors.centerIn: parent; spacing: 8
                     width: formatCapsule.width - 16
                     GlassGroup {
-                        GlassIconButton { toolTipAbove: true; icon: "lyrics"; label: qsTr("Wrap lines")
+                        GlassIconButton { toolTipAbove: true; icon: "list"; label: qsTr("Wrap lines")
                                           selected: win.wrap
                             onClicked: { win.wrap = !win.wrap
                                 Doc.setSetting("wrap", win.wrap ? "1" : "0") } }
@@ -2141,7 +2155,7 @@ GlassWindow {
                                           label: qsTr("Markdown preview")
                                           selected: win.previewOpen
                             onClicked: win.previewOpen = !win.previewOpen }
-                        GlassIconButton { toolTipAbove: true; id: toolsButton; icon: "gear"
+                        GlassIconButton { toolTipAbove: true; id: toolsButton; icon: "more"
                                           label: qsTr("Tools")
                             onClicked: {
                                 var p = toolsButton.mapToItem(null, 0, 0)
@@ -2149,8 +2163,10 @@ GlassWindow {
                                     p.y - toolsMenu.menuHeight - 6) } } }
                     GlassGroup {
                         GlassIconButton { toolTipAbove: true; icon: "minus"; label: qsTr("Smaller text")
+                            enabled: win.fontSize > 11
                             onClicked: win.setFontSize(win.fontSize - 1) }
                         GlassIconButton { toolTipAbove: true; icon: "plus"; label: qsTr("Larger text")
+                            enabled: win.fontSize < 20
                             onClicked: win.setFontSize(win.fontSize + 1) } }
                     Text { visible: mainArea.width >= 640
                            text: win.fontSize + " px"; color: Theme.muted
@@ -2745,8 +2761,12 @@ GlassWindow {
     // Settings); every control writes the same saved settings the
     // format capsule uses, so the two never disagree.
     GlassSheet { id: prefsSheet; title: qsTr("Preferences")
-                 sheetWidth: 480; sheetHeight: 624
-        Column { anchors.fill: parent; spacing: 16
+                 sheetWidth: 480
+                 sheetHeight: Math.min(624, win.height - 96)
+        Flickable { anchors.fill: parent; clip: true
+                    contentWidth: width
+                    contentHeight: prefsCol.implicitHeight
+        Column { id: prefsCol; width: parent.width; spacing: 16
             GroupedSection { width: parent.width
                 SettingsRow { label: qsTr("Wrap lines")
                     GlassToggle { on: win.wrap
@@ -2776,7 +2796,7 @@ GlassWindow {
                                            v ? "1" : "0")
                             if (v) win.saveSession()
                             else Doc.clearSession() } } }
-                SettingsRow { label: qsTr("Autosave"); last: true
+                SettingsRow { label: qsTr("Autosave")
                     GlassSegmented { equalWidths: false
                                      label: qsTr("Autosave")
                                      options: [
@@ -2806,6 +2826,7 @@ GlassWindow {
                            font.pixelSize: Theme.callout
                            anchors.verticalCenter: parent.verticalCenter }
                     GlassButton { label: qsTr("Clear")
+                                  enabled: win.ignoredCount > 0
                                   anchors.verticalCenter: parent.verticalCenter
                         onClicked: { Doc.clearIgnoredSpellWords()
                                      win.ignoredCount = 0 } } }
@@ -2824,13 +2845,17 @@ GlassWindow {
                    text: qsTr("Documents are plain text; each file's encoding and line endings are preserved on save. Preferences apply immediately and are saved for next time.") }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Done"); primary: true
-                              onClicked: prefsSheet.close() } } } }
+                              onClicked: prefsSheet.close() } } } } }
     // Statistics sheet: document counts from the backend
     // (src/transform.h), plus the selection when there is one.
     GlassSheet { id: statsSheet; title: qsTr("Statistics")
                  sheetWidth: 440
-                 sheetHeight: win.selStatsData ? 654 : 564
-        Column { anchors.fill: parent; spacing: 16
+                 sheetHeight: Math.min(win.selStatsData ? 654 : 564,
+                                       win.height - 96)
+        Flickable { anchors.fill: parent; clip: true
+                    contentWidth: width
+                    contentHeight: statsCol.implicitHeight
+        Column { id: statsCol; width: parent.width; spacing: 16
             GroupedSection { width: parent.width
                 SettingsRow { label: qsTr("Words")
                     Text { text: win.statsData
@@ -2924,6 +2949,7 @@ GlassWindow {
                        text: win.hashData
                            ? "SHA-256 " + win.hashData.sha256 : "" }
                 GlassButton { label: qsTr("Copy")
+                              enabled: win.hashData !== null
                               anchors.verticalCenter: parent.verticalCenter
                     onClicked: if (win.hashData)
                                    Doc.copyText(win.hashData.sha256) } }
@@ -2945,13 +2971,14 @@ GlassWindow {
                        : "" }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Done"); primary: true
-                              onClicked: statsSheet.close() } } } }
+                              onClicked: statsSheet.close() } } } } }
     // Spell check sheet: misspellings from hunspell/aspell when
     // installed (honest absence otherwise). Pick a word for
     // suggestions; Replace fixes that occurrence, Replace All
     // every whole-word occurrence, Ignore remembers the word.
     GlassSheet { id: spellSheet; title: qsTr("Spelling")
-                 sheetWidth: 460; sheetHeight: 560
+                 sheetWidth: 460
+        sheetHeight: Math.min(560, win.height - 96)
         Column { anchors.fill: parent; spacing: 12
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
@@ -2969,7 +2996,9 @@ GlassWindow {
                                          ? qsTr(", first 200k characters")
                                          : "") }
             Flickable { id: spellFlick
-                        width: parent.width; height: 236; clip: true
+                        width: parent.width; clip: true
+                        height: Math.max(90, Math.min(236,
+                                                      win.height - 430))
                         contentWidth: width
                         contentHeight: spellCol.implicitHeight
                 Column { id: spellCol; width: parent.width; spacing: 2
@@ -3050,8 +3079,10 @@ GlassWindow {
             Row { visible: win.spellSel !== null; spacing: 8
                 GlassButton { label: qsTr("Replace")
                               primary: win.spellChoice !== ""
+                              enabled: win.spellChoice !== ""
                               onClicked: win.spellReplace(false) }
                 GlassButton { label: qsTr("Replace All")
+                              enabled: win.spellChoice !== ""
                               onClicked: win.spellReplace(true) }
                 GlassButton { label: qsTr("Ignore")
                               onClicked: win.spellIgnore() }
@@ -3067,7 +3098,8 @@ GlassWindow {
                               onClicked: spellSheet.close() } } } }
     // Diff sheet: editor vs the file on disk (unified, context 3).
     GlassSheet { id: diffSheet; title: qsTr("Compare with Disk")
-                 sheetWidth: 640; sheetHeight: 560
+                 sheetWidth: 640
+        sheetHeight: Math.min(560, win.height - 96)
         Column { anchors.fill: parent; spacing: 12
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
@@ -3079,7 +3111,9 @@ GlassWindow {
                            : qsTr("%1 lines added, %2 removed vs disk")
                                  .arg(win.diffData.added)
                                  .arg(win.diffData.removed) }
-            Flickable { width: parent.width; height: 420; clip: true
+            Flickable { width: parent.width; clip: true
+                        height: Math.max(120, Math.min(420,
+                                                       win.height - 220))
                         contentWidth: Math.max(width,
                                                diffText.implicitWidth)
                         contentHeight: diffText.implicitHeight
@@ -3094,7 +3128,8 @@ GlassWindow {
     // Extract sheet: links, emails and TODO/FIXME lines with
     // click-to-jump and copy-all.
     GlassSheet { id: extractSheet; title: qsTr("Links, Emails & TODOs")
-                 sheetWidth: 520; sheetHeight: 520
+                 sheetWidth: 520
+        sheetHeight: Math.min(520, win.height - 96)
         Column { anchors.fill: parent; spacing: 12
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
@@ -3104,7 +3139,9 @@ GlassWindow {
                        : qsTr("%1 found — click to jump")
                              .arg(win.extractData.length) }
             Flickable { id: extractFlick
-                        width: parent.width; height: 360; clip: true
+                        width: parent.width; clip: true
+                        height: Math.max(120, Math.min(360,
+                                                       win.height - 260))
                         contentWidth: width
                         contentHeight: extractCol.implicitHeight
                 Column { id: extractCol; width: parent.width; spacing: 2
@@ -3139,6 +3176,7 @@ GlassWindow {
                                     extractFlick.contentY = y + height
                                         - extractFlick.height }
                             Text { anchors.left: parent.left
+                                   anchors.leftMargin: 8
                                    anchors.right: extractLine.left
                                    anchors.rightMargin: 12
                                    elide: Text.ElideRight
@@ -3149,6 +3187,7 @@ GlassWindow {
                                    font.pixelSize: Theme.callout }
                             Text { id: extractLine
                                    anchors.right: parent.right
+                                   anchors.rightMargin: 8
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: qsTr("line %1")
                                              .arg(modelData.line)

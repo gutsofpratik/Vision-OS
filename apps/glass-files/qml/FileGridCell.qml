@@ -71,14 +71,20 @@ Rectangle {
                 name: cell.name; suffix: cell.suffix
                 kind: cell.kind; isDir: cell.isDir
                 iconSource: cell.iconUrl } }
+        // Fixed two-line name box + reserved dots row: cells in
+        // a row used to ragged-align by name length/tag presence.
         Text { width: parent.width; text: cell.name
+            height: Math.ceil(Theme.subhead * 1.3) * 2
+            verticalAlignment: Text.AlignTop
             color: Theme.text
             font.family: Theme.font; font.pixelSize: Theme.subhead
             horizontalAlignment: Text.AlignHCenter
             elide: Text.ElideMiddle; maximumLineCount: 2
             wrapMode: Text.Wrap }
-        TagDots { anchors.horizontalCenter: parent.horizontalCenter
-            tags: cell.tags } }
+        Item { width: parent.width; height: 9
+            TagDots { anchors.horizontalCenter: parent.horizontalCenter
+                anchors.verticalCenter: parent.verticalCenter
+                tags: cell.tags } } }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: mouse => {

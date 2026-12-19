@@ -114,7 +114,13 @@ Item {
                    : colHead.modelData.x < 0
                      ? header.width + colHead.modelData.x
                      : colHead.modelData.x
-                width: colHead.modelData.w > 0 ? colHead.modelData.w : Math.max(80, header.width - 418)
+                // Name column flexes over the columns actually
+                // shown (hidden Date/Kind used to shrink its
+                // hover/focus box to a stub).
+                width: colHead.modelData.w > 0 ? colHead.modelData.w
+                     : Math.max(80, header.width - 54
+                         - (root.showModified ? 160 : 0)
+                         - 92 - (root.showKind ? 104 : 10))
                 height: header.height
                 activeFocusOnTab: true
                 function sort() {
@@ -210,7 +216,9 @@ Item {
             width: list.width; height: 34 + row.headerH
             Text { visible: row.headerH > 0
                 anchors.left: parent.left; anchors.leftMargin: 8
+                anchors.right: parent.right; anchors.rightMargin: 8
                 anchors.bottom: rowBg.top; anchors.bottomMargin: 4
+                elide: Text.ElideRight
                 text: row.groupLabel; color: Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead
                 font.weight: Font.DemiBold }

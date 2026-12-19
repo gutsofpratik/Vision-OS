@@ -173,7 +173,12 @@ GlassPanel {
                     // uses the disabled tokens; mirror it).
                     color: root.info.canEditPermissions !== true
                            ? Theme.disabledCapsule
-                           : aclChip.on ? Theme.selection : Theme.capsule
+                           : aclArea.pressed ? Theme.selection
+                           : aclChip.on ? Theme.selection
+                           : aclArea.containsMouse ? Theme.capsuleHover
+                                                   : Theme.capsule
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.hoverMs } }
                     border.width: aclChip.activeFocus ? 2 : 1
                     border.color: aclChip.activeFocus ? Theme.accentText
                                   : aclChip.on ? Theme.accentText
@@ -186,7 +191,8 @@ GlassPanel {
                            font.pixelSize: Theme.caption
                            font.weight: aclChip.on ? Font.DemiBold
                                                    : Font.Normal }
-                    MouseArea { anchors.fill: parent
+                    MouseArea { id: aclArea; anchors.fill: parent
+                                hoverEnabled: true
                                 enabled: root.info.canEditPermissions === true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: aclChip.toggle() }
@@ -329,8 +335,12 @@ GlassPanel {
                             root.aclPrincipalKind = kindChip.modelData[0]
                         Keys.onEnterPressed:
                             root.aclPrincipalKind = kindChip.modelData[0]
-                        color: kindChip.on ? Theme.selection
-                                           : Theme.capsule
+                        color: kindArea.pressed ? Theme.selection
+                               : kindChip.on ? Theme.selection
+                               : kindArea.containsMouse
+                                 ? Theme.capsuleHover : Theme.capsule
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.hoverMs } }
                         border.width: kindChip.activeFocus ? 2 : 1
                         border.color: kindChip.activeFocus ? Theme.accentText
                                       : kindChip.on ? Theme.accentText
@@ -342,7 +352,8 @@ GlassPanel {
                                font.pixelSize: Theme.caption
                                font.weight: kindChip.on
                                    ? Font.DemiBold : Font.Normal }
-                        MouseArea { anchors.fill: parent
+                        MouseArea { id: kindArea; anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.aclPrincipalKind =
                                 kindChip.modelData[0] }
@@ -531,6 +542,7 @@ GlassPanel {
                             root.currentTags.indexOf(preset.modelData) >= 0
                         Accessible.onToggleAction: toggle()
                         MouseArea { id: presetArea; anchors.fill: parent
+                            anchors.margins: -3
                             hoverEnabled: true; onClicked: {
                             if (root.currentTags.indexOf(preset.modelData) >= 0)
                                 root.model.setTagsForRow(root.row, root.currentTags.filter(

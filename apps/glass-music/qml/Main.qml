@@ -53,6 +53,40 @@ GlassWindow {
     minimumWidth: win.mini ? 360 : 900
     minimumHeight: win.mini ? 220 : 600
     visible: true; title: qsTr("Music")
+    // Arrow/Tab focus used to walk below the fold of the track,
+    // queue, sidebar and grid flickables (focused row clipped):
+    // reveal it in its innermost scroller.
+    onActiveFocusItemChanged: {
+        var item = win.activeFocusItem
+        if (!item) return
+        for (var n = item.parent; n; n = n.parent) {
+            if (n.contentY === undefined
+                    || n.contentHeight === undefined
+                    || n.contentItem === undefined) continue
+            var pos = item.mapToItem(n.contentItem, 0, 0)
+            if (n.contentHeight > n.height
+                    && item.height < n.height) {
+                if (pos.y < n.contentY)
+                    n.contentY = Math.max(0, pos.y - 8)
+                else if (pos.y + item.height
+                         > n.contentY + n.height)
+                    n.contentY = Math.min(
+                        n.contentHeight - n.height,
+                        pos.y + item.height - n.height + 8)
+            }
+            if (n.contentWidth > n.width
+                    && item.width < n.width) {
+                if (pos.x < n.contentX)
+                    n.contentX = Math.max(0, pos.x - 8)
+                else if (pos.x + item.width
+                         > n.contentX + n.width)
+                    n.contentX = Math.min(
+                        n.contentWidth - n.width,
+                        pos.x + item.width - n.width + 8)
+            }
+            return
+        }
+    }
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -450,28 +484,59 @@ GlassWindow {
                color: !btn.btnEnabled ? Theme.disabledText
                      : btn.active && btn.icon === "heart" ? win.musicRed
                      : btn.active ? Theme.accentText : Theme.text }
-        Rectangle {
+        // Tooltip: 450 ms settle (sweeping a bar flashed every
+        // label), x clamped inside the window (right-edge
+        // buttons ran off-window), auto-flip when the preferred
+        // side has no room. Hover stays live while disabled so
+        // the label still explains the greyed button.
+        readonly property bool _tipWanted: btn.label.length > 0
+            && (btnArea.containsMouse || btn.activeFocus)
+        property bool _tipShown: false
+        property bool _tipAbove: !btn.tipBelow
+        property real _tipX: 0
+        function _placeTip() {
+            var centred = (btn.width - tip.width) / 2
+            if (!Window.window) { btn._tipX = centred; return }
+            var origin = btn.mapToItem(null, 0, 0)
+            var lo = 4 - origin.x
+            var hi = Window.window.width - tip.width - 4 - origin.x
+            btn._tipX = hi < lo ? lo
+                        : Math.max(lo, Math.min(hi, centred))
+            var roomBelow = origin.y + btn.height + 6 + tip.height
+                            <= Window.window.height - 4
+            var roomAbove = origin.y - 6 - tip.height >= 4
+            btn._tipAbove = !btn.tipBelow
+                ? (roomAbove || !roomBelow)
+                : !(roomBelow || !roomAbove)
+        }
+        on_TipShownChanged: if (btn._tipShown) btn._placeTip()
+        on_TipWantedChanged: {
+            if (btn._tipWanted) tipTimer.restart()
+            else { tipTimer.stop(); btn._tipShown = false }
+        }
+        Timer { id: tipTimer; interval: 450
+                onTriggered: if (btn._tipWanted) btn._tipShown = true }
+        Rectangle { id: tip
             visible: opacity > 0.01
-            opacity: (btnArea.containsMouse || btn.activeFocus)
-                         && btn.label.length > 0 ? 1 : 0
+            opacity: btn._tipShown ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-            anchors.top: btn.tipBelow ? parent.bottom : undefined
+            anchors.top: btn._tipAbove ? undefined : parent.bottom
             anchors.topMargin: 6
-            anchors.bottom: btn.tipBelow ? undefined : parent.top
+            anchors.bottom: btn._tipAbove ? parent.top : undefined
             anchors.bottomMargin: 6
-            anchors.horizontalCenter: parent.horizontalCenter
+            x: btn._tipX
             width: Math.min(tipText.implicitWidth + 16, 240); height: 22
             radius: Theme.radiusChip; z: 60
             color: Theme.panelColor; border.color: Theme.hairline; border.width: 1
-            Text { id: tipText; anchors.centerIn: parent; text: btn.label
+            Text { id: tipText; anchors.centerIn: parent
+                   text: tip.opacity > 0.01 ? btn.label : ""
                    width: Math.min(implicitWidth, 224)
                    elide: Text.ElideRight
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.subhead }
         }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
-                    enabled: btn.btnEnabled
-                    onClicked: btn.clicked() }
+                    onClicked: if (btn.btnEnabled) btn.clicked() }
         Accessible.role: btn.toggle ? Accessible.CheckBox
                                     : Accessible.Button
         Accessible.name: btn.label
@@ -530,7 +595,9 @@ GlassWindow {
                anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                visible: sideRow.count >= 0
-               text: sideRow.count; color: Theme.muted
+               // No reserve when countless (label elided early).
+               width: visible ? implicitWidth : 0
+               text: visible ? sideRow.count : ""; color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.subhead }
         MouseArea { id: sideArea; anchors.fill: parent; hoverEnabled: true
                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -853,6 +920,7 @@ GlassWindow {
                     Accessible.name: text }
                 IconBtn { id: scanCancel; icon: "x"
                     visible: Music.scanning
+                    width: visible ? 34 : 0
                     label: qsTr("Cancel Scan"); tipBelow: false
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -931,7 +999,11 @@ GlassWindow {
                                         height: 1; color: Theme.specular
                                         opacity: 0.45 }
                             Column { anchors.centerIn: parent; spacing: 10
+                                     width: parent.width - 40
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                                    width: Math.min(implicitWidth, parent.width)
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: Text.AlignHCenter
                                     text: qsTr("Your library. Beautifully quiet.")
                                     color: "white"; font.family: Theme.font
                                     font.pixelSize: Theme.title3
@@ -946,6 +1018,9 @@ GlassWindow {
                                            font.weight: Font.Bold
                                            anchors.verticalCenter: parent.verticalCenter } }
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                                    width: Math.min(implicitWidth, parent.width)
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: Text.AlignHCenter
                                     text: Music.scanning
                                         ? qsTr("Scanning your Music folder… %1 songs found")
                                               .arg(Music.scanCount)
@@ -1350,7 +1425,11 @@ GlassWindow {
                                                font.pixelSize: Theme.callout }
                                         Text { width: 64
                                                anchors.verticalCenter: parent.verticalCenter
-                                               opacity: rowArea.containsMouse ? 0 : 1
+                                               opacity: rowArea.containsMouse
+                                                        || trackRow.activeFocus
+                                                        || rowHeart.activeFocus
+                                                        || rowPlay.activeFocus
+                                                        ? 0 : 1
                                                Behavior on opacity { NumberAnimation {
                                                    duration: Theme.fadeMs } }
                                                text: qsTr("%1 MB").arg(trackRow.modelData.sizeMB)
@@ -2120,11 +2199,12 @@ GlassWindow {
                                     height: 4; radius: 2
                                     color: Music.seekable ? win.musicRed
                                                           : Theme.disabledText
-                                    width: parent.width * (win.seekDrag >= 0
+                                    width: parent.width * Math.max(0, Math.min(1,
+                                        win.seekDrag >= 0
                                         ? win.seekDrag
                                         : Music.durationMs > 0
                                           ? Music.positionMs / Music.durationMs
-                                          : 0) }
+                                          : 0)) }
                         Rectangle { width: seekArea.containsMouse
                                            || seekTrack.activeFocus
                                            ? 14 : 10
@@ -2410,7 +2490,7 @@ GlassWindow {
     GlassSheet {
         id: newPlaylistSheet
         title: qsTr("New Playlist")
-        sheetHeight: 232
+        sheetHeight: 248
         Column { width: parent.width; spacing: 12
             Text { width: parent.width; wrapMode: Text.Wrap
                    text: qsTr("Right-click a track to add it to a playlist.")
@@ -2420,7 +2500,9 @@ GlassWindow {
                              placeholder: qsTr("Playlist name")
                              onAccepted: if (createPlaylistBtn.enabled)
                                              createPlaylistBtn.clicked() }
-            Text { height: 16; width: parent.width; elide: Text.ElideRight
+            Text { height: Math.max(16, implicitHeight)
+                   width: parent.width; wrapMode: Text.Wrap
+                   maximumLineCount: 2; elide: Text.ElideRight
                    text: Music.error; color: Theme.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 8
@@ -2444,13 +2526,15 @@ GlassWindow {
         id: renameSheet
         property string oldName: ""
         title: qsTr("Rename Playlist")
-        sheetHeight: 216
+        sheetHeight: 232
         Column { width: parent.width; spacing: 12
             GlassTextField { id: renameField; width: parent.width
                              placeholder: qsTr("Playlist name")
                              onAccepted: if (renameBtn.enabled)
                                              renameBtn.clicked() }
-            Text { height: 16; width: parent.width; elide: Text.ElideRight
+            Text { height: Math.max(16, implicitHeight)
+                   width: parent.width; wrapMode: Text.Wrap
+                   maximumLineCount: 2; elide: Text.ElideRight
                    text: Music.error; color: Theme.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 8
@@ -2495,7 +2579,6 @@ GlassWindow {
                          width: tagRow.width - 114
                          placeholder: tagRow.placeholder
                          enabled: tagRow.fieldEnabled
-                         opacity: tagRow.fieldEnabled ? 1 : 0.45
                          onAccepted: tagRow.accepted() }
     }
     GlassSheet {
@@ -2548,7 +2631,7 @@ GlassWindow {
             else tagSheet.close()
         }
         Column { width: parent.width; spacing: 10
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { width: parent.width
                    text: tagSheet.path.split("/").pop()
                          + (tagSheet.supported
                             ? qsTr(" \u00b7 %1").arg(tagSheet.format)
@@ -2641,11 +2724,12 @@ GlassWindow {
                          placeholder: batchRow.mixed
                              ? qsTr("Mixed — type to replace all")
                              : batchRow.label
-                         enabled: batchRow.apply
-                         opacity: batchRow.apply ? 1 : 0.45 }
+                         enabled: batchRow.apply }
         GlassButton { width: 82
-                      label: batchRow.apply ? qsTr("✓ Apply")
-                                            : qsTr("Apply")
+                      label: qsTr("Apply")
+                      primary: batchRow.apply
+                      Accessible.checkable: true
+                      Accessible.checked: batchRow.apply
                       anchors.verticalCenter: parent.verticalCenter
                       onClicked: batchRow.apply = !batchRow.apply }
     }
@@ -2737,9 +2821,24 @@ GlassWindow {
                    text: qsTr("Tick Apply on the fields to write to every selected track; unticked fields keep each file's own values. Clearing a ticked field removes that tag everywhere. Separate multiple artists, genres or composers with ;")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35 }
-            Flickable { width: parent.width; height: 110
-                        visible: batchSheet.reportText.length > 0
+            Item { width: parent.width
+                   height: Math.max(48, Math.min(110, win.height - 524))
+                   visible: batchSheet.reportText.length > 0
+            Flickable { id: batchReportFlick
+                        anchors.fill: parent
+                        // Flexible: fixed 110 clipped the Close
+                        // row off the sheet at minimum height.
                         clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        activeFocusOnTab: visible
+                                          && contentHeight > height
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: qsTr("Save report")
+                        Accessible.description: qsTr("Arrow keys scroll the report.")
+                        Keys.onUpPressed: contentY = Math.max(0, contentY - 36)
+                        Keys.onDownPressed: contentY = Math.min(
+                            Math.max(0, contentHeight - height),
+                            contentY + 36)
                         contentHeight: batchReport.implicitHeight
                 Text { id: batchReport; width: parent.width
                        wrapMode: Text.Wrap
@@ -2747,6 +2846,10 @@ GlassWindow {
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: Theme.callout
                        lineHeight: 1.35 } }
+            Rectangle { anchors.fill: parent; radius: Theme.radiusChip
+                        color: "transparent"
+                        border.width: 2; border.color: Theme.accentText
+                        visible: batchReportFlick.activeFocus } }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: batchSheet.saved
                                   ? qsTr("Close") : qsTr("Cancel")

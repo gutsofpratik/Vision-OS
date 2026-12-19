@@ -189,8 +189,9 @@ GlassWindow {
         property string placeholder: ""
         property string accessibleName: ""
         height: Theme.fieldH; radius: Theme.radiusCapsule
-        color: Theme.capsule; border.width: 1
+        color: Theme.capsule
         border.color: pfInput.activeFocus ? Theme.accentText : Theme.hairline
+        border.width: pfInput.activeFocus ? 2 : 1
         // The inner TextInput is the one Tab stop; the wrapper
         // taking Tab too made Shift+Tab bounce wrapper->input
         // forever (backtab trap) and doubled the stop forward.
@@ -200,6 +201,8 @@ GlassWindow {
                     anchors.rightMargin: Theme.space10
                     verticalAlignment: TextInput.AlignVCenter
                     clip: true; echoMode: TextInput.Password
+                    selectionColor: Theme.selection
+                    selectedTextColor: Theme.text
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.fontSize
                     Accessible.role: Accessible.EditableText
@@ -301,7 +304,16 @@ GlassWindow {
                            - selectedBtn.width - verifyBtn.width - 20
                            - (filterCount.visible ? filterCount.width + 10 : 0)
                            - 30) }
-                GlassTextField { id: filterField; width: 210
+                GlassTextField { id: filterField
+                                 // 210 fixed pushed Extract off the
+                                 // right edge at the 820 minimum
+                                 // (segmented+buttons+filter > 780).
+                                 width: Math.max(120, Math.min(210,
+                                     extractRow.width - destSeg.width
+                                     - verifyBtn.width - selectedBtn.width
+                                     - extractBtn.width - 60
+                                     - (filterCount.visible
+                                        ? filterCount.width + 10 : 0)))
                                  placeholder: qsTr("Filter")
                                  anchors.verticalCenter: parent.verticalCenter
                                  onTextChanged: win.filter = text }
@@ -403,7 +415,7 @@ GlassWindow {
                                keyNavigationEnabled: false
                                Accessible.role: Accessible.List
                                Accessible.name: qsTr("Archive contents")
-                               Accessible.description: qsTr("Arrow keys move the selection.")
+                               Accessible.description: qsTr("Arrow keys move the selection. Return extracts the selected entry.")
                                function moveBy(delta) {
                                    if (contents.count === 0) return
                                    win.contentsPicked = true
@@ -421,6 +433,20 @@ GlassWindow {
                                                    currentIndex = count - 1
                                Keys.onUpPressed: contents.moveBy(-1)
                                Keys.onDownPressed: contents.moveBy(1)
+                               Keys.onReturnPressed:
+                                   if (!Arc.busy && contents.currentIndex >= 0
+                                           && win.visibleRows().length > 0)
+                                       Arc.extractEntry(path.text,
+                                           win.visibleRows()
+                                               [contents.currentIndex].name,
+                                           win.extractNewFolder)
+                               Keys.onEnterPressed:
+                                   if (!Arc.busy && contents.currentIndex >= 0
+                                           && win.visibleRows().length > 0)
+                                       Arc.extractEntry(path.text,
+                                           win.visibleRows()
+                                               [contents.currentIndex].name,
+                                           win.extractNewFolder)
                                Keys.onPressed: function(event) {
                                    if (event.key === Qt.Key_PageUp) {
                                        contents.moveBy(-10)
@@ -844,13 +870,15 @@ GlassWindow {
                  anchors.right: parent.right; anchors.rightMargin: 20
                  anchors.verticalCenter: parent.verticalCenter; spacing: 6
             Row { width: parent.width; spacing: 10
-                Text { width: parent.width - (Arc.busy ? 110 : 0)
+                Text { width: parent.width
+                               - (Arc.busy ? cancelJobBtn.width + 10 : 0)
                        wrapMode: Text.Wrap; maximumLineCount: 2
                        elide: Text.ElideRight; text: Arc.status
                        color: Arc.isError ? Theme.dangerText : Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
-                GlassButton { label: qsTr("Cancel"); visible: Arc.busy
+                GlassButton { id: cancelJobBtn
+                              label: qsTr("Cancel"); visible: Arc.busy
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: Arc.cancel() } }
             Rectangle { width: parent.width; height: 5; radius: 3
@@ -1104,7 +1132,7 @@ GlassWindow {
                 Rectangle { width: parent.width; height: Theme.fieldH
                             radius: Theme.radiusCapsule
                             color: Theme.capsule
-                            border.width: 1
+                            border.width: pwField.activeFocus ? 2 : 1
                             border.color: pwField.activeFocus
                                 ? Theme.accentText : Theme.hairline
                     TextInput { id: pwField; anchors.fill: parent
@@ -1112,6 +1140,8 @@ GlassWindow {
                                 anchors.rightMargin: Theme.space10
                                 verticalAlignment: TextInput.AlignVCenter
                                 clip: true; echoMode: TextInput.Password
+                                selectionColor: Theme.selection
+                                selectedTextColor: Theme.text
                                 color: Theme.text; font.family: Theme.font
                                 font.pixelSize: Theme.fontSize
                                 Accessible.role: Accessible.EditableText

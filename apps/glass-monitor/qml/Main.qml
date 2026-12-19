@@ -440,7 +440,22 @@ GlassWindow {
                                              searchInput.forceActiveFocus() } } }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Search")
                 Accessible.onPressAction: { win.searchOpen = true
-                                            searchInput.forceActiveFocus() } } }
+                                            searchInput.forceActiveFocus() }
+                Rectangle { z: 60; visible: opacity > 0.01
+                    opacity: !win.searchOpen
+                             && (searchArea.containsMouse
+                                 || searchCapsule.activeFocus) ? 1 : 0
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.fadeMs } }
+                    anchors.top: parent.bottom; anchors.topMargin: 6
+                    anchors.right: parent.right
+                    width: searchTipText.implicitWidth + 20; height: 24
+                    radius: 12; color: Theme.panelColor
+                    border.color: Theme.hairline; border.width: 1
+                    Text { id: searchTipText; anchors.centerIn: parent
+                           text: qsTr("Search")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.subhead } } } }
     }
     Shortcut { sequence: "Escape"
                enabled: win.searchOpen && !quitAlert.shown
@@ -508,7 +523,7 @@ GlassWindow {
                     // Never sort by a column that just disappeared.
                     win.sortKey = win.defaultSortKey(); win.sortAsc = false } } } }
     GlassSheet { id: inspectorSheet; title: qsTr("Process Inspector")
-        sheetWidth: 560; sheetHeight: 452
+        sheetWidth: 560; sheetHeight: 484
         Column { spacing: 12; width: parent.width
             Row { width: parent.width; spacing: 10
                 Column { width: parent.width - statePill.width - 10
@@ -578,7 +593,7 @@ GlassWindow {
                                 font.family: Theme.monoFont
                                 font.pixelSize: Theme.callout
                                 wrapMode: Text.WrapAnywhere
-                                maximumLineCount: 3
+                                maximumLineCount: 2
                                 elide: Text.ElideRight }
                             Rectangle { visible: inspRow.index < 5
                                 anchors.bottom: parent.bottom
@@ -955,6 +970,10 @@ GlassWindow {
                                font.pixelSize: Theme.callout
                                elide: Text.ElideRight } }
                     Canvas { id: graph; width: parent.width; height: 82
+                        Accessible.role: Accessible.Image
+                        Accessible.name: win.graphCaption()
+                        Accessible.description: win.graphValue()
+                            + qsTr(", last 2 minutes")
                         onWidthChanged: requestPaint()
                         Connections { target: Mon; function onChanged() { graph.requestPaint() } }
                         Connections { target: win; function onTabChanged() { graph.requestPaint() } }
@@ -1045,13 +1064,32 @@ GlassWindow {
             // ---- Detail strip: memory breakdown / energy / volumes --
             Rectangle { visible: win.detailVisible; width: parent.width
                         height: 1; color: Theme.separator }
-            Item { id: detailStrip; visible: win.detailVisible
-                   width: parent.width; clip: true
+            // Scrollable: many volumes / sensors / breakdown rows
+            // used to clip past the cap with no way to reach them.
+            Item { visible: win.detailVisible; width: parent.width
                    height: Math.min(win.tab === "memory" ? 92 : 124,
-                                    win.tab === "memory" ? memFlow.implicitHeight
-                        : win.tab === "energy"
-                          ? Math.max(46, thermalFlow.implicitHeight)
-                        : diskFlow.implicitHeight)
+                                    detailContent.implicitHeight)
+            Flickable { id: detailStrip
+                   anchors.fill: parent; clip: true
+                   contentWidth: width
+                   contentHeight: detailContent.implicitHeight
+                   boundsBehavior: Flickable.StopAtBounds
+                   activeFocusOnTab: contentHeight > height
+                   Accessible.role: Accessible.Grouping
+                   Accessible.name: qsTr("Details")
+                   Accessible.description: contentHeight > height
+                       ? qsTr("Arrow keys scroll the details.") : ""
+                   Keys.onUpPressed: contentY = Math.max(0, contentY - 36)
+                   Keys.onDownPressed: contentY = Math.min(
+                       Math.max(0, contentHeight - height), contentY + 36)
+                Item { id: detailContent; width: detailStrip.width
+                       height: implicitHeight
+                       implicitHeight: win.tab === "memory"
+                           ? memFlow.implicitHeight
+                           : win.tab === "energy"
+                             ? Math.max(46, thermalFlow.implicitHeight,
+                                        energyText.implicitHeight)
+                             : Math.max(diskFlow.implicitHeight, 20)
                 Flow { id: memFlow; visible: win.tab === "memory"
                        anchors.left: parent.left; anchors.right: parent.right
                        anchors.top: parent.top
@@ -1077,7 +1115,10 @@ GlassWindow {
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.callout
                                    anchors.verticalCenter: parent.verticalCenter } } } }
-                Row { visible: win.tab === "energy"; anchors.fill: parent; spacing: 16
+                Row { visible: win.tab === "energy"; width: parent.width
+                      height: Math.max(46, thermalFlow.implicitHeight,
+                                       energyText.implicitHeight)
+                      spacing: 16
                     Rectangle { visible: Mon.batteryPresent; width: 170
                                 height: 8; radius: 4; color: Theme.off
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1089,7 +1130,8 @@ GlassWindow {
                                     Behavior on width { NumberAnimation {
                                         duration: Theme.springMs
                                         easing.type: Easing.OutCubic } } } }
-                    Text { width: Mon.batteryPresent ? 330 : 460
+                    Text { id: energyText
+                           width: Mon.batteryPresent ? 330 : 460
                            anchors.verticalCenter: parent.verticalCenter
                            wrapMode: Text.Wrap; maximumLineCount: 2
                            elide: Text.ElideRight
@@ -1150,6 +1192,12 @@ GlassWindow {
                        text: qsTr("No mounted volumes reported.")
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.callout } }
+                }
+            Rectangle { anchors.fill: parent; radius: Theme.radiusChip
+                        color: "transparent"
+                        border.width: 2; border.color: Theme.accentText
+                        visible: detailStrip.activeFocus }
+            }
         }
     }
     Item { id: statusBar; anchors.left: parent.left; anchors.right: parent.right

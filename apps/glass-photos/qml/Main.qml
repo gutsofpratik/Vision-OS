@@ -735,19 +735,31 @@ GlassWindow {
                      : btn.active ? Theme.accentText
                      : (btn.danger ? Theme.dangerText : Theme.text)
                filled: btn.active && btn.kind === "heart" }
+        // Tooltip matches GlassIconButton: 450ms settle (was
+        // instant, strobing while sweeping the toolbar), pill
+        // geometry, and never for a disabled button.
+        readonly property bool _tipWanted: btn.btnEnabled
+            && btn.label.length > 0
+            && (btnArea.containsMouse || btn.activeFocus)
+        property bool _tipShown: false
+        on_TipWantedChanged: {
+            if (btn._tipWanted) btnTipTimer.restart()
+            else { btnTipTimer.stop(); btn._tipShown = false } }
+        Timer { id: btnTipTimer; interval: 450
+                onTriggered: if (btn._tipWanted) btn._tipShown = true }
         Rectangle {
             visible: opacity > 0.01
-            opacity: (btnArea.containsMouse || btn.activeFocus)
-                     && btn.label.length > 0 ? 1 : 0
+            opacity: btn._tipShown ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
             anchors.top: parent.bottom; anchors.topMargin: 6
             anchors.horizontalCenter: parent.horizontalCenter
-            width: Math.min(tipText.implicitWidth + 16, 240)
-            height: 22; radius: 6; z: 50
+            width: Math.min(tipText.implicitWidth + 20, 280)
+            height: 24; radius: 12; z: 50
             color: Theme.panelColor; border.color: Theme.hairline; border.width: 1
-            Text { id: tipText; anchors.centerIn: parent; text: btn.label
-                   width: Math.min(implicitWidth, 224); elide: Text.ElideRight
-                   color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead }
+            Text { id: tipText; anchors.centerIn: parent
+                   text: parent.opacity > 0.01 ? btn.label : ""
+                   width: Math.min(implicitWidth, 260); elide: Text.ElideRight
+                   color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
         }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
                     enabled: btn.btnEnabled
@@ -1178,9 +1190,14 @@ GlassWindow {
                              : win.albumName
                         subtitle: win.section === "map"
                             && win.placeKey.length === 0
-                            ? qsTr("%1 places · %2 photos with location")
-                                  .arg(Photos.places.length)
-                                  .arg(Photos.locatedCount)
+                            ? (Photos.places.length === 1
+                               ? qsTr("1 place")
+                               : qsTr("%1 places").arg(Photos.places.length))
+                              + qsTr(" · ")
+                              + (Photos.locatedCount === 1
+                                 ? qsTr("1 photo with location")
+                                 : qsTr("%1 photos with location")
+                                       .arg(Photos.locatedCount))
                             : win.section === "people"
                               && win.personId.length === 0
                             ? win.peopleSubtitle()
@@ -1196,9 +1213,12 @@ GlassWindow {
                             ? qsTr("%1 selected")
                                   .arg(win.selectedPaths.length)
                             : win.query
-                            ? qsTr("%1 results for “%2”")
-                                  .arg(win.visibleCache.length).arg(win.query)
-                            : qsTr("%1 photos").arg(win.visibleCache.length)
+                            ? (win.visibleCache.length === 1
+                               ? qsTr("1 result for “%1”").arg(win.query)
+                               : qsTr("%1 results for “%2”")
+                                     .arg(win.visibleCache.length)
+                                     .arg(win.query))
+                            : win.photoCountLabel(win.visibleCache.length)
                         size: Theme.title1 }
                     Row { id: headerControls
                         visible: !win.honestSection
@@ -1299,20 +1319,28 @@ GlassWindow {
                             { icon: "camera", label: qsTr("Connect a camera or\nmemory card.") },
                             { icon: "drag", label: qsTr("Drag pictures directly\ninto Photos.") },
                             { icon: "import", label: qsTr("Copy pictures into your\nPictures folder.") },
-                            { icon: "cloud", label: qsTr("Vision sync isn't\navailable yet.") } ]
+                            { icon: "cloud", label: qsTr("Vision sync isn't\navailable yet."), unavailable: true } ]
                             delegate: Item { id: welcomeOpt
                                 required property var modelData
                                 width: 138; height: 112
                               Column { anchors.fill: parent; spacing: 10
                                 Icon { anchors.horizontalCenter: parent.horizontalCenter
                                     kind: welcomeOpt.modelData.icon
-                                    width: 44; height: 44; stroke: Theme.muted }
+                                    width: 44; height: 44
+                                    stroke: welcomeOpt.modelData.unavailable
+                                            ? Theme.disabledText
+                                            : Theme.muted }
                                 Item { width: 1; height: Theme.space12 }
                                 Text { width: parent.width
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
                                     text: welcomeOpt.modelData.label
-                                    color: Theme.text; font.family: Theme.font
+                                    // The sync entry is a status,
+                                    // not a fourth way in: muted
+                                    // like a disabled option.
+                                    color: welcomeOpt.modelData.unavailable
+                                           ? Theme.muted : Theme.text
+                                    font.family: Theme.font
                                     font.pixelSize: Theme.callout; lineHeight: 1.3 }
                               }
                               } } }
@@ -1414,6 +1442,21 @@ GlassWindow {
                                     Icon { anchors.centerIn: parent; kind: "folder"
                                         visible: !collCard.modelData.cover
                                         width: 34; height: 34; stroke: Theme.muted }
+                                    // Ring above the image: the
+                                    // cover rect's own border sits
+                                    // under the photo, so hover/
+                                    // focus never showed.
+                                    Rectangle { anchors.fill: parent
+                                        radius: 12; color: "transparent"
+                                        border.width: collCover.activeFocus ? 2 : 1
+                                        border.color: collCover.activeFocus
+                                                      ? Theme.accentText
+                                                      : collArea.containsMouse
+                                                      ? Theme.muted
+                                                      : Theme.hairline
+                                        Behavior on border.color {
+                                            ColorAnimation {
+                                                duration: Theme.fadeMs } } }
                                     MouseArea { id: collArea
                                         anchors.fill: parent
                                         hoverEnabled: true
@@ -1423,7 +1466,7 @@ GlassWindow {
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize
                                     font.weight: Font.DemiBold }
                                 Text { width: parent.width
-                                    text: qsTr("%1 photos").arg(collCard.modelData.count)
+                                    text: win.photoCountLabel(collCard.modelData.count)
                                     color: Theme.muted; font.family: Theme.font
                                     font.pixelSize: Theme.callout } } } } }
                 Column { anchors.centerIn: parent; spacing: Theme.space12
@@ -1682,6 +1725,17 @@ GlassWindow {
                                                 || placeImg.status === Image.Error
                                             width: 34; height: 34
                                             stroke: Theme.muted }
+                                        Rectangle { anchors.fill: parent
+                                            radius: 12; color: "transparent"
+                                            border.width: placeCover.activeFocus ? 2 : 1
+                                            border.color: placeCover.activeFocus
+                                                          ? Theme.accentText
+                                                          : placeArea.containsMouse
+                                                          ? Theme.muted
+                                                          : Theme.hairline
+                                            Behavior on border.color {
+                                                ColorAnimation {
+                                                    duration: Theme.fadeMs } } }
                                         MouseArea { id: placeArea
                                             anchors.fill: parent
                                             hoverEnabled: true
@@ -1699,7 +1753,7 @@ GlassWindow {
                                            font.pixelSize: Theme.fontSize
                                            font.weight: Font.DemiBold }
                                     Text { width: parent.width
-                                           text: qsTr("%1 photos").arg(placeCard.modelData.count)
+                                           text: win.photoCountLabel(placeCard.modelData.count)
                                            color: Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout } } } } } }
@@ -1789,6 +1843,17 @@ GlassWindow {
                                                visible: !personCard.modelData.cover
                                                width: 34; height: 34
                                                stroke: Theme.muted }
+                                        Rectangle { anchors.fill: parent
+                                            radius: 12; color: "transparent"
+                                            border.width: personCover.activeFocus ? 2 : 1
+                                            border.color: personCover.activeFocus
+                                                          ? Theme.accentText
+                                                          : personArea.containsMouse
+                                                          ? Theme.muted
+                                                          : Theme.hairline
+                                            Behavior on border.color {
+                                                ColorAnimation {
+                                                    duration: Theme.fadeMs } } }
                                         MouseArea { id: personArea
                                             anchors.fill: parent
                                             hoverEnabled: true
@@ -1884,7 +1949,7 @@ GlassWindow {
                                        anchors.left: groupTitle.right
                                        anchors.leftMargin: 10
                                        anchors.baseline: groupTitle.baseline
-                                       text: qsTr("%1 photos").arg(rowItem.modelData.count)
+                                       text: win.photoCountLabel(rowItem.modelData.count)
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout }
                                 Rectangle { anchors.left: parent.left
@@ -2116,17 +2181,38 @@ GlassWindow {
                             icon: "warning"
                             title: qsTr("Couldn't open this photo")
                             detail: qsTr("The file may have moved, or Photos can't decode it. It has not been changed.") }
-                        GlassGroup { anchors.left: parent.left
+                        // Floating over the photo: soft shadow
+                        // so the capsules lift off bright images,
+                        // and disabled when there is nowhere to
+                        // step to (single-photo library wrapped
+                        // onto itself).
+                        Rectangle { anchors.fill: prevGroup
+                            anchors.margins: -2; anchors.topMargin: 3
+                            anchors.bottomMargin: -5
+                            radius: prevGroup.radius + 2
+                            color: Theme.shadowSoft
+                            opacity: Theme.reduceTransparency ? 0 : 0.55 }
+                        GlassGroup { id: prevGroup
+                            anchors.left: parent.left
                             anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             GlassIconButton { icon: "chevron-left"
                                 label: qsTr("Previous")
+                                enabled: win.visibleCache.length > 1
                                 onClicked: win.step(-1) } }
-                        GlassGroup { anchors.right: parent.right
+                        Rectangle { anchors.fill: nextGroup
+                            anchors.margins: -2; anchors.topMargin: 3
+                            anchors.bottomMargin: -5
+                            radius: nextGroup.radius + 2
+                            color: Theme.shadowSoft
+                            opacity: Theme.reduceTransparency ? 0 : 0.55 }
+                        GlassGroup { id: nextGroup
+                            anchors.right: parent.right
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             GlassIconButton { icon: "chevron-right"
                                 label: qsTr("Next")
+                                enabled: win.visibleCache.length > 1
                                 onClicked: win.step(1) } }
                         GlassSegmented { equalWidths: false
                             anchors.bottom: parent.bottom
@@ -2196,6 +2282,20 @@ GlassWindow {
                                             sourceSize.width: 192
                                             source: "file://" + thumb.modelData.path
                                         }
+                                        // Ring above the image (the
+                                        // thumb rect border is under
+                                        // the photo).
+                                        Rectangle { anchors.fill: parent
+                                            radius: 8; color: "transparent"
+                                            border.width: thumb.activeFocus
+                                                          || thumb.modelData.path === win.current ? 3 : 1
+                                            border.color: thumb.activeFocus
+                                                          ? Theme.accentText
+                                                          : thumb.modelData.path === win.current
+                                                          ? Theme.accent : Theme.hairline
+                                            Behavior on border.color {
+                                                ColorAnimation {
+                                                    duration: Theme.fadeMs } } }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: thumb.modelData.name
                                         Accessible.checkable: true
@@ -2218,6 +2318,20 @@ GlassWindow {
             }
 
             // Inspector / edit panel: floating grouped panel
+            Rectangle { anchors.fill: panel; anchors.margins: -2
+                        anchors.topMargin: 4; anchors.bottomMargin: -6
+                        radius: Theme.radiusCard + 2
+                        color: Theme.shadowSoft
+                        visible: panel.visible
+                        opacity: panel.opacity
+                                 * (Theme.reduceTransparency ? 0 : 0.55)
+                        // Follow the panel's slide-in.
+                        transform: Translate {
+                            x: win.panel.length > 0
+                               || Theme.reduceMotion ? 0 : 24
+                            Behavior on x { NumberAnimation {
+                                duration: Theme.springMs
+                                easing.type: Easing.OutCubic } } } }
             GlassPanel {
                 id: panel
                 visible: opacity > 0.01
@@ -3063,9 +3177,12 @@ GlassWindow {
         id: removePersonDialog
         destructive: true
         title: qsTr("Remove Person?")
-        message: qsTr("“%1” and their %2 tag(s) will be removed. The photos themselves stay in your library.")
-                     .arg(win.removePersonName)
-                     .arg(win.removePersonTags)
+        message: win.removePersonTags === 1
+                 ? qsTr("“%1” and their 1 tag will be removed. The photos themselves stay in your library.")
+                       .arg(win.removePersonName)
+                 : qsTr("“%1” and their %2 tags will be removed. The photos themselves stay in your library.")
+                       .arg(win.removePersonName)
+                       .arg(win.removePersonTags)
         confirmLabel: qsTr("Remove Person")
         onConfirmed: Photos.removePerson(win.removePersonId)
     }

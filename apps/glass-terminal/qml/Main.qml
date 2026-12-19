@@ -458,23 +458,27 @@ GlassWindow {
         property string label: ""
         property bool selected: false
         property bool checkable: false // toggle ToolBtns only
+        // Item.enabled is the disabled gate (GlassButton grammar):
+        // no tab stop, no press, glyph desaturates to muted.
         property color fg: "#eef1f8" // capsule navy; panels pass panelText
         signal clicked()
         width: 30; height: 26; radius: 13
-        border.width: activeFocus ? 2 : 0; border.color: win.profileAccent
-        activeFocusOnTab: true
-        Keys.onSpacePressed: btn.clicked()
-        Keys.onReturnPressed: btn.clicked()
-        Keys.onEnterPressed: btn.clicked()
+        border.width: activeFocus && btn.enabled ? 2 : 0
+        border.color: win.profileAccent
+        activeFocusOnTab: btn.enabled
+        Keys.onSpacePressed: if (btn.enabled) btn.clicked()
+        Keys.onReturnPressed: if (btn.enabled) btn.clicked()
+        Keys.onEnterPressed: if (btn.enabled) btn.clicked()
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        color: btn.selected ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+        color: btn.selected && btn.enabled
+               ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
                                           win.profileAccent.b, 0.38)
-             : btnArea.containsMouse
+             : btn.enabled && btnArea.containsMouse
                ? (win.profileLight ? Qt.rgba(0, 0, 0, 0.08)
                                    : Qt.rgba(1, 1, 1, 0.14))
              : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-        scale: btnArea.pressed && !Theme.reduceMotion
+        scale: btnArea.pressed && btn.enabled && !Theme.reduceMotion
                ? Theme.pressScaleIcon : 1
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
@@ -482,15 +486,24 @@ GlassWindow {
         GlassIcon { visible: btn.icon.length > 0
                     anchors.centerIn: parent; name: btn.icon
                     width: 16; height: 16
-                    color: btn.selected
+                    color: !btn.enabled
+                           ? (win.profileLight
+                              ? Qt.rgba(0, 0, 0, 0.35)
+                              : Qt.rgba(1, 1, 1, 0.35))
+                           : btn.selected
                            ? (win.profileLight && btn.fg !== "#eef1f8"
                               ? win.profileAccent
                               : Qt.lighter(win.profileAccent, 1.5))
                            : btn.fg }
         GlassIcon { visible: btn.glyph.length > 0
                     anchors.centerIn: parent; name: btn.glyph
-                    width: 16; height: 16; color: btn.fg }
-        MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
+                    width: 16; height: 16
+                    color: btn.enabled ? btn.fg
+                           : (win.profileLight
+                              ? Qt.rgba(0, 0, 0, 0.35)
+                              : Qt.rgba(1, 1, 1, 0.35)) }
+        MouseArea { id: btnArea; anchors.fill: parent
+                    hoverEnabled: btn.enabled; enabled: btn.enabled
                     onClicked: { btn.forceActiveFocus(); btn.clicked() } }
         // Tooltip: 450 ms settle on hover AND keyboard focus
         // (GlassIconButton grammar), shown by the win overlay.
@@ -510,10 +523,10 @@ GlassWindow {
                     win.tipShown = true } }
         Accessible.role: Accessible.Button
         Accessible.name: btn.label
-        Accessible.focusable: true
+        Accessible.focusable: btn.enabled
         Accessible.checkable: btn.checkable
         Accessible.checked: btn.selected
-        Accessible.onPressAction: btn.clicked()
+        Accessible.onPressAction: if (btn.enabled) btn.clicked()
     }
 
     // Navy content fills the window (rounded corners); the titlebar
@@ -608,6 +621,15 @@ GlassWindow {
                     // Input inline right after the shell prompt — the
                     // small prompt top-left, no command bar, no button.
                     TextInput { id: cmd
+                        // A dead shell's input still took typing
+                        // (and blinked) though Enter silently
+                        // dropped it. Read-only (not disabled, so
+                        // focus/selection survive the exit) with
+                        // no cursor once the shell is gone.
+                        readOnly: (win.revision,
+                                   paneItem.modelData.alive !== true)
+                        cursorVisible: (win.revision,
+                                        paneItem.modelData.alive === true)
                         // Inline input sits at the VT cursor cell
                         // (grid render), else after the transcript.
                         x: Math.min(13 + (out.richText.length > 0
@@ -837,7 +859,10 @@ GlassWindow {
               anchors.verticalCenter: parent.verticalCenter
             Text { visible: win.statusText.length > 0
                    text: win.statusText
-                   color: win.profileLight ? "#0a5cff" : "#bcd2ff"
+                   // Profile accent, not Midnight blue on
+                   // Paper/Forest capsules.
+                   color: win.profileLight ? win.profileAccent
+                          : Qt.lighter(win.profileAccent, 1.6)
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    elide: Text.ElideMiddle
                    width: Math.min(implicitWidth, win.width < 780 ? 140 : 260)
@@ -980,8 +1005,10 @@ GlassWindow {
             ToolBtn { fg: win.capsuleText; icon: "plus"; label: qsTr("New tab (Ctrl+T)")
                       onClicked: win.newTab() }
             ToolBtn { fg: win.capsuleText; glyph: "split-right"; label: qsTr("Split right (Ctrl+Shift+D)")
+                      enabled: !!win.tab && win.tab.panes.length < 4
                       onClicked: win.splitPane("right") }
             ToolBtn { fg: win.capsuleText; glyph: "split-below"; label: qsTr("Split below (Ctrl+Shift+E)")
+                      enabled: !!win.tab && win.tab.panes.length < 4
                       onClicked: win.splitPane("below") }
             ToolBtn { visible: win.tab && win.tab.panes.length > 1
                       fg: win.capsuleText
@@ -998,6 +1025,7 @@ GlassWindow {
                                        findField.forceActiveFocus()
                                    else win.focusActive() } }
             ToolBtn { fg: win.capsuleText; icon: "users"; label: qsTr("Broadcast input to all panes")
+                      enabled: !!win.tab && win.tab.panes.length > 1
                       checkable: true; selected: win.broadcast
                       onClicked: win.broadcast = !win.broadcast }
             ToolBtn { fg: win.capsuleText; icon: "save"; label: qsTr("Save transcript (Ctrl+Shift+S)")
@@ -1148,6 +1176,7 @@ GlassWindow {
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 ToolBtn { fg: win.panelText; icon: "minus"; label: qsTr("Smaller text (Ctrl+-)")
+                          enabled: win.fontSize > 11
                           onClicked: win.setFontSize(win.fontSize - 1) }
                 Text { text: win.fontSize + " px"; width: 44
                        horizontalAlignment: Text.AlignHCenter
@@ -1155,6 +1184,7 @@ GlassWindow {
                        font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 ToolBtn { fg: win.panelText; icon: "plus"; label: qsTr("Larger text (Ctrl++)")
+                          enabled: win.fontSize < 18
                           onClicked: win.setFontSize(win.fontSize + 1) } }
             Row { spacing: 8
                 Text { text: qsTr("Font"); width: 76
@@ -1188,7 +1218,9 @@ GlassWindow {
                     GlassIcon { anchors.right: parent.right
                                 anchors.rightMargin: 6
                                 anchors.verticalCenter: parent.verticalCenter
-                                name: "chevron-down"; width: 12; height: 12
+                                // Click cycles the family; a
+                                // chevron promised a menu.
+                                name: "repeat"; width: 12; height: 12
                                 color: win.panelMuted }
                     Text { id: fontLabel; anchors.centerIn: parent
                            width: parent.width - 36; elide: Text.ElideRight

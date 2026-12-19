@@ -134,11 +134,15 @@ GlassWindow {
                                font.weight: Font.DemiBold } }
                     Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
                              width: 132
-                        Text { text: Backend.userName; color: Theme.text
+                        Text { text: Backend.userName.length > 0
+                                     ? Backend.userName
+                                     : qsTr("Local account")
+                               color: Theme.text
                                width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.weight: Font.DemiBold }
-                        Text { text: qsTr("Local account"); color: Theme.muted
+                        Text { visible: Backend.userName.length > 0
+                               text: qsTr("Local account"); color: Theme.muted
                                width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: Theme.subhead } }
                 }
@@ -172,6 +176,10 @@ GlassWindow {
                         verticalAlignment: TextInput.AlignVCenter; clip: true
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize
+                        selectionColor: Theme.selection
+                        selectedTextColor: Theme.text
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("Search settings")
                         onAccepted: {
                             var hits = Backend.search(text)
                             if (hits.length > 0) win.openResult(hits[0])
@@ -239,13 +247,17 @@ GlassWindow {
                                anchors.verticalCenter: parent.verticalCenter }
                     Column { anchors.left: parent.left
                              anchors.leftMargin: Theme.sidebarLabelX
+                             anchors.right: parent.right
+                             anchors.rightMargin: 30
                              anchors.verticalCenter: parent.verticalCenter
                              spacing: 1
                         Text { text: qsTr("Software Update"); color: Theme.text
+                               width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font
                                font.pixelSize: Theme.fontSize
                                font.weight: Font.DemiBold }
                         Text { text: qsTr("Check for updates")
+                               width: parent.width; elide: Text.ElideRight
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead } }
                     GlassIcon { anchors.right: parent.right

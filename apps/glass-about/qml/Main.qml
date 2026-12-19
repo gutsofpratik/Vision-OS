@@ -120,7 +120,7 @@ GlassWindow {
         property var flick: null // sidebar scroller, focus reveal
         signal clicked()
         signal chevronClicked()
-        width: parent ? parent.width : 220; height: 24
+        width: parent ? parent.width : 220; height: Theme.sidebarRow
         radius: Theme.sidebarRowRadius
         objectName: "localFocus"
         activeFocusOnTab: tr.tabbable
@@ -140,14 +140,11 @@ GlassWindow {
                                  tr.chevronClicked()
         border.width: tr.activeFocus ? 2 : 0
         border.color: Theme.accentText
-        scale: trArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
-        Behavior on scale { NumberAnimation {
-            duration: Theme.reduceMotion ? 0 : Theme.pressMs
-            easing.type: Easing.OutCubic } }
         // White on a light user accent (yellow/orange) is unreadable;
         // pick the foreground by accent luminance, as Calendar does.
         readonly property color selectedFg: Theme.accentInk
         color: tr.selected ? Theme.accent
+             : trArea.pressed ? Theme.sidebarSelection
              : (trArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         GlassIcon { visible: tr.isCategory
@@ -176,7 +173,9 @@ GlassWindow {
         Accessible.role: Accessible.ListItem; Accessible.name: tr.label
         Accessible.focusable: tr.tabbable
         Accessible.description: tr.isCategory
-            ? (tr.isExpanded ? qsTr("Expanded") : qsTr("Collapsed")) : ""
+            ? (tr.isExpanded ? qsTr("Expanded. Left arrow collapses.")
+                             : qsTr("Collapsed. Right arrow expands."))
+            : ""
         Accessible.selected: tr.selected
         Accessible.onPressAction: if (tr.tabbable) tr.clicked()
     }
@@ -299,7 +298,7 @@ GlassWindow {
                           selected: win.copied
                           onClicked: { win.copied = About.copySummary()
                                        if (win.copied) copiedTimer.restart() } }
-            GlassIconButton { icon: "download"
+            GlassIconButton { icon: "export"
                           label: qsTr("Save report to Documents")
                           onClicked: win.saveReport() } }
         Flickable { id: rowsFlick

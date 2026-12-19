@@ -164,9 +164,9 @@ GlassWindow {
     }
     function openMenu() {
         modeMenu.model = [
-            { label: qsTr("Basic"), id: "basic", glyph: "＋−",
+            { label: qsTr("Basic"), id: "basic", glyph: "+−",
               checked: win.mode === "basic" && !win.rpn },
-            { label: qsTr("Scientific"), id: "scientific", glyph: "ƒ(x)",
+            { label: qsTr("Scientific"), id: "scientific", glyph: "f(x)",
               checked: win.mode === "scientific" },
             { label: qsTr("Programmer"), id: "programmer", glyph: "01",
               checked: win.mode === "programmer" },
@@ -686,7 +686,7 @@ GlassWindow {
         border.width: 1
         scale: keyArea.pressed && key.keyEnabled && !Theme.reduceMotion
                ? Theme.pressScale : 1
-        Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80 } }
+        Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.pressMs } }
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Rectangle { anchors.fill: parent; anchors.margins: 1
                     radius: Math.max(0, parent.radius - 1)
@@ -694,7 +694,7 @@ GlassWindow {
                     opacity: keyArea.containsMouse && !keyArea.pressed && key.keyEnabled
                              ? (Theme.dark ? 0.10 : 0.06) : 0
                     Behavior on opacity { NumberAnimation {
-                        duration: Theme.fadeMs } } }
+                        duration: Theme.hoverMs } } }
         Text { anchors.centerIn: parent; text: key.label
                visible: key.act !== "back"
                color: key.active && key.kind === "sci"
@@ -813,7 +813,7 @@ GlassWindow {
                ? Theme.pressScale : 1
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on scale { NumberAnimation {
-            duration: Theme.reduceMotion ? 0 : 80
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
         Text { id: capText; anchors.centerIn: parent; text: cap.label
                color: !cap.enabled ? Theme.disabledText
@@ -1062,8 +1062,9 @@ GlassWindow {
                        height: win.mode === "programmer" ? 78 : 86
                     Text { anchors.right: parent.right; anchors.top: parent.top
                            width: parent.width; horizontalAlignment: Text.AlignRight
-                           elide: win.errorText.length ? Text.ElideRight
-                                                       : Text.ElideLeft
+                           // Expression tail is the live end:
+                           // elide the head, never the newest input.
+                           elide: Text.ElideLeft
                            text: win.errorText.length ? win.errorText
                                                       : win.displaySub()
                            color: win.errorText.length ? Theme.dangerText
@@ -1214,7 +1215,6 @@ GlassWindow {
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption }
                                 Text { anchors.right: parent.right
-                                       visible: bitBlock.modelData === 0
                                        text: String(bitBlock.modelData)
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption } } } }
@@ -1261,8 +1261,10 @@ GlassWindow {
                                      label: modelData
                                      selected: win.category === modelData
                                      onTapped: win.setCategory(modelData) } } }
+                // Currency adds the rate editor below: 288 here
+                // pushed Copy/Add past the window bottom.
                 Item { width: parent.width
-                       height: win.category === "Currency" ? 288 : 356
+                       height: win.category === "Currency" ? 268 : 356
                     Rectangle { width: (parent.width - 56) / 2; height: parent.height
                                 radius: Theme.radiusCard; color: Theme.grouped
                                 border.color: Theme.hairline; border.width: 1
@@ -1274,11 +1276,14 @@ GlassWindow {
                                         color: Theme.contentGlass
                                         border.color: convertInput.activeFocus
                                             ? Theme.accentText : Theme.separator
-                                        border.width: 1
+                                        border.width: convertInput.activeFocus
+                                            ? 2 : 1
                                 TextInput { id: convertInput; anchors.fill: parent
                                             anchors.leftMargin: 14; anchors.rightMargin: 14
                                             verticalAlignment: TextInput.AlignVCenter; clip: true
                                             text: "1"; color: Theme.text
+                                            selectionColor: Theme.selection
+                                            selectedTextColor: Theme.text
                                             font.family: Theme.font
                                             font.pixelSize: Theme.largeTitle
                                             font.weight: Font.Light
@@ -1287,7 +1292,7 @@ GlassWindow {
                                             onTextChanged: win.doConvert(false)
                                             onAccepted: win.doConvert(true) } }
                             Flickable { id: fromFlick; width: parent.width; clip: true
-                                        height: win.category === "Currency" ? 170 : 238
+                                        height: win.category === "Currency" ? 150 : 238
                                         contentHeight: fromUnits.implicitHeight
                                 Column { id: fromUnits; width: parent.width; spacing: 2
                                     Repeater { model: Calc.units(win.category)
@@ -1311,7 +1316,7 @@ GlassWindow {
                                 Keys.onEnterPressed: swapArea.doSwap()
                                 scale: swapArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
                                 Behavior on scale { NumberAnimation {
-                                    duration: Theme.reduceMotion ? 0 : 80 } }
+                                    duration: Theme.reduceMotion ? 0 : Theme.pressMs } }
                         GlassIcon { id: swapGlyph; anchors.centerIn: parent
                                // Crossing arrows = swap; the old
                                // "sort" glyph is bars + arrow.
@@ -1355,7 +1360,7 @@ GlassWindow {
                                            : text.length <= 15 ? Theme.title1
                                                                : Theme.title2 } }
                             Flickable { id: toFlick; width: parent.width; clip: true
-                                        height: win.category === "Currency" ? 170 : 238
+                                        height: win.category === "Currency" ? 150 : 238
                                         contentHeight: toUnits.implicitHeight
                                 Column { id: toUnits; width: parent.width; spacing: 2
                                     Repeater { model: Calc.units(win.category)
@@ -1378,12 +1383,15 @@ GlassWindow {
                                     color: Theme.capsule
                                     border.color: rateValueInput.activeFocus
                                         ? Theme.accentText : Theme.separator
-                                    border.width: 1
+                                    border.width: rateValueInput.activeFocus
+                                        ? 2 : 1
                             TextInput { id: rateValueInput; anchors.fill: parent
                                         anchors.leftMargin: 10
                                         anchors.rightMargin: 10
                                         verticalAlignment: TextInput.AlignVCenter
                                         clip: true; color: Theme.text
+                                        selectionColor: Theme.selection
+                                        selectedTextColor: Theme.text
                                         font.family: Theme.font
                                         font.pixelSize: Theme.callout
                                         Accessible.role: Accessible.EditableText
@@ -1393,12 +1401,15 @@ GlassWindow {
                                     color: Theme.capsule
                                     border.color: rateCodeInput.activeFocus
                                         ? Theme.accentText : Theme.separator
-                                    border.width: 1
+                                    border.width: rateCodeInput.activeFocus
+                                        ? 2 : 1
                             TextInput { id: rateCodeInput; anchors.fill: parent
                                         anchors.leftMargin: 10
                                         anchors.rightMargin: 10
                                         verticalAlignment: TextInput.AlignVCenter
                                         clip: true; color: Theme.text
+                                        selectionColor: Theme.selection
+                                        selectedTextColor: Theme.text
                                         font.family: Theme.font
                                         font.pixelSize: Theme.callout
                                         Accessible.role: Accessible.EditableText
@@ -1704,7 +1715,7 @@ GlassWindow {
                                           : "rgba(0,0,0,0.40)"
                     var label = Theme.dark ? "rgba(255,255,255,0.78)"
                                            : "rgba(0,0,0,0.72)"
-                    ctx.font = "10px Inter"
+                    ctx.font = Theme.caption + "px " + Theme.font
                     ctx.lineWidth = 1
                     var sx = niceStep(xmax - xmin), sy = niceStep(ymax - ymin)
                     ctx.strokeStyle = grid; ctx.fillStyle = label

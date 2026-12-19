@@ -211,11 +211,16 @@ Flickable {
         // Row-label context for AT: the value alone ("On",
         // "100%") does not say which setting this is.
         property string label: ""
+        // No options = nothing to pick: read as
+        // disabled, not as a live capsule that
+        // swallows clicks and Tab stops.
+        readonly property bool _usable: pk.options.length > 0
         signal picked(string v)
         implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
         implicitHeight: 28
         radius: 14
-        color: !pk.enabled ? Theme.disabledCapsule
+        color: !pk.enabled || !pk._usable
+               ? Theme.disabledCapsule
              : pkArea.pressed ? Theme.selection
              : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
@@ -229,13 +234,14 @@ Flickable {
                anchors.right: pkChev.left; anchors.rightMargin: 4
                anchors.verticalCenter: parent.verticalCenter
                text: pk.value; elide: Text.ElideRight
-                color: pk.enabled ? Theme.text : Theme.disabledText
+                color: pk.enabled && pk._usable ? Theme.text
+                                        : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
         GlassIcon { id: pkChev
                     anchors.right: parent.right; anchors.rightMargin: 9
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron-down"; width: 11; height: 11
-                    color: pk.enabled ? Theme.muted
+                    color: pk.enabled && pk._usable ? Theme.muted
                                       : Theme.disabledText }
         function currentIndex() {
             var list = pk.optionIds.length > 0 ? pk.optionIds : pk.options
@@ -271,11 +277,12 @@ Flickable {
             Component.onCompleted: {
                 menu.parent = pk.Window.contentItem
                 menu.anchors.fill = menu.parent } }
-        MouseArea { id: pkArea; anchors.fill: parent; hoverEnabled: true
-                    enabled: pk.enabled
+        MouseArea { id: pkArea; anchors.fill: parent
+                    hoverEnabled: pk.enabled && pk._usable
+                    enabled: pk.enabled && pk._usable
                     cursorShape: Qt.PointingHandCursor
                     onClicked: pk.openMenu() }
-        activeFocusOnTab: pk.enabled
+        activeFocusOnTab: pk.enabled && pk._usable
         Keys.onSpacePressed: pk.openMenu()
         Keys.onReturnPressed: pk.openMenu()
         Keys.onEnterPressed: pk.openMenu()
@@ -376,8 +383,10 @@ Flickable {
                 return Backend.printersBusy ? qsTr("Reading…")
                     : Backend.printers.length === 0
                       ? qsTr("No printers")
-                      : qsTr("%1 printer(s)").arg(
-                            Backend.printers.length)
+                      : Backend.printers.length === 1
+                        ? qsTr("1 printer")
+                        : qsTr("%1 printers").arg(
+                              Backend.printers.length)
             if (k === "defaultPrinter")
                 return Backend.defaultPrinter.length > 0
                     ? Backend.defaultPrinter : qsTr("Not set")
@@ -418,7 +427,10 @@ Flickable {
                 return !Backend.wifiStateKnown ? qsTr("State unknown")
                     : Backend.wifiBusy ? qsTr("Working…")
                     : Backend.wifiEnabled
-                      ? qsTr("%1 network(s) found").arg(Backend.wifiNetworks.length)
+                      ? (Backend.wifiNetworks.length === 1
+                         ? qsTr("1 network found")
+                         : qsTr("%1 networks found")
+                               .arg(Backend.wifiNetworks.length))
                       : qsTr("Wi-Fi is off")
             return ""
         }

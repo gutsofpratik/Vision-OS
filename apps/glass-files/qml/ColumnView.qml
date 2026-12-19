@@ -308,7 +308,10 @@ Item {
                                    anchors.rightMargin: 8
                                    anchors.verticalCenter: parent.verticalCenter
                                    visible: entryRow.modelData.isDir
-                                   name: "chevron-right"; width: 12; height: 12
+                                   // No reserve for files: name/tag
+                                   // dots used to stop 20px short.
+                                   name: "chevron-right"
+                                   width: visible ? 12 : 0; height: 12
                                    color: Theme.muted }
                             MouseArea { id: area; anchors.fill: parent
                                 hoverEnabled: true
@@ -438,12 +441,33 @@ Item {
                 Column { id: previewCol
                     x: 20; y: 20; width: parent.width - 40; spacing: 10
                     Item { width: parent.width; height: 150
-                        Image { id: previewImg; anchors.fill: parent
+                        Rectangle { anchors.centerIn: parent
+                                // Painted size from the source
+                                // aspect (sizing by paintedWidth
+                                // of an image filling this rect
+                                // would be circular).
+                                readonly property real fitScale:
+                                    previewImg.implicitWidth > 0
+                                    && previewImg.implicitHeight > 0
+                                    ? Math.min(parent.width
+                                               / previewImg.implicitWidth,
+                                               parent.height
+                                               / previewImg.implicitHeight)
+                                    : 0
+                                width: previewImg.implicitWidth * fitScale
+                                height: previewImg.implicitHeight * fitScale
+                                radius: Theme.radiusMedia; clip: true
+                                color: "transparent"
+                                border.width: 1
+                                border.color: Theme.hairline
+                                visible: previewImg.visible
+                                         && previewImg.status === Image.Ready
+                            Image { id: previewImg; anchors.fill: parent
                                 visible: root.preview !== null && root.preview.isImage
                                 source: visible ? root.model.fileUrl(root.previewPath) : ""
                                 asynchronous: true; cache: true
                                 fillMode: Image.PreserveAspectFit
-                                sourceSize.width: 464; sourceSize.height: 300 }
+                                sourceSize.width: 464; sourceSize.height: 300 } }
                         FileIcon { anchors.centerIn: parent
                                visible: root.preview === null
                                         || !root.preview.isImage

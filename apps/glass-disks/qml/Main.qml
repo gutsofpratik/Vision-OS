@@ -20,6 +20,34 @@ GlassWindow {
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
     }
+    // Tabbing used to walk focus below the sidebar/detail fold
+    // (eject buttons clipped, ring invisible): reveal the
+    // focused item in its innermost scroller.
+    onActiveFocusItemChanged: {
+        var item = win.activeFocusItem
+        if (!item) return
+        for (var n = item.parent; n; n = n.parent) {
+            if (n.contentY === undefined
+                    || n.contentHeight === undefined
+                    || n.contentItem === undefined) continue
+            var pos = item.mapToItem(n.contentItem, 0, 0)
+            if (n.contentHeight > n.height && item.height < n.height) {
+                if (pos.y < n.contentY)
+                    n.contentY = Math.max(0, pos.y - 8)
+                else if (pos.y + item.height > n.contentY + n.height)
+                    n.contentY = Math.min(n.contentHeight - n.height,
+                        pos.y + item.height - n.height + 8)
+            }
+            if (n.contentWidth > n.width && item.width < n.width) {
+                if (pos.x < n.contentX)
+                    n.contentX = Math.max(0, pos.x - 8)
+                else if (pos.x + item.width > n.contentX + n.width)
+                    n.contentX = Math.min(n.contentWidth - n.width,
+                        pos.x + item.width - n.width + 8)
+            }
+            return
+        }
+    }
     property string selectedKey: ""
     property bool sidebarVisible: true
     property bool infoVisible: true
@@ -174,8 +202,51 @@ GlassWindow {
                color: ta.enabled ? Theme.muted : Theme.disabledText
                font.family: Theme.font
                font.pixelSize: Theme.subhead }
+        // Hover stays live while disabled so the tooltip can
+        // say WHY (the reason was AT-only); click stays gated.
         MouseArea { id: taArea; anchors.fill: parent; hoverEnabled: true
-                    enabled: ta.enabled; onClicked: ta.clicked() }
+                    onClicked: if (ta.enabled) ta.clicked() }
+        readonly property string _tipText: ta.enabled
+            ? (ta.accessibleName.length > 0 ? ta.accessibleName : ta.label)
+            : (ta.why.length > 0
+               ? (ta.accessibleName.length > 0 ? ta.accessibleName
+                                               : ta.label)
+                 + " — " + ta.why : ta.label)
+        readonly property bool _tipWanted: ta._tipText.length > 0
+            && (taArea.containsMouse || ta.activeFocus)
+        property bool _tipShown: false
+        property real _tipX: 0
+        function _placeTip() {
+            var centred = (ta.width - taTip.width) / 2
+            if (!win) { ta._tipX = centred; return }
+            var origin = ta.mapToItem(null, 0, 0)
+            var lo = 4 - origin.x
+            var hi = win.width - taTip.width - 4 - origin.x
+            ta._tipX = hi < lo ? lo
+                       : Math.max(lo, Math.min(hi, centred))
+        }
+        on_TipShownChanged: if (ta._tipShown) ta._placeTip()
+        on_TipWantedChanged: {
+            if (ta._tipWanted) taTipTimer.restart()
+            else { taTipTimer.stop(); ta._tipShown = false }
+        }
+        Timer { id: taTipTimer; interval: 450
+                onTriggered: if (ta._tipWanted) ta._tipShown = true }
+        Rectangle { id: taTip; z: 60; visible: opacity > 0.01
+            opacity: ta._tipShown ? 1 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.fadeMs } }
+            x: ta._tipX; y: parent.height + 6
+            width: Math.min(taTipText.implicitWidth + 20, 260)
+            height: 24; radius: 12
+            color: Theme.panelColor
+            border.color: Theme.hairline; border.width: 1
+            Text { id: taTipText; anchors.centerIn: parent
+                   width: Math.min(implicitWidth, 240)
+                   elide: Text.ElideRight
+                   text: taTip.opacity > 0.01 ? ta._tipText : ""
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.subhead } }
         Accessible.role: Accessible.Button
         Accessible.name: ta.accessibleName.length > 0
                          ? ta.accessibleName : ta.label
@@ -650,6 +721,13 @@ GlassWindow {
                                     radius: height / 2
                                     color: Theme.off; clip: true
                                     border.color: Theme.hairline; border.width: 1
+                                    Accessible.role: Accessible.ProgressBar
+                                    Accessible.name: win.selected()
+                                        ? qsTr("Used %1, other volumes %2, free %3")
+                                              .arg(win.selected().usedText)
+                                              .arg(win.selected().otherText)
+                                              .arg(win.selected().availText)
+                                        : qsTr("Volume usage")
                             Rectangle { height: parent.height; color: Theme.accent
                                 width: win.selected()
                                        && win.selected().usedFraction > 0
@@ -665,9 +743,9 @@ GlassWindow {
                                    ? Math.min(1, win.selected().usedFraction) : 0)
                                 width: win.selected()
                                        && win.selected().otherFraction > 0
-                                       ? Math.min(parent.width - x,
+                                       ? Math.max(0, Math.min(parent.width - x,
                                            Math.max(3, parent.width
-                                           * Math.min(1, win.selected().otherFraction)))
+                                           * Math.min(1, win.selected().otherFraction))))
                                        : 0
                                 Behavior on x { NumberAnimation {
                                     duration: Theme.springMs

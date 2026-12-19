@@ -487,20 +487,17 @@ GlassWindow {
         property string value: "—"
         property string sub: ""
         height: 104; radius: Theme.radiusCard
-        // Static card: hover brightens only — growing cards overlap
-        // neighbours and jitter the grid (mac Weather cards are still).
+        // Static card: no hover brighten -- it implied a click
+        // target the card does not have (pressure/sun cards
+        // beside it never brightened).
         color: Theme.reduceTransparency ? Theme.glass
-               : cardHover.containsMouse ? Qt.rgba(1, 1, 1, 0.22)
                : Qt.rgba(1, 1, 1, 0.16)
-        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         border.width: 1
         border.color: Theme.reduceTransparency ? Theme.hairline
                                                : Qt.rgba(1, 1, 1, 0.22)
         Accessible.role: Accessible.StaticText
         Accessible.name: card.label + ": " + card.value
                          + (card.sub.length > 0 ? ". " + card.sub : "")
-        MouseArea { id: cardHover; anchors.fill: parent
-                    hoverEnabled: true; z: -1 }
         Column { anchors.left: parent.left; anchors.leftMargin: 16
                  anchors.right: parent.right; anchors.rightMargin: 16
                  anchors.verticalCenter: parent.verticalCenter; spacing: 4
@@ -904,6 +901,7 @@ GlassWindow {
                                 readonly property bool hovered:
                                     cardArea.containsMouse
                                     || removeArea.containsMouse
+                                    || pinArea.containsMouse
                                     || moveUpArea.containsMouse
                                     || moveDownArea.containsMouse
                                 width: sideCol.width; height: 84; radius: Theme.radiusCard; clip: true
@@ -1177,13 +1175,27 @@ GlassWindow {
                                             Behavior on opacity {
                                                 NumberAnimation {
                                                     duration: Theme.fadeMs } }
-                                            color: Qt.rgba(0,0,0,0.35)
+                                            color: pinArea.containsMouse
+                                                   ? Qt.rgba(0,0,0,0.55)
+                                                   : Qt.rgba(0,0,0,0.35)
+                                            Behavior on color {
+                                                ColorAnimation {
+                                                    duration: Theme.hoverMs } }
+                                            scale: pinArea.pressed
+                                                   && !Theme.reduceMotion
+                                                   ? Theme.pressScaleIcon : 1
+                                            Behavior on scale {
+                                                NumberAnimation {
+                                                    duration: Theme.reduceMotion
+                                                        ? 0 : Theme.pressMs
+                                                    easing.type: Easing.OutCubic } }
                                     GlassIcon { anchors.centerIn: parent
                                                 name: "star"
                                                 width: 11; height: 11
                                                 color: placeCard.modelData.pinned
                                                        ? "#f2d13d" : "white" }
-                                    MouseArea { anchors.fill: parent
+                                    MouseArea { id: pinArea
+                                                anchors.fill: parent
                                                 hoverEnabled: true
                                                 onClicked: Weather.togglePin(
                                                                placeCard.index) } }
@@ -1687,7 +1699,8 @@ GlassWindow {
                                     y: -2
                                     x: win.hasData && win.place.aqi !== undefined
                                         ? Math.min(parent.width - 9,
-                                              win.place.aqi / 400 * parent.width) : 0
+                                              Math.max(0, win.place.aqi)
+                                              / 500 * parent.width) : 0
                                     Behavior on x { NumberAnimation {
                                         duration: Theme.springMs
                                         easing.type: Easing.OutCubic } } } }
@@ -1997,7 +2010,7 @@ GlassWindow {
                                                win.place.elevation)
                                          : "" } } } }
                 // Hourly
-                GlassPanel { width: parent.width; radius: 16
+                GlassPanel { width: parent.width; radius: Theme.radiusCapsule
                              color: Qt.rgba(1,1,1,0.16)
                              border.color: Qt.rgba(1,1,1,0.22)
                              visible: win.hasData; implicitHeight: 158
@@ -2137,7 +2150,7 @@ GlassWindow {
                 // Next-24 h chart: temperature + feels-like lines,
                 // gust bars (same hourly list as the strip above;
                 // hours the API omitted simply have no point/bar).
-                GlassPanel { width: parent.width; radius: 16
+                GlassPanel { width: parent.width; radius: Theme.radiusCapsule
                              color: Qt.rgba(1,1,1,0.16)
                              border.color: Qt.rgba(1,1,1,0.22)
                              visible: win.hasData; implicitHeight: 150
@@ -2250,7 +2263,7 @@ GlassWindow {
                                       : "") } } }
 
                 // 7-day
-                GlassPanel { width: parent.width; radius: 16
+                GlassPanel { width: parent.width; radius: Theme.radiusCapsule
                              color: Qt.rgba(1,1,1,0.16)
                              border.color: Qt.rgba(1,1,1,0.22)
                              visible: win.hasData
@@ -2379,7 +2392,7 @@ GlassWindow {
                                     color: Qt.rgba(1,1,1,0.25) } } } } }
 
                 // Saved places side by side (only with 2+ forecasts)
-                GlassPanel { width: parent.width; radius: 16
+                GlassPanel { width: parent.width; radius: Theme.radiusCapsule
                              color: Qt.rgba(1,1,1,0.16)
                              border.color: Qt.rgba(1,1,1,0.22)
                              visible: win.hasData
@@ -3250,6 +3263,7 @@ GlassWindow {
                            font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
                            text: qsTr("Free Open-Meteo quota is shared by this network (10,000 weighted calls/day, non-commercial). A refresh sends 2 requests per place, a search 1; places refresh one at a time so the app never bursts the limit.") } }
                     GlassGroup {
+                        anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "trash"
                             label: qsTr("Remove place")
                             onClicked: win.requestRemovePlace(

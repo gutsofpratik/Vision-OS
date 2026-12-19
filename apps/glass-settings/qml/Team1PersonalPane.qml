@@ -266,11 +266,16 @@ Flickable {
         // Row-label context for AT: the value alone ("On",
         // "100%") does not say which setting this is.
         property string label: ""
+        // No options = nothing to pick: read as
+        // disabled, not as a live capsule that
+        // swallows clicks and Tab stops.
+        readonly property bool _usable: pk.options.length > 0
         signal picked(string v)
         implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
         implicitHeight: 28
         radius: 14
-        color: !pk.enabled ? Theme.disabledCapsule
+        color: !pk.enabled || !pk._usable
+               ? Theme.disabledCapsule
              : pkArea.pressed ? Theme.selection
              : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
@@ -284,13 +289,14 @@ Flickable {
                anchors.right: pkChev.left; anchors.rightMargin: 4
                anchors.verticalCenter: parent.verticalCenter
                text: pk.value; elide: Text.ElideRight
-                color: pk.enabled ? Theme.text : Theme.disabledText
+                color: pk.enabled && pk._usable ? Theme.text
+                                        : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
         GlassIcon { id: pkChev
                     anchors.right: parent.right; anchors.rightMargin: 9
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron-down"; width: 11; height: 11
-                    color: pk.enabled ? Theme.muted
+                    color: pk.enabled && pk._usable ? Theme.muted
                                       : Theme.disabledText }
         function currentIndex() {
             var list = pk.optionIds.length > 0 ? pk.optionIds : pk.options
@@ -326,11 +332,12 @@ Flickable {
             Component.onCompleted: {
                 menu.parent = pk.Window.contentItem
                 menu.anchors.fill = menu.parent } }
-        MouseArea { id: pkArea; anchors.fill: parent; hoverEnabled: true
-                    enabled: pk.enabled
+        MouseArea { id: pkArea; anchors.fill: parent
+                    hoverEnabled: pk.enabled && pk._usable
+                    enabled: pk.enabled && pk._usable
                     cursorShape: Qt.PointingHandCursor
                     onClicked: pk.openMenu() }
-        activeFocusOnTab: pk.enabled
+        activeFocusOnTab: pk.enabled && pk._usable
         Keys.onSpacePressed: pk.openMenu()
         Keys.onReturnPressed: pk.openMenu()
         Keys.onEnterPressed: pk.openMenu()
@@ -529,7 +536,10 @@ Flickable {
                 return !Backend.wifiStateKnown ? qsTr("State unknown")
                     : Backend.wifiBusy ? qsTr("Working…")
                     : Backend.wifiEnabled
-                      ? qsTr("%1 network(s) found").arg(Backend.wifiNetworks.length)
+                      ? (Backend.wifiNetworks.length === 1
+                         ? qsTr("1 network found")
+                         : qsTr("%1 networks found")
+                               .arg(Backend.wifiNetworks.length))
                       : qsTr("Wi-Fi is off")
             return ""
         }
@@ -1335,8 +1345,22 @@ Flickable {
                         text: tile.modelData.name; color: Theme.muted
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
-                    MouseArea { anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
+                    // Ring above the image (tile border is
+                    // under the photo) + hover state.
+                    Rectangle { anchors.fill: parent; radius: 12
+                        color: "transparent"
+                        border.width: tileRect.activeFocus ? 3
+                                      : tile.selected ? 2 : 1
+                        border.color: tileRect.activeFocus
+                                      || tile.selected
+                                      ? Theme.accentText
+                                      : tileArea.containsMouse
+                                      ? Theme.muted : Theme.hairline
+                        Behavior on border.color {
+                            ColorAnimation {
+                                duration: Theme.fadeMs } } }
+                    MouseArea { id: tileArea; anchors.fill: parent
+                        hoverEnabled: true
                         onClicked: tileRect.pick() } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                     width: 152; elide: Text.ElideRight
@@ -1376,8 +1400,19 @@ Flickable {
                     cache: false; fillMode: Image.PreserveAspectCrop
                     source: "file://"
                             + String(root.wpGet(wpk.which + "Custom", "")) }
-                MouseArea { anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
+                Rectangle { anchors.fill: parent; radius: 12
+                    color: "transparent"
+                    border.width: customTileRect.activeFocus ? 3
+                                  : parent.parent.selected ? 2 : 1
+                    border.color: customTileRect.activeFocus
+                                  || parent.parent.selected
+                                  ? Theme.accentText
+                                  : customTileArea.containsMouse
+                                  ? Theme.muted : Theme.hairline
+                    Behavior on border.color {
+                        ColorAnimation { duration: Theme.fadeMs } } }
+                MouseArea { id: customTileArea; anchors.fill: parent
+                    hoverEnabled: true
                     onClicked: customTileRect.pick() } }
             Text { anchors.horizontalCenter: parent.horizontalCenter
                 width: 152; elide: Text.ElideRight
@@ -1388,9 +1423,15 @@ Flickable {
         Column { spacing: 5
             Rectangle { id: chooseTileRect
                 width: 152; height: 95; radius: 12
-                color: Theme.capsule
+                color: chooseTileArea.pressed ? Theme.selection
+                     : chooseTileArea.containsMouse
+                     ? Theme.capsuleHover : Theme.capsule
+                Behavior on color { ColorAnimation {
+                    duration: Theme.fadeMs } }
                 border.color: chooseTileRect.activeFocus
-                              ? Theme.accentText : Theme.hairline
+                              ? Theme.accentText
+                              : chooseTileArea.containsMouse
+                              ? Theme.muted : Theme.hairline
                 border.width: chooseTileRect.activeFocus ? 3 : 1
                 activeFocusOnTab: true
                 Keys.onSpacePressed: chooseTileRect.pick()
@@ -1405,8 +1446,8 @@ Flickable {
                 Accessible.onPressAction: chooseTileRect.pick()
                 GlassIcon { anchors.centerIn: parent; name: "plus"
                     width: 30; height: 30; color: Theme.muted }
-                MouseArea { anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
+                MouseArea { id: chooseTileArea; anchors.fill: parent
+                    hoverEnabled: true
                     onClicked: chooseTileRect.pick() } }
             Text { anchors.horizontalCenter: parent.horizontalCenter
                 width: 152; elide: Text.ElideRight

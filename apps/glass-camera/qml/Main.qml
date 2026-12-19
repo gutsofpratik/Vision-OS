@@ -179,9 +179,14 @@ GlassWindow {
     // 300px settings panel (right margin 20, 12px breathing): without
     // it the panel covers the capsule's right end even at full width.
     function stageShift(itemWidth) {
-        return win.panelOpen
-            ? Math.min(0, win.width - 332 - (win.width / 2 + itemWidth / 2))
-            : 0
+        if (!win.panelOpen) return 0
+        // Keep clear of the panel, but never past the left edge:
+        // at the 760 minimum the 560 capsule cannot fit beside the
+        // 300 panel, and the unclamped shift put its left third
+        // (last-capture thumb, timer) offscreen. The panel then
+        // overlaps the capsule's right end instead.
+        return Math.max(20 + itemWidth / 2 - win.width / 2,
+            Math.min(0, win.width - 332 - (win.width / 2 + itemWidth / 2)))
     }
     function stepViewing(dir) {
         var list = Camera.recentPhotos
@@ -616,6 +621,9 @@ GlassWindow {
                     Keys.onEnterPressed: win.viewing = recentCard.modelData
                     Behavior on border.color { ColorAnimation {
                         duration: Theme.fadeMs } }
+                    // Hover growth must paint over neighbours,
+                    // not slide under the next card.
+                    z: recentArea.containsMouse ? 1 : 0
                     scale: recentArea.containsMouse && !Theme.reduceMotion
                            ? 1.04 : 1
                     Behavior on scale { NumberAnimation {
@@ -845,6 +853,8 @@ GlassWindow {
                                          ? win.cancelCountdown()
                                          : win.shoot() }
                 Accessible.role: Accessible.Button
+                Accessible.focusable: win.shutterLive
+                    || win.countdown > 0 || Camera.burstActive
                 Accessible.onPressAction: Camera.burstActive
                     ? Camera.cancelBurst()
                     : win.countdown > 0 ? win.cancelCountdown() : win.shoot()
@@ -1010,7 +1020,10 @@ GlassWindow {
                                color: Theme.text
                                font.family: Theme.font
                                font.pixelSize: Theme.callout }
-                        GlassSegmented { id: qualitySeg; equalWidths: false
+                        // Natural widths (~286) overflowed the
+                        // 260 panel content and clipped Very High.
+                        GlassSegmented { id: qualitySeg
+                            width: parent.width
                             label: qsTr("Video quality")
                             options: [{ label: qsTr("Low"), value: "low" },
                                       { label: qsTr("Normal"), value: "normal" },
@@ -1034,8 +1047,10 @@ GlassWindow {
                                color: Theme.text
                                font.family: Theme.font
                                font.pixelSize: Theme.callout }
+                        // Backend option count/labels vary;
+                        // natural widths could overflow the panel.
                         GlassSegmented { id: formatSeg
-                            equalWidths: false
+                            width: parent.width
                             label: qsTr("Video format")
                             options: Camera.supportedRecordingFormats
                                 .map(function(f) {
@@ -1133,8 +1148,10 @@ GlassWindow {
                                                          : Theme.disabledText
                                font.family: Theme.font
                                font.pixelSize: Theme.callout }
+                        // Six natural cells (~282) likewise
+                        // overflowed the panel; equal cells fit.
                         GlassSegmented { id: burstIntervalSeg
-                            equalWidths: false
+                            width: parent.width
                             label: qsTr("Burst interval")
                             enabled: win.burstCount > 1
                             options: [{ label: "0s", value: "0" },
@@ -1149,18 +1166,17 @@ GlassWindow {
                            text: qsTr("The shutter saves that many photos in a row to Pictures, spaced by the interval (Fastest is whatever the camera delivers). Press Esc or the shutter to cancel — photos already saved stay.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
-                    Item { width: parent.width; height: 34
+                    // Stacked: the four natural cells (~238) left
+                    // the side label 14px -- "Effect" elided to "E…".
+                    Column { width: parent.width; spacing: 6
                         Text { text: qsTr("Effect")
-                               width: parent.width - effectSeg.width - 8
+                               width: parent.width
                                elide: Text.ElideRight; color: Theme.text
                                font.family: Theme.font
-                               font.pixelSize: Theme.callout
-                               anchors.left: parent.left
-                               anchors.verticalCenter: parent.verticalCenter }
-                        GlassSegmented { id: effectSeg; equalWidths: false
+                               font.pixelSize: Theme.callout }
+                        GlassSegmented { id: effectSeg
+                            width: parent.width
                             label: qsTr("Effect")
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: qsTr("None"), value: "" },
                                       { label: qsTr("Mono"), value: "mono" },
                                       { label: qsTr("Sepia"), value: "sepia" },
@@ -1348,6 +1364,9 @@ GlassWindow {
                             Accessible.onPressAction:
                                 win.toggleViewerPlayback()
                     GlassIcon { anchors.centerIn: parent
+                                // Triangle centroid sits left of
+                                // its bounding box; nudge optical.
+                                anchors.horizontalCenterOffset: 2
                                 name: "play"; width: 30; height: 30
                                 color: "white" }
                     MouseArea { id: centrePlayArea

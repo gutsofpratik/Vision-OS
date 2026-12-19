@@ -40,6 +40,7 @@ GlassWindow {
     onActiveFocusItemChanged: {
         win.revealIn(cityFlick, cityCol)
         win.revealIn(alarmFlick, alarmCol)
+        win.revealIn(suggFlick, suggCol)
     }
     function roleOf(item: Item): int {
         // qmllint disable plugin
@@ -468,9 +469,9 @@ GlassWindow {
 
     // ---- Fired alarm / timer banner --------------------------------------
     Rectangle { z: 4; visible: win.banner.length > 0
-        anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 18
+        anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 22
         anchors.horizontalCenter: parent.horizontalCenter
-        width: bannerPanel.width; height: bannerPanel.height
+        width: bannerPanel.width - 24; height: bannerPanel.height - 8
         radius: bannerPanel.radius; color: Theme.shadowSoft
         opacity: bannerPanel.opacity; scale: bannerPanel.scale
         transformOrigin: Item.Top }
@@ -525,6 +526,9 @@ GlassWindow {
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
             Canvas { id: worldMap; width: parent.width
                      height: Math.round(parent.height * 0.54)
+                     Accessible.role: Accessible.Image
+                     Accessible.name: qsTr("World map with day and night terminator")
+                     Accessible.description: qsTr("City times are listed below the map.")
                 property int t: win.minTick
                 property bool darkNow: Theme.dark
                 onDarkNowChanged: requestPaint()
@@ -676,9 +680,10 @@ GlassWindow {
                    onActivated: { win.addCityOpen = false
                                   win.editorOpen = false } }
         Rectangle { visible: win.addCityOpen; z: 69
-            anchors.top: parent.top; anchors.topMargin: 16
+            anchors.top: parent.top; anchors.topMargin: 22
             anchors.right: parent.right; anchors.rightMargin: 16
-            width: addCityPanel.width; height: addCityPanel.height
+            width: addCityPanel.width - 24; height: addCityPanel.height - 8
+            anchors.rightMargin: 28
             radius: Theme.radiusPopover; color: Theme.shadowSoft
             opacity: addCityPanel.opacity; scale: addCityPanel.scale
             transformOrigin: Item.TopRight }
@@ -717,7 +722,16 @@ GlassWindow {
                             if (!hits[i].added) {
                                 Clock.addZone(hits[i].id); text = ""
                                 win.addCityOpen = false; return } } }
-                Column { width: parent.width; spacing: 2
+                // Backend returns up to 24 hits: cap the list at
+                // eight rows and scroll, or the popover ran past
+                // the window bottom at minimum height with the
+                // lower cities unreachable.
+                Flickable { id: suggFlick; width: parent.width
+                            height: Math.min(suggCol.implicitHeight, 304)
+                            clip: true
+                            contentHeight: suggCol.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                Column { id: suggCol; width: parent.width; spacing: 2
                     Text { visible: zoneSearch.text.trim().length >= 2
                                    && suggRepeater.count === 0
                            text: qsTr("No matching city")
@@ -774,7 +788,7 @@ GlassWindow {
                                    ? qsTr(", already added") : "")
                             Accessible.onPressAction:
                                 if (!suggRow.modelData.added)
-                                    suggArea.clicked(null) } } } } }
+                                    suggArea.clicked(null) } } } } } }
 
         // ================= Alarms =================
         Column { visible: win.mode === "alarms"
@@ -1093,9 +1107,9 @@ GlassWindow {
             Rectangle { parent: win.contentItem; z: 69
                 visible: win.editorOpen
                 anchors.top: parent.top
-                anchors.topMargin: Theme.toolbarHeight + 16
+                anchors.topMargin: Theme.toolbarHeight + 22
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: alarmEditor.width; height: alarmEditor.height
+                width: alarmEditor.width - 24; height: alarmEditor.height - 8
                 radius: Theme.radiusPopover; color: Theme.shadowSoft
                 opacity: alarmEditor.opacity; scale: alarmEditor.scale
                 transformOrigin: Item.Top }
@@ -1462,9 +1476,22 @@ GlassWindow {
                         Item { required property var modelData
                                required property int index
                             width: lapCol.width; height: 38
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: qsTr("Lap %1, split %2, total %3%4")
+                                .arg(parent.modelData.n)
+                                .arg(win.fmtSw(parent.modelData.lap))
+                                .arg(win.fmtSw(parent.modelData.total))
+                                .arg(parent.modelData.n === win.lapExtreme("fast")
+                                     ? qsTr(", fastest")
+                                     : parent.modelData.n === win.lapExtreme("slow")
+                                       ? qsTr(", slowest") : "")
                             Text { anchors.left: parent.left
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: qsTr("Lap %1").arg(parent.modelData.n)
+                                       + (parent.modelData.n === win.lapExtreme("fast")
+                                          ? qsTr(" · Fastest")
+                                          : parent.modelData.n === win.lapExtreme("slow")
+                                            ? qsTr(" · Slowest") : "")
                                    color: parent.modelData.n === win.lapExtreme("fast")
                                        ? win.success
                                        : parent.modelData.n === win.lapExtreme("slow")
@@ -2031,11 +2058,23 @@ GlassWindow {
                enabled: win.mode === "timer" && !win.addCityOpen
                         && !win.editorOpen && win.focusIsBare()
                onActivated: win.startOrPauseTimer() }
-    Text { anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+    // Error pill with its own ground: bare red text over the
+    // timer/alarm controls was unreadable where it overlapped.
+    Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: 8
            anchors.left: parent.left; anchors.leftMargin: 20
-           visible: Clock.error.length > 0
-           width: Math.min(implicitWidth, parent.width - 40)
-           wrapMode: Text.Wrap
-           text: Clock.error; color: Theme.dangerText
-           font.family: Theme.font; font.pixelSize: 12 }
+           visible: Clock.error.length > 0; z: 80
+           width: errorRow.implicitWidth + 24
+           height: errorRow.implicitHeight + 16
+           radius: Theme.radiusMedia; color: Theme.panelColor
+           border.color: Theme.hairline; border.width: 1
+        Row { id: errorRow; anchors.centerIn: parent; spacing: 8
+            GlassIcon { name: "warning"; width: 15; height: 15
+                        color: Theme.dangerText
+                        anchors.verticalCenter: parent.verticalCenter }
+            Text { width: Math.min(implicitWidth, win.width - 120, 520)
+               wrapMode: Text.Wrap
+               text: Clock.error; color: Theme.dangerText
+               font.family: Theme.font; font.pixelSize: 12
+               Accessible.role: Accessible.AlertMessage
+               Accessible.name: Clock.error } } }
 }

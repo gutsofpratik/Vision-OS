@@ -182,6 +182,7 @@ GlassWindow {
     component GetPill: Rectangle {
         property string label: qsTr("Get")
         property bool enabled: true
+        property bool danger: false
         signal clicked()
         width: Math.max(64, pillText.implicitWidth + 28)
         height: Theme.buttonH; radius: Theme.radiusButton
@@ -196,7 +197,9 @@ GlassWindow {
                : pillArea.containsMouse ? Theme.capsuleHover
                : Theme.capsule
         Text { id: pillText; anchors.centerIn: parent; text: parent.label
-               color: parent.enabled ? Theme.accentText : Theme.disabledText
+               color: !parent.enabled ? Theme.disabledText
+                      : parent.danger ? Theme.dangerText
+                      : Theme.accentText
                font.family: Theme.font
                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
         scale: pillArea.pressed && enabled && !Theme.reduceMotion
@@ -251,7 +254,13 @@ GlassWindow {
                     color: "transparent"; border.width: 1
                     border.color: Qt.rgba(1, 1, 1, 0.35) }
         GlassIcon { anchors.centerIn: parent; name: parent.icon
-                    width: 32; height: 32; color: "white" }
+                    width: 32; height: 32
+                    // Pale pairs (cyan/green, pink/orange) wash a
+                    // white glyph out -- dark ink there, as AppTile.
+                    color: (heroTile.from === "#64d2ff"
+                            || heroTile.to === "#64d2ff"
+                            || heroTile.to === "#ff9f0a")
+                           ? "#1c1c20" : "white" }
     }
 
     // ---- Content ground: white in light, near-black in dark ----
@@ -1005,9 +1014,18 @@ GlassWindow {
                                      visible: Store.results.length === 0
                                      icon: "store"
                                      title: win.page === "categories"
+                                            && !win.currentCategory
                                             ? qsTr("Pick a category")
-                                            : qsTr("Find an app")
-                                     detail: qsTr("Search in the sidebar — real Arch repository packages plus your Flatpak remotes. Prefix a search with aur: for the AUR (labelled, builds from source).") }
+                                            : win.currentCategory
+                                              && win.browsePage
+                                              && win.page !== "discover"
+                                              ? qsTr("No apps found")
+                                              : qsTr("Find an app")
+                                     detail: win.currentCategory
+                                             && win.browsePage
+                                             && win.page !== "discover"
+                                             ? qsTr("Nothing in %1 matched. Try a search in the sidebar instead.").arg(win.currentCategory)
+                                             : qsTr("Search in the sidebar — real Arch repository packages plus your Flatpak remotes. Prefix a search with aur: for the AUR (labelled, builds from source).") }
                     } }
 
                 // ---------- Installed ----------
@@ -1054,6 +1072,7 @@ GlassWindow {
                                     onClicked: win.showPermissionsFor(
                                         instRow.modelData, true) }
                                 GetPill { enabled: !Store.busy
+                                    danger: true
                                     label: win.pendingUninstall === (instRow.modelData.source || "Flatpak") + ":" + instRow.modelData.appId
                                            ? qsTr("Confirm") : qsTr("Remove")
                                     onClicked: {
@@ -1423,9 +1442,14 @@ GlassWindow {
                                             anchors.right: parent.right; height: 1
                                             color: Theme.separator } } }
                         Item { width: parent.width
-                               height: Store.remotes.length === 0 ? 64 : 0
+                               // EmptyState is ~140px tall; the
+                               // old 64px slot spilled it over the
+                               // next section.
+                               height: Store.remotes.length === 0
+                                       ? emptySources.implicitHeight + 16 : 0
                                visible: Store.remotes.length === 0
-                            EmptyState { anchors.centerIn: parent; icon: "globe"
+                            EmptyState { id: emptySources
+                                anchors.centerIn: parent; icon: "globe"
                                 title: qsTr("No sources yet")
                                 detail: qsTr("Add one below, or check that flatpak is installed.") } } }
                     GroupedSection { width: parent.width; title: qsTr("Arch repositories (system packages)")
@@ -1670,21 +1694,11 @@ GlassWindow {
                     text: win.installNote(win.pendingInstall)
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.callout } }
-            Row { spacing: 8; anchors.right: parent.right
-                GlassButton { label: qsTr("Cancel")
-                    onClicked: installSheet.close() }
-                GlassButton { label: qsTr("Permissions")
-                    enabled: !Store.permissionsBusy
-                             && win.pendingInstall !== null
-                    onClicked: { const a = win.pendingInstall
-                                 installSheet.close()
-                                 win.showPermissionsFor(a, !!a.installed) } }
-                GlassButton { label: qsTr("Review Install")
-                    enabled: !Store.busy && win.pendingInstall !== null
-                    onClicked: { const a = win.pendingInstall
-                                 installSheet.close()
-                                 Store.dryRunApp(a.source || "Flatpak",
-                                                 win.remoteOf(a), a.appId) } }
+            // Flow, right-aligned: Cancel+Permissions+Review+
+            // Queue Install is wider than the 440px sheet
+            // interior and clipped off the left edge.
+            Flow { spacing: 8; width: parent.width
+                   layoutDirection: Qt.RightToLeft
                 GlassButton { primary: true
                     label: Store.connectivityKnown && !Store.online
                            ? qsTr("Queue Install") : qsTr("Install")
@@ -1694,7 +1708,21 @@ GlassWindow {
                                  installSheet.close()
                                  Store.installApp(a.source || "Flatpak",
                                                   win.remoteOf(a),
-                                                  a.appId) } } } } }
+                                                  a.appId) } }
+                GlassButton { label: qsTr("Review Install")
+                    enabled: !Store.busy && win.pendingInstall !== null
+                    onClicked: { const a = win.pendingInstall
+                                 installSheet.close()
+                                 Store.dryRunApp(a.source || "Flatpak",
+                                                 win.remoteOf(a), a.appId) } }
+                GlassButton { label: qsTr("Permissions")
+                    enabled: !Store.permissionsBusy
+                             && win.pendingInstall !== null
+                    onClicked: { const a = win.pendingInstall
+                                 installSheet.close()
+                                 win.showPermissionsFor(a, !!a.installed) } }
+                GlassButton { label: qsTr("Cancel")
+                    onClicked: installSheet.close() } } } }
 
     // ---- Permissions sheet ----
     // Flatpak: effective permissions + the user's own overrides, or

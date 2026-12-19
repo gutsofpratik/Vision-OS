@@ -127,6 +127,7 @@ GlassWindow {
     property bool subDragging: false
     property real subDragStartY: 0    // subCol coords at press
     property string ctxId: ""
+    property bool ctxFlagged: false; property bool ctxDone: false
     property real ctxX: 0; property real ctxY: 0; property bool ctxOpen: false
     property bool clearConfirmOpen: false
     property string pendingDeleteId: ""
@@ -1130,11 +1131,24 @@ GlassWindow {
                                         ? Theme.selection
                                         : smartRowArea.containsMouse ? Theme.hover
                                                                      : "transparent"
+                                    // Filter, not gear (gear reads
+                                    // as Settings); colour stepped
+                                    // for the light body like the
+                                    // list title.
                                     GlassIcon { anchors.left: parent.left
                                                 anchors.leftMargin: 8
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                name: "gear"; width: 16; height: 16
-                                                color: smartRow.modelData.color }
+                                                name: "filter"; width: 16; height: 16
+                                                color: {
+                                                    var c = Qt.color(smartRow.modelData.color)
+                                                    if (Theme.dark) return c
+                                                    var lum = 0.2126 * c.r
+                                                        + 0.7152 * c.g
+                                                        + 0.0722 * c.b
+                                                    return Qt.darker(c,
+                                                        lum > 0.55 ? 2.3
+                                                        : lum > 0.35 ? 1.8
+                                                        : 1.45) } }
                                     Text { anchors.left: parent.left
                                            anchors.leftMargin: 32
                                            anchors.verticalCenter: parent.verticalCenter
@@ -1531,6 +1545,8 @@ GlassWindow {
                                                         if (mouse.button === Qt.RightButton) {
                                                             var pt = remRow.mapToItem(win.contentItem, mouse.x, mouse.y)
                                                             win.ctxId = remRow.modelData.id
+                                                            win.ctxFlagged = remRow.modelData.flagged
+                                                            win.ctxDone = remRow.modelData.done
                                                             win.ctxX = pt.x; win.ctxY = pt.y
                                                             win.ctxOpen = true } }
                                                     onDoubleClicked:
@@ -1667,10 +1683,14 @@ GlassWindow {
                                                 Text { visible: remRow.modelData.subtaskOverdue > 0
                                                            || remRow.modelData.subtaskFlagged > 0
                                                        text: remRow.modelData.subtaskOverdue > 0
-                                                           ? qsTr("%1 overdue subtask(s)")
-                                                                 .arg(remRow.modelData.subtaskOverdue)
-                                                           : qsTr("%1 flagged subtask(s)")
-                                                                 .arg(remRow.modelData.subtaskFlagged)
+                                                           ? (remRow.modelData.subtaskOverdue === 1
+                                                              ? qsTr("1 overdue subtask")
+                                                              : qsTr("%1 overdue subtasks")
+                                                                    .arg(remRow.modelData.subtaskOverdue))
+                                                           : (remRow.modelData.subtaskFlagged === 1
+                                                              ? qsTr("1 flagged subtask")
+                                                              : qsTr("%1 flagged subtasks")
+                                                                    .arg(remRow.modelData.subtaskFlagged))
                                                        color: remRow.modelData.subtaskOverdue > 0
                                                            ? win.dangerText : win.warningText
                                                        font.family: Theme.font
@@ -2593,7 +2613,13 @@ GlassWindow {
     MouseArea { anchors.fill: parent; z: 190; visible: win.ctxOpen
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onClicked: win.ctxOpen = false }
-    GlassPanel { visible: win.ctxOpen; z: 200
+    Rectangle { anchors.fill: ctxMenu; anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: Theme.radiusMenu + 2; color: Theme.shadowSoft
+                z: 199; visible: win.ctxOpen
+                opacity: ctxMenu.opacity
+                         * (Theme.reduceTransparency ? 0 : 0.55) }
+    GlassPanel { id: ctxMenu; visible: win.ctxOpen; z: 200
         x: Math.min(win.ctxX, win.width - 216)
         y: Math.min(win.ctxY, win.height - 272)
         width: 208; height: 252; radius: Theme.radiusMenu; color: Theme.panelColor
@@ -2609,8 +2635,10 @@ GlassWindow {
             Repeater { model: [
                     { label: qsTr("Open Details"), id: "open" },
                     { label: qsTr("Add Subtask…"), id: "subtask" },
-                    { label: qsTr("Flag / Unflag"), id: "flag" },
-                    { label: qsTr("Complete / Reopen"), id: "done" },
+                    { label: win.ctxFlagged ? qsTr("Unflag")
+                                            : qsTr("Flag"), id: "flag" },
+                    { label: win.ctxDone ? qsTr("Reopen")
+                                         : qsTr("Complete"), id: "done" },
                     { label: qsTr("Move Up"), id: "up" },
                     { label: qsTr("Move Down"), id: "down" },
                     { label: qsTr("Delete Reminder"), id: "delete" } ]
@@ -2687,8 +2715,10 @@ GlassWindow {
                ? qsTr("Delete “%1”?").arg(win.pendingDeleteTitle)
                : qsTr("Delete this reminder?")
         message: win.pendingDeleteSubtasks > 0
-            ? qsTr("Its %1 subtask(s) are deleted too. This cannot be undone.")
-                  .arg(win.pendingDeleteSubtasks)
+            ? (win.pendingDeleteSubtasks === 1
+               ? qsTr("Its 1 subtask is deleted too. This cannot be undone.")
+               : qsTr("Its %1 subtasks are deleted too. This cannot be undone.")
+                     .arg(win.pendingDeleteSubtasks))
             : qsTr("This cannot be undone.")
         confirmLabel: qsTr("Delete"); cancelLabel: qsTr("Cancel")
         onConfirmed: {

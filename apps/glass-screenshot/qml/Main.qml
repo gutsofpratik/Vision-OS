@@ -293,14 +293,21 @@ GlassWindow {
                      : !Shot.available
                      ? qsTr("Marking up existing images still works — open one or pick a recent capture.")
                      : win.strokes.length > 0
-                       ? qsTr("%1 mark(s) — saved as a separate annotated copy; the capture is never modified.")
-                             .arg(win.strokes.length)
+                       ? (win.strokes.length === 1
+                          ? qsTr("1 mark — saved as a separate annotated copy; the capture is never modified.")
+                          : qsTr("%1 marks — saved as a separate annotated copy; the capture is never modified.")
+                                .arg(win.strokes.length))
                        : qsTr("Captures save to %1, timestamped, never overwriting. Options changes the folder, pointer and clipboard behaviour.")
                              .arg(Shot.saveLocationLabel) }
 
         // ---- Stage with floating markup capsule ----
         Item { id: stage; width: parent.width
-               height: parent.height - (Shot.recents.length > 0 ? 352 : 234)
+               // At minimum height the recents strip shrinks
+               // (below) so the stage keeps usable room instead
+               // of collapsing to ~150px under both capsules.
+               height: parent.height - (Shot.recents.length > 0
+                                        ? (win.height < 680 ? 312 : 352)
+                                        : 234)
                Behavior on height { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
             Rectangle { anchors.fill: parent; radius: Theme.radiusCard
@@ -702,6 +709,12 @@ GlassWindow {
                     }
                     onReleased: cropArea.mode = "" } }
             // Crop bar: aspect presets + apply/cancel (Preview grammar).
+            Rectangle { anchors.fill: cropBar; anchors.margins: -2
+                        anchors.topMargin: 3; anchors.bottomMargin: -5
+                        radius: cropBar.radius + 2
+                        color: Theme.shadowSoft; z: 17
+                        visible: cropBar.visible
+                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassGroup { id: cropBar; z: 18
                          visible: win.tool === "crop"
                                   && Shot.lastFile.length > 0
@@ -756,7 +769,16 @@ GlassWindow {
                            font.weight: Font.DemiBold }
                 }
             }
-            // Floating markup capsule
+            // Floating markup capsule (shadow lifts it off
+            // bright captures; GlassGroup is hairline-only).
+            Rectangle { anchors.fill: markupCapsule
+                        anchors.margins: -2; anchors.topMargin: 3
+                        anchors.bottomMargin: -5
+                        radius: markupCapsule.radius + 2
+                        color: Theme.shadowSoft
+                        visible: markupCapsule.visible
+                        opacity: markupCapsule.opacity
+                                 * (Theme.reduceTransparency ? 0 : 0.55) }
             GlassGroup { id: markupCapsule
                          visible: opacity > 0.01
                          opacity: Shot.lastFile.length > 0 ? 1 : 0
@@ -896,7 +918,8 @@ GlassWindow {
                    text: qsTr("No captures in %1 yet. New captures saved there appear here, newest first; annotated and cropped copies stay beside their source image.")
                              .arg(Shot.saveLocationLabel) }
             ListView { id: recentsList; width: parent.width
-                       height: Shot.recents.length > 0 ? 124 : 0
+                       height: Shot.recents.length > 0
+                               ? (win.height < 680 ? 92 : 124) : 0
                        visible: Shot.recents.length > 0
                        orientation: ListView.Horizontal; spacing: 12; clip: true
                        model: Shot.recents
@@ -904,7 +927,9 @@ GlassWindow {
                     required property int index
                     width: 148; spacing: 4
                     Rectangle { id: recentCard
-                                width: 148; height: 82; radius: Theme.radiusMedia
+                                width: 148
+                                height: win.height < 680 ? 56 : 82
+                                radius: Theme.radiusMedia
                                 color: Theme.grouped; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
@@ -957,6 +982,25 @@ GlassWindow {
                                 visible: recentImg.status === Image.Error
                                 name: "image"; width: 22; height: 22
                                 color: Theme.muted }
+                        // Ring above the thumbnail: the card
+                        // border sits under the image, so the
+                        // selected/focus state never showed.
+                        Rectangle { anchors.fill: parent
+                                radius: Theme.radiusMedia
+                                color: "transparent"
+                                border.width: recentCard.activeFocus
+                                              || Shot.lastFile
+                                              === recent.modelData.path ? 3 : 1
+                                border.color: recentCard.activeFocus
+                                              ? Theme.accentText
+                                              : Shot.lastFile
+                                              === recent.modelData.path
+                                              ? Theme.accent
+                                              : recentArea.containsMouse
+                                              ? Theme.muted : Theme.hairline
+                                Behavior on border.color {
+                                    ColorAnimation {
+                                        duration: Theme.fadeMs } } }
                         MouseArea { id: recentArea; anchors.fill: parent
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton

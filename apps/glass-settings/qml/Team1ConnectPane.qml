@@ -251,11 +251,16 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
         // Row-label context for AT: the value alone ("On",
         // "100%") does not say which setting this is.
         property string label: ""
+        // No options = nothing to pick: read as
+        // disabled, not as a live capsule that
+        // swallows clicks and Tab stops.
+        readonly property bool _usable: pk.options.length > 0
         signal picked(string v)
         implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
         implicitHeight: 28
         radius: 14
-        color: pkArea.pressed ? Theme.selection
+        color: !pk._usable ? Theme.disabledCapsule
+             : pkArea.pressed ? Theme.selection
              : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
         border.width: pk.activeFocus ? 2 : 1
@@ -267,13 +272,15 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                anchors.left: parent.left; anchors.leftMargin: 12
                anchors.right: pkChev.left; anchors.rightMargin: 4
                anchors.verticalCenter: parent.verticalCenter
-               text: pk.value; color: Theme.text; elide: Text.ElideRight
+               text: pk.value; elide: Text.ElideRight
+               color: pk._usable ? Theme.text : Theme.disabledText
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
         GlassIcon { id: pkChev
                     anchors.right: parent.right; anchors.rightMargin: 9
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron-down"; width: 11; height: 11
-                    color: Theme.muted }
+                    color: pk._usable ? Theme.muted
+                                      : Theme.disabledText }
         function openMenu() {
             if (pk.options.length === 0) return
             menu.model = pk.options.map(o => ({
@@ -289,10 +296,12 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
             Component.onCompleted: {
                 menu.parent = pk.Window.contentItem
                 menu.anchors.fill = menu.parent } }
-        MouseArea { id: pkArea; anchors.fill: parent; hoverEnabled: true
+        MouseArea { id: pkArea; anchors.fill: parent
+                    hoverEnabled: pk._usable
+                    enabled: pk._usable
                     cursorShape: Qt.PointingHandCursor
                     onClicked: pk.openMenu() }
-        activeFocusOnTab: true
+        activeFocusOnTab: pk._usable
         Keys.onSpacePressed: pk.openMenu()
         Keys.onReturnPressed: pk.openMenu()
         Keys.onEnterPressed: pk.openMenu()
@@ -659,7 +668,10 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 return !Backend.wifiStateKnown ? qsTr("State unknown")
                     : Backend.wifiBusy ? qsTr("Working…")
                     : Backend.wifiEnabled
-                      ? qsTr("%1 network(s) found").arg(Backend.wifiNetworks.length)
+                      ? (Backend.wifiNetworks.length === 1
+                         ? qsTr("1 network found")
+                         : qsTr("%1 networks found")
+                               .arg(Backend.wifiNetworks.length))
                       : qsTr("Wi-Fi is off")
             return ""
         }

@@ -38,32 +38,33 @@ GlassWindow {
     onActiveFocusItemChanged: {
         var item = win.activeFocusItem
         if (!item) return
-        var flicks = [info.flick, sidebar.flick, crumbFlick]
-        for (var f = 0; f < flicks.length; f++) {
-            var flick = flicks[f], inside = false
-            for (var n = item; n; n = n.parent)
-                if (n === flick) { inside = true; break }
-            if (!inside) continue
-            var pos = item.mapToItem(flick.contentItem, 0, 0)
-            if (flick.contentHeight > flick.height
-                    && item.height < flick.height) {
-                if (pos.y < flick.contentY)
-                    flick.contentY = Math.max(0, pos.y - 8)
+        // Innermost scroller ancestor (sidebar, inspector,
+        // breadcrumbs, column preview, sheet lists): the old
+        // fixed list missed the preview column's field/buttons.
+        for (var n = item.parent; n; n = n.parent) {
+            if (n.contentY === undefined
+                    || n.contentHeight === undefined
+                    || n.contentItem === undefined) continue
+            var pos = item.mapToItem(n.contentItem, 0, 0)
+            if (n.contentHeight > n.height
+                    && item.height < n.height) {
+                if (pos.y < n.contentY)
+                    n.contentY = Math.max(0, pos.y - 8)
                 else if (pos.y + item.height
-                         > flick.contentY + flick.height)
-                    flick.contentY = Math.min(
-                        flick.contentHeight - flick.height,
-                        pos.y + item.height - flick.height + 8)
+                         > n.contentY + n.height)
+                    n.contentY = Math.min(
+                        n.contentHeight - n.height,
+                        pos.y + item.height - n.height + 8)
             }
-            if (flick.contentWidth > flick.width
-                    && item.width < flick.width) {
-                if (pos.x < flick.contentX)
-                    flick.contentX = Math.max(0, pos.x - 8)
+            if (n.contentWidth > n.width
+                    && item.width < n.width) {
+                if (pos.x < n.contentX)
+                    n.contentX = Math.max(0, pos.x - 8)
                 else if (pos.x + item.width
-                         > flick.contentX + flick.width)
-                    flick.contentX = Math.min(
-                        flick.contentWidth - flick.width,
-                        pos.x + item.width - flick.width + 8)
+                         > n.contentX + n.width)
+                    n.contentX = Math.min(
+                        n.contentWidth - n.width,
+                        pos.x + item.width - n.width + 8)
             }
             return
         }
@@ -713,7 +714,7 @@ GlassWindow {
         property alias text: sfInput.text
         property string placeholder: ""
         signal accepted()
-        implicitHeight: 34; radius: 17
+        implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
         border.width: sfInput.activeFocus ? 2 : 1
         border.color: sfInput.activeFocus ? Theme.accentText : Theme.hairline
@@ -842,7 +843,7 @@ GlassWindow {
                 onConfirmed: { if (win.activeModel.goToPath(goToField.text))
                                    goToSheet.close() } } } }
     GlassSheet { id: batchSheet; title: qsTr("Rename Items")
-        sheetWidth: 480; sheetHeight: 336
+        sheetWidth: 480; sheetHeight: 364
         property int startAt: 1
         onVisibleChanged: if (visible) { batchSheet.startAt = 1
                                          batchField.focusField() }
@@ -897,6 +898,7 @@ GlassWindow {
                     font.family: Theme.monoFont
                     font.pixelSize: Theme.callout; lineHeight: 1.45
                     maximumLineCount: 4
+                    wrapMode: Text.WrapAnywhere
                     elide: Text.ElideMiddle } }
             SheetButtons { id: batchBtn; anchors.right: parent.right
                 primaryLabel: qsTr("Rename")
@@ -1065,7 +1067,7 @@ GlassWindow {
                 color: Theme.text; font.family: Theme.font
                 font.pixelSize: Theme.fontSize }
         }
-        Column { spacing: 12; width: parent.width
+        Column { spacing: 10; width: parent.width
             Text { width: parent.width; wrapMode: Text.Wrap
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.callout; lineHeight: 1.35
@@ -1217,7 +1219,7 @@ GlassWindow {
     // records the real mimeapps.list default. Arrows + Return in
     // the list, double-click opens, Esc cancels (sheet grammar).
     GlassSheet { id: openWithSheet; title: qsTr("Open With")
-        sheetWidth: 480; sheetHeight: 520
+        sheetWidth: 480; sheetHeight: 548
         property var paths: []
         property var recommended: []
         property var allApps: []
@@ -1297,7 +1299,10 @@ GlassWindow {
                 placeholder: qsTr("Filter applications")
                 onTextChanged: openWithSheet.filterText = text
                 onAccepted: openWithSheet.confirmChoice() }
-            Rectangle { width: parent.width; height: 252
+            Rectangle { width: parent.width
+                // Flexible: fixed 252 clipped the Open/Cancel row
+                // off the sheet at minimum window height.
+                height: Math.max(120, Math.min(252, win.height - 428))
                 radius: Theme.radiusMedia
                 color: Theme.grouped; clip: true
                 ListView { id: appList; anchors.fill: parent
@@ -1488,6 +1493,7 @@ GlassWindow {
                             width: parent.width }
                         Text { text: (quickLook.info.kind || "") + " · "
                                      + (quickLook.info.size || "")
+                            width: parent.width; elide: Text.ElideRight
                             color: Theme.muted; font.family: Theme.font
                             font.pixelSize: Theme.subhead } }
                     GlassButton { id: qlOpenBtn

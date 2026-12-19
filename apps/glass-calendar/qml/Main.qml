@@ -172,9 +172,11 @@ GlassWindow {
     property string travelChoice: "None"
     property bool dateFieldsOpen: false
     property int ctxHighlight: 0
-    readonly property color calRed: "#ff3b30"
-    // #ff3b30 as 11-13px text is ~3.3:1 on light glass; text uses
-    // the shared dangerText step, fills keep calRed.
+    // White labels sit on every calRed fill (today disc, New pill,
+    // Event/Reminder seg, weekday chips, menu highlight, now-time
+    // capsule): #ff3b30 gave them ~3.5:1. dangerFill clears 4.8:1.
+    readonly property color calRed: Theme.dangerFill
+    // Red as text uses the shared dangerText step.
     readonly property color calRedText: Theme.dangerText
     property string selected: Calendar.today
     property int year: parseInt(Calendar.today.substring(0, 4))
@@ -283,6 +285,13 @@ GlassWindow {
             onTriggered: { win.nowTick++
                            win.alertDaemonOn = Calendar.alertDaemonRunning() } }
 
+    // Weekday initials (Mon-first), translatable with context:
+    // bare "M"/"T" strings were hardcoded English in three grids.
+    readonly property var weekdayInitials: [
+        qsTr("M", "Monday"), qsTr("T", "Tuesday"),
+        qsTr("W", "Wednesday"), qsTr("T", "Thursday"),
+        qsTr("F", "Friday"), qsTr("S", "Saturday"),
+        qsTr("S", "Sunday") ]
     readonly property var calendars: [
         { key: "blue",   name: qsTr("Calendar"), hex: "#0a84ff" },
         { key: "violet", name: qsTr("Work"),     hex: "#bf5af2" },
@@ -723,6 +732,7 @@ GlassWindow {
         id: field
         property alias text: input.text
         property string placeholder: ""
+        property string label: ""
         property int echoMode: TextInput.Normal
         property bool focused: input.activeFocus
         signal accepted()
@@ -730,7 +740,7 @@ GlassWindow {
         implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
         border.color: input.activeFocus ? Theme.accentText : Theme.hairline
-        border.width: 1
+        border.width: input.activeFocus ? 2 : 1
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
         TextInput { id: input; anchors.fill: parent
@@ -738,10 +748,13 @@ GlassWindow {
                     anchors.rightMargin: Theme.space10
                     verticalAlignment: TextInput.AlignVCenter; clip: true
                     echoMode: field.echoMode
+                    selectionColor: Theme.selection
+                    selectedTextColor: Theme.text
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.fontSize
                     Accessible.role: Accessible.EditableText
-                    Accessible.name: field.placeholder
+                    Accessible.name: field.label.length > 0
+                        ? field.label : field.placeholder
                     onAccepted: field.accepted() }
         Text { visible: input.text.length === 0
                anchors.left: parent.left; anchors.right: parent.right
@@ -763,7 +776,7 @@ GlassWindow {
         implicitWidth: 180; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
         border.color: pillInput.activeFocus ? Theme.accentText : Theme.hairline
-        border.width: 1
+        border.width: pillInput.activeFocus ? 2 : 1
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus) pillInput.forceActiveFocus()
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
@@ -772,6 +785,8 @@ GlassWindow {
         TextInput { id: pillInput; anchors.fill: parent
             anchors.leftMargin: 30; anchors.rightMargin: 12
             verticalAlignment: TextInput.AlignVCenter; clip: true
+            selectionColor: Theme.selection
+            selectedTextColor: Theme.text
             color: Theme.text; font.family: Theme.font
             font.pixelSize: Theme.fontSize
             Accessible.role: Accessible.EditableText
@@ -909,6 +924,7 @@ GlassWindow {
 
     // Search results popover
     Rectangle { visible: searchPop.visible
+        opacity: searchPop.opacity
         anchors.top: parent.top
         anchors.topMargin: Theme.toolbarHeight + 14
         anchors.right: parent.right; anchors.rightMargin: 14
@@ -1078,7 +1094,7 @@ GlassWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 onClicked: win.shiftMonth(1) } }
         Grid { columns: 7; spacing: 0; width: parent.width
-            Repeater { model: ["M","T","W","T","F","S","S"]
+            Repeater { model: win.weekdayInitials
                 Text { required property string modelData
                        text: modelData; width: mini.width / 7; height: 16
                        horizontalAlignment: Text.AlignHCenter
@@ -1692,6 +1708,7 @@ GlassWindow {
                         property real cellH: height / 6
                         Repeater { model: Calendar.monthGrid(win.year, win.month)
                             Rectangle { id: cell; required property var modelData
+                                required property int index
                                 width: monthGrid.cellW; height: monthGrid.cellH
                                 color: cellArea.containsMouse ? Theme.hover
                                                               : "transparent"
@@ -1700,6 +1717,16 @@ GlassWindow {
                                             height: 1; color: Theme.separator }
                                 Rectangle { anchors.left: parent.left; width: 1
                                             height: parent.height; color: Theme.separator }
+                                // Outer edges: every cell drew its
+                                // top+left line, so the grid had no
+                                // right or bottom border.
+                                Rectangle { anchors.right: parent.right; width: 1
+                                            height: parent.height; color: Theme.separator
+                                            visible: cell.index % 7 === 6 }
+                                Rectangle { anchors.bottom: parent.bottom
+                                            width: parent.width; height: 1
+                                            color: Theme.separator
+                                            visible: cell.index >= 35 }
                                 Rectangle { anchors.right: parent.right; anchors.rightMargin: 3
                                     anchors.top: parent.top; anchors.topMargin: 4
                                     width: Math.max(24, dateNum.implicitWidth + 12)
@@ -2385,8 +2412,28 @@ GlassWindow {
             Column { id: insCol; width: parent.width; spacing: 12
                 // mini-month + Today pills
                 Row { width: parent.width; spacing: 8
-                    Grid { columns: 7; spacing: 0; width: 154
-                        Repeater { model: ["M","T","W","T","F","S","S"]
+                    Grid { id: insMini; columns: 7; spacing: 0; width: 154
+                        // Was mouse-only (MiniMonth has the keyboard
+                        // route, this duplicate did not): one Tab
+                        // stop, arrows move the selected day.
+                        objectName: "localFocus"
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.Grouping
+                        Accessible.name: qsTr("Mini month")
+                        Accessible.description: qsTr("Arrow keys move the selected day.")
+                        Keys.onLeftPressed: win.selectDate(
+                            Calendar.addDays(win.selected, -1))
+                        Keys.onRightPressed: win.selectDate(
+                            Calendar.addDays(win.selected, 1))
+                        Keys.onUpPressed: win.selectDate(
+                            Calendar.addDays(win.selected, -7))
+                        Keys.onDownPressed: win.selectDate(
+                            Calendar.addDays(win.selected, 7))
+                        Rectangle { anchors.fill: parent; anchors.margins: -4
+                                    radius: Theme.radiusRow; color: "transparent"
+                                    border.width: 2; border.color: Theme.accentText
+                                    visible: insMini.activeFocus; z: 2 }
+                        Repeater { model: win.weekdayInitials
                             Text { required property string modelData; text: modelData
                                 width: 22; height: 16; horizontalAlignment: Text.AlignHCenter
                                 color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.caption } }
@@ -2513,7 +2560,7 @@ GlassWindow {
                                     anchors.bottom: parent.bottom
                                     height: 2; radius: 1
                                     color: Theme.accentText
-                                    visible: parent.activeFocus }
+                                    visible: insTitle.activeFocus }
                                 Text { visible: insTitle.text.length === 0
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: win.editorType === "reminder" ? qsTr("Title") : qsTr("New Event")
@@ -2575,7 +2622,7 @@ GlassWindow {
                                     anchors.bottom: parent.bottom
                                     height: 2; radius: 1
                                     color: Theme.accentText
-                                    visible: parent.activeFocus }
+                                    visible: insLocation.activeFocus }
                             Text { visible: insLocation.text.length === 0
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("Add Location or Video Call"); color: Theme.muted
@@ -2641,12 +2688,15 @@ GlassWindow {
                         Column { width: parent.width; spacing: 6
                         Row { width: parent.width; spacing: 6
                             Field { id: insDate; width: 104; text: evDate.text
+                                label: qsTr("Start date")
                                 placeholder: "YYYY-MM-DD"
                                 onTextChanged: evDate.text = text }
                             Field { width: 70; text: evStart.text; placeholder: "09:00"
+                                label: qsTr("Start time")
                                 visible: !win.editorAllDay
                                 onTextChanged: evStart.text = text }
                             Field { width: 70; text: evEnd.text; placeholder: "10:00"
+                                label: qsTr("End time")
                                 visible: !win.editorAllDay
                                 onTextChanged: evEnd.text = text } }
                         Row { width: parent.width; spacing: 6
@@ -2655,7 +2705,7 @@ GlassWindow {
                                 text: qsTr("Ends"); color: Theme.muted
                                 font.family: Theme.font
                                 font.pixelSize: Theme.fontSize }
-                            Field { id: insEndDate; width: 104
+                            Field { id: insEndDate; width: 104; label: qsTr("End date")
                                 text: evEndDate.text
                                 placeholder: "YYYY-MM-DD"
                                 onTextChanged: evEndDate.text = text }
@@ -2693,8 +2743,14 @@ GlassWindow {
                                 Text { anchors.centerIn: parent
                                     text: Calendar.timeZoneLabel(win.editingTzid)
                                     color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
-                                    elide: Text.ElideRight; width: parent.width - 16
+                                    elide: Text.ElideRight; width: parent.width - 36
                                     horizontalAlignment: Text.AlignHCenter }
+                                // Pop-up affordance: trigger read as a static
+                                // capsule with no hint it opens a picker.
+                                GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                    anchors.right: parent.right; anchors.rightMargin: 5
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Theme.muted }
                                 MouseArea { id: insTzArea; anchors.fill: parent
                                     hoverEnabled: true
                                     onClicked: { insTz.forceActiveFocus()
@@ -2746,8 +2802,14 @@ GlassWindow {
                                     Text { anchors.centerIn: parent
                                         text: win[pickRow.modelData.prop]
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
-                                        elide: Text.ElideRight; width: parent.width - 16
+                                        elide: Text.ElideRight; width: parent.width - 36
                                         horizontalAlignment: Text.AlignHCenter }
+                                    // Pop-up affordance: trigger read as a static
+                                    // capsule with no hint it opens a picker.
+                                    GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        anchors.right: parent.right; anchors.rightMargin: 5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: Theme.muted }
                                     MouseArea { id: pickArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: {
@@ -2791,6 +2853,12 @@ GlassWindow {
                                                : win.repeatChoice === "Monthly" ? qsTr("month(s)")
                                                : qsTr("year(s)"))
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
+                                    // Pop-up affordance: trigger read as a static
+                                    // capsule with no hint it opens a picker.
+                                    GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        anchors.right: parent.right; anchors.rightMargin: 5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: Theme.muted }
                                     MouseArea { id: intervalArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: {
@@ -2836,7 +2904,7 @@ GlassWindow {
                                         Keys.onEnterPressed: dayChip.toggle()
                                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                         Text { anchors.centerIn: parent
-                                            text: ["M","T","W","T","F","S","S"][dayChip.index]
+                                            text: win.weekdayInitials[dayChip.index]
                                             color: dayChip.on ? "white" : Theme.text
                                             font.family: Theme.font; font.pixelSize: Theme.callout
                                             font.weight: Font.DemiBold }
@@ -2881,6 +2949,12 @@ GlassWindow {
                                         text: win.monthlyMode === "weekday"
                                               ? qsTr("Nth weekday") : qsTr("Same date")
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
+                                    // Pop-up affordance: trigger read as a static
+                                    // capsule with no hint it opens a picker.
+                                    GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        anchors.right: parent.right; anchors.rightMargin: 5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: Theme.muted }
                                     MouseArea { id: monthlyArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: {
@@ -2914,6 +2988,12 @@ GlassWindow {
                                         endsTrigger.open()
                                     Text { anchors.centerIn: parent; text: win.repeatEnd
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
+                                    // Pop-up affordance: trigger read as a static
+                                    // capsule with no hint it opens a picker.
+                                    GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        anchors.right: parent.right; anchors.rightMargin: 5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: Theme.muted }
                                     MouseArea { id: endsArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: {
@@ -3066,8 +3146,14 @@ GlassWindow {
                                     Text { anchors.centerIn: parent
                                         text: Calendar.timeZoneLabel(win.editingTzid)
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
-                                        elide: Text.ElideRight; width: parent.width - 16
+                                        elide: Text.ElideRight; width: parent.width - 36
                                         horizontalAlignment: Text.AlignHCenter }
+                                    // Pop-up affordance: trigger read as a static
+                                    // capsule with no hint it opens a picker.
+                                    GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        anchors.right: parent.right; anchors.rightMargin: 5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: Theme.muted }
                                     MouseArea { id: remTzArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: { remTz.forceActiveFocus()
@@ -3114,6 +3200,12 @@ GlassWindow {
                                         remRepeatTrigger.open()
                                     Text { anchors.centerIn: parent; text: win.remRepeat
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
+                                    // Pop-up affordance: trigger read as a static
+                                    // capsule with no hint it opens a picker.
+                                    GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        anchors.right: parent.right; anchors.rightMargin: 5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: Theme.muted }
                                     MouseArea { id: remRepeatArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: {
@@ -3178,6 +3270,12 @@ GlassWindow {
                                         remPrioTrigger.open()
                                     Text { anchors.centerIn: parent; text: win.remPriority
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
+                                    // Pop-up affordance: trigger read as a static
+                                    // capsule with no hint it opens a picker.
+                                    GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        anchors.right: parent.right; anchors.rightMargin: 5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: Theme.muted }
                                     MouseArea { id: remPrioArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: {
@@ -3347,11 +3445,12 @@ GlassWindow {
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: win.ctxOpen = false }
     Rectangle { visible: win.ctxOpen; z: 199
+        opacity: ctxPanel.opacity
         x: Math.max(6, Math.min(win.ctxX, win.width - 196))
         y: Math.max(6, Math.min(win.ctxY, win.height - 150)) + 6
         width: 188; height: 118; radius: Theme.radiusMenu
         color: Theme.shadowSoft }
-    GlassPanel { visible: win.ctxOpen; z: 200
+    GlassPanel { id: ctxPanel; visible: win.ctxOpen; z: 200
         opacity: win.ctxOpen ? 1 : 0
         scale: win.ctxOpen || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
         transformOrigin: Item.TopLeft
@@ -3429,11 +3528,11 @@ GlassWindow {
             Row { width: parent.width; spacing: 10
                 Column { width: 140; spacing: 4
                     SectionLabel { text: qsTr("Date") }
-                    Field { id: evDate; width: parent.width
+                    Field { id: evDate; width: parent.width; label: qsTr("Start date")
                             placeholder: "YYYY-MM-DD" } }
                 Column { width: 140; spacing: 4
                     SectionLabel { text: qsTr("Ends") }
-                    Field { id: evEndDate; width: parent.width
+                    Field { id: evEndDate; width: parent.width; label: qsTr("End date")
                             placeholder: "YYYY-MM-DD" } }
                 Column { width: parent.width - 300; spacing: 4
                     SectionLabel { text: qsTr("Day") }
@@ -3461,10 +3560,12 @@ GlassWindow {
                 visible: !win.editorAllDay
                 Column { width: (parent.width - 10) / 2; spacing: 4
                     SectionLabel { text: qsTr("Starts") }
-                    Field { id: evStart; width: parent.width; placeholder: "09:00" } }
+                    Field { id: evStart; width: parent.width; placeholder: "09:00"
+                            label: qsTr("Start time") } }
                 Column { width: (parent.width - 10) / 2; spacing: 4
                     SectionLabel { text: qsTr("Ends") }
-                    Field { id: evEnd; width: parent.width; placeholder: "10:00" } } }
+                    Field { id: evEnd; width: parent.width; placeholder: "10:00"
+                            label: qsTr("End time") } } }
             Column { width: parent.width; spacing: 4
                 SectionLabel { text: qsTr("Location") }
                 Field { id: evLocation; width: parent.width
@@ -3530,6 +3631,7 @@ GlassWindow {
                         text: qsTr("Every"); color: Theme.text
                         font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     Field { id: evRepeatInterval; width: 56; placeholder: "1"
+                        label: qsTr("Repeat interval")
                         text: "" + win.repeatInterval
                         onTextChanged: win.repeatInterval =
                             Math.max(1, Math.min(366, parseInt(text) || 1)) }
@@ -3595,8 +3697,14 @@ GlassWindow {
                             text: Calendar.timeZoneLabel(win.editingTzid)
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.callout; elide: Text.ElideRight
-                            width: parent.width - 16
+                            width: parent.width - 36
                             horizontalAlignment: Text.AlignHCenter }
+                        // Pop-up affordance: trigger read as a static
+                        // capsule with no hint it opens a picker.
+                        GlassIcon { name: "chevron-down"; width: 11; height: 11
+                            anchors.right: parent.right; anchors.rightMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.muted }
                         MouseArea { id: sheetTzArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: { sheetTz.forceActiveFocus()
@@ -3635,8 +3743,14 @@ GlassWindow {
                             text: win.alertChoice
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.callout; elide: Text.ElideRight
-                            width: parent.width - 16
+                            width: parent.width - 36
                             horizontalAlignment: Text.AlignHCenter }
+                        // Pop-up affordance: trigger read as a static
+                        // capsule with no hint it opens a picker.
+                        GlassIcon { name: "chevron-down"; width: 11; height: 11
+                            anchors.right: parent.right; anchors.rightMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.muted }
                         MouseArea { id: sheetAlertArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: { sheetAlert.forceActiveFocus()
@@ -3705,7 +3819,7 @@ GlassWindow {
                        font.pixelSize: Theme.fontSize }
                 Column { width: parent.width; spacing: 4
                     SectionLabel { text: qsTr("Server") }
-                    Field { id: acctServer; width: parent.width
+                    Field { id: acctServer; width: parent.width; label: qsTr("Server")
                             placeholder: "https://caldav.example.com" } }
                 Text { width: parent.width; wrapMode: Text.Wrap
                        visible: acctServer.text.indexOf("http://") === 0
@@ -3715,15 +3829,15 @@ GlassWindow {
                 Row { width: parent.width; spacing: 10
                     Column { width: (parent.width - 10) / 2; spacing: 4
                         SectionLabel { text: qsTr("Username") }
-                        Field { id: acctUser; width: parent.width
+                        Field { id: acctUser; width: parent.width; label: qsTr("Username")
                                 placeholder: qsTr("username") } }
                     Column { width: (parent.width - 10) / 2; spacing: 4
                         SectionLabel { text: qsTr("Email (for invitations)") }
-                        Field { id: acctEmail; width: parent.width
+                        Field { id: acctEmail; width: parent.width; label: qsTr("Email")
                                 placeholder: "you@example.com" } } }
                 Column { width: parent.width; spacing: 4
                     SectionLabel { text: qsTr("Password") }
-                    Field { id: acctPassword; width: parent.width
+                    Field { id: acctPassword; width: parent.width; label: qsTr("Password")
                             echoMode: TextInput.Password
                             placeholder: Calendar.accountConfigured
                                          ? qsTr("Leave blank to keep the current password")
@@ -3832,7 +3946,7 @@ GlassWindow {
                                             conflictCard.modelData.id, false) } } } } } }
                 Column { width: parent.width; spacing: 6
                     SectionLabel { text: qsTr("iCalendar file (.ics)") }
-                    Field { id: icsPath; width: parent.width
+                    Field { id: icsPath; width: parent.width; label: qsTr("iCalendar file path")
                             text: "~/Documents/Vision-Calendar.ics"
                             placeholder: "~/Documents/Vision-Calendar.ics" }
                     Row { spacing: 8

@@ -410,6 +410,8 @@ GlassWindow {
     component Chip: Rectangle {
         id: chip
         property string label: ""; property string sub: ""
+        // Item.enabled gates tab/press/hover; disabled chips
+        // desaturate instead of pretending to be tappable.
         signal tapped()
         // maxWidth: 280 overflowed the 204px pane interior at
         // the 820 minimum; pane Flow passes its own width.
@@ -417,7 +419,7 @@ GlassWindow {
         width: Math.min(chipText.implicitWidth + 22, chip.maxWidth)
         height: 30; radius: 15
         objectName: "localFocus"
-        activeFocusOnTab: true
+        activeFocusOnTab: chip.enabled
         // Chips live far down the scrolling main column;
         // Tab focus below the fold must scroll into view.
         onActiveFocusChanged: if (activeFocus) {
@@ -428,18 +430,20 @@ GlassWindow {
                 if (y < p.contentY) p.contentY = Math.max(0, y - 8)
                 else if (y + chip.height > p.contentY + p.height)
                     p.contentY = y + chip.height - p.height + 8 } }
-        Keys.onSpacePressed: chip.tapped()
-        Keys.onReturnPressed: chip.tapped()
-        Keys.onEnterPressed: chip.tapped() // keypad Enter
+        Keys.onSpacePressed: if (chip.enabled) chip.tapped()
+        Keys.onReturnPressed: if (chip.enabled) chip.tapped()
+        Keys.onEnterPressed: if (chip.enabled) chip.tapped() // keypad
         Accessible.role: Accessible.Button
         Accessible.name: chip.label
         Accessible.description: chip.sub
-        Accessible.focusable: true
-        Accessible.onPressAction: chip.tapped()
-        color: chipArea.containsMouse ? Theme.selection : Theme.grouped
-        border.width: chip.activeFocus ? 2 : 1
+        Accessible.focusable: chip.enabled
+        Accessible.onPressAction: if (chip.enabled) chip.tapped()
+        color: !chip.enabled ? Theme.disabledCapsule
+               : chipArea.containsMouse ? Theme.selection : Theme.grouped
+        border.width: chip.activeFocus && chip.enabled ? 2 : 1
         border.color: chip.activeFocus ? Theme.accentText : Theme.separator
-        scale: chipArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
+        scale: chipArea.pressed && chip.enabled
+               && !Theme.reduceMotion ? Theme.pressScale : 1
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
@@ -448,9 +452,11 @@ GlassWindow {
                width: parent.width - 22; elide: Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
                text: chip.sub.length ? chip.label + "  ·  " + chip.sub : chip.label
-               color: Theme.text; font.family: Theme.font
+               color: chip.enabled ? Theme.text : Theme.disabledText
+               font.family: Theme.font
                font.pixelSize: Theme.callout }
-        MouseArea { id: chipArea; anchors.fill: parent; hoverEnabled: true
+        MouseArea { id: chipArea; anchors.fill: parent
+                    hoverEnabled: chip.enabled; enabled: chip.enabled
                     onClicked: { chip.forceActiveFocus(); chip.tapped() } }
     }
     component SectionLabel: Text {
@@ -723,6 +729,9 @@ GlassWindow {
                                 // squeezing the buttons off the pane.
                                 Flow { width: parent.width; spacing: 8
                                     Text { id: charCount
+                                           width: Math.min(implicitWidth,
+                                                           parent.width)
+                                           elide: Text.ElideRight
                                            text: { var st = Translator.textStats(input.text)
                                                    return qsTr("%1 characters · %2 words · %3 sentence(s)")
                                                        .arg(st.characters).arg(st.words)
@@ -849,6 +858,7 @@ GlassWindow {
                                                height: Math.max(parent.height,
                                                    implicitHeight)
                                                readOnly: true
+                                               cursorVisible: false
                                                Accessible.description: win.roman
                                                selectByMouse: true; textFormat: TextEdit.RichText
                                                text: win.resultRich
@@ -924,6 +934,9 @@ GlassWindow {
                         Flow { width: parent.width; spacing: 8
                             Repeater { model: win.wordBreakdown
                                 Chip { required property var modelData
+                                       // Unknown gloss: nothing to
+                                       // copy, so not a button.
+                                       enabled: modelData.known === true
                                        label: modelData.source
                                        sub: modelData.known
                                             ? modelData.target
@@ -1229,6 +1242,7 @@ GlassWindow {
                                     visible: win.flashRevealed
                                     onClicked: win.gradeFlash(false) }
                                 GlassButton { label: qsTr("Reset progress")
+                                    danger: true
                                     onClicked: { Translator.resetFlashcards()
                                                  win.flashActive = false } }
                                 GlassButton { label: qsTr("End review")
@@ -1367,6 +1381,7 @@ GlassWindow {
                                     Translator.exportGlossary(),
                                     "translate-glossary.tsv") }
                             GlassButton { label: qsTr("Clear")
+                                danger: true
                                 enabled: Translator.glossaryCount > 0
                                 onClicked: { Translator.clearGlossary()
                                              win.run() } } }

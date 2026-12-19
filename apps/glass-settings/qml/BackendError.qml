@@ -8,7 +8,7 @@ Rectangle {
     visible: message.length > 0
     width: parent ? parent.width : 520
     implicitHeight: msg.implicitHeight + 20
-    radius: Theme.radiusMedia
+    radius: Theme.radiusCard
     Accessible.role: Accessible.Alert
     Accessible.name: root.message
     color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.12)
@@ -19,7 +19,7 @@ Rectangle {
                 // in light mode (same fix as the message text).
                 color: Theme.dangerText
                 anchors.left: parent.left; anchors.leftMargin: 12
-                anchors.top: parent.top; anchors.topMargin: 12 }
+                anchors.top: parent.top; anchors.topMargin: 10 }
     Text { id: msg; anchors.fill: parent
            anchors.leftMargin: 38; anchors.rightMargin: 12
            anchors.topMargin: 10; anchors.bottomMargin: 10

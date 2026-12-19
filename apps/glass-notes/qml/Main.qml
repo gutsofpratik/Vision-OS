@@ -480,6 +480,42 @@ GlassWindow {
         MouseArea { id: tbArea; anchors.fill: parent; hoverEnabled: true
                     enabled: tb.enabledBtn
                     onClicked: tb.clicked() }
+        // Tooltip: tip was AT-only, so icon buttons (Checklist/
+        // Table/Attach) explained themselves to nobody on hover.
+        // Same 450ms settle + pill as GlassIconButton; x clamped
+        // to the window so the right-hand capsule stays on screen.
+        readonly property bool _tipWanted: tb.enabledBtn
+            && tb.tip.length > 0
+            && (tbArea.containsMouse || tb.activeFocus)
+        property bool _tipShown: false
+        property real _tipX: 0
+        on_TipWantedChanged: {
+            if (tb._tipWanted) tbTipTimer.restart()
+            else { tbTipTimer.stop(); tb._tipShown = false } }
+        on_TipShownChanged: if (tb._tipShown) {
+            var centred = (tb.width - tbTip.width) / 2
+            var origin = tb.mapToItem(null, 0, 0)
+            var lo = 4 - origin.x
+            var hi = win.width - tbTip.width - 4 - origin.x
+            tb._tipX = hi < lo ? lo
+                                : Math.max(lo, Math.min(hi, centred)) }
+        Timer { id: tbTipTimer; interval: 450
+                onTriggered: if (tb._tipWanted) tb._tipShown = true }
+        Rectangle { id: tbTip; z: 999; visible: opacity > 0.01
+            opacity: tb._tipShown ? 1 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.fadeMs } }
+            width: Math.min(tbTipText.implicitWidth + 20, 280)
+            height: 24; radius: 12
+            x: tb._tipX; y: tb.height + 6
+            color: Theme.panelColor
+            border.color: Theme.hairline; border.width: 1
+            Text { id: tbTipText; anchors.centerIn: parent
+                   width: Math.min(implicitWidth, 260)
+                   elide: Text.ElideRight
+                   text: tbTip.opacity > 0.01 ? tb.tip : ""
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.callout } }
         Accessible.role: Accessible.Button
         Accessible.focusable: true
         Accessible.name: tb.tip.length > 0 ? tb.tip : tb.label
@@ -783,6 +819,19 @@ GlassWindow {
         Accessible.checked: mrow.checked
         Accessible.onPressAction: if (mrow.enabledRow) mrow.picked()
     }
+    // Soft shadow for floating menus (GlassPopover/ContextMenu
+    // carry one; these bespoke MenuPops were hairline-only and
+    // read as part of the list underneath).
+    Component { id: menuShadowComp
+        Rectangle { property var target: null
+            anchors.fill: target; anchors.margins: -2
+            anchors.topMargin: 4; anchors.bottomMargin: -6
+            radius: Theme.radiusPopover + 2
+            color: Theme.shadowSoft; z: 89
+            visible: target ? target.visible : false
+            opacity: target ? target.opacity
+                              * (Theme.reduceTransparency ? 0 : 0.55)
+                            : 0 } }
     component MenuPop: GlassPanel {
         id: pop
         property string menuId: ""
@@ -802,6 +851,8 @@ GlassWindow {
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.popoverInMs
             easing.type: Easing.OutCubic } }
+        Component.onCompleted: menuShadowComp.createObject(win.contentItem,
+                                                           { target: pop })
         Flickable { anchors.fill: parent; anchors.margins: 8; clip: true
                     contentHeight: popCol.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
@@ -1351,7 +1402,11 @@ GlassWindow {
                                                   ? Theme.hover
                                                   : "transparent")
                                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                                        GlassIcon { name: "gear"
+                                        // Filter, not gear: gear reads
+                                        // as Settings, and the New
+                                        // Smart Folder row already
+                                        // uses the filter glyph.
+                                        GlassIcon { name: "filter"
                                             anchors.left: parent.left
                                             anchors.leftMargin: 8
                                             anchors.verticalCenter: parent.verticalCenter
@@ -1788,44 +1843,42 @@ GlassWindow {
                         Item { width: parent.width
                                height: Math.max(320, win.height - 230)
                             visible: win.listFor(win.rev).length === 0
-                            Column { anchors.centerIn: parent; spacing: 6
-                                Text { anchors.horizontalCenter: parent.horizontalCenter
-                                       // Long tag/folder names wrap
-                                       // inside the list column
-                                       // instead of overflowing it.
-                                       width: 240; wrapMode: Text.Wrap
-                                       horizontalAlignment: Text.AlignHCenter
-                                       text: win.query.trim().length > 0
-                                             ? qsTr("No matches")
-                                             : win.folder === "Recently Deleted"
-                                               ? qsTr("Nothing deleted")
-                                               : win.folder === "Pinned"
-                                                 ? qsTr("No pinned notes")
-                                                 : win.tagName().length > 0
-                                                   ? qsTr("No notes tagged #%1").arg(win.tagName())
-                                                   : win.smartId().length > 0
-                                                     ? qsTr("No matching notes")
-                                                     : qsTr("No Notes")
-                                       color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.title3 }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter
-                                       width: 240; wrapMode: Text.Wrap
-                                       horizontalAlignment: Text.AlignHCenter
-                                       text: win.query.trim().length > 0
-                                             ? qsTr("Nothing matches “%1”.").arg(win.query)
-                                             : win.folder === "Pinned"
-                                               ? qsTr("Pin a note and it stays at the top here.")
-                                               : win.tagName().length > 0
-                                               ? qsTr("Compose here and the new note carries this tag, or add it under an existing note's title.")
-                                               : win.smartId().length > 0
-                                                 ? qsTr("No note matches %1 yet. Notes appear here on their own as they start to match.")
-                                                       .arg(Notes.describeSmartFolder(win.smartId()))
-                                                 : win.folder === "Recently Deleted"
-                                                   ? qsTr("Deleted notes wait here until restored or erased.")
-                                                   : qsTr("Compose a note and it appears here.")
-                                       color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.callout
-                                       lineHeight: Theme.lineHeightBody } } }
+                            // Same disc+title+detail grammar as
+                            // the editor empty state (was a lone
+                            // muted text pair in this column).
+                            EmptyState { anchors.centerIn: parent
+                                width: 240
+                                icon: win.query.trim().length > 0
+                                      ? "search"
+                                      : win.folder === "Recently Deleted"
+                                      ? "trash"
+                                      : win.folder === "Pinned" ? "star"
+                                      : win.tagName().length > 0 ? "tag"
+                                      : win.smartId().length > 0
+                                      ? "filter" : "note"
+                                title: win.query.trim().length > 0
+                                       ? qsTr("No matches")
+                                       : win.folder === "Recently Deleted"
+                                         ? qsTr("Nothing deleted")
+                                         : win.folder === "Pinned"
+                                           ? qsTr("No pinned notes")
+                                           : win.tagName().length > 0
+                                             ? qsTr("No notes tagged #%1").arg(win.tagName())
+                                             : win.smartId().length > 0
+                                               ? qsTr("No matching notes")
+                                               : qsTr("No Notes")
+                                detail: win.query.trim().length > 0
+                                        ? qsTr("Nothing matches “%1”.").arg(win.query)
+                                        : win.folder === "Pinned"
+                                          ? qsTr("Pin a note and it stays at the top here.")
+                                          : win.tagName().length > 0
+                                          ? qsTr("Compose here and the new note carries this tag, or add it under an existing note's title.")
+                                          : win.smartId().length > 0
+                                            ? qsTr("No note matches %1 yet. Notes appear here on their own as they start to match.")
+                                                  .arg(Notes.describeSmartFolder(win.smartId()))
+                                            : win.folder === "Recently Deleted"
+                                              ? qsTr("Deleted notes wait here until restored or erased.")
+                                              : qsTr("Compose a note and it appears here.") } }
                         Repeater { model: win.listFor(win.rev)
                             Rectangle { id: card; required property var modelData
                                 width: win.viewMode === "gallery"
@@ -2014,11 +2067,17 @@ GlassWindow {
                         Text { width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
-                               text: qsTr("Edited %1  ·  %2  ·  %3 words  ·  %4 characters%5")
+                               text: qsTr("Edited %1  ·  %2  ·  %3  ·  %4%5")
                                    .arg(win.dateLabel(win.selectedNote(win.rev).updated))
                                    .arg(win.selectedNote(win.rev).folder || "")
-                                   .arg(win.wordCount())
-                                   .arg(Notes.plainText(noteBody.text).length)
+                                   .arg(win.wordCount() === 1
+                                        ? qsTr("1 word")
+                                        : qsTr("%1 words")
+                                              .arg(win.wordCount()))
+                                   .arg(Notes.plainText(noteBody.text).length === 1
+                                        ? qsTr("1 character")
+                                        : qsTr("%1 characters").arg(
+                                              Notes.plainText(noteBody.text).length))
                                    .arg(win.saveStatus.length > 0
                                         ? "  ·  " + win.saveStatus
                                         : "  ·  " + qsTr("Autosaves as you type")) }
@@ -2347,12 +2406,21 @@ GlassWindow {
                 : qsTr("Password changed")) } }
 
     // Transient status pill (export/copy/lock confirmations).
+    Rectangle { anchors.fill: toastPill; anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: toastPill.radius + 2; color: Theme.shadowSoft
+                z: 299; visible: toastPill.visible
+                opacity: toastPill.opacity
+                         * (Theme.reduceTransparency ? 0 : 0.55) }
     Rectangle { id: toastPill; z: 300
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: win.toast.length > 0 ? 28 : 12
         width: Math.min(toastText.implicitWidth + 36, parent.width - 80)
-        height: 36; radius: 18
+        // Wrap instead of eliding: long sync/error toasts lost
+        // their tail (the part that says what happened).
+        height: Math.max(36, toastText.implicitHeight + 18)
+        radius: Math.min(18, height / 2)
         color: Theme.panelColor
         Accessible.role: Accessible.Alert
         Accessible.name: win.toast
@@ -2364,7 +2432,7 @@ GlassWindow {
                               easing.type: Easing.OutCubic } }
         Text { id: toastText; anchors.centerIn: parent
                width: parent.width - 36; horizontalAlignment: Text.AlignHCenter
-               elide: Text.ElideRight; text: win.toast
+               wrapMode: Text.Wrap; text: win.toast
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.fontSize } }
     Timer { id: toastTimer; interval: 3200; onTriggered: win.toast = "" }
