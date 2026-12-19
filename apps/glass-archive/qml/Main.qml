@@ -9,7 +9,8 @@ import GlassArchive
 // never overwrites silently — existing destination items pause the
 // extract with their real names listed (Replace / Skip Existing /
 // Cancel). Password-protected zip/7z archives pause for their
-// password (fed to 7z on stdin by the backend, never argv/logged).
+// password (fed to 7z on stdin by the backend, never argv/logged);
+// creating one is offered for Zip (AES-256) and 7z (headers too).
 // Jobs show progress and can be cancelled; failures show the
 // real error. The pre-extract safety/conflict probe is async too
 // (Arc.probing): the window stays responsive, progress counts
@@ -83,6 +84,16 @@ GlassWindow {
     property bool extractNewFolder: true
     property string filter: ""
     property string format: ".zip"
+    property bool encrypt: false
+    // Encryption follows the destination name the user actually
+    // typed, not just the format picker.
+    readonly property bool encryptable: {
+        var t = destPath.text.toLowerCase()
+        return t.endsWith(".zip") || t.endsWith(".7z")
+    }
+    readonly property bool passwordReady: !win.encrypt
+        || (win.encryptable && createPw.text.length > 0
+            && createPw.text === createPw2.text)
     // Status bar grows smoothly when a job starts (no layout jump).
     property real statusH: Arc.busy ? 84 : 56
     Behavior on statusH { NumberAnimation { duration: Theme.springMs
@@ -119,6 +130,31 @@ GlassWindow {
             win.mode = "create"
             Arc.addSources(paths)
         }
+    }
+
+    component PasswordField: Rectangle {
+        id: pf
+        property alias text: pfInput.text
+        property string placeholder: ""
+        property string accessibleName: ""
+        height: 36; radius: Theme.radiusCapsule
+        color: Theme.capsule; border.width: 1
+        border.color: pfInput.activeFocus ? Theme.accent : Theme.hairline
+        TextInput { id: pfInput; anchors.fill: parent
+                    anchors.leftMargin: Theme.space10
+                    anchors.rightMargin: Theme.space10
+                    verticalAlignment: TextInput.AlignVCenter
+                    clip: true; echoMode: TextInput.Password
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.fontSize
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: pf.accessibleName }
+        Text { visible: pfInput.text.length === 0
+               anchors.left: parent.left
+               anchors.leftMargin: Theme.space10
+               anchors.verticalCenter: parent.verticalCenter
+               text: pf.placeholder; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.fontSize }
     }
 
     GlassToolbar {
@@ -373,8 +409,8 @@ GlassWindow {
                     border.width: 1; border.color: Theme.hairline
                     clip: true
                     height: Math.max(90, parent.height - createTitle.height
-                        - addRow.height - formatRow.height - destRow.height
-                        - createNote.height - 74)
+                        - addRow.height - formatRow.height - pwRow.height
+                        - destRow.height - createNote.height - 86)
             ListView { id: sourceList; anchors.fill: parent; clip: true
                        boundsBehavior: Flickable.StopAtBounds
                        model: Arc.sources
@@ -449,6 +485,35 @@ GlassWindow {
                            { label: "Tar.xz", value: ".tar.xz" },
                            { label: "7z", value: ".7z" } ]
                 onChanged: function(v) { win.applyFormat(v) } } }
+        Row { id: pwRow; width: parent.width; spacing: 12
+            Text { text: qsTr("Password-protect"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   anchors.verticalCenter: parent.verticalCenter }
+            GlassToggle { on: win.encrypt
+                          anchors.verticalCenter: parent.verticalCenter
+                          onToggled: v => win.encrypt = v }
+            PasswordField { id: createPw
+                            visible: win.encrypt
+                            width: 190
+                            anchors.verticalCenter: parent.verticalCenter
+                            placeholder: qsTr("Password")
+                            accessibleName: qsTr("New archive password") }
+            PasswordField { id: createPw2
+                            visible: win.encrypt
+                            width: 190
+                            anchors.verticalCenter: parent.verticalCenter
+                            placeholder: qsTr("Confirm password")
+                            accessibleName: qsTr("Confirm new archive password") }
+            Text { visible: win.encrypt
+                   anchors.verticalCenter: parent.verticalCenter
+                   color: Theme.danger; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: !win.encryptable
+                         ? qsTr("Zip or 7z only — tar cannot be encrypted.")
+                         : createPw.text.length > 0
+                           && createPw2.text.length > 0
+                           && createPw.text !== createPw2.text
+                           ? qsTr("Passwords do not match.") : "" } }
         Row { id: destRow; width: parent.width; spacing: 8
             GlassTextField { id: destPath; width: parent.width - 176; height: 36
                              text: "~/Documents/archive.zip"
@@ -456,9 +521,15 @@ GlassWindow {
                              anchors.verticalCenter: parent.verticalCenter }
             GlassButton { label: qsTr("Create Archive"); primary: true
                           enabled: !Arc.busy && Arc.sources.length > 0
+                                   && win.passwordReady
                                    && !Arc.destinationExists(destPath.text)
                           anchors.verticalCenter: parent.verticalCenter
-                          onClicked: Arc.createFromSources(destPath.text) } }
+                          onClicked: {
+                              Arc.createFromSources(
+                                  destPath.text,
+                                  win.encrypt ? createPw.text : "")
+                              createPw.text = ""; createPw2.text = ""
+                          } } }
         Text { id: createNote; width: parent.width; wrapMode: Text.Wrap
                color: Arc.destinationExists(destPath.text)
                       ? Theme.danger : Theme.muted
@@ -466,7 +537,11 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.callout
                text: Arc.destinationExists(destPath.text)
                    ? qsTr("That file already exists — pick a new name. Create never overwrites.")
-                   : qsTr("An existing file is never overwritten. Password-protected archives are not supported.") } }
+                   : win.encrypt
+                       ? (destPath.text.toLowerCase().endsWith(".7z")
+                          ? qsTr("7z encrypts the contents and the file names. Keep the password safe — it cannot be recovered.")
+                          : qsTr("Zip encrypts the contents (AES-256); file names stay visible. Keep the password safe — it cannot be recovered."))
+                       : qsTr("An existing file is never overwritten.") } }
 
     // ---- Status / progress ----
     Item { anchors.left: parent.left; anchors.right: parent.right
