@@ -791,7 +791,7 @@ Window {
                                     Keys.onEnterPressed:
                                         grip.activate() // keypad
                                     Rectangle { anchors.fill: parent
-                                        radius: 8; color: "transparent"
+                                        radius: Theme.radiusSmall; color: "transparent"
                                         border.color: Theme.focusRing
                                         border.width: 2
                                         visible: grip.activeFocus }
