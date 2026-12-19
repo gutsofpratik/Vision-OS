@@ -3,7 +3,7 @@
 macOS-first: unified toolbar + traffic lights, 13px chrome density,
 glass chrome via `glass-ui`, original icon (owned by icon team).
 
-- **Offline dictionary**: 717 hand-authored entries (words + phrases)
+- **Offline dictionary**: 839 hand-authored entries (words + phrases)
   across English / Hindi / Marathi. Longest-phrase matching first
   ("good morning", "how are you", "i do not understand"), then word by
   word. This is dictionary lookup, **not** sentence machine translation —
@@ -398,3 +398,53 @@ counts, text/dictionary stats, detection, fuzzy suggest,
 glossary added/updated, TSV+text list round trip and
 no-duplicate re-import, undo clear, pane font clamp/persist,
 flashcard hard/reset).
+
+Depth batch 4 (Dec 19, 2026): dictionary 717 → 839 entries
+(possessive pronouns mine/yours/his/hers/ours/theirs, negation
+words nothing/nobody/nowhere, question phrases, time-of-day
+dawn/noon/midnight/tonight/this morning/last night, weather,
+body, shapes, currency cash/coin/discount/salary/tax/loan,
+travel/emergency phrases, common verbs) and three new
+phrasebook categories (Questions/Weather/Body, fourteen total,
+every phrase harness-checked en→hi and en→mr). **Numbers
+21–99 are now exact stored forms** in Hindi and Marathi
+(पच्चीस/पंचवीस, निन्यानवे/नव्व्याण्णव); beyond the table
+(101, Hindi/Marathi 250) still returns unknown, and money
+composes minor units (₹5.50 → पाँच रुपये पचास पैसे). Irregular
+English forms match via root, marked derived (went→go,
+better→good, feet→foot), plus -ier/-iest/-ily stems
+(happier/happiest/happily→happy). **Stored grammar tables**:
+verb forms (base/past/participle/-ing/third, 40 verbs) and
+adjective comparative/superlative (22 adjectives) shown as
+chips for a single English word, past forms resolving to
+their base; unlisted words return nothing. **Negation
+helper**: a source containing not/no/never/n't, नहीं/मत or
+नाही/नको shows the target language's stored negation words —
+the sentence is never rewritten. Possessive-pronoun table
+API. Devanagari spelling folds: nukta (क़िताब→किताब),
+explicit-nasal vs anusvara (हिन्दी→हिंदी), chandrabindu and
+zero-width joiners match the stored entry (exact form wins,
+stored form shown back); a danda glued to the next word
+(नमस्ते।दोस्त) splits, becomes a full stop in English output
+and capitalises the next word; Hindi/Marathi results get
+danda punctuation spacing. Flashcards gain a **day streak**
+(current + best, persisted, stale streaks report 0), review
+count/accuracy/box distribution in stats, and **TSV export**
+(Tools, Ctrl+Shift+E). `textStats` adds paragraphs,
+characters-without-spaces and a reading-time estimate
+(180 wpm, labelled ~ in the pane counter). Copy-result with
+Devanagari digits from Tools. Still missing: sentence MT,
+live camera capture; detection is a dictionary heuristic,
+not a language model; number forms stop where the table
+does; grammar tables cover listed words only. Harness:
+tests/run-translate-test.sh now 283 checks (24 new:
+dictionary/possessives, weather/question phrases, irregular
+and -ier stems, verb/adjective tables and refusals,
+negation en/mr/none, 14-category phrasebook completeness,
+nukta/anusvara folds, glued danda, paise money, reading
+stats, digit conversion, flashcard streak/stats/TSV/
+persistence; the 25-is-unknown and 11-category checks were
+updated for the exact number table and new categories) —
+PASS 283/283 here; qmllint shows only the unresolved-GlassUI
+module class present when the module is not built locally.
+Live window/keyboard traversal in a real session still owed.

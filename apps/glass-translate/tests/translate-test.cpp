@@ -937,7 +937,7 @@ int main(int argc, char** argv) {
           "i do not speak hindi in Marathi");
     {
         const QVariantList cats = b.phrasebookCategories().toList();
-        bool allKnown = cats.size() == 11;
+        bool allKnown = cats.size() == 14;
         int phraseTotal = 0;
         for (const QVariant& c : cats) {
             for (const QString& phrase
@@ -1000,10 +1000,15 @@ int main(int argc, char** argv) {
     check(num(10000, "en").value("word").toString()
               == QStringLiteral("ten thousand"),
           "numberWord: ten thousand");
-    check(!num(25, "hi").value("known").toBool()
-              && !num(-25, "hi").value("known").toBool()
+    check(num(25, "hi").value("word").toString()
+                  == QString::fromUtf8("पच्चीस")
+              && num(25, "mr").value("word").toString()
+                     == QString::fromUtf8("पंचवीस")
+              && num(99, "mr").value("known").toBool()
+              && !num(101, "hi").value("known").toBool()
+              && !num(250, "mr").value("known").toBool()
               && !num(5, "fr").value("known").toBool(),
-          "numberWord: unknown forms are not invented");
+          "numberWord: exact 21-99 table, beyond it not invented");
     r = tr(b, "5 books", "en", "mr");
     check(r.value("numberWords").toList().size() == 1
               && r.value("numberWords").toList().first().toMap()
@@ -1407,7 +1412,7 @@ int main(int argc, char** argv) {
 
     // ---- Depth batch 3 ----
     check(b.entryCount() >= 700, "dictionary grew past 700 entries");
-    check(b.phrasebookCategories().toList().size() == 11,
+    check(b.phrasebookCategories().toList().size() == 14,
           "phrasebook has Home and Work categories");
     r = tr(b, "open the window", "en", "mr");
     check(r.value("known").toInt() == r.value("total").toInt()
@@ -1653,6 +1658,158 @@ int main(int argc, char** argv) {
         check(stats.value("due").toInt()
                   == stats.value("total").toInt(),
               "reset flashcards makes all due again");
+    }
+    // Depth batch 4: dictionary growth, irregular forms,
+    // grammar tables, possessives, negation, phrasebook
+    // categories, Devanagari folds, danda handling, money
+    // minor units, flashcard streak/TSV, reading stats, digits.
+    {
+        check(b.entryCount() >= 839,
+              "dictionary grew past 839 entries");
+        r = tr(b, "mine yours theirs", "en", "mr");
+        check(r.value("known").toInt() == 3,
+              "possessive pronouns are entries");
+        check(b.possessiveTable().toList().size() == 8,
+              "possessive table has 8 rows");
+        r = tr(b, "it is raining tonight", "en", "hi");
+        check(r.value("known").toInt() == r.value("total").toInt(),
+              "weather + time-of-day phrases known");
+        r = tr(b, "what is this", "en", "mr");
+        check(r.value("known").toInt() == 1
+                  && r.value("result").toString()
+                         == QString::fromUtf8("हे काय आहे"),
+              "question phrase glossed as one entry");
+        // Irregular past/comparative/plural via root, derived.
+        r = tr(b, "went better feet", "en", "hi");
+        check(r.value("known").toInt() == 3
+                  && r.value("derived").toInt() == 3,
+              "went/better/feet match via irregular roots");
+        r = tr(b, "happier happiest happily", "en", "hi");
+        check(r.value("known").toInt() == 3
+                  && r.value("derived").toInt() == 3,
+              "-ier/-iest/-ily stems match happy");
+        const QVariantMap vf =
+            b.verbForms(QStringLiteral("went")).toMap();
+        check(vf.value("known").toBool()
+                  && vf.value("base").toString()
+                         == QStringLiteral("go")
+                  && vf.value("past").toString()
+                         == QStringLiteral("went")
+                  && !vf.value("hi").toString().isEmpty(),
+              "verbForms resolves went to go with gloss");
+        check(!b.verbForms(QStringLiteral("zqxverb"))
+                   .toMap().value("known").toBool(),
+              "verbForms invents nothing for unlisted verbs");
+        const QVariantMap af =
+            b.adjectiveForms(QStringLiteral("good")).toMap();
+        check(af.value("comparative").toString()
+                      == QStringLiteral("better")
+                  && af.value("superlative").toString()
+                         == QStringLiteral("best"),
+              "adjectiveForms good/better/best");
+        check(b.adjectiveForms(QStringLiteral("worse"))
+                      .toMap().value("base").toString()
+                  == QStringLiteral("bad"),
+              "adjectiveForms resolves worse to bad");
+        // Negation helper.
+        const QVariantMap neg = b.negationInfo(
+            QStringLiteral("I do not know"), QStringLiteral("en"),
+            QStringLiteral("mr")).toMap();
+        check(neg.value("negated").toBool()
+                  && neg.value("markers").toStringList()
+                         .contains(QStringLiteral("not"))
+                  && neg.value("words").toList().size() == 6,
+              "negationInfo finds not, lists Marathi words");
+        check(!b.negationInfo(QStringLiteral("I know"),
+                              QStringLiteral("en"),
+                              QStringLiteral("hi"))
+                   .toMap().value("negated").toBool(),
+              "negationInfo stays quiet without a marker");
+        check(b.negationInfo(QString::fromUtf8("मला समजत नाही"),
+                             QStringLiteral("mr"),
+                             QStringLiteral("en"))
+                  .toMap().value("negated").toBool(),
+              "negationInfo finds Marathi नाही");
+        // Phrasebook categories: every phrase fully known.
+        bool catsOk = true;
+        int catCount = 0;
+        for (const QVariant& c :
+             b.phrasebookCategories().toList()) {
+            ++catCount;
+            for (const QString& p :
+                 c.toMap().value("phrases").toStringList()) {
+                const QVariantMap hi = tr(
+                    b, p.toUtf8().constData(), "en", "hi");
+                const QVariantMap mr = tr(
+                    b, p.toUtf8().constData(), "en", "mr");
+                if (hi.value("known").toInt()
+                        != hi.value("total").toInt()
+                    || mr.value("known").toInt()
+                           != mr.value("total").toInt())
+                    catsOk = false;
+            }
+        }
+        check(catsOk && catCount >= 14,
+              "14 phrasebook categories, all phrases known");
+        // Devanagari folds: nukta and explicit-nasal spellings.
+        r = tr(b, "क़िताब", "hi", "en");
+        check(r.value("known").toInt() == 1,
+              "nukta spelling क़िताब matches किताब");
+        r = tr(b, "हिन्दी", "hi", "en");
+        check(r.value("known").toInt() == 1
+                  && r.value("result").toString()
+                         .contains(QStringLiteral("Hindi"),
+                                   Qt::CaseInsensitive),
+              "हिन्दी matches हिंदी entry");
+        // Danda glued to next word; English output full stop.
+        r = tr(b, "नमस्ते।दोस्त", "hi", "en");
+        check(r.value("known").toInt() == 2
+                  && r.value("result").toString()
+                         .contains(QLatin1Char('.')),
+              "glued danda splits, becomes full stop");
+        // Money minor units.
+        r = tr(b, "₹5.50", "en", "hi");
+        check(r.value("numberWords").toList().size() == 1
+                  && r.value("numberWords").toList().first()
+                         .toMap().value("word").toString()
+                         .contains(QString::fromUtf8("पैसे")),
+              "rupee paise spoken form composes");
+        // Reading stats + digit conversion.
+        const QVariantMap st = b.textStats(
+            QStringLiteral("one two three\n\nfour five")).toMap();
+        check(st.value("paragraphs").toInt() == 2
+                  && st.value("readingSeconds").toInt() >= 1
+                  && st.value("charactersNoSpaces").toInt()
+                         < st.value("characters").toInt(),
+              "textStats paragraphs/reading/no-spaces");
+        check(b.convertDigits(QStringLiteral("room 101"), true)
+                      == QString::fromUtf8("room १०१")
+                  && b.convertDigits(
+                         QString::fromUtf8("१०१"), false)
+                         == QStringLiteral("101"),
+              "digit conversion both ways");
+        // Flashcard streak/stats/TSV export.
+        b.toggleFavourite(QStringLiteral("zqx streak"),
+                          QString::fromUtf8("झलक"),
+                          QStringLiteral("en"),
+                          QStringLiteral("hi"));
+        b.gradeFlashcard(QStringLiteral("zqx streak"),
+                         QStringLiteral("en"),
+                         QStringLiteral("hi"), true);
+        const QVariantMap fs = b.flashcardStats().toMap();
+        check(fs.value("streak").toInt() >= 1
+                  && fs.value("bestStreak").toInt() >= 1
+                  && fs.value("reviews").toInt() >= 1
+                  && fs.value("boxes").toList().size() == 6,
+              "flashcard streak/reviews/boxes in stats");
+        const QString tsv = b.exportFlashcards();
+        check(tsv.contains(QStringLiteral("zqx streak"))
+                  && tsv.contains(QLatin1Char('\t')),
+              "flashcards export as TSV");
+        TranslateBackend b3;
+        check(b3.flashcardStats().toMap()
+                      .value("streak").toInt() >= 1,
+              "flashcard streak persists across instances");
     }
     b.clearHistory(); b.clearFavourites(); b.clearGlossary();
 

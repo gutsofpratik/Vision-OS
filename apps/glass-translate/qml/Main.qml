@@ -165,6 +165,8 @@ GlassWindow {
     property var unknowns: [] // deduplicated unknown words + counts
     property var wordDay: ({}) // deterministic word of the day
     property var practice: ({}) // shuffled entry for practice
+    property var grammar: ({}) // stored verb/adjective forms, 1 word
+    property var negation: ({}) // negation markers + target words
     property real swapRot: 0 // swap disc spins a half-turn per swap
     readonly property var langOptions: [
         { label: qsTr("English"), value: "en" },
@@ -189,6 +191,21 @@ GlassWindow {
         var trimmed = input.text.trim()
         win.example = trimmed.length > 0 && trimmed.indexOf(" ") < 0
             ? Translator.exampleFor(trimmed) : ({})
+        // Stored grammar forms for a single English word (verb
+        // table first, then adjective comparative/superlative).
+        win.grammar = ({})
+        if (win.fromLang === "en" && trimmed.length > 0
+                && trimmed.indexOf(" ") < 0) {
+            var vf = Translator.verbForms(trimmed)
+            if (vf.known) win.grammar = vf
+            else {
+                var af = Translator.adjectiveForms(trimmed)
+                if (af.known) win.grammar = af
+            }
+        }
+        win.negation = Translator.negationInfo(input.text,
+                                               win.fromLang,
+                                               win.toLang)
         var all = Translator.translateAll(input.text, win.fromLang)
         win.alsoOther = ({})
         for (var a = 0; a < all.length; ++a)
@@ -696,7 +713,10 @@ GlassWindow {
                                            text: { var st = Translator.textStats(input.text)
                                                    return qsTr("%1 characters · %2 words · %3 sentence(s)")
                                                        .arg(st.characters).arg(st.words)
-                                                       .arg(st.sentences) }
+                                                       .arg(st.sentences)
+                                                       + (st.words >= 30
+                                                          ? qsTr(" · ~%1s read").arg(st.readingSeconds)
+                                                          : "") }
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.subhead
                                            height: 30
@@ -984,6 +1004,57 @@ GlassWindow {
                                    win.persistPair()
                                    input.text = win.example.en
                                    win.run(); input.forceActiveFocus() } } }
+                    // Stored grammar forms for a single word:
+                    // verb base/past/participle/-ing/third or
+                    // adjective comparative/superlative. Tap a
+                    // form to translate it.
+                    Flow { width: parent.width; spacing: 8
+                           visible: win.grammar.known === true
+                        Text { text: win.grammar.past !== undefined
+                                     ? qsTr("Verb forms")
+                                     : qsTr("Adjective forms")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               height: 30
+                               verticalAlignment: Text.AlignVCenter }
+                        Repeater { model: win.grammar.past !== undefined
+                                ? [win.grammar.base, win.grammar.past,
+                                   win.grammar.participle,
+                                   win.grammar.ing, win.grammar.third]
+                                : [win.grammar.base,
+                                   win.grammar.comparative,
+                                   win.grammar.superlative]
+                            Chip { required property string modelData
+                                   label: modelData
+                                   sub: modelData === win.grammar.base
+                                        ? (win.toLang === "mr"
+                                           ? win.grammar.mr
+                                           : win.grammar.hi) : ""
+                                   Accessible.description: qsTr("%1. Press to translate it.").arg(modelData)
+                                   onTapped: { input.text = modelData
+                                               win.run()
+                                               input.forceActiveFocus() } } } }
+                    // Negation helper: the source contains a
+                    // negation marker; the target words are the
+                    // stored dictionary forms (tap to copy). The
+                    // sentence itself is never rewritten.
+                    Flow { width: parent.width; spacing: 8
+                           visible: win.negation.negated === true
+                        Text { text: qsTr("Negation (%1) in %2")
+                                     .arg((win.negation.markers || []).join(", "))
+                                     .arg(win.langName(win.toLang))
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               height: 30
+                               verticalAlignment: Text.AlignVCenter }
+                        Repeater { model: win.negation.words || []
+                            Chip { required property var modelData
+                                   label: modelData.form
+                                   sub: modelData.en
+                                        + (modelData.roman
+                                           ? " · " + modelData.roman : "")
+                                   Accessible.description: qsTr("%1 means %2. Press to copy.").arg(modelData.form).arg(modelData.en)
+                                   onTapped: Translator.copyText(modelData.form) } } }
                     // The third language too, from translateAll:
                     // tap to make it the target.
                     Flow { width: parent.width; spacing: 8
@@ -1059,6 +1130,18 @@ GlassWindow {
                                 onClicked: win.openExport(
                                     Translator.exportList("favourites"),
                                     "translate-favourites.txt") }
+                            GlassButton { label: qsTr("Export flashcards…")
+                                enabled: Translator.favourites.length > 0
+                                onClicked: win.openExport(
+                                    Translator.exportFlashcards(),
+                                    "translate-flashcards.tsv") }
+                            GlassButton {
+                                label: qsTr("Copy result, Devanagari digits")
+                                visible: win.toLang !== "en"
+                                         && /[0-9]/.test(win.result)
+                                onClicked: Translator.copyText(
+                                    Translator.convertDigits(
+                                        win.result, true)) }
                             GlassButton {
                                 label: qsTr("Flashcards (%1 due)")
                                     .arg(Translator.flashcardStats().due)
@@ -1079,10 +1162,17 @@ GlassWindow {
                                visible: !win.flashActive
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
-                               text: qsTr("%1 favourite(s), %2 due for review, %3 learned. Start from Tools or View ▸ Flashcards.")
-                                   .arg(Translator.flashcardStats().total)
-                                   .arg(Translator.flashcardStats().due)
-                                   .arg(Translator.flashcardStats().learned) }
+                               text: { var fs = Translator.flashcardStats()
+                                       return qsTr("%1 favourite(s), %2 due for review, %3 learned. Start from Tools or View ▸ Flashcards.")
+                                           .arg(fs.total).arg(fs.due)
+                                           .arg(fs.learned)
+                                           + (fs.reviews > 0
+                                              ? qsTr(" %1 reviews, %2% known, streak %3 day(s) (best %4).")
+                                                    .arg(fs.reviews)
+                                                    .arg(fs.accuracy)
+                                                    .arg(fs.streak)
+                                                    .arg(fs.bestStreak)
+                                              : "") } }
                         Column { width: parent.width; spacing: 8
                                  visible: win.flashActive
                                           && win.flashIndex < win.flashQueue.length
@@ -1619,6 +1709,10 @@ GlassWindow {
                                 Translator.paneFontSize - 2) }
     Shortcut { sequence: "Ctrl+Z"
                onActivated: Translator.undoClear() }
+    Shortcut { sequence: "Ctrl+Shift+E"
+               onActivated: win.openExport(
+                   Translator.exportFlashcards(),
+                   "translate-flashcards.tsv") }
     Shortcut { sequence: "Ctrl+E"
                onActivated: win.openExport(
                    Translator.exportList("favourites"),

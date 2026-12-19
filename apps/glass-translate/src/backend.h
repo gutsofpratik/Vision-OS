@@ -272,6 +272,30 @@ public:
     Q_INVOKABLE QVariant exampleFor(const QString& word) const;
     Q_INVOKABLE QVariant alternativesFor(const QString& word,
                                          const QString& lang) const;
+    // Stored grammar tables: verb forms (base/past/participle/
+    // -ing/third) and adjective comparative/superlative for
+    // listed words only, with the dictionary gloss of the base.
+    // A past form resolves to its base (went -> go); anything
+    // unlisted returns {known:false} — forms are never generated.
+    Q_INVOKABLE QVariant verbForms(const QString& word) const;
+    Q_INVOKABLE QVariant adjectiveForms(const QString& word) const;
+    // Possessive pronouns (my/mine/your/yours/his/hers/ours/
+    // theirs) from stored entries: [{en,hi,roman,mr,mrRoman}].
+    Q_INVOKABLE QVariant possessiveTable() const;
+    // Negation helper: detects stored negation markers in the
+    // source (not/no/never/n't, नहीं/मत, नाही/नको) and lists the
+    // target language's stored negation words. The sentence is
+    // never rewritten — dictionary lookup stays word by word.
+    Q_INVOKABLE QVariant negationInfo(const QString& text,
+                                      const QString& from,
+                                      const QString& to) const;
+    // Flashcards as TSV (source, target, from, to, box, due ISO,
+    // seen, known, hard) for export.
+    Q_INVOKABLE QString exportFlashcards() const;
+    // Convert ASCII digits to Devanagari digits (०-९) or back;
+    // every other character is untouched.
+    Q_INVOKABLE QString convertDigits(const QString& text,
+                                      bool toDevanagari) const;
     bool speechAvailable() const;
     bool speaking() const;
     QString speakingSide() const { return m_speakingSide; }
@@ -350,6 +374,9 @@ private:
     QString m_lastCopied;       // suppress watch echo of own copies
     QString m_lastClipboard;    // last text the watch reported
     QVariantMap m_flashcards;   // key -> {box,due,seen,known}
+    int m_flashStreak = 0;      // consecutive grading days
+    int m_flashBestStreak = 0;
+    QString m_flashLastDay;     // ISO date of last grade
     QProcess* m_speech = nullptr;
     QString m_speechTool;       // executable path of m_speech
     QString m_speakingSide;
@@ -363,6 +390,7 @@ private:
     QString m_dictationLang;
     QString m_dictationWav;
     bool m_dictationStopping = false; // our stop, then transcribe
+    void noteFlashGrade(); // streak bookkeeping, once per day
     void setDictationState(const QString& state);
     void endDictation(const QString& error); // idle + cleanup
     void transcribeDictation();

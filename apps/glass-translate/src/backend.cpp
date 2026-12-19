@@ -747,6 +747,128 @@ hurry up|जल्दी कीजिए|jaldee keejiye|लवकर करा|l
 go there|वहाँ जाइए|vahaan jaaiye|तिकडे जा|tikde jaa
 sit down|बैठ जाइए|baith jaaiye|बसा|basaa
 stand here|यहाँ खड़े रहिए|yahaan khade rahiye|इथे उभे राहा|ithe ubhe raahaa
+mine|मेरा|mera|माझा|maazaa
+yours|तुम्हारा|tumhaara|तुझा|tujhaa
+his|उसका|uska|त्याचा|tyaachaa
+hers|उसकी|uski|तिचा|tichaa
+ours|हमारा|hamaara|आमचा|aamchaa
+theirs|उनका|unka|त्यांचा|tyaanchaa
+nothing|कुछ नहीं|kuchh nahin|काही नाही|kaahi naahi
+nobody|कोई नहीं|koi nahin|कोणी नाही|koni naahi
+nowhere|कहीं नहीं|kaheen nahin|कुठेही नाही|kuthehi naahi
+do not worry|चिंता मत करो|chinta mat karo|काळजी करू नका|kaalji karu nakaa
+what is this|यह क्या है|yah kya hai|हे काय आहे|he kaay aahe
+who is that|वह कौन है|vah kaun hai|तो कोण आहे|to kon aahe
+when will you come|तुम कब आओगे|tum kab aaoge|तू कधी येशील|tu kadhi yesheel
+why not|क्यों नहीं|kyon nahin|का नाही|kaa naahi
+how do you say|कैसे कहते हैं|kaise kehte hain|कसं म्हणतात|kasa mhantaat
+which one|कौन सा|kaun sa|कोणता|kontaa
+whose is this|यह किसका है|yah kiska hai|हे कोणाचं आहे|he konaacha aahe
+how old are you|आपकी उम्र क्या है|aapki umr kya hai|तुमचं वय काय आहे|tumcha vay kaay aahe
+dawn|भोर|bhor|पहाट|pahaat
+noon|दोपहर|dopahar|दुपार|dupaar
+midnight|आधी रात|aadhi raat|मध्यरात्र|madhyaraatra
+tonight|आज रात|aaj raat|आज रात्री|aaj raatri
+this morning|आज सुबह|aaj subah|आज सकाळी|aaj sakaali
+this evening|आज शाम|aaj shaam|आज संध्याकाळी|aaj sandhyakaali
+last night|कल रात|kal raat|काल रात्री|kaal raatri
+next month|अगले महीने|agle mahine|पुढच्या महिन्यात|pudhchya mahinyaat
+last year|पिछले साल|pichhle saal|गेल्या वर्षी|gelyaa varshee
+every day|हर दिन|har din|रोज|roj
+weekend|सप्ताहांत|saptahaant|आठवड्याचा शेवट|aathvadyaachaa shevat
+it is raining|बारिश हो रही है|baarish ho rahi hai|पाऊस पडत आहे|paaus padat aahe
+it is hot|गर्मी है|garmi hai|गरम आहे|garam aahe
+it is cold|ठंड है|thand hai|थंड आहे|thand aahe
+cloudy|बादल छाए हैं|baadal chhaaye hain|ढगाळ आहे|dhagaal aahe
+sunny|धूप है|dhoop hai|ऊन आहे|oon aahe
+windy|हवा तेज़ है|hava tez hai|वारा जोरात आहे|vaaraa joraat aahe
+foggy|कोहरा है|kohra hai|धुकं आहे|dhuka aahe
+umbrella|छाता|chhaata|छत्री|chhatri
+season|मौसम|mausam|हवामान|havaamaan
+temperature|तापमान|taapmaan||
+humidity|नमी|nami|आर्द्रता|aardrataa
+flood|बाढ़|baadh|पूर|poor
+drought|सूखा|sookha|दुष्काळ|dushkaal
+nose|नाक|naak||
+ear|कान|kaan||
+mouth|मुँह|munh|तोंड|tond
+hair|बाल|baal|केस|kes
+leg|टाँग|taang|पाय|paay
+foot|पैर|pair|पाय|paay
+arm|बाँह|baanh|हात|haat
+finger|उँगली|ungli|बोट|bot
+neck|गर्दन|gardan|मान|maan
+shoulder|कंधा|kandha|खांदा|khaandaa
+knee|घुटना|ghutna|गुडघा|gudghaa
+chest|छाती|chhaati||
+tooth|दाँत|daant||
+tongue|जीभ|jeebh||
+skin|त्वचा|tvacha||
+bone|हड्डी|haddi|हाड|haad
+back|पीठ|peeth|पाठ|paath
+face|चेहरा|chehra|चेहरा|chehraa
+lip|होंठ|honth|ओठ|oth
+cheek|गाल|gaal||
+forehead|माथा|maatha|कपाळ|kapaal
+circle|वृत्त|vritt|वर्तुळ|vartul
+square|वर्ग|varg|चौकोन|chaukon
+triangle|त्रिकोण|trikon|त्रिकोण|trikon
+rectangle|आयत|aayat||
+line|रेखा|rekha|रेषा|reshaa
+shape|आकार|aakaar||
+round|गोल|gol||
+golden|सुनहरा|sunehra|सोनेरी|soneri
+light blue|हल्का नीला|halka neela|फिकट निळा|phikat nilaa
+dark green|गहरा हरा|gehra hara|गडद हिरवा|gadad hiravaa
+cent|सेंट|sent||
+yen|येन|yen||
+cash|नकद|nakad|रोख|rokh
+coin|सिक्का|sikka|नाणं|naana
+banknote|नोट|not||
+change money|छुट्टे|chhutte|सुट्टे|sutte
+discount|छूट|chhoot|सूट|soot
+free of charge|मुफ़्त|muft|मोफत|mophat
+salary|वेतन|vetan|पगार|pagaar
+tax|कर|kar||
+loan|कर्ज़|karz|कर्ज|karj
+account|खाता|khaata|खातं|khaata
+call a doctor|डॉक्टर को बुलाइए|doctor ko bulaaiye|डॉक्टरला बोलवा|doctorlaa bolvaa
+i need water|मुझे पानी चाहिए|mujhe paani chaahiye|मला पाणी हवं आहे|malaa paani hava aahe
+where is the hospital|अस्पताल कहाँ है|aspataal kahaan hai|रुग्णालय कुठे आहे|rugnaalaya kuthe aahe
+i am allergic|मुझे एलर्जी है|mujhe allergy hai|मला ऍलर्जी आहे|malaa allergy aahe
+danger|खतरा|khatra|धोका|dhokaa
+exit|निकास|nikaas|बाहेरचा रस्ता|baaherchaa rastaa
+entrance|प्रवेश|pravesh||
+floor|मंज़िल|manzil|मजला|majlaa
+stairs|सीढ़ियाँ|seedhiyaan|जिना|jinaa
+lift|लिफ्ट|lift||
+reservation|आरक्षण|aarakshan||
+one way|एक तरफ़ा|ek tarfa|एकेरी|ekeri
+return ticket|वापसी टिकट|vaapsi ticket|परतीचं तिकीट|particha tikit
+begin|शुरू करना|shuru karna|सुरू करणे|suru karne
+arrive|पहुँचना|pahunchna|पोहोचणे|pohochne
+leave|छोड़ना|chhodna|सोडणे|sodne
+return|लौटना|lautna|परतणे|paratne
+meet|मिलना|milna|भेटणे|bhetne
+call|बुलाना|bulaana|बोलावणे|bolaavne
+send|भेजना|bhejna|पाठवणे|paathavne
+receive|पाना|paana|मिळणे|milne
+pay|भुगतान करना|bhugtaan karna|पैसे देणे|paise dene
+choose|चुनना|chunna|निवडणे|nivadne
+try|कोशिश करना|koshish karna|प्रयत्न करणे|prayatna karne
+happen|होना|hona|होणे|hone
+become|बनना|banna|होणे|hone
+make|बनाना|banaana|बनवणे|banavne
+say|कहना|kehna|म्हणणे|mhanne
+feel|महसूस करना|mehsoos karna|वाटणे|vaatne
+uncle|चाचा|chaacha|काका|kaakaa
+aunt|बुआ|bua|आत्या|aatyaa
+grandfather|दादा|daada|आजोबा|aajobaa
+grandmother|दादी|daadi|आजी|aaji
+festival|त्योहार|tyohaar|सण|san
+holiday|छुट्टी|chhutti|सुट्टी|sutti
+wedding|शादी|shaadi|लग्न|lagna
+birthday|जन्मदिन|janmadin|वाढदिवस|vaadhdivas
 )DICT");
         for (const QString& line : raw.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
             QStringList p = line.split(QLatin1Char('|'));
@@ -771,6 +893,40 @@ QString romanOf(const Entry& e, const QString& lang) {
     if (lang == QStringLiteral("hi")) return e.roman;
     return QString();
 }
+// Devanagari spelling variants that mean the same word: nukta
+// (क़िताब typed for किताब), anusvara vs explicit nasal (हिन्दी for
+// हिंदी), chandrabindu, and zero-width joiners from IMEs. Lookup
+// tries the typed form first, then these folds; the stored form
+// is what gets shown back, never the folded one.
+QString foldDevanagari(QString text) {
+    text = text.normalized(QString::NormalizationForm_D);
+    QString out;
+    for (QChar c : text) {
+        const ushort u = c.unicode();
+        if (u == 0x200C || u == 0x200D) continue; // ZWNJ/ZWJ
+        if (u == 0x093C) continue; // nukta
+        if (u == 0x0901 || u == 0x0902) continue; // chandrabindu/anusvara
+        if (u == 0x094D && !out.isEmpty()
+            && (out.back().unicode() == 0x0928
+                || out.back().unicode() == 0x092E)) {
+            out.chop(1); // हिन्दी -> हिदी, matching हिंदी folded
+            continue;
+        }
+        out += c;
+    }
+    return out.normalized(QString::NormalizationForm_C);
+}
+// Exact key first, then the Devanagari fold of the key against
+// folded index keys (indexFor stores both). -1 when absent.
+int lookupFolded(const QHash<QString, int>& idx,
+                 const QString& key) {
+    auto it = idx.constFind(key);
+    if (it != idx.constEnd()) return it.value();
+    const QString folded = foldDevanagari(key);
+    if (folded == key) return -1;
+    it = idx.constFind(QStringLiteral("\x01") + folded);
+    return it == idx.constEnd() ? -1 : it.value();
+}
 // Lookup maps per source language. English keys are lower-case phrases;
 // hi/mr keys are Devanagari, and romanised spellings are accepted too
 // (first entry wins so "kal" -> tomorrow/yesterday stays deterministic:
@@ -784,6 +940,11 @@ const QHash<QString, int>& indexFor(const QString& lang) {
     for (int i = 0; i < list.size(); ++i) {
         QString key = field(list[i], lang).toLower();
         if (!m.contains(key)) m.insert(key, i);
+        if (lang != QStringLiteral("en")) {
+            const QString folded =
+                QStringLiteral("\x01") + foldDevanagari(key);
+            if (!m.contains(folded)) m.insert(folded, i);
+        }
         if (lang != QStringLiteral("en")) {
             QString r = romanOf(list[i], lang).toLower();
             if (!r.isEmpty() && !m.contains(r)) m.insert(r, i);
@@ -903,6 +1064,12 @@ QStringList stemCandidates(const QString& w) {
         add(w.left(w.size() - 4)); // careless -> care
     if (w.endsWith(QStringLiteral("able")))
         add(w.left(w.size() - 4)); // readable -> read
+    if (w.endsWith(QStringLiteral("iest")))
+        add(w.left(w.size() - 4) + QLatin1Char('y')); // happiest
+    else if (w.endsWith(QStringLiteral("ier")))
+        add(w.left(w.size() - 3) + QLatin1Char('y')); // happier
+    if (w.endsWith(QStringLiteral("ily")))
+        add(w.left(w.size() - 3) + QLatin1Char('y')); // happily
     if (w.endsWith(QStringLiteral("ies"))) add(w.left(w.size() - 3) + QLatin1Char('y'));
     if (w.endsWith(QStringLiteral("ied"))) add(w.left(w.size() - 3) + QLatin1Char('y'));
     if (w.endsWith(QStringLiteral("ing"))) {
@@ -928,6 +1095,50 @@ QStringList stemCandidates(const QString& w) {
         && !w.endsWith(QStringLiteral("ss")))
         add(w.left(w.size() - 1));
     return out;
+}
+// Irregular English forms whose root the dictionary contains:
+// went -> go, better -> good, feet -> foot. The match is flagged
+// derived and glossed with the root, exactly like regular stems —
+// no Hindi/Marathi inflection is invented.
+const QHash<QString, QString>& irregularForms() {
+    static const QHash<QString, QString> map = {
+        {QStringLiteral("went"), QStringLiteral("go")},
+        {QStringLiteral("gone"), QStringLiteral("go")},
+        {QStringLiteral("came"), QStringLiteral("come")},
+        {QStringLiteral("ate"), QStringLiteral("eat")},
+        {QStringLiteral("drank"), QStringLiteral("drink")},
+        {QStringLiteral("saw"), QStringLiteral("see")},
+        {QStringLiteral("heard"), QStringLiteral("hear")},
+        {QStringLiteral("spoke"), QStringLiteral("speak")},
+        {QStringLiteral("wrote"), QStringLiteral("write")},
+        {QStringLiteral("ran"), QStringLiteral("run")},
+        {QStringLiteral("slept"), QStringLiteral("sleep")},
+        {QStringLiteral("gave"), QStringLiteral("give")},
+        {QStringLiteral("took"), QStringLiteral("take")},
+        {QStringLiteral("bought"), QStringLiteral("buy")},
+        {QStringLiteral("sold"), QStringLiteral("sell")},
+        {QStringLiteral("taught"), QStringLiteral("teach")},
+        {QStringLiteral("thought"), QStringLiteral("think")},
+        {QStringLiteral("brought"), QStringLiteral("bring")},
+        {QStringLiteral("began"), QStringLiteral("begin")},
+        {QStringLiteral("met"), QStringLiteral("meet")},
+        {QStringLiteral("sent"), QStringLiteral("send")},
+        {QStringLiteral("paid"), QStringLiteral("pay")},
+        {QStringLiteral("chose"), QStringLiteral("choose")},
+        {QStringLiteral("felt"), QStringLiteral("feel")},
+        {QStringLiteral("said"), QStringLiteral("say")},
+        {QStringLiteral("made"), QStringLiteral("make")},
+        {QStringLiteral("knew"), QStringLiteral("know")},
+        {QStringLiteral("better"), QStringLiteral("good")},
+        {QStringLiteral("best"), QStringLiteral("good")},
+        {QStringLiteral("worse"), QStringLiteral("bad")},
+        {QStringLiteral("worst"), QStringLiteral("bad")},
+        {QStringLiteral("men"), QStringLiteral("man")},
+        {QStringLiteral("women"), QStringLiteral("woman")},
+        {QStringLiteral("feet"), QStringLiteral("foot")},
+        {QStringLiteral("teeth"), QStringLiteral("tooth")},
+    };
+    return map;
 }
 bool isPunctOnly(const QString& w) {
     for (QChar c : w) if (c.isLetterOrNumber()) return false;
@@ -972,9 +1183,10 @@ int editDistance(const QString& a, const QString& b, int maxDist) {
 }
 
 // Spoken number forms the dictionary honestly knows: an exact
-// table (0-20 and the tens) plus hundred/thousand compounds
-// (two hundred, दो सौ, दोनशे, ten thousand). Anything else —
-// 25, 101, lakh-scale — returns empty rather than an invented
+// table (0-99, Hindi/Marathi irregulars stored per number) plus
+// hundred/thousand compounds (two hundred, दो सौ, दोनशे, ten
+// thousand). Anything else — 101, 250 in Hindi/Marathi — returns
+// empty rather than an invented
 // or half-remembered form; the digit itself still passes
 // through in translation, this only adds the spoken word.
 QPair<QString, QString> numberForm(qint64 n, const QString& lang) {
@@ -1000,13 +1212,85 @@ QPair<QString, QString> numberForm(qint64 n, const QString& lang) {
         {18, {"eighteen", "अठारह", "athaarah", "अठरा", "athraa"}},
         {19, {"nineteen", "उन्नीस", "unnees", "एकोणीस", "ekonis"}},
         {20, {"twenty", "बीस", "bees", "वीस", "vees"}},
+        {21, {"twenty-one", "इक्कीस", "ikkees", "एकवीस", "ekvees"}},
+        {22, {"twenty-two", "बाईस", "baais", "बावीस", "baavees"}},
+        {23, {"twenty-three", "तेईस", "teeis", "तेवीस", "tevees"}},
+        {24, {"twenty-four", "चौबीस", "chaubees", "चोवीस", "chovees"}},
+        {25, {"twenty-five", "पच्चीस", "pachchees", "पंचवीस", "panchvees"}},
+        {26, {"twenty-six", "छब्बीस", "chhabbees", "सव्वीस", "savvees"}},
+        {27, {"twenty-seven", "सत्ताईस", "sattaaeis", "सत्तावीस", "sattaavees"}},
+        {28, {"twenty-eight", "अट्ठाईस", "atthaaeis", "अठ्ठावीस", "atthaavees"}},
+        {29, {"twenty-nine", "उनतीस", "untees", "एकोणतीस", "ekontees"}},
         {30, {"thirty", "तीस", "tees", "तीस", "tees"}},
+        {31, {"thirty-one", "इकतीस", "iktis", "एकतीस", "ektees"}},
+        {32, {"thirty-two", "बत्तीस", "battis", "बत्तीस", "battees"}},
+        {33, {"thirty-three", "तैंतीस", "taintis", "तेहतीस", "tehtees"}},
+        {34, {"thirty-four", "चौंतीस", "chauntis", "चौतीस", "chautees"}},
+        {35, {"thirty-five", "पैंतीस", "paintis", "पस्तीस", "pastees"}},
+        {36, {"thirty-six", "छत्तीस", "chhattis", "छत्तीस", "chhattees"}},
+        {37, {"thirty-seven", "सैंतीस", "saintis", "सदतीस", "sadtees"}},
+        {38, {"thirty-eight", "अड़तीस", "adtis", "अडतीस", "adtees"}},
+        {39, {"thirty-nine", "उनतालीस", "untaalis", "एकोणचाळीस", "ekonchaalees"}},
         {40, {"forty", "चालीस", "chaalees", "चाळीस", "chaalees"}},
+        {41, {"forty-one", "इकतालीस", "iktaalis", "एकेचाळीस", "ekechaalees"}},
+        {42, {"forty-two", "बयालीस", "bayaalis", "बेचाळीस", "bechaalees"}},
+        {43, {"forty-three", "तैंतालीस", "taintaalis", "त्रेचाळीस", "trechaalees"}},
+        {44, {"forty-four", "चौवालीस", "chauvaalis", "चव्वेचाळीस", "chavvechaalees"}},
+        {45, {"forty-five", "पैंतालीस", "paintaalis", "पंचेचाळीस", "panchechaalees"}},
+        {46, {"forty-six", "छियालीस", "chhiyaalis", "शेहेचाळीस", "shehechaalees"}},
+        {47, {"forty-seven", "सैंतालीस", "saintaalis", "सत्तेचाळीस", "sattechaalees"}},
+        {48, {"forty-eight", "अड़तालीस", "adtaalis", "अठ्ठेचाळीस", "atthechaalees"}},
+        {49, {"forty-nine", "उनचास", "unchaas", "एकोणपन्नास", "ekonpannaas"}},
         {50, {"fifty", "पचास", "pachaas", "पन्नास", "pannaas"}},
+        {51, {"fifty-one", "इक्यावन", "ikyaavan", "एकावन्न", "ekaavanna"}},
+        {52, {"fifty-two", "बावन", "baavan", "बावन्न", "baavanna"}},
+        {53, {"fifty-three", "तिरेपन", "tirepan", "त्रेपन्न", "trepanna"}},
+        {54, {"fifty-four", "चौवन", "chauvan", "चौपन्न", "chaupanna"}},
+        {55, {"fifty-five", "पचपन", "pachpan", "पंचावन्न", "panchaavanna"}},
+        {56, {"fifty-six", "छप्पन", "chhappan", "छप्पन्न", "chhappanna"}},
+        {57, {"fifty-seven", "सत्तावन", "sattaavan", "सत्तावन्न", "sattaavanna"}},
+        {58, {"fifty-eight", "अट्ठावन", "atthaavan", "अठ्ठावन्न", "atthaavanna"}},
+        {59, {"fifty-nine", "उनसठ", "unsath", "एकोणसाठ", "ekonsaath"}},
         {60, {"sixty", "साठ", "saath", "साठ", "saath"}},
+        {61, {"sixty-one", "इकसठ", "iksath", "एकसष्ट", "eksasht"}},
+        {62, {"sixty-two", "बासठ", "baasath", "बासष्ट", "baasasht"}},
+        {63, {"sixty-three", "तिरेसठ", "tiresath", "त्रेसष्ट", "tresasht"}},
+        {64, {"sixty-four", "चौंसठ", "chaunsath", "चौसष्ट", "chausasht"}},
+        {65, {"sixty-five", "पैंसठ", "painsath", "पासष्ट", "paasasht"}},
+        {66, {"sixty-six", "छियासठ", "chhiyaasath", "सहासष्ट", "sahaasasht"}},
+        {67, {"sixty-seven", "सड़सठ", "sadsath", "सदुसष्ट", "sadusasht"}},
+        {68, {"sixty-eight", "अड़सठ", "adsath", "अडुसष्ट", "adusasht"}},
+        {69, {"sixty-nine", "उनहत्तर", "unhattar", "एकोणसत्तर", "ekonsattar"}},
         {70, {"seventy", "सत्तर", "sattar", "सत्तर", "sattar"}},
+        {71, {"seventy-one", "इकहत्तर", "ikhattar", "एकाहत्तर", "ekaahattar"}},
+        {72, {"seventy-two", "बहत्तर", "bahattar", "बाहत्तर", "baahattar"}},
+        {73, {"seventy-three", "तिहत्तर", "tihattar", "त्र्याहत्तर", "tryaahattar"}},
+        {74, {"seventy-four", "चौहत्तर", "chauhattar", "चौऱ्याहत्तर", "chauryaahattar"}},
+        {75, {"seventy-five", "पचहत्तर", "pachhattar", "पंचाहत्तर", "panchaahattar"}},
+        {76, {"seventy-six", "छिहत्तर", "chhihattar", "शहात्तर", "shahaattar"}},
+        {77, {"seventy-seven", "सतहत्तर", "satahattar", "सत्याहत्तर", "satyaahattar"}},
+        {78, {"seventy-eight", "अठहत्तर", "athhattar", "अठ्ठ्याहत्तर", "atthyaahattar"}},
+        {79, {"seventy-nine", "उनासी", "unaasi", "एकोणऐंशी", "ekonainshi"}},
         {80, {"eighty", "अस्सी", "assi", "ऐंशी", "ainshi"}},
+        {81, {"eighty-one", "इक्यासी", "ikyaasi", "एक्याऐंशी", "ekyaainshi"}},
+        {82, {"eighty-two", "बयासी", "bayaasi", "ब्याऐंशी", "byaainshi"}},
+        {83, {"eighty-three", "तिरासी", "tiraasi", "त्र्याऐंशी", "tryaainshi"}},
+        {84, {"eighty-four", "चौरासी", "chauraasi", "चौऱ्याऐंशी", "chauryaainshi"}},
+        {85, {"eighty-five", "पचासी", "pachaasi", "पंच्याऐंशी", "panchyaainshi"}},
+        {86, {"eighty-six", "छियासी", "chhiyaasi", "शहाऐंशी", "shahaainshi"}},
+        {87, {"eighty-seven", "सत्तासी", "sattaasi", "सत्याऐंशी", "satyaainshi"}},
+        {88, {"eighty-eight", "अट्ठासी", "atthaasi", "अठ्ठ्याऐंशी", "atthyaainshi"}},
+        {89, {"eighty-nine", "नवासी", "navaasi", "एकोणनव्वद", "ekonnavvad"}},
         {90, {"ninety", "नब्बे", "nabbe", "नव्वद", "navvad"}},
+        {91, {"ninety-one", "इक्यानवे", "ikyaanve", "एक्क्याण्णव", "ekkyaannav"}},
+        {92, {"ninety-two", "बानवे", "baanve", "ब्याण्णव", "byaannav"}},
+        {93, {"ninety-three", "तिरानवे", "tiraanve", "त्र्याण्णव", "tryaannav"}},
+        {94, {"ninety-four", "चौरानवे", "chauraanve", "चौऱ्याण्णव", "chauryaannav"}},
+        {95, {"ninety-five", "पचानवे", "pachaanve", "पंच्याण्णव", "panchyaannav"}},
+        {96, {"ninety-six", "छियानवे", "chhiyaanve", "शहाण्णव", "shahaannav"}},
+        {97, {"ninety-seven", "सत्तानवे", "sattaanve", "सत्याण्णव", "satyaannav"}},
+        {98, {"ninety-eight", "अट्ठानवे", "atthaanve", "अठ्ठ्याण्णव", "atthyaannav"}},
+        {99, {"ninety-nine", "निन्यानवे", "ninyaanve", "नव्व्याण्णव", "navvyaannav"}},
         {100, {"hundred", "सौ", "sau", "शंभर", "shambhar"}},
         {1000, {"thousand", "हज़ार", "hazaar", "हजार", "hazaar"}},
         {100000, {"lakh", "लाख", "laakh", "लाख", "laakh"}},
@@ -1075,9 +1359,9 @@ QPair<QString, QString> numberForm(qint64 n, const QString& lang) {
                                                 + unit.second};
         }
     }
-    // English compounds are algorithmic (twenty-five, two
-    // hundred fifty) and exact; Hindi/Marathi 21-99 are
-    // irregular and stay unknown rather than half-remembered.
+    // English compounds beyond the table are algorithmic (two
+    // hundred fifty) and exact; Hindi/Marathi stop at the stored
+    // 0-99 table plus round hundred/thousand/lakh/crore.
     if (lang == QStringLiteral("en") && n > 20 && n < 1000000) {
         auto under100 = [](qint64 v) -> QString {
             if (table.contains(v)) return table.value(v)[0];
@@ -1474,6 +1758,83 @@ const QHash<QString, QStringList>& exampleTable() {
     };
     return table;
 }
+// Stored verb forms for common verbs (base, past, participle,
+// -ing, third person). Only listed verbs return anything; the
+// Hindi/Marathi gloss is the dictionary entry for the base.
+const QHash<QString, QStringList>& verbTable() {
+    static const QHash<QString, QStringList> table = {
+        {"go", {"went", "gone", "going", "goes"}},
+        {"come", {"came", "come", "coming", "comes"}},
+        {"eat", {"ate", "eaten", "eating", "eats"}},
+        {"drink", {"drank", "drunk", "drinking", "drinks"}},
+        {"read", {"read", "read", "reading", "reads"}},
+        {"write", {"wrote", "written", "writing", "writes"}},
+        {"speak", {"spoke", "spoken", "speaking", "speaks"}},
+        {"hear", {"heard", "heard", "hearing", "hears"}},
+        {"see", {"saw", "seen", "seeing", "sees"}},
+        {"run", {"ran", "run", "running", "runs"}},
+        {"walk", {"walked", "walked", "walking", "walks"}},
+        {"sleep", {"slept", "slept", "sleeping", "sleeps"}},
+        {"give", {"gave", "given", "giving", "gives"}},
+        {"take", {"took", "taken", "taking", "takes"}},
+        {"buy", {"bought", "bought", "buying", "buys"}},
+        {"sell", {"sold", "sold", "selling", "sells"}},
+        {"teach", {"taught", "taught", "teaching", "teaches"}},
+        {"learn", {"learned", "learned", "learning", "learns"}},
+        {"think", {"thought", "thought", "thinking", "thinks"}},
+        {"bring", {"brought", "brought", "bringing", "brings"}},
+        {"begin", {"began", "begun", "beginning", "begins"}},
+        {"meet", {"met", "met", "meeting", "meets"}},
+        {"send", {"sent", "sent", "sending", "sends"}},
+        {"pay", {"paid", "paid", "paying", "pays"}},
+        {"choose", {"chose", "chosen", "choosing", "chooses"}},
+        {"feel", {"felt", "felt", "feeling", "feels"}},
+        {"say", {"said", "said", "saying", "says"}},
+        {"make", {"made", "made", "making", "makes"}},
+        {"know", {"knew", "known", "knowing", "knows"}},
+        {"work", {"worked", "worked", "working", "works"}},
+        {"play", {"played", "played", "playing", "plays"}},
+        {"help", {"helped", "helped", "helping", "helps"}},
+        {"wait", {"waited", "waited", "waiting", "waits"}},
+        {"listen", {"listened", "listened", "listening", "listens"}},
+        {"love", {"loved", "loved", "loving", "loves"}},
+        {"like", {"liked", "liked", "liking", "likes"}},
+        {"want", {"wanted", "wanted", "wanting", "wants"}},
+        {"need", {"needed", "needed", "needing", "needs"}},
+        {"do", {"did", "done", "doing", "does"}},
+        {"have", {"had", "had", "having", "has"}},
+    };
+    return table;
+}
+// Stored comparative/superlative for common adjectives,
+// irregulars included (good/better/best, far/farther/farthest).
+const QHash<QString, QStringList>& adjectiveTable() {
+    static const QHash<QString, QStringList> table = {
+        {"good", {"better", "best"}},
+        {"bad", {"worse", "worst"}},
+        {"big", {"bigger", "biggest"}},
+        {"small", {"smaller", "smallest"}},
+        {"happy", {"happier", "happiest"}},
+        {"easy", {"easier", "easiest"}},
+        {"fast", {"faster", "fastest"}},
+        {"slow", {"slower", "slowest"}},
+        {"hot", {"hotter", "hottest"}},
+        {"cold", {"colder", "coldest"}},
+        {"new", {"newer", "newest"}},
+        {"old", {"older", "oldest"}},
+        {"young", {"younger", "youngest"}},
+        {"strong", {"stronger", "strongest"}},
+        {"weak", {"weaker", "weakest"}},
+        {"cheap", {"cheaper", "cheapest"}},
+        {"near", {"nearer", "nearest"}},
+        {"far", {"farther", "farthest"}},
+        {"beautiful", {"more beautiful", "most beautiful"}},
+        {"important", {"more important", "most important"}},
+        {"difficult", {"more difficult", "most difficult"}},
+        {"expensive", {"more expensive", "most expensive"}},
+    };
+    return table;
+}
 // Did-you-mean candidates for one unknown core word (no edge
 // punctuation). Only forms the dictionary actually contains are
 // offered, best first, at most 3. Guards against noise: words
@@ -1596,6 +1957,11 @@ TranslateBackend::TranslateBackend(QObject* parent) : QObject(parent) {
     m_flashcards = QJsonDocument::fromJson(
         st.value(QStringLiteral("flashcards")).toString().toUtf8())
                        .object().toVariantMap();
+    m_flashStreak = st.value(QStringLiteral("flashStreak")).toInt();
+    m_flashBestStreak =
+        st.value(QStringLiteral("flashBestStreak")).toInt();
+    m_flashLastDay =
+        st.value(QStringLiteral("flashLastDay")).toString();
     m_clipboardWatch = st.value(QStringLiteral("clipboardWatch"))
                            .toBool();
     m_paneFontSize = qBound(14,
@@ -1674,6 +2040,10 @@ void TranslateBackend::save() const {
     st.setValue(QStringLiteral("flashcards"), QString::fromUtf8(
         QJsonDocument(QJsonObject::fromVariantMap(m_flashcards))
             .toJson(QJsonDocument::Compact)));
+    st.setValue(QStringLiteral("flashStreak"), m_flashStreak);
+    st.setValue(QStringLiteral("flashBestStreak"),
+                m_flashBestStreak);
+    st.setValue(QStringLiteral("flashLastDay"), m_flashLastDay);
     st.setValue(QStringLiteral("clipboardWatch"), m_clipboardWatch);
     st.setValue(QStringLiteral("paneFontSize"), m_paneFontSize);
 }
@@ -1717,8 +2087,16 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
             {QStringLiteral("words"), words},
             {QStringLiteral("unknown"), unknown}});
     }
-    const QString prepared = from == QStringLiteral("en")
+    QString prepared = from == QStringLiteral("en")
         ? expandContractions(text.trimmed()) : text.trimmed();
+    if (from != QStringLiteral("en")) {
+        // A danda glued to the next word (नमस्ते।दोस्त) is still a
+        // sentence break: split it out so both words can match.
+        prepared.replace(QStringLiteral("।"),
+                         QStringLiteral(" । "));
+        prepared.replace(QStringLiteral("॥"),
+                         QStringLiteral(" ॥ "));
+    }
     QStringList tokens = prepared.split(
         QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
     const QHash<QString, int>& idx = indexFor(from);
@@ -1806,9 +2184,9 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
                     QRegularExpression(QStringLiteral("[.!?।]")));
                 ++known; ++total; i += len; matched = true; break;
             }
-            auto it = idx.constFind(core.toLower());
-            if (it == idx.constEnd()) continue;
-            const Entry& e = entries()[it.value()];
+            const int hit = lookupFolded(idx, core.toLower());
+            if (hit < 0) continue;
+            const Entry& e = entries()[hit];
             QString target = field(e, to);
             if (to == QStringLiteral("en") && target == QStringLiteral("i"))
                 target = QStringLiteral("I"); // pronoun, any position
@@ -1842,8 +2220,20 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
         if (matched) continue;
         QString raw = tokens[i++];
         if (isPunctOnly(raw)) {
-            if (!out.isEmpty()) out.last() += raw;
-            else out << raw;
+            // Devanagari danda becomes a full stop in English
+            // output; either way it ends the sentence, so the
+            // next English word capitalises.
+            QString punct = raw;
+            if (to == QStringLiteral("en"))
+                punct.replace(QStringLiteral("॥"),
+                              QStringLiteral("."))
+                     .replace(QStringLiteral("।"),
+                              QStringLiteral("."));
+            if (!out.isEmpty()) out.last() += punct;
+            else out << punct;
+            if (raw.contains(QRegularExpression(
+                    QStringLiteral("[.!?।॥]"))))
+                sentenceStart = true;
             continue;
         }
         // Numbers, times, dates, money and percents pass through
@@ -1923,14 +2313,52 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
                     {QChar(0x00A3), QStringLiteral("pound")}};
                 if (!numCore.isEmpty()
                     && currency.contains(numCore[0])) {
+                    const QString amount = digits.mid(1);
                     bool ok = false;
-                    const qint64 v = digits.mid(1).toLongLong(&ok);
+                    const qint64 v = amount.toLongLong(&ok);
                     if (ok)
                         return joinForm(
                             numberForm(v, lang),
                             wordForm(currency.value(numCore[0]), lang),
                             lang);
-                    return QPair<QString, QString>();
+                    // ₹5.50 -> पाँच रुपये पचास पैसे: the minor
+                    // unit is stored per currency (paise/cent),
+                    // both halves must be in the number table.
+                    static const QRegularExpression minorRe(
+                        QStringLiteral("^([0-9]+)\\.([0-9]{2})$"));
+                    const QRegularExpressionMatch mm =
+                        minorRe.match(amount);
+                    if (!mm.hasMatch())
+                        return QPair<QString, QString>();
+                    const QString minorEn =
+                        numCore[0] == QChar(0x20B9)
+                            ? QStringLiteral("paise")
+                            : QStringLiteral("cent");
+                    const QPair<QString, QString> minor =
+                        minorEn == QStringLiteral("paise")
+                            ? (lang == QStringLiteral("hi")
+                                   ? qMakePair(
+                                         QStringLiteral("पैसे"),
+                                         QStringLiteral("paise"))
+                               : lang == QStringLiteral("mr")
+                                   ? qMakePair(
+                                         QStringLiteral("पैसे"),
+                                         QStringLiteral("paise"))
+                                   : qMakePair(minorEn, QString()))
+                            : wordForm(minorEn, lang);
+                    return joinForm(
+                        joinForm(numberForm(
+                                     mm.captured(1).toLongLong(),
+                                     lang),
+                                 wordForm(currency.value(
+                                              numCore[0]),
+                                          lang),
+                                 lang),
+                        joinForm(numberForm(
+                                     mm.captured(2).toLongLong(),
+                                     lang),
+                                 minor, lang),
+                        lang);
                 }
                 return isInt ? numberForm(value, lang)
                              : QPair<QString, QString>();
@@ -2030,7 +2458,12 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
             QString prefix = coreAt > 0 ? raw.left(coreAt) : QString();
             QString suffix = raw.mid(coreAt + core.size());
             bool stemMatched = false;
-            for (const QString& stem : stemCandidates(core.toLower())) {
+            QStringList candidates;
+            const QString irregular =
+                irregularForms().value(core.toLower());
+            if (!irregular.isEmpty()) candidates << irregular;
+            candidates += stemCandidates(core.toLower());
+            for (const QString& stem : candidates) {
                 auto sit = idx.constFind(stem);
                 if (sit == idx.constEnd()) continue;
                 const Entry& e = entries()[sit.value()];
@@ -2144,8 +2577,20 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
             {QStringLiteral("suggestions"), correctionsFor(core, from)}};
         ++total;
     }
+    QString result = out.join(QLatin1Char(' '));
+    if (to != QStringLiteral("en")) {
+        // Devanagari punctuation spacing: no space before the
+        // danda or other closing punctuation, one space after a
+        // danda that runs into the next word.
+        result.replace(QRegularExpression(
+                           QStringLiteral("\\s+([।॥,.!?;:])")),
+                       QStringLiteral("\\1"));
+        result.replace(QRegularExpression(
+                           QStringLiteral("([।॥])(\\S)")),
+                       QStringLiteral("\\1 \\2"));
+    }
     return QVariant(QVariantMap{
-        {QStringLiteral("result"), out.join(QLatin1Char(' '))},
+        {QStringLiteral("result"), result},
         {QStringLiteral("roman"), romanOut.join(QLatin1Char(' '))},
         {QStringLiteral("sourceRoman"),
          sourceRomanOut.join(QLatin1Char(' '))},
@@ -2392,6 +2837,29 @@ QVariant TranslateBackend::phrasebookCategories() const {
              QStringLiteral("I agree"),
              QStringLiteral("Be careful"),
              QStringLiteral("Hurry up")}),
+        cat(QStringLiteral("Questions"),
+            {QStringLiteral("What is this"),
+             QStringLiteral("Who is that"),
+             QStringLiteral("When will you come"),
+             QStringLiteral("Why not"),
+             QStringLiteral("How do you say"),
+             QStringLiteral("Which one"),
+             QStringLiteral("Whose is this"),
+             QStringLiteral("How old are you")}),
+        cat(QStringLiteral("Weather"),
+            {QStringLiteral("It is raining"),
+             QStringLiteral("It is hot"),
+             QStringLiteral("It is cold"),
+             QStringLiteral("Cloudy"), QStringLiteral("Sunny"),
+             QStringLiteral("Windy"), QStringLiteral("Foggy"),
+             QStringLiteral("Umbrella"),
+             QStringLiteral("Temperature")}),
+        cat(QStringLiteral("Body"),
+            {QStringLiteral("Eye"), QStringLiteral("Hand"),
+             QStringLiteral("Head"), QStringLiteral("Heart"),
+             QStringLiteral("Nose"), QStringLiteral("Ear"),
+             QStringLiteral("Mouth"), QStringLiteral("Hair"),
+             QStringLiteral("Foot"), QStringLiteral("Tooth")}),
         cat(QStringLiteral("Digital"),
             {QStringLiteral("Phone"), QStringLiteral("Computer"),
              QStringLiteral("Internet"),
@@ -2889,6 +3357,17 @@ QVariant TranslateBackend::flashcardQueue() {
               });
     return QVariant(out);
 }
+void TranslateBackend::noteFlashGrade() {
+    const QDate today = QDate::currentDate();
+    const QString day = today.toString(Qt::ISODate);
+    if (m_flashLastDay == day) return; // already counted today
+    const QDate last = QDate::fromString(m_flashLastDay,
+                                         Qt::ISODate);
+    m_flashStreak = last.isValid() && last.daysTo(today) == 1
+        ? m_flashStreak + 1 : 1;
+    m_flashBestStreak = qMax(m_flashBestStreak, m_flashStreak);
+    m_flashLastDay = day;
+}
 QVariant TranslateBackend::gradeFlashcard(const QString& source,
                                           const QString& from,
                                           const QString& to,
@@ -2909,13 +3388,15 @@ QVariant TranslateBackend::gradeFlashcard(const QString& source,
     st[QStringLiteral("known")] =
         st.value("known").toInt() + (known ? 1 : 0);
     m_flashcards[key] = st;
+    noteFlashGrade();
     save(); emit changed();
     return QVariant(QVariantMap{{QStringLiteral("box"), box},
                                 {QStringLiteral("due"), due}});
 }
 QVariant TranslateBackend::flashcardStats() const {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    int due = 0, learned = 0;
+    int due = 0, learned = 0, reviews = 0, knownReviews = 0;
+    QVariantList boxes = {0, 0, 0, 0, 0, 0};
     for (const QVariant& v : m_favourites) {
         const QVariantMap m = v.toMap();
         const QVariantMap st = m_flashcards
@@ -2925,11 +3406,28 @@ QVariant TranslateBackend::flashcardStats() const {
             .toMap();
         if (qint64(st.value("due").toDouble()) <= now) ++due;
         if (st.value("box").toInt() >= 3) ++learned;
+        reviews += st.value("seen").toInt();
+        knownReviews += st.value("known").toInt();
+        const int box = qBound(0, st.value("box").toInt(), 5);
+        boxes[box] = boxes[box].toInt() + 1;
     }
+    // A streak only counts while it is alive: graded today or
+    // yesterday. An older last day reports 0, not a stale number.
+    const QDate last = QDate::fromString(m_flashLastDay,
+                                         Qt::ISODate);
+    const bool alive = last.isValid()
+        && last.daysTo(QDate::currentDate()) <= 1;
     return QVariant(QVariantMap{
         {QStringLiteral("total"), int(m_favourites.size())},
         {QStringLiteral("due"), due},
-        {QStringLiteral("learned"), learned}});
+        {QStringLiteral("learned"), learned},
+        {QStringLiteral("reviews"), reviews},
+        {QStringLiteral("knownReviews"), knownReviews},
+        {QStringLiteral("accuracy"),
+         reviews > 0 ? knownReviews * 100 / reviews : 0},
+        {QStringLiteral("boxes"), boxes},
+        {QStringLiteral("streak"), alive ? m_flashStreak : 0},
+        {QStringLiteral("bestStreak"), m_flashBestStreak}});
 }
 namespace {
 QVariant spokenMap(const QPair<QString, QString>& form) {
@@ -2998,6 +3496,140 @@ QVariant TranslateBackend::alternativesFor(const QString& word,
     return QVariant(out);
 }
 
+QVariant TranslateBackend::verbForms(const QString& word) const {
+    QString base = word.trimmed().toLower();
+    if (!verbTable().contains(base)) {
+        // A past/participle form resolves to its base (went -> go).
+        const QString root = irregularForms().value(base);
+        if (!root.isEmpty() && verbTable().contains(root))
+            base = root;
+        else
+            return QVariant(QVariantMap{
+                {QStringLiteral("known"), false}});
+    }
+    const QStringList& f = verbTable().value(base);
+    const QPair<QString, QString> hi =
+        wordForm(base, QStringLiteral("hi"));
+    const QPair<QString, QString> mr =
+        wordForm(base, QStringLiteral("mr"));
+    return QVariant(QVariantMap{
+        {QStringLiteral("known"), true},
+        {QStringLiteral("base"), base},
+        {QStringLiteral("past"), f[0]},
+        {QStringLiteral("participle"), f[1]},
+        {QStringLiteral("ing"), f[2]},
+        {QStringLiteral("third"), f[3]},
+        {QStringLiteral("hi"), hi.first},
+        {QStringLiteral("roman"), hi.second},
+        {QStringLiteral("mr"), mr.first},
+        {QStringLiteral("mrRoman"), mr.second}});
+}
+QVariant TranslateBackend::adjectiveForms(
+    const QString& word) const {
+    QString base = word.trimmed().toLower();
+    if (!adjectiveTable().contains(base)) {
+        const QString root = irregularForms().value(base);
+        if (!root.isEmpty() && adjectiveTable().contains(root))
+            base = root;
+        else
+            return QVariant(QVariantMap{
+                {QStringLiteral("known"), false}});
+    }
+    const QStringList& f = adjectiveTable().value(base);
+    const QPair<QString, QString> hi =
+        wordForm(base, QStringLiteral("hi"));
+    const QPair<QString, QString> mr =
+        wordForm(base, QStringLiteral("mr"));
+    return QVariant(QVariantMap{
+        {QStringLiteral("known"), true},
+        {QStringLiteral("base"), base},
+        {QStringLiteral("comparative"), f[0]},
+        {QStringLiteral("superlative"), f[1]},
+        {QStringLiteral("hi"), hi.first},
+        {QStringLiteral("roman"), hi.second},
+        {QStringLiteral("mr"), mr.first},
+        {QStringLiteral("mrRoman"), mr.second}});
+}
+QVariant TranslateBackend::possessiveTable() const {
+    QVariantList out;
+    for (const QString& en :
+         {QStringLiteral("my"), QStringLiteral("mine"),
+          QStringLiteral("your"), QStringLiteral("yours"),
+          QStringLiteral("his"), QStringLiteral("hers"),
+          QStringLiteral("ours"), QStringLiteral("theirs")}) {
+        const QPair<QString, QString> hi =
+            wordForm(en, QStringLiteral("hi"));
+        const QPair<QString, QString> mr =
+            wordForm(en, QStringLiteral("mr"));
+        if (hi.first.isEmpty()) continue;
+        out << QVariantMap{{QStringLiteral("en"), en},
+                           {QStringLiteral("hi"), hi.first},
+                           {QStringLiteral("roman"), hi.second},
+                           {QStringLiteral("mr"), mr.first},
+                           {QStringLiteral("mrRoman"), mr.second}};
+    }
+    return QVariant(out);
+}
+QVariant TranslateBackend::negationInfo(const QString& text,
+                                        const QString& from,
+                                        const QString& to) const {
+    static const QHash<QString, QStringList> markers = {
+        {QStringLiteral("en"),
+         {QStringLiteral("not"), QStringLiteral("no"),
+          QStringLiteral("never"), QStringLiteral("nothing"),
+          QStringLiteral("nobody"), QStringLiteral("nowhere")}},
+        {QStringLiteral("hi"),
+         {QString::fromUtf8("नहीं"), QString::fromUtf8("मत"),
+          QStringLiteral("nahin"), QStringLiteral("mat")}},
+        {QStringLiteral("mr"),
+         {QString::fromUtf8("नाही"), QString::fromUtf8("नको"),
+          QStringLiteral("naahi"), QStringLiteral("noko")}},
+    };
+    QStringList found;
+    const QStringList tokens = text.toLower().split(
+        QRegularExpression(QStringLiteral(
+            "[\\s.,!?;:\"']+")),
+        Qt::SkipEmptyParts);
+    for (const QString& token : tokens) {
+        if (markers.value(from).contains(token)
+            && !found.contains(token))
+            found << token;
+        if (from == QStringLiteral("en")
+            && token.endsWith(QStringLiteral("n't"))
+            && !found.contains(token))
+            found << token;
+    }
+    // The stored negation words in the target language, for the
+    // helper chip — the sentence itself is never rewritten.
+    QVariantList words;
+    for (const QString& en :
+         {QStringLiteral("not"), QStringLiteral("no"),
+          QStringLiteral("never"), QStringLiteral("nothing"),
+          QStringLiteral("nobody"), QStringLiteral("nowhere")}) {
+        const QPair<QString, QString> form = wordForm(en, to);
+        if (form.first.isEmpty()) continue;
+        words << QVariantMap{{QStringLiteral("en"), en},
+                             {QStringLiteral("form"), form.first},
+                             {QStringLiteral("roman"), form.second}};
+    }
+    return QVariant(QVariantMap{
+        {QStringLiteral("negated"), !found.isEmpty()},
+        {QStringLiteral("markers"), found},
+        {QStringLiteral("words"), words}});
+}
+QString TranslateBackend::convertDigits(const QString& text,
+                                        bool toDevanagari) const {
+    QString out = text;
+    for (QChar& c : out) {
+        if (toDevanagari && c >= QLatin1Char('0')
+            && c <= QLatin1Char('9'))
+            c = QChar(char16_t(0x0966 + c.digitValue()));
+        else if (!toDevanagari && c.unicode() >= 0x0966
+                 && c.unicode() <= 0x096F)
+            c = QChar(char16_t(u'0' + (c.unicode() - 0x0966)));
+    }
+    return out;
+}
 QVariant TranslateBackend::translateAll(const QString& text,
                                         const QString& from) const {
     QVariantList out;
@@ -3102,10 +3734,22 @@ QVariant TranslateBackend::textStats(const QString& text) const {
             || c == QLatin1Char('?') || c.unicode() == 0x0964)
             ++sentences;
     if (sentences == 0 && words > 0) sentences = 1;
+    int noSpaces = 0;
+    for (QChar c : text) if (!c.isSpace()) ++noSpaces;
+    int paragraphs = 0;
+    for (const QString& block : text.split(
+             QRegularExpression(QStringLiteral("\\n\\s*\\n"))))
+        if (!block.trimmed().isEmpty()) ++paragraphs;
     return QVariant(QVariantMap{
         {QStringLiteral("characters"), int(text.size())},
+        {QStringLiteral("charactersNoSpaces"), noSpaces},
         {QStringLiteral("words"), words},
         {QStringLiteral("sentences"), sentences},
+        {QStringLiteral("paragraphs"), paragraphs},
+        // Reading-time estimate at 180 words per minute,
+        // labelled an estimate in the UI.
+        {QStringLiteral("readingSeconds"),
+         words == 0 ? 0 : qMax(1, (words * 60 + 179) / 180)},
         {QStringLiteral("lines"),
          text.isEmpty() ? 0
                         : int(text.count(QLatin1Char('\n'))) + 1}});
@@ -3241,15 +3885,55 @@ QVariant TranslateBackend::gradeFlashcardQuality(
     st[QStringLiteral("seen")] = st.value("seen").toInt() + 1;
     st[QStringLiteral("hard")] = st.value("hard").toInt() + 1;
     m_flashcards[key] = st;
+    noteFlashGrade();
     save(); emit changed();
     return QVariant(QVariantMap{
         {QStringLiteral("box"), st.value("box").toInt()},
         {QStringLiteral("due"), due}});
 }
 void TranslateBackend::resetFlashcards() {
-    if (m_flashcards.isEmpty()) return;
+    if (m_flashcards.isEmpty() && m_flashStreak == 0) return;
     m_flashcards.clear();
+    m_flashStreak = 0;
+    m_flashBestStreak = 0;
+    m_flashLastDay.clear();
     save(); emit changed();
+}
+QString TranslateBackend::exportFlashcards() const {
+    // TSV: source, target, from, to, box, due (ISO), seen,
+    // known, hard — one card per line, tabs/newlines in the
+    // card text folded to spaces so rows stay parseable.
+    QStringList lines{QStringLiteral(
+        "# source\ttarget\tfrom\tto\tbox\tdue\tseen\tknown\thard")};
+    auto clean = [](QString text) {
+        return text.replace(QLatin1Char('\t'), QLatin1Char(' '))
+                   .replace(QLatin1Char('\n'), QLatin1Char(' '));
+    };
+    for (const QVariant& v : m_favourites) {
+        const QVariantMap m = v.toMap();
+        const QVariantMap st = m_flashcards
+            .value(flashKey(m.value("source").toString(),
+                            m.value("from").toString(),
+                            m.value("to").toString()))
+            .toMap();
+        const qint64 due = qint64(st.value("due").toDouble());
+        lines << QStringList{
+            clean(m.value("source").toString()),
+            clean(m.value("target").toString()),
+            m.value("from").toString(),
+            m.value("to").toString(),
+            QString::number(st.value("box").toInt()),
+            due > 0 ? QDateTime::fromMSecsSinceEpoch(due)
+                          .toString(Qt::ISODate)
+                    : QString(),
+            QString::number(st.value("seen").toInt()),
+            QString::number(st.value("known").toInt()),
+            QString::number(st.value("hard").toInt())}
+                     .join(QLatin1Char('\t'));
+    }
+    return lines.join(QLatin1Char('\n'))
+        + (m_favourites.isEmpty() ? QString()
+                                  : QStringLiteral("\n"));
 }
 
 // --- Listen (spoken output) -------------------------------------
