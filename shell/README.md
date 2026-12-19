@@ -163,3 +163,25 @@ colours (new Theme.selection token, glass-ui recipe), and a
 Reduce Motion focus ring. Structural lint 0 errors; qmllint
 parses with only pre-existing missing-import warnings in this
 checkout.
+
+Switch scan + notification card keyboard (Dec 19, 2026): the
+Accessibility panel's switch-control scan missed the Listen
+pill, the type-to-speak field and its Speak pill (they hide via
+parent Row/Column, so gating on their own `visible` would have
+scanned hidden controls — the scan now gates on the parents'
+conditions, in panel order). Landing on the field holds the
+scan so typing is not stolen every 1.6 s; Enter speaks and
+resumes at Speak, leaving the field or closing the panel also
+resumes, and the field's Accessible name is "Type to speak"
+(new `TextFieldLike.accessibleName`, placeholder stays the
+instruction). Notification cards were mouse-only for their own
+click (the default action): in the centre they are now
+Tab-focusable under Keyboard navigation with a focus ring
+(white on the Classic caption plate), Space/Return/keypad-Enter
+and Accessible press activate, the Accessible name carries
+app + summary (plus "Critical" at urgency 2), and the
+description only promises "Opens the app" when a default
+action exists. Banners take no Tab focus, as before. The pill
+keys inside a card do not double-fire the card (guarded on the
+card's own activeFocus, since PillButton does not accept the
+key event).
