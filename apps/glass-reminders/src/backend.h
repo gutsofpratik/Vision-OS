@@ -117,6 +117,18 @@ public:
                                    const QString& subtaskId);
     Q_INVOKABLE void moveSubtask(const QString& parentId,
                                  const QString& subtaskId, int delta);
+    // Drag reorder: move `subtaskId` to just before
+    // (placeAfter=false) or just after (true) `targetId` within
+    // the same parent's checklist; an empty targetId means the
+    // very start/end respectively (mirrors reorderItem). Returns
+    // false with `error` set for an unknown parent/subtask/target;
+    // dropping onto itself or into its current slot is a
+    // successful no-op. Order is the stored list order -- due,
+    // flag and done state travel with the subtask.
+    Q_INVOKABLE bool reorderSubtask(const QString& parentId,
+                                    const QString& subtaskId,
+                                    const QString& targetId,
+                                    bool placeAfter);
     // Per-subtask due date ("" clears) and flag. subtasks() rows are
     // decorated with dueLabel / overdue / dueToday, computed live.
     Q_INVOKABLE void setSubtaskDue(const QString& parentId,
