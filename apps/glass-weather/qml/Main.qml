@@ -127,6 +127,11 @@ GlassWindow {
     property int _lastSel: 0
     property bool searchOpen: false
     property int clockTick: 0 // bumps each minute for place-local times
+    function addSearchRow(index) {
+        Weather.addSearchResult(index)
+        searchField.text = ""; sideSearchField.text = ""
+        win.searchOpen = false
+    }
     // Quota-aware auto-refresh while open (30 min; backend serialises).
     Timer { interval: 30 * 60 * 1000; running: true; repeat: true
             onTriggered: Weather.refreshAll() }
@@ -406,11 +411,11 @@ GlassWindow {
                              }
                              onAccepted: {
                                  if (Weather.searchResults.length > 0) {
-                                     Weather.addSearchResult(0)
-                                     text = ""; win.searchOpen = false
+                                     win.addSearchRow(0)
                                  } else if (text.trim().length > 0) {
                                      Weather.addPlace(text)
-                                     text = ""; win.searchOpen = false
+                                     text = ""; sideSearchField.text = ""
+                                     win.searchOpen = false
                                  }
                              } }
             Timer { id: searchTimer; interval: 320
@@ -508,13 +513,19 @@ GlassWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                                 name: "plus"; width: 16; height: 16
                                 color: Theme.accent }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: searchRow.modelData.name
+                        + (searchRow.modelData.region
+                           ? ", " + searchRow.modelData.region : "")
+                    Accessible.description:
+                        qsTr("Press to add this place")
+                    Accessible.onPressAction:
+                        win.addSearchRow(searchRow.index)
                     MouseArea { id: rowArea; anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: {
-                                    Weather.addSearchResult(searchRow.index)
-                                    searchField.text = ""
-                                    win.searchOpen = false
-                                } } } } }
+                                onClicked:
+                                    win.addSearchRow(searchRow.index)
+                                } } } }
     }
 
     Row { anchors.fill: parent
@@ -541,14 +552,32 @@ GlassWindow {
                             placeholder: qsTr("Search")
                             onTextChanged: { searchField.text = text }
                             onAccepted: searchField.accepted() }
-                        Rectangle { width: parent.width; height: 36
+                        Rectangle { id: locRow
+                                    width: parent.width; height: 36
                                     radius: 10
                                     color: locArea.containsMouse
                                            ? Theme.selection : "transparent"
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
+                            border.width: locRow.activeFocus ? 2 : 0
+                            border.color: "white"
+                            activeFocusOnTab: !Weather.locating
+                            Keys.onSpacePressed: {
+                                if (!Weather.locating)
+                                    Weather.useCurrentLocation() }
+                            Keys.onReturnPressed: {
+                                if (!Weather.locating)
+                                    Weather.useCurrentLocation() }
+                            Keys.onEnterPressed: {
+                                if (!Weather.locating)
+                                    Weather.useCurrentLocation() }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Use Current Location")
+                            Accessible.description: Weather.locating
+                                ? qsTr("Locating") : ""
+                            Accessible.onPressAction: {
+                                if (!Weather.locating)
+                                    Weather.useCurrentLocation() }
                             Row { anchors.left: parent.left
                                   anchors.leftMargin: 8
                                   anchors.verticalCenter: parent.verticalCenter
@@ -591,7 +620,8 @@ GlassWindow {
                                font.pixelSize: Theme.fontSize; lineHeight: Theme.lineHeightBody5
                                leftPadding: 4
                                text: qsTr("No places yet. Search to add one.") }
-                        Repeater { model: Weather.places
+                        Repeater { id: placeRepeater
+                                   model: Weather.places
                             Rectangle { id: placeCard
                                 required property var modelData
                                 required property int index
@@ -611,14 +641,53 @@ GlassWindow {
                                 Behavior on scale { NumberAnimation {
                                     duration: Theme.springMs
                                     easing.type: Easing.OutCubic } }
-                                border.width: placeCard.sel ? 2 : 1
-                                border.color: placeCard.sel ? "white"
+                                border.width: placeCard.activeFocus ? 3
+                                              : placeCard.sel ? 2 : 1
+                                border.color: placeCard.activeFocus
+                                              || placeCard.sel ? "white"
                                               : Qt.rgba(1,1,1,0.25)
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed:
+                                    Weather.selectedIndex = placeCard.index
+                                Keys.onReturnPressed:
+                                    Weather.selectedIndex = placeCard.index
+                                Keys.onEnterPressed:
+                                    Weather.selectedIndex = placeCard.index
+                                Keys.onUpPressed: {
+                                    var i = Math.max(0, placeCard.index - 1)
+                                    Weather.selectedIndex = i
+                                    var it = placeRepeater.itemAt(i)
+                                    if (it) it.forceActiveFocus() }
+                                Keys.onDownPressed: {
+                                    var i = Math.min(
+                                        Weather.places.length - 1,
+                                        placeCard.index + 1)
+                                    Weather.selectedIndex = i
+                                    var it = placeRepeater.itemAt(i)
+                                    if (it) it.forceActiveFocus() }
+                                Keys.onDeletePressed:
+                                    win.requestRemovePlace(placeCard.index)
+                                Keys.onPressed: event => {
+                                    if (event.key === Qt.Key_F2) {
+                                        win.requestRenamePlace(
+                                            placeCard.index)
+                                        event.accepted = true } }
                                 Behavior on border.color { ColorAnimation {
                                     duration: Theme.fadeMs } }
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: win.displayName(placeCard.modelData)
                                     + ", " + placeCard.modelData.region
+                                Accessible.description:
+                                    (placeCard.sel
+                                     ? qsTr("Selected. ") : "")
+                                    + (placeCard.modelData.hasData
+                                       ? placeCard.modelData.condition
+                                         + (placeCard.modelData.stale
+                                            ? qsTr(", stale") : "")
+                                       : qsTr("No forecast yet"))
+                                    + qsTr(". Press to select. Delete removes, F2 renames.")
+                                Accessible.onPressAction:
+                                    Weather.selectedIndex = placeCard.index
                                 gradient: Gradient {
                                     GradientStop { position: 0
                                         color: placeCard.modelData.hasData
@@ -720,7 +789,16 @@ GlassWindow {
                                             anchors.rightMargin: 6
                                             width: 20; height: 20; radius: 10
                                             visible: opacity > 0.01
-                                            opacity: placeCard.hovered ? 1 : 0
+                                            opacity: placeCard.hovered
+                                                     || placeCard.activeFocus
+                                                     ? 1 : 0
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: qsTr("Remove %1")
+                                                .arg(win.displayName(
+                                                         placeCard.modelData))
+                                            Accessible.onPressAction:
+                                                win.requestRemovePlace(
+                                                    placeCard.index)
                                             Behavior on opacity {
                                                 NumberAnimation {
                                                     duration: Theme.fadeMs } }
@@ -741,7 +819,8 @@ GlassWindow {
                                       anchors.right: parent.right
                                       anchors.rightMargin: 6; spacing: 4
                                       visible: opacity > 0.01
-                                      opacity: placeCard.hovered
+                                      opacity: (placeCard.hovered
+                                                || placeCard.activeFocus)
                                                && Weather.places.length > 1
                                                ? 1 : 0
                                       Behavior on opacity {
@@ -754,6 +833,13 @@ GlassWindow {
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Move %1 up")
                                             .arg(win.displayName(placeCard.modelData))
+                                        Accessible.description:
+                                            placeCard.index > 0 ? ""
+                                            : qsTr("Already first")
+                                        Accessible.onPressAction: {
+                                            if (placeCard.index > 0)
+                                                Weather.movePlaceBy(
+                                                    placeCard.index, -1) }
                                         GlassIcon { anchors.centerIn: parent
                                                     name: "chevron-down"
                                                     rotation: 180
@@ -773,6 +859,15 @@ GlassWindow {
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Move %1 down")
                                             .arg(win.displayName(placeCard.modelData))
+                                        Accessible.description:
+                                            placeCard.index
+                                                < Weather.places.length - 1
+                                            ? "" : qsTr("Already last")
+                                        Accessible.onPressAction: {
+                                            if (placeCard.index
+                                                    < Weather.places.length - 1)
+                                                Weather.movePlaceBy(
+                                                    placeCard.index, 1) }
                                         GlassIcon { anchors.centerIn: parent
                                                     name: "chevron-down"
                                                     width: 11; height: 11
