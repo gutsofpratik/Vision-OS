@@ -1,7 +1,7 @@
 pkgbase = glass-about
 	pkgdesc = Vision OS About: Real system information about this Vision OS device
 	pkgver = 0.1.0
-	pkgrel = 1
+	pkgrel = 3
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
