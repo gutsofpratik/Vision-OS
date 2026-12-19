@@ -142,3 +142,33 @@ capture/modified date, dimensions and camera/lens when it has
 none (src/audiodescription.h; spd-say/espeak; GPS coordinates
 are never spoken and no scene recognition is claimed). Harness:
 tests/run-audiodescription-test.sh, 13 checks.
+
+Duplicates (Dec 19, 2026, app-depth chunk): Utilities >
+Duplicates (macOS grammar) finds exact byte-for-byte copies
+across the whole library. `src/duplicates.*` groups by size
+first and SHA-256-hashes only size collisions (unique-sized
+photos are never read; zero-byte files never count; a file
+that changes mid-hash is skipped as unreadable), so a resized,
+recompressed or edited version of the same picture is NOT
+flagged and the view says so. The scan runs off the UI thread
+with Cancel/Rescan, goes stale when the library changes, and
+each group card names the keeper (favourite first, then an
+album copy over a loose one — favourite a copy first to force
+it) and every copy a merge would trash, with reclaimable
+space. Merge goes through the destructive confirm, then the
+backend re-hashes each extra against the keeper at merge
+time: a copy edited since the scan is refused and kept,
+never trashed on stale evidence; the keeper is never in the
+trash set; a favourite mark on a trashed copy transfers to
+the keeper; partial results are counted honestly and the
+view rescans. QA state: `GLASS_PHOTOS_STATE=duplicates`.
+Verified: tests/run-duplicates-test.sh 33/33, a throwaway
+backend harness (temp HOME) 18/18 covering scan, edited-copy
+refusal, keeper-only/missing-keeper refusal and favourite
+transfer, full app CMake build, qmllint 0, offscreen
+screenshot in the duplicates QA state with seeded copies.
+Still missing: visual-similarity duplicates (near-dupes are
+deliberately not claimed), faces/people, map view, video
+playback, sync; reclaimable space overstates hardlinked
+copies, a merge keeps only one album membership, and the
+scan inherits the 5,000-photo library cap.
