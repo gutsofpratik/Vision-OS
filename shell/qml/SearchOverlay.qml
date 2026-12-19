@@ -792,7 +792,8 @@ Window {
                         border.color: Theme.hairline; border.width: 1
                         scale: chipArea.pressed ? 0.94
                                : win.mode === chip.modelData.mode ? 1.04 : 1.0
-                        Behavior on scale { SpringAnimation {
+                        Behavior on scale { enabled: !Theme.reduceMotion
+                            SpringAnimation {
                             spring: Theme.springSnap
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         Behavior on color { ColorAnimation {
