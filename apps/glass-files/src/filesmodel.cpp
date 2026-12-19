@@ -3,7 +3,9 @@
 #include "openwith.h"
 #include "permissions.h"
 #include "savedsearch.h"
+#include "tagscan.h"
 #include <QClipboard>
+#include <QCoreApplication>
 #include <QMimeDatabase>
 #include <QDesktopServices>
 #include <QDirIterator>
@@ -20,11 +22,15 @@
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QPointer>
 #include <QProcess>
+#include <QThread>
 #include <QStandardPaths>
 #include <QStorageInfo>
 #include <QtEndian>
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <cerrno>
 #include <cstring>
 #include <sys/stat.h>
@@ -33,7 +39,7 @@
 #include <pwd.h>
 #include <unistd.h>
 
-static const char* kTagXattr = "user.glass.tags";
+static const char* kTagXattr = TagScan::kTagXattr;
 static bool isImageSuffix(const QString& suffix) {
     static const QSet<QString> exts = {QStringLiteral("png"), QStringLiteral("jpg"),
         QStringLiteral("jpeg"), QStringLiteral("gif"), QStringLiteral("webp"),
@@ -172,7 +178,22 @@ static QList<FilesModel*>& allInstances() {
     static QList<FilesModel*> instances;
     return instances;
 }
-FilesModel::~FilesModel() { allInstances().removeAll(this); }
+// One tag scan at a time, shared by every pane: the walk runs on a
+// worker thread and only the merge touches models/QSettings.
+static std::atomic<bool>& tagScanActive() {
+    static std::atomic<bool> active{false};
+    return active;
+}
+static std::shared_ptr<std::atomic<bool>>& tagScanCancelFlag() {
+    static std::shared_ptr<std::atomic<bool>> flag;
+    return flag;
+}
+FilesModel::~FilesModel() {
+    allInstances().removeAll(this);
+    // Nobody left to receive the result: stop the walk.
+    if (allInstances().isEmpty() && tagScanCancelFlag())
+        tagScanCancelFlag()->store(true);
+}
 void FilesModel::rebuildTagIndexAll() {
     for (FilesModel* m : allInstances()) m->rebuildTagIndex();
 }
@@ -1237,21 +1258,7 @@ QStringList FilesModel::pathParts() const {
 
 // --- Tags (xattr user.glass.tags + verified index) -------------------------
 QStringList FilesModel::readTags(const QString& path) {
-    const QByteArray p = QFile::encodeName(path);
-    const ssize_t size = ::getxattr(p.constData(), kTagXattr, nullptr, 0);
-    if (size <= 0) return {};
-    QByteArray buf(int(size), Qt::Uninitialized);
-    const ssize_t got = ::getxattr(p.constData(), kTagXattr, buf.data(),
-                                   size_t(buf.size()));
-    if (got <= 0) return {};
-    buf.truncate(int(got));
-    QStringList tags;
-    for (const QString& t : QString::fromUtf8(buf).split(QLatin1Char(','),
-                                                         Qt::SkipEmptyParts)) {
-        const QString trimmed = t.trimmed();
-        if (!trimmed.isEmpty() && !tags.contains(trimmed)) tags.append(trimmed);
-    }
-    return tags;
+    return TagScan::readTags(path); // one definition of the xattr read
 }
 QStringList FilesModel::tagsForPath(const QString& path) const {
     return readTags(path);
@@ -1503,6 +1510,115 @@ void FilesModel::rebuildTagIndex() {
               });
     m_allTags = all;
     emit tagsChanged();
+}
+bool FilesModel::tagScanRunning() const { return tagScanActive().load(); }
+bool FilesModel::findTagsOnThisComputer() {
+    bool expected = false;
+    if (!tagScanActive().compare_exchange_strong(expected, true)) {
+        emit notice(tr("Already searching for tags…"));
+        return false;
+    }
+    // Scope, stated in the completion notice: home + mounted
+    // volumes. The root filesystem is not walked — system folders
+    // cannot carry user tags, and a 200,000-item cap spent in /usr
+    // would crowd out the files that can.
+    QStringList roots{QDir::homePath()};
+    for (const QVariant& v : volumes()) {
+        const QString mount = v.toMap().value(QStringLiteral("mount"))
+                                  .toString();
+        if (mount.startsWith(QStringLiteral("/media/"))
+            || mount.startsWith(QStringLiteral("/mnt/"))
+            || mount.startsWith(QStringLiteral("/run/media/")))
+            roots.append(mount);
+    }
+    TagScan::Options options;
+    // Trash (so trashed tagged items stay gone) and the cache
+    // (huge, and nothing user-tagged lives there by intent).
+    const QString trashFiles = standardPath(QStringLiteral("trash"));
+    if (!trashFiles.isEmpty())
+        options.excludeDirs.append(
+            QFileInfo(trashFiles).absolutePath());
+    options.excludeDirs.append(QDir::homePath()
+                               + QStringLiteral("/.cache"));
+
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
+    tagScanCancelFlag() = cancel;
+    for (FilesModel* m : allInstances())
+        emit m->tagScanRunningChanged();
+    emit notice(tr("Searching your home folder and mounted volumes "
+                   "for tagged items…"));
+    QPointer<FilesModel> self(this);
+    QThread* worker = QThread::create([self, roots, options, cancel]() {
+        const TagScan::Result r = TagScan::scan(
+            roots, options, [cancel]() { return cancel->load(); });
+        // Merge on the UI thread, via the originating pane when it
+        // survives, else any pane; the app object is the queued
+        // context so delivery works even if that pane closed.
+        QMetaObject::invokeMethod(
+            QCoreApplication::instance(),
+            [self, r]() {
+                FilesModel* target = self.data();
+                if (!target && !allInstances().isEmpty())
+                    target = allInstances().first();
+                if (target)
+                    target->finishTagScan(r.taggedPaths, r.truncated,
+                                          r.cancelled, r.unreadableDirs,
+                                          r.missingRoots);
+                else
+                    tagScanActive().store(false);
+            },
+            Qt::QueuedConnection);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    worker->start();
+    return true;
+}
+void FilesModel::cancelTagScan() {
+    if (tagScanCancelFlag()) tagScanCancelFlag()->store(true);
+}
+void FilesModel::finishTagScan(const QStringList& found, bool truncated,
+                               bool cancelled, int unreadableDirs,
+                               const QStringList& missingRoots) {
+    tagScanActive().store(false);
+    tagScanCancelFlag().reset();
+    // Union only: a scan that was capped, cancelled, or pointed at
+    // an unmounted volume must never prune tags already known.
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    QStringList indexed =
+        s.value(QStringLiteral("taggedPaths")).toStringList();
+    int added = 0;
+    for (const QString& p : found) {
+        if (!indexed.contains(p)) { indexed.append(p); ++added; }
+    }
+    if (added > 0) s.setValue(QStringLiteral("taggedPaths"), indexed);
+    rebuildTagIndexAll();
+    for (FilesModel* m : allInstances()) {
+        emit m->tagScanRunningChanged();
+        if (!m->m_tagFilter.isEmpty()) m->reload();
+    }
+    QString message;
+    if (cancelled)
+        message = tr("Tag search stopped. %n tagged item(s) found, "
+                     "%1 newly added to the sidebar.", "",
+                     int(found.size())).arg(added);
+    else if (found.isEmpty())
+        message = tr("No tagged items found in your home folder or "
+                     "mounted volumes.");
+    else
+        message = tr("Found %n tagged item(s) in your home folder "
+                     "and mounted volumes; %1 newly added to the "
+                     "sidebar.", "", int(found.size())).arg(added);
+    if (truncated)
+        message += tr(" The search stopped at its limit, so some "
+                      "tagged items may still be missing.");
+    if (unreadableDirs > 0)
+        message += tr(" %n folder(s) could not be read.", "",
+                      unreadableDirs);
+    if (!missingRoots.isEmpty())
+        message += tr(" Not searched (missing): %1.")
+                       .arg(missingRoots.join(QStringLiteral(", ")));
+    emit notice(message);
+    emit tagScanFinished(int(found.size()), added, truncated);
 }
 
 // --- Team-2 completeness: volumes, archives, batch rename, trash
