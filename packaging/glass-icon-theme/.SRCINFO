@@ -1,14 +1,14 @@
 pkgbase = glass-icon-theme
 	pkgdesc = Vision OS icon theme (MacTahoe upstream, GPL-3.0, org.glassos aliases)
 	pkgver = 0.1.0
-	pkgrel = 3
+	pkgrel = 4
 	url = https://github.com/vinceliuice/MacTahoe-icon-theme
 	arch = any
 	license = GPL-3.0-only
 	makedepends = git
 	depends = hicolor-icon-theme
 	depends = breeze-icons
-	optdepends = gtk3: gtk-update-icon-cache
+	optdepends = gtk-update-icon-cache: icon cache updates
 	source = git+https://github.com/vinceliuice/MacTahoe-icon-theme.git#commit=839848b9a8a38a92a6936e30c4abe35cc6f2546d
 	sha256sums = SKIP
 
