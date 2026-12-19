@@ -33,6 +33,7 @@ enum class SurfaceKind {
     Notifications,  // panel-less centre, cards float (own rects)
     Accessibility,  // panel plate (own rects)
     Banners,        // toast cards (own rects)
+    Stage,          // Stage strip (own rects, glass-rects-stage.json)
     Count,          // sentinel: diag counter arrays size from this
 };
 
@@ -76,6 +77,7 @@ inline GlassParams presetFor(SurfaceKind kind)
     case SurfaceKind::Notifications:
     case SurfaceKind::Accessibility:
     case SurfaceKind::Banners:
+    case SurfaceKind::Stage:
         return {12.0f, 8.0f, 24.0f, 1.38f, 0.025f, 0.6f, true, 0.55f}; // plate frost 18-30
     case SurfaceKind::GenericWindow:
         // ext-background-effect-v1 carries only an integer region — no
@@ -638,6 +640,7 @@ inline bool rectDefinedKind(SurfaceKind kind)
     case SurfaceKind::Notifications:
     case SurfaceKind::Accessibility:
     case SurfaceKind::Banners:
+    case SurfaceKind::Stage:
         return true;
     default:
         return false;
@@ -690,6 +693,27 @@ inline bool isDockGeometry(const GeoRect &geo, const GeoRect &out)
         && geo.y > out.y + 320.0;
 }
 
+// Dedicated Stage strip surface (the shell's strip is 84 wide at
+// a 12px left margin, vertically centred, height capped at
+// output-128). The width band sits BELOW the side-Dock minimum
+// (100) so this can never steal a Dock, and the fullscreen
+// wallpaper surface the strip currently lives inside never
+// matches: compositing under its opaque image would be invisible
+// (the composite draws under window content), so Stage refracts
+// only once it is its own surface above the wallpaper -- via
+// this geometry or the glass-stage role. Rects are then
+// surface-local and the fit filter rejects the wallpaper-local
+// set published today, so nothing paints a ghost slab meanwhile.
+inline bool isStageGeometry(const GeoRect &geo, const GeoRect &out)
+{
+    if (out.w <= 0.0 || out.h <= 0.0)
+        return false;
+    return geo.x >= out.x - 2.0 && geo.x <= out.x + 24.0
+        && geo.w >= 64.0 && geo.w < 100.0
+        && geo.y > out.y + 40.0
+        && geo.h >= 160.0 && geo.h < out.h * 0.95;
+}
+
 inline bool isTopRightOverlayGeometry(const GeoRect &geo,
                                       const GeoRect &out)
 {
@@ -733,6 +757,8 @@ inline SurfaceKind surfaceKindForRole(std::string_view role)
         return SurfaceKind::Accessibility;
     if (role == "glass-banners")
         return SurfaceKind::Banners;
+    if (role == "glass-stage")
+        return SurfaceKind::Stage;
     return SurfaceKind::GenericWindow;
 }
 
@@ -752,6 +778,7 @@ inline std::string_view rectFileStemFor(SurfaceKind kind)
     case SurfaceKind::Notifications: return "notifications";
     case SurfaceKind::Accessibility: return "accessibility";
     case SurfaceKind::Banners: return "banners";
+    case SurfaceKind::Stage: return "stage";
     default: return {};
     }
 }

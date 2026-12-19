@@ -116,6 +116,15 @@ on screen yet.
   2,000,000; above -> Tier A frosted).
 - Shell integration requirement: Dock/menubar plate must be translucent;
   composite draws UNDER window content, an opaque plate hides the bend.
+- Stage strip: shell publishes `glass-rects-stage.json`; effect now has
+  a Stage kind (stem `stage`, plate preset, rect-defined so empty rects
+  paint nothing, `glass-stage` role + narrow left-strip geometry below
+  the side-Dock width band). The strip still lives inside the opaque
+  fullscreen wallpaper surface, which stays excluded — compositing
+  under the wallpaper image would be invisible. Stage refracts once
+  the shell gives it its own surface above the wallpaper and publishes
+  surface-local rects (the fit filter rejects wallpaper-local rects,
+  so no ghost slab meanwhile).
 
 ## Enable-by-default criteria (all required, in order)
 

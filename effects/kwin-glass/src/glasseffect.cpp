@@ -160,6 +160,8 @@ float cornerRadiusFor(SurfaceKind kind)
         return 22.0f; // floating card corner (mac NC/widget card)
     case SurfaceKind::ControlCentre:
         return 26.0f; // Theme.radiusControlCard (panel-less pills)
+    case SurfaceKind::Stage:
+        return 24.0f; // shell Theme.windowRadius (strip radius)
     case SurfaceKind::MenuBar:
         return 14.0f; // Theme.radiusMenu dropdown
     case SurfaceKind::LockCapsule:
@@ -426,10 +428,11 @@ QString GlassEffect::debug(const QString &parameter) const
         + QStringLiteral(" renderByKind[dock=%1 capsule=%2 menu=%3 "
                          "search=%4 cc=%5 lock=%6 generic=%7 menubar=%8 "
                          "launcher=%9 widgets=%10 nc=%11 a11y=%12 "
-                         "banners=%13] bailByKind[dock=%14 capsule=%15 "
-                         "menu=%16 search=%17 cc=%18 lock=%19 generic=%20 "
-                         "menubar=%21 launcher=%22 widgets=%23 nc=%24 "
-                         "a11y=%25 banners=%26]")
+                         "banners=%13 stage=%14] bailByKind[dock=%15 "
+                         "capsule=%16 menu=%17 search=%18 cc=%19 "
+                         "lock=%20 generic=%21 menubar=%22 launcher=%23 "
+                         "widgets=%24 nc=%25 a11y=%26 banners=%27 "
+                         "stage=%28]")
               .arg(m_renderByKind[int(SurfaceKind::Dock)])
               .arg(m_renderByKind[int(SurfaceKind::ToolbarCapsule)])
               .arg(m_renderByKind[int(SurfaceKind::Menu)])
@@ -443,6 +446,7 @@ QString GlassEffect::debug(const QString &parameter) const
               .arg(m_renderByKind[int(SurfaceKind::Notifications)])
               .arg(m_renderByKind[int(SurfaceKind::Accessibility)])
               .arg(m_renderByKind[int(SurfaceKind::Banners)])
+              .arg(m_renderByKind[int(SurfaceKind::Stage)])
               .arg(m_bailByKind[int(SurfaceKind::Dock)])
               .arg(m_bailByKind[int(SurfaceKind::ToolbarCapsule)])
               .arg(m_bailByKind[int(SurfaceKind::Menu)])
@@ -455,7 +459,8 @@ QString GlassEffect::debug(const QString &parameter) const
               .arg(m_bailByKind[int(SurfaceKind::Widgets)])
               .arg(m_bailByKind[int(SurfaceKind::Notifications)])
               .arg(m_bailByKind[int(SurfaceKind::Accessibility)])
-              .arg(m_bailByKind[int(SurfaceKind::Banners)]);
+              .arg(m_bailByKind[int(SurfaceKind::Banners)])
+              .arg(m_bailByKind[int(SurfaceKind::Stage)]);
 }
 
 bool GlassEffect::isGlassWindow(KWin::EffectWindow *window) const
@@ -522,6 +527,13 @@ SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
     const GeoRect o{out.x(), out.y(), out.width(), out.height()};
     if (isMenuBarGeometry(g, o)) {
         return SurfaceKind::MenuBar;
+    }
+    // Dedicated Stage strip surface (84 wide, left edge): the
+    // width band is below the side-Dock minimum, so this order
+    // cannot steal a Dock; the fullscreen wallpaper the strip
+    // lives in today never matches (glassparams isStageGeometry).
+    if (isStageGeometry(g, o)) {
+        return SurfaceKind::Stage;
     }
     if (isDockGeometry(g, o)) {
         return SurfaceKind::Dock;
