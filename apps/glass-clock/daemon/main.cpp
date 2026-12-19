@@ -1062,7 +1062,7 @@ int main(int argc, char* argv[]) {
         const SleepSchedule sleep = loadSleepSchedule();
         const QDateTime remindAt = nextBedtimeReminder(sleep, now);
         std::printf("sleep: enabled=%d bedtime=%s wake=%s days=%s "
-                    "reminder=%d nextReminder=%s\n",
+                    "perDay=%d reminder=%d nextReminder=%s\n",
                     int(sleep.enabled),
                     qPrintable(sleep.bedtime.toString(
                         QStringLiteral("HH:mm"))),
@@ -1071,6 +1071,7 @@ int main(int argc, char* argv[]) {
                     qPrintable(sleep.days.isEmpty()
                                    ? QStringLiteral("daily")
                                    : sleep.days),
+                    int(sleep.perDay.size()),
                     int(sleep.reminder),
                     qPrintable(remindAt.isValid()
                                    ? remindAt.toString(Qt::ISODate)
