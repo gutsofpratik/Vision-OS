@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "maptiles.h"
 #include "placeorder.h"
 #include "summary.h"
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -349,6 +351,7 @@ WeatherBackend::WeatherBackend(QObject* parent) : QObject(parent) {
             "location from your IP address."), m_locationGeneration);
     });
     load();
+    pruneMapCache();
     refreshAll(); // real forecasts for saved places; no-op if none
 }
 
@@ -370,6 +373,9 @@ void WeatherBackend::load() {
         arr = root.value(QStringLiteral("places")).toArray();
         m_fahrenheit = root.value(QStringLiteral("fahrenheit")).toBool();
         m_selected = root.value(QStringLiteral("selected")).toInt();
+        m_mapZoom = weathermap::clampZoom(
+            root.value(QStringLiteral("mapZoom"))
+                .toInt(weathermap::kDefaultZoom));
         QJsonObject notified = root.value(QStringLiteral("notifiedAlerts"))
                                    .toObject();
         const qint64 cutoff = QDateTime::currentSecsSinceEpoch()
@@ -405,6 +411,7 @@ void WeatherBackend::save() const {
     QJsonObject root{
         {QStringLiteral("fahrenheit"), m_fahrenheit},
         {QStringLiteral("selected"), m_selected},
+        {QStringLiteral("mapZoom"), m_mapZoom},
         {QStringLiteral("notifiedAlerts"), notified},
         {QStringLiteral("places"), arr}};
     QSaveFile f(storePath());
@@ -1555,4 +1562,198 @@ void WeatherBackend::sendNotification(const QVariantMap& alert,
             save(); // persist the notified id
         }
     });
+}
+
+// ---- Air Quality Map (OpenStreetMap tiles) -------------------------
+// Only the tiles the current viewport needs are requested (never
+// bulk/pre-fetch), at most four at a time, with an identifying
+// User-Agent, and cached on disk — the OSM tile usage policy. A
+// cached tile is reused for 30 days; an expired one stays on screen
+// while its replacement is fetched, and a failed refresh of an
+// expired tile is not an error. A missing tile that fails leaves a
+// blank gap plus mapNote, never a substitute/fake map.
+namespace {
+constexpr qint64 kMapTileMaxAgeSecs = 30LL * 24 * 3600;
+constexpr qint64 kMapCacheCapBytes = 64LL * 1024 * 1024;
+constexpr int kMapMaxInFlight = 4;
+bool cachedTileUsable(const QString& path, bool* expired) {
+    QFileInfo info(path);
+    if (!info.isFile() || info.size() <= 0) return false;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    // Signature + IHDR only; the full PNG is decoded by QML's Image.
+    if (info.size() < 24 || !weathermap::isPng(f.read(24)))
+        return false;
+    if (expired)
+        *expired = info.lastModified().secsTo(QDateTime::currentDateTime())
+                   > kMapTileMaxAgeSecs;
+    return true;
+}
+} // namespace
+
+QString WeatherBackend::mapCacheDir() const {
+    QString dir = QStandardPaths::writableLocation(
+                      QStandardPaths::CacheLocation)
+                  + QStringLiteral("/map-tiles");
+    QDir().mkpath(dir);
+    return dir;
+}
+
+void WeatherBackend::pruneMapCache() const {
+    QDir dir(mapCacheDir());
+    QFileInfoList files = dir.entryInfoList(
+        QStringList{QStringLiteral("*.png")}, QDir::Files,
+        QDir::Time | QDir::Reversed); // oldest first
+    // Tiles live in z/x/ subfolders, so walk those too.
+    for (const QFileInfo& sub : dir.entryInfoList(
+             QDir::Dirs | QDir::NoDotAndDotDot))
+        for (const QFileInfo& sub2 : QDir(sub.absoluteFilePath())
+                 .entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot))
+            files += QDir(sub2.absoluteFilePath()).entryInfoList(
+                QStringList{QStringLiteral("*.png")}, QDir::Files);
+    std::sort(files.begin(), files.end(),
+              [](const QFileInfo& a, const QFileInfo& b) {
+                  return a.lastModified() < b.lastModified();
+              });
+    qint64 total = 0;
+    for (const QFileInfo& f : files) total += f.size();
+    for (const QFileInfo& f : files) {
+        if (total <= kMapCacheCapBytes) break;
+        total -= f.size();
+        QFile::remove(f.absoluteFilePath());
+    }
+}
+
+void WeatherBackend::setMapZoom(int v) {
+    v = weathermap::clampZoom(v);
+    if (m_mapZoom == v) return;
+    m_mapZoom = v;
+    save();
+    if (m_mapViewSet) refreshMapTiles();
+    emit changed();
+}
+
+void WeatherBackend::setMapView(double lat, double lon,
+                                int width, int height) {
+    // The panel is a few hundred pixels; clamp so a stray huge
+    // viewport can never turn into a bulk tile download.
+    width = qBound(1, width, 1024);
+    height = qBound(1, height, 512);
+    if (m_mapViewSet && qAbs(lat - m_mapLat) < 1e-9
+        && qAbs(lon - m_mapLon) < 1e-9
+        && width == m_mapWidth && height == m_mapHeight)
+        return; // same view: tiles already laid out/fetching
+    const bool centreMoved = !m_mapViewSet
+        || qAbs(lat - m_mapLat) > 1e-6 || qAbs(lon - m_mapLon) > 1e-6;
+    m_mapViewSet = true;
+    m_mapLat = lat;
+    m_mapLon = lon;
+    m_mapWidth = width;
+    m_mapHeight = height;
+    // A new place gets a fresh chance at tiles that failed before
+    // (e.g. the network came back); a mere resize does not retry.
+    if (centreMoved) m_mapFailed.clear();
+    refreshMapTiles();
+    emit changed();
+}
+
+void WeatherBackend::retryMap() {
+    if (!m_mapViewSet) return;
+    m_mapFailed.clear();
+    refreshMapTiles();
+    emit changed();
+}
+
+void WeatherBackend::refreshMapTiles() {
+    const QVector<weathermap::Tile> tiles = weathermap::tilesFor(
+        m_mapLat, m_mapLon, m_mapZoom, m_mapWidth, m_mapHeight);
+    QVariantList laidOut;
+    int missing = 0, failed = 0;
+    for (const weathermap::Tile& t : tiles) {
+        const QString key = weathermap::tileCachePath(t.z, t.x, t.y);
+        const QString path = mapCacheDir() + QLatin1Char('/') + key;
+        bool expired = false;
+        const bool usable = cachedTileUsable(path, &expired);
+        if (!usable || expired) {
+            if (!m_mapFailed.contains(key)
+                && !m_mapInFlight.contains(key)
+                && !m_mapQueue.contains(key))
+                m_mapQueue << key;
+        }
+        if (!usable) {
+            ++missing;
+            if (m_mapFailed.contains(key)) ++failed;
+        }
+        laidOut << QVariantMap{
+            {QStringLiteral("source"),
+             usable ? QUrl::fromLocalFile(path).toString() : QString()},
+            {QStringLiteral("left"), t.left},
+            {QStringLiteral("top"), t.top},
+            {QStringLiteral("ready"), usable}};
+    }
+    m_mapTiles = laidOut;
+    if (tiles.isEmpty())
+        m_mapNote = QStringLiteral(
+            "No map for these coordinates.");
+    else if (failed > 0 && failed == missing)
+        m_mapNote = QStringLiteral(
+            "Map tiles couldn't be loaded — you may be offline. "
+            "The coordinates above are still exact.");
+    else if (failed > 0)
+        m_mapNote = QStringLiteral(
+            "Some map tiles couldn't be loaded — you may be offline.");
+    else
+        m_mapNote.clear();
+    processMapQueue();
+}
+
+void WeatherBackend::processMapQueue() {
+    while (m_mapInFlight.size() < kMapMaxInFlight
+           && !m_mapQueue.isEmpty()) {
+        const QString key = m_mapQueue.takeFirst();
+        const QStringList parts = key.split(QLatin1Char('/'));
+        if (parts.size() != 3) continue;
+        const QString url = weathermap::tileUrl(
+            parts.at(0).toInt(), parts.at(1).toInt(),
+            parts.at(2).chopped(4).toInt()); // strip ".png"
+        if (url.isEmpty()) continue;
+        m_mapInFlight.insert(key);
+        QNetworkRequest req{QUrl(url)};
+        req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral(
+            "VisionOS-Weather/0.1 (org.glassos.Weather; "
+            "OpenStreetMap tile client)"));
+        req.setTransferTimeout(15000);
+        QNetworkReply* reply = m_net.get(req);
+        connect(reply, &QNetworkReply::finished, this,
+                [this, reply, key] {
+            reply->deleteLater();
+            m_mapInFlight.remove(key);
+            const int status = reply->attribute(
+                QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const QByteArray body = reply->readAll();
+            bool stored = false;
+            if (reply->error() == QNetworkReply::NoError
+                && status == 200 && body.size() > 0
+                && body.size() <= 2 * 1024 * 1024
+                && weathermap::isPng(body)) {
+                const QString path =
+                    mapCacheDir() + QLatin1Char('/') + key;
+                QDir().mkpath(QFileInfo(path).absolutePath());
+                QSaveFile f(path);
+                if (f.open(QIODevice::WriteOnly)
+                    && f.write(body) == body.size())
+                    stored = f.commit();
+            }
+            if (!stored)
+                // Marked failed either way so refreshMapTiles does
+                // not immediately re-queue it (an expired tile would
+                // otherwise refetch in a loop). An expired-but-usable
+                // tile stays on screen and raises no note — only
+                // missing tiles count towards mapNote. Retry or a
+                // place change clears the mark.
+                m_mapFailed.insert(key);
+            if (m_mapViewSet) refreshMapTiles();
+            emit changed();
+        });
+    }
 }
