@@ -247,11 +247,26 @@
 //     autofill-manager picker is respected by Open Passwords
 //     (glass-passwords when chosen and installed, honest
 //     error when absent; system keyring opens kwalletmanager /
-//     seahorse / gnome-secrets as before). Passkey/card/contact
-//     filling still has no consumer and the row says so.
+//     seahorse / gnome-secrets as before). Passkey/card
+//     filling still has no consumer and the rows say so;
+//     contact e-mail completion and verification-code copying
+//     are enforced by the shell (see shell consumers).
 //   Share passwords              -> the vault is per-user and
 //     nothing is shared; other local accounts are counted
 //     from /etc/passwd (uid >= 1000, nobody excluded).
+//   Headphone accommodations     -> a PipeWire filter-chain
+//     sink ("Vision Headphones", presence-lift biquad EQ) in
+//     ~/.config/pipewire/pipewire.conf.d; toggling restarts
+//     the user audio stack and rolls the file back if PipeWire
+//     does not come back active. The user selects the sink as
+//     output; nothing reroutes audio behind their back.
+//   Screen Time share            -> a weekly systemd user
+//     timer (glass-screen-time-share) that sends the top
+//     CPU-time programs (the same /proc source as the usage
+//     graphs) to the first reachable paired phone via
+//     kdeconnect-cli --ping-msg. No kdeconnect-cli = enabling
+//     fails honestly; no reachable phone = the run sends
+//     nothing.
 //   Accessibility Shortcut       -> how the shell panel is
 //     actually opened (Search "Open Accessibility Shortcuts",
 //     plus the menu-bar icon when that Menu Bar row is on);
@@ -452,6 +467,10 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(QString accessibilityShortcut
                READ accessibilityShortcut NOTIFY changed)
+    Q_PROPERTY(bool headphoneAccommodations
+               READ headphoneAccommodations NOTIFY changed)
+    Q_PROPERTY(bool screenTimeShare READ screenTimeShare
+               NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -570,6 +589,10 @@ public:
     QString accessibilityShortcut() const {
         return m_accessibilityShortcut;
     }
+    bool headphoneAccommodations() const {
+        return m_headphoneAccommodations;
+    }
+    bool screenTimeShare() const { return m_screenTimeShare; }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -716,6 +739,8 @@ public:
     Q_INVOKABLE void setAirplayReceiver(bool on);
     Q_INVOKABLE void setAirplayAllow(const QString& label);
     Q_INVOKABLE void setAirplayRequirePin(bool on);
+    Q_INVOKABLE void setHeadphoneAccommodations(bool on);
+    Q_INVOKABLE void setScreenTimeShare(bool on);
 signals:
     void changed();
 private:
@@ -780,6 +805,8 @@ private:
     QString m_autofillSummary, m_passwordSharing;
     QString m_accessibilityShortcut;
     bool m_airplayRequirePin = false;
+    bool m_headphoneAccommodations = false;
+    bool m_screenTimeShare = false;
     // Rewrite the glass-airplay unit from the current
     // allow/PIN members; false + error text on write failure.
     bool writeAirplayUnit(QString& error);
