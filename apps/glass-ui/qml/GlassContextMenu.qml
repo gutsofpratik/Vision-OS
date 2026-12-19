@@ -29,7 +29,10 @@ Item {
     property bool _shown: false
     signal triggered(int index, string id)
     signal dismissed()
-    visible: root._shown || root._panelOpacity > 0.01
+    // Shared alive gate: visible + Loader active each re-ran the
+    // shown/opacity test per fade frame (Dialog/Sheet precedent).
+    readonly property bool _alive: root._shown || root._panelOpacity > 0.01
+    visible: root._alive
     anchors.fill: parent
     z: 20000
 
@@ -176,18 +179,21 @@ Item {
     // startup for a surface most sessions never open.
     Loader {
         id: menuLoader
-        anchors.fill: parent
-        active: root._shown || root._panelOpacity > 0.01
+        width: parent.width; height: parent.height
+        active: root._alive
         sourceComponent: Item {
             id: surface
             readonly property real panelOpacity: panel.opacity
             // Entrance from a freshly built tree: start hidden, flip
             // _entered next frame so opacity/scale Behaviors run.
             property bool _entered: false
+            // Shared in gate for panel opacity + scale.
+            readonly property bool _in: root._shown && surface._entered
             function _enter() { surface._entered = true }
             Component.onCompleted: Qt.callLater(surface._enter)
             // Click-away dismiss (transparent catcher, no dim).
-            MouseArea { anchors.fill: parent; enabled: root._shown
+            MouseArea { width: parent.width; height: parent.height
+                        enabled: root._shown
                         onClicked: root.close()
                         onWheel: root.close() }
             // Soft shadow: two offset translucent rounded rects
@@ -206,8 +212,8 @@ Item {
                 radius: Theme.radiusMenu
                 color: root.panelColor
                 border.color: Theme.hairline; border.width: 1
-                opacity: root._shown && surface._entered ? 1 : 0
-                scale: (root._shown && surface._entered)
+                opacity: surface._in ? 1 : 0
+                scale: surface._in
                        || Theme.reduceMotion ? 1 : 0.97
                 transformOrigin: root._panelOrigin
                 Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : root._shown ? Theme.menuInMs : Theme.menuOutMs
@@ -216,7 +222,7 @@ Item {
                                                      NumberAnimation { duration: root._shown ? Theme.menuInMs : Theme.menuOutMs
                                                      easing.type: Easing.OutCubic } }
                 Column {
-            anchors.fill: parent; anchors.topMargin: 6; anchors.bottomMargin: 6
+            x: 0; y: 6; width: parent.width; height: parent.height - 12
             Repeater {
                 model: root.model
                 delegate: Item {
@@ -283,14 +289,14 @@ Item {
                     GlassIcon { // checkmark, drawn never unicode
                         visible: row._checked
                         x: 6; width: 14; height: 14
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: (parent.height - 14) / 2
                         name: row._checked ? "check" : ""
                         color: row._current ? Theme.accentInk : Theme.text
                     }
                     Text { // glyph column (optional, muted, fixed width)
                         visible: !row._sep && root.hasGlyph
                         x: 26; width: 24
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: (parent.height - height) / 2
                         text: !row._sep && root.hasGlyph ? row._glyph : ""
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
@@ -301,7 +307,7 @@ Item {
                     Text {
                         visible: !row._sep
                         x: root._labelX
-                        anchors.verticalCenter: parent.verticalCenter
+                        y: (parent.height - height) / 2
                         width: panel.width - root._labelX - 12
                                - (row.hasTail
                                   ? tailText.implicitWidth + 14 : 0)
@@ -315,8 +321,8 @@ Item {
                     }
                     Text { id: tailText // shortcut / why-disabled
                         visible: row.hasTail
-                        anchors.right: parent.right; anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
+                        x: parent.width - width - 12
+                        y: (parent.height - height) / 2
                         text: row.hasTail ? row.tail : ""
                         font.family: Theme.font
                         font.pixelSize: Theme.callout
@@ -325,7 +331,7 @@ Item {
                                ? Theme.accentInk : Theme.muted
                     }
                     MouseArea {
-                        anchors.fill: parent
+                        width: parent.width; height: parent.height
                         // No hover delivery on separator/disabled rows:
                         // onEntered only ever selects enabled rows.
                         hoverEnabled: row.enabledRow

@@ -25,16 +25,16 @@ QtObject {
         return v <= 0.03928 ? v / 12.92
                             : Math.pow((v + 0.055) / 1.055, 2.4)
     }
+    // Shared luminance: accentText defined its own lum() closure
+    // inside the binding, re-created on every accent/appearance flip.
+    function _lum(c) {
+        return 0.2126 * _lin(c.r) + 0.7152 * _lin(c.g)
+             + 0.0722 * _lin(c.b)
+    }
     // Accent luminance once per accent change: accentText's walk
     // and accentInk each linearised the same three channels.
-    readonly property real _accentLum:
-        0.2126 * _lin(accent.r) + 0.7152 * _lin(accent.g)
-      + 0.0722 * _lin(accent.b)
+    readonly property real _accentLum: _lum(accent)
     readonly property color accentText: {
-        function lum(c) {
-            return 0.2126 * _lin(c.r) + 0.7152 * _lin(c.g)
-                 + 0.0722 * _lin(c.b)
-        }
         // Nominal solid body, NOT windowBody: windowBody alpha
         // follows glassAlpha, so a Clear/Tinted slider drag
         // re-ran this whole WCAG walk (<=60 iterations, pow per
@@ -50,7 +50,7 @@ QtObject {
         var step = dark ? 0.02 : -0.02
         var c = Qt.hsla(h, s, l, 1)
         for (var i = 0; i < 60; ++i) {
-            var y = lum(c)
+            var y = _lum(c)
             var ratio = (Math.max(y, bg) + 0.05)
                       / (Math.min(y, bg) + 0.05)
             if (ratio >= target) break

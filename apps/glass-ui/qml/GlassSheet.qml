@@ -54,23 +54,26 @@ Item {
     // Backdrop + shadow built only while the sheet is on screen;
     // the panel itself stays (it hosts the caller's content slot).
     Loader {
-        anchors.fill: parent
+        width: parent.width; height: parent.height
         active: root._alive
         sourceComponent: Item {
-            Rectangle { anchors.fill: parent; color: Theme.backdrop
+            Rectangle { width: parent.width; height: parent.height
+                        color: Theme.backdrop
                         opacity: root._shown ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
-                        MouseArea { anchors.fill: parent; enabled: root._shown
+                        MouseArea { width: parent.width
+                                    height: parent.height
+                                    enabled: root._shown
                                     onClicked: {} } }
             Rectangle { // shadow under sheet
-                anchors.horizontalCenter: parent.horizontalCenter
+                x: panel.x
                 y: panel.y + 6; width: panel.width; height: panel.height
                 radius: Theme.radiusSheet; color: Theme.shadowSoft; opacity: panel.opacity }
         }
     }
     Rectangle {
         id: panel
-        anchors.horizontalCenter: parent.horizontalCenter
+        x: (parent.width - width) / 2
         width: root._panelW
         height: root._panelH
         y: root._shown || Theme.reduceMotion ? Theme.toolbarHeight - 6
@@ -91,7 +94,8 @@ Item {
                     x: 1; y: 1; width: parent.width - 2
                     height: 12; color: root.panelColor }
         Column {
-            anchors.fill: parent; anchors.margins: 20; spacing: 12
+            x: 20; y: 20; width: parent.width - 40
+            height: parent.height - 40; spacing: 12
             Text { id: sheetTitle; visible: root._hasTitle
                    width: parent.width; elide: Text.ElideRight
                    text: root._hasTitle ? root.title : ""

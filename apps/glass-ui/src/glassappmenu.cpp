@@ -1,7 +1,7 @@
 #include "glassappmenu.h"
 #include <QDBusConnection>
-#include <QDBusInterface>
-#include <QGuiApplication>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
 namespace {
 // D-Bus names as statics: publishFocused runs per canUndo flip
 // while typing and re-allocated these literals every call.
@@ -20,13 +20,20 @@ GlassAppMenu::GlassAppMenu(QObject* parent) : QObject(parent) {
 }
 GlassAppMenu::~GlassAppMenu() = default;
 
-QDBusInterface* GlassAppMenu::shell() {
-    if (!m_shell)
-        m_shell = std::make_unique<QDBusInterface>(
-            kService, kPath, kService,
-            QDBusConnection::sessionBus());
-    return m_shell.get();
+namespace {
+// Fire-and-forget method call as a bare message: QDBusInterface
+// construction introspects the shell service (a blocking round
+// trip on first publish, i.e. on the typing path) and the cached
+// interface stayed invalid forever if the shell was not up yet,
+// silently dropping every later publish. A message needs neither:
+// absent shell = one dropped async call, next publish retries.
+void callShell(const QString& method, const QVariantList& args) {
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        kService, kPath, kService, method);
+    msg.setArguments(args);
+    QDBusConnection::sessionBus().asyncCall(msg);
 }
+} // namespace
 
 void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
                                   const QString& title, const QString& menusJson,
@@ -55,10 +62,8 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
     m_lastBack = canBack; m_lastUndo = canUndo; m_lastRedo = canRedo;
     m_published = true;
     if (identityChanged) emit changed();
-    QDBusInterface* s = shell();
-    if (s->isValid())
-        s->asyncCall(kSetFocused, appId, appName,
-                     title, menusJson, canBack, canUndo, canRedo);
+    callShell(kSetFocused, {appId, appName, title, menusJson,
+                            canBack, canUndo, canRedo});
 }
 
 void GlassAppMenu::resignFocused(const QString& appId) {
@@ -72,7 +77,5 @@ void GlassAppMenu::resignFocused(const QString& appId) {
     // forever, and appId/appName properties stayed stale.
     m_appId.clear(); m_appName.clear();
     emit changed();
-    QDBusInterface* s = shell();
-    if (s->isValid())
-        s->asyncCall(kClearFocused, appId);
+    callShell(kClearFocused, {appId});
 }

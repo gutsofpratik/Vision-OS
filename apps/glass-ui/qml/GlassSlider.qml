@@ -160,7 +160,7 @@ Item {
 
     // Track + fill (fill ends at thumb centre, radius-capped).
     Rectangle {
-        y: (slider.height - height) / 2
+        y: (slider.height - 6) / 2
         x: 10
         width: slider._trackW
         height: 6
@@ -168,7 +168,7 @@ Item {
         color: Theme.off
     }
     Rectangle {
-        y: (slider.height - height) / 2
+        y: (slider.height - 6) / 2
         x: 10
         width: Math.max(6, slider._thumbCentre - 10)
         height: 6
@@ -182,7 +182,7 @@ Item {
     // have none and carried an empty Repeater for nothing.
     Loader {
         id: detentLoader
-        anchors.fill: parent
+        width: parent.width; height: parent.height
         active: slider._hasDetents
         onLoaded: slider._syncDetents()
         sourceComponent: Repeater {
@@ -207,7 +207,7 @@ Item {
         color: "white"
         border.width: 1
         border.color: Theme.hairline
-        y: (slider.height - height) / 2
+        y: (slider.height - 20) / 2
         x: slider._thumbCentre - 10
         scale: slider._thumbScale.value
         transformOrigin: Item.Center
@@ -231,7 +231,8 @@ Item {
             border.color: Theme.hairline
             Text {
                 id: bubbleText
-                anchors.centerIn: parent
+                x: (parent.width - width) / 2
+                y: (parent.height - height) / 2
                 // Cached string (same text): _format ran a second
                 // time per drag tick here on top of onValueChanged.
                 text: slider._a11yText
@@ -246,7 +247,7 @@ Item {
     // on focus added a frame of latency to keyboard navigation.
     Rectangle {
         x: -3; y: -3
-        width: parent.width + 6; height: parent.height + 6
+        width: slider.width + 6; height: slider.height + 6
         visible: slider.activeFocus && slider.enabled
         radius: 17
         color: "transparent"
@@ -255,7 +256,7 @@ Item {
     }
 
     MouseArea {
-        anchors.fill: parent
+        width: parent.width; height: parent.height
         enabled: slider.enabled
         onPressed: mouse => {
             slider.forceActiveFocus()

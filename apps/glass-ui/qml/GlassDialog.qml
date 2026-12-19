@@ -73,7 +73,7 @@ Item {
 
     Loader {
         id: dialogLoader
-        anchors.fill: parent
+        width: parent.width; height: parent.height
         active: root._alive
         sourceComponent: Item {
             id: surface
@@ -98,17 +98,21 @@ Item {
                 Math.min(col.implicitHeight + 44,
                          Math.max(160, root.height - 40))
 
-            Rectangle { anchors.fill: parent; color: Theme.backdrop
+            Rectangle { width: parent.width; height: parent.height
+                        color: Theme.backdrop
                         opacity: surface._in ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
-                        MouseArea { anchors.fill: parent; enabled: root._shown
+                        MouseArea { width: parent.width
+                                    height: parent.height
+                                    enabled: root._shown
                                     onClicked: confirmBtn.forceActiveFocus() } }
             Rectangle { x: panel.x; y: panel.y + 6; width: panel.width
                         height: panel.height; radius: Theme.radiusDialog
                         color: Theme.shadowSoft; opacity: panel.opacity }
             Rectangle {
                 id: panel
-                anchors.centerIn: parent
+                x: (parent.width - width) / 2
+                y: (parent.height - height) / 2
                 width: surface._panelW
                 height: surface._panelH; radius: Theme.radiusDialog
                 color: root.panelColor
@@ -124,7 +128,9 @@ Item {
             NumberAnimation {
                     duration: root._shown ? Theme.dialogInMs : Theme.dialogOutMs
                     easing.type: Easing.OutCubic } }
-                Column { id: col; anchors.fill: parent; anchors.margins: 22; spacing: 10
+                Column { id: col; x: 22; y: 22
+                         width: parent.width - 44
+                         height: parent.height - 44; spacing: 10
                     // Direct parts (visible toggles; Column ignores
                     // invisible children): the dialog tree is already
                     // built on first open, so inner Loaders for the
@@ -135,7 +141,8 @@ Item {
                             width: 52; height: 52; radius: Theme.radiusCard
                             color: root.destructive ? Theme.danger : Theme.accent
                             border.color: Theme.hairline; border.width: 1
-                            Text { anchors.centerIn: parent
+                            Text { x: (parent.width - width) / 2
+                                   y: (parent.height - height) / 2
                                    text: root._hasGlyph ? root.glyph : ""
                                    color: "white"; font.family: Theme.font
                                    font.pixelSize: 24; font.bold: true } }

@@ -15,11 +15,13 @@ Column {
         // Name gated too: a hidden GlassIcon still resolved and
         // decoded its SVG on every glyph-mode empty state.
         GlassIcon { visible: !root._hasGlyph
-            anchors.centerIn: parent
+            x: 18; y: 18 // (64-28)/2, fixed disc + glyph
             name: root._hasGlyph ? "" : (root._hasIcon ? root.icon : "info")
             weight: "regular"
             width: 28; height: 28; color: Theme.muted }
-        Text { visible: root._hasGlyph; anchors.centerIn: parent
+        Text { visible: root._hasGlyph
+            x: (parent.width - width) / 2
+            y: (parent.height - height) / 2
             text: root._hasGlyph ? root.glyph : ""; color: Theme.muted; font.pixelSize: Theme.largeTitle } }
     Text { visible: root._hasTitle
            width: root.width; elide: Text.ElideRight

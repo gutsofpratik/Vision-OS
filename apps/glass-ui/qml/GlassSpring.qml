@@ -50,6 +50,12 @@ QtObject {
         // then jumpTo notified them again with the same value.
         var vel = initialVelocity !== undefined
                 ? initialVelocity : spring.velocity
+        // Already running to this exact target at this velocity:
+        // retarget spam (segmented/slider re-syncs) re-wrote target
+        // + velocity and re-synced the clock for no change.
+        if (spring._running && newTarget === spring.target
+                && vel === spring.velocity)
+            return
         if (Math.abs(spring.value - newTarget) <= spring.epsilon
                 && Math.abs(vel) <= spring._epsVel) {
             spring.jumpTo(newTarget)
@@ -63,6 +69,11 @@ QtObject {
     }
 
     function jumpTo(v) {
+        // Clamped drags jumpTo the same end value per pointer tick;
+        // same-value writes still notify every bound pill/thumb.
+        if (!spring._running && spring.value === v
+                && spring.target === v && spring.velocity === 0)
+            return
         spring.value = v
         spring.target = v
         spring.velocity = 0

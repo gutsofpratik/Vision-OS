@@ -2,8 +2,6 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QString>
-#include <memory>
-class QDBusInterface;
 
 // Glass app menu API (menu-bar compatibility layer, Pratik Dec 18).
 // Every GlassWindow publishes itself to the shell menu bar on
@@ -39,15 +37,15 @@ private slots:
     }
 private:
     QString m_appId, m_appName;
-    // Cached shell interface + last payload: publishFocused fires on
-    // every canUndo/canRedo flip (i.e. while typing); rebuilding a
-    // QDBusInterface and re-sending an identical payload each time
-    // was pure churn on the input path.
-    std::unique_ptr<QDBusInterface> m_shell;
+    // Last payload: publishFocused fires on every canUndo/canRedo
+    // flip (i.e. while typing); re-sending an identical payload
+    // each time was pure churn on the input path. Calls go out as
+    // bare QDBusMessages (see .cpp): no QDBusInterface, so no
+    // introspection round-trip and no cached-invalid interface if
+    // the shell was not up yet at first publish.
     QString m_lastTitle, m_lastMenus;
     bool m_lastBack = false, m_lastUndo = false, m_lastRedo = false;
     bool m_published = false;
     bool m_connected = false; // ActionInvoked hookup deferred to
                               // first publish (see .cpp)
-    QDBusInterface* shell();
 };

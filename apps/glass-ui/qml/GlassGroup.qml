@@ -17,5 +17,6 @@ Rectangle {
         x: Theme.specularInset; y: 1
         width: root._specW
         height: 1; color: Theme.specular; opacity: 0.65 }
-    Row { id: row; anchors.centerIn: parent; spacing: Theme.space2 }
+    Row { id: row; x: (root.width - width) / 2
+          y: (root.height - height) / 2; spacing: Theme.space2 }
 }

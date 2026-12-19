@@ -81,7 +81,7 @@ Rectangle {
         id: knob
         width: toggle._knobW.value
         height: Theme.toggleKnob
-        radius: height / 2
+        radius: Theme.toggleKnob / 2
         color: "white"
         border.width: 1
         border.color: Theme.hairline
@@ -95,7 +95,7 @@ Rectangle {
     Rectangle {
         visible: toggle._focused
         x: -3; y: -3
-        width: parent.width + 6; height: parent.height + 6
+        width: toggle.width + 6; height: toggle.height + 6
         radius: 16
         color: "transparent"
         border.width: 2

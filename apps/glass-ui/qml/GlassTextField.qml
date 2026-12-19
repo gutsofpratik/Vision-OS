@@ -7,6 +7,8 @@ Rectangle {
     readonly property bool _empty: input.text.length === 0
     readonly property bool _showPlaceholder:
         root._empty && root._hasPlaceholder
+    // Input + placeholder shared the same width expr per resize.
+    readonly property real _innerW: root.width - Theme.space10 * 2
     signal accepted()
     // Edit-menu compat (Team7 polish8): GlassWindow's Edit fallback
     // calls these on the focused item; forward to the inner input.
@@ -21,7 +23,7 @@ Rectangle {
     implicitWidth: 220; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
     color: Theme.capsule; border.color: input.activeFocus ? Theme.accent : Theme.hairline; border.width: 1
     TextInput { id: input; x: Theme.space10; height: root.height
-                width: root.width - Theme.space10 * 2
+                width: root._innerW
                 verticalAlignment: TextInput.AlignVCenter; clip: true
                 color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
                 selectionColor: Theme.selection
@@ -31,7 +33,7 @@ Rectangle {
     // version destroyed/recreated it on every empty<->typed flip
     // (search fields hit that per clear), for one Text object.
     Text { visible: root._showPlaceholder
-           x: Theme.space10; width: root.width - Theme.space10 * 2
+           x: Theme.space10; width: root._innerW
            y: (root.height - height) / 2
            elide: Text.ElideRight
            // Hidden placeholder carries no text: no layout/elide

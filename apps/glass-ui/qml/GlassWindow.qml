@@ -164,6 +164,10 @@ Window {
     }
     Connections {
         target: GlassAppMenu
+        // Only the active window published itself to the menu bar;
+        // inactive windows in the same process used to wake and
+        // run close/minimise/zoom for another window's menu click.
+        enabled: win.active
         function onActionInvoked(actionId) {
             if (actionId === "close") win.closeWindow()
             else if (actionId === "minimise") win.minimiseWindow()
@@ -190,7 +194,7 @@ Window {
     // startup for a surface most sessions never open.
     Loader {
         id: aboutLoader
-        anchors.fill: parent
+        width: parent.width; height: parent.height
         function openAbout() {
             if (!aboutLoader.item) aboutLoader.active = true
             if (aboutLoader.item) aboutLoader.item.open()
@@ -421,16 +425,17 @@ Window {
     }
 
     // --- Liquid Glass body: translucent, wallpaper through -------------
-    Rectangle { anchors.fill: parent; z: -10
+    Rectangle { width: parent.width; height: parent.height; z: -10
         radius: win._chromeRadius
         gradient: Gradient { GradientStop { position: 0; color: Theme.windowBodyTop }
             GradientStop { position: 0.18; color: Theme.windowBody }
             GradientStop { position: 1; color: Theme.windowBody } } }
     // Sheen exists only with transparency on (Loader destroys it
     // under Reduce Transparency instead of an invisible gradient).
-    Loader { anchors.fill: parent; z: -9
+    Loader { width: parent.width; height: parent.height; z: -9
         active: Theme.edgesOn
         sourceComponent: Rectangle {
+            width: parent.width; height: parent.height
             radius: win._chromeRadius
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: Theme.windowSheen }
@@ -441,10 +446,11 @@ Window {
         // visible:false drops the full-screen scene node there
         // instead of repainting a transparent rect per resize.
         visible: win.chromeActive
-        anchors.fill: parent; z: 99990; color: "transparent"
+        width: parent.width; height: parent.height
+        z: 99990; color: "transparent"
         radius: win._chromeRadius
         border.color: win.active ? Theme.hairline : Theme.separator
-        border.width: win.chromeActive ? 1 : 0
+        border.width: 1 // visible only in chrome state (above)
         // No radius Behavior: border width already snaps with
         // chromeActive, and the animation object sat idle for the
         // window's whole life to fade one maximise toggle.
@@ -453,7 +459,7 @@ Window {
     // window depth against the wallpaper without a compositor shadow.
     // Shade strips only in normal chrome state: maximised/fullscreen
     // windows destroy both instead of keeping invisible gradients.
-    Loader { anchors.fill: parent; z: 99989
+    Loader { width: parent.width; height: parent.height; z: 99989
         active: win.chromeActive
         sourceComponent: Item {
             Rectangle { width: parent.width; height: 10
@@ -474,7 +480,7 @@ Window {
     // --- Fullscreen edge reveal -----------------------------------------
     // Edge-reveal strips exist only in fullscreen (their only use).
     Loader {
-        anchors.fill: parent; z: 9990
+        width: parent.width; height: parent.height; z: 9990
         active: win.isFullScreen
         sourceComponent: Item {
             MouseArea { width: parent.width; height: 2
@@ -494,8 +500,7 @@ Window {
     // windows carry no pill/Text/Timer at all.
     Loader {
         id: hint
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top; anchors.topMargin: 10; z: 99996
+        x: (parent.width - width) / 2; y: 10; z: 99996
         active: win.isFullScreen
         function show(t) { if (hint.item) hint.item.show(t) }
         function hide() { if (hint.item) hint.item.hide() }
@@ -510,7 +515,8 @@ Window {
             Behavior on opacity { NumberAnimation {
                 duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
                                              : Theme.fadeMs } }
-            Text { id: hintText; anchors.centerIn: parent; text: parent.label
+            Text { id: hintText; x: (parent.width - width) / 2
+                   y: (parent.height - height) / 2; text: parent.label
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.fontSize }
             Timer { id: hintTimer; interval: 1600
@@ -528,8 +534,8 @@ Window {
     // actually declares back/undo/redo; most windows never pay for it.
     Loader {
         active: win.glassControls && (win.canBack || win.canUndo || win.canRedo)
-        anchors.right: parent.right; anchors.rightMargin: 14
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 14; z: 9995
+        x: parent.width - width - 14
+        y: parent.height - height - 14; z: 9995
         sourceComponent: Rectangle {
         width: controlsRow.implicitWidth + 12; height: 32; radius: 16
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
@@ -539,7 +545,8 @@ Window {
                     x: Theme.specularInset; y: 1
                     width: parent.width - Theme.specularInset * 2
                     height: 1; radius: 0.5; color: Theme.specular }
-        Row { id: controlsRow; anchors.centerIn: parent; spacing: 2
+        Row { id: controlsRow; x: (parent.width - width) / 2
+              y: (parent.height - height) / 2; spacing: 2
             Repeater {
                 // Static model: embedding win.canBack/canUndo/canRedo
                 // recreated all three delegates (+ Canvas icons) on
@@ -568,10 +575,11 @@ Window {
                            ? Theme.pressScaleIcon : 1
                     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs } }
-                    GlassIcon { anchors.centerIn: parent; width: 17; height: 17
+                    GlassIcon { x: (28 - 17) / 2; y: (24 - 17) / 2
+                                width: 17; height: 17
                                 name: _icon
                                 color: on ? Theme.text : Theme.muted }
-                    MouseArea { id: ctlArea; anchors.fill: parent
+                    MouseArea { id: ctlArea; width: 28; height: 24
                                 enabled: on
                                 onClicked: parent.activate() }
                     Accessible.role: Accessible.Button
@@ -597,38 +605,35 @@ Window {
     // Eight MouseAreas built only while resizing is possible;
     // maximised/fullscreen/fixed-size windows carry none of them.
     Loader {
-        anchors.fill: parent; z: 9990
+        width: parent.width; height: parent.height; z: 9990
         active: win.chromeActive && win.resizable
         sourceComponent: Item {
-        MouseArea { anchors.left: parent.left; anchors.top: parent.top
-            anchors.bottom: parent.bottom; width: 6; z: 9990
+        // x/y/width/height, not anchor sets re-evaluated per resize
+        // frame on all eight areas while the window is dragged.
+        MouseArea { width: 6; height: parent.height; z: 9990
             cursorShape: Qt.SizeHorCursor
             onPressed: win.startSystemResize(Qt.LeftEdge) }
-        MouseArea { anchors.right: parent.right; anchors.top: parent.top
-            anchors.bottom: parent.bottom; width: 6; z: 9990
+        MouseArea { x: parent.width - 6; width: 6
+            height: parent.height; z: 9990
             cursorShape: Qt.SizeHorCursor
             onPressed: win.startSystemResize(Qt.RightEdge) }
-        MouseArea { anchors.top: parent.top; anchors.left: parent.left
-            anchors.right: parent.right; height: 6; z: 9990
+        MouseArea { width: parent.width; height: 6; z: 9990
             cursorShape: Qt.SizeVerCursor
             onPressed: win.startSystemResize(Qt.TopEdge) }
-        MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
-            anchors.right: parent.right; height: 6; z: 9990
+        MouseArea { y: parent.height - 6; width: parent.width
+            height: 6; z: 9990
             cursorShape: Qt.SizeVerCursor
             onPressed: win.startSystemResize(Qt.BottomEdge) }
-        MouseArea { anchors.top: parent.top; anchors.left: parent.left
-            width: 14; height: 14; z: 9991
+        MouseArea { width: 14; height: 14; z: 9991
             cursorShape: Qt.SizeFDiagCursor
             onPressed: win.startSystemResize(Qt.TopEdge | Qt.LeftEdge) }
-        MouseArea { anchors.top: parent.top; anchors.right: parent.right
-            width: 14; height: 14; z: 9991
+        MouseArea { x: parent.width - 14; width: 14; height: 14; z: 9991
             cursorShape: Qt.SizeBDiagCursor
             onPressed: win.startSystemResize(Qt.TopEdge | Qt.RightEdge) }
-        MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
-            width: 14; height: 14; z: 9991
+        MouseArea { y: parent.height - 14; width: 14; height: 14; z: 9991
             cursorShape: Qt.SizeBDiagCursor
             onPressed: win.startSystemResize(Qt.BottomEdge | Qt.LeftEdge) }
-        MouseArea { anchors.bottom: parent.bottom; anchors.right: parent.right
+        MouseArea { x: parent.width - 14; y: parent.height - 14
             width: 14; height: 14; z: 9991
             cursorShape: Qt.SizeFDiagCursor
             onPressed: win.startSystemResize(Qt.BottomEdge | Qt.RightEdge) }

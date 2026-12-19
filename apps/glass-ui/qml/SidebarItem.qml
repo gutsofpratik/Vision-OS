@@ -71,7 +71,7 @@ Rectangle {
     }
     // Focus ring direct rect: Loader creation on focus added a
     // frame of latency to keyboard navigation for one rectangle.
-    Rectangle { width: parent.width; height: parent.height
+    Rectangle { width: root.width; height: root.height
                 visible: root.activeFocus
                 radius: root.radius; color: "transparent"
                 border.width: 2; border.color: Theme.accent }

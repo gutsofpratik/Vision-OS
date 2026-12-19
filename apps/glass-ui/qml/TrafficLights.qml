@@ -125,12 +125,13 @@ Row {
                         visible: dot.activeFocus && dot.dotEnabled
                         radius: 9; color: "transparent"
                         border.width: 2; border.color: Theme.accent }
-            Text { anchors.centerIn: parent; visible: dot._glyphOn
+            Text { x: (12 - width) / 2; y: (12 - height) / 2
+                   visible: dot._glyphOn
                    text: dot._glyphOn ? dot._g : ""
                    color: Qt.rgba(0, 0, 0, 0.55)
                    font.family: Theme.font; font.pixelSize: 9
                    font.bold: true }
-            MouseArea { id: area; anchors.fill: parent // no hoverEnabled: containsMouse unused, cluster HoverHandler owns hover
+            MouseArea { id: area; width: 12; height: 12 // no hoverEnabled: containsMouse unused, cluster HoverHandler owns hover
                 enabled: dot.dotEnabled
                 property bool menuOpened: false
                 onPressed: menuOpened = false
@@ -193,10 +194,10 @@ Row {
         // direct + name gated -- the Loader rebuilt the icon tree
         // on every cluster hover enter/leave.
         GlassIcon {
-            anchors.centerIn: parent; width: 8; height: 8
+            x: 2; y: 2; width: 8; height: 8 // centred in the 12px disc
             visible: fsDot._glyphOn
             name: fsDot._glyphOn ? "expand" : ""; color: "white" }
-        MouseArea { id: fsArea; anchors.fill: parent // no hoverEnabled (see dot MouseArea)
+        MouseArea { id: fsArea; width: 12; height: 12 // no hoverEnabled (see dot MouseArea)
             enabled: root.fullScreenEnabled
             onClicked: {
                 root.fullScreenClicked()

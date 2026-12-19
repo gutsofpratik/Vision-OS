@@ -329,7 +329,7 @@ Rectangle {
     // on focus added a frame of latency to keyboard navigation.
     Rectangle {
         x: -3; y: -3
-        width: parent.width + 6; height: parent.height + 6
+        width: seg.width + 6; height: seg.height + 6
         visible: seg.activeFocus && seg.enabled
         radius: Theme.radiusCapsule + 3
         color: "transparent"
@@ -339,7 +339,7 @@ Rectangle {
 
     MouseArea {
         id: segArea
-        anchors.fill: parent
+        width: parent.width; height: parent.height
         enabled: seg.enabled
         hoverEnabled: seg.enabled // no hover delivery while disabled
         property real pressX: 0

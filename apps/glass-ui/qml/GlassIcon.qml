@@ -79,7 +79,7 @@ Item {
         : "#" + root.color.toString().slice(-6)
     Image {
         id: glyph
-        anchors.fill: parent
+        width: parent.width; height: parent.height
         // White glyphs (blue ON chips, dark text) load the vendored
         // file directly; any other tint loads the cached recolour.
         // Alpha rides on opacity either way (Theme.muted is
@@ -105,13 +105,14 @@ Item {
     // Loader: the fallback Rectangle+Text used to be instantiated
     // for every known icon too.
     Loader {
-        anchors.fill: parent
+        width: parent.width; height: parent.height
         active: root._unknown
         sourceComponent: Rectangle {
             color: "transparent"
             border.color: "#ff00ff"; border.width: 2
             Text {
-                anchors.centerIn: parent; text: "?"
+                x: (parent.width - width) / 2
+                y: (parent.height - height) / 2; text: "?"
                 color: "#ff00ff"; font.bold: true
                 font.pixelSize: Math.max(10, parent.height * 0.8)
             }

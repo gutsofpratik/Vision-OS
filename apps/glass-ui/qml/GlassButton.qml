@@ -62,7 +62,8 @@ Rectangle {
                 x: Theme.specularInset; y: root.height - 2
                 width: root._rimW
                 height: 1; radius: 0.5; color: Theme.rimBottom }
-    Text { id: text; anchors.centerIn: parent; text: root.label
+    Text { id: text; x: (root.width - width) / 2
+           y: (root.height - height) / 2; text: root.label
            width: Math.max(0, Math.min(implicitWidth, root._labelMax))
            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
            color: !root.enabled ? Theme.disabledText

@@ -24,12 +24,13 @@ Rectangle {
     // Transparency the Loader destroys all four instead of keeping
     // invisible items (and their gradient bindings) per panel.
     Loader {
-        anchors.fill: parent
+        width: parent.width; height: parent.height
         active: root.edgeOverlays && Theme.edgesOn
         // Gradient rect is the content root (no wrapper Item per
         // panel); rim strips anchor to it, 1px inside the panel.
         sourceComponent: Rectangle {
-            anchors.fill: parent; anchors.margins: 1
+            x: 1; y: 1
+            width: parent.width - 2; height: parent.height - 2
             radius: root._innerRadius
             // Inner glow ring is this rect's own border (was a
             // separate transparent Rectangle at identical geometry

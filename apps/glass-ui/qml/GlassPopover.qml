@@ -74,8 +74,10 @@ Item {
     Keys.onEscapePressed: root.close()
     // Click-away catcher exists only while shown (every popover
     // used to carry a full-window MouseArea from startup).
-    Loader { anchors.fill: parent; active: root._shown
-             sourceComponent: MouseArea { anchors.fill: parent
+    Loader { width: parent.width; height: parent.height
+             active: root._shown
+             sourceComponent: MouseArea { width: parent.width
+                                          height: parent.height
                                           onClicked: root.close() } }
 
     Rectangle { // shadow (direct rect; Loader was a second object)
@@ -101,9 +103,12 @@ Item {
             NumberAnimation {
             duration: root._shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
-        Item { id: contentHolder; anchors.fill: parent; anchors.margins: 14 }
-        Loader { anchors.fill: parent; z: -1; active: root._shown
-                 sourceComponent: MouseArea { anchors.fill: parent
+        Item { id: contentHolder; x: 14; y: 14
+               width: parent.width - 28; height: parent.height - 28 }
+        Loader { width: parent.width; height: parent.height
+                 z: -1; active: root._shown
+                 sourceComponent: MouseArea { width: parent.width
+                                              height: parent.height
                                               onClicked: {} } } // swallow
     }
     // Arrow: rotated square sharing the panel material; the half inside
