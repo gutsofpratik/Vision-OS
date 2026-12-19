@@ -12,15 +12,18 @@ Rectangle {
     border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
     scale: area.pressed ? 0.94 : 1.0
-    Behavior on scale { SpringAnimation { spring: Theme.springSnap
+    Behavior on scale { enabled: !Theme.reduceMotion
+        SpringAnimation { spring: Theme.springSnap
         damping: Theme.springDamping; epsilon: 0.002 } }
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Accessible.role: Accessible.Button
     Accessible.name: root.label
+    Accessible.onPressAction: root.clicked()
     // Full Keyboard Access / Keyboard navigation (Theme, live).
     activeFocusOnTab: Theme.keyboardNavigation
     Keys.onSpacePressed: root.clicked()
     Keys.onReturnPressed: root.clicked()
+    Keys.onEnterPressed: root.clicked() // keypad Enter
     // Dwell control (Theme, live): resting the pointer here clicks
     // after a pause; moving restarts it, leaving cancels, once per
     // entry. Same pattern as ToggleTile/Dock.
