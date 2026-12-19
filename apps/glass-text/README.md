@@ -111,3 +111,23 @@ tests/run-file-dialog-test.sh 32/32 PASS, format 17/17, replace
 smoke. Still missing: nothing labelled — the portal chooser
 itself needs the VM session to prove (offscreen falls back to
 Qt's dialog, which is the designed fallback, not a failure).
+
+Sort Lines (Dec 19, 2026, app-depth chunk): the format
+capsule's sort button (menu labels name the scope) and
+Ctrl+Shift+A / Ctrl+Shift+D sort ascending/descending. A
+selection expands to whole lines — one ending exactly at a
+line start does not pull that line in — and no selection
+sorts the whole document. Order is case-folded and natural
+(item2 before item10), stable in both directions (descending
+inverts the comparison, it does not reverse the list, so
+"a"/"A" keep their relative order). A final newline is a
+terminator and stays at the end; interior blank lines sort
+first ascending. The sorted block stays selected, the status
+bar reports the line count, and the whole sort is one Undo
+step; already-sorted records no phantom undo and says so.
+Ordering is pure backend logic (src/linesort.h,
+`Doc.sortLines`), applied via `replaceRange` like Replace.
+Verified: tests/run-linesort-test.sh 20/20 PASS, format
+17/17, replace 22/22, goto 31/31, history 20/20, file-dialog
+32/32, build + qmllint 0 + offscreen smoke. Still missing:
+nothing labelled.
