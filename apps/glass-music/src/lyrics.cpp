@@ -660,7 +660,7 @@ Document fromEmbedded(const QString& trackPath) {
         return fromWav(file);
     // MP4 family: first box is usually ftyp (size + "ftyp"), but a
     // moov-first file is legal too; the box walk validates sizes.
-    if (magic.size() == 8
+    if (magic.size() >= 8
             && (magic.mid(4, 4) == "ftyp" || magic.mid(4, 4) == "moov"
                 || magic.mid(4, 4) == "free" || magic.mid(4, 4) == "skip"
                 || magic.mid(4, 4) == "mdat"))
