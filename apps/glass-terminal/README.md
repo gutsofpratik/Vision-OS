@@ -97,3 +97,16 @@ free cell to its right stays one cell; private-use (Nerd Font)
 icons are one cell. Still missing: mouse reporting,
 paste-warning, marks inside a shifting scroll region are not
 adjusted.
+
+Mouse reporting + paste (Dec 19, 2026): DECSET 1000/1002/1003
+tracking with SGR 1006 encoding (X10 fallback, coordinates
+clamped/saturated honestly), wheel incl. horizontal, modifiers,
+drag vs hover gating per mode; Shift bypasses capture to text
+selection. Bracketed paste (2004, embedded end-markers stripped),
+focus reporting (1004, ESC[I/ESC[O on pane focus), and a
+multi-line paste warning when bracketed paste is off (first
+Paste arms and explains, second sends). Edit ▸ Copy/Paste/Select
+All were declared in the menu but unhandled — now wired, plus
+Ctrl+Shift+C/V. Harness: tests/run-vtgrid-test.sh (78 checks).
+Still missing: urxvt (1015) mouse encoding, marks inside a
+shifting scroll region are not adjusted.
