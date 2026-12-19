@@ -5,6 +5,8 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+class QProcess;
+
 // Bundled offline English / Hindi / Marathi word-and-phrase dictionary.
 // This is dictionary lookup with longest-phrase matching, NOT sentence
 // machine translation: word order and grammar are not transformed, and
@@ -12,6 +14,9 @@
 // guessed. Romanisation is stored per entry (not generated), so it is
 // only shown where the dictionary actually knows it. History and
 // favourites persist in QSettings (local only, no network anywhere).
+// Listen speaks the source or the translation through the system
+// speech tool (spd-say / espeak-ng / espeak, src/speech.*); with no
+// tool installed it says so instead of faking a speaking state.
 class TranslateBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Translator) // not "Translate": QtQuick already has a Translate transform type
@@ -21,8 +26,14 @@ class TranslateBackend : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList history READ history NOTIFY changed)
     Q_PROPERTY(QVariantList favourites READ favourites NOTIFY changed)
+    // True when a system speech tool (spd-say/espeak) is installed.
+    Q_PROPERTY(bool speechAvailable READ speechAvailable NOTIFY speechChanged)
+    Q_PROPERTY(bool speaking READ speaking NOTIFY speechChanged)
+    // Which pane is speaking: "source", "target", or "".
+    Q_PROPERTY(QString speakingSide READ speakingSide NOTIFY speechChanged)
 public:
     explicit TranslateBackend(QObject* parent = nullptr);
+    ~TranslateBackend() override;
     int entryCount() const;
     int phraseCount() const;
     QString error() const { return m_error; }
@@ -53,14 +64,35 @@ public:
     Q_INVOKABLE void removeFavourite(int index);
     Q_INVOKABLE bool copyText(const QString& text);
     Q_INVOKABLE QString clipboardText() const;
+    bool speechAvailable() const;
+    bool speaking() const;
+    QString speakingSide() const { return m_speakingSide; }
+    // Speak `text` in `lang` ("en"/"hi"/"mr") for pane `side`
+    // ("source"/"target"), replacing any current utterance.
+    // Returns false (and sets error) when there is nothing to say
+    // or no speech tool is installed.
+    Q_INVOKABLE bool speak(const QString& text, const QString& lang,
+                           const QString& side);
+    Q_INVOKABLE void stopSpeaking();
     // Dev-only: true when GLASS_DEMO_SEED is set, so screenshot QA
     // seeds a representative example instead of an empty window.
     Q_INVOKABLE bool screenshotDemo() const { return !qgetenv("GLASS_DEMO_SEED").isEmpty(); }
     Q_INVOKABLE bool screenshotMode() const { return !qgetenv("GLASS_SCREENSHOT").isEmpty(); }
-signals: void changed();
+signals:
+    void changed();
+    void speechChanged();
 private:
     void save() const;
+    // Kill the current speech process, if any. `tellTool` also
+    // sends the tool its own stop command (spd-say -S); skipped
+    // when a replacement utterance is about to start, so the stop
+    // cannot land on the new message.
+    void endSpeech(bool tellTool);
     QString m_error;
     QVariantList m_history;     // {source,target,from,to}, newest first
     QVariantList m_favourites;  // same shape
+    QProcess* m_speech = nullptr;
+    QString m_speechTool;       // executable path of m_speech
+    QString m_speakingSide;
+    bool m_speechStopping = false; // our kill, not a tool failure
 };
