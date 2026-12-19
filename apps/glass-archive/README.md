@@ -168,3 +168,21 @@ password, encrypt-create and probe suites still ALL PASS.
 Still missing: tar extract ownership restore can fail as root
 (above); a 7z link target like `../sub/file.txt` that 7z would
 accept is refused by the stricter root-relative check.
+
+Tar ownership (Dec 19, 2026, app-depth chunk B): tar extract
+now passes `--no-same-owner`, closing the "ownership restore
+can fail as root" gap. Extracted files and folders always
+belong to the user extracting, never to the archive's recorded
+uid/gid — as root, plain tar restored foreign ownership and
+could exit 2 after writing the files when that owner could not
+be chowned (the sandbox's nogroup gid); as a normal user this
+was already tar's default, so only the root surprise is
+removed, matching Archive Utility. Verified:
+`tests/run-ownership-test.sh` 8/8 PASS (foreign-owned .tar and
+.tar.gz fixtures extracted as root, stat-checked owner =
+extractor, contents intact), conflict suite still ALL PASS,
+targeted compile, offscreen smoke 5 s clean (no QML touched).
+Still missing: a 7z link target like `../sub/file.txt` that 7z
+would accept is refused by the stricter root-relative check;
+archive permission bits (incl. setuid) are still restored as
+recorded by the tools.
