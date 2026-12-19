@@ -3,6 +3,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QStringList>
 #include <QVariantList>
 // Real directory listing (nothing seeded): folders first then name.
@@ -33,7 +34,7 @@ class FilesModel : public QAbstractListModel {
     Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
     Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY sortChanged)
     // Finder Group by (src/grouping.*): "none" (default) / "name" /
-    // "kind" / "modified" / "size", persisted. Entries order by
+    // "kind" / "modified" / "size" / "tags", persisted. Entries order by
     // group first, then the active sort within the group; the
     // groupLabel role feeds the views' section headers ("" when
     // ungrouped, so no header draws).
@@ -105,6 +106,10 @@ public:
     // Tags
     Q_INVOKABLE QStringList tagsForPath(const QString& path) const;
     Q_INVOKABLE bool setTagsForPath(const QString& path, const QStringList& tags);
+    // Row of an entry by absolute path, -1 when not listed. Lets
+    // a pane remap its index selection across an in-place reorder
+    // (tag edit while grouped by tags) instead of losing it.
+    Q_INVOKABLE int rowForPath(const QString& path) const;
     Q_INVOKABLE QStringList tagsForRow(int row) const;
     Q_INVOKABLE bool setTagsForRow(int row, const QStringList& tags);
     Q_INVOKABLE void showTag(const QString& tag); // model = tagged files
@@ -234,6 +239,12 @@ signals:
     void dualPaneChanged(); void savedSearchesChanged();
     void tagScanRunningChanged();
     void tagScanFinished(int found, int added, bool truncated);
+    // In-place reorder (tag edit while grouped by tags): the same
+    // entries, new order. A pane captures its selected paths on
+    // Will and remaps them with rowForPath() on Did, so the
+    // selection and inspector stay on the same files.
+    void entriesWillReorder();
+    void entriesReordered();
 private:
     void reload();
     void rebuildTagIndex(); // verify index vs xattrs, prune, recompute allTags
@@ -265,6 +276,17 @@ private:
     static QList<UndoEntry> s_undo;
     void pushUndo(const QString& label, const QStringList& from, const QStringList& to);
     void sortEntries();
+    // Group header for one entry under the active groupBy. Under
+    // "tags" the label comes from the real xattr, cached per path
+    // (cleared on reload and on any tag edit) so sorting and
+    // header painting never re-read xattrs per comparison/row.
+    QString groupLabelFor(const QFileInfo& fi,
+                          const QDateTime& now) const;
+    // Re-sort the current entries in place (group order after a
+    // tag edit) without a reload: selection remaps via the
+    // entriesWillReorder/entriesReordered pair.
+    void resortInPlace();
+    mutable QHash<QString, QString> m_tagGroupCache;
     // isDir: folders (and aliases) keep their whole name when
     // uniquified ("v1.2" -> "v1.2 2", never "v1 2.2").
     QString uniquePathIn(const QString& dirPath, const QString& name,
