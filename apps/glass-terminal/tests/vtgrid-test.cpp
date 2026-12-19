@@ -373,6 +373,62 @@ int main(int argc, char** argv) {
         check(!g.sgrMouse(), "1006 reset");
     }
 
+    // urxvt (1015) mouse encoding: decimal CSI Cb;Cx;Cy M with
+    // Cb offset by 32, release = button 3, no 223 ceiling, and
+    // last-encoding-wins against SGR (1006).
+    {
+        VtGrid g(400, 24);
+        g.feed("\x1b[?1015h");
+        check(g.urxvtMouse() && !g.sgrMouse()
+                  && g.takeEvents().modesChanged
+                  && g.encodeMouse(0, true, false, 10, 5, 0).isEmpty(),
+              "1015 alone encodes nothing until tracking is on");
+        g.feed("\x1b[?1002h");
+        check(g.encodeMouse(0, true, false, 10, 5, 0)
+                  == QByteArray("\x1b[32;10;5M"), "urxvt press");
+        check(g.encodeMouse(2, false, false, 10, 5, 16)
+                  == QByteArray("\x1b[51;10;5M"),
+              "urxvt release is button 3 + ctrl, offset by 32");
+        check(g.encodeMouse(0, true, true, 11, 5, 0)
+                  == QByteArray("\x1b[64;11;5M"),
+              "urxvt drag motion adds the 32 motion bit");
+        check(g.encodeMouse(0, false, true, 11, 5, 0).isEmpty(),
+              "1002 hover gating applies under urxvt too");
+        check(g.encodeMouse(64, true, false, 300, 5, 0)
+                  == QByteArray("\x1b[96;300;5M"),
+              "urxvt wheel up, column past the X10 223 ceiling");
+        check(g.encodeMouse(65, true, false, 999, 999, 0)
+                  == QByteArray("\x1b[97;400;24M"),
+              "urxvt coordinates still clamp to the grid");
+        g.feed("\x1b[?1003h");
+        check(g.encodeMouse(3, false, true, 11, 5, 4)
+                  == QByteArray("\x1b[71;11;5M"),
+              "urxvt 1003 hover: no-button 3 + motion 32 + shift 4 + 32");
+        // Last encoding requested wins, in both directions.
+        g.feed("\x1b[?1006h");
+        check(g.sgrMouse() && !g.urxvtMouse()
+                  && g.encodeMouse(0, true, false, 10, 5, 0)
+                         == QByteArray("\x1b[<0;10;5M"),
+              "1006 after 1015 switches to SGR");
+        g.feed("\x1b[?1015l");
+        check(g.sgrMouse(), "resetting inactive 1015 keeps SGR");
+        g.feed("\x1b[?1015h");
+        check(g.urxvtMouse() && !g.sgrMouse(),
+              "1015 after 1006 switches back to urxvt");
+        g.feed("\x1b[?1015l");
+        check(!g.urxvtMouse() && !g.sgrMouse()
+                  && g.encodeMouse(0, true, false, 10, 5, 0)
+                         == QByteArray("\x1b[M") + char(32) + char(42)
+                                + char(37),
+              "resetting active 1015 falls back to X10, not SGR");
+        // Combined DECSET in one sequence, as apps send on exit.
+        g.feed("\x1b[?1002;1015h");
+        check(g.urxvtMouse(), "combined 1002;1015 set");
+        g.feed("\x1b[?1003;1015l");
+        check(g.mouseMode() == 0 && !g.urxvtMouse(),
+              "combined reset turns tracking and encoding off");
+    }
+
     // Bracketed paste + focus reporting modes.
     {
         VtGrid g(80, 24);
