@@ -126,6 +126,46 @@ static void pureTests() {
                sched("23:00", "07:00", "1,2,3,4,5", false),
                dt("2026-12-20T23:30")),
            "disabled schedule has no window");
+
+    // Bedtime reminder: due in [bedtime-30min, bedtime) only.
+    // Weekday wakes: Sunday 2026-12-20 23:00 is a bedtime,
+    // Saturday night is not (no Sunday wake).
+    expectEq(iso(GlassAlarm::bedtimeReminderDue(
+                     weekdays, dt("2026-12-20T22:45"))),
+             QStringLiteral("2026-12-20 23:00"),
+             "reminder due 15 min before bedtime");
+    expectEq(iso(GlassAlarm::bedtimeReminderDue(
+                     weekdays, dt("2026-12-20T22:30"))),
+             QStringLiteral("2026-12-20 23:00"),
+             "reminder due exactly at lead time");
+    expect(!GlassAlarm::bedtimeReminderDue(
+                weekdays, dt("2026-12-20T22:29")).isValid(),
+           "no reminder before the window");
+    expect(!GlassAlarm::bedtimeReminderDue(
+                weekdays, dt("2026-12-20T23:00")).isValid(),
+           "no late reminder at/after bedtime");
+    expect(!GlassAlarm::bedtimeReminderDue(
+                weekdays, dt("2026-12-19T22:45")).isValid(),
+           "no reminder on a non-schedule night");
+    expectEq(iso(GlassAlarm::nextBedtimeReminder(
+                     weekdays, dt("2026-12-20T22:00"))),
+             QStringLiteral("2026-12-20 22:30"),
+             "next reminder tonight");
+    expectEq(iso(GlassAlarm::nextBedtimeReminder(
+                     weekdays, dt("2026-12-20T22:45"))),
+             QStringLiteral("2026-12-21 22:30"),
+             "inside window: next reminder is tomorrow night");
+    SleepSchedule noReminder = weekdays;
+    noReminder.reminder = false;
+    expect(!GlassAlarm::bedtimeReminderDue(
+                noReminder, dt("2026-12-20T22:45")).isValid()
+               && !GlassAlarm::nextBedtimeReminder(
+                       noReminder, dt("2026-12-20T22:00")).isValid(),
+           "reminder off: never due, never armed");
+    expect(!GlassAlarm::bedtimeReminderDue(
+                sched("23:00", "07:00", "1,2,3,4,5", false),
+                dt("2026-12-20T22:45")).isValid(),
+           "schedule off: no reminder");
 }
 
 static QJsonObject readSettings() {
@@ -247,6 +287,24 @@ int main(int argc, char** argv) {
     }
     pureTests();
     backendTests();
+    {
+        // Bedtime reminder toggle persists and the daemon's own
+        // loader reads the same settings file.
+        ClockBackend backend;
+        expect(backend.sleepReminder(),
+               "reminder: default on");
+        backend.saveSleepReminder(false);
+        expect(!backend.sleepReminder()
+                   && !readSettings()
+                           .value(QStringLiteral("sleepReminder"))
+                           .toBool(true),
+               "reminder: off persisted to settings.json");
+        expect(!GlassAlarm::loadSleepSchedule().reminder,
+               "reminder: daemon loader reads off");
+        backend.saveSleepReminder(true);
+        expect(GlassAlarm::loadSleepSchedule().reminder,
+               "reminder: daemon loader reads on again");
+    }
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
