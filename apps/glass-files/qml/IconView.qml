@@ -19,6 +19,9 @@ Item {
     property bool paneActive: true
     // Main.performDrop(mode, event, destDir, destModel) -> action
     property var dropHandler: null
+    // Main's SpringLoader: folder DropAreas arm it on accepted
+    // hover, disarm on drag-leave (see SpringLoader.qml).
+    property var springLoader: null
     signal paneActivated()
     // A folder DropArea sits inside the pane/column DropAreas;
     // while it is hovered the outer areas must stand down or the
@@ -153,17 +156,41 @@ Item {
             Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
             DropArea { id: folderDrop; anchors.fill: parent
                 enabled: cell.isDir; keys: ["text/uri-list"]
-                onExited: root.folderDropHover = Math.max(0, root.folderDropHover - 1)
+                // Hover counted once per entry and released on exit,
+                // drop, or delegate destruction: springing navigates
+                // the pane and destroys this delegate mid-drag, and
+                // onExited may never fire -- a stuck count would keep
+                // the pane background DropArea disabled for good.
+                property bool hoverCounted: false
+                function endHover() {
+                    if (hoverCounted) {
+                        hoverCounted = false
+                        root.folderDropHover =
+                            Math.max(0, root.folderDropHover - 1) } }
+                Component.onDestruction: {
+                    endHover()
+                    if (root.springLoader)
+                        root.springLoader.disarm(cell.path, root.model) }
+                onExited: {
+                    endHover()
+                    if (root.springLoader)
+                        root.springLoader.disarm(cell.path, root.model) }
                 onEntered: drag => {
-                    root.folderDropHover++
+                    if (!hoverCounted) {
+                        hoverCounted = true; root.folderDropHover++ }
                     const a = root.dropHandler
                         ? root.dropHandler("probe", drag, cell.path, root.model)
                         : ""
-                    if (a.length > 0)
+                    if (a.length > 0) {
                         drag.accept(a === "move" ? Qt.MoveAction
                                                   : Qt.CopyAction)
-                    else drag.accepted = false }
+                        // Accepted folder: spring-load after the delay.
+                        if (root.springLoader)
+                            root.springLoader.arm(cell.path, root.model)
+                    } else drag.accepted = false }
                 onDropped: drop => {
+                    endHover()
+                    if (root.springLoader) root.springLoader.commit()
                     const a = root.dropHandler
                         ? root.dropHandler("drop", drop, cell.path, root.model)
                         : ""
@@ -171,6 +198,15 @@ Item {
                         drop.accept(a === "move" ? Qt.MoveAction
                                                   : Qt.CopyAction)
                     else drop.accepted = false } }
+            SpringProgress {
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.leftMargin: 8; anchors.rightMargin: 8
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 3
+                delayMs: root.springLoader ? root.springLoader.delayMs : 700
+                active: root.springLoader !== null
+                        && root.springLoader.armed
+                        && root.springLoader.pendingPath === cell.path
+                        && root.springLoader.pendingModel === root.model }
         }
     }
     MouseArea { anchors.fill: grid; z: -1; acceptedButtons: Qt.RightButton
