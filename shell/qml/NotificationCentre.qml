@@ -102,20 +102,51 @@ Window {
                        win.publishRects(); win.trackRects() }
                    else { win.publishRects(); win.trackRects() }
     Component.onCompleted: win.rebuild()
+    // Shared mini widget card (WidgetsPanel card grammar at
+    // NC scale): the four merged cards below were four inline
+    // copies of the same plate/value/label stack, already
+    // drifting (two heights, GlassEdge missing, Clock with no
+    // Accessible name). One component; callers supply value,
+    // label and, for the tappable cards, the action.
+    component NcWidgetCard: Rectangle {
+        id: card
+        property bool glassPill: true
+        property string valueText: ""
+        property string labelText: ""
+        property int valueSize: 20
+        property bool interactive: false
+        property string accessibleName: ""
+        signal activated()
+        radius: 20; color: Theme.card
+        border.color: Theme.hairline; border.width: 1
+        GlassEdge { anchors.fill: parent; radius: 20 }
+        Accessible.role: card.interactive
+            ? Accessible.Button : Accessible.Pane
+        Accessible.name: card.accessibleName !== ""
+            ? card.accessibleName
+            : card.labelText + ", " + card.valueText
+        Accessible.onPressAction: if (card.interactive)
+                                      card.activated()
+        Column { anchors.fill: parent; anchors.margins: 12
+                 spacing: 2
+            Text { text: card.valueText; color: Theme.text
+                   Accessible.ignored: true
+                   font.family: Theme.font
+                   font.pixelSize: card.valueSize
+                   font.weight: Font.Medium }
+            Text { text: card.labelText; color: Theme.muted
+                   Accessible.ignored: true
+                   font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   elide: Text.ElideRight
+                   width: parent.width } }
+        MouseArea { anchors.fill: parent
+                    enabled: card.interactive
+                    onClicked: card.activated() }
+    }
 
     GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false; material: false
-        // Settings > Mouse > Swipe between pages: horizontal
-        // scrolling pages to the neighbouring shell panel
-        // (ShellState.noteHorizontalScroll); vertical wheel is
-        // left unaccepted so lists keep scrolling.
-        WheelHandler { enabled: win.open && Theme.mouseSwipePages
-            onWheel: event => {
-                var horizontal = Math.abs(event.angleDelta.x)
-                    > Math.abs(event.angleDelta.y)
-                event.accepted = horizontal
-                if (horizontal)
-                    ShellState.noteHorizontalScroll(
-                        event.angleDelta.x) } }
+        swipePages: win.open
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
@@ -165,110 +196,51 @@ Window {
             // notifications in ONE column. Compact widget cards
             // live here; Edit Widgets opens the full editor.
             Row { width: parent.width; spacing: 8
-                Rectangle { width: (parent.width - 8) / 2; height: 76
-                    property bool glassPill: true
-                    radius: 20; color: Theme.card
-                    border.color: Theme.hairline; border.width: 1
-                    Column { anchors.fill: parent; anchors.margins: 12
-                             spacing: 2
-                        Text { id: ncClock; color: Theme.text
-                               font.family: Theme.font
-                               font.pixelSize: 24
-                               font.weight: Font.Medium
-                               function tick() { text =
-                                   Qt.formatDateTime(new Date(),
-                                                     "h:mm AP") }
-                               Component.onCompleted: tick() }
-                        Text { text: "Clock"
-                               color: Theme.muted
-                               font.family: Theme.font
-                               font.pixelSize: Theme.callout } } }
-                Rectangle { width: (parent.width - 8) / 2; height: 76
-                    property bool glassPill: true
-                    radius: 20; color: Theme.card
-                    border.color: Theme.hairline; border.width: 1
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Calendar. Press to edit widgets."
-                    Accessible.onPressAction: {
+                NcWidgetCard { id: ncClockCard
+                    width: (parent.width - 8) / 2; height: 76
+                    valueSize: 24
+                    valueText: Qt.formatDateTime(new Date(),
+                                                 "h:mm AP")
+                    labelText: "Clock" }
+                NcWidgetCard { id: ncCalCard
+                    width: (parent.width - 8) / 2; height: 76
+                    valueSize: 24; interactive: true
+                    valueText: Qt.formatDateTime(new Date(), "d")
+                    labelText: Qt.formatDateTime(
+                        new Date(), "dddd \u00b7 MMMM")
+                    accessibleName:
+                        "Calendar. Press to edit widgets."
+                    onActivated: {
                         ShellState.notificationsOpen = false
-                        ShellState.widgetsOpen = true }
-                    Column { anchors.fill: parent; anchors.margins: 12
-                             spacing: 2
-                        Text { id: ncCalDay; color: Theme.text
-                               font.family: Theme.font
-                               font.pixelSize: 24
-                               font.weight: Font.Medium
-                               function tick() { text = Qt.formatDateTime(
-                                   new Date(), "d") }
-                               Component.onCompleted: tick() }
-                        Text { id: ncCalSub
-                               text: Qt.formatDateTime(
-                                   new Date(), "dddd · MMMM")
-                               color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: Theme.callout
-                               elide: Text.ElideRight
-                               width: parent.width } }
-                    MouseArea { anchors.fill: parent
-                        onClicked: {
-                            ShellState.notificationsOpen = false
-                            ShellState.widgetsOpen = true } } }
+                        ShellState.widgetsOpen = true } }
             }
             Row { width: parent.width; spacing: 8
-                Rectangle { width: (parent.width - 8) / 2; height: 64
-                    property bool glassPill: true
-                    radius: 20; color: Theme.card
-                    border.color: Theme.hairline; border.width: 1
-                    Accessible.role: Accessible.Button
-                    Accessible.name: win.weather.available
+                NcWidgetCard { width: (parent.width - 8) / 2
+                    height: 64; interactive: true
+                    valueText: win.weather.available
+                        ? win.weatherTemp(win.weather.temp)
+                        : "\u2014"
+                    labelText: win.weather.available
+                        ? win.weather.name : "Weather"
+                    accessibleName: win.weather.available
                         ? "Weather, " + win.weather.name + ", "
                           + win.weatherTemp(win.weather.temp)
                           + ". Open Weather"
                         : "Weather. Open Weather to add a place"
-                    Accessible.onPressAction: Apps.launchExec("glass-weather")
-                    Column { anchors.fill: parent; anchors.margins: 12
-                             spacing: 2
-                        Text { text: win.weather.available
-                                     ? win.weatherTemp(win.weather.temp)
-                                     : "\u2014"
-                               color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 20
-                               font.weight: Font.Medium }
-                        Text { text: win.weather.available
-                                     ? win.weather.name : "Weather"
-                               color: Theme.muted
-                               font.family: Theme.font
-                               font.pixelSize: Theme.callout
-                               elide: Text.ElideRight
-                               width: parent.width } }
-                    MouseArea { anchors.fill: parent
-                        onClicked: Apps.launchExec("glass-weather") } }
-                Rectangle { width: (parent.width - 8) / 2; height: 64
-                    property bool glassPill: true
-                    radius: 20; color: Theme.card
-                    border.color: Theme.hairline; border.width: 1
-                    Accessible.role: Accessible.Button
-                    Accessible.name: System.battery >= 0
+                    onActivated: Apps.launchExec("glass-weather") }
+                NcWidgetCard { width: (parent.width - 8) / 2
+                    height: 64; interactive: true
+                    valueText: System.battery >= 0
+                        ? System.battery + "%" : "Mains"
+                    labelText: "Battery"
+                    accessibleName: System.battery >= 0
                         ? "Battery " + System.battery
                           + " percent. Press to edit widgets."
                         : "Mains power. Press to edit widgets."
-                    Accessible.onPressAction: {
+                    onActivated: {
                         ShellState.notificationsOpen = false
-                        ShellState.widgetsOpen = true }
-                    Column { anchors.fill: parent; anchors.margins: 12
-                             spacing: 2
-                        Text { text: System.battery >= 0
-                                     ? System.battery + "%" : "Mains"
-                               color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 20
-                               font.weight: Font.Medium }
-                        Text { text: "Battery"
-                               color: Theme.muted
-                               font.family: Theme.font
-                               font.pixelSize: Theme.callout } }
-                    MouseArea { anchors.fill: parent
-                        onClicked: {
-                            ShellState.notificationsOpen = false
-                            ShellState.widgetsOpen = true } } } }
+                        ShellState.widgetsOpen = true } }
+            }
             Item { width: parent.width; height: parent.height - 262
                 Flickable { id: flick; anchors.fill: parent; clip: true
                     boundsBehavior: Flickable.StopAtBounds
@@ -392,15 +364,25 @@ Window {
     // midnight it showed yesterday. Refresh while open,
     // minute-aligned instead of polling every 20 s.
     Timer { repeat: true; running: win.open
-            onTriggered: { dateLine.tick(); ncClock.tick()
-                           ncCalDay.tick(); win.refreshWeather()
+            onTriggered: { dateLine.tick(); win.refreshCards()
+                           win.refreshWeather()
                            var now = new Date()
                            interval = 60000
                                - (now.getSeconds() * 1000
                                   + now.getMilliseconds()) + 50 } }
+    // Clock/calendar cards tick on the minute timer while
+    // open; reopening after it stopped showed the stale time
+    // until the next boundary, so refresh on show too.
+    function refreshCards() {
+        var now = new Date()
+        ncClockCard.valueText = Qt.formatDateTime(now, "h:mm AP")
+        ncCalCard.valueText = Qt.formatDateTime(now, "d")
+        ncCalCard.labelText = Qt.formatDateTime(
+            now, "dddd \u00b7 MMMM")
+    }
     onVisibleChanged: if (visible) {
         win.primed = false; primeTimer.restart()
-        win.refreshWeather()
+        win.refreshCards(); win.refreshWeather()
         // onOpenChanged already rebuilt if items changed while
         // closed; rebuilding again here recreated every card.
         dateLine.tick()

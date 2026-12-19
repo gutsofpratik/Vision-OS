@@ -633,6 +633,42 @@ Window {
     }
         }
     }
+    // Stage glass rect: the strip is the one floating glass
+    // surface that published nothing, so its edge could not
+    // refract like every other shell plate. Published under
+    // its own stem with claimIdentity false -- Stage coexists
+    // with the top-right overlays and must never steal their
+    // identity marker -- and tracked through the entrance/
+    // exit spring and height changes (Theme.rectTrackMs
+    // grammar), releasing with an empty publish once the
+    // exit fade is actually done.
+    function publishStageRects() {
+        if (!win.stageOn && stageStrip.opacity <= 0.01) return
+        var p = stageStrip.mapToItem(null, 0, 0)
+        var q = stageStrip.mapToItem(null, stageStrip.width,
+                                     stageStrip.height)
+        ShellPrefs.publishGlassRects("stage",
+            [[p.x, p.y, q.x - p.x, q.y - p.y,
+              stageStrip.radius * (q.x - p.x)
+              / stageStrip.width]], false)
+    }
+    property int stageRectTicks: 0
+    function trackStageRects() {
+        win.stageRectTicks = Theme.rectTrackTicks
+        stageRectTimer.restart() }
+    Timer { id: stageRectTimer; interval: Theme.rectTrackMs
+            repeat: true
+            onTriggered: { win.publishStageRects()
+                           if (--win.stageRectTicks <= 0) { stop()
+                               if (!win.stageOn
+                                       || ShellState.locked)
+                                   ShellPrefs.publishGlassRects(
+                                       "stage", [], false) } } }
+    onStageOnChanged: { win.publishStageRects()
+                        win.trackStageRects() }
+    Connections { target: ShellState
+                  function onLockedChanged() {
+                      win.trackStageRects() } }
     // Stage strip (see stageOn above): recent apps launch on
     // click, items open Downloads/Trash, the widget card shows
     // the real clock/battery and opens the Widgets panel.
@@ -652,20 +688,49 @@ Window {
                                - (now.getSeconds() * 1000
                                   + now.getMilliseconds()) + 50 } }
     Rectangle { id: stageStrip
-        visible: win.stageOn
+        // Entrance/exit: slide+scale from the left edge with
+        // the panel spring grammar; visible through the exit
+        // (visible: stageOn cut the fade-out dead) and hidden
+        // while locked, so recent apps never sit under the
+        // lock surface waiting to reappear.
+        visible: win.stageOn || opacity > 0.01
         anchors.left: parent.left; anchors.leftMargin: 12
         anchors.verticalCenter: parent.verticalCenter
         width: 84; radius: Theme.windowRadius
-        height: stageCol.implicitHeight + 24
+        // Cap by the desktop height (menu bar + Dock reserve):
+        // a long recents list centred itself off both screen
+        // edges with the end cells unreachable. The column
+        // scrolls inside the cap.
+        height: Math.min(stageCol.implicitHeight + 24,
+                         Math.max(180, win.height - 128))
+        Behavior on height { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.25 } }
+        onHeightChanged: win.trackStageRects()
+        onYChanged: win.trackStageRects()
         color: Theme.glassStrong
         border.color: Theme.hairline; border.width: 1
-        opacity: win.stageOn ? 1 : 0
+        opacity: win.stageOn && !ShellState.locked ? 1 : 0
+        scale: win.stageOn && !ShellState.locked ? 1 : 0.96
+        transformOrigin: Item.Left
+        transform: Translate {
+            x: win.stageOn && !ShellState.locked ? 0 : -18
+            Behavior on x { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springPanel
+                damping: Theme.springDamping; epsilon: 0.1 } } }
         Behavior on opacity { NumberAnimation {
-            duration: Theme.reduceMotion ? 0 : Theme.fadeMs
+            duration: Theme.reduceMotion ? 0
+                : win.stageOn ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutCubic } }
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        Flickable { id: stageFlick; anchors.fill: parent
+            anchors.margins: 12; clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentHeight: stageCol.implicitHeight
         Column { id: stageCol
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.top: parent.top; anchors.margins: 12
+            width: stageFlick.width
             spacing: 10
             Text { width: parent.width; text: qsTr("Stage")
                    Accessible.role: Accessible.StaticText
@@ -859,6 +924,12 @@ Window {
                     if (!ShellState.locked)
                         ShellState.toggleWidgets() }
         }
+        }
+        GlassScrollBar { target: stageFlick
+            anchors.right: parent.right; anchors.rightMargin: 2
+            anchors.top: parent.top; anchors.topMargin: 12
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 12 }
     }
 
     // Desktop icons (video 08:40-31:14): real ~/Desktop items,

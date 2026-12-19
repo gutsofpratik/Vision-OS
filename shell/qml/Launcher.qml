@@ -222,18 +222,7 @@ Window {
     // once visible so the first arrow/Enter is never lost.
     onVisibleChanged: if (visible && win.open) field.forceActiveFocus()
     GlassPanel { id: panel
-        // Settings > Mouse > Swipe between pages: horizontal
-        // scrolling pages to the neighbouring shell panel
-        // (ShellState.noteHorizontalScroll); vertical wheel is
-        // left unaccepted so lists keep scrolling.
-        WheelHandler { enabled: win.open && Theme.mouseSwipePages
-            onWheel: event => {
-                var horizontal = Math.abs(event.angleDelta.x)
-                    > Math.abs(event.angleDelta.y)
-                event.accepted = horizontal
-                if (horizontal)
-                    ShellState.noteHorizontalScroll(
-                        event.angleDelta.x) } }
+        swipePages: win.open
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.Center

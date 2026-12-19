@@ -38,7 +38,12 @@ Window {
     visible: open || panel.opacity > 0.01
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 356
-    height: 84 + mainCol.implicitHeight
+    // Cap by screen (Search/Menu grammar): every shortcut
+    // checked + Type to speak + a status line overflowed a
+    // short display with the Settings pill off-screen and no
+    // way to reach it. The column scrolls inside the cap.
+    height: Math.min(84 + mainCol.implicitHeight,
+                     Math.max(240, Screen.height - 16))
     Behavior on height { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
@@ -101,6 +106,7 @@ Window {
                       else win.prefsDirty = true } }
     Component.onCompleted: win.refreshPrefs()
     onVisibleChanged: if (visible) {
+        flick.contentY = 0
         win.prefsDirty = false
         win.refreshPrefs(); win.status = ""
         if (win.typeToSpeak) field.forceActiveFocus()
@@ -134,6 +140,17 @@ Window {
         // next tick. Enter (field.onAccepted) or focus leaving
         // the field clears the hold.
         win.scanHold = target === field
+        // Capped height: the scanned control may sit below
+        // the fold; scroll it into view before focusing, or
+        // switch control highlighted an invisible tile.
+        var p = target.mapToItem(mainCol, 0, 0)
+        var maxY = Math.max(0, flick.contentHeight - flick.height)
+        if (p.y < flick.contentY)
+            flick.contentY = Math.max(0, p.y - 8)
+        else if (p.y + target.height
+                 > flick.contentY + flick.height)
+            flick.contentY = Math.min(
+                maxY, p.y + target.height - flick.height + 8)
         target.forceActiveFocus()
     }
     Timer { id: scanTimer; interval: 1600; repeat: true
@@ -144,6 +161,12 @@ Window {
         scanIndex = -1; scanHold = false }
     onOpenChanged: { if (!open) scanHold = false
                      win.publishRects(); win.trackRects() }
+    // Height springs as rows appear (Type to speak, status,
+    // shortcut checks) and under the screen cap; rects were
+    // only tracked on open/close, so the bend sat at the old
+    // height for the whole resize (Search/CC grammar).
+    onHeightChanged: if (win.open || win.visible)
+                         win.trackRects()
     // Per-rect refraction: the panel plate bends at its own edge
     // (effect reads glass-rects-accessibility.json, Clear study).
     function publishRects() {
@@ -177,18 +200,7 @@ Window {
     }
 
     GlassPanel { id: panel; radius: Theme.radiusControlCard
-        // Settings > Mouse > Swipe between pages: horizontal
-        // scrolling pages to the neighbouring shell panel
-        // (ShellState.noteHorizontalScroll); vertical wheel is
-        // left unaccepted so lists keep scrolling.
-        WheelHandler { enabled: win.open && Theme.mouseSwipePages
-            onWheel: event => {
-                var horizontal = Math.abs(event.angleDelta.x)
-                    > Math.abs(event.angleDelta.y)
-                event.accepted = horizontal
-                if (horizontal)
-                    ShellState.noteHorizontalScroll(
-                        event.angleDelta.x) } }
+        swipePages: win.open
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
@@ -204,9 +216,12 @@ Window {
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 12
         anchors.topMargin: 40 // clear the 28px menu bar
+        Flickable { id: flick; anchors.fill: parent
+            anchors.margins: 16; clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            contentHeight: mainCol.implicitHeight
         Column { id: mainCol
-            anchors.left: parent.left; anchors.right: parent.right
-            anchors.top: parent.top; anchors.margins: 16; spacing: 10
+            width: flick.width; spacing: 10
             Row { width: parent.width; spacing: 8
                 GlassUI.GlassIcon { name: "accessibility"; width: 20
                              height: 20; color: Theme.text
@@ -334,7 +349,39 @@ Window {
                     Apps.launchExec(
                         "glass-settings --pane=Accessibility") } }
         }
+        }
+        GlassScrollBar { target: flick
+            anchors.right: parent.right; anchors.rightMargin: 4
+            anchors.top: parent.top; anchors.topMargin: 16
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 16 }
     }
     Shortcut { sequence: "Escape"; enabled: win.open
                onActivated: ShellState.accessibilityOpen = false }
+    // Keyboard scrolling (NC/Widgets grammar) for the capped
+    // column; off while the type-to-speak field holds focus,
+    // where Up/Down belong to the field.
+    function scrollBy(dy) {
+        var maxY = Math.max(0, flick.contentHeight - flick.height)
+        flick.contentY = Math.max(0, Math.min(maxY,
+                                              flick.contentY + dy))
+    }
+    Shortcut { sequence: "Down"
+               enabled: win.open && !field.fieldFocused
+               onActivated: win.scrollBy(56) }
+    Shortcut { sequence: "Up"
+               enabled: win.open && !field.fieldFocused
+               onActivated: win.scrollBy(-56) }
+    Shortcut { sequence: "PgDown"
+               enabled: win.open && !field.fieldFocused
+               onActivated: win.scrollBy(flick.height * 0.9) }
+    Shortcut { sequence: "PgUp"
+               enabled: win.open && !field.fieldFocused
+               onActivated: win.scrollBy(-flick.height * 0.9) }
+    Shortcut { sequence: "Home"
+               enabled: win.open && !field.fieldFocused
+               onActivated: flick.contentY = 0 }
+    Shortcut { sequence: "End"
+               enabled: win.open && !field.fieldFocused
+               onActivated: win.scrollBy(flick.contentHeight) }
 }

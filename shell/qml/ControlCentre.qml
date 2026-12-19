@@ -656,18 +656,7 @@ Window {
     // Clear CC: pills float directly on wallpaper, no panel slab
     // behind them (screenshot study); each pill is its own glass.
     GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false; material: false
-        // Settings > Mouse > Swipe between pages: horizontal
-        // scrolling pages to the neighbouring shell panel
-        // (ShellState.noteHorizontalScroll); vertical wheel is
-        // left unaccepted so lists keep scrolling.
-        WheelHandler { enabled: win.open && Theme.mouseSwipePages
-            onWheel: event => {
-                var horizontal = Math.abs(event.angleDelta.x)
-                    > Math.abs(event.angleDelta.y)
-                event.accepted = horizontal
-                if (horizontal)
-                    ShellState.noteHorizontalScroll(
-                        event.angleDelta.x) } }
+        swipePages: win.open
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight

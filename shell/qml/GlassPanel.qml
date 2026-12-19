@@ -17,6 +17,22 @@ Item {
     // false = layout container only (CC pills float on wallpaper):
     // no fill sheen, glow ring or rims behind the content.
     property bool material: true
+    // Settings > Mouse > Swipe between pages: panels opt in
+    // with swipePages: win.open; horizontal scrolling then
+    // pages to the neighbouring shell panel
+    // (ShellState.noteHorizontalScroll) from this one handler
+    // instead of a copy in every panel. Vertical wheel is
+    // left unaccepted so lists keep scrolling.
+    property bool swipePages: false
+    WheelHandler { enabled: root.swipePages
+                            && Theme.mouseSwipePages
+        onWheel: event => {
+            var horizontal = Math.abs(event.angleDelta.x)
+                > Math.abs(event.angleDelta.y)
+            event.accepted = horizontal
+            if (horizontal)
+                ShellState.noteHorizontalScroll(
+                    event.angleDelta.x) } }
     property alias border: body.border
     // Soft shadow: four layered rounds offset downward + inset at
     // the sides, widest faintest, so the falloff reads below the
