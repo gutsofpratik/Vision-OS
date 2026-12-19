@@ -1,7 +1,8 @@
 // Harness for the offline dictionary backend: phrase matching,
 // contraction expansion, derived-form (stem) fallback marked
 // derived, sentence capitalisation, unknown marking, numbers,
-// romanised Hindi input, and the new function-word entries.
+// romanised Hindi input, did-you-mean corrections for unknown
+// words, and the new function-word entries.
 // Plus Listen: the speech pure core (src/speech.*) and the
 // backend process handling against a fake spd-say on PATH —
 // no real speech tool or audio device needed.
@@ -115,6 +116,57 @@ int main(int argc, char** argv) {
     r = tr(b, "namaste", "hi", "en");
     check(r.value("result").toString() == QStringLiteral("Hello"),
           "romanised Hindi input");
+
+    // Did-you-mean: offered for typos, never applied or guessed.
+    auto fixesOf = [&b](const char* text, const char* from,
+                        const char* to) {
+        QVariantMap m = tr(b, text, from, to);
+        QStringList words;
+        for (const QVariant& w : m.value("words").toList())
+            for (const QVariant& s :
+                 w.toMap().value("suggestions").toList())
+                words << s.toMap().value("word").toString();
+        return words;
+    };
+    r = tr(b, "hello freind", "en", "hi");
+    check(r.value("known").toInt() == 1
+              && r.value("result").toString()
+                     .contains(QStringLiteral("[?freind]")),
+          "typo stays unknown, not auto-corrected");
+    check(fixesOf("hello freind", "en", "hi")
+              .contains(QStringLiteral("friend")),
+          "transposition suggests friend");
+    check(fixesOf("thankyou", "en", "hi")
+              .contains(QStringLiteral("thank you")),
+          "compound word suggests the phrase");
+    check(fixesOf("helllo", "en", "hi")
+              .contains(QStringLiteral("hello")),
+          "extra letter suggests hello");
+    check(fixesOf("zxqvbn", "en", "hi").isEmpty(),
+          "no close entry, no suggestion invented");
+    check(fixesOf("the station", "en", "hi").isEmpty(),
+          "short article 'the' is never 'corrected'");
+    check(fixesOf("books", "en", "hi").isEmpty(),
+          "known derived form needs no correction");
+    check(fixesOf("namastee", "hi", "en")
+              .contains(QStringLiteral("namaste")),
+          "romanised Hindi typo suggests romanised form");
+    check(fixesOf("नमस्त", "hi", "en")
+              .contains(QString::fromUtf8("नमस्ते")),
+          "Devanagari typo suggests Devanagari form");
+    {
+        QVariantList direct = b.corrections(
+            QStringLiteral("\"freind,\""), QStringLiteral("en")).toList();
+        check(!direct.isEmpty() && direct.size() <= 3
+                  && direct.first().toMap().value("word").toString()
+                         == QStringLiteral("friend")
+                  && direct.first().toMap().value("distance").toInt()
+                         == 1,
+              "corrections() strips punctuation, best first, capped");
+        check(b.corrections(QStringLiteral("friend"),
+                            QStringLiteral("en")).toList().isEmpty(),
+              "known word gets no corrections");
+    }
 
     // --- Listen pure core ---------------------------------------
     check(GlassSpeech::spokenText(QStringLiteral("[?dost]  namaste\n"))
