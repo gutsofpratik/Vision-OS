@@ -326,7 +326,7 @@ Window {
     }
     function cardHeight(w) {
         if (w.id === "calendar") return w.large ? 308 : 252
-        if (w.id === "weather") return w.large ? 120 : 88
+        if (w.id === "weather") return w.large ? 132 : 104
         if (w.id === "clock") return w.large ? 156 : 118
         return w.large ? 140 : 98
     }
@@ -602,7 +602,7 @@ Window {
                                                  : Accessible.Pane
                                 Accessible.name: card.modelData.id
                                                  === "weather"
-                                    ? (win.weather.available
+                                    ? (!!win.weather.available
                                        ? "Weather, " + win.weather.name
                                          + ", " + win.weatherTempText
                                          + ", " + win.weather.condition
@@ -622,7 +622,7 @@ Window {
                                          + " percent"
                                        : "Mains power, plugged in")
                                     : card.modelData.id === "weather"
-                                      && win.weather.available
+                                      && !!win.weather.available
                                     ? ("High " + win.weatherHiText
                                        + ", low " + win.weatherLoText
                                        + (win.weather.updated
@@ -685,7 +685,7 @@ Window {
                                     // snapshot, labelled as-of; no
                                     // snapshot = honest empty state.
                                     Row { visible: card.modelData.id === "weather"
-                                                   && win.weather.available
+                                                   && !!win.weather.available
                                           spacing: 10
                                         GlassUI.GlassIcon { Accessible.ignored: true
                                                anchors.verticalCenter: parent.verticalCenter
@@ -718,7 +718,7 @@ Window {
                                                    elide: Text.ElideRight
                                                    width: 180 } } }
                                     Text { visible: card.modelData.id === "weather"
-                                                   && win.weather.available
+                                                   && !!win.weather.available
                                                    && card.modelData.large
                                            Accessible.ignored: true
                                            width: parent.width
@@ -733,11 +733,11 @@ Window {
                                            font.family: Theme.font
                                            font.pixelSize: Theme.subhead }
                                     GlassUI.GlassIcon { visible: card.modelData.id === "weather"
-                                                   && !win.weather.available
+                                                   && !!!win.weather.available
                                            name: "cloud"; width: 30; height: 30
                                            color: Theme.muted }
                                     Text { visible: card.modelData.id === "weather"
-                                                   && !win.weather.available
+                                                   && !!!win.weather.available
                                            Accessible.ignored: true
                                            width: parent.width; wrapMode: Text.Wrap
                                            text: win.weather.hasPlace

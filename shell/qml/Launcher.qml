@@ -62,8 +62,8 @@ Window {
     property string category: ""
     property bool sortDescending: false
     readonly property var categoryNames: ["Utilities",
-        "Productivity", "Creativity", "Entertainment", "Social",
-        "Other"]
+        "Productivity & Finance", "Entertainment", "Creativity",
+        "Social", "Other"]
     function bucketOf(a) {
         var cats = (a.categoryList && a.categoryList.length)
             ? a.categoryList.join(";")
@@ -72,7 +72,7 @@ Window {
         if (/utility|system|settings|accessibility|security/.test(cats))
             return "Utilities"
         if (/office|productivity|finance|texteditor|spreadsheet|presentation|calendar|contact|email/.test(cats))
-            return "Productivity"
+            return "Productivity & Finance"
         if (/graphics|photography|audio|video|multimedia|music|drawing/.test(cats))
             return "Creativity"
         if (/game|entertainment|player/.test(cats))
@@ -284,7 +284,8 @@ Window {
                         color: Theme.muted }
                     MouseArea { anchors.fill: parent
                         onClicked: win.category = "" } }
-            TextFieldLike { id: field; height: 44
+            TextFieldLike { id: field; height: 44; bare: true
+                showIcon: false
                 width: parent.width - 32 - 44
                        - (win.category !== ""
                           ? tokenText.implicitWidth + 44 : 0)
@@ -306,7 +307,8 @@ Window {
                 Rectangle { width: 34; height: 34; radius: 17
                     anchors.verticalCenter: parent.verticalCenter
                     color: sortHover.hovered ? Theme.cardHover
-                                             : "transparent"
+                                             : Theme.card
+                    border.color: Theme.hairline; border.width: 1
                     Accessible.role: Accessible.Button
                     Accessible.name: win.sortDescending
                         ? "Sort by name, Z to A. Press for A to Z."
@@ -329,11 +331,12 @@ Window {
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
             // Category chips (all-view only; token replaces them).
-            Row { spacing: 8; visible: win.category === ""
+            Row { id: chipRow; width: parent.width; spacing: 8
+                visible: win.category === ""
                 Repeater { model: win.categoryNames
                     Rectangle { id: catChip
                         required property string modelData
-                        width: catText.implicitWidth + 26; height: 30
+                        width: (chipRow.width - 40) / 6; height: 30
                         radius: 15; color: catHover.hovered
                             ? Theme.cardHover : Theme.card
                         border.color: catChip.activeFocus
@@ -349,9 +352,12 @@ Window {
                         Keys.onReturnPressed:
                             win.category = catChip.modelData
                         Text { id: catText; anchors.centerIn: parent
+                            width: parent.width - 12
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
                             text: catChip.modelData; color: Theme.text
                             font.family: Theme.font
-                            font.pixelSize: Theme.fontSize }
+                            font.pixelSize: 11 }
                         HoverHandler { id: catHover }
                         MouseArea { anchors.fill: parent
                             onClicked: win.category =
@@ -365,7 +371,7 @@ Window {
                     color: Theme.cardHover
                     GlassEdge { anchors.fill: parent; radius: Theme.windowRadius }
                     border.color: Theme.hairline; border.width: 1
-                    width: 109; height: 110
+                    width: 109; height: 96
                     readonly property int cols: Math.max(1,
                         Math.floor(grid.width / grid.cellWidth))
                     x: grid.currentIndex >= 0
@@ -388,7 +394,7 @@ Window {
                     Behavior on opacity { NumberAnimation {
                         duration: Theme.reduceMotion ? 0 : 120 } } }
                 GridView { id: grid; anchors.fill: parent
-                    cellWidth: 117; cellHeight: 118; clip: true
+                    cellWidth: 117; cellHeight: 104; clip: true
                     // Focus stays in the search field; the grid only
                     // tracks currentIndex (see moveSelection).
                     keyNavigationEnabled: false
@@ -410,7 +416,7 @@ Window {
                     }
                     delegate: Item { id: cell; required property var modelData
                         required property int index
-                        width: 117; height: 118
+                        width: 117; height: 104
                         // Assistive-tech route to the cell click;
                         // keyboard stays in the search field (arrows
                         // + Return), selection is announced so the
@@ -476,7 +482,7 @@ Window {
                                 spring: Theme.springSnap
                                 damping: Theme.springDamping
                                 epsilon: 0.002 } }
-                            Item { width: 72; height: 72
+                            Item { width: 60; height: 60
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 // Subtle plate so white icons keep
                                 // their edge on light glass.
@@ -491,7 +497,7 @@ Window {
                                              || !cell.modelData.icon
                                              || Theme.light }
                                 Image { id: iconImg; anchors.centerIn: parent
-                                    width: 72; height: 72
+                                    width: 60; height: 60
                                     source: cell.modelData.icon
                                             ? "file://" + cell.modelData.icon : ""
                                     sourceSize.width: 144

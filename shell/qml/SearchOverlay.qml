@@ -41,11 +41,7 @@ Window {
                      // waiting for settle left the first frames
                      // with offset/no per-rect glass, and closing
                      // dropped it under the exit fade.
-                     win.publishRects(); win.trackRects()
-                     if (win.open
-                          && ShellState.pendingSearchText.length > 0) {
-                       field.text = ShellState.pendingSearchText
-                       ShellState.pendingSearchText = "" } }
+                     win.publishRects(); win.trackRects() }
     // Per-rect refraction: panel plate + search capsule bend at
     // their own edges (effect reads glass-rects-search.json).
     function publishRects() {
@@ -883,7 +879,15 @@ Window {
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8
         anchors.topMargin: 180 // group floats in the upper third (video)
-        Column { anchors.fill: parent; spacing: 10
+        Rectangle { id: expandedBg; visible: win.expanded
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.top: parent.top
+            height: morphRow.height + resultsCard.height
+            radius: 28; color: Theme.glassStrong
+            border.color: Theme.hairline; border.width: 1
+            GlassEdge { anchors.fill: parent; radius: 28 } }
+        Column { anchors.fill: parent
+            spacing: win.expanded ? 0 : 10
             Item { id: morphRow; width: parent.width; height: 60
                 // Metaball bridges: the neck between capsule and
                 // chip blob pinches shut as the morph settles.
@@ -907,7 +911,7 @@ Window {
                     color: Theme.searchGlass
                     border.color: Theme.hairline; border.width: 1 }
             TextFieldLike { id: field; height: 60; radius: 30
-                fill: Theme.searchGlass
+                fill: Theme.searchGlass; bare: win.expanded
                 width: win.expanded ? morphRow.width
                        : 348 + 292 * (1 - win.morph)
                 Behavior on width { enabled: !Theme.reduceMotion && win.expanded
@@ -1099,9 +1103,8 @@ Window {
                    height: win.expanded
                        ? Math.min(396, Math.max(70,
                              win.results.length * 54 + 16)) : 0
-                   radius: 20; color: Theme.glassStrong
-                   border.color: Theme.hairline; border.width: 1
-                   GlassEdge { anchors.fill: parent; radius: 20 }
+                   radius: 20; color: "transparent"
+                   border.color: "transparent"; border.width: 0
                 Item { anchors.fill: parent; anchors.margins: 8
                 // Sliding selection pill behind the rows (own item:
                 // ListView highlight component proved unreliable here).
@@ -1312,6 +1315,12 @@ Window {
         win.appEntries = win.qaEntries() || Apps.entries()
         win.status = ""
         field.clear()
+        // Pending handoff text (emoji/look-up) applies after
+        // the clear, or onVisibleChanged wiped it (was set in
+        // onOpenChanged, which fires first).
+        if (ShellState.pendingSearchText.length > 0) {
+            field.text = ShellState.pendingSearchText
+            ShellState.pendingSearchText = "" }
         win.rebuild()
         field.forceActiveFocus()
     }

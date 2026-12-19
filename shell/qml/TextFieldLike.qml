@@ -34,9 +34,14 @@ Rectangle {
     // (Theme.searchGlass, round 2); fields inside a plate
     // (Launcher) keep the card step over their plate.
     property color fill: Theme.card
+    // Bare: plain header grammar inside an expanded panel
+    // (video 03:39 Search / 03:27 Launcher): glyph + text,
+    // no capsule chrome; the panel behind is the glass.
+    property bool bare: false
     readonly property bool fieldFocused: input.activeFocus
-    height: 44; radius: 22; color: root.fill
-    border.color: input.activeFocus ? Theme.focusRing : Theme.hairline
+    height: 44; radius: 22; color: root.bare ? "transparent" : root.fill
+    border.color: root.bare ? "transparent"
+                  : input.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: input.activeFocus
         ? (Theme.keyboardNavigation ? 3 : 2) : 1
     Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
@@ -46,7 +51,8 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     function forceActiveFocus() { input.forceActiveFocus() }
     function clear() { input.text = "" }
-    GlassEdge { anchors.fill: parent; radius: root.radius }
+    GlassEdge { anchors.fill: parent; radius: root.radius
+                visible: !root.bare }
     GlassUI.GlassIcon { id: glyph; visible: root.showIcon; name: "search"
         width: 17; height: 17; color: Theme.muted
         anchors.left: parent.left; anchors.leftMargin: 15

@@ -220,7 +220,7 @@ Rectangle {
         Column { width: content.width - 48; spacing: 2
             Row { width: parent.width; spacing: 6
                   visible: !root.bannerMode
-                Text { text: root.item.app || ""; color: root.inkMuted; elide: Text.ElideRight
+                Text { text: ""; color: root.inkMuted; elide: Text.ElideRight
                        Accessible.ignored: true // card name carries it
                        width: parent.width - timeText.implicitWidth - 19
                        font.family: Theme.font; font.pixelSize: Theme.subhead; font.bold: true }
@@ -256,8 +256,7 @@ Rectangle {
                    font.pixelSize: root.captionLarge
                        ? Theme.fontSize : Theme.callout }
             Flow { width: parent.width; spacing: 6; topPadding: 4
-                visible: !root.bannerMode || cardHover.hovered
-                         || root.activeFocus
+                visible: cardHover.hovered || root.activeFocus
                 Repeater { model: root.item.actions || []
                     PillButton { required property var modelData
                         label: modelData.label

@@ -122,7 +122,9 @@ Window {
         anchors.topMargin: 40 // clear the 28px menu bar
         Column { anchors.fill: parent; anchors.margins: 16; spacing: 10
             Row { width: parent.width
-                Column { width: parent.width - focusPill.width; spacing: 1
+                Column { width: parent.width
+                                 - (focusPill.visible
+                                    ? focusPill.width : 0); spacing: 1
                     Text { id: dateLine; color: Theme.text
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
@@ -133,14 +135,16 @@ Window {
                            Component.onCompleted: tick() }
                     Text { Accessible.role: Accessible.StaticText
                            Accessible.name: text
+                           visible: text !== ""
                            text: !Notifications.serviceRegistered
                                ? "Another app is handling notifications"
                                : Notifications.focusMode
-                               ? "Focus is on" : "Notification Centre"
+                               ? "Focus is on" : ""
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout } }
                 PillButton { id: focusPill
-                    label: Notifications.focusMode ? "Focus On" : "Focus Off"
+                    visible: Notifications.focusMode
+                    label: "Focus On"
                     accessibleDescription: Notifications.focusMode
                         ? "Banners are held. Press to turn Focus off."
                         : "Press to hold banners with Focus."

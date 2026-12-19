@@ -355,6 +355,8 @@ Window {
         property bool holdable: false
         property string editKey: ""
         property bool whiteDisc: false
+        // Focus capsule: bare moon, no off-disc, no slash (v1 1:30).
+        property bool bareDisc: false
         signal clicked()
         signal held()
         height: 60; radius: height / 2
@@ -416,7 +418,8 @@ Window {
             color: tile.on && tile.available
                    ? (tile.whiteDisc ? "white" : Theme.accent)
                    : tile.bareDisc ? "transparent" : Theme.ccOffDisc
-            border.color: Qt.rgba(1,1,1,0.18); border.width: 1
+            border.color: tile.bareDisc && !tile.on ? "transparent"
+                          : Qt.rgba(1,1,1,0.18); border.width: 1
             scale: tile.on && tile.available ? 1.0 : 0.92
             Behavior on scale { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
@@ -547,7 +550,7 @@ Window {
                 Column { id: mainCol; anchors.fill: parent; anchors.margins: 10; spacing: 12
                     // Rows 1-2: Wi-Fi + Bluetooth/Nearby circles left,
                     // tall Now Playing card right spanning both rows.
-                    Row { id: rowTop; width: parent.width; spacing: 15
+                    Row { id: rowTop; width: parent.width; spacing: 10
                         opacity: win.stages[0]
                         transform: Translate { y: (1 - win.stages[0]) * 12 }
                         Column { id: leftTop; spacing: 12
@@ -765,13 +768,13 @@ Window {
                                     ShellState.closeOverlays()
                                     Apps.launchExec("glass-music") } }
                         }
-                            Row { spacing: 15
+                            Row { spacing: 32
                                 visible: win.isShown("stage")
                                           || win.isShown("mirror")
                                 CircleBtn { width: 60; height: 60
                                     visible: win.isShown("stage")
                                     editKey: "stage"
-                                    glyph: "stage"
+                                    glyph: "sidebar"
                                     name: "Stage"
                                     description: win.stageOn
                                         ? "On. Recent-apps strip on the desktop."
@@ -785,7 +788,7 @@ Window {
                                 CircleBtn { width: 60; height: 60
                                     visible: win.isShown("mirror")
                                     editKey: "mirror"
-                                    glyph: "mirror"; holdable: true
+                                    glyph: "copy-stack"; holdable: true
                                     name: "Screen mirroring"
                                     description: "Not available. Hold, or press Right when focused, for Screen Cast."
                                     on: false; available: false
@@ -796,7 +799,7 @@ Window {
                     }
                     // Row: Dark Mode + Screenshot circles, Focus
                     // capsule on the right (video row 4).
-                    Row { id: rowFocus; width: parent.width; spacing: 15
+                    Row { id: rowFocus; width: parent.width; spacing: 13
                         opacity: win.stages[1]
                         transform: Translate { y: (1 - win.stages[1]) * 12 }
                         CircleBtn { width: 60; height: 60
@@ -812,15 +815,21 @@ Window {
                         CircleBtn { width: 60; height: 60
                             visible: win.isShown("screenshot")
                             editKey: "screenshot"
-                            icon: "screenshot"; name: "Screenshot"
+                            icon: "expand"; name: "Screenshot"
                             checkable: false
                             description: "Open Screenshot"
                             onClicked: {
                                 ShellState.closeOverlays()
                                 Apps.launchExec("glass-screenshot") } }
+                        Item { width: 17; height: 1
+                            visible: win.isShown("dark")
+                                     && win.isShown("screenshot")
+                                     && win.isShown("focus") }
                         Capsule { width: parent.width
-                                - (win.isShown("dark") ? 75 : 0)
-                                - (win.isShown("screenshot") ? 75 : 0)
+                                - (win.isShown("dark") ? 73 : 0)
+                                - (win.isShown("screenshot") ? 73 : 0)
+                                - (win.isShown("dark")
+                                   && win.isShown("screenshot") ? 17 : 0)
                             visible: win.isShown("focus")
                             editKey: "focus"
                             // Off: "Focus" one line. On: relabels
@@ -916,7 +925,7 @@ Window {
                         CircleBtn { id: mirrorBtn; width: 36; height: 36
                             anchors.right: parent.right; anchors.rightMargin: 12
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-                            glyph: "nearby"; checkable: false
+                            glyph: "radio"; checkable: false
                             name: "Sound output options"
                             description: "Screen mirroring isn't available yet"
                             onClicked: win.view = "sound" }

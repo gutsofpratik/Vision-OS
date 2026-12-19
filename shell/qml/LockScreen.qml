@@ -566,11 +566,11 @@ Window {
             // C P1-5): ~6% of height, no gloss pill, no ring, no
             // initial letter, no gradient.
             Rectangle { anchors.fill: parent; radius: 32
-                color: Qt.rgba(0.62, 0.62, 0.64, 0.92)
+                color: Qt.rgba(0.24, 0.24, 0.26, 0.88)
                 GlassUI.GlassIcon { anchors.centerIn: parent
                     name: "user"; width: 38; height: 38
                     Accessible.ignored: true
-                    color: Qt.rgba(0.32, 0.32, 0.34, 1) } }
+                    color: Qt.rgba(0.88, 0.88, 0.90, 1) } }
             MouseArea { anchors.fill: parent
                 onClicked: win.focusAuth() } }
         Text { visible: win.showNamePhoto !== "Hidden"
@@ -587,7 +587,7 @@ Window {
         Rectangle { visible: System.authAvailable
                              && win.nameAndPassword
             height: visible ? 38 : 0
-            width: 260; radius: 19; color: win.pillGlass
+            width: 200; radius: 19; color: win.pillGlass
             border.color: userNameInput.activeFocus
                           ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
             border.width: 1
@@ -616,7 +616,7 @@ Window {
         // non-empty. No lock glyph, no eye, no hint line.
         Rectangle { visible: System.authAvailable
             height: visible ? 38 : 0
-            width: 260; radius: 19; color: win.pillGlass
+            width: 200; radius: 19; color: win.pillGlass
             border.color: password.activeFocus
                           ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
             border.width: 1
@@ -626,8 +626,8 @@ Window {
                 Accessible.name: "Password"
                 Accessible.description: System.authenticating
                     ? "Verifying" : "Enter password, then Return"
-                anchors.leftMargin: 18; anchors.rightMargin: 44
-                horizontalAlignment: TextInput.AlignLeft
+                anchors.leftMargin: 18; anchors.rightMargin: 18
+                horizontalAlignment: TextInput.AlignHCenter
                 verticalAlignment: TextInput.AlignVCenter
                 echoMode: TextInput.Password; color: win.pillInk
                 clip: true
@@ -654,8 +654,7 @@ Window {
                         }
                     }
                 } }
-            Text { anchors.left: parent.left; anchors.leftMargin: 18
-                   anchors.verticalCenter: parent.verticalCenter
+            Text { anchors.centerIn: parent
                    visible: password.text === ""
                    Accessible.ignored: true // placeholder
                    text: System.authenticating ? "Verifying\u2026"

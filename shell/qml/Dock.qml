@@ -828,12 +828,12 @@ Window {
                         // reporting running) settles the icon back
                         // instead of freezing it mid-bounce.
                         readonly property bool bouncing:
-                            win.animateOpening
+                            win.animateOpening === true
                             && win.launchingName === cell.modelData.name
-                            && !cell.runningNow
-                            && !Theme.reduceMotion
+                            && cell.runningNow !== true
+                            && Theme.reduceMotion !== true
                         onBouncingChanged: if (!bouncing) bounce.y = 0
-                        Loader { active: cell.bouncing
+                        Loader { active: iconRect.bouncing
                             sourceComponent: SequentialAnimation {
                             running: true
                             loops: Animation.Infinite

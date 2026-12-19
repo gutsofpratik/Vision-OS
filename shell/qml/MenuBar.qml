@@ -1825,8 +1825,11 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
         visible: win.openMenu !== "" || opacity > 0.01
         x: Math.max(6, Math.min(win.menuX, win.width - width - 6)); y: 32
         width: 288
+        // Cap by SCREEN, not win.height: win.height derives
+        // from this panel, so the old cap was circular and
+        // menus settled at ~120px with a scroll chevron.
         height: Math.min(menuCol.implicitHeight + 12,
-                         Math.max(120, win.height - 40))
+                         Math.max(120, Screen.height - 48))
         radius: Theme.radiusMenu
         color: Theme.glassStrong
         opacity: win.openMenu !== "" ? 1 : 0
