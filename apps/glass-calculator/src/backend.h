@@ -77,6 +77,11 @@ public:
     Q_INVOKABLE QVariant convert(double value, const QString& category,
                                  const QString& from, const QString& to);
     Q_INVOKABLE bool copyText(const QString& text);
+    // Next free "Calculator Graph.png" path in Documents ("… 2.png"
+    // when taken) for the graph sheet's Save PNG — the caller grabs
+    // the sheet card at 2x and writes this exact path. "" when the
+    // Documents folder cannot be created.
+    Q_INVOKABLE QString graphExportPath() const;
     Q_INVOKABLE QString clipboardText() const;
     // Dev-only: true when GLASS_DEMO_SEED is set, so screenshot QA
     // seeds a representative example instead of an empty window.
