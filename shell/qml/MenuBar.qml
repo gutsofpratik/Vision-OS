@@ -1344,7 +1344,7 @@ Window {
     GlassPanel { id: menuPanel
         visible: win.openMenu !== "" || opacity > 0.01
         x: Math.max(6, Math.min(win.menuX, win.width - width - 6)); y: 32
-        width: 264; height: menuCol.implicitHeight + 12; radius: 14
+        width: 264; height: menuCol.implicitHeight + 12; radius: Theme.radiusMenu
         color: Theme.glassStrong
         opacity: win.openMenu !== "" ? 1 : 0
         scale: win.openMenu !== "" ? 1 : 0.97
@@ -1499,7 +1499,7 @@ Window {
            ? menuPanel.x + menuPanel.width - 4
            : Math.max(6, menuPanel.x - width + 4)
         y: win.submenuY
-        width: 220; height: subCol.implicitHeight + 12; radius: 14
+        width: 220; height: subCol.implicitHeight + 12; radius: Theme.radiusMenu
         color: Theme.glassStrong
         opacity: win.submenu.length > 0 ? 1 : 0
         scale: win.submenu.length > 0 ? 1 : 0.97
