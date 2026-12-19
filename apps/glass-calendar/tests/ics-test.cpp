@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <cstdio>
 
 static int failures = 0;
@@ -133,6 +134,74 @@ int main(int argc, char* argv[]) {
               && countOn(b, "2027-01-12", "Gym (moved)") == 1
               && countOn(b, "2027-01-19", "Gym") == 1,
           "imported override replaces its occurrence only");
+
+    // Time zones: a TZID event is an instant shown in local time,
+    // its zone name round-trips on export, a Windows zone name
+    // (Outlook) resolves, and an unknown zone keeps wall time.
+    QFile zoned(dir + "/zoned.ics");
+    check(zoned.open(QIODevice::WriteOnly), "zoned fixture writable");
+    zoned.write(
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Other//EN\r\n"
+        "BEGIN:VEVENT\r\nUID:ny@other\r\n"
+        "DTSTAMP:20261219T000000Z\r\n"
+        "DTSTART;TZID=America/New_York:20260701T090000\r\n"
+        "DTEND;TZID=America/New_York:20260701T100000\r\n"
+        "SUMMARY:NY call\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:win@other\r\n"
+        "DTSTAMP:20261219T000000Z\r\n"
+        "DTSTART;TZID=Eastern Standard Time:20260701T090000\r\n"
+        "DTEND;TZID=Eastern Standard Time:20260701T100000\r\n"
+        "SUMMARY:Outlook call\r\nEND:VEVENT\r\n"
+        "BEGIN:VEVENT\r\nUID:odd@other\r\n"
+        "DTSTAMP:20261219T000000Z\r\n"
+        "DTSTART;TZID=Customized Time Zone:20260701T090000\r\n"
+        "DTEND;TZID=Customized Time Zone:20260701T100000\r\n"
+        "SUMMARY:Odd zone\r\nEND:VEVENT\r\n"
+        "END:VCALENDAR\r\n");
+    zoned.close();
+    const QVariantMap zimp = b.importIcs(dir + "/zoned.ics").toMap();
+    check(zimp.value(QStringLiteral("added")).toInt() == 3,
+          "zoned import adds all three: "
+              + zimp.value(QStringLiteral("error")).toString());
+    const QDateTime nyLocal = QDateTime(QDate(2026, 7, 1), QTime(9, 0),
+        QTimeZone("America/New_York")).toLocalTime();
+    bool nyOk = false, winOk = false, oddOk = false;
+    for (const QVariant& v : b.events()) {
+        const QVariantMap m = v.toMap();
+        const QString title = m.value(QStringLiteral("title")).toString();
+        if (title == QStringLiteral("NY call"))
+            nyOk = m.value(QStringLiteral("date")).toString()
+                       == nyLocal.date().toString(Qt::ISODate)
+                && m.value(QStringLiteral("time")).toString()
+                       == nyLocal.time().toString(QStringLiteral("HH:mm"))
+                && m.value(QStringLiteral("tzid")).toString()
+                       == QStringLiteral("America/New_York");
+        if (title == QStringLiteral("Outlook call"))
+            winOk = m.value(QStringLiteral("date")).toString()
+                        == nyLocal.date().toString(Qt::ISODate)
+                 && m.value(QStringLiteral("time")).toString()
+                        == nyLocal.time().toString(QStringLiteral("HH:mm"));
+        if (title == QStringLiteral("Odd zone"))
+            oddOk = m.value(QStringLiteral("date")).toString()
+                        == QStringLiteral("2026-07-01")
+                 && m.value(QStringLiteral("time")).toString()
+                        == QStringLiteral("09:00")
+                 && m.value(QStringLiteral("tzid")).toString()
+                        == QStringLiteral("Customized Time Zone");
+    }
+    check(nyOk, "TZID event shown at the local instant, zone kept");
+    check(winOk, "Windows zone name resolves to the same instant");
+    check(oddOk, "unknown zone keeps wall time and name verbatim");
+    const QVariantMap zexp = b.exportIcs(dir + "/zoned-out.ics").toMap();
+    const QString zbody = readAll(
+        zexp.value(QStringLiteral("path")).toString());
+    check(zbody.contains(QStringLiteral(
+              "DTSTART;TZID=America/New_York:20260701T090000"))
+              && zbody.contains(QStringLiteral(
+              "DTSTART;TZID=Eastern Standard Time:20260701T090000"))
+              && zbody.contains(QStringLiteral(
+              "DTSTART;TZID=Customized Time Zone:20260701T090000")),
+          "export round-trips each zone's original wall time");
 
     const QVariantMap missing = b.importIcs(dir + "/nope.ics").toMap();
     check(!missing.value(QStringLiteral("ok")).toBool()
