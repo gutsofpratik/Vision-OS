@@ -25,6 +25,26 @@ Item {
     visible: opacity > 0.01
     Behavior on opacity { NumberAnimation {
         duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+    // Assistive-tech route: the bar takes no Tab focus (the list
+    // owns keyboard scrolling), but a screen reader can page the
+    // same target the track click pages, and hear how far through
+    // the content it is. Ignored entirely when nothing overflows,
+    // so a non-scrollable list announces no phantom bar.
+    Accessible.role: Accessible.ScrollBar
+    Accessible.name: qsTr("Scroll bar")
+    Accessible.ignored: !bar.scrollable
+    Accessible.description: bar.scrollable
+        ? qsTr("%1 percent scrolled").arg(Math.round(
+              100 * bar.target.contentY
+              / Math.max(1, bar.target.contentHeight
+                            - bar.target.height)))
+        : ""
+    Accessible.onIncreaseAction: if (bar.target)
+        bar.target.contentY = bar.clampY(
+            bar.target.contentY + bar.target.height * 0.9)
+    Accessible.onDecreaseAction: if (bar.target)
+        bar.target.contentY = bar.clampY(
+            bar.target.contentY - bar.target.height * 0.9)
     function clampY(y) {
         if (!bar.target) return 0
         return Math.max(0, Math.min(
