@@ -99,10 +99,15 @@ QString ShotBackend::expand(const QString& p) const {
     return t.startsWith(QStringLiteral("~/")) ? QDir::homePath() + t.mid(1) : t;
 }
 QString ShotBackend::saveLocationLabel() const {
+    if (m_options.saveLocation == QStringLiteral("custom")) {
+        const QString name = QFileInfo(m_options.customDir).fileName();
+        return name.isEmpty() ? QStringLiteral("Custom folder") : name;
+    }
     return shotoptions::locationLabel(m_options.saveLocation);
 }
 QString ShotBackend::saveDir() const {
-    return shotoptions::locationDir(m_options.saveLocation, QDir::homePath());
+    return shotoptions::locationDir(m_options.saveLocation, QDir::homePath(),
+                                    m_options.customDir);
 }
 QVariantList ShotBackend::locations() const {
     QVariantList list;
@@ -113,6 +118,14 @@ QVariantList ShotBackend::locations() const {
             {QStringLiteral("dir"),
              shotoptions::locationDir(key, QDir::homePath())},
             {QStringLiteral("checked"), key == m_options.saveLocation}};
+    if (!m_options.customDir.isEmpty())
+        list << QVariantMap{
+            {QStringLiteral("key"), QStringLiteral("custom")},
+            {QStringLiteral("label"),
+             QFileInfo(m_options.customDir).fileName()},
+            {QStringLiteral("dir"), m_options.customDir},
+            {QStringLiteral("checked"),
+             m_options.saveLocation == QStringLiteral("custom")}};
     return list;
 }
 void ShotBackend::persistOptions() {
@@ -125,6 +138,10 @@ void ShotBackend::setSaveLocation(const QString& key) {
         setStatus(QStringLiteral("Unknown save location: ") + key, true);
         emit changed(); return;
     }
+    if (key == QStringLiteral("custom") && m_options.customDir.isEmpty()) {
+        setStatus(QStringLiteral("Choose Other Folder… first to pick a custom save folder."), true);
+        emit changed(); return;
+    }
     if (key == m_options.saveLocation) return;
     m_options.saveLocation = key;
     persistOptions();
@@ -133,6 +150,35 @@ void ShotBackend::setSaveLocation(const QString& key) {
     setStatus(QStringLiteral("Captures will save to %1. Recent Captures now shows that folder.")
                   .arg(saveDir()), false);
     refreshRecents(); // emits changed()
+}
+bool ShotBackend::setCustomSaveFolder(const QString& url) {
+    const QString dir = shotoptions::sanitizeCustomDir(expand(url),
+                                                       QDir::homePath());
+    if (dir.isEmpty()) {
+        setStatus(QStringLiteral("That is not a usable folder: ") + url, true);
+        emit changed();
+        return false;
+    }
+    const QFileInfo info(dir);
+    if (info.exists() && !info.isDir()) {
+        setStatus(QStringLiteral("%1 is a file, not a folder. Captures still save to %2.")
+                      .arg(dir, saveDir()), true);
+        emit changed();
+        return false;
+    }
+    if (!QDir().mkpath(dir) || !QFileInfo(dir).isWritable()) {
+        setStatus(QStringLiteral("Cannot write to %1. Captures still save to %2.")
+                      .arg(dir, saveDir()), true);
+        emit changed();
+        return false;
+    }
+    m_options.customDir = dir;
+    m_options.saveLocation = QStringLiteral("custom");
+    persistOptions();
+    setStatus(QStringLiteral("Captures will save to %1. Recent Captures now shows that folder.")
+                  .arg(dir), false);
+    refreshRecents(); // emits changed()
+    return true;
 }
 void ShotBackend::setIncludePointer(bool on) {
     if (on == m_options.includePointer) return;
