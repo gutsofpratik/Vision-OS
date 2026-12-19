@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-calendar && makepkg -f   (glass-ui first)
 pkgname=glass-calendar
 pkgver=0.1.0
-pkgrel=9
+pkgrel=10
 pkgdesc="Vision OS Calendar: Month view with local events"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -10,7 +10,8 @@ license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'qtkeychain-qt6')
 install=glass-calendar.install
 optdepends=('glass-shell: notification server for daemon alerts'
-            'gnome-keyring: Secret Service provider for CalDAV password storage')
+            'gnome-keyring: Secret Service provider for CalDAV password storage'
+            'kwallet: alternative Secret Service provider for CalDAV password storage')
 makedepends=('cmake' 'ninja' 'qtkeychain-qt6' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
@@ -22,4 +23,8 @@ build() {
 }
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  # Qt6Keychain is a QUIET find: without it CalDAV password storage
+  # silently vanishes at the same pkgrel. Fail the package instead.
+  ldd "$pkgdir/usr/bin/glass-calendar" | grep -qi qt6keychain \
+    || { echo "glass-calendar built without Qt6Keychain"; return 1; }
 }
