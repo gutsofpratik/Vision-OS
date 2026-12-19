@@ -95,4 +95,37 @@ Acl withAclEntryPerms(const Acl& acl, const QString& tag,
 Acl withoutAclEntry(const Acl& acl, const QString& tag,
                     quint32 id);
 
+// --- Apply to enclosed items (Finder grammar, pure rules) ---
+// filesmodel walks the tree and writes the xattrs; these own
+// the per-item decisions so they cannot drift from the tests:
+// aliases are never followed or rewritten (their ACL belongs
+// to the target), items the user does not own are skipped
+// (root owns everything), everything else takes the folder's
+// access ACL.
+enum class EnclosedDecision { Apply, SkipSymlink, SkipNotOwned };
+EnclosedDecision enclosedDecision(bool isSymlink,
+                                  quint32 ownerId, quint32 euid);
+// The access ACL one enclosed item receives. Folders and
+// already-executable files take the folder's ACL exactly;
+// a plain file never gains Execute from the folder (setfacl's
+// capital-X rule) — every entry's execute bit is cleared, so
+// applying a 755 folder does not make documents programs.
+// Invalid source ACL: invalid result, nothing is written.
+Acl enclosedAccessAcl(const Acl& source, bool isDir,
+                      int itemMode);
+struct EnclosedCounts {
+    int applied = 0;
+    int folders = 0; // of the applied
+    int files = 0;   // of the applied
+    int skippedSymlinks = 0;
+    int skippedNotOwned = 0;
+    int failed = 0;
+};
+// "Applying to enclosed items… 12 of 40" while the walk runs.
+QString enclosedProgressText(int done, int total);
+// Final status: always states what landed and what was left
+// alone, so a partial apply never reads like a complete one.
+QString enclosedSummaryText(const QString& folderName,
+                            const EnclosedCounts& counts);
+
 } // namespace FilePermissions

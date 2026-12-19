@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(ZLIB REQUIRED) # kitty graphics o=z payloads
 find_package(GlassUI REQUIRED) # from glass-ui package; build that first
 qt_add_executable(glass-terminal src/main.cpp src/backend.cpp src/vtgrid.cpp)
 qt_add_qml_module(glass-terminal
@@ -16,7 +17,8 @@ set_target_properties(glass-terminal PROPERTIES
     QT_QML_IMPORT_PATH "${GLASSUI_QML_IMPORT_PATH}")
 target_include_directories(glass-terminal PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../../common) # QML singleton registration includes backend header
 target_link_libraries(glass-terminal PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick GlassUI::glass-ui)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick ZLIB::ZLIB
+    GlassUI::glass-ui)
 install(TARGETS glass-terminal RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/org.glassos.Terminal.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)

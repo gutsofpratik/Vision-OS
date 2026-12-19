@@ -8,6 +8,7 @@
 #include "videorec.h"
 #include "videoplay.h"
 #include <cstdio>
+#include <limits>
 #ifdef VIDEOREC_WITH_BACKEND
 #include "backend.h"
 #include <QCoreApplication>
@@ -135,11 +136,24 @@ int main(int argc, char** argv) {
               && VideoPlay::nextRate(2.0) == 0.5
               && VideoPlay::nextRate(99.0) == 1.5,
           "playback rate ladder cycles, off-ladder snaps to 1x");
+    check(VideoPlay::clampVolume(0.35) == 0.35
+              && VideoPlay::clampVolume(0.0) == 0.0
+              && VideoPlay::clampVolume(1.0) == 1.0
+              && VideoPlay::clampVolume(2.5) == 1.0
+              && VideoPlay::clampVolume(-0.5) == 0.0
+              && VideoPlay::clampVolume(
+                     std::numeric_limits<double>::quiet_NaN())
+                     == VideoPlay::kDefaultVolume,
+          "viewer volume clamps, NaN falls back to default");
 #ifdef VIDEOREC_WITH_BACKEND
     // No camera in the harness environment: starting must refuse
     // honestly and leave no recording state behind; stopping an
     // idle recorder is a no-op, not an error or a fake file.
     QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName(
+        QStringLiteral("GlassOS"));
+    QCoreApplication::setApplicationName(
+        QStringLiteral("glass-camera"));
     CameraBackend backend;
     check(!backend.recording(), "idle: not recording");
     backend.stopRecording();
@@ -178,6 +192,25 @@ int main(int argc, char** argv) {
                      == QStringLiteral(
                             "file:///tmp/a%20b%23c.mp4"),
           "viewer playback bridge arithmetic + file URL");
+    // Viewer level/mute persist across backend instances
+    // (launches), like quality/container.
+    backend.setViewerVolume(0.35);
+    backend.setViewerMuted(true);
+    check(qAbs(backend.viewerVolume() - 0.35) < 0.001
+              && backend.viewerMuted(),
+          "viewer volume/mute set");
+    {
+        CameraBackend relaunched;
+        check(qAbs(relaunched.viewerVolume() - 0.35) < 0.001
+                  && relaunched.viewerMuted(),
+              "viewer volume/mute survive relaunch");
+        relaunched.setViewerVolume(0.5);
+        check(!relaunched.viewerMuted(),
+              "raising the level unmutes");
+        relaunched.setViewerVolume(2.5);
+        check(relaunched.viewerVolume() == 1.0,
+              "viewer volume clamps at full");
+    }
     backend.startRecording();
     if (!backend.previewActive()) {
         check(!backend.recording()

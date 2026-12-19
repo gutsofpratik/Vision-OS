@@ -29,7 +29,8 @@ inline bool isBurst(int requested) { return requested >= kMinFrames; }
 // between frame starts, so a slow capture never gets extra delay
 // piled on top -- waitMs() is what remains once the previous frame's
 // own capture time is counted. Requests snap to the nearest rung.
-inline constexpr int kIntervalLadderMs[] = {0, 500, 1000, 2000};
+inline constexpr int kIntervalLadderMs[] = {0, 500, 1000, 2000,
+                                            5000, 10000};
 inline int snapIntervalMs(int requested) {
     int best = 0;
     for (int rung : kIntervalLadderMs)
@@ -47,7 +48,9 @@ inline QString intervalLabel(int intervalMs) {
     case 0: return QStringLiteral("Fastest");
     case 500: return QStringLiteral("0.5s");
     case 1000: return QStringLiteral("1s");
-    default: return QStringLiteral("2s");
+    case 2000: return QStringLiteral("2s");
+    case 5000: return QStringLiteral("5s");
+    default: return QStringLiteral("10s");
     }
 }
 // Milliseconds still to wait before the next frame may start, given

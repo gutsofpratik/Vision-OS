@@ -263,3 +263,47 @@ tests/run-vtgrid-test.sh 209 checks. Still missing: true
 pixel-resolution rendering (needs an image item in the
 renderer), kitty PNG decode and delete-by-id, sixel
 scrolling-region interaction beyond cell placement.
+
+Kitty delete + PNG/zlib (Dec 19, 2026, app-depth chunk):
+kitty placements are now real state, not just cells.
+Transmitted images with an id (i=) or image number (I=,
+assigned a free id reported in the reply) are stored
+(128 images / 32M pixels, oldest evicted); a=t stores
+without drawing, a=p places a stored image (ENOENT when
+absent, no invented placeholder), retransmitting an id
+replaces the image and its placements, and re-placing the
+same image+placement id replaces that placement. Every
+placement records its cell rectangle plus a snapshot of
+the half-block cells it wrote — main-screen placements in
+ever-line coordinates, so they follow their cells into
+scrollback and across region shifts — and a=d deletes:
+d=a/A all visible, d=i/I by image id (with p=, one
+placement), d=n/N by image number, d=c/C at the cursor,
+d=p/P at cell x/y, d=q/Q cell+z-index, d=x/X crossing a
+column (scrollback included), d=y/Y crossing a visible
+row, d=z/Z by z-index, d=r/R id range. Deletes blank
+exactly the cells still matching the snapshot, so text
+typed over an image is never erased; lowercase keeps the
+image for re-placement, uppercase frees data no placement
+still shows (d=A frees everything unplaced). OK replies
+where the protocol expects them, q=1/q=2 honoured, C=1
+keeps the cursor at the origin. PNG payloads (f=100)
+decode via QImage (QtGui was already linked; its PNG
+handler is built in, no plugin) and zlib-compressed
+payloads (o=z, raw or PNG) via zlib — new explicit
+dependency in CMake/PKGBUILD (pkgrel 10) and the test
+harness. Queries now answer OK for PNG/compressed;
+undecodable payloads keep the labelled placeholder with
+an EINVAL/ENOTSUPPORTED reply, and file/temp/shared-memory
+media (t=f/t/s) are refused, never read. Harness:
+tests/run-vtgrid-test.sh (248 checks, 39 new). Verified:
+full app build in /tmp against build/prefix glass-ui
+(ZLIB found and linked); offscreen smoke still blocked by
+a pre-existing QML error (TextAreaLike lineHeight, no QML
+touched here). Still missing: true pixel-resolution
+rendering (needs an image item in the renderer), kitty
+animation/virtual placements (U=1)/source-rectangle and
+relative placement, placement records are dropped on
+resize (stored images survive; apps redraw on SIGWINCH)
+and when a scroll region tears a placement, sixel
+scrolling-region interaction beyond cell placement.

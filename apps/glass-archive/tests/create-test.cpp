@@ -7,6 +7,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QThread>
 #include <cstdio>
@@ -55,7 +56,8 @@ int main(int argc, char* argv[]) {
     for (const QString& ext : {QStringLiteral("zip"),
                                QStringLiteral("7z"),
                                QStringLiteral("tar.gz"),
-                               QStringLiteral("tar.zst")}) {
+                               QStringLiteral("tar.zst"),
+                               QStringLiteral("tar.lzma")}) {
         QStringList entries = createAndList(
             arc, root + "/same." + ext,
             {root + "/docs/report.txt", root + "/docs/sub"});
@@ -135,6 +137,42 @@ int main(int argc, char* argv[]) {
     check(arc.isArchivePath(root + "/x.tar.zst")
               && arc.isArchivePath(root + "/x.tzst"),
           "tar.zst/tzst recognised as archives");
+    check(arc.isArchivePath(root + "/x.tar.lz4")
+              && arc.isArchivePath(root + "/x.tlz4")
+              && arc.isArchivePath(root + "/x.tar.lzma")
+              && arc.isArchivePath(root + "/X.TAR.LZ4"),
+          "tar.lz4/tlz4/tar.lzma recognised as archives");
+    // lz4 create rides tar's --lz4 filter: a real round-trip
+    // where the lz4 program exists, tar's own honest failure
+    // (and no half-written archive) where it does not.
+    if (!QStandardPaths::findExecutable(QStringLiteral("lz4"))
+             .isEmpty()) {
+        QStringList entries = createAndList(
+            arc, root + "/same.tar.lz4",
+            {root + "/docs/report.txt", root + "/docs/sub"});
+        check(entries.contains(QStringLiteral("report.txt"))
+                  && entries.contains(
+                         QStringLiteral("sub/nested.txt")),
+              "tar.lz4: entries round-trip ("
+                  + entries.join(",") + ")");
+    } else {
+        const QString dest = root + "/same.tar.lz4";
+        arc.create(dest, {root + "/docs/report.txt"});
+        check(waitIdle(arc) && arc.isError()
+                  && !QFileInfo::exists(dest),
+              "tar.lz4 without lz4 installed fails honestly, "
+              "nothing kept (" + arc.status() + ")");
+    }
+    // Unknown extension names the tar filters it does accept.
+    arc.create(root + "/same.bogus",
+               {root + "/docs/report.txt"});
+    check(waitIdle(arc) && arc.isError()
+              && arc.status().contains(QStringLiteral(".tar.lz4"))
+              && arc.status().contains(
+                     QStringLiteral(".tar.lzma"))
+              && !QFileInfo::exists(root + "/same.bogus"),
+          "unknown extension message lists lz4/lzma ("
+              + arc.status() + ")");
 
     std::printf("%s (%d failure(s))\n",
                 failures == 0 ? "ALL PASS" : "FAILURES", failures);

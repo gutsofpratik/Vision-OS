@@ -59,6 +59,16 @@ void appendLe32(QByteArray& b, quint32 v) {
     b += char(v); b += char(v >> 8);
     b += char(v >> 16); b += char(v >> 24);
 }
+qint64 le64(const QByteArray& b, int at) {
+    quint64 v = 0;
+    for (int i = 7; i >= 0; --i)
+        v = (v << 8) | quint8(b[at + i]);
+    return qint64(v);
+}
+void appendLe64(QByteArray& b, qint64 v) {
+    const quint64 u = quint64(v);
+    for (int i = 0; i < 8; ++i) b += char(u >> (8 * i));
+}
 void appendSyncsafe(QByteArray& b, quint32 v) {
     b += char((v >> 21) & 0x7F); b += char((v >> 14) & 0x7F);
     b += char((v >> 7) & 0x7F); b += char(v & 0x7F);
@@ -563,6 +573,92 @@ int vorbisFieldIndex(const QString& keyUpper) {
     return -1;
 }
 
+// A Vorbis-comment body (vendor + counted KEY=value entries),
+// shared by the native FLAC block and the Ogg Vorbis/Opus
+// comment packet. Edited keys are decoded into fields; every
+// other entry survives byte-for-byte, even keyless ones.
+// `allowTrailing` is the OpusTags case: bytes after the last
+// entry are padding some taggers leave, preserved as-is.
+struct CommentBody {
+    QByteArray vendor;
+    QVector<QByteArray> preservedEntries;
+    TagEditor::Fields fields;
+    QByteArray trailing;
+};
+bool parseCommentBody(const QByteArray& body, bool allowTrailing,
+                      const QString& label, CommentBody& out,
+                      QString& error) {
+    auto refuse = [&error, &label](const char* what) {
+        error = QStringLiteral("The %1 %2, so it will not be "
+                               "rewritten.")
+                    .arg(label, QString::fromLatin1(what));
+        return false;
+    };
+    if (body.size() < 8) return refuse("is truncated");
+    int pos = 0;
+    const quint32 vendorLen = le32(body, pos); pos += 4;
+    if (pos + qint64(vendorLen) + 4 > body.size())
+        return refuse("is corrupt");
+    out.vendor = body.mid(pos, int(vendorLen));
+    pos += int(vendorLen);
+    const quint32 count = le32(body, pos); pos += 4;
+    for (quint32 i = 0; i < count; ++i) {
+        if (pos + 4 > body.size()) return refuse("is corrupt");
+        const quint32 entryLen = le32(body, pos); pos += 4;
+        if (pos + qint64(entryLen) > body.size())
+            return refuse("is corrupt");
+        const QByteArray entry = body.mid(pos, int(entryLen));
+        pos += int(entryLen);
+        const int eq = entry.indexOf('=');
+        const QString key = eq > 0
+            ? QString::fromUtf8(entry.left(eq)).toUpper()
+            : QString();
+        const int fieldIndex = vorbisFieldIndex(key);
+        if (fieldIndex >= 0) {
+            addDecodedValue(out.fields, fieldIndex,
+                            QString::fromUtf8(entry.mid(eq + 1)));
+        } else {
+            out.preservedEntries.append(entry);
+        }
+    }
+    if (pos != body.size()) {
+        if (!allowTrailing)
+            return refuse("has trailing bytes this editor "
+                          "cannot account for");
+        out.trailing = body.mid(pos);
+    }
+    return true;
+}
+
+QByteArray buildCommentBody(const QByteArray& vendor,
+                            const QVector<QByteArray>& preserved,
+                            const TagEditor::Fields& f) {
+    QVector<QByteArray> entries = preserved;
+    auto add = [&entries](const char* key,
+                          const QStringList& values) {
+        for (const QString& value : values)
+            entries.append(QByteArray(key) + '='
+                           + value.toUtf8());
+    };
+    add("TITLE", f.title.isEmpty() ? QStringList{}
+                                   : QStringList{f.title});
+    add("ARTIST", f.artists);
+    add("ALBUMARTIST", f.albumArtists);
+    add("ALBUM", f.album.isEmpty() ? QStringList{}
+                                   : QStringList{f.album});
+    add("GENRE", f.genres);
+    add("COMPOSER", f.composers);
+    QByteArray body;
+    appendLe32(body, quint32(vendor.size()));
+    body += vendor;
+    appendLe32(body, quint32(entries.size()));
+    for (const QByteArray& entry : entries) {
+        appendLe32(body, quint32(entry.size()));
+        body += entry;
+    }
+    return body;
+}
+
 ParsedFlac parseFlac(QFile& file) {
     ParsedFlac out;
     file.seek(0);
@@ -611,90 +707,343 @@ ParsedFlac parseFlac(QFile& file) {
         }
         file.seek(block.offset + 4);
         const QByteArray body = file.read(block.length);
-        if (body.size() != block.length || body.size() < 8) {
+        if (body.size() != block.length) {
             out.error = QStringLiteral(
                 "The FLAC comment block is truncated, so it will "
                 "not be rewritten.");
             return out;
         }
-        int pos = 0;
-        const quint32 vendorLen = le32(body, pos); pos += 4;
-        if (pos + qint64(vendorLen) + 4 > body.size()) {
-            out.error = QStringLiteral(
-                "The FLAC comment block is corrupt, so it will "
-                "not be rewritten.");
+        CommentBody comment;
+        if (!parseCommentBody(body, false,
+                              QStringLiteral("FLAC comment block"),
+                              comment, out.error))
             return out;
-        }
-        out.vendor = body.mid(pos, int(vendorLen));
-        pos += int(vendorLen);
-        const quint32 count = le32(body, pos); pos += 4;
-        for (quint32 i = 0; i < count; ++i) {
-            if (pos + 4 > body.size()) {
-                out.error = QStringLiteral(
-                    "The FLAC comment block is corrupt, so it "
-                    "will not be rewritten.");
-                return out;
-            }
-            const quint32 entryLen = le32(body, pos); pos += 4;
-            if (pos + qint64(entryLen) > body.size()) {
-                out.error = QStringLiteral(
-                    "The FLAC comment block is corrupt, so it "
-                    "will not be rewritten.");
-                return out;
-            }
-            const QByteArray entry = body.mid(pos, int(entryLen));
-            pos += int(entryLen);
-            const int eq = entry.indexOf('=');
-            const QString key = eq > 0
-                ? QString::fromUtf8(entry.left(eq)).toUpper()
-                : QString();
-            const int fieldIndex = vorbisFieldIndex(key);
-            if (fieldIndex >= 0) {
-                addDecodedValue(out.fields, fieldIndex,
-                                QString::fromUtf8(entry.mid(eq + 1)));
-            } else {
-                // Unknown entries (LYRICS, DATE, pictures, ...)
-                // survive byte-for-byte, even keyless ones.
-                out.preservedEntries.append(entry);
-            }
-        }
-        if (pos != body.size()) {
-            out.error = QStringLiteral(
-                "The FLAC comment block has trailing bytes this "
-                "editor cannot account for, so it will not be "
-                "rewritten.");
-            return out;
-        }
+        out.vendor = comment.vendor;
+        out.preservedEntries = comment.preservedEntries;
+        out.fields = comment.fields;
     }
     out.ok = true;
     return out;
 }
 
-QByteArray flacCommentBody(const ParsedFlac& parsed,
-                           const TagEditor::Fields& f) {
-    QVector<QByteArray> entries = parsed.preservedEntries;
-    auto add = [&entries](const char* key, const QStringList& values) {
-        for (const QString& value : values)
-            entries.append(QByteArray(key) + '='
-                           + value.toUtf8());
-    };
-    add("TITLE", f.title.isEmpty() ? QStringList{}
-                                   : QStringList{f.title});
-    add("ARTIST", f.artists);
-    add("ALBUMARTIST", f.albumArtists);
-    add("ALBUM", f.album.isEmpty() ? QStringList{}
-                                   : QStringList{f.album});
-    add("GENRE", f.genres);
-    add("COMPOSER", f.composers);
-    QByteArray body;
-    appendLe32(body, quint32(parsed.vendor.size()));
-    body += parsed.vendor;
-    appendLe32(body, quint32(entries.size()));
-    for (const QByteArray& entry : entries) {
-        appendLe32(body, quint32(entry.size()));
-        body += entry;
+// ---- Ogg (Vorbis / Opus) ---------------------------------------
+// The comment packet is packet 2 (\x03vorbis / OpusTags) and
+// carries the same Vorbis-comment body as a FLAC block. Only
+// the pages the comment packet touches are rebuilt: pages
+// before them are copied byte-for-byte, the segments sharing
+// the comment's first/last page with the neighbouring packets
+// (a real Vorbis file packs comment + setup header on one
+// page) keep their exact segment sizes and bytes, and pages
+// after them are copied byte-for-byte too unless the comment
+// grew or shrank across a page boundary, in which case only
+// their sequence number and page CRC change. Audio/setup
+// packets and every page granule position are preserved;
+// rebuilt comment pages carry granule 0. A missing comment
+// packet is inserted before the setup/audio packet, like the
+// FLAC block insertion. The whole stream is validated first
+// (page structure, CRCs, one serial, consecutive sequences,
+// continued-packet flags, EOS, no incomplete final packet):
+// chained/multiplexed streams, FLAC-in-Ogg, Speex and other
+// codecs, corrupt pages and truncated files refuse with the
+// reason instead of being rewritten on a guess.
+struct OggPage {
+    qint64 offset = 0;     // page header offset
+    qint64 size = 0;       // whole page, header + table + data
+    quint8 flags = 0;      // 1 continued, 2 BOS, 4 EOS
+    qint64 granule = 0;
+    quint32 sequence = 0;
+    QVector<quint8> segments;
+    qint64 dataOffset = 0;
+    qint64 dataSize = 0;
+};
+struct OggPacketRef {
+    int startPage = -1;
+    int startSegment = 0;
+    int endPage = -1;
+    int endSegment = 0;    // inclusive
+    qint64 size = 0;
+    QByteArray head;       // first bytes (codec/magic checks)
+    QByteArray bytes;      // packet 2 only, up to the tag cap
+    bool tooLarge = false;
+};
+struct ParsedOgg {
+    bool ok = false;
+    QString error;
+    bool opus = false;
+    QString format;
+    quint32 serial = 0;
+    QVector<OggPage> pages;
+    // Rebuilt region: pages [regionStartPage, regionEndPage].
+    // Segments before prefixSegments in the first of them
+    // belong to packet 1; segments from tailStartSegment in
+    // the last belong to the following packet(s). For an
+    // inserted comment both pages are the page packet 2
+    // starts on and the tail is packet 2 itself.
+    int regionStartPage = -1;
+    int regionEndPage = -1;
+    int prefixSegments = 0;
+    int tailStartSegment = 0;
+    CommentBody comment;   // vendor/preserved/fields/trailing
+};
+
+// Ogg page CRC: CRC-32, polynomial 0x04c11db7, initial value
+// 0, no reflection, no final XOR, over the whole page with
+// the CRC field itself zeroed.
+quint32 oggCrc(const QByteArray& page) {
+    static const QVector<quint32> table = [] {
+        QVector<quint32> t(256);
+        for (quint32 i = 0; i < 256; ++i) {
+            quint32 r = i << 24;
+            for (int bit = 0; bit < 8; ++bit)
+                r = (r & 0x80000000u)
+                    ? (r << 1) ^ 0x04c11db7u : (r << 1);
+            t[int(i)] = r;
+        }
+        return t;
+    }();
+    quint32 crc = 0;
+    for (int i = 0; i < page.size(); ++i) {
+        const quint8 byte = (i >= 22 && i < 26)
+            ? quint8(0) : quint8(page[i]);
+        crc = (crc << 8) ^ table[int(((crc >> 24) ^ byte) & 0xFF)];
     }
-    return body;
+    return crc;
+}
+
+QByteArray buildOggPage(quint8 flags, qint64 granule,
+                        quint32 serial, quint32 sequence,
+                        const QVector<quint8>& segments,
+                        const QByteArray& data) {
+    QByteArray page = QByteArrayLiteral("OggS");
+    page += char(0); // stream structure version
+    page += char(flags);
+    appendLe64(page, granule);
+    appendLe32(page, serial);
+    appendLe32(page, sequence);
+    appendLe32(page, 0); // CRC, filled in below
+    page += char(segments.size());
+    for (quint8 segment : segments) page += char(segment);
+    page += data;
+    const quint32 crc = oggCrc(page);
+    for (int i = 0; i < 4; ++i)
+        page[22 + i] = char(crc >> (8 * i));
+    return page;
+}
+
+ParsedOgg parseOgg(QFile& file) {
+    ParsedOgg out;
+    auto corrupt = [&out](const QString& message) {
+        out.error = message;
+        return out;
+    };
+    const QString chained = QStringLiteral(
+        "That Ogg file contains more than one stream (chained "
+        "or multiplexed), so it will not be rewritten.");
+    const QString truncated = QStringLiteral(
+        "That Ogg file is truncated, so it will not be "
+        "rewritten.");
+    auto corruptPage = [&corrupt]() {
+        return corrupt(QStringLiteral(
+            "That Ogg file has a corrupt page, so it will not "
+            "be rewritten."));
+    };
+
+    QVector<OggPacketRef> packets; // first few, for the headers
+    qint64 packetCount = 0;
+    bool inPacket = false; // previous page ended mid-packet
+    OggPacketRef current;
+    bool eosSeen = false;
+    qint64 at = 0;
+    while (at < file.size()) {
+        if (eosSeen) return corrupt(chained);
+        if (file.size() - at < 27) return corrupt(truncated);
+        if (!file.seek(at)) return corrupt(truncated);
+        const QByteArray head = file.read(27);
+        if (head.size() < 27) return corrupt(truncated);
+        if (!head.startsWith("OggS")) return corruptPage();
+        if (quint8(head[4]) != 0) return corruptPage();
+        OggPage page;
+        page.offset = at;
+        page.flags = quint8(head[5]);
+        if (page.flags & ~quint8(0x07)) return corruptPage();
+        page.granule = le64(head, 6);
+        const quint32 serial = le32(head, 14);
+        page.sequence = le32(head, 18);
+        const int segmentCount = quint8(head[26]);
+        const QByteArray table = file.read(segmentCount);
+        if (table.size() < segmentCount)
+            return corrupt(truncated);
+        for (char c : table) {
+            page.segments.append(quint8(c));
+            page.dataSize += quint8(c);
+        }
+        page.dataOffset = at + 27 + segmentCount;
+        page.size = 27 + segmentCount + page.dataSize;
+        if (at + page.size > file.size())
+            return corrupt(truncated);
+        const int index = int(out.pages.size());
+        if (index == 0) {
+            out.serial = serial;
+            if (!(page.flags & 0x02)) return corruptPage(); // BOS
+        } else {
+            if (serial != out.serial) return corrupt(chained);
+            if (page.flags & 0x02) return corrupt(chained);
+            if (page.sequence
+                    != out.pages.first().sequence + quint32(index))
+                return corrupt(QStringLiteral(
+                    "That Ogg file is missing a page (its page "
+                    "sequence breaks), so it will not be "
+                    "rewritten."));
+        }
+        if (bool(page.flags & 0x01) != inPacket)
+            return corruptPage();
+        if (page.flags & 0x04) eosSeen = true;
+        // CRC over the whole page; the data is needed anyway
+        // while the header packets are being reassembled.
+        if (!file.seek(at)) return corrupt(truncated);
+        const QByteArray raw = file.read(page.size);
+        if (raw.size() != page.size) return corrupt(truncated);
+        if (oggCrc(raw) != le32(raw, 22))
+            return corrupt(QStringLiteral(
+                "An Ogg page fails its checksum (CRC), so the "
+                "file is corrupt and will not be rewritten."));
+        qint64 pos = page.dataOffset;
+        for (int i = 0; i < page.segments.size(); ++i) {
+            const int len = page.segments[i];
+            if (!inPacket) {
+                current = OggPacketRef();
+                current.startPage = index;
+                current.startSegment = i;
+                inPacket = true;
+            }
+            const int dataAt = int(27 + segmentCount
+                                   + (pos - page.dataOffset));
+            if (current.head.size() < 16)
+                current.head += raw.mid(
+                    dataAt, qMin(len, 16 - int(current.head.size())));
+            if (packetCount == 1 && !current.tooLarge) {
+                if (current.size + len > kMaxTagBytes) {
+                    current.tooLarge = true;
+                    current.bytes.clear();
+                } else {
+                    current.bytes += raw.mid(dataAt, len);
+                }
+            }
+            current.size += len;
+            pos += len;
+            if (len < 255) { // packet complete
+                current.endPage = index;
+                current.endSegment = i;
+                if (packets.size() < 4) packets.append(current);
+                ++packetCount;
+                inPacket = false;
+            }
+        }
+        out.pages.append(page);
+        at += page.size;
+    }
+    if (out.pages.isEmpty() || !eosSeen || inPacket
+            || packetCount == 0)
+        return corrupt(truncated);
+
+    const OggPacketRef& id = packets.first();
+    const QByteArray vorbisId("\x01vorbis", 7);
+    const QByteArray vorbisComment("\x03vorbis", 7);
+    const QByteArray vorbisSetup("\x05vorbis", 7);
+    if (id.head.startsWith(QByteArray("\x7f""FLAC", 5)))
+        return corrupt(QStringLiteral(
+            "FLAC-in-Ogg tags are read-only in Music for now, "
+            "so this file cannot be retagged here."));
+    if (id.head.startsWith("Speex   "))
+        return corrupt(QStringLiteral(
+            "Speex tags are read-only in Music for now, so "
+            "this file cannot be retagged here."));
+    if (id.head.startsWith(vorbisId)) {
+        out.opus = false;
+        if (id.size != 30)
+            return corrupt(QStringLiteral(
+                "That Ogg Vorbis identification header is "
+                "corrupt, so the file will not be rewritten."));
+    } else if (id.head.startsWith("OpusHead")) {
+        out.opus = true;
+        if (id.size < 19)
+            return corrupt(QStringLiteral(
+                "That Ogg Opus identification header is "
+                "corrupt, so the file will not be rewritten."));
+    } else {
+        return corrupt(QStringLiteral(
+            "That Ogg file's codec is not Vorbis or Opus, so "
+            "its tags are read-only in Music for now."));
+    }
+    out.format = out.opus
+        ? QStringLiteral("Ogg Opus comment")
+        : QStringLiteral("Ogg Vorbis comment");
+    if (packetCount < 2) return corrupt(truncated);
+
+    const QByteArray magic = out.opus
+        ? QByteArrayLiteral("OpusTags") : vorbisComment;
+    const OggPacketRef& second = packets[1];
+    if (second.head.startsWith(magic)) {
+        if (second.tooLarge)
+            return corrupt(QStringLiteral(
+                "That Ogg comment packet is too large to "
+                "rewrite safely."));
+        QByteArray body = second.bytes.mid(magic.size());
+        if (!out.opus) {
+            // Vorbis comment ends with a framing byte (bit 0
+            // set, the rest reserved zero).
+            if (body.isEmpty() || quint8(body.back()) != 0x01)
+                return corrupt(QStringLiteral(
+                    "That Ogg Vorbis comment packet is corrupt, "
+                    "so the file will not be rewritten."));
+            body.chop(1);
+        }
+        if (!parseCommentBody(body, out.opus,
+                              QStringLiteral("Ogg comment packet"),
+                              out.comment, out.error))
+            return out;
+        if (!out.opus
+                && (packetCount < 3
+                    || !packets[2].head.startsWith(vorbisSetup)))
+            return corrupt(QStringLiteral(
+                "That Ogg Vorbis file has no setup header "
+                "after its comment packet, so it will not be "
+                "rewritten."));
+        out.regionStartPage = second.startPage;
+        out.regionEndPage = second.endPage;
+        out.prefixSegments = second.startSegment;
+        out.tailStartSegment = second.endSegment + 1;
+    } else {
+        // No comment packet: insert one before packet 2 (the
+        // Vorbis setup header, or the first Opus audio packet),
+        // the same offer a comment-less FLAC file gets.
+        if (!out.opus) {
+            if (!second.head.startsWith(vorbisSetup))
+                return corrupt(QStringLiteral(
+                    "That Ogg Vorbis file has neither a comment "
+                    "packet nor a setup header where one was "
+                    "expected, so it will not be rewritten."));
+            if (packetCount >= 3
+                    && packets[2].head.startsWith(vorbisComment))
+                return corrupt(QStringLiteral(
+                    "That Ogg Vorbis comment packet is in the "
+                    "wrong place, so the file will not be "
+                    "rewritten."));
+        }
+        out.regionStartPage = second.startPage;
+        out.regionEndPage = second.startPage;
+        out.prefixSegments = second.startSegment;
+        out.tailStartSegment = second.startSegment;
+    }
+    out.ok = true;
+    return out;
+}
+
+// Segment data of one original page, for the prefix/tail
+// segments that share a page with the comment packet.
+QByteArray oggPageData(QFile& file, const OggPage& page) {
+    if (!file.seek(page.dataOffset)) return {};
+    return file.read(page.dataSize);
 }
 
 // ---- WAV (RIFF) ------------------------------------------------
@@ -885,7 +1234,7 @@ QByteArray syncedInfoBody(QFile& file, const WavChunk& chunk,
 }
 
 // ---- sniffing --------------------------------------------------------
-enum class Kind { Id3, NewId3, Flac, Wav, Unsupported };
+enum class Kind { Id3, NewId3, Flac, Ogg, Wav, Unsupported };
 
 bool isMpegAudioHeader(const QByteArray& h) {
     if (h.size() < 4) return false;
@@ -904,13 +1253,7 @@ Kind sniff(QFile& file, QString& reason) {
     const QByteArray head = file.read(16);
     if (head.startsWith("ID3")) return Kind::Id3;
     if (head.startsWith("fLaC")) return Kind::Flac;
-    if (head.startsWith("OggS")) {
-        reason = QStringLiteral(
-            "Ogg, Opus, Speex and FLAC-in-Ogg tags are read-only "
-            "in Music for now, so this file cannot be retagged "
-            "here.");
-        return Kind::Unsupported;
-    }
+    if (head.startsWith("OggS")) return Kind::Ogg;
     if (head.startsWith("RIFF")) return Kind::Wav;
     if (head.startsWith("RIFX") || head.startsWith("RF64")) {
         reason = QStringLiteral(
@@ -1019,6 +1362,14 @@ Info inspect(const QString& path) {
         info.fields = normalize(parsed.fields);
         return info;
     }
+    case Kind::Ogg: {
+        const ParsedOgg parsed = parseOgg(file);
+        if (!parsed.ok) { info.reason = parsed.error; return info; }
+        info.supported = true;
+        info.format = parsed.format;
+        info.fields = normalize(parsed.comment.fields);
+        return info;
+    }
     case Kind::Wav: {
         const ParsedWav parsed = parseWav(file);
         if (!parsed.ok) { info.reason = parsed.error; return info; }
@@ -1091,7 +1442,8 @@ Result write(const QString& path, const Fields& rawFields,
     if (kind == Kind::Flac) {
         const ParsedFlac parsed = parseFlac(file);
         if (!parsed.ok) return fail(parsed.error);
-        const QByteArray comment = flacCommentBody(parsed, fields);
+        const QByteArray comment = buildCommentBody(
+            parsed.vendor, parsed.preservedEntries, fields);
         // Block list with the comment replaced, or inserted
         // after STREAMINFO when the file had none.
         struct OutBlock { int type; qint64 offset; qint64 length;
@@ -1135,6 +1487,168 @@ Result write(const QString& path, const Fields& rawFields,
                 "Could not copy the audio while saving tags; the "
                 "original is unchanged."));
         result.format = QStringLiteral("FLAC Vorbis comment");
+    } else if (kind == Kind::Ogg) {
+        const ParsedOgg parsed = parseOgg(file);
+        if (!parsed.ok) return fail(parsed.error);
+        QByteArray packet = parsed.opus
+            ? QByteArrayLiteral("OpusTags")
+            : QByteArray("\x03vorbis", 7);
+        packet += buildCommentBody(parsed.comment.vendor,
+                                   parsed.comment.preservedEntries,
+                                   fields);
+        // Vorbis framing byte; OpusTags trailing padding bytes
+        // the original packet carried survive after the entries.
+        packet += parsed.opus ? parsed.comment.trailing
+                              : QByteArray(1, '\x01');
+        // Paginate the comment packet: 255-byte segments (a
+        // trailing zero segment when it ends on a boundary),
+        // at most 255 segments to a page.
+        QVector<quint8> segments;
+        for (qint64 left = packet.size(); ; left -= 255) {
+            if (left >= 255) {
+                segments.append(255);
+                if (left == 255) segments.append(0);
+                if (left <= 255) break;
+            } else {
+                segments.append(quint8(left));
+                break;
+            }
+        }
+        struct OutPage {
+            quint8 flags = 0;
+            qint64 granule = 0;
+            QVector<quint8> segments;
+            QByteArray data;
+        };
+        QVector<OutPage> region;
+        const OggPage& firstPage =
+            parsed.pages[parsed.regionStartPage];
+        const OggPage& lastPage =
+            parsed.pages[parsed.regionEndPage];
+        const bool regionIsLast =
+            parsed.regionEndPage == parsed.pages.size() - 1;
+        // Prefix segments sharing the first region page belong
+        // to packet 1, which completes there: granule 0, its
+        // BOS/continued flags kept, EOS (if any) moves on.
+        if (parsed.prefixSegments > 0) {
+            OutPage prefix;
+            prefix.flags = firstPage.flags & quint8(0x03);
+            prefix.granule = 0;
+            prefix.segments = firstPage.segments.mid(
+                0, parsed.prefixSegments);
+            qint64 bytes = 0;
+            for (quint8 s : prefix.segments) bytes += s;
+            prefix.data = oggPageData(file, firstPage).left(
+                int(bytes));
+            if (prefix.data.size() != bytes)
+                return fail(QStringLiteral(
+                    "Could not copy the file while saving tags; "
+                    "the original is unchanged."));
+            region.append(prefix);
+        }
+        qint64 packetAt = 0;
+        for (int at = 0; at < segments.size(); at += 255) {
+            OutPage page;
+            page.flags = at > 0 ? quint8(0x01) : quint8(0);
+            page.granule = 0;
+            page.segments = segments.mid(at, 255);
+            qint64 bytes = 0;
+            for (quint8 s : page.segments) bytes += s;
+            page.data = packet.mid(int(packetAt), int(bytes));
+            packetAt += bytes;
+            region.append(page);
+        }
+        // Tail segments sharing the last region page belong to
+        // the following packet(s). When that page's granule is
+        // 0 (the usual comment + setup header page) and they
+        // fit, they ride on the last comment page exactly as
+        // before; otherwise they get their own page with the
+        // original granule, so comment pages stay granule 0
+        // and no granule position moves.
+        QVector<quint8> tailSegments = lastPage.segments.mid(
+            parsed.tailStartSegment);
+        if (!tailSegments.isEmpty()) {
+            qint64 tailSkip = 0;
+            for (int i = 0; i < parsed.tailStartSegment; ++i)
+                tailSkip += lastPage.segments[i];
+            const QByteArray tailData = oggPageData(file, lastPage)
+                .mid(int(tailSkip));
+            qint64 tailBytes = 0;
+            for (quint8 s : tailSegments) tailBytes += s;
+            if (tailData.size() != tailBytes)
+                return fail(QStringLiteral(
+                    "Could not copy the file while saving tags; "
+                    "the original is unchanged."));
+            OutPage& lastComment = region.last();
+            if (lastPage.granule == 0
+                    && lastComment.segments.size()
+                           + tailSegments.size() <= 255) {
+                lastComment.segments += tailSegments;
+                lastComment.data += tailData;
+            } else {
+                OutPage tail;
+                tail.granule = lastPage.granule;
+                tail.segments = tailSegments;
+                tail.data = tailData;
+                region.append(tail);
+            }
+        }
+        if (regionIsLast) region.last().flags |= quint8(0x04);
+        // Pages before the region, byte-for-byte.
+        if (!copyRange(file, out, 0, firstPage.offset))
+            return fail(QStringLiteral(
+                "Could not copy the file while saving tags; the "
+                "original is unchanged."));
+        quint32 sequence = firstPage.sequence;
+        for (const OutPage& page : region) {
+            if (!writeAll(out, buildOggPage(
+                        page.flags, page.granule, parsed.serial,
+                        sequence++, page.segments, page.data)))
+                return fail(QStringLiteral(
+                    "Could not save the tags: %1")
+                    .arg(out.errorString()));
+        }
+        // Pages after the region: byte-for-byte when the page
+        // count is unchanged, otherwise only the sequence
+        // number and CRC are patched.
+        const qint64 delta = qint64(region.size())
+            - (parsed.regionEndPage - parsed.regionStartPage + 1);
+        for (int i = parsed.regionEndPage + 1;
+             i < parsed.pages.size(); ++i) {
+            const OggPage& page = parsed.pages[i];
+            if (delta == 0) {
+                if (!copyRange(file, out, page.offset,
+                               page.offset + page.size))
+                    return fail(QStringLiteral(
+                        "Could not copy the audio while saving "
+                        "tags; the original is unchanged."));
+                continue;
+            }
+            if (!file.seek(page.offset))
+                return fail(QStringLiteral(
+                    "Could not copy the audio while saving tags; "
+                    "the original is unchanged."));
+            QByteArray raw = file.read(page.size);
+            if (raw.size() != page.size)
+                return fail(QStringLiteral(
+                    "Could not copy the audio while saving tags; "
+                    "the original is unchanged."));
+            const qint64 shifted = qint64(page.sequence) + delta;
+            if (shifted < 0 || shifted > 0xFFFFFFFFLL)
+                return fail(QStringLiteral(
+                    "That Ogg file's page sequence cannot be "
+                    "renumbered safely, so nothing was changed."));
+            for (int b = 0; b < 4; ++b)
+                raw[18 + b] = char(quint32(shifted) >> (8 * b));
+            const quint32 crc = oggCrc(raw);
+            for (int b = 0; b < 4; ++b)
+                raw[22 + b] = char(crc >> (8 * b));
+            if (!writeAll(out, raw))
+                return fail(QStringLiteral(
+                    "Could not save the tags: %1")
+                    .arg(out.errorString()));
+        }
+        result.format = parsed.format;
     } else if (kind == Kind::Wav) {
         const ParsedWav parsed = parseWav(file);
         if (!parsed.ok) return fail(parsed.error);

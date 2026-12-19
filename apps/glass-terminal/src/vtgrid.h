@@ -42,13 +42,23 @@
 // state, RIS (ESC c) resets it, and ESC # 8 (DECALN) fills the
 // screen with E. DCS/APC/SOS/PM strings are consumed whole (a
 // sixel or kitty-graphics payload never spews into the grid);
-// sixel and kitty raw RGB/RGBA placements are decoded and
+// sixel and kitty placements are decoded and
 // rendered into their cell area as half-block cells (▀/▄ with
 // fg/bg colours sampled from the raster — the rich-text
 // renderer has no image items, so resolution is one pixel per
 // cell horizontally and two vertically, stated honestly).
-// Kitty PNG/compressed payloads keep the labelled placeholder
-// and an ENOTSUPPORTED reply so applications fall back. A column resize
+// Kitty payloads: raw RGB/RGBA (f=24/32), PNG (f=100, decoded
+// with QImage from QtGui, already linked by the app) and
+// zlib-compressed data (o=z, via zlib) all render; anything
+// undecodable keeps the labelled placeholder and an error
+// reply so applications fall back. Transmitted images with an
+// id (or image number) are stored, placements are recorded
+// with the cells they wrote, and a=d deletes placements (all
+// visible / by image id or number / by placement id / at the
+// cursor or a cell / crossing a column or row / by z-index),
+// clearing exactly the half-block cells still showing the
+// image; the uppercase forms also free image data no
+// placement still shows. A column resize
 // reflows the main screen + scrollback: soft-wrapped lines are
 // rejoined and re-wrapped at the new width, hard lines stay
 // separate, excess lines move into scrollback instead of being
@@ -218,13 +228,61 @@ private:
     // DCS/APC string finished: sixel / kitty-graphics handling.
     void stringDispatch();
     // Reserve a cols x rows cell area at the cursor for a
-    // graphics placement and move the cursor below it. With a
+    // graphics placement and move the cursor below it (kitty
+    // C=1 keeps the cursor at the placement origin). With a
     // raster (w*h pixels, -1 = transparent, else 0xRRGGBB) the
     // area is filled with half-block cells sampled from it;
     // without one it carries the label as a placeholder.
-    void placeGraphics(int cols, int rows, const QString& label,
-                       const QVector<int>& raster = {},
-                       int rasterW = 0, int rasterH = 0);
+    // Returns the cell rectangle actually written (screen
+    // coordinates; a placeholder label may extend past cols),
+    // so kitty placements can be recorded for a=d deletes.
+    struct GraphicsRect {
+        int x = 0, y = 0, cols = 0, rows = 0;
+        bool valid = false;
+    };
+    GraphicsRect placeGraphics(int cols, int rows,
+                               const QString& label,
+                               const QVector<int>& raster = {},
+                               int rasterW = 0, int rasterH = 0,
+                               bool moveCursor = true);
+    // Kitty graphics state. A transmitted image with an id
+    // (i=) or image number (I=, assigned a free id) is stored
+    // so a=p can place it again after a lowercase delete; a
+    // placement records where its half-block cells landed,
+    // with a snapshot of those cells, so a=d blanks exactly
+    // the cells still showing the image (text typed over it
+    // afterwards is never erased by a delete). Main-screen
+    // placements use "ever" line coordinates (like marks), so
+    // they follow their cells into scrollback; alternate-
+    // screen placements use plain screen rows. A resize drops
+    // placement records (cells reflow/truncate under them;
+    // stored images survive and can be re-placed).
+    struct KittyImage {
+        int id = 0, number = 0; // number = I=, 0 = none
+        int w = 0, h = 0;
+        QVector<int> px; // empty = placeholder-only image
+        QString label;
+    };
+    struct KittyPlacement {
+        int imageId = 0, placementId = 0, z = 0;
+        int x = 0, cols = 0, rows = 0;
+        qint64 everLine = 0; // main screen: top row, ever coords
+        int altRow = 0;      // alternate screen: top row
+        bool alt = false;
+        QVector<Cell> cells; // snapshot, row-major cols*rows
+    };
+    // Top screen row of a placement on the current screen, or
+    // -1 when it is on the other screen or in scrollback. The
+    // placement may still extend past the visible rows.
+    int kittyPlacementScreenRow(const KittyPlacement& p) const;
+    bool kittyPlacementVisible(const KittyPlacement& p) const;
+    // Blank the placement's cells that still match its
+    // snapshot (screen or scrollback), nothing else.
+    void clearKittyPlacementCells(const KittyPlacement& p);
+    // Keep placement records glued to their cells across a
+    // region shift; called at the end of scrollUp/scrollDown.
+    void adjustKittyForScroll(int n, int top, int bottom,
+                              bool up);
     void setAlternate(bool on);
     // Marks are stored in "ever" line coordinates (every line that
     // ever entered scrollback counts); subtracting the trimmed
@@ -260,6 +318,9 @@ private:
     QByteArray m_str; // DCS/APC payload (capped, see feed())
     QByteArray m_kittyControl; // first chunk of a chunked image
     QByteArray m_kittyData; // base64 payload across chunks
+    QVector<KittyImage> m_kittyImages; // stored, insertion order
+    QVector<KittyPlacement> m_kittyPlacements;
+    int m_kittyNextId = 1; // for I= image numbers with no i=
     char m_strKind = 0; // 'P' DCS, '_' APC, 'X' SOS, '^' PM
     Events m_events;
     // Last cell written by putChar: combining marks / ZWJ / skin

@@ -123,7 +123,8 @@ public:
     // Integrity test with the format's own tool (unzip -t / tar read
     // through / 7z t); on success the status carries the SHA-256.
     Q_INVOKABLE void verify(const QString& path);
-    // Format from extension: .zip, .tar, .tar.gz/.tgz, .tar.xz, .tar.bz2, .7z
+    // Format from extension: .zip, .tar, .tar.gz/.tgz, .tar.xz,
+    // .tar.bz2, .tar.zst/.tzst, .tar.lz4/.tlz4, .tar.lzma, .7z
     // A non-empty password encrypts (.zip AES-256 / .7z header-
     // encrypted, both via 7z with the password on stdin); tar
     // formats refuse a password by name instead of ignoring it.

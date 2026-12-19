@@ -56,9 +56,10 @@ class MprisPublisher;
 // output device or a decoder error lands in playbackError and nothing
 // pretends to play; opening in the system default player stays
 // available as the explicit fallback (openExternally). Tags are
-// editable in place (src/tageditor.*: ID3v2 and FLAC Vorbis
-// comments rewritten atomically, everything not edited preserved;
-// MP4/Ogg/WAV stay read-only and the sheet says so).
+// editable in place (src/tageditor.*: ID3v2, FLAC and Ogg
+// Vorbis/Opus comments and WAV id3 chunks rewritten atomically,
+// everything not edited preserved; MP4 stays read-only and the
+// sheet says so).
 class MusicBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Music)

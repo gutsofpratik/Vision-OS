@@ -227,3 +227,21 @@ opens Clock, accessible name from the published spoken form.
 The shared-store watcher re-reads on publish; no per-second
 store writes. Still missing: live compositor proof of the item
 in the bar (dark/light, bright wallpaper) on the VM.
+
+Menu-bar lap state (Dec 19, 2026, app-depth chunk): the
+published clock/menuBar* keys now also carry stopwatch lap
+state — clock/menuBarLapCount, clock/menuBarLastLapMs and
+clock/menuBarLapsTotalMs (elapsed at the newest lap), zeroed
+for timer/hidden so no stale lap survives a kind switch.
+Laps are validated with stopwatchstate's consistency rules
+(junk laps never publish), the accessible text gains
+"2 laps, last lap …", a lap press while running is a
+semantic change that republishes (plain ticks still do not
+churn the store), and MenuBarState::currentLapMsAt() is the
+reader-side current-lap recompute from the anchor. Both
+publishers (Clock and glass-alarmd) get this for free —
+they already pass the stopwatch map; the shell reader does
+not render laps yet. Harness: tests/run-menubar-state-test.sh
+29/29. Still missing: live compositor proof of the menu-bar
+item (dark/light, bright wallpaper) on the VM, and shell
+rendering of the lap keys.

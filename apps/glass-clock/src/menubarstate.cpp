@@ -25,6 +25,31 @@ QString spoken(qint64 totalSeconds) {
     return parts.join(QStringLiteral(" "));
 }
 constexpr qint64 kMaxStopwatchMs = 30LL * 24 * 3600 * 1000;
+// Reader-side stopwatch elapsed from published values: tick
+// from the anchor while running, frozen base while paused.
+qint64 stopwatchElapsedAt(const QVariantMap& values,
+                          qint64 nowMs) {
+    const bool running =
+        values.value(QStringLiteral("clock/menuBarRunning"))
+            .toBool();
+    const qint64 anchor = qint64(
+        values.value(QStringLiteral("clock/menuBarAnchorMs"))
+            .toDouble());
+    const qint64 base = qint64(
+        values.value(QStringLiteral("clock/menuBarBaseMs"))
+            .toDouble());
+    const qint64 updated = qint64(
+        values.value(QStringLiteral("clock/menuBarUpdatedAtMs"))
+            .toDouble());
+    qint64 elapsed = base;
+    if (running && anchor > 0 && nowMs >= anchor)
+        elapsed = nowMs - anchor;
+    else if (running && updated > 0 && nowMs >= updated)
+        elapsed = base + (nowMs - updated);
+    if (elapsed < 0) elapsed = 0;
+    if (elapsed > kMaxStopwatchMs) elapsed = kMaxStopwatchMs;
+    return elapsed;
+}
 constexpr int kMaxTimerSeconds = 7 * 24 * 3600;
 } // namespace
 
@@ -113,20 +138,55 @@ Snapshot snapshot(const QVariantMap& stopwatch,
         elapsed = kMaxStopwatchMs;
         running = false; // frozen at the cap, as in the app
     }
-    const bool hasLaps =
-        !stopwatch.value(QStringLiteral("laps")).toList().isEmpty();
-    if (running || elapsed > 0 || hasLaps) {
+    // Laps (newest first, {lap,total} ms): stored data is
+    // never trusted — the same consistency rules as
+    // stopwatchstate (positive, within elapsed, totals
+    // strictly decreasing) decide what counts as a lap.
+    int lapCount = 0;
+    qint64 lastLapMs = 0, lapsTotalMs = 0;
+    {
+        qint64 prevTotal = -1;
+        for (const QVariant& v
+             : stopwatch.value(QStringLiteral("laps"))
+                   .toList()) {
+            const QVariantMap m = v.toMap();
+            const qint64 lap = qint64(num(m, "lap"));
+            const qint64 total = qint64(num(m, "total"));
+            if (lap <= 0 || total <= 0 || lap > total
+                    || total > elapsed)
+                continue;
+            if (prevTotal >= 0 && total >= prevTotal) continue;
+            if (lapCount == 0) {
+                lastLapMs = lap;
+                lapsTotalMs = total;
+            }
+            prevTotal = total;
+            ++lapCount;
+        }
+    }
+    if (running || elapsed > 0 || lapCount > 0) {
         snap.visible = true;
         snap.kind = QStringLiteral("stopwatch");
         snap.running = running;
         snap.baseMs = elapsed;
         snap.anchorMs = running && anchor > 0 ? anchor : 0;
         snap.text = formatDurationMs(elapsed, false);
+        snap.lapCount = lapCount;
+        snap.lastLapMs = lastLapMs;
+        snap.lapsTotalMs = lapsTotalMs;
         snap.accessibleText =
             QStringLiteral("Stopwatch, ")
             + spoken(elapsed / 1000)
             + (running ? QStringLiteral(" elapsed, running")
                        : QStringLiteral(" elapsed, paused"));
+        if (lapCount > 0)
+            snap.accessibleText +=
+                QStringLiteral(", %1 %2, last lap ")
+                    .arg(lapCount)
+                    .arg(lapCount == 1
+                             ? QStringLiteral("lap")
+                             : QStringLiteral("laps"))
+                + spoken(lastLapMs / 1000);
     }
     return snap;
 }
@@ -145,7 +205,13 @@ QVariantMap storeValues(const Snapshot& snap) {
             {QStringLiteral("clock/menuBarUpdatedAtMs"),
              snap.updatedAtMs},
             {QStringLiteral("clock/menuBarTotalSeconds"),
-             snap.totalSeconds}};
+             snap.totalSeconds},
+            {QStringLiteral("clock/menuBarLapCount"),
+             snap.lapCount},
+            {QStringLiteral("clock/menuBarLastLapMs"),
+             snap.lastLapMs},
+            {QStringLiteral("clock/menuBarLapsTotalMs"),
+             snap.lapsTotalMs}};
 }
 
 QString textAt(const QVariantMap& values, qint64 nowMs) {
@@ -183,16 +249,25 @@ QString textAt(const QVariantMap& values, qint64 nowMs) {
             remaining = qint64(total) * 1000;
         return formatDurationMs(remaining, true);
     }
-    if (kind == QStringLiteral("stopwatch")) {
-        qint64 elapsed = base;
-        if (running && anchor > 0 && nowMs >= anchor)
-            elapsed = nowMs - anchor;
-        else if (running && updated > 0 && nowMs >= updated)
-            elapsed = base + (nowMs - updated);
-        if (elapsed > kMaxStopwatchMs) elapsed = kMaxStopwatchMs;
-        return formatDurationMs(elapsed, false);
-    }
+    if (kind == QStringLiteral("stopwatch"))
+        return formatDurationMs(
+            stopwatchElapsedAt(values, nowMs), false);
     return QString();
+}
+
+qint64 currentLapMsAt(const QVariantMap& values, qint64 nowMs) {
+    if (!values.value(QStringLiteral("clock/menuBarVisible"))
+             .toBool()
+            || values.value(QStringLiteral("clock/menuBarKind"))
+                       .toString()
+                   != QStringLiteral("stopwatch"))
+        return -1;
+    const qint64 lapsTotal = qint64(
+        values.value(QStringLiteral("clock/menuBarLapsTotalMs"))
+            .toDouble());
+    const qint64 current =
+        stopwatchElapsedAt(values, nowMs) - qMax<qint64>(0, lapsTotal);
+    return qMax<qint64>(0, current);
 }
 
 bool publish(const Snapshot& snap) {
@@ -213,7 +288,9 @@ bool publish(const Snapshot& snap) {
              {"clock/menuBarVisible", "clock/menuBarKind",
               "clock/menuBarLabel", "clock/menuBarRunning",
               "clock/menuBarFinished", "clock/menuBarAnchorMs",
-              "clock/menuBarTotalSeconds"})
+              "clock/menuBarTotalSeconds",
+              "clock/menuBarLapCount", "clock/menuBarLastLapMs",
+              "clock/menuBarLapsTotalMs"})
             out[QLatin1String(key)] = v.value(QLatin1String(key));
         if (!v.value(QStringLiteral("clock/menuBarRunning"))
                  .toBool()) {

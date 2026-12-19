@@ -333,4 +333,60 @@ Acl withoutAclEntry(const Acl& acl, const QString& tag,
     return finalize(out, true);
 }
 
+EnclosedDecision enclosedDecision(bool isSymlink,
+                                  quint32 ownerId, quint32 euid) {
+    if (isSymlink) return EnclosedDecision::SkipSymlink;
+    if (euid != 0 && ownerId != euid)
+        return EnclosedDecision::SkipNotOwned;
+    return EnclosedDecision::Apply;
+}
+
+Acl enclosedAccessAcl(const Acl& source, bool isDir,
+                      int itemMode) {
+    if (!structureValid(source)) return Acl();
+    Acl out = source;
+    if (!isDir && (itemMode & 0111) == 0)
+        for (AclEntry& e : out.entries) e.perms &= ~1;
+    // Keep a capping mask exactly as the folder has it (its
+    // execute bit already cleared above for plain files);
+    // finalize only recomputes extended/effective here.
+    return finalize(out, false);
+}
+
+QString enclosedProgressText(int done, int total) {
+    return QStringLiteral(
+               "Applying to enclosed items… %1 of %2")
+        .arg(qBound(0, done, qMax(total, 0)))
+        .arg(qMax(total, 0));
+}
+
+QString enclosedSummaryText(const QString& folderName,
+                            const EnclosedCounts& c) {
+    const int seen = c.applied + c.skippedSymlinks
+        + c.skippedNotOwned + c.failed;
+    if (seen == 0)
+        return QStringLiteral(
+                   "“%1” has no enclosed items — nothing to apply.")
+            .arg(folderName);
+    QString out = QStringLiteral(
+                      "Applied “%1” permissions to %2 enclosed "
+                      "item(s) (%3 folder(s), %4 file(s))")
+                      .arg(folderName)
+                      .arg(c.applied)
+                      .arg(c.folders)
+                      .arg(c.files);
+    QStringList left;
+    if (c.skippedSymlinks > 0)
+        left << QStringLiteral("%1 alias(es) skipped")
+                    .arg(c.skippedSymlinks);
+    if (c.skippedNotOwned > 0)
+        left << QStringLiteral("%1 not owned by you, left alone")
+                    .arg(c.skippedNotOwned);
+    if (c.failed > 0)
+        left << QStringLiteral("%1 failed").arg(c.failed);
+    if (!left.isEmpty())
+        out += QStringLiteral("; ") + left.join(QStringLiteral(", "));
+    return out + QStringLiteral(".");
+}
+
 } // namespace FilePermissions

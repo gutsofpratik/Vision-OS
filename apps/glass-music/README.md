@@ -406,3 +406,48 @@ tests/run-tageditor-test.sh ALL PASS (WAV inspect/write/clear/
 untagged-insert + RIFX refusal). Honest gaps: MP4/Ogg
 writing, lyrics/cover-art/date/track-number editing, batch
 editing, APE tags.
+
+Ogg Vorbis/Opus tag writing (Dec 19, 2026, app-depth chunk):
+the "MP4/Ogg writing" gap is closed for Ogg. The comment
+packet (packet 2, \x03vorbis / OpusTags; inserted before the
+setup/audio packet when absent, like the FLAC block) is
+rewritten with the same vendor/unknown-entry preservation as
+FLAC (LYRICS/DATE/TRACKNUMBER/encoder survive, ALBUM_ARTIST
+variants normalise to ALBUMARTIST), plus the Vorbis framing
+byte and any OpusTags trailing padding. Only the pages the
+comment packet touches are rebuilt — granule 0, correct Ogg
+page CRCs, segments sharing those pages with neighbouring
+packets kept byte-for-byte (a real libvorbis file packs
+comment + setup header on one page; the setup segments ride
+on the rebuilt comment page when they fit, so the audio
+pages stay byte-identical) — and every other page is copied
+byte-for-byte, with only sequence number + CRC patched when
+the comment grows or shrinks across a page boundary. Audio/
+setup packets and all granule positions are preserved,
+continued packets included. The whole stream is validated
+before anything is written, so chained/multiplexed streams
+(more than one serial, a second BOS, pages after EOS),
+FLAC-in-Ogg, Speex and other codecs, corrupt pages (bad CRC,
+broken page sequence, continued-flag mismatch, corrupt
+comment packet) and truncated files (no EOS, incomplete
+final packet, page past EOF) refuse with the reason stated
+in the sheet instead of being rewritten on a guess; inspect
+reports the same refusals, so Save is never offered for a
+file the writer would reject. Verified:
+tests/run-tageditor-test.sh 123/123 (was 68; crafted Vorbis/
+Opus fixtures with an independent page parser — preservation,
+clearing, growth and shrink across page boundaries, comment
+insertion, 255-boundary terminating segment, continued audio
+packet, 12 refusal fixtures), plus real libvorbis/libopus
+files retagged here: ffprobe shows the new fields with
+encoder/comment entries preserved, ffmpeg decodes both
+cleanly, and packet comparison proves id/setup/audio packets
+byte-for-byte with granules unchanged. Still needs the Arch
+build + a real library to verify live (sheet in dark/light,
+a retagged .ogg/.opus landing in Albums/Artists, playback).
+Honest gaps: MP4/M4A writing is still read-only (the last
+format), FLAC-in-Ogg/Speex tags stay read-only, chained/
+multiplexed Ogg files are refused rather than edited,
+lyrics/cover-art/date/track-number editing (preserved, not
+editable), batch editing, and APE tags are neither read nor
+written.

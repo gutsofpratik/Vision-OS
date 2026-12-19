@@ -12,6 +12,7 @@ GlassPanel {
     property var currentTags: []
     property var info: ({})
     property string aclPrincipalKind: "user"
+    property string applyEnclosedStatus: ""
     signal quickLookRequested()
     signal openWithRequested()
     signal trashed()
@@ -27,7 +28,9 @@ GlassPanel {
         function onPathChanged() { root.refresh() }
         // A new default app arrives as a notice; keep the
         // "Open with:" row honest without a reselection.
-        function onNotice(message) { root.refresh() } }
+        function onNotice(message) { root.refresh() }
+        function onApplyEnclosedProgress(done, total, text) {
+            root.applyEnclosedStatus = text } }
     component MetaRow: Row {
         property string label: ""; property string value: ""
         property bool middle: false
@@ -383,6 +386,46 @@ GlassPanel {
                    text: root.info.aclNote || ""
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.caption }
+            // Apply to enclosed items (Finder grammar): the
+            // whole tree takes this folder's permissions/ACL,
+            // subfolders its default ACL too. Confirmed first
+            // — it rewrites every enclosed item and cannot be
+            // undone; the backend counts aliases skipped,
+            // items not owned and failures in its summary.
+            GlassButton { visible: root.info.isDir === true
+                                   && root.info
+                                          .canEditPermissions
+                                      === true
+                          width: parent.width
+                          label: qsTr("Apply to enclosed items")
+                          onClicked: applyEnclosedAlert.open() }
+            Text { visible: root.applyEnclosedStatus.length > 0
+                   width: parent.width; wrapMode: Text.Wrap
+                   text: root.applyEnclosedStatus
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption }
+            GlassAlert { id: applyEnclosedAlert
+                title: qsTr("Apply to enclosed items?")
+                message: qsTr("Every item inside “%1” will take "
+                              + "this folder's permissions and "
+                              + "access control list, and "
+                              + "subfolders will take its "
+                              + "default access control list "
+                              + "(or lose their own if this "
+                              + "folder has none). Aliases are "
+                              + "skipped, items you do not own "
+                              + "are left alone, and files that "
+                              + "are not programs will not gain "
+                              + "Execute. This cannot be undone.")
+                             .arg(root.info.name || "")
+                confirmLabel: qsTr("Apply")
+                destructive: true
+                onConfirmed: {
+                    var result = root.model
+                        .applyPermissionsToEnclosedForRow(root.row)
+                    root.applyEnclosedStatus =
+                        result.summary || ""
+                    root.refresh() } }
             Rectangle { width: parent.width; height: 1; color: Theme.separator }
             Text { text: qsTr("Tags"); color: Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead

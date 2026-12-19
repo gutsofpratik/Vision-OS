@@ -1,8 +1,11 @@
 #include "vtgrid.h"
 #include <QHash>
+#include <QImage>
 #include <QUrl>
+#include <zlib.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 static const int kAnsi[16] = {
     0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd,
@@ -195,6 +198,9 @@ VtGrid& VtGrid::operator=(const VtGrid& o) {
     m_str = o.m_str; m_strKind = o.m_strKind;
     m_kittyData = o.m_kittyData;
     m_kittyControl = o.m_kittyControl;
+    m_kittyImages = o.m_kittyImages;
+    m_kittyPlacements = o.m_kittyPlacements;
+    m_kittyNextId = o.m_kittyNextId;
     m_cellPxW = o.m_cellPxW; m_cellPxH = o.m_cellPxH;
     m_scrolledTotal = o.m_scrolledTotal;
     m_trimmedTotal = o.m_trimmedTotal;
@@ -210,6 +216,22 @@ VtGrid::Line VtGrid::blankLine() const {
 void VtGrid::clear() {
     m_scrollback.clear();
     m_screen.fill(blankLine(), m_rows);
+    // The cleared surface's kitty placements are gone with
+    // their cells (stored images survive for re-placement);
+    // placements on the saved main screen while the alternate
+    // is up are untouched, as their cells are.
+    m_kittyPlacements.erase(
+        std::remove_if(m_kittyPlacements.begin(),
+                       m_kittyPlacements.end(),
+                       [&](const KittyPlacement& p) {
+                           // Scrollback is cleared either
+                           // way; the saved main screen is
+                           // not, while the alternate is up.
+                           return p.alt == m_alt
+                               || (!p.alt && p.everLine
+                                       < m_scrolledTotal);
+                       }),
+        m_kittyPlacements.end());
     m_cx = m_cy = 0; m_wrapPending = false;
     invalidateLast();
     // plainText() restarts at the screen: every scrolled line is
@@ -313,6 +335,11 @@ void VtGrid::resize(int cols, int rows) {
     cols = qBound(20, cols, 500); rows = qBound(5, rows, 200);
     if (cols == m_cols && rows == m_rows) return;
     invalidateLast();
+    // Reflow/truncation moves or drops the half-block cells
+    // under every placement; the records would point at the
+    // wrong cells, so they are dropped (stored kitty images
+    // survive and applications redraw/re-place on SIGWINCH).
+    m_kittyPlacements.clear();
     if (cols != m_cols) {
         // Column change: reflow the main screen + scrollback.
         // The alternate screen (full-screen app, redraws on
@@ -678,6 +705,64 @@ void VtGrid::adjustMarksForScrollDown(int n, int top, int bottom) {
         m_events.marksChanged = true;
     }
 }
+// Keep kitty placement records glued to their half-block
+// cells across a scroll-region shift. A top-anchored main-
+// screen scroll-up moves cells into scrollback, which the
+// ever-line coordinates already track (only scrollback
+// trimming clips/drops records); every other shift moves
+// screen rows directly. A placement torn by a region edge
+// (part inside, part outside) loses its record — its cells
+// stay as text, and the snapshot guard in
+// clearKittyPlacementCells means no later delete can blank
+// the wrong cells.
+void VtGrid::adjustKittyForScroll(int n, int top, int bottom,
+                                  bool up) {
+    if (m_kittyPlacements.isEmpty()) return;
+    QVector<KittyPlacement> kept;
+    kept.reserve(m_kittyPlacements.size());
+    auto clipTop = [](KittyPlacement& p, int k) {
+        p.cells.erase(p.cells.begin(),
+                      p.cells.begin() + k * p.cols);
+        p.rows -= k;
+    };
+    for (KittyPlacement p : m_kittyPlacements) {
+        if (p.alt != m_alt) { kept.append(p); continue; }
+        if (!m_alt && top == 0 && up) {
+            if (p.everLine + p.rows <= m_trimmedTotal)
+                continue; // trimmed out of scrollback
+            if (p.everLine < m_trimmedTotal) {
+                const int k = int(m_trimmedTotal - p.everLine);
+                clipTop(p, k);
+                p.everLine += k;
+            }
+            kept.append(p);
+            continue;
+        }
+        qint64 row = p.alt ? p.altRow
+                           : p.everLine - m_scrolledTotal;
+        if (row + p.rows - 1 < top || row > bottom) {
+            kept.append(p); // wholly outside the region
+            continue;
+        }
+        if (row < top || row + p.rows - 1 > bottom)
+            continue; // torn by the region edge: drop record
+        row += up ? -n : n;
+        if (row < top) {
+            clipTop(p, int(top - row));
+            row = top;
+            if (p.rows <= 0) continue;
+        }
+        if (row + p.rows - 1 > bottom) {
+            p.rows = int(bottom - row + 1);
+            if (p.rows <= 0) continue;
+            p.cells.resize(p.cols * p.rows);
+        }
+        if (p.alt) p.altRow = int(row);
+        else p.everLine = row + m_scrolledTotal;
+        kept.append(p);
+    }
+    m_kittyPlacements = kept;
+}
 void VtGrid::scrollUp(int n, int top, int bottom) {
     n = qMin(n, bottom - top + 1);
     adjustMarksForScrollUp(n, top, bottom);
@@ -706,6 +791,7 @@ void VtGrid::scrollUp(int n, int top, int bottom) {
     // longer soft-wraps into what followed it. (Top-anchored
     // main-screen scrolls keep the chain via scrollback.)
     if (top > 0) m_screen[top - 1].wrapped = false;
+    adjustKittyForScroll(n, top, bottom, true);
 }
 void VtGrid::scrollDown(int n, int top, int bottom) {
     n = qMin(n, bottom - top + 1);
@@ -720,6 +806,7 @@ void VtGrid::scrollDown(int n, int top, int bottom) {
     // at the top disconnect the wrapped chains at both edges.
     m_screen[bottom].wrapped = false;
     if (top > 0) m_screen[top - 1].wrapped = false;
+    adjustKittyForScroll(n, top, bottom, false);
 }
 void VtGrid::lineFeed() {
     m_wrapPending = false;
@@ -939,6 +1026,28 @@ void VtGrid::eraseInDisplay(int mode) {
     } else {
         for (int y = 0; y < m_rows; ++y) m_screen[y] = blankLine();
     }
+    // Kitty placements whose cells were just erased lose
+    // their records (ED3: the scrollback ones; ED0/1/2: the
+    // ones intersecting the erased screen rows). Stored
+    // images survive; scrollback placements survive ED2.
+    const int lo = mode == 0 ? m_cy : 0;
+    const int hi = mode == 1 ? m_cy : m_rows - 1;
+    m_kittyPlacements.erase(
+        std::remove_if(m_kittyPlacements.begin(),
+                       m_kittyPlacements.end(),
+                       [&](const KittyPlacement& p) {
+                           if (mode == 3) // + screen, as above
+                               return kittyPlacementVisible(p)
+                                   || (!p.alt && p.everLine
+                                           < m_scrolledTotal);
+                           if (p.alt != m_alt) return false;
+                           const qint64 row = p.alt
+                               ? p.altRow
+                               : p.everLine - m_scrolledTotal;
+                           return row <= hi
+                               && row + p.rows - 1 >= lo;
+                       }),
+        m_kittyPlacements.end());
 }
 void VtGrid::applySgr(const QVector<int>& p) {
     if (p.isEmpty()) { m_pen = Cell(); return; }
@@ -1224,7 +1333,7 @@ void VtGrid::shellMark(const QString& payload) {
     }
     // B (input start) needs no record: the prompt line is the mark.
 }
-// ---- Graphics raster decode (sixel / kitty raw) ----------------
+// ---- Graphics raster decode (sixel / kitty) --------------------
 // The rich-text renderer has no image items, so a decoded
 // raster is sampled into half-block cells: one pixel per cell
 // horizontally, two vertically (▀ fg=top bg=bottom, ▄ for a
@@ -1364,17 +1473,94 @@ Raster decodeSixel(const QByteArray& data, bool transparentBg) {
     }
     return out;
 }
+// zlib-inflate a kitty o=z payload, capped at maxOut bytes.
+// Empty return = not valid zlib data or over the cap (a real
+// payload is never empty). zlib is a qt6-base dependency on
+// Arch and already linked by QtGui; the package declares it.
+QByteArray inflateZlib(const QByteArray& data, qint64 maxOut) {
+    QByteArray out;
+    z_stream zs{};
+    zs.next_in = reinterpret_cast<Bytef*>(
+        const_cast<char*>(data.constData()));
+    zs.avail_in = uInt(data.size());
+    if (inflateInit(&zs) != Z_OK) return {};
+    char buf[65536];
+    int rc = Z_OK;
+    while (rc == Z_OK) {
+        zs.next_out = reinterpret_cast<Bytef*>(buf);
+        zs.avail_out = sizeof(buf);
+        rc = inflate(&zs, Z_NO_FLUSH);
+        const qint64 got = qint64(sizeof(buf)) - zs.avail_out;
+        if (out.size() + got > maxOut) {
+            inflateEnd(&zs);
+            return {};
+        }
+        out.append(buf, int(got));
+    }
+    inflateEnd(&zs);
+    return rc == Z_STREAM_END ? out : QByteArray();
+}
+// Decode a kitty f=100 PNG payload with QImage (QtGui is
+// already linked by the app; its PNG handler is built in, no
+// imageformat plugin needed). Same caps and alpha rule as
+// raw RGBA: alpha < 128 is transparent.
+Raster decodePng(const QByteArray& data) {
+    // Cheap structural check first: a payload without the
+    // PNG signature or IEND trailer is truncated/garbage,
+    // and libpng would only log noise about it.
+    static const char kSig[8] = {'\x89', 'P', 'N', 'G',
+                                 '\r', '\n', '\x1a', '\n'};
+    if (data.size() < 24
+            || std::memcmp(data.constData(), kSig, 8) != 0
+            || !data.contains("IEND"))
+        return {};
+    // IHDR width/height (big-endian at offset 16): reject
+    // oversized images before QImage allocates for them.
+    auto be32 = [&](int off) {
+        const auto* b = reinterpret_cast<const unsigned char*>(
+            data.constData() + off);
+        return (qint64(b[0]) << 24) | (b[1] << 16)
+            | (b[2] << 8) | b[3];
+    };
+    const qint64 iw = be32(16), ih = be32(20);
+    if (iw <= 0 || ih <= 0 || iw > 8192 || ih > 8192
+            || iw * ih > 16 * 1024 * 1024)
+        return {};
+    const QImage img = QImage::fromData(data, "PNG");
+    if (img.isNull() || img.width() > 8192 || img.height() > 8192
+            || qint64(img.width()) * img.height()
+                   > 16 * 1024 * 1024)
+        return {};
+    const QImage argb =
+        img.convertToFormat(QImage::Format_ARGB32);
+    Raster out;
+    out.w = argb.width(); out.h = argb.height();
+    out.px.resize(out.w * out.h);
+    for (int y = 0; y < out.h; ++y) {
+        const auto* row = reinterpret_cast<const QRgb*>(
+            argb.constScanLine(y));
+        for (int x = 0; x < out.w; ++x) {
+            const QRgb px = row[x];
+            out.px[y * out.w + x] = qAlpha(px) < 128
+                ? -1
+                : (qRed(px) << 16) | (qGreen(px) << 8)
+                      | qBlue(px);
+        }
+    }
+    return out;
+}
 } // namespace
 // Graphics placement: reserves its real cell area (never
 // spewing payload text or collapsing the layout the
 // application budgeted for). A decoded raster fills the area
 // with half-block cells sampled nearest-neighbour; without
-// one (kitty PNG/compressed, oversized sixel) the area carries
-// the label as an honest placeholder.
-void VtGrid::placeGraphics(int cols, int rows,
-                           const QString& label,
-                           const QVector<int>& raster,
-                           int rasterW, int rasterH) {
+// one (undecodable kitty payload, oversized sixel) the area
+// carries the label as an honest placeholder. Returns the
+// rectangle written so kitty placements can be recorded.
+VtGrid::GraphicsRect VtGrid::placeGraphics(
+        int cols, int rows, const QString& label,
+        const QVector<int>& raster, int rasterW, int rasterH,
+        bool moveCursor) {
     const bool haveRaster = rasterW > 0 && rasterH > 0
         && raster.size() == rasterW * rasterH;
     cols = qBound(1, cols, m_cols);
@@ -1433,6 +1619,7 @@ void VtGrid::placeGraphics(int cols, int rows,
     // image: extend it over blank cells to the right rather
     // than truncating the dimensions away. Occupied cells stop
     // the extension — never clobber real text for a label.
+    int writtenCols = qMin(cols, m_cols - startX);
     if (!haveRaster && label.size() > cols) {
         Line& line = m_screen[top];
         for (int x = startX + cols;
@@ -1444,12 +1631,71 @@ void VtGrid::placeGraphics(int cols, int rows,
             c.dim = true;
             c.ch = label.mid(x - startX, 1);
             line[x] = c;
+            writtenCols = x - startX + 1;
         }
     }
     invalidateLast();
     m_wrapPending = false;
-    m_cx = 0;
-    lineFeed(); // cursor below the image, left margin
+    if (moveCursor) {
+        m_cx = 0;
+        lineFeed(); // cursor below the image, left margin
+    } else { // kitty C=1: cursor stays at the origin
+        m_cx = startX;
+        m_cy = top;
+    }
+    return {startX, top, writtenCols, rows, true};
+}
+
+int VtGrid::kittyPlacementScreenRow(
+        const KittyPlacement& p) const {
+    if (p.alt != m_alt) return -1;
+    if (p.alt) return p.altRow;
+    return int(p.everLine - m_scrolledTotal);
+}
+bool VtGrid::kittyPlacementVisible(
+        const KittyPlacement& p) const {
+    const int row = kittyPlacementScreenRow(p);
+    return p.alt == m_alt && row < m_rows && row + p.rows > 0;
+}
+// Blank exactly the cells still showing this placement: a
+// cell whose character/colours no longer match the snapshot
+// was overwritten since, and a delete must not erase the
+// text that replaced the image.
+void VtGrid::clearKittyPlacementCells(
+        const KittyPlacement& p) {
+    for (int r = 0; r < p.rows; ++r) {
+        Line* line = nullptr;
+        if (p.alt) {
+            QVector<Line>& grid = m_alt ? m_screen
+                                        : m_savedScreen;
+            const int row = p.altRow + r;
+            if (row >= 0 && row < grid.size()) line = &grid[row];
+        } else {
+            const qint64 ever = p.everLine + r;
+            if (ever < m_trimmedTotal) continue;
+            const qint64 idx = ever - m_trimmedTotal;
+            if (idx < m_scrollback.size()) {
+                line = &m_scrollback[int(idx)];
+            } else {
+                QVector<Line>& grid = m_alt ? m_savedScreen
+                                            : m_screen;
+                const qint64 row = idx - m_scrollback.size();
+                if (row >= 0 && row < grid.size())
+                    line = &grid[int(row)];
+            }
+        }
+        if (!line) continue;
+        for (int x = 0; x < p.cols; ++x) {
+            const int cx = p.x + x;
+            if (cx < 0 || cx >= line->size()) continue;
+            const Cell& snap = p.cells[r * p.cols + x];
+            Cell& cell = (*line)[cx];
+            if (cell.ch == snap.ch && cell.fg == snap.fg
+                    && cell.bg == snap.bg
+                    && cell.width == snap.width)
+                cell = Cell();
+        }
+    }
 }
 void VtGrid::stringDispatch() {
     const QByteArray payload = m_str;
@@ -1464,42 +1710,21 @@ void VtGrid::stringDispatch() {
             const int eq = part.indexOf('=');
             if (eq > 0) kv[part.left(eq)] = part.mid(eq + 1);
         }
-        const QByteArray action = kv.value("a", "T");
-        const int id = kv.value("i").toInt();
-        const int quiet = kv.value("q").toInt();
-        auto reply = [&](const QByteArray& msg) {
-            if (id > 0 && quiet < 2)
-                m_events.responses.append(
-                    QByteArray("\x1b_Gi=") + QByteArray::number(id)
-                    + ';' + msg + "\x1b\\");
-        };
-        if (action == "q") {
-            // Raw RGB/RGBA renders (half-block); PNG/compressed
-            // does not, and the query answer says which.
-            const int fmt = kv.value("f", "32").toInt();
-            if ((fmt == 24 || fmt == 32)
-                    && kv.value("o") != "z")
-                reply("OK");
-            else
-                reply("ENOTSUPPORTED:only raw RGB/RGBA "
-                      "kitty graphics render here");
-            return;
-        }
-        if (action == "d") return; // delete: placeholders are text
-        if (action != "T" && action != "t" && action != "p")
-            return;
         const QByteArray data = semi < 0 ? QByteArray()
                                          : payload.mid(semi + 1);
         if (kv.value("m") == "1") {
             // Chunked transfer: keep the first chunk's control
-            // (dimensions live there) and accumulate the base64
-            // payload for the final chunk.
+            // (dimensions/id live there) and accumulate the
+            // base64 payload for the final chunk.
             if (m_kittyControl.isEmpty()) m_kittyControl = control;
             if (m_kittyData.size() < 8 * 1024 * 1024)
                 m_kittyData += data;
             return;
         }
         if (!m_kittyControl.isEmpty()) {
+            // Final chunk: first-chunk keys fill the gaps, so
+            // the id/dimensions are seen even when the final
+            // chunk carries only m=0.
             for (const QByteArray& part
                  : m_kittyControl.split(',')) {
                 const int eq = part.indexOf('=');
@@ -1508,55 +1733,368 @@ void VtGrid::stringDispatch() {
             }
             m_kittyControl.clear();
         }
+        const QByteArray action = kv.value("a", "T");
+        int id = kv.value("i").toInt();
+        const int number = kv.value("I").toInt(); // image number
+        const int placementId = kv.value("p").toInt();
+        const int quiet = kv.value("q").toInt();
+        const int fmt = kv.value("f", "32").toInt();
+        const bool compressed = kv.value("o") == "z";
+        auto reply = [&](const QByteArray& msg) {
+            if ((id > 0 || number > 0) && quiet < 2) {
+                QByteArray head = "\x1b_G";
+                if (id > 0)
+                    head += "i=" + QByteArray::number(id);
+                if (number > 0)
+                    head += (id > 0 ? ",I=" : "I=")
+                        + QByteArray::number(number);
+                m_events.responses.append(head + ';' + msg
+                                          + "\x1b\\");
+            }
+        };
+        auto replyOk = [&]() { // q=1 suppresses OK, q=2 all
+            if (quiet < 1) reply("OK");
+        };
+        const bool formatOk = (fmt == 24 || fmt == 32
+                               || fmt == 100)
+            && (!kv.contains("o") || compressed);
+        if (kv.contains("t") && kv.value("t") != "d"
+                && action != "d") {
+            // File/temp/shared-memory media: the payload is a
+            // path or handle, not image data — never read it.
+            reply("ENOTSUPPORTED:only direct kitty graphics "
+                  "transmission here");
+            return;
+        }
+        if (action == "q") { // query: say what really renders
+            if (formatOk) replyOk();
+            else reply("ENOTSUPPORTED:kitty graphics here are "
+                       "raw RGB/RGBA or PNG, optionally "
+                       "zlib-compressed");
+            return;
+        }
+        if (action == "d") {
+            // Delete placements. Lowercase removes placements
+            // only (image data stays for a=p); uppercase also
+            // frees image data no placement still shows.
+            const QByteArray spec = kv.value("d", "a");
+            const char mode = spec.isEmpty() ? 'a' : spec[0];
+            const bool freeData = mode >= 'A' && mode <= 'Z';
+            const char lower = freeData ? char(mode - 'A' + 'a')
+                                        : mode;
+            const int dx = kv.value("x").toInt();
+            const int dy = kv.value("y").toInt();
+            const int dz = kv.value("z").toInt();
+            // d=i/I targets i=; d=n/N the newest image with
+            // number I=.
+            int targetId = id;
+            if (lower == 'n' || (lower == 'i' && targetId <= 0
+                                 && number > 0)) {
+                targetId = 0;
+                for (const KittyImage& img : m_kittyImages)
+                    if (img.number == number && number > 0)
+                        targetId = img.id; // newest wins
+                if (targetId > 0) id = targetId;
+            }
+            auto cellHit = [&](const KittyPlacement& p,
+                               int cx, int cy) {
+                const int row = kittyPlacementScreenRow(p);
+                return kittyPlacementVisible(p)
+                    && cx >= p.x && cx < p.x + p.cols
+                    && cy >= row && cy < row + p.rows;
+            };
+            auto matches = [&](const KittyPlacement& p) {
+                switch (lower) {
+                case 'a': return kittyPlacementVisible(p);
+                case 'i': case 'n':
+                    return targetId > 0
+                        && p.imageId == targetId
+                        && (placementId <= 0
+                            || p.placementId == placementId);
+                case 'c': return cellHit(p, m_cx, m_cy);
+                case 'p': // cell x=,y= (1-based)
+                    return dx > 0 && dy > 0
+                        && cellHit(p, dx - 1, dy - 1);
+                case 'q': // cell x=,y= at z-index z=
+                    return dx > 0 && dy > 0 && p.z == dz
+                        && cellHit(p, dx - 1, dy - 1);
+                case 'x': // crossing column x=, scrollback too
+                    return dx > 0 && dx > p.x
+                        && dx <= p.x + p.cols;
+                case 'y': { // crossing visible row y=
+                    const int row = kittyPlacementScreenRow(p);
+                    return dy > 0
+                        && kittyPlacementVisible(p)
+                        && dy > row && dy <= row + p.rows;
+                }
+                case 'z':
+                    return kittyPlacementVisible(p)
+                        && p.z == dz;
+                case 'r': // image ids x=..y=
+                    return dx > 0 && dy >= dx
+                        && p.imageId >= dx && p.imageId <= dy
+                        && (placementId <= 0
+                            || p.placementId == placementId);
+                default: return false;
+                }
+            };
+            if (lower == 'f') { // animation frames: none held
+                reply("ENOTSUPPORTED:no kitty animation here");
+                return;
+            }
+            if (QByteArray("aincpqxyzr").indexOf(lower) < 0) {
+                reply("EINVAL:unknown kitty delete mode");
+                return;
+            }
+            QVector<int> removedImages;
+            QVector<KittyPlacement> kept;
+            for (const KittyPlacement& p : m_kittyPlacements) {
+                if (matches(p)) {
+                    clearKittyPlacementCells(p);
+                    if (!removedImages.contains(p.imageId))
+                        removedImages.append(p.imageId);
+                } else {
+                    kept.append(p);
+                }
+            }
+            m_kittyPlacements = kept;
+            if (freeData) {
+                auto stillPlaced = [&](int imageId) {
+                    for (const KittyPlacement& p
+                         : m_kittyPlacements)
+                        if (p.imageId == imageId) return true;
+                    return false;
+                };
+                QVector<KittyImage> images;
+                for (const KittyImage& img : m_kittyImages) {
+                    // d=A frees everything unplaced; d=I/N/R
+                    // frees its target(s) even if unplaced;
+                    // other uppercase modes free only images
+                    // whose placements this delete removed.
+                    const bool targeted =
+                        lower == 'a'
+                        || ((lower == 'i' || lower == 'n')
+                            && img.id == targetId)
+                        || (lower == 'r' && dx > 0
+                            && img.id >= dx && img.id <= dy)
+                        || removedImages.contains(img.id);
+                    if (!(targeted && !stillPlaced(img.id)))
+                        images.append(img);
+                }
+                m_kittyImages = images;
+            }
+            replyOk();
+            return;
+        }
+        if (action != "T" && action != "t" && action != "p") {
+            // Animation (f/a/c) and anything unknown.
+            reply("ENOTSUPPORTED:kitty animation is not "
+                  "supported here");
+            return;
+        }
+        Raster raster;
+        QString label;
+        int pxW = kv.value("s").toInt();
+        int pxH = kv.value("v").toInt();
+        QByteArray error; // empty = decoded fine
+        if (action == "p") {
+            // Place a stored image (by id, or newest by
+            // number). Nothing stored = honest ENOENT, no
+            // placeholder invented at the cursor.
+            const KittyImage* found = nullptr;
+            for (const KittyImage& img : m_kittyImages)
+                if ((id > 0 && img.id == id)
+                        || (id <= 0 && number > 0
+                            && img.number == number))
+                    found = &img; // newest by number wins
+            if (!found) {
+                reply("ENOENT:no such kitty image");
+                return;
+            }
+            id = found->id;
+            pxW = found->w; pxH = found->h;
+            label = found->label;
+            if (!found->px.isEmpty()) {
+                raster.w = found->w; raster.h = found->h;
+                raster.px = found->px;
+            } else {
+                error = "ENOTSUPPORTED:stored kitty image "
+                        "is a placeholder here";
+            }
+        } else {
+            // Transmit (a=t stores only, a=T also places):
+            // raw RGB/RGBA, PNG, either zlib-compressed.
+            const QByteArray b64 = m_kittyData + data;
+            m_kittyData.clear();
+            QByteArray bytes = QByteArray::fromBase64(b64);
+            if (!formatOk) {
+                error = "ENOTSUPPORTED:kitty graphics here "
+                        "are raw RGB/RGBA or PNG, optionally "
+                        "zlib-compressed";
+            } else if (compressed) {
+                const qint64 cap = fmt == 100
+                    ? 32 * 1024 * 1024
+                    : qint64(16) * 1024 * 1024 * 4;
+                bytes = inflateZlib(bytes, cap);
+                if (bytes.isEmpty())
+                    error = "EINVAL:bad zlib kitty payload";
+            }
+            if (error.isEmpty() && fmt == 100) {
+                raster = decodePng(bytes);
+                if (raster.valid()) {
+                    pxW = raster.w; pxH = raster.h;
+                } else {
+                    error = "EINVAL:bad PNG kitty payload";
+                }
+            } else if (error.isEmpty()) {
+                const int bpp = fmt == 24 ? 3 : 4;
+                if (pxW > 0 && pxH > 0 && pxW <= 8192
+                        && pxH <= 8192
+                        && qint64(pxW) * pxH
+                               <= 16 * 1024 * 1024
+                        && bytes.size()
+                               >= qint64(pxW) * pxH * bpp) {
+                    raster.w = pxW; raster.h = pxH;
+                    raster.px.resize(pxW * pxH);
+                    for (int i = 0; i < pxW * pxH; ++i) {
+                        const auto* px =
+                            reinterpret_cast<
+                                const unsigned char*>(
+                                bytes.constData()
+                                + qint64(i) * bpp);
+                        raster.px[i] =
+                            bpp == 4 && px[3] < 128
+                            ? -1
+                            : (px[0] << 16) | (px[1] << 8)
+                                  | px[2];
+                    }
+                } else {
+                    error = "EINVAL:kitty payload does not "
+                            "match its dimensions";
+                }
+            }
+            label = pxW > 0 && pxH > 0
+                ? QStringLiteral("[image %1x%2]")
+                      .arg(pxW).arg(pxH)
+                : QStringLiteral("[image]");
+            if (id > 0 || number > 0) {
+                // Store for a=p / delete-by-id. A number with
+                // no id is assigned a free id, reported in
+                // the reply. Retransmitting an id replaces
+                // the image and its placements. Even an
+                // undecodable payload is stored as a
+                // placeholder image, so its placement can
+                // still be deleted by id.
+                if (id <= 0) {
+                    auto taken = [&](int cand) {
+                        for (const KittyImage& img
+                             : m_kittyImages)
+                            if (img.id == cand) return true;
+                        return false;
+                    };
+                    while (taken(m_kittyNextId))
+                        m_kittyNextId++;
+                    id = m_kittyNextId++;
+                }
+                QVector<KittyPlacement> kept;
+                for (const KittyPlacement& p
+                     : m_kittyPlacements) {
+                    if (p.imageId == id)
+                        clearKittyPlacementCells(p);
+                    else
+                        kept.append(p);
+                }
+                m_kittyPlacements = kept;
+                m_kittyImages.erase(
+                    std::remove_if(
+                        m_kittyImages.begin(),
+                        m_kittyImages.end(),
+                        [&](const KittyImage& img) {
+                            return img.id == id;
+                        }),
+                    m_kittyImages.end());
+                KittyImage img;
+                img.id = id; img.number = number;
+                img.w = pxW; img.h = pxH;
+                img.px = raster.px; img.label = label;
+                m_kittyImages.append(img);
+                // Bound the store: 128 images / 32M pixels,
+                // oldest evicted first (placements cleared).
+                auto storedPx = [&]() {
+                    qint64 total = 0;
+                    for (const KittyImage& i : m_kittyImages)
+                        total += i.px.size();
+                    return total;
+                };
+                while (m_kittyImages.size() > 1
+                       && (m_kittyImages.size() > 128
+                           || storedPx()
+                                  > 32 * 1024 * 1024)) {
+                    const int evict = m_kittyImages[0].id;
+                    if (evict == id) break;
+                    QVector<KittyPlacement> rest;
+                    for (const KittyPlacement& p
+                         : m_kittyPlacements) {
+                        if (p.imageId == evict)
+                            clearKittyPlacementCells(p);
+                        else
+                            rest.append(p);
+                    }
+                    m_kittyPlacements = rest;
+                    m_kittyImages.removeFirst();
+                }
+            }
+            if (action == "t") { // transmit only: no placement
+                if (error.isEmpty()) replyOk();
+                else reply(error);
+                return;
+            }
+        }
         int cols = kv.value("c").toInt();
         int rows = kv.value("r").toInt();
-        const int pxW = kv.value("s").toInt();
-        const int pxH = kv.value("v").toInt();
         if (cols <= 0 && pxW > 0)
             cols = (pxW + m_cellPxW - 1) / m_cellPxW;
         if (rows <= 0 && pxH > 0)
             rows = (pxH + m_cellPxH - 1) / m_cellPxH;
         if (cols <= 0) cols = qMin(m_cols, 20);
         if (rows <= 0) rows = 1;
-        const QString label = pxW > 0 && pxH > 0
-            ? QStringLiteral("[image %1x%2]").arg(pxW).arg(pxH)
-            : QStringLiteral("[image]");
-        // Decode raw RGB/RGBA (f=24/32, uncompressed) into a
-        // raster; PNG/compressed/oversized keeps the labelled
-        // placeholder with an honest reply.
-        Raster raster;
-        const int fmt = kv.value("f", "32").toInt();
-        const QByteArray b64 = m_kittyData + data;
-        m_kittyData.clear();
-        if ((fmt == 24 || fmt == 32) && kv.value("o") != "z"
-                && pxW > 0 && pxH > 0 && pxW <= 8192
-                && pxH <= 8192
-                && qint64(pxW) * pxH <= 16 * 1024 * 1024) {
-            const QByteArray raw =
-                QByteArray::fromBase64(b64);
-            const int bpp = fmt == 24 ? 3 : 4;
-            if (raw.size() >= qint64(pxW) * pxH * bpp) {
-                raster.w = pxW; raster.h = pxH;
-                raster.px.resize(pxW * pxH);
-                for (int i = 0; i < pxW * pxH; ++i) {
-                    const auto* px = reinterpret_cast<
-                        const unsigned char*>(
-                            raw.constData() + qint64(i) * bpp);
-                    raster.px[i] = bpp == 4 && px[3] < 128
-                        ? -1
-                        : (px[0] << 16) | (px[1] << 8) | px[2];
-                }
+        // A placement id replaces the previous placement of
+        // the same image with that id, atomically.
+        if (placementId > 0) {
+            QVector<KittyPlacement> kept;
+            for (const KittyPlacement& p : m_kittyPlacements) {
+                if (p.imageId == id
+                        && p.placementId == placementId)
+                    clearKittyPlacementCells(p);
+                else
+                    kept.append(p);
             }
+            m_kittyPlacements = kept;
         }
-        if (raster.valid()) {
-            placeGraphics(cols, rows, label, raster.px,
-                          raster.w, raster.h);
-            if (quiet < 1) reply("OK");
-        } else {
-            placeGraphics(cols, rows, label);
-            reply("ENOTSUPPORTED:only raw RGB/RGBA "
-                  "kitty graphics render here");
+        const GraphicsRect rect = placeGraphics(
+            cols, rows, label, raster.px, raster.w, raster.h,
+            kv.value("C") != "1");
+        if (rect.valid) {
+            KittyPlacement p;
+            p.imageId = id;
+            p.placementId = placementId;
+            p.z = kv.value("z").toInt();
+            p.x = rect.x; p.cols = rect.cols; p.rows = rect.rows;
+            p.alt = m_alt;
+            p.altRow = rect.y;
+            p.everLine = m_scrolledTotal + rect.y;
+            p.cells.reserve(rect.cols * rect.rows);
+            for (int r = 0; r < rect.rows; ++r)
+                for (int x = 0; x < rect.cols; ++x)
+                    p.cells.append(
+                        m_screen[rect.y + r][rect.x + x]);
+            m_kittyPlacements.append(p);
+            // Bound records; oldest dropped (cells stay).
+            while (m_kittyPlacements.size() > 512)
+                m_kittyPlacements.removeFirst();
         }
+        if (error.isEmpty()) replyOk();
+        else reply(error);
         return;
     }
     if (m_strKind != 'P') return; // SOS/PM: consumed, no meaning
@@ -1749,6 +2287,14 @@ void VtGrid::feed(const QByteArray& bytes) {
                     }
                     m_cx = m_cy = 0; m_wrapPending = false;
                     invalidateLast();
+                    m_kittyPlacements.erase(
+                        std::remove_if(
+                            m_kittyPlacements.begin(),
+                            m_kittyPlacements.end(),
+                            [&](const KittyPlacement& p) {
+                                return kittyPlacementVisible(p);
+                            }),
+                        m_kittyPlacements.end());
                 }
             } else {
                 // '0' DEC special graphics, 'A' UK, 'B' ASCII.

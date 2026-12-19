@@ -386,3 +386,28 @@ tests/run-permissions-test.sh 61/61,
 tests/run-acl-model-test.sh 30/30 (real xattrs on tmpfs).
 Still missing: sharing, icon-theme mimetype artwork,
 grouped-grid virtualisation.
+
+Apply to enclosed items (Dec 19, 2026, app-depth chunk): the
+"no recursive apply-to-enclosed yet" gap closes. Get Info on
+a folder gains "Apply to enclosed items" (confirmed first,
+irreversible): every enclosed item — hidden included — takes
+the folder's access ACL (mode-implied base ACL when no xattr
+exists), subfolders also take its default ACL or lose their
+own when the folder has none, and plain files never gain
+Execute (setfacl capital-X; programs and folders take it
+exactly). Aliases are never followed or rewritten, items not
+owned by the user are skipped, unreadable folders and
+per-item setxattr failures are collected with the exact OS
+error; each write is verified by re-reading. Progress text
+reports done-of-total while it runs and the final summary
+always states applied/folders/files plus skipped/failed
+counts, so a partial apply never reads as complete. Pure
+rules in src/permissions.* (decision, capital-X transform,
+progress/summary words); the walk is synchronous in
+FilesModel. Verified: tests/run-permissions-test.sh 69/69,
+tests/run-acl-model-test.sh 43/43 (real tmp tree: nested +
+hidden items, alias target untouched, stale subfolder
+default replaced then cleared, file/alias refusals).
+Non-owner skipping is unit-proven (sandbox runs as root, so
+no live non-owner item). Still missing: sharing, icon-theme
+mimetype artwork, grouped-grid virtualisation.

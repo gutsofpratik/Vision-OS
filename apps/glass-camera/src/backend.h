@@ -97,6 +97,14 @@ class CameraBackend : public QObject {
     Q_PROPERTY(QStringList supportedRecordingFormats
                READ supportedRecordingFormats NOTIFY changed)
     Q_PROPERTY(QString lastVideo READ lastVideo NOTIFY changed)
+    // Viewer playback level + mute, persisted across launches
+    // (QSettings camera/viewerVolume + camera/viewerMuted,
+    // like videoQuality/videoFormat). Mute is separate from
+    // the level, so unmuting returns to the chosen volume;
+    // raising the level above zero unmutes.
+    Q_PROPERTY(double viewerVolume READ viewerVolume
+               NOTIFY changed)
+    Q_PROPERTY(bool viewerMuted READ viewerMuted NOTIFY changed)
 public:
     explicit CameraBackend(QObject* parent = nullptr);
     QStringList devices() const { return m_devices; }
@@ -126,6 +134,8 @@ public:
         return m_supportedFormats;
     }
     QString lastVideo() const { return m_lastVideo; }
+    double viewerVolume() const { return m_viewerVolume; }
+    bool viewerMuted() const { return m_viewerMuted; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPictures();
     Q_INVOKABLE bool openPhoto(const QString& path);
@@ -154,7 +164,7 @@ public:
                                   const QString& effect = QString());
     // Capture `count` stills in a row (clamped to 2..30) with the
     // same device/mirror/format rules as captureStill(). intervalMs
-    // snaps to the burst.h ladder (0 = fastest, else the minimum
+    // snaps to the burst.h ladder (0 = fastest, up to 10 s; the minimum
     // spacing between frame starts). burstActive stays true (and
     // `capturing` with it) until the burst finishes, is cancelled,
     // or stops after repeated failures; the filmstrip refreshes once
@@ -205,6 +215,11 @@ public:
     Q_INVOKABLE bool playbackEnded(qint64 positionMs,
                                    qint64 durationMs) const;
     Q_INVOKABLE double nextPlaybackRate(double rate) const;
+    // Persisted viewer level/mute (videoplay.h clampVolume
+    // owns the range). setViewerVolume above zero unmutes,
+    // matching the slider/keys grammar in the viewer.
+    Q_INVOKABLE void setViewerVolume(double volume);
+    Q_INVOKABLE void setViewerMuted(bool muted);
     Q_INVOKABLE QString fileUrl(const QString& path) const;
     // Move a recent photo to the system trash. True only if it moved.
     Q_INVOKABLE bool moveToTrash(const QString& path);
@@ -258,6 +273,8 @@ private:
     qint64 m_recordingMs = 0;
     QString m_recordingPath; // requested output location
     QString m_lastVideo;
+    double m_viewerVolume = 0.9;
+    bool m_viewerMuted = false;
     QPointer<QVideoSink> m_sink;
     QString m_selectedDevice; // deviceDetails "path" (may be "")
     QString m_selectedQtId;

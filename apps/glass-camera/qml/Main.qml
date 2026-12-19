@@ -55,14 +55,11 @@ GlassWindow {
     property bool showGrid: false
     property bool panelOpen: false
     property var viewing: null         // recent photo map or null
-    property bool viewerMuted: false
-    // Viewer volume 0..1 (level slider + Up/Down keys; mute is
-    // separate, so unmuting returns to the chosen level).
-    property real viewerVolume: 0.9
-    function setViewerVolume(v) {
-        win.viewerVolume = Math.max(0, Math.min(1, v))
-        if (win.viewerVolume > 0) win.viewerMuted = false
-    }
+    // Viewer volume 0..1 + mute live in the backend and
+    // persist across launches (level slider + Up/Down keys;
+    // mute is separate, so unmuting returns to the chosen
+    // level, and raising the level unmutes).
+    function setViewerVolume(v) { Camera.setViewerVolume(v) }
     property bool viewerLoop: false
     property real viewerRate: 1
     property string viewerError: ""
@@ -109,7 +106,7 @@ GlassWindow {
     property string saveFormat: "jpg"
     property bool mirror: false
     property int burstCount: 1       // 1 = single photo | 5 | 10 | 20
-    property int burstIntervalMs: 0  // 0 fastest | 500 | 1000 | 2000
+    property int burstIntervalMs: 0  // 0 fastest | 500..10000 ladder
     property string effect: ""       // "" | mono | sepia | vivid
     function captureNow() {
         if (win.mode === "video") {
@@ -1025,7 +1022,9 @@ GlassWindow {
                             options: [{ label: qsTr("Fastest"), value: "0" },
                                       { label: "0.5s", value: "500" },
                                       { label: "1s", value: "1000" },
-                                      { label: "2s", value: "2000" } ]
+                                      { label: "2s", value: "2000" },
+                                      { label: "5s", value: "5000" },
+                                      { label: "10s", value: "10000" } ]
                             value: String(win.burstIntervalMs)
                             onChanged: v => win.burstIntervalMs = parseInt(v) } }
                     Text { width: parent.width; wrapMode: Text.Wrap
@@ -1087,8 +1086,8 @@ GlassWindow {
     // the file; errors land in viewerError verbatim.
     MediaPlayer {
         id: viewerPlayer
-        audioOutput: AudioOutput { muted: win.viewerMuted
-                                   volume: win.viewerVolume }
+        audioOutput: AudioOutput { muted: Camera.viewerMuted
+                                   volume: Camera.viewerVolume }
         videoOutput: viewerVideo
         loops: win.viewerLoop ? MediaPlayer.Infinite : 1
         playbackRate: win.viewerRate
@@ -1323,22 +1322,21 @@ GlassWindow {
                        font.family: Theme.monoFont
                        font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
-                GlassIconButton { id: muteBtn; icon: win.viewerMuted
-                                        || win.viewerVolume === 0
+                GlassIconButton { id: muteBtn; icon: Camera.viewerMuted
+                                        || Camera.viewerVolume === 0
                                         ? "mute" : "sound"
-                                  label: win.viewerMuted
+                                  label: Camera.viewerMuted
                                          ? qsTr("Unmute")
                                          : qsTr("Mute")
                                   anchors.verticalCenter:
                                       parent.verticalCenter
-                                  onClicked: win.viewerMuted
-                                             = !win.viewerMuted }
+                                  onClicked: Camera.setViewerMuted(!Camera.viewerMuted) }
                 GlassSlider { id: volumeSlider; width: 72
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               from: 0; to: 100
                               value: Math.round(
-                                  win.viewerVolume * 100)
+                                  Camera.viewerVolume * 100)
                               showBubble: false; suffix: "%"
                               label: qsTr("Volume")
                               onMoved: function(v) {
@@ -1396,13 +1394,13 @@ GlassWindow {
     Shortcut { sequence: "L"; enabled: win.viewingVideo
                onActivated: win.skipViewer(10000) }
     Shortcut { sequence: "M"; enabled: win.viewingVideo
-               onActivated: win.viewerMuted = !win.viewerMuted }
+               onActivated: Camera.setViewerMuted(!Camera.viewerMuted) }
     Shortcut { sequence: "Up"; enabled: win.viewingVideo
                onActivated: win.setViewerVolume(
-                   win.viewerVolume + 0.1) }
+                   Camera.viewerVolume + 0.1) }
     Shortcut { sequence: "Down"; enabled: win.viewingVideo
                onActivated: win.setViewerVolume(
-                   win.viewerVolume - 0.1) }
+                   Camera.viewerVolume - 0.1) }
     Shortcut { sequence: "Left"; enabled: win.viewing !== null
                onActivated: win.stepViewing(-1) }
     Shortcut { sequence: "Right"; enabled: win.viewing !== null
@@ -1422,7 +1420,10 @@ GlassWindow {
                onActivated: win.burstIntervalMs =
                    win.burstIntervalMs === 0 ? 500
                    : (win.burstIntervalMs === 500 ? 1000
-                      : (win.burstIntervalMs === 1000 ? 2000 : 0)) }
+                      : (win.burstIntervalMs === 1000 ? 2000
+                         : (win.burstIntervalMs === 2000 ? 5000
+                            : (win.burstIntervalMs === 5000
+                                   ? 10000 : 0)))) }
     Shortcut { sequence: "E"; enabled: win.viewing === null
                onActivated: win.effect =
                    win.effect === "" ? "mono"

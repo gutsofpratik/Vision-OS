@@ -1102,9 +1102,8 @@ int main(int argc, char** argv) {
     }
 
     // DCS/APC/SOS/PM strings are consumed whole: sixel and
-    // kitty raw placements render as half-block cells, kitty
-    // PNG keeps the labelled placeholder, queries are answered
-    // honestly, payloads never spew as text.
+    // kitty placements render as half-block cells, queries
+    // are answered honestly, payloads never spew as text.
     {
         VtGrid g(40, 10);
         g.setCellPixelSize(8, 16);
@@ -1148,7 +1147,8 @@ int main(int argc, char** argv) {
                   && k.richText("#fff", "#000")
                          .contains(QStringLiteral("#0000ff")),
               "kitty raw RGB renders half-blocks with fg/bg");
-        // PNG payload: labelled placeholder + honest reply.
+        // Truncated PNG payload: labelled placeholder +
+        // honest error reply (valid PNG renders, below).
         VtGrid png(40, 10);
         png.feed("\x1b_Gi=7,a=T,c=5,r=2,s=40,v=32,f=100;"
                  "iVBORw0KGgo=\x1b\\");
@@ -1156,8 +1156,8 @@ int main(int argc, char** argv) {
         check(png.plainText().startsWith(
                   QStringLiteral("[image 40x32]"))
                   && ev.responses.size() == 1
-                  && ev.responses[0].contains("ENOTSUPPORTED"),
-              "kitty PNG keeps placeholder, ENOTSUPPORTED");
+                  && ev.responses[0].contains("EINVAL"),
+              "kitty bad PNG keeps placeholder, EINVAL");
         VtGrid ch(40, 10);
         const QByteArray chunkRgb(32 * 16 * 3, '\x7f');
         const QByteArray chunkB64 = chunkRgb.toBase64();
@@ -1188,6 +1188,353 @@ int main(int argc, char** argv) {
         ab.feed("\x1bPq~~~~\x18ok"); // CAN aborts the string
         check(ab.plainText() == QStringLiteral("ok"),
               "CAN aborts a DCS string without placing");
+    }
+
+    // Kitty PNG (f=100) and zlib-compressed (o=z) payloads
+    // render; stored images/placements support a=t/a=p and
+    // the full a=d delete family.
+    {
+        const QString half = QStringLiteral("\u2580");
+        // 2x2 solid-colour raw RGB payload (s=2,v=2,f=24).
+        auto solid = [](int r, int g, int b) {
+            QByteArray px;
+            for (int i = 0; i < 4; ++i) {
+                px.append(char(r)); px.append(char(g));
+                px.append(char(b));
+            }
+            return px.toBase64();
+        };
+        auto place = [&](VtGrid& g, const QByteArray& ctrl,
+                         const QByteArray& b64) {
+            g.feed("\x1b_G" + ctrl + ";" + b64 + "\x1b\\");
+        };
+        // Valid PNG, dimensions from the PNG itself (no s/v):
+        // 2x2 red green / blue white in 2x1 cells.
+        const QByteArray pngRgb =
+            "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAA"
+            "EklEQVR4nGP4z8DAAMIM/4EAAB/uBfsL2WiLAAAAAElFTkSu"
+            "QmCC";
+        VtGrid g(40, 10);
+        place(g, "i=7,a=T,c=2,r=1,f=100", pngRgb);
+        auto ev = g.takeEvents();
+        check(g.plainText().startsWith(half + half)
+                  && g.richText("#fff", "#000")
+                         .contains(QStringLiteral("#ff0000"))
+                  && g.richText("#fff", "#000")
+                         .contains(QStringLiteral("#0000ff"))
+                  && ev.responses.size() == 1
+                  && ev.responses[0].contains("i=7;OK"),
+              "kitty PNG renders half-blocks, OK reply");
+        // RGBA PNG: opaque red + transparent green -> one
+        // red cell, one blank; palette PNG renders too.
+        VtGrid ga(40, 10);
+        place(ga, "a=T,c=2,r=1,f=100",
+              "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+K"
+              "AAAAD0lEQVR4nGP4z8DwHwgZAA/5Av4tR4H0AAAAAElFTk"
+              "SuQmCC");
+        check(ga.plainText().startsWith(half)
+                  && ga.plainText().count(half) == 1
+                  && !ga.richText("#fff", "#000")
+                          .contains(QStringLiteral("#00ff00")),
+              "kitty PNG alpha < 128 is transparent");
+        VtGrid gp(40, 10);
+        place(gp, "a=T,c=2,r=1,f=100",
+              "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAMAAADD/I+4A"
+              "AAABlBMVEX/AAAA/wDSh+9xAAAAC0lEQVR4nGNgYAQAAAQ"
+              "AAr96P0oAAAAASUVORK5CYII=");
+        check(gp.plainText().count(half) == 2
+                  && gp.richText("#fff", "#000")
+                         .contains(QStringLiteral("#00ff00")),
+              "kitty palette PNG renders");
+        // o=z: zlib-compressed raw RGB, and compressed PNG.
+        VtGrid gz(40, 10);
+        place(gz, "i=8,a=T,c=2,r=1,s=2,v=2,f=24,o=z",
+              "eJz7z8DA8B+EgQAAHe4F+w==");
+        ev = gz.takeEvents();
+        check(gz.plainText().count(half) == 2
+                  && gz.richText("#fff", "#000")
+                         .contains(QStringLiteral("#ff0000"))
+                  && ev.responses.size() == 1
+                  && ev.responses[0].contains("i=8;OK"),
+              "kitty o=z raw RGB renders, OK reply");
+        VtGrid gzp(40, 10);
+        place(gzp, "a=T,c=2,r=1,f=100,o=z",
+              "eJzrDPBz5+WS4mJgYOD19HAJAtJMIMwBIv9emVUMpIQ8X"
+              "RxDKuYk/zh/4ADDIZ7/jQwM8u9Yf3PfzOgGyjJ4uvq5rH"
+              "NKaAIAiH4U4A==");
+        check(gzp.plainText().count(half) == 2
+                  && gzp.richText("#fff", "#000")
+                         .contains(QStringLiteral("#0000ff")),
+              "kitty o=z PNG renders");
+        // Queries: PNG/compressed now OK, unknown format not.
+        VtGrid q(40, 6);
+        q.feed("\x1b_Gi=1,a=q,f=100;AAAA\x1b\\"
+               "\x1b_Gi=2,a=q,f=24,o=z;AAAA\x1b\\"
+               "\x1b_Gi=3,a=q,f=999;AAAA\x1b\\");
+        ev = q.takeEvents();
+        check(ev.responses.size() == 3
+                  && ev.responses[0].contains("i=1;OK")
+                  && ev.responses[1].contains("i=2;OK")
+                  && ev.responses[2].contains("ENOTSUPPORTED"),
+              "kitty query: PNG/zlib OK, unknown format not");
+        // Chunked PNG: id lives in the first chunk only.
+        VtGrid chp(40, 10);
+        chp.feed("\x1b_Gi=9,a=T,c=2,r=1,f=100,m=1;"
+                 + pngRgb.left(40) + "\x1b\\");
+        chp.feed("\x1b_Gm=0;" + pngRgb.mid(40) + "\x1b\\");
+        ev = chp.takeEvents();
+        check(chp.plainText().count(half) == 2
+                  && ev.responses.size() == 1
+                  && ev.responses[0].contains("i=9;OK"),
+              "kitty chunked PNG renders, first-chunk id");
+        // a=t stores without drawing; a=p places; unknown
+        // id is ENOENT and draws nothing.
+        VtGrid st(40, 10);
+        place(st, "i=5,a=t,s=2,v=2,f=24", solid(255, 0, 0));
+        ev = st.takeEvents();
+        check(st.plainText().isEmpty()
+                  && ev.responses.size() == 1
+                  && ev.responses[0].contains("i=5;OK"),
+              "kitty a=t stores, draws nothing");
+        st.feed("\x1b_Ga=p,i=5,c=2,r=1\x1b\\");
+        check(st.plainText().count(half) == 2,
+              "kitty a=p places the stored image");
+        st.feed("\x1b_Ga=p,i=99,c=2,r=1\x1b\\");
+        ev = st.takeEvents();
+        check(ev.responses.size() == 2
+                  && ev.responses[1].contains("ENOENT")
+                  && st.plainText().count(half) == 2,
+              "kitty a=p unknown id is ENOENT, no placeholder");
+        // Image number I=: assigned an id, place/delete by
+        // number, uppercase frees.
+        VtGrid num(40, 10);
+        place(num, "I=5,a=t,s=2,v=2,f=24", solid(0, 255, 0));
+        ev = num.takeEvents();
+        check(ev.responses.size() == 1
+                  && ev.responses[0].contains("I=5;OK")
+                  && ev.responses[0].contains("i="),
+              "kitty I= transmit assigned an id in reply");
+        num.feed("\x1b_Ga=p,I=5,c=2,r=1\x1b\\");
+        num.takeEvents();
+        num.feed("\x1b_Ga=d,d=n,I=5\x1b\\");
+        check(!num.plainText().contains(half),
+              "kitty d=n deletes by image number");
+        num.takeEvents();
+        num.feed("\x1b_Ga=d,d=N,I=5\x1b\\"
+                 "\x1b_Ga=p,I=5,c=2,r=1\x1b\\");
+        ev = num.takeEvents();
+        check(ev.responses.size() == 2
+                  && ev.responses[1].contains("ENOENT"),
+              "kitty d=N frees the numbered image");
+        // Delete all visible (d=a, also the default): both
+        // placements cleared, surrounding text stays.
+        VtGrid da(40, 10);
+        place(da, "i=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        place(da, "i=2,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(0, 255, 0));
+        da.feed("keep");
+        da.takeEvents();
+        da.feed("\x1b_Ga=d,d=a\x1b\\");
+        ev = da.takeEvents();
+        check(!da.plainText().contains(half)
+                  && da.plainText().contains(
+                         QStringLiteral("keep"))
+                  && ev.responses.isEmpty(),
+              "kitty d=a clears all visible, text stays");
+        // Delete by image id; lowercase keeps the image for
+        // re-placement, uppercase frees it.
+        VtGrid di(40, 10);
+        place(di, "i=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        place(di, "i=2,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(0, 255, 0));
+        di.takeEvents();
+        di.feed("\x1b_Ga=d,d=i,i=1\x1b\\");
+        ev = di.takeEvents();
+        check(di.plainText().count(half) == 2
+                  && !di.richText("#fff", "#000")
+                          .contains(QStringLiteral("#ff0000"))
+                  && ev.responses.size() == 1
+                  && ev.responses[0].contains("i=1;OK"),
+              "kitty d=i clears only that image, OK reply");
+        di.feed("\x1b_Ga=p,i=1,c=2,r=1\x1b\\");
+        check(di.plainText().count(half) == 4,
+              "kitty lowercase delete keeps image for a=p");
+        di.feed("\x1b_Ga=d,d=I,i=1\x1b\\"
+                "\x1b_Ga=p,i=1,c=2,r=1\x1b\\");
+        ev = di.takeEvents();
+        check(di.plainText().count(half) == 2
+                  && ev.responses.size() == 3
+                  && ev.responses[2].contains("ENOENT"),
+              "kitty d=I clears and frees the image");
+        // Delete by placement id (d=i with p=): only that
+        // placement of the image goes.
+        VtGrid dp(40, 10);
+        place(dp, "i=3,p=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        dp.feed("\x1b_Ga=p,i=3,p=2,c=2,r=1\x1b\\");
+        dp.takeEvents();
+        dp.feed("\x1b_Ga=d,d=i,i=3,p=1\x1b\\");
+        const QStringList dpl =
+            dp.plainText().split(QLatin1Char('\n'));
+        check(dp.plainText().count(half) == 2
+                  && dpl.size() > 1 && dpl[0].isEmpty()
+                  && dpl[1].startsWith(half),
+              "kitty d=i,p= deletes one placement only");
+        // Re-placing the same image+placement id replaces
+        // the old placement atomically.
+        dp.feed("\x1b[5;1H\x1b_Ga=p,i=3,p=2,c=2,r=1\x1b\\");
+        check(dp.plainText().count(half) == 2,
+              "kitty same i+p re-place replaces old placement");
+        // Uppercase frees only once nothing shows the image.
+        VtGrid uf(40, 10);
+        place(uf, "i=6,p=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        uf.feed("\x1b_Ga=p,i=6,p=2,c=2,r=1\x1b\\");
+        uf.feed("\x1b_Ga=d,d=I,i=6,p=1\x1b\\"
+                "\x1b_Ga=p,i=6,p=3,c=2,r=1\x1b\\");
+        ev = uf.takeEvents();
+        check(uf.plainText().count(half) == 4
+                  && !ev.responses.last().contains("ENOENT"),
+              "kitty d=I,p= keeps image while a placement shows");
+        // Positional deletes: cell (d=p), cell+z (d=q),
+        // cursor (d=c), column (d=x), row (d=y), z (d=z).
+        VtGrid pos(40, 10);
+        place(pos, "i=1,a=T,c=2,r=1,s=2,v=2,f=24,z=3",
+              solid(255, 0, 0)); // row 0, cols 0-1, z=3
+        pos.feed("\x1b[3;11H");
+        place(pos, "i=2,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(0, 255, 0)); // row 2, cols 10-11, z=0
+        pos.takeEvents();
+        pos.feed("\x1b_Ga=d,d=q,x=1,y=1,z=0\x1b\\");
+        check(pos.plainText().count(half) == 4,
+              "kitty d=q with wrong z deletes nothing");
+        pos.feed("\x1b_Ga=d,d=p,x=11,y=3\x1b\\");
+        check(pos.plainText().count(half) == 2
+                  && pos.richText("#fff", "#000")
+                         .contains(QStringLiteral("#ff0000")),
+              "kitty d=p deletes placement at the cell");
+        pos.feed("\x1b_Ga=d,d=z,z=3\x1b\\");
+        check(!pos.plainText().contains(half),
+              "kitty d=z deletes by z-index");
+        VtGrid col(40, 10);
+        place(col, "i=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        col.feed("\x1b[3;1H");
+        place(col, "i=2,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(0, 255, 0));
+        col.feed("\x1b_Ga=d,d=y,y=1\x1b\\");
+        check(col.plainText().count(half) == 2
+                  && col.richText("#fff", "#000")
+                         .contains(QStringLiteral("#00ff00")),
+              "kitty d=y deletes crossing the row");
+        col.feed("\x1b[1;1H\x1b_Ga=d,d=c\x1b\\");
+        check(col.plainText().count(half) == 2,
+              "kitty d=c away from image deletes nothing");
+        col.feed("\x1b[3;2H\x1b_Ga=d,d=c\x1b\\");
+        check(!col.plainText().contains(half),
+              "kitty d=c deletes at the cursor");
+        VtGrid cx(40, 10);
+        place(cx, "i=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0)); // cols 1-2
+        cx.feed("\x1b[1;11H");
+        place(cx, "i=2,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(0, 255, 0)); // cols 11-12
+        cx.feed("\x1b_Ga=d,d=x,x=11\x1b\\");
+        check(cx.plainText().count(half) == 2
+                  && cx.richText("#fff", "#000")
+                         .contains(QStringLiteral("#ff0000")),
+              "kitty d=x deletes crossing the column");
+        // Scrollback: d=a is visible-only, d=i and d=x reach
+        // into scrollback.
+        VtGrid sb(40, 5);
+        place(sb, "i=8,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        lines(sb, 8);
+        sb.feed("\x1b_Ga=d,d=a\x1b\\");
+        check(sb.plainText().contains(half),
+              "kitty d=a leaves scrollback placements");
+        sb.feed("\x1b_Ga=d,d=i,i=8\x1b\\");
+        check(!sb.plainText().contains(half),
+              "kitty d=i clears scrollback cells");
+        VtGrid sbx(40, 5);
+        place(sbx, "i=8,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        lines(sbx, 8);
+        sbx.feed("\x1b_Ga=d,d=x,x=1\x1b\\");
+        check(!sbx.plainText().contains(half),
+              "kitty d=x clears scrollback cells");
+        // Text typed over an image survives its delete.
+        VtGrid ov(40, 10);
+        place(ov, "i=9,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        ov.feed("\x1b[1;1HZZ");
+        ov.feed("\x1b_Ga=d,d=i,i=9\x1b\\");
+        check(ov.plainText().startsWith(QStringLiteral("ZZ")),
+              "kitty delete never erases overwriting text");
+        // Alternate screen: d=a there leaves the main
+        // screen's placement alone.
+        VtGrid alt(40, 10);
+        place(alt, "i=10,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        alt.feed("\x1b[?1049h");
+        place(alt, "i=11,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(0, 255, 0));
+        alt.feed("\x1b_Ga=d,d=a\x1b\\");
+        check(!alt.plainText().contains(half),
+              "kitty d=a clears alternate-screen placement");
+        alt.feed("\x1b[?1049l");
+        check(alt.plainText().contains(half),
+              "kitty main placement survives alt d=a");
+        alt.feed("\x1b_Ga=d,d=A\x1b\\"
+                 "\x1b_Ga=p,i=10,c=2,r=1\x1b\\");
+        ev = alt.takeEvents();
+        check(!alt.plainText().contains(half)
+                  && ev.responses.last().contains("ENOENT"),
+              "kitty d=A clears and frees all");
+        // Retransmitting an id replaces image + placements.
+        VtGrid re(40, 10);
+        place(re, "i=12,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        re.feed("\x1b[3;1H");
+        place(re, "i=12,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(0, 255, 0));
+        check(re.plainText().count(half) == 2
+                  && !re.richText("#fff", "#000")
+                          .contains(QStringLiteral("#ff0000")),
+              "kitty retransmit replaces old placements");
+        // C=1 keeps the cursor at the placement origin.
+        VtGrid cm(40, 10);
+        cm.feed("\x1b[2;3H");
+        place(cm, "a=T,c=2,r=1,s=2,v=2,f=24,C=1",
+              solid(255, 0, 0));
+        check(cm.cursorRow() == 1 && cm.cursorCol() == 2,
+              "kitty C=1 does not move the cursor");
+        // Quiet levels and non-direct media.
+        VtGrid qt(40, 10);
+        place(qt, "i=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        qt.takeEvents();
+        qt.feed("\x1b_Ga=d,d=i,i=1,q=1\x1b\\");
+        ev = qt.takeEvents();
+        check(ev.responses.isEmpty()
+                  && !qt.plainText().contains(half),
+              "kitty q=1 suppresses delete OK");
+        qt.feed("\x1b_Gi=2,a=T,t=f,f=100;/tmp/x.png\x1b\\");
+        ev = qt.takeEvents();
+        check(ev.responses.size() == 1
+                  && ev.responses[0].contains("ENOTSUPPORTED")
+                  && !qt.plainText().contains(half)
+                  && !qt.plainText().contains(
+                         QStringLiteral("/tmp")),
+              "kitty file medium refused, nothing drawn");
+        // Deleting a nonexistent id is idempotent OK.
+        qt.feed("\x1b_Ga=d,d=i,i=77\x1b\\");
+        ev = qt.takeEvents();
+        check(ev.responses.size() == 1
+                  && ev.responses[0].contains("i=77;OK"),
+              "kitty delete of unknown id answers OK");
     }
 
     // Device reports: DA (sixel attribute), DSR cursor

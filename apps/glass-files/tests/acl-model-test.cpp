@@ -36,6 +36,20 @@ static FilePermissions::Acl readAcl(const QString& path,
     buf.resize(int(got));
     return FilePermissions::parsePosixAcl(buf);
 }
+static FilePermissions::Acl readDefaultAcl(const QString& path,
+                                           bool& present) {
+    const QByteArray raw = QFile::encodeName(path);
+    const ssize_t size = ::getxattr(
+        raw.constData(), "system.posix_acl_default", nullptr, 0);
+    present = size >= 0;
+    if (!present) return FilePermissions::Acl();
+    QByteArray buf(int(size), Qt::Uninitialized);
+    const ssize_t got = ::getxattr(
+        raw.constData(), "system.posix_acl_default", buf.data(),
+        size_t(buf.size()));
+    buf.resize(int(got));
+    return FilePermissions::parsePosixAcl(buf);
+}
 static QVariantMap aclEntry(const QVariantMap& info,
                             const QString& tag, int id) {
     for (const QVariant& v
@@ -252,6 +266,150 @@ int main(int argc, char** argv) {
               model.rowForPath(doc), QStringLiteral("user"),
               QStringLiteral("1001"), 4),
           "default ACL on a file refused");
+
+    // Apply to enclosed items over a real tree: access ACL
+    // to everything inside, default ACL to subfolders,
+    // capital-X for plain files, alias never followed.
+    {
+        root.mkpath(QStringLiteral("scope/tree/sub"));
+        auto write = [&](const QString& rel, int mode) {
+            const QString path = root.filePath(rel);
+            QFile f(path);
+            f.open(QIODevice::WriteOnly);
+            f.write("x\n");
+            f.close();
+            ::chmod(QFile::encodeName(path).constData(),
+                    mode_t(mode));
+            return path;
+        };
+        const QString tree = root.filePath(
+            QStringLiteral("scope/tree"));
+        const QString sub = root.filePath(
+            QStringLiteral("scope/tree/sub"));
+        const QString tdoc = write(
+            QStringLiteral("scope/tree/doc.txt"), 0600);
+        const QString trun = write(
+            QStringLiteral("scope/tree/run.sh"), 0700);
+        const QString nested = write(
+            QStringLiteral("scope/tree/sub/nested.txt"), 0600);
+        write(QStringLiteral("scope/tree/.hidden"), 0600);
+        const QString outside = write(
+            QStringLiteral("scope/outside.txt"), 0600);
+        QFile::link(outside, root.filePath(
+                                 QStringLiteral("scope/tree/alias")));
+        ::chmod(QFile::encodeName(tree).constData(), 0755);
+        ::chmod(QFile::encodeName(sub).constData(), 0700);
+        // A stale default ACL on the subfolder: applying
+        // must replace it with the tree's, not merge.
+        const QByteArray stale = FilePermissions::
+            serializePosixAcl(FilePermissions::withAddedAclEntry(
+                FilePermissions::aclFromMode(0700),
+                QStringLiteral("named-group"), 2002, 7));
+        ::setxattr(QFile::encodeName(sub).constData(),
+                   "system.posix_acl_default", stale.constData(),
+                   size_t(stale.size()), 0);
+
+        model.navigate(root.filePath(QStringLiteral("scope")));
+        check(model.addAclEntryForRow(model.rowForPath(tree),
+                                      QStringLiteral("user"),
+                                      QStringLiteral("1001"), 7),
+              "enclosed: tree access ACL fixture");
+        check(model.addDefaultAclEntryForRow(
+                  model.rowForPath(tree), QStringLiteral("user"),
+                  QStringLiteral("1001"), 5),
+              "enclosed: tree default ACL fixture");
+        QStringList progress;
+        QObject::connect(
+            &model, &FilesModel::applyEnclosedProgress,
+            [&](int, int, const QString& text) {
+                progress << text;
+            });
+        const QVariantMap result =
+            model.applyPermissionsToEnclosedForRow(
+                model.rowForPath(tree));
+        check(result.value(QStringLiteral("applied")).toInt() == 5
+                  && result.value(QStringLiteral("folders"))
+                             .toInt() == 1
+                  && result.value(QStringLiteral("files"))
+                             .toInt() == 4
+                  && result.value(
+                             QStringLiteral("skippedSymlinks"))
+                             .toInt() == 1
+                  && result.value(QStringLiteral("failed"))
+                             .toInt() == 0
+                  && result.value(QStringLiteral("total"))
+                             .toInt() == 6
+                  && result.value(QStringLiteral("summary"))
+                         .toString()
+                         .contains(QStringLiteral("5 enclosed")),
+              "enclosed: counts (5 applied, alias skipped)");
+        check(!progress.isEmpty()
+                  && progress.last().contains(
+                         QStringLiteral("of 6")),
+              "enclosed: progress text reported");
+        bool present2 = false;
+        FilePermissions::Acl itemAcl = readAcl(tdoc, present2);
+        check(present2
+                  && FilePermissions::aclEntryPerms(
+                         itemAcl, QStringLiteral("named-user"),
+                         1001) == 6
+                  && FilePermissions::aclEntryPerms(
+                         itemAcl, QStringLiteral("owner"), 0) == 6,
+              "enclosed: plain file took ACL without Execute");
+        itemAcl = readAcl(trun, present2);
+        check(FilePermissions::aclEntryPerms(
+                  itemAcl, QStringLiteral("named-user"), 1001) == 7
+                  && FilePermissions::aclEntryPerms(
+                         itemAcl, QStringLiteral("owner"), 0) == 7,
+              "enclosed: program kept Execute");
+        itemAcl = readAcl(nested, present2);
+        check(FilePermissions::aclEntryPerms(
+                  itemAcl, QStringLiteral("named-user"), 1001) == 6,
+              "enclosed: nested file reached");
+        itemAcl = readAcl(sub, present2);
+        check(FilePermissions::aclEntryPerms(
+                  itemAcl, QStringLiteral("named-user"), 1001) == 7,
+              "enclosed: subfolder took access ACL exactly");
+        itemAcl = readDefaultAcl(sub, present2);
+        check(present2
+                  && FilePermissions::aclEntryPerms(
+                         itemAcl, QStringLiteral("named-user"),
+                         1001) == 5
+                  && FilePermissions::aclEntryPerms(
+                         itemAcl, QStringLiteral("named-group"),
+                         2002) == -1,
+              "enclosed: subfolder default ACL replaced");
+        itemAcl = readAcl(outside, present2);
+        struct stat ost {};
+        ::lstat(QFile::encodeName(outside).constData(), &ost);
+        check(!present2 && (ost.st_mode & 0777) == 0600,
+              "enclosed: alias target untouched");
+        // Removing the tree's default ACL and re-applying
+        // clears the subfolder's default to match.
+        check(model.removeDefaultAclEntryForRow(
+                  model.rowForPath(tree),
+                  QStringLiteral("named-user"), 1001),
+              "enclosed: tree default ACL removed");
+        const QVariantMap again =
+            model.applyPermissionsToEnclosedForRow(
+                model.rowForPath(tree));
+        itemAcl = readDefaultAcl(sub, present2);
+        check(again.value(QStringLiteral("applied")).toInt() == 5
+                  && !present2,
+              "enclosed: no folder default clears subfolder's");
+        // Refusals: a file and an alias have no enclosed tree.
+        errors.clear();
+        check(model.applyPermissionsToEnclosedForRow(
+                     model.rowForPath(doc))
+                      .isEmpty()
+                  && model.applyPermissionsToEnclosedForRow(
+                             model.rowForPath(root.filePath(
+                                 QStringLiteral(
+                                     "scope/alias.txt"))))
+                         .isEmpty()
+                  && errors.size() == 2,
+              "enclosed: file and alias refused exactly");
+    }
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

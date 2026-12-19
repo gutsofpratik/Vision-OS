@@ -43,12 +43,30 @@
 //     cleared field is not refilled from INFO, and every other
 //     chunk is preserved byte-for-byte with the RIFF size
 //     recomputed. RIFX/RF64 are refused.
+//   - Ogg Vorbis / Ogg Opus: the comment packet (packet 2,
+//     \x03vorbis / OpusTags; inserted before the setup/audio
+//     packet when absent) is rewritten with the same
+//     vendor/unknown-entry preservation as FLAC, plus the
+//     Vorbis framing byte and any OpusTags trailing padding.
+//     Only the pages the comment packet touches are rebuilt
+//     (granule 0, correct page CRCs, segments sharing those
+//     pages with neighbouring packets kept byte-for-byte);
+//     every other page is copied byte-for-byte, with only its
+//     sequence number and CRC patched when the comment grew
+//     or shrank across a page boundary. Audio/setup packets
+//     and all granule positions are preserved. The whole
+//     stream is validated first: chained/multiplexed streams
+//     (more than one serial, a second BOS, pages after EOS),
+//     FLAC-in-Ogg, Speex and other codecs, corrupt pages
+//     (bad CRC, broken sequence, continued-flag mismatch) and
+//     truncated files (no EOS, incomplete final packet)
+//     refuse with the reason.
 //
 // Not writable, refused with the reason stated (never a silent
-// no-op): MP4/M4A and Ogg/Opus/Speex/FLAC-in-Ogg tags are
-// read-only here; a corrupt/truncated tag, an unrecognised frame
-// or a compressed/encrypted edited frame refuses rather than
-// dropping data it cannot account for.
+// no-op): MP4/M4A tags are read-only here; a corrupt/truncated
+// tag, an unrecognised frame or a compressed/encrypted edited
+// frame refuses rather than dropping data it cannot account
+// for.
 //
 // Writes are atomic (QSaveFile: temp file in the same folder,
 // renamed over the original on commit; original permissions are

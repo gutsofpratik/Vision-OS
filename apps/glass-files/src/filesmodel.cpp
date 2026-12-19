@@ -1650,6 +1650,274 @@ bool FilesModel::removeDefaultAclEntryForRow(
         row, QStringLiteral("remove"), tag, quint32(id), 0,
         tr("%1 removed").arg(aclEditLabel(tag, id)), true);
 }
+QVariantMap FilesModel::applyPermissionsToEnclosedForRow(
+        int row) {
+    if (row < 0 || row >= m_entries.size()) {
+        emit error(tr("That item is no longer in this folder."));
+        return QVariantMap();
+    }
+    const QFileInfo fi = m_entries.at(row);
+    const QString path = fi.absoluteFilePath();
+    if (fi.isSymLink()) {
+        emit error(tr("“%1” is an alias — apply permissions "
+                      "from the folder it points to.")
+                       .arg(fi.fileName()));
+        return QVariantMap();
+    }
+    if (!fi.isDir()) {
+        emit error(tr("Only a folder has enclosed items — "
+                      "%1 is not a folder.").arg(fi.fileName()));
+        return QVariantMap();
+    }
+    struct stat st {};
+    const QByteArray raw = QFile::encodeName(path);
+    if (::lstat(raw.constData(), &st) != 0) {
+        emit error(tr("Could not read permissions for %1: %2")
+                       .arg(fi.fileName(),
+                            QString::fromLocal8Bit(
+                                std::strerror(errno))));
+        return QVariantMap();
+    }
+    if (st.st_uid != ::getuid() && ::getuid() != 0) {
+        emit error(tr("Only the owner can apply permissions "
+                      "from %1.").arg(fi.fileName()));
+        return QVariantMap();
+    }
+    // Source ACLs, read fresh: the access ACL (or the base
+    // ACL the mode implies) and the default ACL when one
+    // exists. An unreadable ACL stops everything — applying
+    // a guess to a whole tree is worse than applying nothing.
+    const AclRead accessRead =
+        readAcl(path, "system.posix_acl_access");
+    if (!accessRead.ok) {
+        emit error(tr("%1 Nothing was changed.")
+                       .arg(accessRead.note));
+        return QVariantMap();
+    }
+    const FilePermissions::Acl sourceAccess = accessRead.present
+        ? accessRead.acl
+        : FilePermissions::aclFromMode(int(st.st_mode & 0777));
+    const AclRead defaultRead =
+        readAcl(path, "system.posix_acl_default");
+    if (!defaultRead.ok) {
+        emit error(tr("%1 Nothing was changed.")
+                       .arg(defaultRead.note));
+        return QVariantMap();
+    }
+    const bool hasDefault = defaultRead.present;
+    const QByteArray defaultBytes = hasDefault
+        ? FilePermissions::serializePosixAcl(defaultRead.acl)
+        : QByteArray();
+    if (hasDefault && defaultBytes.isEmpty()) {
+        emit error(tr("This folder's default ACL could not be "
+                      "understood. Nothing was changed."));
+        return QVariantMap();
+    }
+
+    // Collect the enclosed tree first (so progress has a
+    // total): hidden items included, aliases listed but
+    // never descended into, unreadable folders recorded as
+    // refusals while their siblings still apply.
+    struct Enclosed {
+        QString path;
+        bool isDir = false;
+        bool isSymlink = false;
+        quint32 owner = 0;
+        int mode = 0;
+    };
+    QVector<Enclosed> items;
+    QVariantList refusals;
+    FilePermissions::EnclosedCounts counts;
+    auto refuse = [&](const QString& itemPath,
+                      const QString& reason) {
+        if (refusals.size() < 50) {
+            QVariantMap entry;
+            entry[QStringLiteral("path")] = itemPath;
+            entry[QStringLiteral("reason")] = reason;
+            refusals.append(entry);
+        }
+    };
+    if (::access(raw.constData(), R_OK | X_OK) != 0) {
+        emit error(tr("Could not open %1 to see its enclosed "
+                      "items: %2. Nothing was changed.")
+                       .arg(fi.fileName(),
+                            QString::fromLocal8Bit(
+                                std::strerror(errno))));
+        return QVariantMap();
+    }
+    QSet<QString> unreadable;
+    QStringList stack{path};
+    while (!stack.isEmpty()) {
+        const QString dirPath = stack.takeLast();
+        const QByteArray dirRaw = QFile::encodeName(dirPath);
+        if (::access(dirRaw.constData(), R_OK | X_OK) != 0) {
+            // Counted once, as that folder's failure, in the
+            // apply loop below; its contents stay unknown.
+            unreadable.insert(dirPath);
+            refuse(dirPath,
+                   tr("folder could not be opened, so its "
+                      "contents were left alone: %1")
+                       .arg(QString::fromLocal8Bit(
+                           std::strerror(errno))));
+            continue;
+        }
+        const QFileInfoList children =
+            QDir(dirPath).entryInfoList(
+                QDir::AllEntries | QDir::Hidden
+                | QDir::NoDotAndDotDot,
+                QDir::Name | QDir::DirsFirst);
+        // Push subfolders reversed so the walk (and the
+        // refusal order) reads top-down by name.
+        QStringList subdirs;
+        for (const QFileInfo& child : children) {
+            Enclosed item;
+            item.path = child.absoluteFilePath();
+            item.isSymlink = child.isSymLink();
+            item.isDir = !item.isSymlink && child.isDir();
+            struct stat cst {};
+            if (::lstat(QFile::encodeName(item.path).constData(),
+                        &cst) == 0) {
+                item.owner = quint32(cst.st_uid);
+                item.mode = int(cst.st_mode & 07777);
+            }
+            items.append(item);
+            if (item.isDir) subdirs.append(item.path);
+        }
+        for (int i = int(subdirs.size()) - 1; i >= 0; --i)
+            stack.append(subdirs.at(i));
+    }
+
+    const int total = int(items.size());
+    const quint32 euid = quint32(::getuid());
+    int done = 0;
+    for (const Enclosed& item : items) {
+        ++done;
+        if (done % 32 == 0 || done == total) {
+            emit applyEnclosedProgress(
+                done, total,
+                FilePermissions::enclosedProgressText(done,
+                                                      total));
+            // Let the progress text paint without letting a
+            // click re-enter the model mid-walk.
+            if (done % 128 == 0)
+                QCoreApplication::processEvents(
+                    QEventLoop::ExcludeUserInputEvents);
+        }
+        if (unreadable.contains(item.path)) {
+            ++counts.failed;
+            continue;
+        }
+        switch (FilePermissions::enclosedDecision(
+                    item.isSymlink, item.owner, euid)) {
+        case FilePermissions::EnclosedDecision::SkipSymlink:
+            ++counts.skippedSymlinks;
+            continue;
+        case FilePermissions::EnclosedDecision::SkipNotOwned:
+            ++counts.skippedNotOwned;
+            refuse(item.path,
+                   tr("not owned by you — left alone"));
+            continue;
+        case FilePermissions::EnclosedDecision::Apply:
+            break;
+        }
+        const FilePermissions::Acl wanted =
+            FilePermissions::enclosedAccessAcl(
+                sourceAccess, item.isDir, item.mode);
+        const QByteArray bytes =
+            FilePermissions::serializePosixAcl(wanted);
+        const QByteArray itemRaw = QFile::encodeName(item.path);
+        bool ok = !bytes.isEmpty()
+            && ::setxattr(itemRaw.constData(),
+                          "system.posix_acl_access",
+                          bytes.constData(),
+                          size_t(bytes.size()), 0) == 0;
+        QString why;
+        if (!ok)
+            why = bytes.isEmpty()
+                ? tr("the folder's ACL is not valid")
+                : QString::fromLocal8Bit(std::strerror(errno));
+        if (ok && item.isDir) {
+            // Subfolders match the folder's default ACL,
+            // including having none.
+            const int rc = hasDefault
+                ? ::setxattr(itemRaw.constData(),
+                             "system.posix_acl_default",
+                             defaultBytes.constData(),
+                             size_t(defaultBytes.size()), 0)
+                : ::removexattr(itemRaw.constData(),
+                                "system.posix_acl_default");
+            if (rc != 0 && (hasDefault || errno != ENODATA)) {
+                ok = false;
+                why = tr("access ACL applied, but the "
+                         "default ACL failed: %1")
+                          .arg(QString::fromLocal8Bit(
+                              std::strerror(errno)));
+            }
+        }
+        if (ok) {
+            // Verify, don't trust: re-read and compare. A
+            // base result drops the xattr (ENODATA), which
+            // is the same ACL by definition.
+            const AclRead check =
+                readAcl(item.path, "system.posix_acl_access");
+            ok = check.ok
+                && (wanted.extended
+                        ? check.present
+                              && FilePermissions::
+                                     serializePosixAcl(
+                                         check.acl)
+                                     == bytes
+                        : !check.present
+                              || FilePermissions::
+                                     serializePosixAcl(
+                                         check.acl)
+                                     == bytes);
+            if (!ok)
+                why = tr("permissions did not change as asked");
+        }
+        if (ok) {
+            ++counts.applied;
+            if (item.isDir) ++counts.folders;
+            else ++counts.files;
+        } else {
+            ++counts.failed;
+            refuse(item.path, why);
+        }
+    }
+
+    const QString summary = FilePermissions::enclosedSummaryText(
+        fi.fileName(), counts);
+    QVariantMap result;
+    result[QStringLiteral("applied")] = counts.applied;
+    result[QStringLiteral("folders")] = counts.folders;
+    result[QStringLiteral("files")] = counts.files;
+    result[QStringLiteral("skippedSymlinks")] =
+        counts.skippedSymlinks;
+    result[QStringLiteral("skippedNotOwned")] =
+        counts.skippedNotOwned;
+    result[QStringLiteral("failed")] = counts.failed;
+    result[QStringLiteral("total")] = total;
+    result[QStringLiteral("refusals")] = refusals;
+    result[QStringLiteral("summary")] = summary;
+    if (counts.failed > 0) {
+        QString first;
+        if (!refusals.isEmpty()) {
+            const QVariantMap entry =
+                refusals.first().toMap();
+            first = tr(" First: %1 — %2.")
+                        .arg(entry.value(QStringLiteral("path"))
+                                 .toString(),
+                             entry.value(
+                                      QStringLiteral("reason"))
+                                 .toString());
+        }
+        emit error(summary + first);
+    } else {
+        emit notice(summary);
+    }
+    reload();
+    return result;
+}
 QString FilesModel::previewText(const QString& path) const {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return {};

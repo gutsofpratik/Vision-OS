@@ -26,6 +26,10 @@
 //                              (stopwatch) ms at publish time
 //   clock/menuBarUpdatedAtMs   publish epoch ms
 //   clock/menuBarTotalSeconds  timer total, 0 for stopwatch
+//   clock/menuBarLapCount      stopwatch laps taken, else 0
+//   clock/menuBarLastLapMs     newest lap duration, else 0
+//   clock/menuBarLapsTotalMs   elapsed at the newest lap
+//                              (current lap = elapsed - this)
 // A reader ticks locally from the anchor (timer: end - now,
 // stopwatch: now - anchor) instead of the app rewriting the
 // store every second; textAt() below is that recompute, shared
@@ -47,6 +51,9 @@ struct Snapshot {
     qint64 baseMs = 0;
     qint64 updatedAtMs = 0;
     int totalSeconds = 0;
+    int lapCount = 0;
+    qint64 lastLapMs = 0;
+    qint64 lapsTotalMs = 0;
 };
 
 // Decide what the menu bar should show from the persisted
@@ -69,6 +76,13 @@ QVariantMap storeValues(const Snapshot& snap);
 // Reader-side recompute: the text a menu bar should show at
 // nowMs given published store values ("" when hidden).
 QString textAt(const QVariantMap& values, qint64 nowMs);
+
+// Reader-side current-lap recompute: milliseconds into the
+// lap now running (elapsed - lapsTotal, ticking from the
+// anchor like textAt), or -1 when the item is not a visible
+// stopwatch. With no laps yet the current lap is the whole
+// elapsed time.
+qint64 currentLapMsAt(const QVariantMap& values, qint64 nowMs);
 
 // Write the snapshot to the shared store, touching only keys
 // whose value actually changed (semantic state, not the

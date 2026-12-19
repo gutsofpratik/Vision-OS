@@ -44,6 +44,17 @@ inline double snapRate(double rate) {
         if (qAbs(rate - step) < 0.001) return step;
     return 1.0;
 }
+// Viewer volume: 0..1, persisted by the backend across
+// launches. Junk (NaN, a stale out-of-range value) never
+// reaches the AudioOutput: NaN falls back to the default
+// level, anything else clamps to the ends.
+inline constexpr double kDefaultVolume = 0.9;
+inline double clampVolume(double volume) {
+    if (!(volume >= 0.0) && !(volume <= 1.0))
+        return kDefaultVolume; // NaN
+    return qBound(0.0, volume, 1.0);
+}
+
 inline double nextRate(double rate) {
     const double snapped = snapRate(rate);
     if (snapped < 1.0) return 1.0;

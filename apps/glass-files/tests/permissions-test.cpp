@@ -249,6 +249,69 @@ int main(int argc, char** argv) {
                "mask without named entries does not serialise");
     }
 
+    // Apply-to-enclosed rules: decisions, capital-X, words.
+    {
+        expect(enclosedDecision(true, 1000, 1000)
+                   == EnclosedDecision::SkipSymlink
+                   && enclosedDecision(false, 1001, 1000)
+                          == EnclosedDecision::SkipNotOwned
+                   && enclosedDecision(false, 1000, 1000)
+                          == EnclosedDecision::Apply
+                   && enclosedDecision(false, 1001, 0)
+                          == EnclosedDecision::Apply,
+               "enclosed: alias skipped, non-owner skipped, "
+               "root applies");
+        const Acl folder = withAddedAclEntry(
+            aclFromMode(0755), "named-user", 1001, 7);
+        const Acl plainFile = enclosedAccessAcl(folder, false,
+                                                0644);
+        expect(plainFile.valid && plainFile.extended
+                   && aclEntryPerms(plainFile, "owner", 0) == 6
+                   && aclEntryPerms(plainFile, "named-user",
+                                    1001) == 6
+                   && aclEntryPerms(plainFile, "mask", 0) == 6
+                   && aclEntryPerms(plainFile, "group", 0) == 4
+                   && aclEntryPerms(plainFile, "everyone", 0) == 4,
+               "enclosed: plain file gains no Execute anywhere");
+        const Acl program = enclosedAccessAcl(folder, false,
+                                              0755);
+        const Acl subfolder = enclosedAccessAcl(folder, true,
+                                                0700);
+        expect(aclEntryPerms(program, "owner", 0) == 7
+                   && aclEntryPerms(program, "named-user",
+                                    1001) == 7
+                   && aclEntryPerms(subfolder, "owner", 0) == 7
+                   && aclEntryPerms(subfolder, "mask", 0) == 7,
+               "enclosed: program and subfolder take it exactly");
+        const Acl base = enclosedAccessAcl(aclFromMode(0750),
+                                           false, 0600);
+        expect(base.valid && !base.extended
+                   && aclEntryPerms(base, "owner", 0) == 6
+                   && aclEntryPerms(base, "group", 0) == 4
+                   && aclEntryPerms(base, "everyone", 0) == 0,
+               "enclosed: base folder ACL applies as mode");
+        expect(!enclosedAccessAcl(Acl(), true, 0755).valid,
+               "enclosed: invalid source ACL refused");
+        expectStr(enclosedProgressText(12, 40),
+                  "Applying to enclosed items… 12 of 40",
+                  "enclosed progress words");
+        EnclosedCounts counts;
+        counts.applied = 12; counts.folders = 3;
+        counts.files = 9; counts.skippedSymlinks = 2;
+        counts.skippedNotOwned = 1; counts.failed = 1;
+        expectStr(enclosedSummaryText("Docs", counts),
+                  "Applied “Docs” permissions to 12 enclosed "
+                  "item(s) (3 folder(s), 9 file(s)); 2 alias(es) "
+                  "skipped, 1 not owned by you, left alone, "
+                  "1 failed.",
+                  "enclosed summary states partial apply");
+        expectStr(enclosedSummaryText("Empty",
+                                      EnclosedCounts()),
+                  "“Empty” has no enclosed items — nothing "
+                  "to apply.",
+                  "enclosed summary for an empty folder");
+    }
+
     std::printf("%s (%d/%d checks)\n",
                 failures == 0 ? "ALL PASS" : "FAILURES",
                 checks - failures, checks);

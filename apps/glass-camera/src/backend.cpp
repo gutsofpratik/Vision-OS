@@ -339,6 +339,16 @@ CameraBackend::CameraBackend(QObject* parent) : QObject(parent) {
         if (!m_supportedFormats.contains(m_recordingFormat))
             m_recordingFormat = m_supportedFormats.first();
     }
+    // Viewer level/mute survive launches, like the recording
+    // quality/container above; stored junk clamps (volume) or
+    // reads as unmuted rather than silencing playback.
+    m_viewerVolume = VideoPlay::clampVolume(
+        QSettings().value(QStringLiteral("camera/viewerVolume"),
+                          VideoPlay::kDefaultVolume).toDouble());
+    m_viewerMuted = QSettings()
+                        .value(QStringLiteral("camera/viewerMuted"),
+                               false)
+                        .toBool();
     QMediaFormat videoFormat;
     videoFormat.setFileFormat(QMediaFormat::MPEG4);
     m_recorder->setMediaFormat(videoFormat);
@@ -864,7 +874,7 @@ CameraBackend::BurstResult CameraBackend::doCaptureBurst(
             consecutiveFailures++;
             if (onFrame) onFrame(QString(), attempted);
             // A timeout means the device stopped delivering; further
-            // 2s waits would only stall the burst.
+            // long interval waits would only stall the burst.
             if (frame == V4l2Stream::Frame::Timeout
                     && consecutiveFailures
                            < BurstPlan::kMaxConsecutiveFailures)
@@ -1079,6 +1089,27 @@ bool CameraBackend::playbackEnded(qint64 positionMs,
 }
 double CameraBackend::nextPlaybackRate(double rate) const {
     return VideoPlay::nextRate(rate);
+}
+void CameraBackend::setViewerVolume(double volume) {
+    const double clamped = VideoPlay::clampVolume(volume);
+    const bool unmute = clamped > 0.0 && m_viewerMuted;
+    if (clamped == m_viewerVolume && !unmute) return;
+    m_viewerVolume = clamped;
+    QSettings().setValue(QStringLiteral("camera/viewerVolume"),
+                         clamped);
+    if (unmute) {
+        m_viewerMuted = false;
+        QSettings().setValue(QStringLiteral("camera/viewerMuted"),
+                             false);
+    }
+    emit changed();
+}
+void CameraBackend::setViewerMuted(bool muted) {
+    if (muted == m_viewerMuted) return;
+    m_viewerMuted = muted;
+    QSettings().setValue(QStringLiteral("camera/viewerMuted"),
+                         muted);
+    emit changed();
 }
 QString CameraBackend::fileUrl(const QString& path) const {
     return QUrl::fromLocalFile(path).toString();

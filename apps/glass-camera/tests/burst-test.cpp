@@ -38,15 +38,23 @@ int main(int argc, char* argv[]) {
               && snapIntervalMs(500) == 500
               && snapIntervalMs(700) == 500
               && snapIntervalMs(800) == 1000
-              && snapIntervalMs(99999) == 2000,
+              && snapIntervalMs(3000) == 2000
+              && snapIntervalMs(4000) == 5000
+              && snapIntervalMs(7500) == 10000
+              && snapIntervalMs(99999) == 10000,
           "snapIntervalMs snaps to the ladder");
     check(nextIntervalMs(0) == 500 && nextIntervalMs(500) == 1000
-              && nextIntervalMs(1000) == 2000 && nextIntervalMs(2000) == 0,
-          "nextIntervalMs cycles the ladder");
+              && nextIntervalMs(1000) == 2000
+              && nextIntervalMs(2000) == 5000
+              && nextIntervalMs(5000) == 10000
+              && nextIntervalMs(10000) == 0,
+          "nextIntervalMs cycles the ladder past 2s");
     check(intervalLabel(0) == QStringLiteral("Fastest")
               && intervalLabel(500) == QStringLiteral("0.5s")
               && intervalLabel(1000) == QStringLiteral("1s")
-              && intervalLabel(2000) == QStringLiteral("2s"),
+              && intervalLabel(2000) == QStringLiteral("2s")
+              && intervalLabel(5000) == QStringLiteral("5s")
+              && intervalLabel(10000) == QStringLiteral("10s"),
           "intervalLabel words");
     check(waitMs(0, 0) == 0 && waitMs(1000, 0) == 1000
               && waitMs(1000, 400) == 600 && waitMs(1000, 1000) == 0
@@ -55,7 +63,9 @@ int main(int argc, char* argv[]) {
     check(waitingText(3, 10, 1000)
               == QStringLiteral("Burst 3 of 10 · every 1s")
               && waitingText(3, 10, 0)
-                     == QStringLiteral("Burst 3 of 10"),
+                     == QStringLiteral("Burst 3 of 10")
+              && waitingText(1, 5, 10000)
+                     == QStringLiteral("Burst 1 of 5 · every 10s"),
           "waitingText states the spacing only when spaced");
 
     // Frame naming sorts in capture order.

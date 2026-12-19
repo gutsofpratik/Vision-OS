@@ -1,8 +1,9 @@
 #!/bin/sh
-# Build + run the tag-editor harness: ID3v2.2/2.3/2.4 + FLAC
-# rewrites preserving everything not edited, new tags on
-# untagged MPEG audio, ID3v1 trailer sync, and the refusal
-# paths (MP4/Ogg/WAV read-only, corrupt tags, changed-on-disk).
+# Build + run the tag-editor harness: ID3v2.2/2.3/2.4, FLAC,
+# WAV and Ogg Vorbis/Opus rewrites preserving everything not
+# edited, new tags on untagged MPEG audio, ID3v1 trailer sync,
+# and the refusal paths (MP4 read-only, chained/corrupt Ogg,
+# changed-on-disk).
 # Needs Qt6 Core dev files. Honours TMPDIR for the build dir.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

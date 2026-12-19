@@ -130,6 +130,69 @@ int main(int argc, char** argv) {
               && snap.text == QStringLiteral("1:00"),
           "remaining clamps to the total");
 
+    // Stopwatch laps publish: count, last lap, laps total;
+    // the reader recomputes the current lap from the anchor.
+    {
+        QVariantMap sw = stopwatch(true, 0, now - 90000);
+        sw[QStringLiteral("laps")] = QVariantList{
+            QVariantMap{{QStringLiteral("n"), 2},
+                        {QStringLiteral("lap"), 35000.0},
+                        {QStringLiteral("total"), 65000.0}},
+            QVariantMap{{QStringLiteral("n"), 1},
+                        {QStringLiteral("lap"), 30000.0},
+                        {QStringLiteral("total"), 30000.0}}};
+        snap = MenuBarState::snapshot(sw, {}, now);
+        check(snap.visible && snap.lapCount == 2
+                  && snap.lastLapMs == 35000
+                  && snap.lapsTotalMs == 65000
+                  && snap.accessibleText.contains(
+                         QStringLiteral("2 laps, last lap")),
+              "laps publish count/last/total + spoken form");
+        const QVariantMap lapValues =
+            MenuBarState::storeValues(snap);
+        check(lapValues.value(
+                      QStringLiteral("clock/menuBarLapCount"))
+                          .toInt() == 2
+                  && MenuBarState::currentLapMsAt(lapValues, now)
+                         == 25000
+                  && MenuBarState::currentLapMsAt(
+                         lapValues, now + 10000) == 35000,
+              "currentLapMsAt ticks from the anchor");
+        // Paused: current lap frozen; timer/hidden: -1.
+        QVariantMap paused = stopwatch(false, 90000, 0);
+        paused[QStringLiteral("laps")] =
+            sw.value(QStringLiteral("laps"));
+        snap = MenuBarState::snapshot(paused, {}, now);
+        check(MenuBarState::currentLapMsAt(
+                  MenuBarState::storeValues(snap),
+                  now + 999999) == 25000,
+              "paused current lap does not tick");
+        snap = MenuBarState::snapshot(
+            {}, timer(true, false, 300, 300000, now + 300000),
+            now);
+        check(snap.lapCount == 0
+                  && MenuBarState::currentLapMsAt(
+                         MenuBarState::storeValues(snap), now)
+                         == -1,
+              "timer publishes no laps, current lap is -1");
+        // Junk laps (beyond elapsed, out of order, negative)
+        // are dropped, never published as real.
+        QVariantMap junk = stopwatch(false, 60000, 0);
+        junk[QStringLiteral("laps")] = QVariantList{
+            QVariantMap{{QStringLiteral("lap"), 999999.0},
+                        {QStringLiteral("total"), 999999.0}},
+            QVariantMap{{QStringLiteral("lap"), -5.0},
+                        {QStringLiteral("total"), 50000.0}},
+            QVariantMap{{QStringLiteral("lap"), 20000.0},
+                        {QStringLiteral("total"), 20000.0}},
+            QVariantMap{{QStringLiteral("lap"), 10000.0},
+                        {QStringLiteral("total"), 30000.0}}};
+        snap = MenuBarState::snapshot(junk, {}, now);
+        check(snap.lapCount == 1 && snap.lastLapMs == 20000
+                  && snap.lapsTotalMs == 20000,
+              "junk laps dropped by consistency rules");
+    }
+
     // publish(): writes the shared store once, then no churn
     // for a ticking running state; a state change writes again.
     QTemporaryDir dir;
@@ -158,6 +221,29 @@ int main(int argc, char** argv) {
         now + 60000);
     check(!MenuBarState::publish(later),
           "ticking running state does not rewrite the store");
+    // A lap press while the stopwatch runs is a semantic
+    // change even though the ticking text is anchor-derived.
+    {
+        QVariantMap swRun = stopwatch(true, 0, now - 90000);
+        auto swSnap = MenuBarState::snapshot(swRun, {}, now);
+        check(MenuBarState::publish(swSnap),
+              "running stopwatch publishes");
+        swRun[QStringLiteral("laps")] = QVariantList{
+            QVariantMap{{QStringLiteral("lap"), 65000.0},
+                        {QStringLiteral("total"), 65000.0}}};
+        auto lapSnap = MenuBarState::snapshot(swRun, {},
+                                              now + 1000);
+        check(MenuBarState::publish(lapSnap)
+                  && shared.value(
+                             QStringLiteral(
+                                 "clock/menuBarLapCount"))
+                             .toInt() == 1,
+              "lap press republishes while running");
+        auto tickSnap = MenuBarState::snapshot(swRun, {},
+                                               now + 2000);
+        check(!MenuBarState::publish(tickSnap),
+              "plain tick after a lap does not churn");
+    }
     auto done = MenuBarState::snapshot(
         {}, timer(false, true, 300, 0, now + 300000,
                   QStringLiteral("Tea")),

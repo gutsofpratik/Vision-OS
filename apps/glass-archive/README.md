@@ -285,3 +285,18 @@ without zstd fails the job with tar's own error). The format
 picker in QML does not offer it yet — typing the extension
 works. Verified: tests/run-create-test.sh (tar.zst in the
 same-folder format matrix + isArchivePath checks).
+
+tar.lz4/lzma (Dec 19, 2026, app-depth chunk): .tar.lz4/.tlz4
+and .tar.lzma are recognised archives (isArchivePath,
+formatOf); list/extract/verify ride tar auto-detection,
+create uses the --lz4/--lzma filters like --zstd, and the
+unknown-extension message names them. Packaging depends now
+include zstd + lz4 (lzma rides xz) so the filters exist on
+the installed system. The format picker in QML does not
+offer them yet — typing the extension works. Verified:
+tests/run-create-test.sh ALL PASS (tar.lzma in the
+same-folder format matrix with relative entries, lz4/lzma
+recognition, unknown-extension message); the sandbox has
+no lz4 program, so tar.lz4 create is proven only to fail
+honestly with nothing half-written kept — the round-trip
+case in the harness runs where lz4 is installed.

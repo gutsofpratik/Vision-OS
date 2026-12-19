@@ -214,3 +214,22 @@ Up/Down keys), separate from mute so unmuting returns to the
 chosen level; the mute glyph also shows at zero volume.
 Still missing: burst interval ladder cap, trim/export of
 recordings, filmstrip poster frames.
+
+Viewer volume persistence + burst ladder (Dec 19, 2026,
+app-depth chunk): the "burst interval ladder cap" gap
+closes — the ladder is now Fastest/0.5s/1s/2s/5s/10s
+(src/burst.h snap/cycle/labels/wait, panel segmented +
+Shift+B cycle extended). Viewer volume and mute persist
+across launches in the backend (QSettings
+camera/viewerVolume + camera/viewerMuted, like
+videoQuality/videoFormat; clamp/NaN rule in src/videoplay.h)
+and the QML binds to Camera.viewerVolume/viewerMuted —
+mute stays separate from the level, raising the level
+unmutes. Verified: tests/run-burst-test.sh BURST TEST OK,
+tests/run-videorec-test.sh ALL PASS (28 rule checks incl.
+volume clamp); backend persistence cases are in the
+videorec harness but compile only with QtMultimedia dev
+files, absent in this sandbox, so relaunch persistence is
+code-reviewed, not yet run — Arch build proves it. Still
+missing: trim/export of recordings, filmstrip poster
+frames.

@@ -200,6 +200,25 @@ public:
         int row, const QString& tag, int id, int perms);
     Q_INVOKABLE bool removeDefaultAclEntryForRow(
         int row, const QString& tag, int id);
+    // Apply to enclosed items (Finder grammar): every item
+    // inside this folder takes the folder's access ACL (the
+    // mode-implied base ACL when no xattr exists), and every
+    // subfolder also takes the folder's default ACL — or
+    // loses its own when this folder has none, so enclosed
+    // items match the folder. Plain files never gain Execute
+    // (capital-X rule, src/permissions.*). Aliases are never
+    // followed or rewritten and items the user does not own
+    // are skipped; both are counted, and per-item failures
+    // are collected with their exact OS error. Synchronous;
+    // applyEnclosedProgress reports progress as it goes.
+    // Returns {applied, folders, files, skippedSymlinks,
+    // skippedNotOwned, failed, total, refusals:[{path,
+    // reason}], summary}; the summary is also emitted as a
+    // notice, or an error when anything failed. The folder
+    // itself is not changed. Refused (empty map + error) for
+    // files, aliases and folders the user does not own.
+    Q_INVOKABLE QVariantMap applyPermissionsToEnclosedForRow(
+        int row);
     Q_INVOKABLE QString previewText(const QString& path) const;
     Q_INVOKABLE QString selectionSummary(const QVariantList& rows) const;
     Q_INVOKABLE QStringList pathParts() const; // alternating label,path
@@ -279,6 +298,10 @@ signals:
     // selection and inspector stay on the same files.
     void entriesWillReorder();
     void entriesReordered();
+    // Recursive apply-to-enclosed progress (done of total
+    // enclosed items seen, with the status words to show).
+    void applyEnclosedProgress(int done, int total,
+                               const QString& text);
 private:
     // Shared ACL edit path: op "add"/"set"/"remove" over the
     // access ACL (defaultAcl=false) or a folder's default ACL,

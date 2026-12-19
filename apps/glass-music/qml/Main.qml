@@ -24,9 +24,10 @@ import GlassMusic
 // untagged tracks stay out of those views and the empty state says where tags come from.
 // Tags are editable (right-click a track, Edit Tags): the sheet
 // shows the file's embedded values -- never the filename/folder
-// fallback -- and saving rewrites ID3v2 / FLAC Vorbis comments
-// atomically in the backend, preserving everything not edited;
-// MP4/Ogg/WAV are read-only and the sheet states why.
+// fallback -- and saving rewrites ID3v2 / FLAC / Ogg Vorbis+Opus
+// comments and WAV id3 chunks atomically in the backend,
+// preserving everything not edited; MP4 is read-only and the
+// sheet states why.
 // The library scan runs off the UI thread: the sidebar shows a
 // running count (no invented percentage -- the total is unknown
 // until the walk ends) with a cancel button; cancelling keeps the
