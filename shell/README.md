@@ -40,9 +40,9 @@ QSettings `ShellPrefs`; weather reads glass-weather's saved
 snapshot — selected place, nickname-aware, its °C/°F pref, labelled
 "as of" its updated stamp, never presented as live and never
 invented, click opens Weather; battery only when present).
-Dependency outside `shell/`: `glass-files` must honour its argv
-(`trash://` or a folder path) for the Dock stacks to land on the
-right location; the shell passes it, Files currently ignores argv.
+Dependency outside `shell/`: `glass-files` honours its argv
+(`trash://` or a folder path), so the Dock stacks land on the
+right location.
 
 Notifications D-Bus: `src/notificationserver.cpp` is a real
 `org.freedesktop.Notifications` server (adaptor: Notify incl. replaces_id,
@@ -60,7 +60,8 @@ top-right surfaces is Arch-only and still untested on a compositor.
 Search grammar: `>` actions, `a:` apps, `f:` files (bounded filename walk
 of the user's document folders, no content index claimed), `c:` controls &
 settings panes, `=` calculator (recursive-descent parser, never `eval`;
-Enter copies the result). No prefix mixes apps/settings/actions/files and
+Enter copies the result; postfix % takes macOS percent context —
+`200 + 10%` = 220 — while `(10%)` or `2*10%` stay a plain /100). No prefix mixes apps/settings/actions/files and
 detects expressions. Hinglish synonyms map to real targets: `awaz` →
 Sound settings, `tasveer` → Photos, `hisaab` → Calculator, `roshni` →
 Display. Settings rows launch the Settings app — pane deep-linking is not
