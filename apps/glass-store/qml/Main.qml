@@ -162,7 +162,13 @@ GlassWindow {
         Text { anchors.centerIn: parent
                visible: iconImg.status !== Image.Ready
                text: parent.name.length > 0 ? parent.name.charAt(0).toUpperCase() : ""
-               color: "white"; font.family: Theme.font
+               // Pale gradient pairs (orange/yellow, cyan/green)
+               // wash a white letter out; dark ink there.
+               color: (appTile.pair[1] === "#ffd60a"
+                       || appTile.pair[0] === "#64d2ff"
+                       || appTile.pair[1] === "#64d2ff")
+                      ? "#1c1c20" : "white"
+               font.family: Theme.font
                style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.35)
                font.pixelSize: Theme.title2; font.weight: Font.Bold }
         Image { id: iconImg; anchors.fill: parent; anchors.margins: 3
@@ -188,7 +194,7 @@ GlassWindow {
                : pillArea.containsMouse ? Theme.capsuleHover
                : Theme.capsule
         Text { id: pillText; anchors.centerIn: parent; text: parent.label
-               color: parent.enabled ? Theme.accent : Theme.disabledText
+               color: parent.enabled ? Theme.accentText : Theme.disabledText
                font.family: Theme.font
                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
         scale: pillArea.pressed && enabled && !Theme.reduceMotion
@@ -365,7 +371,7 @@ GlassWindow {
                     { id: "installed", label: qsTr("Installed"), icon: "check" },
                     { id: "system", label: qsTr("System Update"), icon: "refresh" },
                     { id: "sources", label: qsTr("Sources"), icon: "globe" },
-                    { id: "compat", label: qsTr("Compatibility"), icon: "info" } ]
+                    { id: "compat", label: qsTr("Compatibility"), icon: "shield" } ]
                 delegate: SidebarItem { id: quietItem; required property var modelData
                     label: quietItem.modelData.label
                     icon: quietItem.modelData.icon
@@ -380,7 +386,10 @@ GlassWindow {
                         if (quietItem.modelData.id === "system") Store.checkSystemUpdates()
                     } } }
             Item { width: parent.width
-                   height: Math.max(8, parent.height - 524) }
+                   // Fixed rows + spacing + account row total
+                   // 528: 524 overflowed the column by 4px at
+                   // minimum height, clipping the account row.
+                   height: Math.max(8, parent.height - 528) }
             Rectangle { width: parent.width - 16; x: 8; height: 1
                         color: Theme.separator }
             Item { width: 1; height: 6 }
@@ -405,7 +414,8 @@ GlassWindow {
                     Text { text: qsTr("No account — installs stay on this device")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; width: 150
-                           wrapMode: Text.Wrap } } }
+                           wrapMode: Text.Wrap; maximumLineCount: 2
+                           elide: Text.ElideRight } } }
         }
     }
 
@@ -626,7 +636,7 @@ GlassWindow {
                                         anchors.horizontalCenterOffset: -14
                                         anchors.verticalCenterOffset: -14 } }
                         Column { x: 24; y: 24; width: parent.width - 150; spacing: 6
-                            Text { text: qsTr("CREATE"); color: Theme.accent
+                            Text { text: qsTr("CREATE"); color: Theme.accentText
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead
                                    font.weight: Font.Bold; font.letterSpacing: 1.4 }
@@ -672,13 +682,13 @@ GlassWindow {
                             gradient: Gradient { orientation: Gradient.Horizontal
                                 GradientStop { position: 0; color: "#0a84ff" }
                                 GradientStop { position: 1; color: "#30d158" } }
-                            GlassIcon { name: "info"; width: 40; height: 40
+                            GlassIcon { name: "shield"; width: 40; height: 40
                                         color: "white"
                                         anchors.centerIn: parent
                                         anchors.horizontalCenterOffset: -14
                                         anchors.verticalCenterOffset: -14 } }
                         Column { x: 24; y: 24; width: parent.width - 150; spacing: 6
-                            Text { text: qsTr("COMPATIBILITY"); color: Theme.accent
+                            Text { text: qsTr("COMPATIBILITY"); color: Theme.accentText
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead
                                    font.weight: Font.Bold; font.letterSpacing: 1.4 }

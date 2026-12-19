@@ -786,8 +786,11 @@ GlassWindow {
                             Keys.onReturnPressed: win.ink = swatch.modelData.hex
                             Keys.onEnterPressed: win.ink = swatch.modelData.hex
                             border.width: swatch.activeFocus ? 3 : 1
+                            // White ink vanishes on the light
+                            // capsule, black ink on the dark one:
+                            // muted border keeps both readable.
                             border.color: swatch.activeFocus
-                                          ? Theme.accent : Theme.hairline
+                                          ? Theme.accent : Theme.muted
                             scale: swatchArea.containsMouse
                                    && !Theme.reduceMotion ? 1.18
                                    : (win.ink === swatch.modelData.hex ? 1.1 : 1)

@@ -620,7 +620,9 @@ GlassWindow {
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.popoverInMs
             easing.type: Easing.OutCubic } }
-        anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 6
+        // Below the sidebar search field it belongs to (field
+        // ends at y=88); toolbar+6 covered the field itself.
+        anchors.top: parent.top; anchors.topMargin: 94
         anchors.left: parent.left; anchors.leftMargin: 20
         width: 340; radius: 14; color: Theme.glassStrong
         implicitHeight: Math.min(searchCol.implicitHeight + 12,
@@ -903,8 +905,15 @@ GlassWindow {
                                              placeCard.modelData.pinned
                                              ? 28 : 12
                                          anchors.verticalCenter: parent.verticalCenter
-                                         width: placeCard.modelData.pinned
-                                                ? 102 : 118
+                                         // Bound by temp column:
+                                         // fixed width slid under
+                                         // H:/L: on cold days.
+                                         width: Math.max(64, Math.min(
+                                             placeCard.modelData.pinned
+                                                 ? 102 : 118,
+                                             parent.width - tempCol.width
+                                                 - (placeCard.modelData.pinned
+                                                    ? 52 : 36)))
                                          spacing: 2
                                     Text { text: win.displayName(placeCard.modelData)
                                            width: parent.width
@@ -937,7 +946,8 @@ GlassWindow {
                                                  + (placeCard.modelData.stale
                                                         ? qsTr(" · stale") : "")
                                                : qsTr("No forecast yet")) } }
-                                Column { anchors.right: parent.right
+                                Column { id: tempCol
+                                         anchors.right: parent.right
                                          anchors.rightMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter
                                          spacing: 0
@@ -1539,6 +1549,10 @@ GlassWindow {
                                     GradientStop { position: 1; color: "#e5484d" } }
                                 Rectangle { visible: win.hasData && win.place.aqi !== undefined
                                     width: 9; height: 9; radius: 4.5; color: "white"
+                                    // White dot on the yellow
+                                    // segment needs an outline.
+                                    border.width: 1
+                                    border.color: Qt.rgba(0, 0, 0, 0.4)
                                     y: -2
                                     x: win.hasData && win.place.aqi !== undefined
                                         ? Math.min(parent.width - 9,
@@ -2008,14 +2022,21 @@ GlassWindow {
                                     color: Qt.rgba(0,0,0,0.25)
                                     Rectangle { height: parent.height
                                         radius: 2.5
-                                        x: (dayRow.modelData.lo - win.weekLo)
-                                           / (win.weekHi - win.weekLo)
-                                           * parent.width
-                                        width: Math.max(8,
+                                        // Clamp inside the track: the
+                                        // 8px minimum spilled past
+                                        // the right end (into the
+                                        // high-temp text) on narrow
+                                        // ranges near the week high.
+                                        x: Math.min(parent.width - 8,
+                                            (dayRow.modelData.lo - win.weekLo)
+                                            / (win.weekHi - win.weekLo)
+                                            * parent.width)
+                                        width: Math.min(parent.width - x,
+                                            Math.max(8,
                                             (dayRow.modelData.hi
                                              - dayRow.modelData.lo)
                                             / (win.weekHi - win.weekLo)
-                                            * parent.width)
+                                            * parent.width))
                                         Behavior on x { NumberAnimation {
                                             duration: Theme.springMs
                                             easing.type: Easing.OutCubic } }

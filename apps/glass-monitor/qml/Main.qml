@@ -303,7 +303,7 @@ GlassWindow {
                horizontalAlignment: Text.AlignRight
                text: parent.value; color: Theme.text
                font.family: Theme.monoFont
-               font.pixelSize: parent.strong ? Theme.title3 : Theme.subhead
+               font.pixelSize: parent.strong ? Theme.title3 : Theme.callout
                font.weight: parent.strong ? Font.DemiBold : Font.Normal }
     }
 
@@ -359,7 +359,7 @@ GlassWindow {
                                   enabled: win.selectedPid > 0 && win.tab !== "network"
                                   onClicked: { win.inspector = Mon.processInfo(win.selectedPid)
                                                inspectorSheet.open() } }
-                GlassIconButton { icon: "x"; label: qsTr("Quit Process")
+                GlassIconButton { icon: "power"; label: qsTr("Quit Process")
                                   enabled: win.selectedPid > 0 && win.tab !== "network"
                                   onClicked: { quitAlert.force = false
                                                quitAlert.open() } }
@@ -518,6 +518,7 @@ GlassWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     width: stateText.implicitWidth + 22; height: 24
                     radius: height / 2; color: Theme.grouped
+                    border.color: Theme.hairline; border.width: 1
                     Text { id: stateText; anchors.centerIn: parent
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.callout
@@ -526,6 +527,7 @@ GlassWindow {
                               ? (win.inspector.state || "—") : "—" } } }
             Rectangle { width: parent.width; radius: Theme.radiusMedia
                 color: Theme.grouped
+                border.color: Theme.hairline; border.width: 1
                 height: inspCol.implicitHeight + 8
                 Column { id: inspCol; width: parent.width
                     anchors.verticalCenter: parent.verticalCenter
@@ -628,6 +630,7 @@ GlassWindow {
             Rectangle { width: parent.width; height: 300
                         radius: Theme.radiusMedia
                         color: Theme.grouped; clip: true
+                        border.color: Theme.hairline; border.width: 1
                 ListView { id: sampleList; anchors.fill: parent
                            anchors.margins: 6; clip: true
                            boundsBehavior: Flickable.StopAtBounds
@@ -654,7 +657,7 @@ GlassWindow {
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: win.stateWord(srow.modelData.state)
                                    color: srow.modelData.state === "R"
-                                          ? Theme.accent : Theme.muted
+                                          ? Theme.accentText : Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.callout
                                    font.weight: srow.modelData.state === "R"
@@ -994,8 +997,10 @@ GlassWindow {
                                     Rectangle { anchors.bottom: parent.bottom
                                                 width: parent.width; radius: 2
                                                 color: Theme.accent
-                                                height: Math.max(2, parent.height
-                                                    * Math.min(1, coreBar.modelData.percent / 100))
+                                                height: coreBar.modelData.percent > 0
+                                                    ? Math.max(2, parent.height
+                                                      * Math.min(1, coreBar.modelData.percent / 100))
+                                                    : 0
                                                 Behavior on height {
                                                     NumberAnimation {
                                                         duration: Theme.springMs
@@ -1090,11 +1095,16 @@ GlassWindow {
                         delegate: Column { id: volRow; required property var modelData
                             width: 262; spacing: 4
                             Row { width: parent.width; spacing: 8
-                                Text { text: volRow.modelData.mount; color: Theme.text
+                                Text { id: volMount
+                                       text: volRow.modelData.mount; color: Theme.text
+                                       width: Math.min(implicitWidth, 104)
+                                       elide: Text.ElideMiddle
                                        font.family: Theme.font
                                        font.pixelSize: Theme.callout
                                        font.weight: Font.DemiBold }
-                                Text { text: qsTr("%1 of %2 · %3 free")
+                                Text { width: parent.width - volMount.width - 8
+                                       elide: Text.ElideRight
+                                       text: qsTr("%1 of %2 · %3 free")
                                             .arg(volRow.modelData.used)
                                             .arg(volRow.modelData.total)
                                             .arg(volRow.modelData.avail)

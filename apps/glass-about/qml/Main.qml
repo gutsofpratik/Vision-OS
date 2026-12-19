@@ -48,6 +48,10 @@ GlassWindow {
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
     }
+    // Theme.danger as small text is ~3.6:1 on the light body;
+    // this darker step clears 4.5:1 (dark keeps the token).
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
     property bool copied: false
     property string saveStatus: ""
     property bool saveFailed: false
@@ -124,7 +128,9 @@ GlassWindow {
             Behavior on rotation { NumberAnimation {
                 duration: Theme.springMs; easing.type: Easing.OutCubic } }
             name: gb.glyph
-            color: gb.selected ? Theme.accent : Theme.text }
+            // Accent glyph on the accent-tint selection wash is
+            // low-contrast (worst with a light user accent).
+            color: Theme.text }
         MouseArea { id: gbArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: { gb.forceActiveFocus(); gb.clicked() } }
         Accessible.role: Accessible.Button; Accessible.name: gb.label
@@ -158,9 +164,7 @@ GlassWindow {
             easing.type: Easing.OutCubic } }
         // White on a light user accent (yellow/orange) is unreadable;
         // pick the foreground by accent luminance, as Calendar does.
-        readonly property color selectedFg:
-            (0.299 * Theme.accent.r + 0.587 * Theme.accent.g
-             + 0.114 * Theme.accent.b) > 0.62 ? "#1c1c20" : "white"
+        readonly property color selectedFg: Theme.accentInk
         color: tr.selected ? Theme.accent
              : (trArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -249,7 +253,7 @@ GlassWindow {
            x: sidebar.x + sidebar.width + 8; y: 0
            width: parent.width - x; height: parent.height
         Row { id: titleRow
-              anchors.top: parent.top; anchors.topMargin: 20
+              anchors.top: parent.top; anchors.topMargin: 16
               anchors.left: parent.left; anchors.leftMargin: Theme.pageMargin
               anchors.right: parent.right
               anchors.rightMargin: actionGroup.width + 28
@@ -258,9 +262,9 @@ GlassWindow {
                    elide: Text.ElideRight
                    width: Math.max(0, Math.min(implicitWidth,
                                    parent.width - byline.width - 12))
-                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold }
-            Text { id: byline; topPadding: 1
+            Text { id: byline; topPadding: 3
                    elide: Text.ElideRight
                    width: Math.min(implicitWidth,
                                    Math.max(0, parent.width - 72))
@@ -285,7 +289,7 @@ GlassWindow {
                text: win.saveStatus.length > 0 ? win.saveStatus
                                                : qsTr("Report copied")
                color: win.saveFailed && win.saveStatus.length > 0
-                      ? Theme.danger : Theme.accent
+                      ? win.dangerText : Theme.accentText
                elide: Text.ElideMiddle
                horizontalAlignment: Text.AlignRight
                font.family: Theme.font; font.pixelSize: Theme.callout
@@ -337,7 +341,8 @@ GlassWindow {
                         Text { width: parent.width - 180
                                text: kv.modelData.value
                                color: Theme.text; font.family: Theme.font
-                               font.pixelSize: Theme.callout; wrapMode: Text.Wrap } } }
+                               font.pixelSize: Theme.callout; wrapMode: Text.Wrap
+                               lineHeight: Theme.lineHeightBody } } }
                 Text { visible: !win.currentNode
                                 || win.currentNode.rows.length === 0
                        width: parent.width; wrapMode: Text.Wrap
@@ -395,6 +400,7 @@ GlassWindow {
                                         duration: Theme.springMs
                                         easing.type: Easing.OutCubic } } } } } } }
                 Text { width: parent.width; wrapMode: Text.Wrap
+                       topPadding: Theme.space10
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.subhead
                        text: qsTr("Serial numbers and network addresses are never collected.") } } }
@@ -414,20 +420,20 @@ GlassWindow {
                     color: Theme.muted }
                 Text { text: About.deviceName; color: Theme.muted
                        elide: Text.ElideRight
-                       width: Math.min(implicitWidth, 180)
+                       width: Math.min(implicitWidth, 120)
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 GlassIcon { name: "chevron-right"; width: 11; height: 11
                        color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { id: crumbCategory
-                       width: Math.min(implicitWidth, 180)
+                       width: Math.min(implicitWidth, 140)
                        elide: Text.ElideRight
                        text: win.category ? win.category.name : ""
                        color: win.childName.length === 0 ? Theme.text
                              : (crumbArea.containsMouse
                                 || crumbCategory.activeFocus
-                                ? Theme.accent : Theme.muted)
+                                ? Theme.accentText : Theme.muted)
                        Behavior on color { ColorAnimation {
                            duration: Theme.hoverMs } }
                        font.family: Theme.font; font.pixelSize: Theme.callout
@@ -455,7 +461,7 @@ GlassWindow {
                        color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { visible: win.childName.length > 0
-                       width: Math.min(implicitWidth, 220)
+                       width: Math.min(implicitWidth, 170)
                        elide: Text.ElideRight
                        text: win.childName; color: Theme.text
                        font.family: Theme.font; font.pixelSize: Theme.callout

@@ -448,7 +448,14 @@ GlassWindow {
     }
 
     // ---- Fired alarm / timer banner --------------------------------------
-    GlassPanel {
+    Rectangle { z: 4; visible: win.banner.length > 0
+        anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 18
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: bannerPanel.width; height: bannerPanel.height
+        radius: bannerPanel.radius; color: Theme.shadowSoft
+        opacity: bannerPanel.opacity; scale: bannerPanel.scale
+        transformOrigin: Item.Top }
+    GlassPanel { id: bannerPanel
         z: 5
         anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 12
         anchors.horizontalCenter: parent.horizontalCenter
@@ -624,9 +631,10 @@ GlassWindow {
                                         anchors.rightMargin: 20
                                         height: 1; color: Theme.separator } } }
                     Text { visible: Clock.zones.length === 0
-                           anchors.horizontalCenter: parent.horizontalCenter
-                           topPadding: 18
-                           text: qsTr("Tap + to add a city")
+                           width: parent.width
+                           horizontalAlignment: Text.AlignHCenter
+                           topPadding: 28; lineHeight: 1.4
+                           text: qsTr("No cities yet\nTap + to add a city")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } } }
         }
@@ -637,7 +645,14 @@ GlassWindow {
                    enabled: win.addCityOpen || win.editorOpen
                    onActivated: { win.addCityOpen = false
                                   win.editorOpen = false } }
-        GlassPanel { visible: win.addCityOpen; z: 70
+        Rectangle { visible: win.addCityOpen; z: 69
+            anchors.top: parent.top; anchors.topMargin: 16
+            anchors.right: parent.right; anchors.rightMargin: 16
+            width: addCityPanel.width; height: addCityPanel.height
+            radius: Theme.radiusPopover; color: Theme.shadowSoft
+            opacity: addCityPanel.opacity; scale: addCityPanel.scale
+            transformOrigin: Item.TopRight }
+        GlassPanel { id: addCityPanel; visible: win.addCityOpen; z: 70
             anchors.top: parent.top; anchors.topMargin: 10
             anchors.right: parent.right; anchors.rightMargin: 16
             width: 380; radius: Theme.radiusPopover; color: Theme.panelColor
@@ -749,7 +764,8 @@ GlassWindow {
             GlassPanel {
                 id: sleepCard
                 width: parent.width; radius: Theme.radiusCard
-                color: Theme.grouped; border.width: 0
+                color: Theme.grouped
+                border.color: Theme.hairline; border.width: 1
                 height: sleepCol.implicitHeight + 24
                 Column { id: sleepCol
                     anchors.left: parent.left; anchors.right: parent.right
@@ -822,7 +838,7 @@ GlassWindow {
                                 Text { anchors.centerIn: parent
                                        text: win.dayShort[parent.index]
                                        color: win.sleepDayOn(parent.index)
-                                           ? "white" : Theme.muted
+                                           ? Theme.accentInk : Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        font.bold: win.sleepDayOn(parent.index) }
@@ -833,7 +849,7 @@ GlassWindow {
                                     visible: win.sleepDayMode(parent.index + 1)
                                                  !== "default"
                                     color: win.sleepDayOn(parent.index)
-                                               ? "white" : Theme.accent }
+                                               ? Theme.accentInk : Theme.accent }
                                 MouseArea { id: sleepDayArea
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: win.toggleSleepDay(parent.index) }
@@ -884,7 +900,7 @@ GlassWindow {
                                 Text { anchors.centerIn: parent
                                        text: win.dayNames[parent.index]
                                        color: win.sleepEditDay === parent.day
-                                                  ? "white"
+                                                  ? Theme.accentInk
                                                   : parent.dayMode === "off"
                                                         ? Theme.muted
                                                         : Theme.text
@@ -899,7 +915,7 @@ GlassWindow {
                                        anchors.top: parent.top
                                        anchors.topMargin: 5
                                        color: win.sleepEditDay === parent.day
-                                                  ? "white" : Theme.accent }
+                                                  ? Theme.accentInk : Theme.accent }
                                 GlassIcon { visible: parent.dayMode === "off"
                                        name: "x"; width: 9; height: 9
                                        anchors.right: parent.right
@@ -907,7 +923,7 @@ GlassWindow {
                                        anchors.top: parent.top
                                        anchors.topMargin: 4
                                        color: win.sleepEditDay === parent.day
-                                                  ? "white" : Theme.muted }
+                                                  ? Theme.accentInk : Theme.muted }
                                 MouseArea { id: sleepEditArea
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: win.selectSleepDay(parent.day) }
@@ -1032,6 +1048,15 @@ GlassWindow {
                                 Clock.saveSleepFocus(v) } } } }
             }
 
+            Rectangle { parent: win.contentItem; z: 69
+                visible: win.editorOpen
+                anchors.top: parent.top
+                anchors.topMargin: Theme.toolbarHeight + 16
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: alarmEditor.width; height: alarmEditor.height
+                radius: Theme.radiusPopover; color: Theme.shadowSoft
+                opacity: alarmEditor.opacity; scale: alarmEditor.scale
+                transformOrigin: Item.Top }
             GlassPanel {
                 id: alarmEditor
                 parent: win.contentItem; z: 70
@@ -1096,7 +1121,7 @@ GlassWindow {
                                 Text { anchors.centerIn: parent
                                        text: win.dayShort[parent.index]
                                        color: win.editDays[parent.index]
-                                           ? "white" : Theme.muted
+                                           ? Theme.accentInk : Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        font.bold: win.editDays[parent.index] }
@@ -1165,7 +1190,8 @@ GlassWindow {
             GlassPanel {
                 visible: Clock.alarms.length > 0
                 width: parent.width; radius: Theme.radiusCard
-                color: Theme.grouped; border.width: 0
+                color: Theme.grouped
+                border.color: Theme.hairline; border.width: 1
                 height: Math.max(96, parent.height - alarmFooter.height
                              - sleepCard.height - 84)
                 Flickable { anchors.fill: parent; clip: true
@@ -1325,7 +1351,8 @@ GlassWindow {
                 Row { width: parent.width; spacing: 6
                     Rectangle { width: 7; height: 7; radius: 3.5
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: Clock.daemonRunning ? win.success : Theme.muted }
+                                color: Clock.daemonRunning ? win.success
+                                       : (Theme.dark ? "#ff9f0a" : "#b25e00") }
                     Text { width: parent.width - 13; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font; font.pixelSize: 11
                            text: (Clock.daemonRunning
@@ -1449,7 +1476,7 @@ GlassWindow {
                             border.color: Theme.accent
                             border.width: swBtn.activeFocus ? 2 : 0
                             readonly property color base:
-                                win.swRunning ? win.dangerText : win.startGreen
+                                win.swRunning ? "#c62f35" : win.startGreen
                             color: swArea.pressed ? Qt.darker(base, 1.25)
                                  : swArea.containsMouse
                                    ? Qt.darker(base, 1.1) : base
@@ -1503,7 +1530,7 @@ GlassWindow {
                     validator: IntValidator { bottom: 0; top: 99 }
                     horizontalAlignment: TextInput.AlignRight
                     verticalAlignment: TextInput.AlignVCenter
-                    color: activeFocus ? Theme.accent : Theme.text
+                    color: activeFocus ? Theme.accentText : Theme.text
                     selectionColor: Theme.selection
                     selectedTextColor: Theme.text
                     font.family: Theme.font
@@ -1511,7 +1538,16 @@ GlassWindow {
                     font.features: { "tnum": 1 }
                     text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 3600))
                     enabled: !win.timerRunning
-                    onEditingFinished: win.applyTimerFields() }
+                    onEditingFinished: win.applyTimerFields()
+                    Rectangle { anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 12
+                        height: parent.activeFocus ? 2 : 1
+                        radius: height / 2
+                        color: parent.activeFocus ? Theme.accent
+                             : win.timerRunning ? "transparent"
+                                                : Theme.separator } }
                 Text { width: 36; height: 84; text: ":"
                        horizontalAlignment: TextInput.AlignHCenter
                        verticalAlignment: TextInput.AlignVCenter
@@ -1524,7 +1560,7 @@ GlassWindow {
                     validator: IntValidator { bottom: 0; top: 59 }
                     horizontalAlignment: TextInput.AlignHCenter
                     verticalAlignment: TextInput.AlignVCenter
-                    color: activeFocus ? Theme.accent : Theme.text
+                    color: activeFocus ? Theme.accentText : Theme.text
                     selectionColor: Theme.selection
                     selectedTextColor: Theme.text
                     font.family: Theme.font
@@ -1532,7 +1568,16 @@ GlassWindow {
                     font.features: { "tnum": 1 }
                     text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 60) % 60)
                     enabled: !win.timerRunning
-                    onEditingFinished: win.applyTimerFields() }
+                    onEditingFinished: win.applyTimerFields()
+                    Rectangle { anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 12
+                        height: parent.activeFocus ? 2 : 1
+                        radius: height / 2
+                        color: parent.activeFocus ? Theme.accent
+                             : win.timerRunning ? "transparent"
+                                                : Theme.separator } }
                 Text { width: 36; height: 84; text: ":"
                        horizontalAlignment: TextInput.AlignHCenter
                        verticalAlignment: TextInput.AlignVCenter
@@ -1545,7 +1590,7 @@ GlassWindow {
                     validator: IntValidator { bottom: 0; top: 59 }
                     horizontalAlignment: TextInput.AlignLeft
                     verticalAlignment: TextInput.AlignVCenter
-                    color: activeFocus ? Theme.accent : Theme.text
+                    color: activeFocus ? Theme.accentText : Theme.text
                     selectionColor: Theme.selection
                     selectedTextColor: Theme.text
                     font.family: Theme.font
@@ -1553,7 +1598,16 @@ GlassWindow {
                     font.features: { "tnum": 1 }
                     text: win.pad2(Math.ceil(win.timerRemainingMs / 1000) % 60)
                     enabled: !win.timerRunning
-                    onEditingFinished: win.applyTimerFields() } }
+                    onEditingFinished: win.applyTimerFields()
+                    Rectangle { anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 12
+                        height: parent.activeFocus ? 2 : 1
+                        radius: height / 2
+                        color: parent.activeFocus ? Theme.accent
+                             : win.timerRunning ? "transparent"
+                                                : Theme.separator } } }
             Column { anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        width: Math.min(implicitWidth, 420)
@@ -1617,6 +1671,8 @@ GlassWindow {
                                : presetArea.containsMouse ? Theme.capsuleHover
                                                           : Theme.capsule
                         border.color: presetChip.activeFocus
+                                      || win.timerTotal
+                                         === presetChip.modelData * 60
                                       ? Theme.accent : Theme.hairline
                         border.width: presetChip.activeFocus ? 2 : 1
                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -1626,7 +1682,10 @@ GlassWindow {
                                color: win.timerRunning
                                       ? Theme.disabledText : Theme.text
                                font.family: Theme.font
-                               font.pixelSize: Theme.callout }
+                               font.pixelSize: Theme.callout
+                               font.weight: win.timerTotal
+                                            === presetChip.modelData * 60
+                                            ? Font.DemiBold : Font.Normal }
                         MouseArea { id: presetArea; anchors.fill: parent
                             hoverEnabled: true
                             enabled: !win.timerRunning
@@ -1660,7 +1719,7 @@ GlassWindow {
                            anchors.verticalCenter: parent.verticalCenter }
                     Text { id: clearRecents; text: qsTr("Clear")
                            color: win.timerRunning ? Theme.disabledText
-                                                   : Theme.accent
+                                                   : Theme.accentText
                            activeFocusOnTab: !win.timerRunning
                            Keys.onSpacePressed: Clock.clearTimerRecents()
                            Keys.onReturnPressed: Clock.clearTimerRecents()

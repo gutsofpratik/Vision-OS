@@ -674,7 +674,7 @@ GlassWindow {
                elide: Text.ElideRight
                anchors.verticalCenter: parent.verticalCenter
                text: sr.label
-               color: sr.selected ? Theme.accent : Theme.text
+               color: sr.selected ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: sr.selected ? Font.DemiBold : Font.Normal }
         Text { id: badgeText
@@ -716,7 +716,7 @@ GlassWindow {
                width: Math.min(implicitWidth, 196)
                elide: Text.ElideRight
                text: chip.label
-               color: chip.chosen ? Theme.accent : Theme.text
+               color: chip.chosen ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: chip.chosen ? Font.DemiBold : Font.Normal }
         MouseArea { id: chipArea; anchors.fill: parent
@@ -772,6 +772,12 @@ GlassWindow {
         // ================= Floating sidebar =================
         Item {
             width: Theme.sidebarWidth + 16; height: parent.height
+            // Floating sidebar shadow (Store/Text/Weather pattern).
+            Rectangle { anchors.fill: parent; anchors.margins: 6
+                        anchors.topMargin: 12; anchors.bottomMargin: 2
+                        radius: Theme.radiusCard + 2
+                        color: Theme.shadowSoft
+                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.implicitHeight + 24
@@ -1389,7 +1395,7 @@ GlassWindow {
                              + (quickPreview.parsed.summary.length > 0
                                 ? " · " + quickPreview.parsed.summary : "")
                        color: quickPreview.parsed.title.length === 0
-                           ? Theme.danger : Theme.accent
+                           ? Theme.danger : Theme.accentText
                        font.family: Theme.font
                        font.pixelSize: Theme.callout } }
             Rectangle { anchors.left: parent.left
@@ -1399,14 +1405,22 @@ GlassWindow {
                         height: 1; color: Theme.separator }
 
             Item { width: parent.width
-                   height: parent.height - 72 - 45 - quickPreview.height
+                   // Column topPadding (toolbar) + header 72 +
+                   // quick-add 44 + separator 1 must all come off,
+                   // or the list bottom and the error line sit
+                   // 52px below the window and the empty state
+                   // centres visibly low.
+                   height: parent.height - Theme.toolbarHeight - 72 - 45
+                           - quickPreview.height
+                           - (errorText.visible
+                              ? errorText.implicitHeight + 8 : 0)
                    EmptyState { visible: rowsRepeater.count === 0
                                 anchors.centerIn: parent
                                 icon: win.searchQuery.length > 0 ? "search"
                                     : win.mode === "flagged" ? "flag"
                                     : win.mode === "completed" ? "check"
                                     : win.mode === "scheduled" ? "clock"
-                                    : win.mode === "smart" ? "gear"
+                                    : win.mode === "smart" ? "filter"
                                     : win.mode === "all" ? "list"
                                     : "calendar"
                                 title: win.emptyTitle()
@@ -1544,7 +1558,7 @@ GlassWindow {
                                                        color: remRow.modelData.overdue
                                                            ? Theme.danger
                                                            : remRow.modelData.dueToday
-                                                             ? Theme.accent : Theme.muted
+                                                             ? Theme.accentText : Theme.muted
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.callout
                                                        font.weight: remRow.modelData.overdue
@@ -1552,7 +1566,7 @@ GlassWindow {
                                                 Text { visible: (remRow.modelData.tags || "").length > 0
                                                        text: remRow.modelData.tags.split(",").map(
                                                            function(t) { return "#" + t.trim() }).join(" ")
-                                                       color: Theme.accent
+                                                       color: Theme.accentText
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.callout
                                                        width: Math.min(implicitWidth,
@@ -1596,7 +1610,7 @@ GlassWindow {
                                                            .arg(remRow.modelData.subtaskDone)
                                                            .arg(remRow.modelData.subtaskTotal)
                                                        color: remRow.modelData.subtaskOpen === 0
-                                                           ? Theme.accent : Theme.muted
+                                                           ? Theme.accentText : Theme.muted
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.callout }
                                                 Row { visible: win.mode !== "list"
@@ -1811,7 +1825,8 @@ GlassWindow {
                                } }
                    }
             }
-            Text { visible: Reminders.error.length > 0
+            Text { id: errorText
+                   visible: Reminders.error.length > 0
                    anchors.left: parent.left
                    anchors.leftMargin: Theme.margin
                    text: Reminders.error; color: Theme.danger
@@ -2053,7 +2068,7 @@ GlassWindow {
                                            color: subRow.modelData.overdue
                                                ? Theme.danger
                                                : subRow.modelData.dueToday
-                                                 ? Theme.accent : Theme.muted
+                                                 ? Theme.accentText : Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout
                                            font.weight: subRow.modelData.overdue

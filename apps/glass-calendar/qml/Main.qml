@@ -842,7 +842,7 @@ GlassWindow {
                         anchors.top: parent.top; anchors.right: parent.right
                         anchors.topMargin: -4; anchors.rightMargin: -4
                         width: Math.max(16, badgeText.implicitWidth + 8)
-                        height: 16; radius: 8; color: win.calRed; z: 2
+                        height: 16; radius: 8; color: "#d70015"; z: 2
                         Text { id: badgeText; anchors.centerIn: parent
                                text: win.newInviteCount; color: "white"
                                font.family: Theme.font; font.pixelSize: Theme.caption
@@ -1000,7 +1000,8 @@ GlassWindow {
                         + 0.114 * crow.checkColor.b) > 0.62 ? "#1c1c20" : "white" } }
         Text { anchors.left: parent.left; anchors.leftMargin: 30
                anchors.verticalCenter: parent.verticalCenter
-               text: crow.label; color: crow.labelColor
+               text: crow.label
+               color: crow.checked ? crow.labelColor : Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                elide: Text.ElideRight; width: parent.width - 38 }
         MouseArea { id: crowArea; anchors.fill: parent; hoverEnabled: true
@@ -1051,8 +1052,7 @@ GlassWindow {
                     width: mini.width / 7; height: 22
                     Rectangle { anchors.centerIn: parent
                         width: 20; height: 20; radius: 10
-                        border.width: mini.activeFocus
-                                      && win.selected === md.modelData.date
+                        border.width: win.selected === md.modelData.date
                                       ? 2 : 0
                         border.color: Theme.accent
                         color: md.modelData.isToday ? win.calRed
@@ -1289,7 +1289,7 @@ GlassWindow {
                                font.pixelSize: Theme.subhead } } } }
             Text { width: parent.width; wrapMode: Text.Wrap
                    visible: Calendar.syncError.length > 0
-                   text: Calendar.syncError; color: Theme.danger
+                   text: Calendar.syncError; color: win.calRedText
                    font.family: Theme.font; font.pixelSize: Theme.caption }
             Text { width: parent.width; wrapMode: Text.Wrap
                    visible: Calendar.accountConfigured
@@ -1373,6 +1373,13 @@ GlassWindow {
                                 anchors.margins: -3; hoverEnabled: true
                                 onClicked: { csw.forceActiveFocus()
                                              csw.toggle() } }
+                            GlassIcon { visible: !!win.hiddenColors[csw.modelData.key]
+                                anchors.centerIn: parent; name: "x"
+                                width: 9; height: 9
+                                color: (0.299 * Qt.color(csw.modelData.hex).r
+                                        + 0.587 * Qt.color(csw.modelData.hex).g
+                                        + 0.114 * Qt.color(csw.modelData.hex).b)
+                                       > 0.62 ? "#1c1c20" : "white" }
                             Accessible.role: Accessible.CheckBox
                             Accessible.name: csw.modelData.name
                             Accessible.checked: !win.hiddenColors[csw.modelData.key]
@@ -1456,7 +1463,7 @@ GlassWindow {
                 Text { width: parent.width - 16; x: 8; topPadding: 2
                        wrapMode: Text.Wrap
                        visible: Calendar.syncError.length > 0
-                       text: Calendar.syncError; color: Theme.danger
+                       text: Calendar.syncError; color: win.calRedText
                        font.family: Theme.font; font.pixelSize: Theme.caption }
                 Row { leftPadding: 8; topPadding: 6; spacing: 8
                     GlassButton { visible: Calendar.accountConfigured
@@ -1801,21 +1808,29 @@ GlassWindow {
                                                 onClicked: win.openEdit(adPill.modelData) } } } }
                                 Rectangle { anchors.left: parent.left; width: 1
                                             height: parent.height; color: Theme.hairline }
-                                Text { anchors.right: parent.right
-                                       anchors.rightMargin: 6
+                                // Overflow count on its own capsule:
+                                // bare text collided with the last pill.
+                                Rectangle { anchors.right: parent.right
+                                       anchors.rightMargin: 4
                                        anchors.bottom: parent.bottom
-                                       anchors.bottomMargin: 1
+                                       anchors.bottomMargin: 2
+                                       width: adMore.implicitWidth + 10
+                                       height: 15; radius: 7.5
+                                       color: Theme.capsule
+                                       border.color: Theme.hairline
+                                       border.width: 1
                                        visible: win.dayEvents(ad.modelData, win.rev)
                                            .filter(function(e) { return !e.time
                                                || e.isMultiDay }).length > 3
+                                    Text { id: adMore; anchors.centerIn: parent
                                        text: qsTr("+%1").arg(
                                            win.dayEvents(ad.modelData, win.rev)
                                            .filter(function(e) { return !e.time
                                                || e.isMultiDay }).length - 3)
-                                       color: Theme.muted
+                                       color: Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: Theme.caption
-                                       font.weight: Font.DemiBold } } } }
+                                       font.weight: Font.DemiBold } } } } }
                     Rectangle { width: parent.width; height: 1; color: Theme.separator }
                     Flickable { id: tlScroll; width: parent.width
                                 height: parent.height
@@ -1953,7 +1968,7 @@ GlassWindow {
                                  ? qsTr("Today")
                                  : Calendar.dateLabel(win.selected, "dddd")
                            width: parent.width; elide: Text.ElideRight
-                           color: Theme.accent; font.family: Theme.font
+                           color: Theme.accentText; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold }
                     Text { text: Calendar.dateLabel(win.selected, "d MMMM yyyy")
@@ -2087,6 +2102,8 @@ GlassWindow {
                         Repeater { model: Calendar.monthGrid(win.year, win.month)
                             Item { id: im; required property var modelData; width: 22; height: 20
                                 Rectangle { anchors.centerIn: parent; width: 19; height: 19; radius: 9.5
+                                    border.width: win.selected === im.modelData.date ? 2 : 0
+                                    border.color: Theme.accent
                                     visible: im.modelData.isToday
                                              || win.selected === im.modelData.date
                                              || imArea.containsMouse
@@ -2680,7 +2697,7 @@ GlassWindow {
                                       : (win.editingId.length > 0 ? qsTr("Save") : qsTr("Add Event"))
                         primary: true; onClicked: win.saveInspector() } }
                 Text { visible: Calendar.error.length > 0; text: Calendar.error
-                    color: Theme.danger; font.family: Theme.font; font.pixelSize: Theme.callout
+                    color: win.calRedText; font.family: Theme.font; font.pixelSize: Theme.callout
                     width: parent.width; wrapMode: Text.Wrap }
             } }
 
@@ -3092,7 +3109,7 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } } }
             Text { visible: Calendar.error.length > 0
-                   text: Calendar.error; color: Theme.danger
+                   text: Calendar.error; color: win.calRedText
                    font.family: Theme.font; font.pixelSize: Theme.callout
                    width: parent.width; wrapMode: Text.Wrap }
             Row { width: parent.width; spacing: 8
@@ -3129,7 +3146,7 @@ GlassWindow {
                 Text { width: parent.width; wrapMode: Text.Wrap
                        visible: acctServer.text.indexOf("http://") === 0
                        text: qsTr("This address uses plain http — the password and your events would travel unencrypted, so Connect will refuse it unless the server is on this device. Use the https address.")
-                       color: Theme.danger; font.family: Theme.font
+                       color: win.calRedText; font.family: Theme.font
                        font.pixelSize: Theme.caption }
                 Row { width: parent.width; spacing: 10
                     Column { width: (parent.width - 10) / 2; spacing: 4
@@ -3153,7 +3170,7 @@ GlassWindow {
                            font.pixelSize: Theme.caption } }
                 Text { width: parent.width; wrapMode: Text.Wrap
                        visible: Calendar.syncError.length > 0
-                       text: Calendar.syncError; color: Theme.danger
+                       text: Calendar.syncError; color: win.calRedText
                        font.family: Theme.font; font.pixelSize: Theme.callout }
                 Text { width: parent.width; wrapMode: Text.Wrap
                        visible: Calendar.accountConfigured
@@ -3204,7 +3221,7 @@ GlassWindow {
                             width: parent.width; radius: Theme.radiusMedia
                             height: conflictCol.implicitHeight + 16
                             color: Theme.capsule
-                            border.color: Theme.danger; border.width: 1
+                            border.color: win.calRedText; border.width: 1
                             Column { id: conflictCol; spacing: 4
                                 anchors.left: parent.left; anchors.right: parent.right
                                 anchors.top: parent.top; anchors.margins: 8

@@ -657,7 +657,7 @@ Flickable {
                 border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
-                    width: 12; height: 12; color: "white"
+                    width: 12; height: 12; color: Theme.accentInk
                     visible: parent.val }
                 MouseArea { id: checkArea; anchors.fill: parent
                     anchors.margins: -6; hoverEnabled: true
@@ -1035,6 +1035,7 @@ Flickable {
                 anchors.right: parent.right; anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter; spacing: 2
                 Text { text: root.pane; color: Theme.text
+                       width: parent.width; elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold }
                 Text { width: parent.width; wrapMode: Text.WordWrap

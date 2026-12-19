@@ -956,7 +956,7 @@ Flickable {
                 border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
-                    width: 12; height: 12; color: "white"
+                    width: 12; height: 12; color: Theme.accentInk
                     visible: parent.val }
                 MouseArea { id: checkArea; anchors.fill: parent
                     anchors.margins: -6; hoverEnabled: true
@@ -1500,7 +1500,7 @@ Flickable {
                            topPadding: 2; bottomPadding: 12
                            text: updSection.moreOpen ? qsTr("Less Info…")
                                                      : qsTr("More Info…")
-                           color: Theme.accent; font.family: Theme.font
+                           color: Theme.accentText; font.family: Theme.font
                            font.pixelSize: Theme.callout
                         MouseArea { anchors.fill: parent
                                     onClicked: updSection.moreOpen
@@ -2191,10 +2191,7 @@ Flickable {
                                 Text { anchors.centerIn: parent
                                     text: appRow.modelData.charAt(0)
                                     // Pale accent: dark initial.
-                                    color: (0.2126 * Theme.accent.r
-                                            + 0.7152 * Theme.accent.g
-                                            + 0.0722 * Theme.accent.b) > 0.55
-                                           ? "#1c1c20" : "white"
+                                    color: Theme.accentInk
                                     font.family: Theme.font
                                     font.pixelSize: Theme.fontSize
                                     font.weight: Font.DemiBold } }

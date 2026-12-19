@@ -849,10 +849,7 @@ GlassWindow {
                             border.color: Theme.hairline; border.width: 1
                     GlassIcon { anchors.centerIn: parent; name: "lock"
                                 width: 26; height: 26
-                                color: (0.299 * Theme.accent.r
-                                        + 0.587 * Theme.accent.g
-                                        + 0.114 * Theme.accent.b) > 0.62
-                                       ? "#1c1c20" : "white" } }
+                                color: Theme.accentInk } }
                 Text { id: pwTitle; width: parent.width
                        wrapMode: Text.Wrap
                        horizontalAlignment: Text.AlignHCenter

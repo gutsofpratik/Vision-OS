@@ -195,6 +195,7 @@ GlassWindow {
         property string value: ""
         property bool last: false
         property bool middle: false
+        property bool mono: false
         height: 34
         Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                width: parent.width * 0.42; elide: Text.ElideRight
@@ -206,7 +207,8 @@ GlassWindow {
                elide: parent.middle ? Text.ElideMiddle : Text.ElideRight
                horizontalAlignment: Text.AlignRight
                text: parent.value; color: Theme.text
-               font.family: Theme.font; font.pixelSize: Theme.callout }
+               font.family: parent.mono ? Theme.monoFont : Theme.font
+               font.pixelSize: Theme.callout }
         Rectangle { visible: !parent.last
                     anchors.bottom: parent.bottom; anchors.left: parent.left
                     anchors.right: parent.right
@@ -480,6 +482,7 @@ GlassWindow {
                        color: win.dangerText; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; text: Disks.error }
                 EmptyState { visible: win.selected() === null
+                             topPadding: 72
                              anchors.horizontalCenter: parent.horizontalCenter
                              icon: "disk"; title: qsTr("No volumes")
                              detail: qsTr("No storage volumes were found on this machine.") }
@@ -504,7 +507,7 @@ GlassWindow {
                                         radius: 9; color: Theme.accent
                                 GlassIcon { anchors.centerIn: parent
                                             name: "disk"; width: 11
-                                            height: 11; color: "white" } } }
+                                            height: 11; color: Theme.accentInk } } }
                         Column { anchors.left: driveIcon.right
                                  anchors.leftMargin: 16
                                  anchors.right: capBox.left
@@ -557,7 +560,7 @@ GlassWindow {
                                    font.letterSpacing: 0.8
                                    text: win.siblingCount(win.selected()) === 1
                                          ? qsTr("1 VOLUME")
-                                         : qsTr("SHARED BY %1 VOLUMES")
+                                         : qsTr("%1 VOLUMES")
                                                .arg(win.siblingCount(win.selected())) } } }
                     // Usage bar + legend
                     Column { width: parent.width; spacing: 10
@@ -622,7 +625,7 @@ GlassWindow {
                              width: parent.width; spacing: 0
                         Row { width: parent.width; spacing: 24
                             DetailCell { width: (parent.width - 24) / 2
-                                middle: true
+                                middle: true; mono: true
                                 label: qsTr("Mount Point")
                                 value: win.selected()
                                     ? (win.selected().mounted
@@ -666,7 +669,7 @@ GlassWindow {
                                 label: qsTr("Used")
                                 value: win.selected() ? win.selected().usedText : "" }
                             DetailCell { width: (parent.width - 24) / 2
-                                middle: true
+                                middle: true; mono: true
                                 last: !(win.selected() !== null
                                         && win.selected().uuid.length > 0)
                                 label: qsTr("Device")
@@ -675,7 +678,7 @@ GlassWindow {
                             visible: win.selected() !== null
                                      && win.selected().uuid.length > 0
                             DetailCell { width: (parent.width - 24) / 2
-                                middle: true; last: true
+                                middle: true; last: true; mono: true
                                 label: qsTr("Volume UUID")
                                 value: win.selected() ? win.selected().uuid : "" }
                             DetailCell { width: (parent.width - 24) / 2
@@ -728,7 +731,7 @@ GlassWindow {
                text: Disks.busy ? qsTr("Cancel") : qsTr("Refreshing…")
                color: !Disks.busy ? Theme.muted
                     : statusArea.pressed
-                      ? Qt.darker(Theme.accent, 1.25) : Theme.accent
+                      ? Qt.darker(Theme.accentText, 1.25) : Theme.accentText
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: Disks.busy ? Font.DemiBold : Font.Normal
                font.underline: statusArea.containsMouse && Disks.busy

@@ -545,7 +545,7 @@ GlassWindow {
                width: Math.min(implicitWidth, 236)
                elide: Text.ElideRight
                text: chip.label
-               color: chip.chosen ? Theme.accent : Theme.text
+               color: chip.chosen ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: chip.chosen ? Font.DemiBold : Font.Normal }
         MouseArea { id: chipArea; anchors.fill: parent
@@ -596,7 +596,7 @@ GlassWindow {
                            anchors.verticalCenter: parent.verticalCenter
                            text: "#" + tChip.modelData
                            color: tChip.tagHex.length > 0
-                                  ? tChip.tagHex : Theme.accent
+                                  ? tChip.tagHex : Theme.accentText
                            font.family: Theme.font
                            font.pixelSize: Theme.callout
                            font.weight: Font.DemiBold
@@ -883,7 +883,7 @@ GlassWindow {
         MenuRow { label: qsTr("View as Gallery"); checked: win.viewMode === "gallery"
                   onPicked: { win.viewMode = "gallery"; win.menuOpen = "" } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
-        MenuRow { label: qsTr("New Smart Folder…"); icon: "gear"
+        MenuRow { label: qsTr("New Smart Folder…"); icon: "filter"
                   onPicked: { win.menuOpen = ""
                               win.openSmartEditor(null, "") } }
         MenuRow { label: qsTr("Save Search as Smart Folder…"); icon: "search"
@@ -1140,6 +1140,16 @@ GlassWindow {
             height: parent.height; clip: true
             Behavior on width { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
+            // Floating sidebar casts the same soft shadow as
+            // Store/Text/Weather (GlassSidebar is hairline only).
+            Rectangle { anchors.fill: parent; anchors.margins: 6
+                        anchors.topMargin: 12; anchors.bottomMargin: 2
+                        radius: Theme.radiusCard + 2
+                        color: Theme.shadowSoft
+                        opacity: Theme.reduceTransparency || !win.sidebarOpen
+                                 ? 0 : 0.55
+                        Behavior on opacity { NumberAnimation {
+                            duration: Theme.fadeMs } } }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                 opacity: win.sidebarOpen ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
@@ -1861,7 +1871,7 @@ GlassWindow {
                                                          + "\">#" + tag + "</font>"
                                                        : "#" + tag })
                                                .join("  ") }
-                                           color: Theme.accent; font.family: Theme.font
+                                           color: Theme.accentText; font.family: Theme.font
                                            width: parent.width
                                            elide: Text.ElideRight
                                            font.pixelSize: Theme.caption
@@ -1887,12 +1897,18 @@ GlassWindow {
             Behavior on width { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
             height: parent.height
-            Text { anchors.centerIn: parent
+            // Same empty-state grammar as the list column and
+            // the other apps (icon disc + title + detail), not a
+            // lone muted line floating in the editor pane.
+            EmptyState { anchors.centerIn: parent
+                width: Math.min(340, editorPane.width - 40)
                 visible: win.selectedId.length === 0
-                text: win.listFor(win.rev).length > 0
+                icon: "note"
+                title: win.listFor(win.rev).length > 0
                       ? qsTr("No note selected") : qsTr("No notes")
-                color: Theme.muted; font.family: Theme.font
-                font.pixelSize: Theme.title3 }
+                detail: win.listFor(win.rev).length > 0
+                      ? qsTr("Pick a note from the list to read or edit it here.")
+                      : qsTr("Compose a note and it appears in the list.") }
             // Locked-and-shut editor: title + lock only, no body anywhere.
             Column { anchors.centerIn: parent; spacing: 12
                      visible: win.selectedId.length > 0 && win.selectedShut()
@@ -2093,7 +2109,13 @@ GlassWindow {
     GlassSheet { id: smartSheet; sheetWidth: 480; sheetHeight: 640
         title: win.editingSmartId.length > 0
                ? qsTr("Edit Smart Folder") : qsTr("New Smart Folder")
-        Column { width: parent.width; spacing: 12
+        // Sheet height clamps to the window (640 > 580 minimum):
+        // without a Flickable the Create/Cancel row is clipped
+        // off the bottom at minimum height.
+        Flickable { anchors.fill: parent; clip: true
+                    contentHeight: sfCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+        Column { id: sfCol; width: parent.width; spacing: 12
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
@@ -2181,7 +2203,7 @@ GlassWindow {
                 GlassButton { primary: true
                               label: win.editingSmartId.length > 0
                                      ? qsTr("Save") : qsTr("Create")
-                              onClicked: win.saveSmartEditor() } } } }
+                              onClicked: win.saveSmartEditor() } } } } }
 
     // Password sheet: set / unlock / remove / change. The backend call
     // (PBKDF2, ~0.25 s) is deferred one tick so the busy label paints.

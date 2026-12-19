@@ -355,7 +355,7 @@ GlassWindow {
                    font.pixelSize: Theme.subhead } }
         GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
                      anchors.verticalCenter: parent.verticalCenter
-            GlassIconButton { icon: "clock"; label: qsTr("History")
+            GlassIconButton { icon: "recents"; label: qsTr("History")
                 selected: win.sideTab === "history"
                 onClicked: win.sideTab = "history" }
             GlassIconButton { icon: "star"; label: qsTr("Favourites")
@@ -431,7 +431,7 @@ GlassWindow {
                                         Behavior on rotation { NumberAnimation {
                                             duration: Theme.springMs
                                             easing.type: Easing.OutCubic } }
-                                        width: 19; height: 19; color: "white" }
+                                        width: 19; height: 19; color: Theme.accentInk }
                             MouseArea { id: swapArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: win.swap() }
@@ -722,7 +722,7 @@ GlassWindow {
                                        height: 18
                                        opacity: win.roman.length > 0
                                                 && win.toLang !== "en" ? 1 : 0
-                                       text: win.roman; color: Theme.accent
+                                       text: win.roman; color: Theme.accentText
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.italic: true }
                                 Flow { width: parent.width; spacing: 8
@@ -929,14 +929,15 @@ GlassWindow {
         }
         // ================= floating sidebar =================
         Item { width: 296; height: parent.height
+            // Floating sidebar inset on every side like the
+            // other apps (was flush to the left window edge,
+            // shadow clipped, corners squared by the frame).
             Rectangle { anchors.fill: parent; anchors.margins: 6
-                        anchors.leftMargin: -2; anchors.topMargin: 12
-                        anchors.bottomMargin: 0
+                        anchors.topMargin: 12; anchors.bottomMargin: 2
                         radius: Theme.radiusCard + 2
                         color: Theme.shadowSoft
                         opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
-                           anchors.leftMargin: 0
                 Column { anchors.fill: parent; anchors.margins: 12; spacing: 8
                     Row { id: sideHead; width: parent.width; spacing: 8
                         GlassSegmented { id: sideSeg
@@ -1065,7 +1066,7 @@ GlassWindow {
                                     Text { width: parent.width; elide: Text.ElideRight
                                            text: sideRow.modelData.source
                                            color: sideArea.containsMouse
-                                                  ? Theme.accent : Theme.text
+                                                  ? Theme.accentText : Theme.text
                                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                                            font.weight: Font.Medium }
                                     Text { width: parent.width; elide: Text.ElideRight

@@ -37,6 +37,9 @@ GlassWindow {
     property string lastRaw: "0"
     property string previewText: ""
     property string errorText: ""
+    // Theme.danger as small text is ~3.6:1 on the light body.
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
     property bool justEvaluated: false
     property string pendingOp: ""
     property var rpnStack: []
@@ -647,7 +650,8 @@ GlassWindow {
             : key.active && (key.kind === "op" || key.kind === "eq")
             ? "#b25e00"
             : key.kind === "func" ? "#111113"
-            : Theme.dark ? "white" : (key.kind === "op" || key.kind === "eq" ? "white" : "#1c1c20")
+            : (key.kind === "op" || key.kind === "eq") ? "#1c1c20"
+            : Theme.dark ? "white" : "#1c1c20"
         color: !key.keyEnabled ? Theme.disabledFill
              : key.active && (key.kind === "op" || key.kind === "eq") ? "white"
              : key.active ? (Theme.dark ? "#f5f5f7" : "#1c1c20")
@@ -715,7 +719,7 @@ GlassWindow {
         Text { anchors.left: parent.left; anchors.leftMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                width: 58; elide: Text.ElideRight; text: unitRow.symbol
-               color: unitRow.selected ? Theme.accent : Theme.text
+               color: unitRow.selected ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: Font.DemiBold }
         Text { anchors.left: parent.left; anchors.leftMargin: 74
@@ -763,7 +767,7 @@ GlassWindow {
             duration: Theme.reduceMotion ? 0 : 80
             easing.type: Easing.OutCubic } }
         Text { id: capText; anchors.centerIn: parent; text: cap.label
-               color: cap.selected ? Theme.accent : Theme.text
+               color: cap.selected ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: cap.selected ? Font.DemiBold : Font.Normal }
         MouseArea { id: capArea; anchors.fill: parent; hoverEnabled: true
@@ -1011,7 +1015,7 @@ GlassWindow {
                                                        : Text.ElideLeft
                            text: win.errorText.length ? win.errorText
                                                       : win.displaySub()
-                           color: win.errorText.length ? Theme.danger
+                           color: win.errorText.length ? win.dangerText
                                                        : Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.callout }
                     Text { id: mainDisplay
@@ -1094,8 +1098,8 @@ GlassWindow {
                                                     if (bitCell.bit < 32)
                                                         win.progToggleBit(bitCell.bit)
                                                 Text { anchors.centerIn: parent
-                                                       text: bitCell.bit < 32
-                                                           && ((win.progValue >>> bitCell.bit) & 1) ? "1" : "0"
+                                                       text: bitCell.bit >= 32 ? "·"
+                                                           : ((win.progValue >>> bitCell.bit) & 1) ? "1" : "0"
                                                        color: text === "1" ? Theme.text : Theme.muted
                                                        opacity: bitCell.bit >= 32 ? 0.45
                                                               : text === "1" ? 1 : 0.75
@@ -1166,6 +1170,7 @@ GlassWindow {
                        height: win.category === "Currency" ? 288 : 356
                     Rectangle { width: (parent.width - 56) / 2; height: parent.height
                                 radius: Theme.radiusCard; color: Theme.grouped
+                                border.color: Theme.hairline; border.width: 1
                         Column { anchors.fill: parent; anchors.margins: 14; spacing: 8
                             Text { text: qsTr("From"); color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
@@ -1200,8 +1205,8 @@ GlassWindow {
                                 color: swapArea.containsMouse ? "#f08c00"
                                                                : "#ff9f0a"
                                 border.color: activeFocus ? Theme.accent
-                                                          : "transparent"
-                                border.width: activeFocus ? 2 : 0
+                                                          : Theme.hairline
+                                border.width: activeFocus ? 2 : 1
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: swapArea.doSwap()
                                 Keys.onReturnPressed: swapArea.doSwap()
@@ -1210,7 +1215,7 @@ GlassWindow {
                                     duration: Theme.reduceMotion ? 0 : 80 } }
                         GlassIcon { id: swapGlyph; anchors.centerIn: parent
                                name: "sort"; width: 20; height: 20
-                               color: "white"
+                               color: "#1c1c20"
                                property real spin: 0
                                // "sort" arrows point up/down; the unit
                                // cards are side by side, so turn the
@@ -1232,6 +1237,7 @@ GlassWindow {
                     Rectangle { anchors.right: parent.right
                                 width: (parent.width - 56) / 2; height: parent.height
                                 radius: Theme.radiusCard; color: Theme.grouped
+                                border.color: Theme.hairline; border.width: 1
                         Column { anchors.fill: parent; anchors.margins: 14; spacing: 8
                             Text { text: qsTr("To"); color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
@@ -1327,7 +1333,10 @@ GlassWindow {
                 Row { width: parent.width; spacing: 10
                     Text { anchors.verticalCenter: parent.verticalCenter
                            width: parent.width - 222; elide: Text.ElideRight
-                           text: win.convertFormula; color: Theme.muted
+                           text: win.convertFormula
+                           color: win.convertResult === "—"
+                                  && convertInput.text.trim().length > 0
+                                  ? win.dangerText : Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.callout }
                     CapsuleBtn { label: qsTr("Copy result")
                                  anchors.verticalCenter: parent.verticalCenter
@@ -1351,6 +1360,7 @@ GlassWindow {
                                 height: parent.height - notesIntro.height
                                         - notesFooter.height - 20
                                 radius: Theme.radiusCard; color: Theme.grouped
+                                border.color: Theme.hairline; border.width: 1
                         Row { anchors.fill: parent; anchors.margins: 16; spacing: 14
                             Flickable { id: notesFlick
                                         width: parent.width - 180; height: parent.height
@@ -1513,8 +1523,8 @@ GlassWindow {
                                           : "rgba(0,0,0,0.08)"
                     var axis = Theme.dark ? "rgba(255,255,255,0.45)"
                                           : "rgba(0,0,0,0.40)"
-                    var label = Theme.dark ? "rgba(255,255,255,0.65)"
-                                           : "rgba(0,0,0,0.55)"
+                    var label = Theme.dark ? "rgba(255,255,255,0.78)"
+                                           : "rgba(0,0,0,0.72)"
                     ctx.font = "10px Inter"
                     ctx.lineWidth = 1
                     var sx = niceStep(xmax - xmin), sy = niceStep(ymax - ymin)

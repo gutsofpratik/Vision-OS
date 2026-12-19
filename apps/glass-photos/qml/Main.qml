@@ -825,6 +825,16 @@ GlassWindow {
             Accessible.onPressAction: clearBtn.clear() }
     }
     // ---- floating sidebar (8px inset, lights inside) -------------------
+    // Soft shadow under the floating sidebar, matching Store:
+    // GlassSidebar itself carries only hairline + specular.
+    Rectangle { z: 4; anchors.fill: sidebar
+                anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: Theme.radiusCard + 2; color: Theme.shadowSoft
+                opacity: Theme.reduceTransparency || !win.sidebarOpen
+                         ? 0 : 0.55
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs } } }
     GlassSidebar { id: sidebar
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.margins: 8
@@ -1159,12 +1169,20 @@ GlassWindow {
                                     var pt = addToAlbumBtn.mapToItem(
                                         win, 0, addToAlbumBtn.height + 6)
                                     tileMenu.openAt(pt.x, pt.y) } }
-                            GlassButton { label: qsTr("Remove from Person")
+                            // Five action buttons overflow the
+                            // header at minimum width (660 grid):
+                            // shorten the two long labels there
+                            // instead of sliding under the title.
+                            GlassButton { label: gridArea.width < 760
+                                               ? qsTr("Remove")
+                                               : qsTr("Remove from Person")
                                 visible: win.section === "people"
                                          && win.personId.length > 0
                                 onClicked: Photos.untagPeople(
                                     win.selectedPaths, win.personId) }
-                            GlassButton { label: qsTr("Move to Trash")
+                            GlassButton { label: gridArea.width < 760
+                                               ? qsTr("Trash")
+                                               : qsTr("Move to Trash")
                                 onClicked: win.trashSelection() }
                             GlassButton { label: qsTr("Deselect")
                                 onClicked: win.clearSelection() } }

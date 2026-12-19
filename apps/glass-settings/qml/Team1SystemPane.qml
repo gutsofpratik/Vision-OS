@@ -763,7 +763,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
-                    width: 12; height: 12; color: "white"
+                    width: 12; height: 12; color: Theme.accentInk
                     visible: parent.val }
                 MouseArea { id: checkArea; anchors.fill: parent
                     anchors.margins: -6; hoverEnabled: true

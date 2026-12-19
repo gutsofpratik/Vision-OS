@@ -654,7 +654,7 @@ GlassWindow {
         Keys.onEnterPressed: toggle.toggled()
         Text { anchors.centerIn: parent
                text: toggle.label
-               color: toggle.checked ? Theme.accent : Theme.text
+               color: toggle.checked ? Theme.accentText : Theme.text
                font.family: Theme.font
                font.pixelSize: Theme.callout
                font.weight: Font.DemiBold }
@@ -987,7 +987,7 @@ GlassWindow {
                                            anchors.verticalCenter: parent.verticalCenter
                                            text: win.baseName(pill.modelData.path)
                                            color: pill.index === win.current
-                                               ? Theme.accent : Theme.text
+                                               ? Theme.accentText : Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout
                                            font.weight: pill.index === win.current
@@ -1091,7 +1091,7 @@ GlassWindow {
                                .arg(editor.selectionEnd
                                     - editor.selectionStart) }
                     Text { id: lineColText
-                           color: activeFocus ? Theme.accent : Theme.muted
+                           color: activeFocus ? Theme.accentText : Theme.muted
                            font.family: Theme.monoFont
                            font.pixelSize: Theme.subhead
                            text: win.cursorLineCol()
@@ -1116,7 +1116,7 @@ GlassWindow {
                            text: win.doc && win.doc.format
                                  ? win.doc.format : "" }
                     Text { color: win.doc && win.doc.dirty
-                               ? Theme.accent : Theme.muted
+                               ? Theme.accentText : Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            elide: Text.ElideRight
@@ -1183,8 +1183,10 @@ GlassWindow {
                                      placeholder: qsTr("Replace with")
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTextChanged: win.refreshFindStatus() }
-                    Text { visible: mainArea.width >= 860
-                           width: 150; elide: Text.ElideRight
+                    // Status ("Not found") must not vanish at
+                    // narrow width: it shrinks, never hides.
+                    Text { width: mainArea.width < 860 ? 64 : 150
+                           elide: Text.ElideRight
                            horizontalAlignment: Text.AlignHCenter
                            text: win.findStatus; color: Theme.muted
                            font.family: Theme.font
@@ -1291,8 +1293,10 @@ GlassWindow {
                                      placeholder: qsTr("Line[:column]")
                                      anchors.verticalCenter: parent.verticalCenter
                                      onAccepted: win.goToLine() }
-                    Text { visible: mainArea.width >= 640
-                           width: 260; elide: Text.ElideRight
+                    // Same: a goto error hidden at minimum width
+                    // reads as "nothing happened".
+                    Text { width: mainArea.width < 640 ? 110 : 260
+                           elide: Text.ElideRight
                            text: win.gotoStatus; color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.callout

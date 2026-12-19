@@ -1224,7 +1224,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
-                    width: 12; height: 12; color: "white"
+                    width: 12; height: 12; color: Theme.accentInk
                     visible: parent.val }
                 MouseArea { id: checkArea; anchors.fill: parent
                     anchors.margins: -6; hoverEnabled: true
@@ -1288,7 +1288,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
-                    width: 12; height: 12; color: "white"
+                    width: 12; height: 12; color: Theme.accentInk
                     visible: parent.val }
                 MouseArea { id: realCheckArea; anchors.fill: parent
                     anchors.margins: -6; hoverEnabled: true
@@ -1392,6 +1392,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 anchors.right: parent.right; anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter; spacing: 2
                 Text { text: root.pane; color: Theme.text
+                       width: parent.width; elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold }
                 Text { width: parent.width; wrapMode: Text.WordWrap
@@ -1961,7 +1962,14 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                               && root.sub.length === 0)
                           || root.inList(root.sub, ["wifi-details", "wifi-advanced", "net-iface", "net-details", "dns", "hotspot", "sharing", "dot1x", "vpn-add"])
                  width: parent.width; spacing: 6
-            BackendError { message: Backend.networkError }
+            // On the Wi-Fi pane the same nmcli failure arrives
+            // as both wifiError (shown above) and networkError:
+            // one card, not the identical text twice.
+            BackendError { message: Backend.networkError
+                                    === Backend.wifiError
+                                    && root.pane === "Wi-Fi"
+                                    && root.sub.length === 0
+                                    ? "" : Backend.networkError }
             BackendError { message: Backend.knownWifiError } }
         // Firewall / Help failures, verbatim from the backend.
         Column { visible: root.pane === "Network"

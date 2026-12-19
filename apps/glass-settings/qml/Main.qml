@@ -42,10 +42,7 @@ GlassWindow {
     color: "transparent" // Liquid Glass body from GlassWindow
     // Foreground on an accent fill: the accent picker offers pale
     // colours (yellow/teal) where white text is unreadable.
-    readonly property color onAccent: {
-        var c = Theme.accent
-        return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) > 0.55
-               ? "#1c1c20" : "white" }
+    readonly property color onAccent: Theme.accentInk
     property string pane: Backend.initialPane
     property var history: []
     property var forwardStack: []
@@ -79,6 +76,13 @@ GlassWindow {
         search.text = ""
     }
     // Floating sidebar (8px inset); traffic lights live inside it.
+    // Soft shadow under it, matching Store (GlassSidebar itself
+    // carries only hairline + specular).
+    Rectangle { anchors.fill: sidebar
+                anchors.margins: -2
+                anchors.topMargin: 4; anchors.bottomMargin: -6
+                radius: Theme.radiusCard + 2; color: Theme.shadowSoft
+                opacity: Theme.reduceTransparency ? 0 : 0.55 }
     GlassSidebar { id: sidebar
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left; anchors.margins: Theme.sidebarInset
