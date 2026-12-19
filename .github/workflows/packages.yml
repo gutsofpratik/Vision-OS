@@ -43,33 +43,51 @@ jobs:
           VER="0.1.0.${{ github.run_number }}.${{ github.run_attempt }}"
           sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" packaging/*/PKGBUILD
           echo "version=$VER"
-          grep -q "^pkgver=$VER" packaging/glass-ui/PKGBUILD || { echo "::error::pkgver sed did not apply"; exit 1; }
           # glass-ui first + install it: every app find_package(GlassUI)
           # Shipped set only: 20 apps + shell/ui/effect/icon/apps/installer.
           # Eliminated apps stay archived in tree, never published.
-          for name in glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather; do d="packaging/$name/";
-            [ -f "$d/PKGBUILD" ] || continue
+          SHIPPED="glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+          # pkgver must land in EVERY shipped PKGBUILD, not just glass-ui:
+          # one package left at 0.1.0 would never upgrade on clients.
+          for name in $SHIPPED; do
+            grep -q "^pkgver=$VER\$" "packaging/$name/PKGBUILD" && grep -q "^pkgrel=1\$" "packaging/$name/PKGBUILD" \
+              || { echo "::error::pkgver/pkgrel sed did not apply to packaging/$name/PKGBUILD"; exit 1; }
+          done
+          for name in $SHIPPED; do d="packaging/$name/";
+            if [ ! -f "$d/PKGBUILD" ]; then echo "::warning::missing PKGBUILD: $d"; failed="$failed $name(missing)"; continue; fi
             case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
             echo "== $d"
             if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
               rm -f "$d"/*-debug-*.pkg.tar.*
               if cp "$d"/*.pkg.tar.* repo/x86_64/; then built=$((built+1)); else failed="$failed $d(copy)"; fi
-              case "$d" in *glass-ui*) pacman -U --noconfirm "$d"/*.pkg.tar.*;; esac
+              # A failed glass-ui install dooms every app build; record it
+              # explicitly instead of letting it surface as 20 app failures.
+              case "$d" in *glass-ui*) pacman -U --noconfirm "$d"/*.pkg.tar.* || failed="$failed glass-ui(install)";; esac
             else
               echo "::warning::build failed: $d"; failed="$failed $d"
             fi
           done
-          expected=$(echo glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather | wc -w)
+          set -- $SHIPPED; expected=$#
           echo "built=$built expected=$expected failed:$failed"
           [ "$built" -eq "$expected" ] || { echo "::error::built $built of $expected packages"; exit 1; }
-          ls -la repo/x86_64/
           [ -z "$failed" ] || { echo "::error::failed packages:$failed"; exit 1; }
+          # Filename check per package: catches a renamed/split pkgname or a
+          # stale-version artifact that the directory count cannot see.
+          for name in $SHIPPED; do
+            ls repo/x86_64/"$name-$VER-1-"*.pkg.tar.* >/dev/null 2>&1 \
+              || { echo "::error::no $name-$VER-1 package in repo/x86_64"; exit 1; }
+          done
+          ls -la repo/x86_64/
       - name: Create pacman repo database
         run: |
           cd repo/x86_64
           repo-add visionos.db.tar.gz *.pkg.tar.*
           ln -sf visionos.db.tar.gz visionos.db
-          ln -sf visionos.files.tar.gz visionos.files || true
+          ln -sf visionos.files.tar.gz visionos.files
+          # ln -sf succeeds even when its target is missing; a dangling
+          # visionos.db/.files symlink would publish a broken repo.
+          test -s visionos.db.tar.gz && test -e visionos.db && test -e visionos.files \
+            || { echo "::error::repo database incomplete"; ls -la; exit 1; }
           cp ../../site/index.html ../index.html
       - name: Publish repo to GitHub Pages
         uses: actions/upload-pages-artifact@v3
@@ -135,6 +153,10 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
-    environment: github-pages
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/deploy-pages@v4
+      - id: deployment
+        uses: actions/deploy-pages@v4
