@@ -169,28 +169,16 @@ Row {
                     sourceComponent: Rectangle { radius: 9
                     color: "transparent"; border.width: 2
                     border.color: Theme.accent } }
-        // Expand glyph Canvas (own FBO) built only on hover/focus.
+        // Expand glyph: shared cached SVG (white = shader-free),
+        // built only on hover/focus -- was a Canvas with its own
+        // FBO + repaint per hover.
         Loader {
             anchors.centerIn: parent; width: 8; height: 8
             active: (root.clusterHover || fsDot.activeFocus)
                      && root.windowActive
                      && root.fullScreenEnabled
-            sourceComponent: Canvas {
-            anchors.fill: parent
-            Component.onCompleted: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.strokeStyle = "white"; ctx.lineWidth = 1.4
-                ctx.lineCap = "round"
-                const a = 1, b = 7, l = 2.6
-                ctx.beginPath()
-                ctx.moveTo(a, a + l); ctx.lineTo(a, a); ctx.lineTo(a + l, a)
-                ctx.moveTo(b - l, a); ctx.lineTo(b, a); ctx.lineTo(b, a + l)
-                ctx.moveTo(b, b - l); ctx.lineTo(b, b); ctx.lineTo(b - l, b)
-                ctx.moveTo(a + l, b); ctx.lineTo(a, b); ctx.lineTo(a, b - l)
-                ctx.stroke()
-            }
-            }
+            sourceComponent: GlassIcon {
+                anchors.fill: parent; name: "expand"; color: "white" }
         }
         MouseArea { id: fsArea; anchors.fill: parent; hoverEnabled: true
             enabled: root.fullScreenEnabled

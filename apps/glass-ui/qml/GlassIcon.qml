@@ -43,11 +43,18 @@ Item {
             ? "qrc:/glass-ui/system-icons/vision/" + name + ".svg"
             : "qrc:/glass-ui/system-icons/" + _weight + "/" + _glyph + ".svg"
 
-    onNameChanged: if (name.length > 0 && !known)
-        console.warn("GlassIcon: unknown icon name", name,
-                     "- add it to assets/system-icons/phosphor/manifest.json")
-    Component.onCompleted: if (name.length > 0 && !known)
-        console.warn("GlassIcon: unknown icon name", name)
+    // Warn once per unknown name: list delegates rebind name on
+    // recycle, and the old pair warned on every rebind.
+    property string _warnedName: ""
+    function _warnUnknown() {
+        if (name.length > 0 && !known && _warnedName !== name) {
+            _warnedName = name
+            console.warn("GlassIcon: unknown icon name", name,
+                         "- add it to assets/system-icons/phosphor/manifest.json")
+        }
+    }
+    onNameChanged: root._warnUnknown()
+    Component.onCompleted: root._warnUnknown()
 
     Image {
         id: glyph

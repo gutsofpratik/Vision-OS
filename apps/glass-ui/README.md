@@ -56,3 +56,14 @@ selection moves restyle only the old/new cells, context-menu rows
 Loader-build separator/check/glyph/shortcut parts only when present,
 slider detent Repeater and the traffic-light fullscreen disc exist
 only when used, and GlassPreferences reuses one QSettings object.
+Next batch: GlassContextMenu's whole surface (catcher/shadow/panel/
+rows) Loader-builds on first open like GlassDialog, menu metrics
+compute in one cached model walk, popover click-away/swallow areas
+and the window Escape shortcut exist only while used, the traffic-
+light expand glyph is the shared cached SVG (no Canvas FBO),
+GlassSpring clocks come from one shared Theme Component, SettingsRow
+drops its Column layout object, GlassPanel drops its wrapper Item,
+the text-field placeholder no longer churns a Loader per clear, a
+segmented theme flip restyles only disabled controls, unknown-icon
+warnings fire once per name, and resignFocused is a no-op when
+nothing was published.

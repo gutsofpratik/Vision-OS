@@ -44,6 +44,9 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
 }
 
 void GlassAppMenu::resignFocused(const QString& appId) {
+    if (!m_published)
+        return; // never published (or already resigned): no D-Bus
+                // interface construction, no duplicate Clear call
     m_published = false;
     QDBusInterface* s = shell();
     if (s->isValid())

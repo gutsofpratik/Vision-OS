@@ -24,7 +24,7 @@ qt_add_qml_module(glass-ui
     # GlassWindow's root is QtQuick.Window's Window; without this the
     # generated qmldir lacks the dependency and qmllint in consumer apps
     # reports "GlassWindow was not found" (runtime loads fine).
-    DEPENDENCIES QtQuick.Window
+    DEPENDENCIES QtQuick.Window QtQuick.Effects
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassUI
     SOURCES src/glasspreferences.h src/glassappmenu.h
     QML_FILES

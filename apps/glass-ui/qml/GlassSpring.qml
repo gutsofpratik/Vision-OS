@@ -107,7 +107,8 @@ QtObject {
     function _syncClock() {
         if (spring._running && !spring.paused) {
             if (!spring._clock)
-                spring._clock = spring._clockComponent.createObject(spring)
+                spring._clock = Theme.springClock.createObject(
+                    spring, { spring: spring })
             if (spring._clock)
                 spring._clock.running = true
         } else if (spring._clock) {
@@ -117,12 +118,6 @@ QtObject {
             // Deferred: settle can happen inside the clock's own
             // onTriggered, so never delete it mid-handler.
             Qt.callLater(function() { clock.destroy() })
-        }
-    }
-    property Component _clockComponent: Component {
-        FrameAnimation {
-            id: clock
-            onTriggered: spring.step(clock.frameTime)
         }
     }
 

@@ -205,10 +205,12 @@ Rectangle {
     onEqualWidthsChanged: seg._queueSync()
     onEnabledChanged: seg._syncCells()
     Component.onCompleted: { seg._syncCells(); seg._retargetPill(true) }
-    // Disabled-label alphas differ per appearance; resync on flip.
+    // Disabled-label alphas differ per appearance; resync on flip
+    // only when disabled (enabled alphas are appearance-invariant,
+    // so a theme flip used to restyle every segmented for nothing).
     Connections {
         target: Theme
-        function onDarkChanged() { seg._syncCells() }
+        function onDarkChanged() { if (!seg.enabled) seg._syncCells() }
     }
 
     Rectangle { // hover / pressed wash under the pill

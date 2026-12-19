@@ -35,16 +35,26 @@ Item {
     Keys.onDownPressed: root._moveRow(1)
     width: parent ? parent.width : 520
     implicitHeight: root.detail.length > 0 ? Theme.rowHeightDetail : Theme.rowHeight
-    Column { anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
-             anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
-             anchors.verticalCenter: parent.verticalCenter; spacing: 1
-        Text { text: root.label; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize; elide: Text.ElideRight; width: parent.width }
-        Loader { // detail line built only when present (most rows have none)
-            active: root.detail.length > 0
-            visible: active
-            width: parent.width
-            sourceComponent: Text { text: root.detail; color: Theme.muted
-               font.family: Theme.font; font.pixelSize: Theme.subhead; elide: Text.ElideRight; width: parent.width } } }
+    // Label/detail anchored directly (no Column layout object per
+    // row -- Settings lists carry hundreds of these). With detail,
+    // the pair centres as a block: label sits 8px above centre,
+    // detail 8px below, matching the old Column spacing:1 layout.
+    Text { anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
+           anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
+           anchors.verticalCenter: parent.verticalCenter
+           anchors.verticalCenterOffset: root.detail.length > 0 ? -8 : 0
+           text: root.label; color: Theme.text; font.family: Theme.font
+           font.pixelSize: Theme.fontSize; elide: Text.ElideRight }
+    Loader { // detail line built only when present (most rows have none)
+        active: root.detail.length > 0
+        visible: active
+        anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
+        anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: 8
+        sourceComponent: Text { text: root.detail; color: Theme.muted
+           font.family: Theme.font; font.pixelSize: Theme.subhead
+           elide: Text.ElideRight; width: parent.width } }
     Row { id: controlSlot; anchors.right: parent.right; anchors.rightMargin: Theme.rowInset
           anchors.verticalCenter: parent.verticalCenter; spacing: 8 }
     Loader { // separator built only when shown (last row has none)

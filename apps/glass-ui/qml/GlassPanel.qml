@@ -14,24 +14,26 @@ Rectangle {
     Loader {
         anchors.fill: parent
         active: !Theme.reduceTransparency
-        sourceComponent: Item {
-            Rectangle { anchors.fill: parent; anchors.margins: 1
-                                radius: Math.max(0, root.radius - 1)
-                gradient: Gradient {
-                    GradientStop { position: 0.0
-                        color: Theme.glassSheenTop }
-                    GradientStop { position: 0.38; color: "transparent" }
-                    GradientStop { position: 1.0
-                        color: Theme.glassShadeBottom }
-                } }
-            Rectangle { anchors.fill: parent; anchors.margins: 1
+        // Gradient rect is the content root (no wrapper Item per
+        // panel); rim strips anchor to it, 1px inside the panel.
+        sourceComponent: Rectangle {
+            anchors.fill: parent; anchors.margins: 1
+            radius: Math.max(0, root.radius - 1)
+            gradient: Gradient {
+                GradientStop { position: 0.0
+                    color: Theme.glassSheenTop }
+                GradientStop { position: 0.38; color: "transparent" }
+                GradientStop { position: 1.0
+                    color: Theme.glassShadeBottom }
+            }
+            Rectangle { anchors.fill: parent
                                 radius: Math.max(0, root.radius - 1)
                 color: "transparent"
                 border.width: 1; border.color: Theme.innerGlow }
-            Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+            Rectangle { anchors.top: parent.top
                 anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: Math.max(Theme.specularInset, root.radius)
-                anchors.rightMargin: Math.max(Theme.specularInset, root.radius)
+                anchors.leftMargin: Math.max(Theme.specularInset, root.radius) - 1
+                anchors.rightMargin: Math.max(Theme.specularInset, root.radius) - 1
                 height: Theme.hairlineWidth
                 z: 999
                 gradient: Gradient {
@@ -42,10 +44,9 @@ Rectangle {
                     GradientStop { position: 1.0; color: "transparent" }
                 } }
             Rectangle { anchors.bottom: parent.bottom
-                anchors.bottomMargin: 1
                 anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: Math.max(Theme.specularInset, root.radius)
-                anchors.rightMargin: Math.max(Theme.specularInset, root.radius)
+                anchors.leftMargin: Math.max(Theme.specularInset, root.radius) - 1
+                anchors.rightMargin: Math.max(Theme.specularInset, root.radius) - 1
                 height: Theme.hairlineWidth
                 z: 999
                 gradient: Gradient {

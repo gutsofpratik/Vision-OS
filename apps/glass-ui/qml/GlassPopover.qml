@@ -58,8 +58,11 @@ Item {
     property int _deferTries: 0
     focus: root._shown
     Keys.onEscapePressed: root.close()
-    MouseArea { anchors.fill: parent; enabled: root._shown
-                onClicked: root.close() }
+    // Click-away catcher exists only while shown (every popover
+    // used to carry a full-window MouseArea from startup).
+    Loader { anchors.fill: parent; active: root._shown
+             sourceComponent: MouseArea { anchors.fill: parent
+                                          onClicked: root.close() } }
 
     Loader { // shadow, built only while the popover is on screen
         anchors.fill: parent
@@ -87,8 +90,9 @@ Item {
                     : root._shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
         Item { id: contentHolder; anchors.fill: parent; anchors.margins: 14 }
-        MouseArea { anchors.fill: parent; z: -1; enabled: root._shown
-                    onClicked: {} } // swallow
+        Loader { anchors.fill: parent; z: -1; active: root._shown
+                 sourceComponent: MouseArea { anchors.fill: parent
+                                              onClicked: {} } } // swallow
     }
     // Arrow: rotated square sharing the panel material; the half inside
     // the panel is hidden by drawing order (panel border line crosses it,

@@ -20,11 +20,12 @@ Rectangle {
                 verticalAlignment: TextInput.AlignVCenter; clip: true
                 color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
                 onAccepted: root.accepted() }
-    Loader { // placeholder text exists only while the field is empty
-        active: input.text.length === 0 && root.placeholder.length > 0
-        anchors.left: parent.left; anchors.leftMargin: Theme.space10
-        anchors.verticalCenter: parent.verticalCenter
-        sourceComponent: Text { text: root.placeholder
+    // Placeholder is a plain Text toggled by visible: the Loader
+    // version destroyed/recreated it on every empty<->typed flip
+    // (search fields hit that per clear), for one Text object.
+    Text { visible: input.text.length === 0 && root.placeholder.length > 0
+           anchors.left: parent.left; anchors.leftMargin: Theme.space10
+           anchors.verticalCenter: parent.verticalCenter
+           text: root.placeholder
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.fontSize }
-    }
 }

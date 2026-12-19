@@ -245,6 +245,16 @@ QtObject {
     // Back-compat duration tokens, now canonical: spring = window
     // response (0 under RM: spatial consumers land in final geometry);
     // fade = 140 ms colour fade, 100 ms RM opacity-only path.
+    // Shared FrameAnimation factory for GlassSpring: one Component
+    // on the singleton instead of a Component object per spring
+    // (toggle x2, slider x3, segmented x2, chevron -- list-heavy
+    // surfaces carried dozens). Created per running spring only.
+    readonly property Component springClock: Component {
+        FrameAnimation {
+            property var spring: null
+            onTriggered: if (spring) spring.step(frameTime)
+        }
+    }
     readonly property int springMs: reduceMotion ? 0 : 320
     readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 140
 }

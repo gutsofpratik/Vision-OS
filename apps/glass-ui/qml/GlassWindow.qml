@@ -229,8 +229,10 @@ Window {
         else win.fullScreen()
     }
     Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
-    Shortcut { sequence: "Escape"; enabled: win.isFullScreen
-               onActivated: win.exitFullScreen() }
+    // Escape-to-exit exists only in fullscreen (its only use).
+    Loader { active: win.isFullScreen
+             sourceComponent: Shortcut { sequence: "Escape"
+                                         onActivated: win.exitFullScreen() } }
 
     // --- Entrance / minimise / close motion (see header spec) ----------
     // Animation objects are built only while a transition runs and
@@ -402,7 +404,9 @@ Window {
         radius: win.chromeActive ? Theme.windowRadius : 0
         border.color: win.active ? Theme.hairline : Theme.separator
         border.width: win.chromeActive ? 1 : 0
-        Behavior on radius { NumberAnimation { duration: Theme.fadeMs } }
+        // No radius Behavior: border width already snaps with
+        // chromeActive, and the animation object sat idle for the
+        // window's whole life to fade one maximise toggle.
     }
     // Inner-edge shade: gradient strips just inside each edge give the
     // window depth against the wallpaper without a compositor shadow.
