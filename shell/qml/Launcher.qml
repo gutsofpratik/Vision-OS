@@ -511,6 +511,11 @@ Window {
                                    font.family: Theme.font; font.pixelSize: 13
                                    width: 108
                                    horizontalAlignment: Text.AlignHCenter
+                                   // Long names wrap to two lines
+                                   // (Activity Monitor) instead of
+                                   // one wide elided line.
+                                   wrapMode: Text.Wrap
+                                   maximumLineCount: 2
                                    elide: Text.ElideRight } }
                         // Dwell pause filling along the cell foot,
                         // inside the selection plate's width.

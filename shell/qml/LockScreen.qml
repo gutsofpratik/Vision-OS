@@ -157,9 +157,13 @@ Window {
         var b = Theme.tintWithWallpaper && Theme.tintColour.a > 0
                 ? Theme.tintColour
                 : Qt.rgba(1, 1, 1, 1)
-        return Qt.rgba(Math.min(1, b.r * 0.22 + 0.78),
-                       Math.min(1, b.g * 0.22 + 0.78),
-                       Math.min(1, b.b * 0.22 + 0.80), 0.96) }
+        // Lifted close to white: the old 0.42 mix read cream/
+        // yellow in both modes and washed out on pale lock
+        // wallpaper (Dec 19 pixel loop, dark+light shots);
+        // glass-white fallback from the frontend pixel round.
+        return Qt.rgba(Math.min(1, b.r * 0.22 + 0.80),
+                       Math.min(1, b.g * 0.22 + 0.79),
+                       Math.min(1, b.b * 0.22 + 0.78), 0.97) }
     // Dark translucent password pill (round 2 C): darkens the
     // wallpaper behind it in BOTH modes, never frosts light.
     readonly property color pillGlass:

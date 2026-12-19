@@ -555,6 +555,7 @@ Window {
             }
     }
     function closeAll() { win.openMenu = ""; win.highlight = -1
+                          win.titlePillShown = false
                           win.confirmAction = ""
                           submenuOpenTimer.stop()
                           submenuCloseTimer.stop() }
@@ -944,7 +945,7 @@ Window {
     // Menu-title toggle shared by the title MouseArea and its
     // Accessible press (the bar takes no keyboard while idle,
     // so the press action is the screen-reader route in).
-    function toggleTitle(name, x, hovered) {
+    function toggleTitle(name, x, hovered, width) {
         if (win.openMenu === name) {
             win.closeAll()
             win.titlePillShown = hovered
@@ -952,6 +953,11 @@ Window {
             win.openMenu = name
             win.menuX = 12 + x
             win.highlight = -1
+            // Open title keeps its capsule (mac active state),
+            // not only while the pointer happens to hover it.
+            if (width) { win.titlePillX = 12 + x
+                         win.titlePillW = width
+                         win.titlePillShown = true }
         }
     }
     function toggleVisionMenu() {
@@ -1297,7 +1303,9 @@ Window {
             Rectangle { id: title; required property var modelData
                 width: titleText.implicitWidth + 16; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
-                color: "transparent"
+                color: win.openMenu === title.modelData.id
+                       && !win.titlePillShown
+                       ? win.barHover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Text { id: titleText; anchors.centerIn: parent
                        text: title.modelData.label
@@ -1317,7 +1325,8 @@ Window {
                 Accessible.role: Accessible.Button
                 Accessible.name: title.modelData.label + " menu"
                 Accessible.onPressAction: win.toggleTitle(
-                    title.modelData.id, title.x, titleHover.hovered)
+                    title.modelData.id, title.x, titleHover.hovered,
+                    title.width)
                 DwellArea { anchors.fill: parent
                     // Armed only to open: while any menu is open,
                     // hover tracking has already switched it to
@@ -1326,13 +1335,16 @@ Window {
                     onEntered: if (win.openMenu !== "" && win.openMenu !== title.modelData.id) {
                                    win.openMenu = title.modelData.id
                                    win.menuX = 12 + title.x
+                                   win.titlePillX = 12 + title.x
+                                   win.titlePillW = title.width
+                                   win.titlePillShown = true
                                    win.highlight = -1 }
                     onDwellActivated: win.toggleTitle(
                         title.modelData.id, title.x,
-                        titleHover.hovered)
+                        titleHover.hovered, title.width)
                     onClicked: win.toggleTitle(
                         title.modelData.id, title.x,
-                        titleHover.hovered) }
+                        titleHover.hovered, title.width) }
             } }
     }
     Rectangle { // injected custom controls for the focused app
@@ -1548,16 +1560,16 @@ Window {
                 Item { anchors.centerIn: parent; width: 17; height: 13
                     Rectangle { width: 17; height: 6; radius: 3
                         color: "transparent"
-                        border.color: win.barInk; border.width: 1.4
-                        Rectangle { width: 4.6; height: 4.6; radius: 2.3
+                        border.color: win.barInk; border.width: 1.1
+                        Rectangle { width: 4; height: 4; radius: 2
                             color: win.barInk
                             anchors.right: parent.right
                             anchors.rightMargin: 0.7
                             anchors.verticalCenter: parent.verticalCenter } }
                     Rectangle { width: 17; height: 6; radius: 3; y: 7
                         color: "transparent"
-                        border.color: win.barInk; border.width: 1.4
-                        Rectangle { width: 4.6; height: 4.6; radius: 2.3
+                        border.color: win.barInk; border.width: 1.1
+                        Rectangle { width: 4; height: 4; radius: 2
                             color: win.barInk
                             anchors.left: parent.left
                             anchors.leftMargin: 0.7

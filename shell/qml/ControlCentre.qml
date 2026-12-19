@@ -1016,11 +1016,10 @@ Window {
                                    && win.isShown("screenshot") ? 17 : 0)
                             visible: win.isShown("focus")
                             editKey: "focus"
-                            // Off: "Focus" one line. On: relabels
-                            // with a white moon disc (video 01:38).
-                            // Moon in a glass disc off / white disc
-                            // on, name + state always: the wide
-                            // pill never sits half-empty.
+                            // Off: "Focus" one line, no subtitle
+                            // (video 01:00). On: relabels with a
+                            // white moon disc + "On" (video 01:38).
+                            // Checked state still announces off.
                             label: Notifications.focusMode
                                    && Notifications.focusModeName !== ""
                                    ? Notifications.focusModeName : "Focus"
@@ -1028,7 +1027,7 @@ Window {
                             whiteDisc: true
                             on: Notifications.focusMode
                             subtitle: Notifications.focusMode
-                                      ? "On" : "Off"
+                                      ? "On" : ""
                             onClicked: Notifications.setFocusMode(
                                            !Notifications.focusMode)
                             onHeld: win.view = "focus" }
@@ -1173,8 +1172,8 @@ Window {
                                 onClicked: win.view = "add" } }
                         Rectangle { id: editBtn
                             property bool glassPill: true
-                            width: Math.max(87, editText.implicitWidth + 24)
-                            height: 23; radius: 12
+                            width: Math.max(80, editText.implicitWidth + 20)
+                            height: 21; radius: 11
                             color: editHover.hovered ? Theme.ccGlassHover
                                                      : Theme.ccGlass
                             border.color: editBtn.activeFocus
@@ -1201,14 +1200,16 @@ Window {
                             Keys.onSpacePressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onReturnPressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onEnterPressed: win.view = win.view === "edit" ? "main" : "edit"
-                            CcGlass { anchors.fill: parent; radius: 12 }
+                            // No CcGlass overlay: the pill fill is
+                            // one clear veil, not stacked milky
+                            // (mac Edit Controls is barely there).
                             Text { id: editText; anchors.centerIn: parent
                                    text: win.view === "edit" ? "Done"
                                          : "Edit Controls"
                                    color: Theme.ccInk
                                    font.family: Theme.font
-                                   font.pixelSize: 12
-                                   font.bold: true }
+                                   font.pixelSize: 11
+                                   font.weight: Font.DemiBold }
                             HoverHandler { id: editHover }
                             MouseArea { id: editArea; anchors.fill: parent
                                 onClicked: win.view =
