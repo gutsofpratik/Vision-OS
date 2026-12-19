@@ -50,7 +50,44 @@ Rectangle {
     color: root.captionClassic ? Qt.rgba(0, 0, 0, 0.92)
          : Theme.captionStyle === "Transparent background"
            ? "transparent" : Theme.glassStrong
-    border.color: Theme.hairline; border.width: 1
+    // Keyboard route to the card's own click (the default
+    // action): Tab-focusable in the centre while Keyboard
+    // navigation is on, Space/Return/keypad-Enter activates.
+    // Banners never take Tab focus (their surface takes no
+    // keyboard), but the Accessible press still works there.
+    // The description only promises opening the app when a
+    // default action really exists.
+    readonly property bool hasDefaultAction:
+        (root.item.actions || []).some(
+            function(a) { return a.key === "default" })
+    activeFocusOnTab: !root.bannerMode && Theme.keyboardNavigation
+    Accessible.role: Accessible.Button
+    Accessible.name: (root.item.urgency >= 2
+                          ? "Critical notification. " : "")
+        + (root.item.app ? root.item.app + ": " : "")
+        + (root.item.summary || "Notification")
+    Accessible.description:
+        ((root.item.body || "")
+         + (root.hasDefaultAction
+                ? ((root.item.body ? ". " : "")
+                   + "Opens the app.") : ""))
+    Accessible.onPressAction: root.cardClicked()
+    // Guard on activeFocus: the action pills inside handle
+    // Space/Return without accepting the event, so it reaches
+    // here too -- a focused pill must not also fire the card.
+    Keys.onSpacePressed: event => {
+        if (root.activeFocus) {
+            root.cardClicked(); event.accepted = true } }
+    Keys.onReturnPressed: event => {
+        if (root.activeFocus) {
+            root.cardClicked(); event.accepted = true } }
+    Keys.onEnterPressed: event => { // keypad Enter
+        if (root.activeFocus) {
+            root.cardClicked(); event.accepted = true } }
+    border.color: root.activeFocus
+        ? (root.captionClassic ? "#ffffff" : Theme.focusRing)
+        : Theme.hairline
+    border.width: root.activeFocus ? 2 : 1
     implicitHeight: content.implicitHeight + 24
     MouseArea { anchors.fill: parent; onClicked: root.cardClicked() }
     Row { id: content; anchors.left: parent.left; anchors.right: parent.right
