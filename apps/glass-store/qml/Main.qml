@@ -571,7 +571,7 @@ GlassWindow {
 
                 // ---------- Discover hero ----------
                 Rectangle { id: hero; visible: win.page === "discover"
-                    width: parent.width; height: 148; radius: Theme.radiusPanel; clip: true
+                    width: parent.width; height: 186; radius: Theme.radiusPanel; clip: true
                     gradient: Gradient { orientation: Gradient.Horizontal
                         GradientStop { position: 0; color: "#141416" }
                         GradientStop { position: 0.55; color: "#242428" }
@@ -654,7 +654,7 @@ GlassWindow {
                 Row { visible: win.page === "discover"
                       width: parent.width; spacing: 20
                     Rectangle { id: createCard
-                                width: (parent.width - 20) / 2; height: 112
+                                width: (parent.width - 20) / 2; height: 136
                                 radius: Theme.radiusPanel; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
@@ -675,7 +675,7 @@ GlassWindow {
                                               : Theme.pressMs
                                     easing.type: Easing.OutCubic } }
                         Rectangle { width: 190; height: 190; radius: 95
-                                    x: parent.width - 130; y: 34
+                                    x: parent.width - 130; y: 40
                             gradient: Gradient { orientation: Gradient.Horizontal
                                 GradientStop { position: 0; color: "#ff6482" }
                                 GradientStop { position: 1; color: "#ff9f0a" } }
@@ -683,7 +683,7 @@ GlassWindow {
                                         color: "white"
                                         anchors.centerIn: parent
                                         anchors.horizontalCenterOffset: -14
-                                        anchors.verticalCenterOffset: -14 } }
+                                        anchors.verticalCenterOffset: -24 } }
                         Column { x: 24; y: 24; width: parent.width - 150; spacing: 6
                             Text { text: qsTr("CREATE"); color: Theme.accentText
                                    font.family: Theme.font
@@ -706,7 +706,7 @@ GlassWindow {
                         Accessible.focusable: true
                         Accessible.onPressAction: win.openCategory("create", "Create") }
                     Rectangle { id: compatCard
-                                width: (parent.width - 20) / 2; height: 112
+                                width: (parent.width - 20) / 2; height: 136
                                 radius: Theme.radiusPanel; clip: true
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
@@ -727,7 +727,7 @@ GlassWindow {
                                               : Theme.pressMs
                                     easing.type: Easing.OutCubic } }
                         Rectangle { width: 190; height: 190; radius: 95
-                                    x: parent.width - 130; y: 34
+                                    x: parent.width - 130; y: 40
                             gradient: Gradient { orientation: Gradient.Horizontal
                                 GradientStop { position: 0; color: "#0a84ff" }
                                 GradientStop { position: 1; color: "#30d158" } }
@@ -735,7 +735,7 @@ GlassWindow {
                                         color: "white"
                                         anchors.centerIn: parent
                                         anchors.horizontalCenterOffset: -14
-                                        anchors.verticalCenterOffset: -14 } }
+                                        anchors.verticalCenterOffset: -24 } }
                         Column { x: 24; y: 24; width: parent.width - 150; spacing: 6
                             Text { text: qsTr("COMPATIBILITY"); color: Theme.accentText
                                    font.family: Theme.font
@@ -813,8 +813,10 @@ GlassWindow {
                         delegate: Item { id: row; required property var modelData
                             readonly property bool expanded: win.selected !== null
                                 && win.selected.appId === row.modelData.appId
+                            // Two columns: three elided even short
+                            // app names beside the Get pill.
                             width: expanded ? pageCol.width
-                                   : Math.max(240, (pageCol.width - 32) / 3)
+                                   : Math.max(240, (pageCol.width - 16) / 2)
                             height: expanded ? 76 + detailCol.implicitHeight + 14 : 76
                             Behavior on height {
                                 NumberAnimation { duration: Theme.springMs
@@ -847,11 +849,12 @@ GlassWindow {
                                       iconSource: row.modelData.iconSource || "" }
                             Column { anchors.left: parent.left; anchors.leftMargin: 64
                                      anchors.right: parent.right
-                                     anchors.rightMargin: 96; y: 14; spacing: 2
+                                     anchors.rightMargin: 80; y: 14; spacing: 2
                                 Row { spacing: 8
                                     Text { width: Math.min(implicitWidth,
                                                Math.max(60, parent.parent.width
-                                                   - laneBadge.width - 8))
+                                                   - (laneBadge.visible
+                                                      ? laneBadge.width + 8 : 0)))
                                            elide: Text.ElideRight
                                            text: row.modelData.name
                                            color: Theme.text; font.family: Theme.font
@@ -1631,7 +1634,7 @@ GlassWindow {
 
     Rectangle { id: storeThumb; parent: scroller.parent; z: 5
         width: 6; radius: 3
-        anchors.right: scroller.right; anchors.rightMargin: 3
+        x: scroller.x + scroller.width - width - 3
         visible: scroller.contentHeight > scroller.height + 1
         opacity: scroller.moving || storeThumbArea.containsMouse
                  || storeThumbArea.pressed ? 0.85 : 0.45
