@@ -125,6 +125,25 @@ int main() {
     assert(ditherFor(false, 1.0f) == 1.0f);
     assert(ditherFor(false, 0.25f) == 0.25f);
     assert(ditherFor(false, NAN) == 0.0f);
+    // Coverage gate is area-based: holed region fails even when
+    // its bounding rect spans the window; 1px border trim passes.
+    assert(coverageSufficient(896.0 * 648.0, 896.0, 648.0));
+    assert(coverageSufficient(894.0 * 646.0, 896.0, 648.0));
+    assert(!coverageSufficient(896.0 * 648.0 * 0.9, 896.0, 648.0));
+    assert(!coverageSufficient(NAN, 896.0, 648.0));
+    assert(!coverageSufficient(100.0, 0.0, 648.0));
+    // Capture cap downscales to the cap, lens stays on.
+    assert(captureDownscaleFor(1000000.0, 2000000.0) == 1.0);
+    assert(captureDownscaleFor(8000000.0, 2000000.0) == 0.5);
+    assert(captureDownscaleFor(NAN, 2000000.0) == 1.0);
+    assert(captureDownscaleFor(8000000.0, 0.0) == 1.0);
+    // Rect fit: foreign set rejected, overshoot slack accepted,
+    // degenerate/NaN never reaches the shader.
+    assert(rectFitsSurface(10.0, 10.0, 100.0, 40.0, 356.0, 600.0));
+    assert(!rectFitsSurface(10.0, 10.0, 100.0, 600.0, 384.0, 120.0));
+    assert(rectFitsSurface(-4.0, 0.0, 904.0, 648.0, 896.0, 648.0));
+    assert(!rectFitsSurface(NAN, 0.0, 100.0, 40.0, 356.0, 600.0));
+    assert(!rectFitsSurface(0.0, 0.0, 4.0, 40.0, 356.0, 600.0));
     auto frost = frostFallback(dock);
     assert(!frost.displaced && frost.blurPx == dock.blurPx
            && frost.specular == 0.0f);

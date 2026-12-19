@@ -155,6 +155,51 @@ inline float ditherFor(bool solidTint, float opacity)
     return std::clamp(opacity, 0.0f, 1.0f);
 }
 
+// Repaint-coverage gate for the backdrop capture. The host used
+// the covered region's BOUNDING RECT: an L-shaped / holed region
+// (a window above occluding the middle) passed while its interior
+// still held last frame's final composite, and covered pixels near
+// the hole sampled that stale glass through the blur/displacement
+// -- feedback smear. Area is the honest measure: allow the same
+// 1px border trim the bounding gate allowed ((w-2)*(h-2)), but a
+// hole of any real size now fails and the frame degrades to the
+// QML veil instead of feeding back.
+inline bool coverageSufficient(double coveredAreaPx, double windowWidthPx,
+                               double windowHeightPx)
+{
+    if (!std::isfinite(coveredAreaPx) || !std::isfinite(windowWidthPx)
+        || !std::isfinite(windowHeightPx) || windowWidthPx <= 0.0
+        || windowHeightPx <= 0.0)
+        return false;
+    const double need = std::max(windowWidthPx - 2.0, 0.0)
+        * std::max(windowHeightPx - 2.0, 0.0);
+    return coveredAreaPx >= need;
+}
+
+// Capture downscale for the pixel cap. Over-cap surfaces used to
+// degrade to frost but STILL captured+blurred the full unbounded
+// area (a 2x Launcher is ~2.3Mpx against the 2M cap), so the cap
+// bounded nothing. Capturing at sqrt(cap/area) keeps the pixel
+// count at the cap and the lens stays on -- the bend samples a
+// slightly softer backdrop, which the Kawase chain was going to
+// soften anyway. 1.0 = capture at device resolution.
+inline double captureDownscaleFor(double areaPx, double capPx)
+{
+    if (!std::isfinite(areaPx) || !std::isfinite(capPx)
+        || areaPx <= 0.0 || capPx <= 0.0 || areaPx <= capPx)
+        return 1.0;
+    return std::sqrt(capPx / areaPx);
+}
+
+// One shell-published rect vs the surface it claims to belong to
+// (fit slack scales with the surface, rectFitSlackPx below).
+// Pure so the host can cache the raw published set and re-filter
+// on resize without re-reading/re-parsing the file: Search height
+// springs with results, and the old (mtime, geometry) cache key
+// re-parsed the JSON on every spring frame.
+inline bool rectFitsSurface(double x, double y, double w, double h,
+                            double geoWidth, double geoHeight);
+
 // Tier A frost for ONE frame (displaced-surface budget spent, or
 // capture over the pixel cap): lens/specular/dispersion off, but
 // blur stays at the preset -- raising it to 12px (the old budget
@@ -233,6 +278,18 @@ inline float rectFitSlackPx(float geoWidth, float geoHeight)
         std::isfinite(geoWidth) ? geoWidth : 0.0f,
         std::isfinite(geoHeight) ? geoHeight : 0.0f);
     return std::clamp(m * 0.02f, 4.0f, 24.0f);
+}
+
+inline bool rectFitsSurface(double x, double y, double w, double h,
+                            double geoWidth, double geoHeight)
+{
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w)
+        || !std::isfinite(h) || w <= 4.0 || h <= 4.0
+        || w > 10000.0 || h > 10000.0)
+        return false;
+    const double slack = rectFitSlackPx(float(geoWidth), float(geoHeight));
+    return x >= -slack && y >= -slack
+        && x + w <= geoWidth + slack && y + h <= geoHeight + slack;
 }
 
 // Tint actually composited: the Clear<->Tinted slider scales the

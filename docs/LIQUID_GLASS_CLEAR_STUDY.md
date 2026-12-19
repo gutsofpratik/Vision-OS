@@ -296,3 +296,29 @@ Shader: dither anchored surface-relative (capture-margin
 changes during the Clear<->Tinted drag made it jump), alpha
 early-exit, bezel floor local. NaN opacity/scale bail host-side.
 VM/video verdict owed.
+Batch Dec 19 (next): coverage area gate, capture downscale cap,
+rect raw-cache. The repaint-coverage gate read the covered
+region's bounding rect, so an L-shaped/holed region (window above
+occluding the middle) passed while its interior held last frame's
+final composite -- covered pixels near the hole sampled stale
+glass through blur+displacement (feedback smear); the gate is now
+covered AREA vs the same 1px-border-trim allowance. Over-cap
+surfaces degraded to frost but still captured+blurred the full
+unbounded area (2x Launcher ~2.3Mpx vs the 2M cap), so the cap
+bounded nothing; capture now downscales by sqrt(cap/area), every
+capture-space uniform scales by geoScale (capture px per logical
+px), Kawase offset walks capture texels, quad UV denominators are
+the device capture rect, and the lens stays on over the cap.
+Rect cache keeps the raw published set and re-filters on resize:
+Search height springs re-read+JSON-parsed the rect file every
+spring frame under the old (mtime, geometry) key. Marker/rect
+stats are frame-stamped (once per frame at most), prePaint
+re-stats an empty rect cache when damage touches the surface so
+the first open frame is not veil-only, scene margin recomputes
+only on kind/slider/config change, and the FBO pool trims to a
+16Mpx working set (24 retained cap-sized targets were ~192MB
+VRAM). DarkAppearance defaults dark (shipped appearance) until
+the shell syncs, and legacy DarkTint is only a fallback when
+DarkAppearance is absent -- OR-ing it forever forced dark veil
+in light mode on old profiles. VM/video verdict owed (scaled
+blit on a 2x output especially).

@@ -99,6 +99,13 @@ private:
         std::shared_ptr<KWin::ItemEffect> windowEffect;
         KWin::RectF localBounds; // last bounds given to sceneItem
         float lastMargin = -1.0f; // last repaint-expansion margin set
+        // Margin inputs at last compute: ensureSceneRegistration
+        // runs every prePaintWindow and rebuilt preset+overrides+
+        // tint-scale params per surface per frame for a value that
+        // only moves on kind/slider/config change.
+        SurfaceKind lastMarginKind = SurfaceKind::Count;
+        float lastMarginTint = -1.0f;
+        int lastMarginOverrides = -1; // packed RT/IC/lowPower bits
         bool loggedNoWindowItem = false;
     };
 
@@ -119,6 +126,10 @@ private:
     };
     Target *acquireTarget(const QSize &size);
     void releaseTargets();
+    // Bound pool memory: distinct sizes accumulate (Search height
+    // springs mint a new capture size per frame) and 24 retained
+    // cap-sized targets are ~192MB of VRAM nobody is using.
+    void trimTargetPool();
 
     bool isGlassWindow(KWin::EffectWindow *window) const;
     bool isFullscreenShellSurface(KWin::EffectWindow *window) const;
@@ -165,8 +176,15 @@ private:
     // JSON-parsed its rect file on the compositor thread, every
     // frame. Cache key per kind: mtime + geometry (fit filter).
     struct RectCache {
-        std::vector<QRectF> rects;
+        std::vector<QRectF> rects; // fit-filtered for `geo`
         std::vector<float> radii;
+        // Raw published set (validated, unfiltered): a resize
+        // re-filters from here instead of re-reading the file --
+        // the old (mtime, geometry) key re-parsed JSON on every
+        // Search height-spring frame.
+        std::vector<QRectF> rawRects;
+        std::vector<float> rawRadii;
+        quint64 frameSerial = ~quint64(0); // last stat frame
         QDateTime mtime;
         qint64 size = -1; // mtime alone has ms granularity: two
                           // publishes inside one ms (entrance
@@ -194,6 +212,7 @@ private:
     mutable SurfaceKind m_activeOverlayKind = SurfaceKind::GenericWindow;
     mutable QDateTime m_activeOverlayMtime;
     mutable qint64 m_activeOverlaySize = -1;
+    mutable quint64 m_activeOverlayFrame = ~quint64(0);
     SurfaceKind activeOverlayKind() const;
     // Same identity problem, centred family: Search (656 wide) and
     // Launcher (896x648) both match the large-centred heuristic, so
@@ -206,6 +225,12 @@ private:
     mutable SurfaceKind m_activeCentreKind = SurfaceKind::GenericWindow;
     mutable QDateTime m_activeCentreMtime;
     mutable qint64 m_activeCentreSize = -1;
+    mutable quint64 m_activeCentreFrame = ~quint64(0);
+    // Frame counter (prePaintScreen): marker/rect stats are
+    // once-per-frame at most -- kindForWindow + refresh ran a
+    // QFileInfo stat per surface per frame for files that change
+    // on overlay open/close, not per frame.
+    quint64 m_frameSerial = 0;
     SurfaceKind activeCentreKind() const;
     bool m_loggedRender = false;   // one-shot diagnostics (VM evidence)
     bool m_loggedCoverageFail = false;

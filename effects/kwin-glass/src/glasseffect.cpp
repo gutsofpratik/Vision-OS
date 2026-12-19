@@ -263,6 +263,39 @@ void GlassEffect::releaseTargets()
 {
     for (auto &slot : m_targetPool)
         slot->inUse = false;
+    trimTargetPool();
+}
+
+void GlassEffect::trimTargetPool()
+{
+    // Distinct sizes accumulate: Search height springs mint a new
+    // capture size per frame, and the pool retained up to 24 of
+    // them -- at the 2Mpx capture cap that is ~192MB of VRAM held
+    // for sizes that may never recur. Keep the working set (a
+    // handful of live sizes, ~16Mpx total) and evict LRU free
+    // slots past it. In-use targets are never evicted; Target
+    // objects are heap-stable, so erasing a free slot cannot
+    // invalidate pointers a render is holding.
+    const qint64 budgetPx = 16'000'000;
+    auto totalPx = [this] {
+        qint64 total = 0;
+        for (const auto &slot : m_targetPool)
+            total += qint64(slot->size.width()) * slot->size.height();
+        return total;
+    };
+    while (totalPx() > budgetPx) {
+        auto lru = m_targetPool.end();
+        for (auto it = m_targetPool.begin(); it != m_targetPool.end();
+             ++it) {
+            if (!(*it)->inUse
+                && (lru == m_targetPool.end()
+                    || (*it)->lastUsed < (*lru)->lastUsed))
+                lru = it;
+        }
+        if (lru == m_targetPool.end())
+            break; // everything in use: next release trims
+        m_targetPool.erase(lru);
+    }
 }
 
 GlassEffect::GlassEffect()
@@ -332,7 +365,16 @@ void GlassEffect::loadConfig()
     // the SDF) -- glassparams owns the rules, logic-tested there.
     m_tintScale = clampTintScale(cfg.readEntry("TintScale", 1.0));
     m_darkTint = cfg.readEntry("DarkTint", false);
-    m_darkAppearance = cfg.readEntry("DarkAppearance", false);
+    // Shipped default appearance is dark, and the shell syncs
+    // DarkAppearance on startup -- but until that first sync the
+    // old false default rendered light-mode veil/specular on the
+    // dark desktop. Legacy DarkTint (pre-DarkAppearance profiles
+    // shipped it true) is only a fallback signal: OR-ing it in
+    // forever forced dark veil/solid in light mode for anyone
+    // whose kwinrc still carried the old key.
+    m_darkAppearance = cfg.hasKey("DarkAppearance")
+        ? cfg.readEntry("DarkAppearance", true)
+        : m_darkTint;
     m_lightAngleRad = lightAngleRadFor(cfg.readEntry("LightAngleDeg", -135.0));
     m_cornerRadiusPx = clampCornerRadiusPx(cfg.readEntry("CornerRadiusPx", 0.0));
     m_maxDisplaced = std::clamp(cfg.readEntry("MaxDisplacedSurfaces", 3), 0, 8);
@@ -543,8 +585,16 @@ template <typename Parse>
 SurfaceKind markerKind(const QString &path, QString &cached,
                        SurfaceKind &cachedKind,
                        QDateTime &cachedMtime, qint64 &cachedSize,
+                       quint64 frameSerial, quint64 &cachedFrame,
                        Parse parse)
 {
+    // Once-per-frame stat at most: kindForWindow runs per surface
+    // per frame, and the marker only changes on overlay open/
+    // close. A publish mid-frame is seen next frame -- the same
+    // frame the shell's own repaint lands anyway.
+    if (cachedFrame == frameSerial)
+        return cachedKind;
+    cachedFrame = frameSerial;
     const QFileInfo info(path);
     if (!info.exists()) {
         cached.clear();
@@ -583,7 +633,8 @@ SurfaceKind GlassEffect::activeOverlayKind() const
     return markerKind(glassConfigDir()
                           + QStringLiteral("/glass-active-overlay.txt"),
                       m_activeOverlay, m_activeOverlayKind, m_activeOverlayMtime,
-                      m_activeOverlaySize, overlayKindForMarker);
+                      m_activeOverlaySize, m_frameSerial,
+                      m_activeOverlayFrame, overlayKindForMarker);
 }
 
 SurfaceKind GlassEffect::activeCentreKind() const
@@ -591,7 +642,8 @@ SurfaceKind GlassEffect::activeCentreKind() const
     return markerKind(glassConfigDir()
                           + QStringLiteral("/glass-active-centre.txt"),
                       m_activeCentre, m_activeCentreKind, m_activeCentreMtime,
-                      m_activeCentreSize, centreKindForMarker);
+                      m_activeCentreSize, m_frameSerial,
+                      m_activeCentreFrame, centreKindForMarker);
 }
 
 bool GlassEffect::isFullscreenShellSurface(KWin::EffectWindow *window) const
@@ -646,19 +698,30 @@ void GlassEffect::ensureSceneRegistration(KWin::EffectWindow *window,
             std::make_shared<KWin::BackgroundEffectItem>(item);
         state.localBounds = KWin::RectF(); // force bounds set below
         state.lastMargin = -1.0f; // force margin set below
+        state.lastMarginKind = SurfaceKind::Count;
     }
     // Repaint-expansion margin follows the CURRENT kind and
     // slider: it used to be set once at creation, when geometry
     // may not have settled and the cached kind was still
     // GenericWindow -- and a Clear<->Tinted drag changes blur,
     // hence margin, with no re-registration at all.
-    const float margin = marginFor(applyTintScale(
-        applyOverrides(presetFor(state.kind), m_overrides),
-        m_tintScale, m_overrides));
-    if (margin != state.lastMargin) {
-        state.lastMargin = margin;
-        state.sceneItem->setPixelsToExpandRepaintsBelowOpaqueRegions(
-            uint32_t(margin));
+    const int overridesBits = (m_overrides.reduceTransparency ? 1 : 0)
+        | (m_overrides.increaseContrast ? 2 : 0)
+        | (m_overrides.lowPower ? 4 : 0);
+    if (state.kind != state.lastMarginKind
+        || m_tintScale != state.lastMarginTint
+        || overridesBits != state.lastMarginOverrides) {
+        state.lastMarginKind = state.kind;
+        state.lastMarginTint = m_tintScale;
+        state.lastMarginOverrides = overridesBits;
+        const float margin = marginFor(applyTintScale(
+            applyOverrides(presetFor(state.kind), m_overrides),
+            m_tintScale, m_overrides));
+        if (margin != state.lastMargin) {
+            state.lastMargin = margin;
+            state.sceneItem->setPixelsToExpandRepaintsBelowOpaqueRegions(
+                uint32_t(margin));
+        }
     }
     // WINDOW-LOCAL bounds. updateGeometry() intersects these with
     // windowContainer()->rect() == (0,0,w,h); global frameGeometry
@@ -742,6 +805,7 @@ bool GlassEffect::ensureShaders()
 
 void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
 {
+    ++m_frameSerial;
     m_displacedThisFrame = 0;
     ++m_prePaintScreenCount;
     if (m_prePaintScreenCount <= 3) {
@@ -788,8 +852,26 @@ void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
             if (rectDefinedKind(kind)) {
                 const RectCache &cache =
                     m_rectCaches[int(kind)];
-                if (cache.loaded && cache.rects.empty())
-                    continue;
+                if (cache.loaded && cache.rects.empty()) {
+                    // Wake frame: the shell publishes rects and
+                    // repaints in the same breath, but this cache
+                    // still holds the closed empty set, so skipping
+                    // expansion here starved drawWindow's coverage
+                    // gate and the first open frame rendered
+                    // veil-only. Damage touching the surface is
+                    // the wake signal: re-stat once (frame-stamped
+                    // in refreshPillRects) and only skip if the
+                    // set is really still empty.
+                    const KWin::RectF g = w->frameGeometry();
+                    const KWin::Rect geoRect(
+                        int(std::floor(g.x())), int(std::floor(g.y())),
+                        int(std::ceil(g.width())),
+                        int(std::ceil(g.height())));
+                    if (!data.paint.intersects(geoRect))
+                        continue;
+                    if (refreshPillRects(kind, g.size()).rects.empty())
+                        continue;
+                }
             }
             const GlassParams params = applyTintScale(
                 applyOverrides(presetFor(kind), m_overrides),
@@ -954,13 +1036,22 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
     const std::string_view stem = rectFileStemFor(kind);
     if (stem.empty()) {
         cache.rects.clear(); cache.radii.clear();
+        cache.rawRects.clear(); cache.rawRadii.clear();
         cache.mtime = QDateTime(); cache.size = -1;
         cache.geo = QSizeF();
         cache.loaded = true;
         return cache;
     }
-    // Path built once per kind (refresh runs twice per render);
-    // the stem table is pure glassparams, shared with tests.
+    // Same kind+geometry already statted this frame (prePaint wake
+    // check then drawWindow, or two surfaces of one kind): the
+    // file cannot have been republished and repainted inside one
+    // frame, so the second stat is pure compositor-thread waste.
+    if (cache.loaded && cache.frameSerial == m_frameSerial
+        && geoSize == cache.geo)
+        return cache;
+    cache.frameSerial = m_frameSerial;
+    // Path built once per kind; the stem table is pure
+    // glassparams, shared with tests.
     QString &path = m_rectPaths[int(kind)];
     if (path.isEmpty()) {
         path = glassConfigDir() + QStringLiteral("/glass-rects-")
@@ -970,21 +1061,33 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
     const QFileInfo info(path);
     if (!info.exists()) {
         cache.rects.clear(); cache.radii.clear();
+        cache.rawRects.clear(); cache.rawRadii.clear();
         cache.mtime = QDateTime(); cache.size = -1;
-        cache.geo = QSizeF();
+        cache.geo = geoSize;
         cache.loaded = true;
         return cache;
     }
-    // Cache key is (kind, mtime, geometry): the per-kind slot is
-    // what stops Dock+CC frames re-reading each other's files;
-    // mtime alone let one overlay's rects bend another surface
-    // when both files shared a timestamp, an empty (closed) set
-    // must cache too, and the fit filter's verdict changes when
-    // the surface resizes (Search height springs with results)
-    // even if the file does not.
+    // File unchanged: re-filter the cached raw set for the new
+    // geometry instead of re-reading. Search height springs with
+    // results and the old (mtime, geometry) key re-read +
+    // JSON-parsed the file on every spring frame. An empty
+    // (closed) set caches the same way.
     if (cache.loaded && info.lastModified() == cache.mtime
-        && info.size() == cache.size && geoSize == cache.geo)
+        && info.size() == cache.size) {
+        if (geoSize != cache.geo) {
+            cache.geo = geoSize;
+            cache.rects.clear(); cache.radii.clear();
+            for (size_t i = 0; i < cache.rawRects.size(); ++i) {
+                const QRectF &r = cache.rawRects[i];
+                if (rectFitsSurface(r.x(), r.y(), r.width(), r.height(),
+                                    geoSize.width(), geoSize.height())) {
+                    cache.rects.push_back(r);
+                    cache.radii.push_back(cache.rawRadii[i]);
+                }
+            }
+        }
         return cache;
+    }
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
         // Transient open failure: keep the old rect set and do not
@@ -1009,38 +1112,39 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
     cache.geo = geoSize;
     cache.loaded = true;
     const QJsonArray arr = doc.array();
-    const double slack = rectFitSlackPx(float(geoSize.width()),
-                                        float(geoSize.height()));
+    cache.rawRects.clear(); cache.rawRadii.clear();
     cache.rects.clear(); cache.radii.clear();
     for (const QJsonValue &v : arr) {
         const QJsonArray r = v.toArray();
-        if (r.size() != 5 || cache.rects.size() >= 24) continue;
+        if (r.size() != 5 || cache.rawRects.size() >= 24) continue;
         const double x = r[0].toDouble(), y = r[1].toDouble();
         const double w = r[2].toDouble(), h = r[3].toDouble();
         const double rad = r[4].toDouble();
         // Never feed the shader a NaN/degenerate SDF: one bad rect
-        // would bend (or blank) the whole Clear surface.
+        // would bend (or blank) the whole Clear surface. The raw
+        // set keeps every sane rect; the fit filter (a rect set
+        // from another surface -- banner toast claiming identity
+        // while CC is open, stale Search rects under the Launcher
+        // -- does not fit this window) decides what bends here,
+        // re-run from raw on resize. Slack scales with the
+        // surface (glassparams rectFitSlackPx): entrance springs
+        // overshoot past scale 1.0 and a fixed 4px dropped wide
+        // plates mid-overshoot, blanking the backdrop for a frame.
         if (!std::isfinite(x) || !std::isfinite(y)
             || !std::isfinite(w) || !std::isfinite(h)
             || !std::isfinite(rad) || w <= 4 || h <= 4
             || w > 10000 || h > 10000)
             continue;
-        // Fit check: a rect set from another surface (banner toast
-        // claiming identity while CC is open, stale Search rects
-        // under the Launcher) does not fit this window -- CC pills
-        // run ~600px tall inside a ~120px banner surface. Dropping
-        // non-fitting rects keeps a wrong set from masking/bending
-        // this surface. Slack scales with the surface
-        // (glassparams rectFitSlackPx): entrance springs overshoot
-        // past scale 1.0 and a fixed 4px dropped wide plates
-        // mid-overshoot, blanking the backdrop for a frame.
-        if (x < -slack || y < -slack
-            || x + w > geoSize.width() + slack
-            || y + h > geoSize.height() + slack)
-            continue;
-        cache.rects.emplace_back(x, y, w, h);
-        cache.radii.push_back(float(
-            std::clamp(rad, 0.0, std::min(w, h) / 2.0)));
+        const QRectF rect(x, y, w, h);
+        const float radius = float(
+            std::clamp(rad, 0.0, std::min(w, h) / 2.0));
+        cache.rawRects.push_back(rect);
+        cache.rawRadii.push_back(radius);
+        if (rectFitsSurface(x, y, w, h,
+                            geoSize.width(), geoSize.height())) {
+            cache.rects.push_back(rect);
+            cache.radii.push_back(radius);
+        }
     }
     return cache;
 }
@@ -1091,7 +1195,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     // below -- the composite colour is the tint whatever was
     // behind it, and RT used to pay a full backdrop capture per
     // surface per frame for pixels the mix discarded.
-    const bool darkAppearance = m_darkAppearance || m_darkTint;
+    const bool darkAppearance = m_darkAppearance;
     const float tint = effectiveTint(params, m_overrides,
                                      m_tintScale, darkAppearance);
     const bool solidTint = isSolidTint(tint);
@@ -1114,12 +1218,6 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     if (!std::isfinite(scale) || scale <= 0.0) {
         return false; // broken viewport: never feed NaN geometry on
     }
-    // Kawase offset scale clamped to the shader's deviceScale
-    // range: geometry uniforms below keep the true scale (SDF
-    // space is device px), but an extreme output scale must not
-    // walk the blur taps absurdly far per level.
-    const float uniformScale =
-        float(std::clamp(scale, 0.5, 4.0));
     const qreal margin = marginFor(params);
     const KWin::RectF expandedGeo(geo.x() - margin, geo.y() - margin,
                                   geo.width() + margin * 2.0,
@@ -1145,10 +1243,20 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     // Dock) composites the scissor rects instead of dropping the
     // solid backdrop under the visible part for a frame.
     const KWin::Region covered = deviceRegion.intersected(windowDevice);
+    // Area, not bounding rect: an L-shaped/holed repaint region
+    // (window above occluding the middle) passed the bounding
+    // gate while its interior held last frame's final composite,
+    // and covered pixels near the hole sampled that stale glass
+    // through blur+displacement -- feedback smear. Region rects
+    // are disjoint, so the area sum is exact (glassparams
+    // coverageSufficient, logic-tested).
+    qint64 coveredArea = 0;
+    for (const KWin::Rect &r : covered.rects())
+        coveredArea += qint64(r.width()) * r.height();
     if (!solidTint
-        && (covered.boundingRect().width() < windowDevice.width() - 2
-            || covered.boundingRect().height()
-                < windowDevice.height() - 2)) {
+        && !coverageSufficient(double(coveredArea),
+                               windowDevice.width(),
+                               windowDevice.height())) {
         if (!m_loggedCoverageFail) {
             m_loggedCoverageFail = true;
             qCInfo(lcGlass) << "coverage fail: repaint" << deviceRegion.boundingRect().width()
@@ -1159,14 +1267,23 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         return false;
     }
 
-    const QSize captureSize(captureDevice.width(), captureDevice.height());
-    if (!solidTint
-        && qint64(captureSize.width()) * captureSize.height()
-            > m_maxCapturePixels) {
-        // Perf cap: huge surface (e.g. full-width menubar at 4K) gets
-        // Tier A frost, never an unbounded capture+blur per frame.
-        params = frostFallback(params);
-    }
+    // Perf cap by downscale, not by frost: over-cap surfaces used
+    // to degrade to Tier A but still capture+blur the full
+    // unbounded area (2x Launcher ~2.3Mpx vs the 2M cap), so the
+    // cap bounded nothing and the lens was lost anyway. Capture
+    // at sqrt(cap/area) -- pixel count lands on the cap, the lens
+    // stays on, and every capture-space uniform below scales by
+    // geoScale (capture px per logical px) instead of the true
+    // output scale. Blit dest rect smaller than source = scaled
+    // blit; VM-VERIFY on the next boot with a 2x output.
+    const double downscale = solidTint ? 1.0
+        : captureDownscaleFor(
+              double(captureDevice.width()) * captureDevice.height(),
+              double(m_maxCapturePixels));
+    const double geoScale = scale * downscale;
+    const QSize captureSize(
+        std::max(1, int(std::lround(captureDevice.width() * downscale))),
+        std::max(1, int(std::lround(captureDevice.height() * downscale))));
     // Pool targets for this render; the guard frees them on every
     // exit path so the next surface can reuse the same sizes.
     struct PoolGuard {
@@ -1230,7 +1347,11 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     // size. Chain shape is pure glassparams (kawaseLevelsFor /
     // kawaseOffsetPx) so marginFor and the host cannot drift.
     const int levels = kawaseLevelsFor(params.blurPx);
-    const float offset = kawaseOffsetPx(params.blurPx, uniformScale);
+    // Offset in CAPTURE texels: geoScale, not the output scale --
+    // a downscaled capture walked the taps downscale-times too
+    // far per level and over-blurred exactly the huge surfaces.
+    const float offset = kawaseOffsetPx(
+        params.blurPx, float(std::clamp(geoScale, 0.5, 4.0)));
     std::vector<Target *> levelTargets;
     levelTargets.reserve(size_t(levels));
     auto runPass = [](KWin::GLShader *shader, KWin::GLTexture *src,
@@ -1296,7 +1417,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         const float radiusPx = (m_cornerRadiusPx > 0.0f
                                     ? m_cornerRadiusPx
                                     : cornerRadiusFor(kind))
-            * float(scale);
+            * float(geoScale);
         // Clear material: neutral white veil, wallpaper supplies
         // the colour. Only the firmed/solid legibility surfaces
         // (Increase Contrast / Reduce Transparency) take an
@@ -1316,15 +1437,17 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                      float(captureSize.height())));
         shader->setUniform(
             "surfaceRectPx",
-            QVector4D(float(windowDevice.x() - captureDevice.x()),
-                      float(windowDevice.y() - captureDevice.y()),
-                      float(windowDevice.width()),
-                      float(windowDevice.height())));
+            QVector4D(float((windowDevice.x() - captureDevice.x())
+                            * downscale),
+                      float((windowDevice.y() - captureDevice.y())
+                            * downscale),
+                      float(windowDevice.width() * downscale),
+                      float(windowDevice.height() * downscale)));
         shader->setUniform("cornerRadiusPx", radiusPx);
-        shader->setUniform("bezelPx", params.bezelPx * float(scale));
+        shader->setUniform("bezelPx", params.bezelPx * float(geoScale));
         shader->setUniform("rimShiftPx",
                            params.displaced
-                               ? params.rimShiftPx * float(scale)
+                               ? params.rimShiftPx * float(geoScale)
                                : 0.0f);
         shader->setUniform("glassSaturation", params.saturation);
         shader->setUniform("tintColor", tintColor);
@@ -1336,10 +1459,13 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                            specularFor(params, darkAppearance));
         shader->setUniform("innerShadowStrength",
                            innerShadowFor(params, darkAppearance));
-        shader->setUniform("deviceScale", float(scale));
+        // Band widths are capture-space too: geoScale keeps the
+        // specular/inner-shadow/mask feather the same logical
+        // width on a downscaled capture.
+        shader->setUniform("deviceScale", float(geoScale));
         shader->setUniform("dispersionPx",
                            params.displaced
-                               ? params.dispersionPx * float(scale)
+                               ? params.dispersionPx * float(geoScale)
                                : 0.0f); // no fringing on Tier A / solid
         // (deviceScale above scales the shader's fixed band widths)
         // Solid tint stays a clean solid; fading scales dither
@@ -1389,13 +1515,15 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
             shader->setUniform(
                 pillRectNames[i],
                 QVector4D(float((windowDevice.x() - captureDevice.x())
-                                + r.x() * scale),
+                                    * downscale
+                                + r.x() * geoScale),
                           float((windowDevice.y() - captureDevice.y())
-                                + r.y() * scale),
-                          float(r.width() * scale),
-                          float(r.height() * scale)));
+                                    * downscale
+                                + r.y() * geoScale),
+                          float(r.width() * geoScale),
+                          float(r.height() * geoScale)));
             shader->setUniform(pillRadiusNames[i],
-                               rectCache.radii[i] * float(scale));
+                               rectCache.radii[i] * float(geoScale));
         }
         // Union bounds let the shader exit before the 24-pill
         // SDF loop on the transparent area between pills. Zero
@@ -1407,24 +1535,30 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
             "pillBoundsPx",
             pillCount > 0
                 ? QVector4D(float((windowDevice.x() - captureDevice.x())
-                                  + pillBounds.x() * scale),
+                                      * downscale
+                                  + pillBounds.x() * geoScale),
                             float((windowDevice.y() - captureDevice.y())
-                                  + pillBounds.y() * scale),
-                            float(pillBounds.width() * scale),
-                            float(pillBounds.height() * scale))
+                                      * downscale
+                                  + pillBounds.y() * geoScale),
+                            float(pillBounds.width() * geoScale),
+                            float(pillBounds.height() * geoScale))
                 : QVector4D(0.0f, 0.0f, 0.0f, 0.0f));
 
         // Quad in logical coords; texcoords in capture space (y-down,
         // matching surfaceRectPx). Vertices: TL, TR, BL, BR strip order
         // is TL, BL, TR, BR for a consistent triangle strip.
+        // UV fractions are scale-free: denominator is the DEVICE
+        // capture rect, not the (possibly downscaled) texture
+        // size -- dividing by captureSize pushed u1 past 1.0 on
+        // over-cap surfaces and smeared the edge texels.
         const float u0 = float(windowDevice.x() - captureDevice.x())
-            / float(captureSize.width());
+            / float(captureDevice.width());
         const float v0 = float(windowDevice.y() - captureDevice.y())
-            / float(captureSize.height());
+            / float(captureDevice.height());
         const float u1 = u0 + float(windowDevice.width())
-            / float(captureSize.width());
+            / float(captureDevice.width());
         const float v1 = v0 + float(windowDevice.height())
-            / float(captureSize.height());
+            / float(captureDevice.height());
         const std::array<KWin::GLVertex2D, 4> verts = {{
             {QVector2D(float(geo.x()), float(geo.y())), QVector2D(u0, v0)},
             {QVector2D(float(geo.x()), float(geo.y() + geo.height())),
