@@ -8,4 +8,5 @@
   <project_license>GPL-3.0-or-later</project_license>
   <description><p>Vision Disks (skeleton, not yet released).</p></description>
   <launchable type="desktop-id">org.glassos.Disks.desktop</launchable>
+  <icon type="stock">org.glassos.Disks</icon>
 </component>

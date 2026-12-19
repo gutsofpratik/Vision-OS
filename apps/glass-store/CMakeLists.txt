@@ -32,8 +32,6 @@ install(FILES data/org.glassos.Store.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/org.glassos.Store.metainfo.xml
     DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
-install(FILES data/org.glassos.Store.svg
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
 # Pure download-policy harness (metered gate + offload units);
 # off by default so packaging builds are unchanged.

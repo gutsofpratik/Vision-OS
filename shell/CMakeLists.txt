@@ -57,8 +57,6 @@ endif()
 install(TARGETS glass-shell RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/glass-shell.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES data/icons/downloads.svg data/icons/trash.svg data/icons/folder.svg
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/glass-os/icons)
 # Built-in wallpapers (original art, assets/wallpapers/wallpapers.json):
 # Settings ▸ Wallpaper and the shell wallpaper/lock layers resolve
 # glass-<id>-<dark|light>.jpg from share/backgrounds/glassos
