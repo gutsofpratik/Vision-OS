@@ -131,9 +131,9 @@ Row {
     Repeater {
         // Drawn MacTahoe symbolic glyphs, not unicode text (×/−/+
         // rendered per-font, off-centre at 9px).
-        model: [{ c: "#e5484d", g: "x", name: qsTr("Close") },
-                { c: "#e8b93e", g: "minus", name: qsTr("Minimise") },
-                { c: "#46b96a", g: "plus", name: qsTr("Maximise") }]
+        model: [{ c: "#ff5f57", g: "x", name: qsTr("Close") },
+                { c: "#febc2e", g: "minus", name: qsTr("Minimise") },
+                { c: "#28c840", g: "expand", name: qsTr("Maximise") }]
         delegate: Rectangle {
             id: dot
             required property var modelData
@@ -152,7 +152,8 @@ Row {
                         || dot.activeFocus) && dot._live
             width: 12; height: 12; radius: 6
             color: dot._live ? dot._c : Theme.off
-            border.color: Theme.hairline; border.width: 1
+            // No ring: video discs are saturated and clean-edged.
+            border.width: 0
             scale: area.pressed && dot.dotEnabled && !Theme.reduceMotion ? 0.88 : 1
             Behavior on scale { enabled: !Theme.reduceMotion
                 NumberAnimation { duration: Theme.pressMs
@@ -185,7 +186,7 @@ Row {
                    visible: dot._glyphOn
                    name: dot._glyphOn ? dot._g : ""
                    color: Qt.rgba(0, 0, 0, 0.55) }
-            MouseArea { id: area; width: 12; height: 12 // no hoverEnabled: containsMouse unused, cluster HoverHandler owns hover
+            MouseArea { id: area; x: -4; y: -8; width: 20; height: 28 // 20x28 hit cell around the 12px disc; gaps are not dead
                 enabled: dot.dotEnabled
                 property bool menuOpened: false
                 onPressed: menuOpened = false
@@ -224,8 +225,8 @@ Row {
         readonly property bool _glyphOn: (root.clusterHover
                     || fsDot.activeFocus) && fsDot._live
         width: 12; height: 12; radius: 6
-        color: fsDot._live ? Theme.accentFill : Theme.off
-        border.color: Theme.hairline; border.width: 1
+        color: fsDot._live ? "#0a84ff" : Theme.off // blue if ever re-enabled, never the app accent
+        border.width: 0
         scale: fsArea.pressed && root.fullScreenEnabled
                && !Theme.reduceMotion ? 0.88 : 1
         Behavior on scale { enabled: !Theme.reduceMotion
@@ -260,7 +261,7 @@ Row {
             name: fsDot._glyphOn ? "expand" : ""
             // accentInk: white vanished on pale accents.
             color: Theme.accentInk }
-        MouseArea { id: fsArea; width: 12; height: 12 // no hoverEnabled (see dot MouseArea)
+        MouseArea { id: fsArea; x: -4; y: -8; width: 20; height: 28 // 20x28 hit cell, same as the other discs
             enabled: root.fullScreenEnabled
             onClicked: root.activateFullScreen() }
         Accessible.role: Accessible.Button

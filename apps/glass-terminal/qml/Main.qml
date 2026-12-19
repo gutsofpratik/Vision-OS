@@ -92,6 +92,11 @@ GlassWindow {
         ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(0, 0, 0, 0.14)
 
     readonly property var profiles: [
+        // Video 14:37: content is neutral near-black, zero glass,
+        // under a white titlebar -- that is the default. Midnight
+        // navy stays as an option, it is just not the first face.
+        { id: "graphite", name: qsTr("Graphite"), bg: "#101012", fg: "#f2f2f2",
+          muted: "#9a9aa0", accent: "#d7d7dc", selection: "#3a3a40" },
         { id: "midnight", name: qsTr("Midnight"), bg: "#0a1128", fg: "#e8edff",
           muted: "#8b9cc9", accent: "#7aa2f7", selection: "#24365e" },
         { id: "glass-dark", name: qsTr("Glass Dark"), bg: "#0e1424", fg: "#f2f4fa",
@@ -103,7 +108,7 @@ GlassWindow {
         { id: "forest", name: qsTr("Forest"), bg: "#0e1a14", fg: "#d9f2e2",
           muted: "#7fae90", accent: "#46b96a", selection: "#1f4630" } ]
     // Reference default: dark navy content under either titlebar.
-    property string profileId: "midnight"
+    property string profileId: "graphite"
     readonly property var profile: {
         for (var i = 0; i < win.profiles.length; i++)
             if (win.profiles[i].id === win.profileId) return win.profiles[i]
@@ -142,9 +147,9 @@ GlassWindow {
     // wore a foreign accent.
     readonly property color profileAccent: win.profile.accent
     readonly property color panelBg: Theme.reduceTransparency
-        ? (win.profileLight ? "#ffffff" : "#161c30")
+        ? (win.profileLight ? "#ffffff" : "#1c1c20")
         : win.profileLight
-        ? Qt.rgba(1, 1, 1, 0.94) : Qt.rgba(0.10, 0.12, 0.20, 0.92)
+        ? Qt.rgba(1, 1, 1, 0.94) : Qt.rgba(0.11, 0.11, 0.12, 0.92)
     readonly property color panelText: win.profileLight
         ? "#1c1c20" : "#eef1f8"
     readonly property color panelMuted: win.profileLight
@@ -156,9 +161,9 @@ GlassWindow {
     // Hover capsule follows the profile too: a navy slab over a
     // Paper / Glass Light terminal read as a foreign window.
     readonly property color capsuleBg: Theme.reduceTransparency
-        ? (win.profileLight ? "#ffffff" : "#161c30")
+        ? (win.profileLight ? "#ffffff" : "#1c1c20")
         : win.profileLight
-        ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0.10, 0.12, 0.20, 0.86)
+        ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0.11, 0.11, 0.12, 0.86)
     readonly property color capsuleText: win.profileLight
         ? "#1c1c20" : "#eef1f8"
     readonly property color capsuleMuted: win.profileLight

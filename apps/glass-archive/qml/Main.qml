@@ -20,7 +20,7 @@ import GlassArchive
 // listing lines checked, and Cancel stops it before any writing.
 GlassWindow {
     id: win
-    width: 1020; height: 720; visible: true; title: qsTr("Archive")
+    width: 920; height: 620; visible: true; title: qsTr("Archive")
     appId: "org.glassos.Archive"; appName: qsTr("Archive")
     appMenus: [
         { title: qsTr("File"), items: [
@@ -282,7 +282,7 @@ GlassWindow {
                          anchors.verticalCenter: parent.verticalCenter
                          label: qsTr("Archive mode")
                          value: win.mode
-                         options: [ { label: qsTr("Open"), value: "open" },
+                         options: [ { label: qsTr("Inspect"), value: "open" },
                                     { label: qsTr("Create"), value: "create" } ]
                          onChanged: function(v) { win.mode = v } }
     }
@@ -310,21 +310,34 @@ GlassWindow {
                     radius: Theme.radiusPanel
                     color: Theme.dark ? Theme.grouped
                                       : Qt.rgba(0, 0, 0, 0.035)
-                    border.width: 1; border.color: Theme.hairline }
+                    border.width: 1; border.color: Theme.hairline
+                    // Dashed inset = drop zone, not a plain card.
+                    Canvas { anchors.fill: parent; anchors.margins: 10
+                             onPaint: { var ctx = getContext("2d")
+                                 ctx.clearRect(0, 0, width, height)
+                                 ctx.strokeStyle = Theme.muted
+                                 ctx.lineWidth = 1.5
+                                 ctx.setLineDash([7, 6])
+                                 ctx.beginPath()
+                                 ctx.roundedRect(1, 1, width - 2,
+                                                 height - 2, 14, 14)
+                                 ctx.stroke() }
+                             onWidthChanged: requestPaint()
+                             onHeightChanged: requestPaint() } }
         Column { id: dropCol; visible: Arc.rows.length === 0
                  anchors.centerIn: parent
                  width: Math.min(560, parent.width - 40); spacing: Theme.space16
             EmptyState { anchors.horizontalCenter: parent.horizontalCenter
                          icon: "archive"; title: qsTr("Drop an archive")
-                         detail: qsTr("Zip, tar (gz, xz, bz2, zst, lz4, lzma) and 7z. Contents are listed before anything is extracted, and unsafe paths are refused.") }
+                         detail: qsTr("ZIP, tar, 7z and more — contents are listed before anything is extracted.") }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
                 GlassTextField { id: path
                                  width: Math.max(180, dropCol.width
                                      - openBtn.width - Theme.space8)
-                                 placeholder: qsTr("~/Downloads/example.zip")
+                                 placeholder: qsTr("Path to an archive…")
                                  anchors.verticalCenter: parent.verticalCenter
                                  onAccepted: Arc.list(path.text) }
-                GlassButton { id: openBtn; label: qsTr("Open"); primary: true
+                GlassButton { id: openBtn; label: qsTr("Inspect"); primary: true
                               enabled: !Arc.busy && path.text.length > 0
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: Arc.list(path.text) } }

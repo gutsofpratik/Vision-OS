@@ -289,6 +289,42 @@ GlassWindow {
         }
     }
 
+    // Segmented for the always-dark stage: GlassSegmented's
+    // light track/labels vanish on the black capsule (timer
+    // 3s/10s and Video were invisible). White selected pill,
+    // white unselected labels, one ink rule.
+    component DarkSeg: Rectangle {
+        id: dseg
+        property var options: []
+        property string value: ""
+        signal changed(string value)
+        width: dsegRow.implicitWidth + 8; height: 32; radius: 16
+        implicitWidth: width; implicitHeight: 32
+        color: Qt.rgba(1, 1, 1, 0.12)
+        border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
+        Row { id: dsegRow; anchors.centerIn: parent; spacing: 2
+            Repeater { model: dseg.options
+                delegate: Rectangle { required property var modelData
+                    readonly property bool sel:
+                        dseg.value === modelData.value
+                    width: dsegLabel.implicitWidth + 24; height: 26
+                    radius: 13
+                    color: sel ? "white" : "transparent"
+                    Text { id: dsegLabel; anchors.centerIn: parent
+                           text: modelData.label
+                           color: sel ? "#1c1c20" : "white"
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           font.weight: sel ? Font.DemiBold
+                                            : Font.Normal }
+                    MouseArea { anchors.fill: parent
+                                onClicked: dseg.changed(
+                                    modelData.value) }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: modelData.label
+                    Accessible.checked: sel } } }
+    }
+
     component FormatChip: Rectangle {
         id: chip
         property string label: ""
@@ -354,7 +390,7 @@ GlassWindow {
             Text { width: parent.width; wrapMode: Text.Wrap
                    horizontalAlignment: Text.AlignHCenter
                    text: !win.device
-                       ? qsTr("Connect a camera, then refresh.")
+                       ? qsTr("No camera is connected.")
                        : win.device.error ? win.device.error
                        : Camera.previewError ? Camera.previewError
                        : qsTr("%1 is ready. The shutter saves a photo "
@@ -517,19 +553,22 @@ GlassWindow {
                                    anchors.margins: -6; hoverEnabled: true
                                    cursorShape: Qt.PointingHandCursor
                                    onClicked: Camera.togglePauseRecording() } } } }
-        Rectangle { visible: opacity > 0.01
-               opacity: Camera.status.length > 0 && !win.panelOpen
-                        && !Camera.capturing && !Camera.recording ? 1 : 0
-               Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        // Status banner: NO element at all while the status is
+        // empty -- the old opacity-only gate left a 560px ghost
+        // bar hanging under the toolbar in every screenshot.
+        Rectangle { visible: (Camera.status || "").trim().length > 0
+                             && !win.panelOpen
+                             && !Camera.capturing && !Camera.recording
                anchors.top: parent.top
-               anchors.topMargin: Theme.toolbarHeight + 12
+               anchors.topMargin: Theme.toolbarHeight + 64
                anchors.horizontalCenter: parent.horizontalCenter
-               width: Math.min(560, stage.width - 48)
+               width: statusText.width + 36
                height: statusText.implicitHeight + 18; radius: Theme.radiusCard
                color: Qt.rgba(0, 0, 0, 0.45)
                border.color: Qt.rgba(1, 1, 1, 0.18); border.width: 1
             Text { id: statusText
-               anchors.fill: parent; anchors.margins: 9
+               anchors.centerIn: parent
+               width: Math.min(524, stage.width - 84)
                horizontalAlignment: Text.AlignHCenter
                wrapMode: Text.Wrap
                text: Camera.status; color: Qt.rgba(1, 1, 1, 0.82)
@@ -793,8 +832,8 @@ GlassWindow {
                             enabled: Camera.recentPhotos.length > 0
                             onClicked: { lastThumb.forceActiveFocus()
                                          win.viewing = Camera.recentPhotos[0] } } }
-            GlassSegmented {
-                id: timerSeg; equalWidths: false
+            DarkSeg {
+                id: timerSeg
                 label: qsTr("Timer")
                 anchors.right: shutter.left; anchors.rightMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
@@ -880,15 +919,13 @@ GlassWindow {
                             : qsTr("Take photo") }
             Row { anchors.right: parent.right; anchors.rightMargin: 14
                   anchors.verticalCenter: parent.verticalCenter; spacing: 12
-                Text { text: Camera.recording
+                Text { visible: Camera.recording || win.burstCount > 1
+                       text: Camera.recording
                            ? (Camera.recordingPaused
                               ? qsTr("Paused %1")
                                     .arg(Camera.recordingDurationText)
                               : Camera.recordingDurationText)
-                           : win.mode === "video" ? qsTr("Video")
-                           : win.burstCount > 1
-                             ? qsTr("Burst ×%1").arg(win.burstCount)
-                             : qsTr("Photo")
+                           : qsTr("Burst ×%1").arg(win.burstCount)
                        color: "white"
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
@@ -902,6 +939,30 @@ GlassWindow {
                                       onClicked: win.showGrid = !win.showGrid } } }
         }
     }
+
+    // ---- Photo / Video switch: main UI, not buried in settings ----
+    // The mode used to live only inside the gear panel, so half the
+    // app was invisible (and the capsule's mode label never
+    // rendered). A floating dark-glass pill over the stage, like
+    // the capture toolbar in the reference, with the selected
+    // mode always readable. Settings keeps its own segmented.
+    Rectangle { anchors.top: parent.top
+                anchors.topMargin: Theme.toolbarHeight + 12
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.horizontalCenterOffset: win.stageShift(width)
+                Behavior on anchors.horizontalCenterOffset {
+                    NumberAnimation { duration: Theme.springMs
+                                      easing.type: Easing.OutCubic } }
+                width: modePillSeg.implicitWidth + 12; height: 44; radius: 22
+                z: 10
+                color: Qt.rgba(0.08, 0.08, 0.11,
+                               Theme.reduceTransparency ? 1 : 0.74)
+                border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
+        DarkSeg { id: modePillSeg; anchors.centerIn: parent
+                         options: [{ label: qsTr("Photo"), value: "photo" },
+                                   { label: qsTr("Video"), value: "video" }]
+                         value: win.mode
+                         onChanged: function(v) { win.setMode(v) } } }
 
     // ---- settings, floating glass panel (no side slab) ----------------
     Rectangle { id: panelShadow; visible: opacity > 0.01

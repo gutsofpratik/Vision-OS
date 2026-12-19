@@ -28,12 +28,20 @@ GlassWindow {
         var args = Qt.application.arguments
         for (var i = 1; i < args.length; i++) {
             if (args[i] === "--crop") win.tool = "crop" // QA render
+            else if (args[i] === "--overlay") win.captureOverlay = true // QA render
             else if (args[i] === "--options") // QA render
                 optionsPopover.openAt(optionsButton)
             else Shot.openExisting(args[i])
         }
     }
     property string mode: "full" // full | window | region
+    // Capture is an overlay, not a form (video 14:49-15:01): dimmed
+    // stage, dashed selection with handles, floating pill at the
+    // bottom. The window below is markup/recents only; pressing
+    // Capture opens the overlay, and Capture inside it runs the
+    // backend (spectacle still does the real region/window pick).
+    property bool captureOverlay: false
+    property rect selRect: Qt.rect(0.19, 0.16, 0.62, 0.52)
     property int delay: 0
     property int countdown: 0
     property string tool: "pen" // pen | highlight | rect | ellipse | arrow | text | crop
@@ -273,19 +281,20 @@ GlassWindow {
                           // (disabledFill/disabledText) — no blanket
                           // opacity fade on top of it.
                           enabled: !Shot.busy && Shot.available
-                          onClicked: win.startCapture() }
+                          onClicked: win.captureOverlay = true }
             GlassButton { anchors.verticalCenter: parent.verticalCenter
                           label: qsTr("Cancel"); visible: Shot.busy
                           onClicked: Shot.cancelCapture() }
             GlassButton { id: optionsButton
                           anchors.verticalCenter: parent.verticalCenter
-                          label: qsTr("Options")
+                          label: qsTr("Options ⌄")
                           onClicked: optionsPopover.shown
                                      ? optionsPopover.close()
                                      : optionsPopover.openAt(optionsButton) }
           }
         }
         Text { width: parent.width; elide: Text.ElideRight
+               visible: text.length > 0
                color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout
                text: win.tool === "crop" && Shot.lastFile.length > 0
@@ -297,8 +306,7 @@ GlassWindow {
                           ? qsTr("1 mark — saved as a separate annotated copy; the capture is never modified.")
                           : qsTr("%1 marks — saved as a separate annotated copy; the capture is never modified.")
                                 .arg(win.strokes.length))
-                       : qsTr("Captures save to %1, timestamped, never overwriting. Options changes the folder, pointer and clipboard behaviour.")
-                             .arg(Shot.saveLocationLabel) }
+                       : "" }
 
         // ---- Stage with floating markup capsule ----
         Item { id: stage; width: parent.width
@@ -915,7 +923,7 @@ GlassWindow {
                    width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
-                   text: qsTr("No captures in %1 yet. New captures saved there appear here, newest first; annotated and cropped copies stay beside their source image.")
+                   text: qsTr("No captures in %1 yet.")
                              .arg(Shot.saveLocationLabel) }
             ListView { id: recentsList; width: parent.width
                        height: Shot.recents.length > 0
@@ -1085,6 +1093,104 @@ GlassWindow {
                         && win.tool !== "crop" && !optionsPopover.shown
                         && win.focusIsBare()
                onActivated: win.startCapture() }
+
+    // ---- Capture overlay (video 14:49 grammar) ----
+    // Dimmed stage, bright dashed selection with handles, one
+    // floating frosted pill: close, capture modes, Options, blue
+    // Capture. Dragging the selection moves it and switches to
+    // Region; the backend picker still makes the real selection.
+    Item { id: overlay; anchors.fill: parent; z: 50000
+           visible: win.captureOverlay
+           focus: visible
+           Keys.onEscapePressed: win.captureOverlay = false
+        readonly property real sx: win.selRect.x * width
+        readonly property real sy: win.selRect.y * height
+        readonly property real sw: win.selRect.width * width
+        readonly property real sh: win.selRect.height * height
+        // Dim everything except the selection (four rects, no mask).
+        Rectangle { anchors.top: parent.top; anchors.left: parent.left
+                    anchors.right: parent.right; height: overlay.sy
+                    color: Qt.rgba(0, 0, 0, 0.45) }
+        Rectangle { y: overlay.sy + overlay.sh; x: 0
+                    width: parent.width
+                    height: parent.height - y
+                    color: Qt.rgba(0, 0, 0, 0.45) }
+        Rectangle { y: overlay.sy; height: overlay.sh
+                    x: 0; width: overlay.sx
+                    color: Qt.rgba(0, 0, 0, 0.45) }
+        Rectangle { y: overlay.sy; height: overlay.sh
+                    x: overlay.sx + overlay.sw
+                    width: parent.width - x
+                    color: Qt.rgba(0, 0, 0, 0.45) }
+        Canvas { id: selCanvas
+                 x: overlay.sx; y: overlay.sy
+                 width: overlay.sw; height: overlay.sh
+                 onWidthChanged: requestPaint()
+                 onHeightChanged: requestPaint()
+                 onPaint: { var ctx = getContext("2d")
+                     ctx.clearRect(0, 0, width, height)
+                     ctx.strokeStyle = Qt.rgba(0, 0, 0, 0.55); ctx.lineWidth = 1.5
+                     ctx.setLineDash([7, 5])
+                     ctx.strokeRect(1, 1, width - 2, height - 2) }
+            Repeater { model: [[0,0],[0.5,0],[1,0],[0,0.5],
+                               [1,0.5],[0,1],[0.5,1],[1,1]]
+                delegate: Rectangle { required property var modelData
+                    width: 9; height: 9; radius: 2
+                    x: modelData[0] * selCanvas.width - 4.5
+                    y: modelData[1] * selCanvas.height - 4.5
+                    color: "white"
+                    border.color: Qt.rgba(0, 0, 0, 0.45)
+                    border.width: 1 } }
+            MouseArea { anchors.fill: parent
+                        cursorShape: Qt.SizeAllCursor
+                        property real gx: 0; property real gy: 0
+                        onPressed: function(m) { gx = m.x; gy = m.y
+                                                 win.mode = "region" }
+                        onPositionChanged: function(m) {
+                            var r = win.selRect
+                            r.x = Math.max(0, Math.min(1 - r.width,
+                                r.x + (m.x - gx) / overlay.width))
+                            r.y = Math.max(0, Math.min(1 - r.height,
+                                r.y + (m.y - gy) / overlay.height))
+                            win.selRect = r } } }
+        // Floating capture pill, bottom-centre above the status bar.
+        Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 64
+                    width: pillRow.implicitWidth + 24; height: 52
+                    radius: 26
+                    color: Theme.dark ? Qt.rgba(0.12, 0.12, 0.14, 0.92)
+                                      : Qt.rgba(1, 1, 1, 0.92)
+                    border.color: Theme.hairline; border.width: 1
+            Row { id: pillRow; anchors.centerIn: parent; spacing: 10
+                GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                    GlassIconButton { icon: "x"; label: qsTr("Cancel capture")
+                        onClicked: win.captureOverlay = false } }
+                GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                    value: win.mode
+                    options: [ { label: qsTr("Full Screen"), value: "full" },
+                               { label: qsTr("Window"), value: "window" },
+                               { label: qsTr("Region"), value: "region" } ]
+                    onChanged: function(v) { win.mode = v } }
+                GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                    equalWidths: false
+                    value: String(win.delay)
+                    options: [ { label: qsTr("No delay"), value: "0" },
+                               { label: qsTr("5 s"), value: "5" },
+                               { label: qsTr("10 s"), value: "10" } ]
+                    onChanged: function(v) { win.delay = parseInt(v) } }
+                GlassButton { id: overlayOptionsBtn
+                              anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Options ⌄")
+                              onClicked: optionsPopover.shown
+                                         ? optionsPopover.close()
+                                         : optionsPopover.openAt(overlayOptionsBtn) }
+                GlassButton { anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Capture"); primary: true
+                              enabled: !Shot.busy && Shot.available
+                              onClicked: { win.captureOverlay = false
+                                           win.startCapture() } } } }
+    }
 
     // ---- Options popover (macOS Screenshot Options grammar) ----
     FolderDialog { id: customFolderDialog

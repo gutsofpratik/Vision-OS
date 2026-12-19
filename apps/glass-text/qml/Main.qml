@@ -1778,7 +1778,7 @@ GlassWindow {
                                         onClicked: win.switchTo(pill.index) } } } } }
                     GlassTextField { id: pathField
                                      width: mainArea.width < 640 ? 156 : 240
-                                     placeholder: qsTr("~/Documents/untitled.txt")
+                                     placeholder: qsTr("Path to a text file…")
                                      anchors.verticalCenter: parent.verticalCenter
                                      onAccepted: win.openCurrent() }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter

@@ -20,7 +20,15 @@ GlassWindow {
     visible: true; title: qsTr("Notes")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
-        Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
+        Theme.dark = Prefs.dark
+        // Notes accent is yellow, not the system accent (video
+        // 07:15-08:05: folder glyph/text, style popover, sheet pills,
+        // focus rings, caret are all yellow/orange). Theme is a
+        // per-process singleton, so setting it here recolours this
+        // app only -- primary buttons, selection, segmented and
+        // focus rings follow, with accentText/accentInk deriving a
+        // readable dark-yellow text / dark ink on the yellow fill.
+        Theme.accent = "#f5b301"
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast

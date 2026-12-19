@@ -71,8 +71,13 @@ Window {
     readonly property bool chromeActive: !win.isMaximised && !win.isFullScreen
     // One radius binding shared by body/sheen/frame (was three
     // identical chromeActive ternaries re-evaluating per toggle).
-    readonly property int _chromeRadius: win.chromeActive
-                                        ? Theme.windowRadius : 0
+    readonly property int _chromeRadius: win.isFullScreen
+                                        ? 0 : Theme.windowRadius
+    // Maximised: top square (flush under the menu bar), bottom
+    // keeps the radius (video 07:40 fill). Fullscreen: square.
+    readonly property int _topRadius: win.chromeActive
+                                      ? Theme.windowRadius : 0
+    readonly property int _bottomRadius: win._chromeRadius
     // Menu-bar compatibility layer: this window publishes itself to the
     // shell menu bar on activation (app name + menus + back/undo), no
     // per-app wiring. Set appId/appName/appMenus to customise; standard
@@ -468,7 +473,9 @@ Window {
 
     // --- Liquid Glass body: translucent, wallpaper through -------------
     Rectangle { width: parent.width; height: parent.height; z: -10
-        radius: win._chromeRadius
+        topLeftRadius: win._topRadius; topRightRadius: win._topRadius
+        bottomLeftRadius: win._bottomRadius
+        bottomRightRadius: win._bottomRadius
         gradient: Gradient { GradientStop { position: 0; color: Theme.windowBodyTop }
             GradientStop { position: 0.18; color: Theme.windowBody }
             GradientStop { position: 1; color: Theme.windowBody } } }
@@ -478,7 +485,9 @@ Window {
         active: Theme.edgesOn
         sourceComponent: Rectangle {
             width: parent.width; height: parent.height
-            radius: win._chromeRadius
+            topLeftRadius: win._topRadius; topRightRadius: win._topRadius
+            bottomLeftRadius: win._bottomRadius
+            bottomRightRadius: win._bottomRadius
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: Theme.windowSheen }
                 GradientStop { position: 0.45; color: "transparent" } } } }
@@ -487,55 +496,78 @@ Window {
         // Invisible in maximise/fullscreen (radius 0, border 0):
         // visible:false drops the full-screen scene node there
         // instead of repainting a transparent rect per resize.
-        visible: win.chromeActive
+        visible: !win.isFullScreen
         width: parent.width; height: parent.height
         z: 99990; color: "transparent"
-        radius: win._chromeRadius
+        topLeftRadius: win._topRadius; topRightRadius: win._topRadius
+        bottomLeftRadius: win._bottomRadius
+        bottomRightRadius: win._bottomRadius
         border.color: win.active ? Theme.hairline : Theme.separator
         border.width: 1 // visible only in chrome state (above)
         // No radius Behavior: border width already snaps with
         // chromeActive, and the animation object sat idle for the
         // window's whole life to fade one maximise toggle.
     }
-    // Inner-edge shade: gradient strips just inside each edge give the
-    // window depth against the wallpaper without a compositor shadow.
-    // Shade strips only in normal chrome state: maximised/fullscreen
-    // windows destroy both instead of keeping invisible gradients.
-    Loader { width: parent.width; height: parent.height; z: 99989
-        active: win.chromeActive
-        sourceComponent: Item {
-            Rectangle { width: parent.width; height: 10
-                        radius: Theme.windowRadius
-                        gradient: Gradient { GradientStop { position: 0
-                                                color: Theme.windowShade }
-                                             GradientStop { position: 1
-                                                color: "transparent" } } }
-            Rectangle { y: parent.height - 14
-                        width: parent.width; height: 14
-                        radius: Theme.windowRadius
-                        gradient: Gradient { GradientStop { position: 0
-                                                color: "transparent" }
-                                             GradientStop { position: 1
-                                                color: Theme.windowShade } } }
-        } }
+    // Bright top rim: light catching the glass edge (video every
+    // window). No inner shade -- darkening inside the top/bottom
+    // edges read as the opposite of the reference and was the
+    // fake-shadow substitute. The real outer drop shadow is
+    // compositor work (KWin 6.8 shadow-only policy exists, exact
+    // kwinrulesrc value unverified from archroot binaries, not
+    // guessed). Normal chrome state only.
+    Loader { x: Theme.windowRadius; y: 0
+             width: parent.width - Theme.windowRadius * 2; height: 2
+             z: 99989
+        active: win.chromeActive && Theme.edgesOn
+        sourceComponent: Rectangle {
+            width: parent.width; height: 1; color: Theme.specular } }
 
     // --- Fullscreen edge reveal -----------------------------------------
-    // Edge-reveal strips exist only in fullscreen (their only use).
+    // 4px strips with a 250ms dwell (2px instant strips fired on
+    // every pass to the corner discs). On dwell: emit the signal
+    // AND forward to the shell bridge when it grows the method --
+    // GlassAppMenu is Team1's file, shell MenuBar/Dock are the
+    // shell teams'; the guarded call means the listener can land
+    // there without another GlassWindow change, and until then
+    // nothing crashes and the hint pill (first reveal only) tells
+    // the user the way out. Strips exist only in fullscreen.
+    property bool _edgeHintShown: false
+    function _edgeReveal(edge) {
+        win.edgeRevealRequested(edge)
+        if (GlassAppMenu.requestEdgeReveal)
+            GlassAppMenu.requestEdgeReveal(edge)
+        if (!win._edgeHintShown) {
+            win._edgeHintShown = true
+            hint.show(edge === "top"
+                ? qsTr("Menu bar — Esc or F11 exits full screen")
+                : qsTr("Dock — Esc or F11 exits full screen"))
+        }
+    }
+    function _edgeRevealEnd(edge) {
+        win.edgeRevealEnded(edge)
+        if (GlassAppMenu.endEdgeReveal)
+            GlassAppMenu.endEdgeReveal(edge)
+        hint.hide()
+    }
     Loader {
         width: parent.width; height: parent.height; z: 9990
         active: win.isFullScreen
         sourceComponent: Item {
-            MouseArea { width: parent.width; height: 2
+            MouseArea { width: parent.width; height: 4
                         hoverEnabled: true
-                        onEntered: { win.edgeRevealRequested("top")
-                                     hint.show(qsTr("Menu bar — Esc or F11 exits full screen")) }
-                        onExited: { win.edgeRevealEnded("top"); hint.hide() } }
-            MouseArea { y: parent.height - 2
-                        width: parent.width; height: 2
+                        onEntered: topDwell.restart()
+                        onExited: { topDwell.stop()
+                                    win._edgeRevealEnd("top") }
+                Timer { id: topDwell; interval: 250
+                        onTriggered: win._edgeReveal("top") } }
+            MouseArea { y: parent.height - 4
+                        width: parent.width; height: 4
                         hoverEnabled: true
-                        onEntered: { win.edgeRevealRequested("bottom")
-                                     hint.show(qsTr("Dock — Esc or F11 exits full screen")) }
-                        onExited: { win.edgeRevealEnded("bottom"); hint.hide() } }
+                        onEntered: bottomDwell.restart()
+                        onExited: { bottomDwell.stop()
+                                    win._edgeRevealEnd("bottom") }
+                Timer { id: bottomDwell; interval: 250
+                        onTriggered: win._edgeReveal("bottom") } }
         }
     }
     // Hint pill built only in fullscreen (its only use): normal
