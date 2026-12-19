@@ -964,3 +964,47 @@ Verification: audiodescription harness 13/13 (spoken-text builder
 shell builds, qmllint no new warning class on touched QML
 (Music backend syntax-checked only -- no QtMultimedia in this
 sandbox; Arch build still owed for that TU).
+
+## Dec 19, 2026 — KDE Connect continuity rows (clipboard/notifications/Handoff)
+5 pending rows wired to KDE Connect per-device plugin switches
+(`PersonalInput` sharedClipboard / phoneNotifications /
+handoffShare):
+- **Devices > Continuity**: Shared clipboard, Notifications from
+  phone, Handoff.
+- **General > Nearby Sharing & Continuity**: Handoff, Shared
+  clipboard (same backend keys as the Devices rows).
+Backend: paired devices are the subdirs of
+`~/.config/kdeconnect/` carrying a `config` or `certificate.pem`;
+each toggle writes `[Plugins] kdeconnect_clipboardEnabled` /
+`kdeconnect_notificationsEnabled` / `kdeconnect_shareEnabled` in
+every paired device's config (absent key = enabled, KDE Connect's
+default; the row reads on when any paired device has the plugin
+on), re-reads to confirm, and restarts
+`app-org.kde.kdeconnect.daemon@autostart.service` best-effort
+only when kdeconnectd is already running. `kdeconnect` added to
+profile/packages.x86_64 (daemon-backed, like snapper — not a
+glass-settings PKGBUILD depends).
+Limits, stated in the row details: a paired device is required
+(no paired device fails honestly, naming pairing in KDE Connect
+with the phone app first); the same plugin must also be on in
+KDE Connect on the phone; Handoff is file/link sharing to a
+paired device via the share plugin, not app-state handoff; a
+failed/absent daemon restart leaves the written config to apply
+at KDE Connect's next start.
+Still honestly pending: Use watch/phone to unlock, AirPlay
+receiver rows, AutoFill passkeys/cards/contact/verification
+codes, dictation/voice/switch/head-pointer/live captions,
+trackpad click pressure/force click, snapper exclude folders,
+app-state handoff (no consumer).
+Verification: tests/run-kdeconnect-test.sh 24/24 (temp
+XDG_CONFIG_HOME, stubbed pgrep/systemctl: no-device refusal,
+absent-key defaults, off/on per plugin, other keys preserved,
+non-device folder ignored, certificate-only device, 2-device
+aggregate + write-all, restart attempted only while kdeconnectd
+runs); glass-settings builds clean (one pre-existing
+settingsbackend capture warning); qmllint Input+Personal 2
+warnings, identical to the known baseline (callLater,
+importWallpaper toString), none new. Not verified against a real
+paired phone/kdeconnectd in this sandbox — plugin key names
+follow KDE Connect's `<plugin>Enabled` convention and still owe
+a real-device check.
