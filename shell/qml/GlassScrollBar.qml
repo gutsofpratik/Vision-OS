@@ -58,7 +58,7 @@ Item {
             duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
         radius: width / 2
         color: Theme.muted
-        opacity: 0.75
+        opacity: Theme.ghostOpacity
         height: bar.target
             ? Math.max(36, bar.height * bar.target.height
                        / Math.max(1, bar.target.contentHeight)) : 36
