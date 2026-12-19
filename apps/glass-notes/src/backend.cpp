@@ -2,6 +2,7 @@
 #include "notecrypto.h"
 #include <QDateTime>
 #include <algorithm>
+#include <iterator>
 
 #include <QClipboard>
 #include <QColor>
@@ -84,6 +85,25 @@ void deleteAttachments(const QVariantMap& m) {
 bool isPseudo(const QString& f) {
     return f == QStringLiteral("All Notes") || f == QStringLiteral("Pinned")
         || f == QStringLiteral("Recently Deleted");
+}
+// A folder name that may carry sync records (metadata, tombstone,
+// rename endpoint): the createFolder rules, minus the home folder,
+// which can be neither renamed nor deleted. Empty = invalid;
+// hand-edited/remote entries failing this are dropped, never
+// trusted. Identity is case-insensitive throughout.
+QString cleanFolderName(const QString& raw) {
+    const QString name = raw.trimmed();
+    if (name.isEmpty() || name.size() > 40 || isPseudo(name)
+        || name.compare(kHome, Qt::CaseInsensitive) == 0)
+        return QString();
+    return name;
+}
+// Sync timestamps are nowIso() (ISO with milliseconds); accept the
+// no-milliseconds spelling too, reject anything unparseable -- an
+// invalid marker must never delete or rename anything.
+bool validSyncTime(const QString& s) {
+    return QDateTime::fromString(s, Qt::ISODateWithMs).isValid()
+        || QDateTime::fromString(s, Qt::ISODate).isValid();
 }
 QVariantMap okResult() { return {{QStringLiteral("ok"), true}}; }
 QVariantMap errResult(const QString& e) {
@@ -316,22 +336,239 @@ bool hasSmartCriteria(const QVariantMap& sf) {
 }
 } // namespace
 
+// ---- folder rename/deletion records -------------------------------------
+QString NotesBackend::folderCanonical(const QString& name) const {
+    for (const QString& f : m_folders)
+        if (f.compare(name, Qt::CaseInsensitive) == 0) return f;
+    return QString();
+}
+QString NotesBackend::folderUpdatedAt(const QString& name) const {
+    for (auto it = m_folderUpdated.constBegin();
+         it != m_folderUpdated.constEnd(); ++it)
+        if (it.key().compare(name, Qt::CaseInsensitive) == 0)
+            return it.value();
+    return QString();
+}
+QString NotesBackend::folderTombstoneAt(const QString& name) const {
+    for (auto it = m_folderTombstones.constBegin();
+         it != m_folderTombstones.constEnd(); ++it)
+        if (it.key().compare(name, Qt::CaseInsensitive) == 0)
+            return it.value();
+    return QString();
+}
+void NotesBackend::setFolderUpdated(const QString& name,
+                                    const QString& at) {
+    for (auto it = m_folderUpdated.begin();
+         it != m_folderUpdated.end();)
+        it = it.key().compare(name, Qt::CaseInsensitive) == 0
+            ? m_folderUpdated.erase(it) : std::next(it);
+    if (!at.isEmpty()) m_folderUpdated[name] = at;
+}
+void NotesBackend::setFolderTombstone(const QString& name,
+                                      const QString& at) {
+    clearFolderTombstone(name);
+    if (!at.isEmpty()) m_folderTombstones[name] = at;
+}
+void NotesBackend::clearFolderTombstone(const QString& name) {
+    for (auto it = m_folderTombstones.begin();
+         it != m_folderTombstones.end();)
+        it = it.key().compare(name, Qt::CaseInsensitive) == 0
+            ? m_folderTombstones.erase(it) : std::next(it);
+}
+QString NotesBackend::resolveFolderName(const QString& name) const {
+    QString current = name.trimmed();
+    if (current.isEmpty() || isPseudo(current)
+        || current.compare(kHome, Qt::CaseInsensitive) == 0)
+        return kHome;
+    QSet<QString> seen;
+    while (true) {
+        const QString canonical = folderCanonical(current);
+        if (!canonical.isEmpty()) return canonical;
+        const QString key = current.toLower();
+        if (seen.contains(key)) return kHome; // rename cycle: home
+        seen.insert(key);
+        const auto it = m_folderRenames.constFind(key);
+        if (it != m_folderRenames.constEnd()) {
+            current = it->to;
+            continue;
+        }
+        // Deleted folder: its notes belong in Notes, never in a
+        // resurrected empty folder.
+        if (!folderTombstoneAt(current).isEmpty()) return kHome;
+        return current; // unknown here; caller decides
+    }
+}
+bool NotesBackend::applyFolderRename(const QString& from,
+                                     const QString& to,
+                                     const QString& at) {
+    const QString canonicalFrom = folderCanonical(from);
+    const QString targetName = cleanFolderName(to);
+    if (canonicalFrom.isEmpty()
+        || canonicalFrom.compare(kHome, Qt::CaseInsensitive) == 0
+        || targetName.isEmpty())
+        return false;
+    const QString canonicalTo = folderCanonical(targetName);
+    if (canonicalTo == canonicalFrom) return false;
+    const QString target =
+        canonicalTo.isEmpty() ? targetName : canonicalTo;
+    const QString previousUpdated = folderUpdatedAt(canonicalFrom);
+    const QString targetUpdated = folderUpdatedAt(target);
+    if (canonicalTo.isEmpty())
+        m_folders[m_folders.indexOf(canonicalFrom)] = target;
+    else
+        m_folders.removeAll(canonicalFrom); // merge into the target
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("folder")).toString().compare(
+                canonicalFrom, Qt::CaseInsensitive) == 0) {
+            m[QStringLiteral("folder")] = target;
+            v = m;
+        }
+    }
+    setFolderUpdated(canonicalFrom, QString());
+    // Never regress the target's stamp: merging into a folder
+    // recreated after this rename must not make it look older
+    // than a tombstone it already survived.
+    setFolderUpdated(target,
+                     qMax(at, qMax(previousUpdated, targetUpdated)));
+    rewriteSmartCriteria(QStringLiteral("folder"), canonicalFrom,
+                         target);
+    return true;
+}
+bool NotesBackend::applyFolderDelete(const QString& name) {
+    const QString canonical = folderCanonical(name);
+    if (canonical.isEmpty()
+        || canonical.compare(kHome, Qt::CaseInsensitive) == 0)
+        return false;
+    m_folders.removeAll(canonical);
+    // Notes are never deleted with their folder: they move home,
+    // exactly as a local folder deletion has always done.
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("folder")).toString().compare(
+                canonical, Qt::CaseInsensitive) == 0) {
+            m[QStringLiteral("folder")] = kHome;
+            v = m;
+        }
+    }
+    setFolderUpdated(canonical, QString());
+    rewriteSmartCriteria(QStringLiteral("folder"), canonical,
+                         QString());
+    return true;
+}
+void NotesBackend::reconcileFolderRecords(int* renamed, int* deleted) {
+    bool recordsChanged = false;
+    QList<FolderRename> renames = m_folderRenames.values();
+    std::sort(renames.begin(), renames.end(),
+              [](const FolderRename& a, const FolderRename& b) {
+                  return a.updated < b.updated;
+              });
+    for (const FolderRename& rename : renames) {
+        const QString tombFrom = folderTombstoneAt(rename.from);
+        // A deletion at/after the rename wins over it (the
+        // tombstone step below removes the lineage target too).
+        if (!tombFrom.isEmpty() && tombFrom >= rename.updated)
+            continue;
+        if (!folderCanonical(rename.from).isEmpty()
+            && folderUpdatedAt(rename.from) <= rename.updated
+            && applyFolderRename(rename.from, rename.to,
+                                 rename.updated)
+            && renamed)
+            ++*renamed;
+        // A rename after a deletion revives the lineage: the
+        // tombstones on both names are spent. (A folder recreated
+        // after the rename has a newer folderUpdated and was not
+        // renamed above; its own tombstone was cleared when it
+        // was recreated.)
+        if (!tombFrom.isEmpty() && rename.updated > tombFrom) {
+            clearFolderTombstone(rename.from);
+            recordsChanged = true;
+        }
+        const QString tombTo = folderTombstoneAt(rename.to);
+        if (!tombTo.isEmpty() && rename.updated > tombTo) {
+            clearFolderTombstone(rename.to);
+            recordsChanged = true;
+        }
+    }
+    QList<QPair<QString, QString>> tombstones;
+    for (auto it = m_folderTombstones.constBegin();
+         it != m_folderTombstones.constEnd(); ++it)
+        tombstones << qMakePair(it.key(), it.value());
+    std::sort(tombstones.begin(), tombstones.end(),
+              [](const QPair<QString, QString>& a,
+                 const QPair<QString, QString>& b) {
+                  return a.second < b.second;
+              });
+    for (const auto& tomb : tombstones) {
+        if (folderTombstoneAt(tomb.first) != tomb.second)
+            continue; // cleared or superseded while reconciling
+        // Recreated/renamed-into after the deletion: the folder
+        // wins and the tombstone is spent, like a smart folder
+        // edited after its deletion.
+        if (folderUpdatedAt(tomb.first) > tomb.second) {
+            clearFolderTombstone(tomb.first);
+            recordsChanged = true;
+            continue;
+        }
+        if (applyFolderDelete(tomb.first)) {
+            if (deleted) ++*deleted;
+            continue;
+        }
+        // The folder is not here under the deleted name, but it
+        // may be here under a name it was renamed to before the
+        // deletion (the deleter had not seen the rename). Delete
+        // that lineage target too -- unless it was touched after
+        // the rename (recreated, renamed on), in which case it
+        // is no longer the folder that was deleted.
+        const auto it =
+            m_folderRenames.constFind(tomb.first.toLower());
+        if (it != m_folderRenames.constEnd()
+            && it->updated < tomb.second) {
+            const QString target = folderCanonical(it->to);
+            if (!target.isEmpty()
+                && folderUpdatedAt(target) <= it->updated) {
+                setFolderTombstone(target, tomb.second);
+                recordsChanged = true;
+                if (applyFolderDelete(target) && deleted)
+                    ++*deleted;
+            }
+        }
+    }
+    if (recordsChanged) saveSyncState();
+}
+
 NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
     // Decrypted attachment copies from a crashed/killed previous run
     // must not linger in temp: a fresh process starts fully locked.
     QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation)
          + QStringLiteral("/glass-notes-unlocked")).removeRecursively();
+    // Sync state first: the folder rename/deletion records in it
+    // decide where folders, notes and smart criteria pointing at
+    // an old name belong (a crash between recording a rename and
+    // persisting folders/notes must not strand notes in "Notes").
+    loadSyncState();
     for (const QVariant& v : loadList(QStringLiteral("folders.json"))) {
-        const QString name = v.toString().trimmed();
-        if (!name.isEmpty() && !isPseudo(name) && !m_folders.contains(name))
+        QString name = v.toString().trimmed();
+        if (name.compare(kHome, Qt::CaseInsensitive) == 0) name = kHome;
+        if (!name.isEmpty() && !isPseudo(name)
+            && folderCanonical(name).isEmpty())
             m_folders << name;
     }
     if (!m_folders.contains(kHome)) m_folders.prepend(kHome);
+    {
+        const QStringList before = m_folders;
+        reconcileFolderRecords(nullptr, nullptr);
+        if (m_folders != before) persistFolders();
+    }
     for (const QVariant& v : loadList(QStringLiteral("notes.json"))) {
         QVariantMap m = v.toMap();
-        if (!m.contains(QStringLiteral("folder"))
-            || !m_folders.contains(m.value(QStringLiteral("folder")).toString()))
-            m[QStringLiteral("folder")] = kHome;
+        // Through rename records to the folder's current name;
+        // a deleted or unknown folder lands the note in "Notes".
+        const QString resolved = resolveFolderName(
+            m.value(QStringLiteral("folder")).toString());
+        const QString canonical = folderCanonical(resolved);
+        m[QStringLiteral("folder")] =
+            canonical.isEmpty() ? kHome : canonical;
         if (!m.contains(QStringLiteral("deleted"))) m[QStringLiteral("deleted")] = false;
         if (!m.contains(QStringLiteral("created")))
             m[QStringLiteral("created")] = m.value(QStringLiteral("updated"));
@@ -392,7 +629,6 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
         }
         if (!replaced) m_tagColors << entry;
     }
-    loadSyncState();
     // A deletion records its tombstone before persisting the
     // removal, so a crash in between leaves the smart folder in
     // smartfolders.json with a tombstone against it: honour the
@@ -574,7 +810,11 @@ QString NotesBackend::createNote(const QString& folder) {
     // From a smart folder it takes the criteria a new note can
     // carry (folder, tag, pin) for the same reason.
     QString tag = tagFolderName(folder);
-    QString home = m_folders.contains(folder) ? folder : kHome;
+    // A stale view name (the folder was renamed/deleted by sync)
+    // resolves to where its notes live now.
+    const QString resolvedHome =
+        folderCanonical(resolveFolderName(folder));
+    QString home = resolvedHome.isEmpty() ? kHome : resolvedHome;
     bool pinned = false;
     const QVariantMap sf = smartFolderById(smartFolderId(folder));
     if (!sf.isEmpty()) {
@@ -651,11 +891,18 @@ void NotesBackend::togglePin(const QString& id) {
     persist();
 }
 void NotesBackend::setFolder(const QString& id, const QString& folder) {
-    if (!m_folders.contains(folder)) return;
+    // Follow a rename record to the folder's current name; a
+    // deleted/unknown folder refuses rather than silently
+    // landing the note in "Notes".
+    const QString target = folderCanonical(resolveFolderName(folder));
+    if (target.isEmpty()
+        || (target == kHome
+            && folder.compare(kHome, Qt::CaseInsensitive) != 0))
+        return;
     for (QVariant& v : m_notes) {
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
-            m[QStringLiteral("folder")] = folder;
+            m[QStringLiteral("folder")] = target;
             m[QStringLiteral("deleted")] = false;
             v = m; break;
         }
@@ -732,8 +979,10 @@ void NotesBackend::restoreNote(const QString& id) {
             // A restore is a real edit: bump `updated` so folder sync
             // sees it as newer than a purge tombstone from elsewhere.
             m[QStringLiteral("updated")] = nowIso();
-            if (!m_folders.contains(m.value(QStringLiteral("folder")).toString()))
-                m[QStringLiteral("folder")] = kHome;
+            const QString restored = folderCanonical(resolveFolderName(
+                m.value(QStringLiteral("folder")).toString()));
+            m[QStringLiteral("folder")] =
+                restored.isEmpty() ? kHome : restored;
             v = m; break;
         }
     }
@@ -774,55 +1023,97 @@ bool NotesBackend::createFolder(const QString& name) {
             emit changed(); return false;
         }
     m_folders << clean;
+    // Stamp the creation before persisting the folder list: a
+    // crash in between leaves folderUpdated newer than any
+    // tombstone for this name, so load-time reconciliation
+    // revives the folder instead of deleting the new one. The
+    // tombstone/rename records for the name are cleared only
+    // once the folder itself is safely on disk -- recreating a
+    // deleted name is the newer action and wins in sync.
+    setFolderUpdated(clean, nowIso());
+    saveSyncState();
     persistFolders();
+    if (m_error.isEmpty()) {
+        clearFolderTombstone(clean);
+        m_folderRenames.remove(clean.toLower());
+        saveSyncState();
+    }
     return m_error.isEmpty();
 }
 bool NotesBackend::renameFolder(const QString& oldName, const QString& newName) {
     const QString clean = newName.trimmed().left(40);
-    if (oldName == kHome || !m_folders.contains(oldName) || clean.isEmpty()
-        || isPseudo(clean)) {
+    const QString canonicalOld = folderCanonical(oldName);
+    if (canonicalOld.isEmpty()
+        || canonicalOld.compare(kHome, Qt::CaseInsensitive) == 0
+        || clean.isEmpty() || isPseudo(clean)) {
         m_error = QStringLiteral("That folder cannot be renamed to that name.");
         emit changed(); return false;
     }
+    if (clean == canonicalOld) {
+        m_error.clear();
+        emit changed();
+        return true; // no-op: never record a rename onto itself
+    }
     for (const QString& f : m_folders)
-        if (f != oldName && f.compare(clean, Qt::CaseInsensitive) == 0) {
+        if (f != canonicalOld && f.compare(clean, Qt::CaseInsensitive) == 0) {
             m_error = QStringLiteral("A folder with that name already exists.");
             emit changed(); return false;
         }
-    m_folders[m_folders.indexOf(oldName)] = clean;
-    for (QVariant& v : m_notes) {
-        QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("folder")).toString() == oldName) {
-            m[QStringLiteral("folder")] = clean; v = m;
+    // Record the rename before persisting anything (even with
+    // sync off, like a note purge): folder sync carries it to
+    // other devices, and a crash in between is reconciled at
+    // load. Earlier renames into the old name are retargeted so
+    // the chain stays one hop; a stale rename out of the new
+    // name (a previous folder that held it) is spent, as is a
+    // tombstone on the new name -- renaming into it revives it.
+    const QString at = nowIso();
+    for (auto it = m_folderRenames.begin();
+         it != m_folderRenames.end(); ++it)
+        if (it->to.compare(canonicalOld, Qt::CaseInsensitive) == 0) {
+            it->to = clean;
+            it->updated = at;
         }
-    }
+    m_folderRenames.remove(clean.toLower());
+    m_folderRenames[canonicalOld.toLower()] =
+        FolderRename{canonicalOld, clean, at};
+    clearFolderTombstone(clean);
+    saveSyncState();
+    // Moves the folder, its notes and smart-folder criteria.
+    m_error.clear();
+    applyFolderRename(canonicalOld, clean, at);
+    const QString smartError = m_error;
     persistFolders();
     const QString folderError = m_error;
     persist();
     if (!folderError.isEmpty()) m_error = folderError;
-    // Smart-folder criteria follow the rename.
-    const QString priorError = m_error;
-    rewriteSmartCriteria(QStringLiteral("folder"), oldName, clean);
-    if (!priorError.isEmpty()) m_error = priorError;
+    else if (!smartError.isEmpty() && m_error.isEmpty())
+        m_error = smartError;
+    emit changed();
     return m_error.isEmpty();
 }
 void NotesBackend::removeFolder(const QString& name) {
-    if (name == kHome || !m_folders.contains(name)) return;
-    m_folders.removeAll(name);
-    for (QVariant& v : m_notes) {
-        QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("folder")).toString() == name) {
-            m[QStringLiteral("folder")] = kHome; v = m;
-        }
-    }
+    const QString canonical = folderCanonical(name);
+    if (canonical.isEmpty()
+        || canonical.compare(kHome, Qt::CaseInsensitive) == 0)
+        return;
+    // Tombstone first (even with sync off, like a note purge):
+    // folder sync deletes the folder on other devices instead
+    // of the union resurrecting it, and a crash before the
+    // folder list persists is reconciled at load. Notes move
+    // to "Notes" here and there -- never deleted with it.
+    setFolderTombstone(canonical, nowIso());
+    setFolderUpdated(canonical, QString());
+    saveSyncState();
+    m_error.clear();
+    applyFolderDelete(canonical);
+    const QString smartError = m_error;
     persistFolders();
     const QString folderError = m_error;
     persist();
-    if (!folderError.isEmpty()) { m_error = folderError; emit changed(); }
-    // Clear the criterion (removing a smart folder it leaves empty).
-    const QString priorError = m_error;
-    rewriteSmartCriteria(QStringLiteral("folder"), name, QString());
-    if (!priorError.isEmpty()) { m_error = priorError; emit changed(); }
+    if (!folderError.isEmpty()) m_error = folderError;
+    else if (!smartError.isEmpty() && m_error.isEmpty())
+        m_error = smartError;
+    emit changed();
 }
 int NotesBackend::folderCount(const QString& folder) const {
     const QString tag = tagFolderName(folder);
@@ -1096,7 +1387,12 @@ QVariantMap NotesBackend::cleanSmartFolder(const QVariantMap& in,
             if (!lenient)
                 return fail(QStringLiteral(
                     "The folder “%1” does not exist.").arg(folder));
-            folder.clear(); // vanished folder: clear, never dangle
+            // A criterion pointing at a folder's old name follows
+            // its rename record; a deleted/vanished folder clears,
+            // never dangles.
+            const QString resolved =
+                folderCanonical(resolveFolderName(folder));
+            folder = resolved == kHome ? QString() : resolved;
         } else {
             folder = canonical;
         }
@@ -1980,7 +2276,10 @@ QVariantMap NotesBackend::emailNotePdf(const QString& id) {
 // Layout in the user-chosen folder:
 //   notes/<id>.json          one stored note map per file
 //   attachments/<id>/<file>  attachment files (.enc when locked)
-//   folders.json             folder name list (union-merged)
+//   folders.json             live folder names (strings) plus
+//                            {name, updated} metadata, folder
+//                            tombstones and rename records
+//                            (union by name, newer wins)
 //   smartfolders.json        smart folders (union by id, newer wins;
 //                            {id, deleted:true, updated} tombstone
 //                            entries propagate deletions)
@@ -2272,9 +2571,51 @@ void NotesBackend::loadSyncState() {
             && QDateTime::fromString(it.value().toString(),
                                      Qt::ISODateWithMs).isValid())
             m_smartTombstones[it.key()] = it.value().toString();
+    // Folder records: invalid names/times dropped, never trusted;
+    // case variants of one name keep the newest entry.
+    const QVariantMap folderUpdated =
+        s.value(QStringLiteral("folderUpdated")).toMap();
+    for (auto it = folderUpdated.constBegin();
+         it != folderUpdated.constEnd(); ++it) {
+        const QString name = cleanFolderName(it.key());
+        const QString at = it.value().toString();
+        if (!name.isEmpty() && validSyncTime(at)
+            && at > folderUpdatedAt(name))
+            setFolderUpdated(name, at);
+    }
+    const QVariantMap folderTombs =
+        s.value(QStringLiteral("folderTombstones")).toMap();
+    for (auto it = folderTombs.constBegin();
+         it != folderTombs.constEnd(); ++it) {
+        const QString name = cleanFolderName(it.key());
+        const QString at = it.value().toString();
+        if (!name.isEmpty() && validSyncTime(at)
+            && at > folderTombstoneAt(name))
+            setFolderTombstone(name, at);
+    }
+    for (const QVariant& v :
+         s.value(QStringLiteral("folderRenames")).toList()) {
+        const QVariantMap entry = v.toMap();
+        const QString from =
+            cleanFolderName(entry.value(QStringLiteral("from")).toString());
+        const QString to =
+            cleanFolderName(entry.value(QStringLiteral("to")).toString());
+        const QString at =
+            entry.value(QStringLiteral("updated")).toString();
+        if (from.isEmpty() || to.isEmpty()
+            || from.compare(to, Qt::CaseInsensitive) == 0
+            || !validSyncTime(at))
+            continue;
+        const auto existing = m_folderRenames.constFind(from.toLower());
+        if (existing == m_folderRenames.constEnd()
+            || at > existing->updated)
+            m_folderRenames[from.toLower()] =
+                FolderRename{from, to, at};
+    }
 }
 bool NotesBackend::saveSyncState() {
-    QVariantMap base, tombs, smartTombs;
+    QVariantMap base, tombs, smartTombs, folderUpdated, folderTombs;
+    QVariantList folderRenames;
     for (auto it = m_syncBase.constBegin(); it != m_syncBase.constEnd(); ++it)
         base[it.key()] = it.value();
     for (auto it = m_tombstones.constBegin(); it != m_tombstones.constEnd(); ++it)
@@ -2282,12 +2623,30 @@ bool NotesBackend::saveSyncState() {
     for (auto it = m_smartTombstones.constBegin();
          it != m_smartTombstones.constEnd(); ++it)
         smartTombs[it.key()] = it.value();
+    for (auto it = m_folderUpdated.constBegin();
+         it != m_folderUpdated.constEnd(); ++it)
+        folderUpdated[it.key()] = it.value();
+    for (auto it = m_folderTombstones.constBegin();
+         it != m_folderTombstones.constEnd(); ++it)
+        folderTombs[it.key()] = it.value();
+    QStringList renameKeys = m_folderRenames.keys();
+    renameKeys.sort();
+    for (const QString& key : renameKeys) {
+        const FolderRename& rename = m_folderRenames[key];
+        folderRenames << QVariantMap{
+            {QStringLiteral("from"), rename.from},
+            {QStringLiteral("to"), rename.to},
+            {QStringLiteral("updated"), rename.updated}};
+    }
     const QVariantMap s{{QStringLiteral("folder"), m_syncFolder},
                         {QStringLiteral("lastSync"), m_lastSync},
                         {QStringLiteral("lastSummary"), m_lastSummary},
                         {QStringLiteral("base"), base},
                         {QStringLiteral("tombstones"), tombs},
-                        {QStringLiteral("smartTombstones"), smartTombs}};
+                        {QStringLiteral("smartTombstones"), smartTombs},
+                        {QStringLiteral("folderUpdated"), folderUpdated},
+                        {QStringLiteral("folderTombstones"), folderTombs},
+                        {QStringLiteral("folderRenames"), folderRenames}};
     return atomicWriteFile(dataFile(QStringLiteral("sync-state.json")),
         QJsonDocument(QJsonObject::fromVariantMap(s)).toJson(), true);
 }
@@ -2350,6 +2709,8 @@ bool NotesBackend::setSyncFolder(const QString& url) {
         if (!m_syncFolder.isEmpty()) {
             m_tombstones.clear();
             m_smartTombstones.clear();
+            m_folderTombstones.clear();
+            m_folderRenames.clear();
         }
         m_syncBase.clear();
         m_lastSync.clear();
@@ -2368,8 +2729,9 @@ bool NotesBackend::clearSyncFolder() {
     m_lastSync.clear();
     m_lastSummary.clear();
     m_syncError.clear();
-    // Tombstones stay (note purges and smart-folder deletions):
-    // they are this device's record of permanent deletions if
+    // Tombstones stay (note purges, smart-folder and folder
+    // deletions, folder renames): they are this device's record
+    // of permanent deletions/renames if
     // sync is set up again. Nothing is deleted here or in the
     // folder.
     if (!saveSyncState()) {
@@ -2406,7 +2768,8 @@ QVariantMap NotesBackend::syncNow() {
     m_syncing = true;
     QStringList problems;
     int pushed = 0, pulled = 0, conflicts = 0, deleted = 0, unchanged = 0;
-    int foldersAdded = 0, smartDeleted = 0;
+    int foldersAdded = 0, foldersDeleted = 0, foldersRenamed = 0;
+    int smartDeleted = 0;
     const auto remoteNotePath = [&](const QString& id) {
         return notesDir + QLatin1Char('/') + id + QStringLiteral(".json");
     };
@@ -2490,13 +2853,18 @@ QVariantMap NotesBackend::syncNow() {
         pruneAttachmentDir(remoteAttDir(id), names);
         return true;
     };
+    // Where an incoming note's folder belongs: through rename
+    // records to the current name, "Notes" for a deleted folder
+    // (never resurrect it for one note), or a newly added folder
+    // for a name this device has simply not seen yet.
     const auto ensureFolder = [&](const QString& name) {
-        const QString clean = name.trimmed();
-        if (!clean.isEmpty() && clean.size() <= 40 && !isPseudo(clean)
-            && !m_folders.contains(clean)) {
-            m_folders << clean;
-            ++foldersAdded;
-        }
+        const QString resolved = resolveFolderName(name);
+        const QString canonical = folderCanonical(resolved);
+        if (!canonical.isEmpty()) return canonical;
+        if (cleanFolderName(resolved).isEmpty()) return kHome;
+        m_folders << resolved;
+        ++foldersAdded;
+        return resolved;
     };
     const auto pullNote = [&](const QString& id,
                               const QVariantMap& remoteSyncMap) {
@@ -2524,10 +2892,8 @@ QVariantMap NotesBackend::syncNow() {
         if (!stored.contains(QStringLiteral("created")))
             stored[QStringLiteral("created")] =
                 stored.value(QStringLiteral("updated"));
-        ensureFolder(stored.value(QStringLiteral("folder")).toString());
-        if (!m_folders.contains(
-                stored.value(QStringLiteral("folder")).toString()))
-            stored[QStringLiteral("folder")] = kHome;
+        stored[QStringLiteral("folder")] = ensureFolder(
+            stored.value(QStringLiteral("folder")).toString());
         bool replaced = false;
         for (QVariant& v : m_notes)
             if (v.toMap().value(QStringLiteral("id")).toString() == id) {
@@ -2607,9 +2973,8 @@ QVariantMap NotesBackend::syncNow() {
         }
         if (copy.contains(QStringLiteral("attachments")))
             copy[QStringLiteral("attachments")] = atts;
-        ensureFolder(copy.value(QStringLiteral("folder")).toString());
-        if (!m_folders.contains(copy.value(QStringLiteral("folder")).toString()))
-            copy[QStringLiteral("folder")] = kHome;
+        copy[QStringLiteral("folder")] = ensureFolder(
+            copy.value(QStringLiteral("folder")).toString());
         const QStringList names =
             attachmentFileNames(remoteSyncMap, remoteAttDir(id));
         if (!copyAttachments(copyId, names, remoteAttDir(id),
@@ -2623,39 +2988,255 @@ QVariantMap NotesBackend::syncNow() {
         return true;
     };
 
-    // Folders: union merge. A folder deleted here reappears if the
-    // folder still lists it (deletion is not propagated); its notes
-    // are never at risk. A corrupt folders.json is left untouched.
+    // Folders: live names union-merge, and renames/deletions
+    // propagate as records in the same folders.json (newer wins,
+    // like smart folders):
+    //   "Projects"                                  live name
+    //   {name, updated}                             live metadata
+    //   {name, deleted:true, updated}               tombstone
+    //   {from, to, renamed:true, updated}           rename
+    // Live names stay plain strings so an older build still reads
+    // the folder list (it ignores the records; if it rewrites the
+    // file it drops them and a deleted folder can reappear until
+    // an updated client syncs again -- same caveat as smart
+    // folders). A rename moves the folder, its notes and smart
+    // criteria here; a deletion removes the folder and moves its
+    // notes to "Notes" -- content is never deleted with a
+    // folder. Recreating/renaming into a name after its deletion
+    // revives it. Invalid records are dropped, never trusted; a
+    // corrupt file is left byte-for-byte untouched and local
+    // records push on a later sync. Runs before smart folders
+    // and notes so criteria and note folder fields resolve
+    // against the merged names.
     {
         const QString path = m_syncFolder + QStringLiteral("/folders.json");
-        QStringList remoteFolders;
+        // name (as listed) -> updated ("" when only a legacy
+        // string entry lists it)
+        QMap<QString, QString> remoteLive;
+        QList<QPair<QString, QString>> remoteTombs;
+        QList<FolderRename> remoteRenames;
+        QByteArray remoteRaw;
+        bool remoteExists = QFileInfo::exists(path);
         bool remoteOk = true;
-        if (QFileInfo::exists(path)) {
+        if (remoteExists) {
             QFile f(path);
-            const QJsonDocument doc = f.open(QIODevice::ReadOnly)
-                ? QJsonDocument::fromJson(f.readAll()) : QJsonDocument();
+            const bool opened = f.open(QIODevice::ReadOnly);
+            if (opened) remoteRaw = f.readAll();
+            const QJsonDocument doc = opened
+                ? QJsonDocument::fromJson(remoteRaw) : QJsonDocument();
             if (!doc.isArray()) {
                 remoteOk = false;
                 problems << QStringLiteral(
                     "folders.json in the sync folder is unreadable; "
                     "it was left untouched.");
             } else {
-                for (const QJsonValue& v : doc.array())
-                    if (v.isString()) remoteFolders << v.toString();
+                const auto noteLive = [&](const QString& name,
+                                          const QString& updated) {
+                    // One entry per name, case-insensitively,
+                    // keeping the newest metadata.
+                    for (auto it = remoteLive.begin();
+                         it != remoteLive.end(); ++it)
+                        if (it.key().compare(
+                                name, Qt::CaseInsensitive) == 0) {
+                            if (updated > it.value())
+                                it.value() = updated;
+                            return;
+                        }
+                    remoteLive[name] = updated;
+                };
+                for (const QJsonValue& v : doc.array()) {
+                    if (v.isString()) {
+                        const QString name = v.toString().trimmed();
+                        if (!name.isEmpty() && name.size() <= 40
+                            && !isPseudo(name))
+                            noteLive(name, QString());
+                        continue;
+                    }
+                    if (!v.isObject()) continue;
+                    const QVariantMap entry = v.toVariant().toMap();
+                    const QString updated =
+                        entry.value(QStringLiteral("updated"))
+                            .toString();
+                    if (entry.value(QStringLiteral("renamed"))
+                            .toBool()) {
+                        const QString from = cleanFolderName(
+                            entry.value(QStringLiteral("from"))
+                                .toString());
+                        const QString to = cleanFolderName(
+                            entry.value(QStringLiteral("to"))
+                                .toString());
+                        if (!from.isEmpty() && !to.isEmpty()
+                            && from.compare(to,
+                                            Qt::CaseInsensitive) != 0
+                            && validSyncTime(updated))
+                            remoteRenames << FolderRename{
+                                from, to, updated};
+                        continue;
+                    }
+                    const QString name = cleanFolderName(
+                        entry.value(QStringLiteral("name")).toString());
+                    if (name.isEmpty() || !validSyncTime(updated))
+                        continue; // invalid marker: deletes nothing
+                    if (entry.value(QStringLiteral("deleted"))
+                            .toBool())
+                        remoteTombs << qMakePair(name, updated);
+                    else
+                        noteLive(name, updated);
+                }
             }
         }
-        for (const QString& name : remoteFolders) ensureFolder(name);
-        const QSet<QString> mergedSet(m_folders.constBegin(),
-                                      m_folders.constEnd());
-        const QSet<QString> remoteSet(remoteFolders.constBegin(),
-                                      remoteFolders.constEnd());
-        if (remoteOk && mergedSet != remoteSet) {
-            QVariantList list;
-            for (const QString& name : m_folders) list << name;
-            if (!atomicWriteFile(path, QJsonDocument(
-                    QJsonArray::fromVariantList(list)).toJson(), true))
-                problems << QStringLiteral(
-                    "Could not write folders.json to the sync folder.");
+        if (remoteOk) {
+            // Merge tombstones (newest per name wins).
+            for (const auto& tomb : remoteTombs)
+                if (tomb.second > folderTombstoneAt(tomb.first))
+                    setFolderTombstone(tomb.first, tomb.second);
+            // Merge renames (newest per old name wins). A rename
+            // that supersedes a different local rename of the
+            // same folder renames the local target on to the
+            // winning name, when that target has not been
+            // touched since the losing rename; a losing remote
+            // rename's target is remembered so its stale live
+            // listing is not added as a second empty folder.
+            QList<QPair<QString, QString>> supersededTargets;
+            std::sort(remoteRenames.begin(), remoteRenames.end(),
+                      [](const FolderRename& a,
+                         const FolderRename& b) {
+                          return a.updated < b.updated;
+                      });
+            for (const FolderRename& rename : remoteRenames) {
+                const QString key = rename.from.toLower();
+                const auto local = m_folderRenames.constFind(key);
+                if (local == m_folderRenames.constEnd()
+                    || rename.updated > local->updated) {
+                    const FolderRename previous =
+                        local == m_folderRenames.constEnd()
+                            ? FolderRename{} : *local;
+                    m_folderRenames[key] = rename;
+                    if (!previous.to.isEmpty()
+                        && previous.to.compare(
+                               rename.to, Qt::CaseInsensitive) != 0) {
+                        const QString target =
+                            folderCanonical(previous.to);
+                        if (!target.isEmpty()
+                            && folderUpdatedAt(target)
+                                   <= previous.updated
+                            && applyFolderRename(target, rename.to,
+                                                 rename.updated))
+                            ++foldersRenamed;
+                    }
+                } else if (rename.to.compare(local->to,
+                                             Qt::CaseInsensitive)
+                           != 0) {
+                    supersededTargets << qMakePair(rename.to,
+                                                   rename.updated);
+                }
+            }
+            // Live metadata for folders already here is their
+            // last create/rename/revival time; merge it before
+            // reconciling so a revival newer than a tombstone
+            // is honoured instead of deleted.
+            for (auto it = remoteLive.constBegin();
+                 it != remoteLive.constEnd(); ++it) {
+                const QString canonical = folderCanonical(it.key());
+                if (!canonical.isEmpty()
+                    && it.value() > folderUpdatedAt(canonical))
+                    setFolderUpdated(canonical, it.value());
+            }
+            reconcileFolderRecords(&foldersRenamed,
+                                   &foldersDeleted);
+            // Add live folders this device has not seen, unless
+            // a newer tombstone/rename says the listing is stale.
+            for (auto it = remoteLive.constBegin();
+                 it != remoteLive.constEnd(); ++it) {
+                const QString name = it.key();
+                const QString updated = it.value();
+                if (name.compare(kHome, Qt::CaseInsensitive) == 0
+                    || !folderCanonical(name).isEmpty())
+                    continue;
+                const QString tomb = folderTombstoneAt(name);
+                if (!tomb.isEmpty()) {
+                    if (updated <= tomb) continue; // deleted
+                    clearFolderTombstone(name);    // revived newer
+                }
+                const auto rename =
+                    m_folderRenames.constFind(name.toLower());
+                if (rename != m_folderRenames.constEnd()
+                    && rename->updated >= updated)
+                    continue; // stale listing of the old name
+                bool superseded = false;
+                for (const auto& target : supersededTargets)
+                    superseded = superseded
+                        || (target.first.compare(
+                                name, Qt::CaseInsensitive) == 0
+                            && updated <= target.second);
+                if (superseded) continue;
+                if (cleanFolderName(name).isEmpty()) continue;
+                m_folders << name;
+                if (!updated.isEmpty())
+                    setFolderUpdated(name, updated);
+                ++foldersAdded;
+            }
+            // Push the merged set when it differs from the
+            // folder's: live strings first (older builds read
+            // those), then metadata/tombstones/renames sorted
+            // so an unchanged set compares equal next sync.
+            QVariantList mergedList;
+            for (const QString& name : m_folders) mergedList << name;
+            QStringList metaNames;
+            for (const QString& name : m_folders)
+                if (!folderUpdatedAt(name).isEmpty())
+                    metaNames << name;
+            metaNames.sort(Qt::CaseInsensitive);
+            for (const QString& name : metaNames)
+                mergedList << QVariantMap{
+                    {QStringLiteral("name"), name},
+                    {QStringLiteral("updated"),
+                     folderUpdatedAt(name)}};
+            QStringList tombNames = m_folderTombstones.keys();
+            tombNames.sort(Qt::CaseInsensitive);
+            for (const QString& name : tombNames)
+                mergedList << QVariantMap{
+                    {QStringLiteral("name"), name},
+                    {QStringLiteral("deleted"), true},
+                    {QStringLiteral("updated"),
+                     m_folderTombstones.value(name)}};
+            QStringList renameKeys = m_folderRenames.keys();
+            renameKeys.sort();
+            for (const QString& key : renameKeys) {
+                const FolderRename& rename = m_folderRenames[key];
+                mergedList << QVariantMap{
+                    {QStringLiteral("from"), rename.from},
+                    {QStringLiteral("to"), rename.to},
+                    {QStringLiteral("renamed"), true},
+                    {QStringLiteral("updated"), rename.updated}};
+            }
+            const QJsonArray mergedArray =
+                QJsonArray::fromVariantList(mergedList);
+            const QJsonDocument currentDoc =
+                QJsonDocument::fromJson(remoteRaw);
+            if (!remoteExists || !currentDoc.isArray()
+                || currentDoc.array() != mergedArray) {
+                // Re-read before overwriting: a version delivered
+                // mid-sync is left untouched and merged next time.
+                QFile rf(path);
+                const QByteArray nowRaw =
+                    rf.open(QIODevice::ReadOnly) ? rf.readAll()
+                                                 : QByteArray();
+                if (QFileInfo::exists(path) != remoteExists
+                    || nowRaw != remoteRaw) {
+                    problems << QStringLiteral(
+                        "folders.json changed in the sync folder "
+                        "during sync; it was left untouched. "
+                        "Sync again.");
+                } else if (!atomicWriteFile(
+                               path,
+                               QJsonDocument(mergedArray).toJson(),
+                               true)) {
+                    problems << QStringLiteral(
+                        "Could not write folders.json to the sync "
+                        "folder.");
+                }
+            }
         }
     }
 
@@ -2669,7 +3250,7 @@ QVariantMap NotesBackend::syncNow() {
     // device); an edit after the deletion wins and clears the
     // tombstone, like a note edited after a purge. A corrupt
     // file is left untouched (local tombstones stay recorded and
-    // push on a later sync). Runs after the folders union so
+    // push on a later sync). Runs after the folders merge so
     // folder criteria validate against merged names.
     {
         const QString path =
@@ -3177,6 +3758,16 @@ QVariantMap NotesBackend::syncNow() {
         parts << QStringLiteral("%1 folder%2 added")
                      .arg(foldersAdded)
                      .arg(foldersAdded == 1 ? QString() : QStringLiteral("s"));
+    if (foldersRenamed)
+        parts << QStringLiteral("%1 folder%2 renamed")
+                     .arg(foldersRenamed)
+                     .arg(foldersRenamed == 1 ? QString()
+                                              : QStringLiteral("s"));
+    if (foldersDeleted)
+        parts << QStringLiteral("%1 folder%2 deleted")
+                     .arg(foldersDeleted)
+                     .arg(foldersDeleted == 1 ? QString()
+                                              : QStringLiteral("s"));
     m_lastSync = nowIso();
     m_lastSummary = parts.isEmpty() ? QStringLiteral("already up to date")
                                     : parts.join(QStringLiteral(" · "));
@@ -3196,6 +3787,8 @@ QVariantMap NotesBackend::syncNow() {
                   {QStringLiteral("smartDeleted"), smartDeleted},
                   {QStringLiteral("unchanged"), unchanged},
                   {QStringLiteral("foldersAdded"), foldersAdded},
+                  {QStringLiteral("foldersDeleted"), foldersDeleted},
+                  {QStringLiteral("foldersRenamed"), foldersRenamed},
                   {QStringLiteral("problems"), problems}};
     if (!problems.isEmpty()) r[QStringLiteral("error")] = problems.first();
     return r;
