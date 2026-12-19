@@ -185,6 +185,10 @@ int main(int argc, char* argv[]) {
         expect("location", get(m, "location"),
                QString::fromUtf8("19.07600° N, 72.87776° E"));
         expect("altitude", get(m, "altitude"), "12 m");
+        expectTrue("signed latitude/longitude for Map",
+                   qAbs(m.value("latitude").toDouble() - 19.076) < 0.00001
+                       && qAbs(m.value("longitude").toDouble() - 72.87776)
+                              < 0.00001);
         expectTrue("capturedDateTime valid",
                    m.value("capturedDateTime").toDateTime().isValid());
     }
@@ -209,6 +213,7 @@ int main(int argc, char* argv[]) {
         expect("flash did not fire", get(m, "flash"), "Did not fire");
         expectTrue("normal orientation omitted", !m.contains("orientation"));
         expectTrue("no GPS, no location", !m.contains("location"));
+        expectTrue("no GPS, no coordinates", !m.contains("latitude"));
     }
     // 3. WebP EXIF chunk, model only; S/W GPS + below-sea altitude.
     {
@@ -223,6 +228,9 @@ int main(int argc, char* argv[]) {
         expect("S/W location", get(m, "location"),
                QString::fromUtf8("33.85000° S, 151.20000° W"));
         expect("below-sea altitude", get(m, "altitude"), "-5 m");
+        expectTrue("S/W coordinates are negative",
+                   m.value("latitude").toDouble() < 0
+                       && m.value("longitude").toDouble() < 0);
     }
     // 4. No EXIF anywhere -> empty map, honestly.
     {
