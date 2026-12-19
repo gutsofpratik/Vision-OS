@@ -144,6 +144,7 @@ Window {
             TextFieldLike { id: field; width: 360; height: 44
                 anchors.horizontalCenter: parent.horizontalCenter
                 placeholder: "Search"
+                accessibleName: qsTr("Search applications")
                 gridArrows: true
                 onTextChanged: { if (field.text !== "") win.primed = true
                                  grid.currentIndex = grid.count > 0 ? 0 : -1 }
@@ -202,6 +203,20 @@ Window {
                     delegate: Item { id: cell; required property var modelData
                         required property int index
                         width: 120; height: 122
+                        // Assistive-tech route to the cell click;
+                        // keyboard stays in the search field (arrows
+                        // + Return), selection is announced so the
+                        // highlighted app is not colour/plate only.
+                        Accessible.role: Accessible.Button
+                        Accessible.name: cell.modelData.name
+                        Accessible.description:
+                            grid.currentIndex === cell.index
+                            ? qsTr("Selected. Press to open.")
+                            : qsTr("Press to open.")
+                        Accessible.onPressAction: {
+                            grid.currentIndex = cell.index
+                            win.launchEntry(cell.modelData)
+                        }
                         property real entered: win.primed ? 1 : 0
                         opacity: entered
                         transform: Translate { y: (1 - cell.entered) * 14 }
@@ -259,6 +274,8 @@ Window {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
                 Text { anchors.centerIn: parent; visible: grid.count === 0
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                     width: parent.width - 48; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
                     text: field.text.trim() === "" ? "No applications yet"
@@ -267,6 +284,8 @@ Window {
                     font.pixelSize: Theme.fontSize }
             }
             Text { text: win.status; visible: win.status !== ""
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: win.status
                    color: Theme.muted; height: 16
                    anchors.horizontalCenter: parent.horizontalCenter
                    font.family: Theme.font; font.pixelSize: Theme.callout }
