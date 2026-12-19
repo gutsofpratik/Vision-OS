@@ -48,7 +48,7 @@ mkdir -p "$work/GlassShell" "$work/home"
 # current sources (including uncommitted material edits) without
 # building glass-shell or pulling in its C++ backends
 # (System/FocusedApp/... are not instantiated by the proof).
-for f in Theme ShellState GlassPanel NotificationCard \
+for f in Theme ShellState GlassPanel GlassEdge NotificationCard \
          PillButton SystemIcon; do
     cp "$shell/qml/$f.qml" "$work/GlassShell/$f.qml"
 done
