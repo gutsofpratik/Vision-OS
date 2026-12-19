@@ -12,6 +12,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <memory>
 
 // org.freedesktop.Notifications adaptor (spec 1.2 surface we implement).
@@ -114,6 +116,17 @@ NotificationServer::NotificationServer(QObject* parent) : QObject(parent) {
         m_registered = true;
     }
 
+    m_codeClearTimer.setSingleShot(true);
+    m_codeClearTimer.setInterval(30000);
+    connect(&m_codeClearTimer, &QTimer::timeout, this, [this] {
+        // Delete-after-use: clear only if the clipboard still
+        // holds our code -- never wipe something copied since.
+        QClipboard* clip = QGuiApplication::clipboard();
+        if (clip && !m_copiedCode.isEmpty()
+                && clip->text() == m_copiedCode)
+            clip->clear();
+        m_copiedCode.clear();
+    });
     m_tick.setInterval(1000);
     connect(&m_tick, &QTimer::timeout, this, &NotificationServer::tick);
     m_tick.start();
@@ -329,6 +342,7 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
             m_items.removeLast();
         }
     }
+    if (Item* storedItem = find(item.id)) autofillCode(*storedItem);
     emit itemsChanged();
     if (breakthrough(item)) {
         const bool urgent = item.urgency >= 2 || item.timeSensitive
@@ -352,6 +366,60 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
     return item.id;
 }
 
+QString NotificationServer::verificationCodeIn(
+        const QString& text) const {
+    // A code is 4-8 digits near a code keyword; bare numbers
+    // (prices, years, order ids without the keyword) never match.
+    static const QRegularExpression re(QStringLiteral(
+        "(?:code|otp|one[- ]time|verification|passcode|pin)"
+        "[^0-9]{0,24}([0-9]{4,8})\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m = re.match(text);
+    if (m.hasMatch()) return m.captured(1);
+    // "123456 is your code" order.
+    static const QRegularExpression re2(QStringLiteral(
+        "\\b([0-9]{4,8})\\b[^0-9]{0,24}"
+        "(?:code|otp|one[- ]time|verification|passcode)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m2 = re2.match(text);
+    return m2.hasMatch() ? m2.captured(1) : QString();
+}
+void NotificationServer::copyCode(const QString& code,
+                                  bool clearAfterUse) {
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (!clip || code.isEmpty()) return;
+    clip->setText(code);
+    m_copiedCode = clearAfterUse ? code : QString();
+    if (clearAfterUse) m_codeClearTimer.start();
+    else m_codeClearTimer.stop();
+}
+void NotificationServer::autofillCode(Item& item) {
+    QSettings shared(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-ui"));
+    const QVariant gate = shared.value(QStringLiteral(
+        "customize/passwords-keys-autofill-verification-codes"),
+        true);
+    const bool on = gate.toBool()
+        || gate.toString() == QLatin1String("true")
+        || gate.toString() == QLatin1String("1");
+    if (!on) return;
+    item.code = verificationCodeIn(item.summary
+                                   + QLatin1Char(' ') + item.body);
+    if (item.code.isEmpty()) return;
+    const QString policy = shared.value(
+        QStringLiteral("customize/autofill-codes"),
+        QStringLiteral("Delete after use")).toString();
+    if (policy == QLatin1String("Ask")) {
+        item.actions.prepend(QVariantMap{
+            {QStringLiteral("key"),
+             QStringLiteral("vision-copy-code")},
+            {QStringLiteral("label"),
+             QStringLiteral("Copy code")}});
+    } else {
+        copyCode(item.code,
+                 policy != QLatin1String("Keep"));
+    }
+}
 void NotificationServer::removeItem(uint id, uint reason) {
     for (int i = 0; i < m_items.size(); ++i) {
         if (m_items[i].id != id) continue;
@@ -386,6 +454,13 @@ void NotificationServer::dismissBanner(uint id) { removeBanner(id); }
 void NotificationServer::invokeAction(uint id, const QString& key) {
     Item* it = find(id);
     if (!it) return;
+    if (key == QLatin1String("vision-copy-code")) {
+        // AutoFill "Ask": the user asked for the copy; the 30s
+        // delete-after-use clear still applies.
+        if (!it->code.isEmpty()) copyCode(it->code, true);
+        removeBanner(id);
+        return;
+    }
     emit actionInvoked(id, key);
     if (it->resident) removeBanner(id);
     else removeItem(id, 2);
