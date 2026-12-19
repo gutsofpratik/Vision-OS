@@ -42,6 +42,21 @@ while IFS=$'\t' read -r alias target; do
   # duplicating it here is a pacman file conflict (round7 ISO fail).
 done < "$ALIASES"
 
+# Finder/Dock app icons (Pratik, Dec 19 2026): MacTahoe lock covers
+# APP icons only; system icons are a separate research item and are
+# not assumed covered here. Files is the Finder-style MacTahoe
+# file-manager face, never the plain blue folder the aliases table
+# still names; Launchpad/App Menu gets the MacTahoe app-grid icon
+# for the Dock's synthetic launcher entry.
+for spec in "org.glassos.Files apps/scalable/file-manager" \
+            "org.glassos.Launchpad apps/scalable/view-app-grid" \
+            "org.glassos.AppMenu apps/scalable/view-app-grid"; do
+  set -- $spec
+  test -e "$DEST/MacTahoe/$2.svg" || {
+    echo "error: dock alias target missing: $1 -> $2" >&2; exit 1; }
+  ln -sfn "../../$2.svg" "$DEST/MacTahoe/apps/scalable/$1.svg"
+done
+
 # --- light variant: inherits base, status icons recoloured dark ---
 cp "$SRC/COPYING" "$SRC/AUTHORS" "$DEST/MacTahoe-light/"
 mkdir -p "$DEST/MacTahoe-light/status"
