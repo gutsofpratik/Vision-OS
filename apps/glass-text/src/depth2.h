@@ -102,8 +102,8 @@ inline EditResult numberLines(const QString& text, int selStart,
     return lineOp(text, selStart, selEnd, [](QStringList& lines) {
         const int width = int(QString::number(lines.size()).size());
         for (int i = 0; i < lines.size(); i++)
-            lines[i] = QStringLiteral("%1. ")
-                           .arg(i + 1, width)
+            lines[i] = QString::number(i + 1).rightJustified(width)
+                       + QStringLiteral(". ")
                        + lines[i];
         return int(lines.size());
     });
@@ -449,8 +449,9 @@ inline EditResult jsonStringToggle(const QString& text, int selStart,
         else if (c == QLatin1Char('\t')) out += QStringLiteral("\\t");
         else if (c == QLatin1Char('\r')) out += QStringLiteral("\\r");
         else if (c.unicode() < 0x20)
-            out += QStringLiteral("\\u%1")
-                       .arg(c.unicode(), 4, 16, QLatin1Char('0'));
+            out += QStringLiteral("\\u")
+                       + QString::number(c.unicode(), 16)
+                             .rightJustified(4, QLatin1Char('0'));
         else out += c;
     }
     return d::finish(r, text, out);
@@ -478,8 +479,9 @@ inline EditResult unicodeEscapeToggle(const QString& text, int selStart,
         if (c.unicode() < 0x80 && c != QLatin1Char('\\'))
             out += c;
         else
-            out += QStringLiteral("\\u%1")
-                       .arg(c.unicode(), 4, 16, QLatin1Char('0'));
+            out += QStringLiteral("\\u")
+                       + QString::number(c.unicode(), 16)
+                             .rightJustified(4, QLatin1Char('0'));
     }
     return d::finish(r, text, out);
 }
