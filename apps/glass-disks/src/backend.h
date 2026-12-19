@@ -57,6 +57,17 @@ public:
     Q_INVOKABLE void unmountVolume(const QString& device);
     Q_INVOKABLE void ejectVolume(const QString& device);
     Q_INVOKABLE void checkSmart(const QString& device);
+    // Open the mounted volume in the file manager (macOS Disk
+    // Utility has no such button, Finder does the browsing — this
+    // is the honest bridge). Unmounted/unknown volumes are refused
+    // with the reason in status; nothing is mounted implicitly.
+    Q_INVOKABLE void revealVolume(const QString& device);
+    // Copy text (mount point / device / UUID / info block) to the
+    // clipboard; status confirms exactly what was copied. Without
+    // a GUI clipboard it says so instead of claiming success.
+    Q_INVOKABLE void copyText(const QString& text, const QString& what);
+    // Plain-text volume summary for Copy Volume Info; "" if unknown.
+    Q_INVOKABLE QString volumeInfoText(const QString& device) const;
     // Destructive Disk Utility actions are never executed by this app:
     // system volumes are refused outright, and other volumes get an
     // honest not-implemented refusal after QML confirmation.
