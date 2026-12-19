@@ -426,3 +426,19 @@ plate, Search selection pill. Panels already share GlassPanel;
 lock capsules already carry LockGlassSheen. Tune only via Theme
 tokens. qmllint: only pre-existing unresolved-import warnings.
 Proof screenshot still owed (sandbox qml loader broken).
+
+Stage strip dwell (Dec 19, 2026): the desktop Stage strip was
+the last click-only shell surface (recent apps, Downloads/Trash,
+Widgets card) -- wallpaper never takes keyboard focus, so its
+non-pointer routes are Accessible press and now dwell, same
+1.2 s grammar as MenuBar (rest to click, >8px restarts, leave
+cancels, once per entry, press supersedes, nothing while locked
+or after Stage is switched off mid-pause). Cells gain a hover
+highlight (Reduce-Motion-gated fade), Trash announces its item
+count, Widgets announces clock + battery, inner cell texts are
+ignored so nothing is read twice, the strip fade honours Reduce
+Motion, and click-wallpaper-to-reveal no longer fires while
+locked. Verified: structural lint 22 files 0 errors; qmllint
+only the pre-existing unresolved-GlassShell-import warning
+class. Not compositor-proven: real pointer dwell on Arch still
+owed, as for the rest of the shell.
