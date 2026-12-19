@@ -932,9 +932,8 @@ GlassWindow {
                                   win.editorOpen = false } }
         Rectangle { visible: win.addCityOpen; z: 69
             anchors.top: parent.top; anchors.topMargin: 22
-            anchors.right: parent.right; anchors.rightMargin: 16
+            anchors.right: parent.right; anchors.rightMargin: 28
             width: addCityPanel.width - 24; height: addCityPanel.height - 8
-            anchors.rightMargin: 28
             radius: Theme.radiusPopover; color: Theme.shadowSoft
             opacity: addCityPanel.opacity; scale: addCityPanel.scale
             transformOrigin: Item.TopRight }
