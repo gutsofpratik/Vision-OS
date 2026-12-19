@@ -16,6 +16,9 @@ glass chrome via `glass-ui`, original icon (owned by icon team).
 - Swap languages (translation becomes the new source), copy, paste,
   clear, character count, "did you mean" suggestions while typing,
   phrasebook chips.
+- **Listen**: speaker buttons speak the source or the translation
+  via the system speech tool (spd-say / espeak), language passed
+  through; missing tool or failure is stated, never faked.
 - **History + favourites** sidebar, click to restore, per-entry delete,
   clear history; both persist in QSettings (local only). No network.
 
@@ -45,3 +48,32 @@ English output capitalises every sentence start, and leading
 quotes/brackets are preserved. Harness:
 tests/run-translate-test.sh (17 checks). Still missing: sentence
 MT, speech, camera/OCR.
+
+Listen / spoken output (Dec 19, 2026, app-depth chunk): the
+"no speech" gap is closed for output. Speaker buttons on both
+panes (and View ▸ Listen to Source / Translation / Stop
+Speaking) speak through the system speech tool the rest of
+Vision OS already uses — speech-dispatcher's `spd-say` first
+(it ships in the profile), then `espeak-ng` / `espeak` — with
+the pane's language passed to the tool (`-l hi` / `-v mr`).
+Pure core in `src/speech.*`: unknown-word markers are spoken as
+the typed word ("[?dost]" → "dost", never a guessed gloss),
+whitespace folds, one utterance caps at 500 chars on a word
+boundary. The backend owns the speech process (`spd-say -w`, so
+process lifetime is the utterance): the speaking pane's button
+becomes Stop, tapping the other pane replaces the utterance,
+Stop kills the process and sends `spd-say -S`. No tool
+installed, a tool that fails to start, or a nonzero exit all
+surface in a red error line under the panes — no fake speaking
+state; the footer states whether a speech tool is present and
+that Hindi/Marathi need a matching voice in it (no voice is
+bundled or invented). Harness: tests/run-translate-test.sh now
+45 checks (core flags/sanitising/cap plus backend process
+handling against a fake `spd-say` on PATH: args, speaking
+lifecycle, stop, replace, failure code, no-tool refusal).
+Verified here: harness 45/45 built against archroot Qt 6.12 and
+run via its loader, qmllint non-`unqualified` warnings identical
+to HEAD (the +28 are the pre-existing unqualified-`Translator`
+class, module not built locally). Still needs a session with a
+real speech tool + Hindi/Marathi voice to verify live audio.
+Still missing: sentence MT, dictation/speech input, camera/OCR.
