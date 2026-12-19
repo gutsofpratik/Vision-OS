@@ -4,6 +4,7 @@
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <QTimeZone>
 
 // Minimal, honest RFC 5545 reader/writer for the components this app
 // syncs: VEVENT and VTODO (subcomponents such as VALARM and unknown
@@ -68,6 +69,11 @@ struct DateTimeValue {
     QString tzid;    // "", "UTC", or an IANA-ish name from TZID=
 };
 DateTimeValue parseDateTime(const Property& prop);
+// Resolve a TZID name to a real zone: IANA names via Qt tzdata
+// (a leading "/" is stripped) plus the common Windows zone names
+// Outlook writes. Invalid QTimeZone for "" and for names nothing
+// recognises -- callers keep such wall times verbatim, never guess.
+QTimeZone resolveTimeZone(const QString& tzid);
 // Inverse of parseDateTime for a local wall date/time. tzid "UTC"
 // converts local -> UTC and emits the Z form; a resolvable named
 // tzid emits TZID= with that zone's wall time for the same instant;
