@@ -95,7 +95,7 @@ Item {
     property real dwellX: 0
     property real dwellY: 0
     NumberAnimation { id: dwellAnim; target: root
-        property: "dwellProgress"; from: 0; to: 1; duration: 1200
+        property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
         onFinished: { root.dwellDone = true
             if (!Theme.dwellControl || !root.enabled
                     || !root.visible || area.pressed) return
