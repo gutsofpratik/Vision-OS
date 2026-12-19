@@ -364,6 +364,36 @@ GlassWindow {
         win.setStatus(win.current,
             qsTr("sorted %1 lines %2 — undo to revert")
                 .arg(r.lineCount).arg(order)) }
+    function moveLines(op) {
+        if (!win.doc) return
+        // Pure backend block math (src/linemove.h): selection
+        // expands to whole lines, cursor-only keeps its column,
+        // the block stays selected so Alt+Down can repeat.
+        // Applied via replaceRange under one forced snapshot —
+        // one Undo step; at the document edge nothing is
+        // recorded (no phantom undo) and the status says so.
+        var r = Doc.moveLines(editor.text, editor.selectionStart,
+                              editor.selectionEnd, op)
+        if (!r.changed) {
+            win.setStatus(win.current, op === "up"
+                ? qsTr("already at the top")
+                : qsTr("already at the bottom"))
+            return }
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var applied = Doc.replaceRange(editor.textDocument, r.rangeStart,
+                                       r.rangeEnd, r.replacement)
+        if (!applied.ok) {
+            win.setStatus(win.current,
+                qsTr("could not move lines: %1").arg(applied.error))
+            return }
+        editor.selectAndShow(r.selectionStart, r.selectionEnd)
+        var what = op === "duplicate-up" || op === "duplicate-down"
+            ? qsTr("duplicated") : qsTr("moved")
+        win.setStatus(win.current, r.lineCount === 1
+            ? qsTr("%1 1 line — undo to revert").arg(what)
+            : qsTr("%1 %2 lines — undo to revert")
+                  .arg(what).arg(r.lineCount)) }
     function cursorLineCol() {
         var before = editor.text.substring(0, editor.cursorPosition)
         var line = before.split("\n").length
@@ -441,7 +471,10 @@ GlassWindow {
                     onClicked: { win.findOpen = true
                                  findField.forceActiveFocus() } }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Find and replace") }
+                Accessible.name: qsTr("Find and replace")
+                Accessible.focusable: true
+                Accessible.onPressAction: { win.findOpen = true
+                                            findField.forceActiveFocus() } }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
                 GlassIconButton { icon: "sidebar"; label: qsTr("Documents")
                                   selected: win.sidebarOpen
@@ -515,7 +548,13 @@ GlassWindow {
                                         MouseArea { id: docCloseArea
                                                     anchors.fill: parent
                                                     hoverEnabled: true
-                                            onClicked: win.closeTab(docItem.index) } } } } }
+                                            onClicked: win.closeTab(docItem.index) }
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("Close %1")
+                                            .arg(win.baseName(
+                                                docItem.modelData.path))
+                                        Accessible.onPressAction:
+                                            win.closeTab(docItem.index) } } } } }
                         Column { width: parent.width; spacing: Theme.sectionHeaderGap
                             SectionHeader { text: qsTr("Outline") }
                             Text { visible: win.outlineList.length === 0
@@ -531,7 +570,7 @@ GlassWindow {
                                         x: (outItem.modelData.level - 1) * 16
                                         width: sideCol.width - x
                                         label: outItem.modelData.title
-                                        icon: "note"
+                                        icon: "list"
                                         onClicked: editor.selectAndShow(
                                             outItem.modelData.pos,
                                             outItem.modelData.pos) } } } }
@@ -551,7 +590,7 @@ GlassWindow {
                                 delegate: SidebarItem {
                                     required property var modelData
                                     width: sideCol.width
-                                    label: modelData.name; icon: "folder"
+                                    label: modelData.name; icon: "file"
                                     onClicked: win.openPath(modelData.path) } } }
                     } } } }
         // ---- Main column ----
@@ -580,9 +619,28 @@ GlassWindow {
                                            ? Theme.hover : Theme.capsule)
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
-                                    border.width: 1
-                                    border.color: pill.index === win.pendingClose
-                                        ? Theme.danger : Theme.hairline
+                                    border.width: pill.activeFocus ? 2 : 1
+                                    border.color: pill.activeFocus
+                                        ? Theme.accent
+                                        : (pill.index === win.pendingClose
+                                           ? Theme.danger : Theme.hairline)
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed:
+                                        win.switchTo(pill.index)
+                                    Keys.onReturnPressed:
+                                        win.switchTo(pill.index)
+                                    Keys.onEnterPressed:
+                                        win.switchTo(pill.index)
+                                    Accessible.role: Accessible.PageTab
+                                    Accessible.name: win.baseName(
+                                        pill.modelData.path)
+                                        + (pill.modelData.dirty
+                                           ? qsTr(", unsaved") : "")
+                                    Accessible.checked:
+                                        pill.index === win.current
+                                    Accessible.focusable: true
+                                    Accessible.onPressAction:
+                                        win.switchTo(pill.index)
                                     Behavior on border.color { ColorAnimation {
                                         duration: Theme.fadeMs } }
                                     Rectangle { visible: pill.modelData.dirty
@@ -617,7 +675,13 @@ GlassWindow {
                                         MouseArea { id: pillCloseArea
                                                     anchors.fill: parent
                                                     hoverEnabled: true
-                                            onClicked: win.closeTab(pill.index) } }
+                                            onClicked: win.closeTab(pill.index) }
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("Close %1")
+                                            .arg(win.baseName(
+                                                pill.modelData.path))
+                                        Accessible.onPressAction:
+                                            win.closeTab(pill.index) }
                                     MouseArea { id: pillHover
                                         anchors.fill: parent; z: -1
                                         hoverEnabled: true
@@ -656,18 +720,28 @@ GlassWindow {
                                .arg(win.wordCount()).arg(editor.text.length)
                                .arg(editor.text.length
                                     ? editor.text.split("\n").length : 0) }
-                    Text { color: Theme.muted; font.family: Theme.monoFont
+                    Text { id: lineColText
+                           color: activeFocus ? Theme.accent : Theme.muted
+                           font.family: Theme.monoFont
                            font.pixelSize: Theme.subhead
                            text: win.cursorLineCol()
+                           activeFocusOnTab: true
+                        Keys.onSpacePressed: win.openGoTo()
+                        Keys.onReturnPressed: win.openGoTo()
+                        Keys.onEnterPressed: win.openGoTo()
                         MouseArea { anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
                             onClicked: win.openGoTo() }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Go to line") }
-                    Text { color: Theme.muted; font.family: Theme.font
+                        Accessible.name: qsTr("Go to line")
+                        Accessible.focusable: true
+                        Accessible.onPressAction: win.openGoTo() }
+                    Text { visible: mainArea.width >= 560
+                           color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: win.language }
-                    Text { color: Theme.muted; font.family: Theme.font
+                    Text { visible: mainArea.width >= 560
+                           color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: win.doc && win.doc.format
                                  ? win.doc.format : "" }
@@ -710,6 +784,17 @@ GlassWindow {
                             easing.type: Easing.OutCubic } }
                         color: Theme.sidebarGlass
                         border.color: Theme.hairline; border.width: 1
+                // Specular top edge (GlassPanel grammar); gone
+                // under Reduce Transparency, where the capsule
+                // is near-opaque with a firmer border instead.
+                Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: Theme.specularInset
+                            anchors.rightMargin: Theme.specularInset
+                            height: Theme.hairlineWidth
+                            color: Theme.specular
+                            opacity: Theme.reduceTransparency ? 0 : 0.55 }
                 Row { id: findRow; anchors.centerIn: parent; spacing: 8
                     GlassTextField { id: findField
                                      width: mainArea.width < 640 ? 104 : 170
@@ -741,10 +826,49 @@ GlassWindow {
                         GlassIconButton { icon: "repeat"
                                           label: qsTr("Replace all")
                             onClicked: win.replaceAll() }
-                        GlassIconButton { icon: "eye"
-                                          label: qsTr("Match case")
-                                          selected: win.matchCase
-                            onClicked: win.matchCase = !win.matchCase }
+                        // Match case is "Aa" in mac find bars; an
+                        // eye glyph promised show/hide instead.
+                        // Same geometry/states as GlassIconButton.
+                        Rectangle { id: matchCaseButton
+                                    width: Theme.iconButtonW
+                                    height: Theme.iconButtonH
+                                    radius: Theme.radiusCard
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    scale: matchCaseArea.pressed
+                                           && !Theme.reduceMotion
+                                        ? Theme.pressScale : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.reduceMotion
+                                            ? 0 : Theme.pressMs
+                                        easing.type: Easing.OutCubic } }
+                                    color: win.matchCase ? Theme.selection
+                                        : (matchCaseArea.containsMouse
+                                           ? Theme.hover : "transparent")
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.hoverMs } }
+                                    border.width: activeFocus ? 2 : 0
+                                    border.color: Theme.accent
+                                    activeFocusOnTab: true
+                            Keys.onSpacePressed: win.matchCase = !win.matchCase
+                            Keys.onReturnPressed: win.matchCase = !win.matchCase
+                            Keys.onEnterPressed: win.matchCase = !win.matchCase
+                            Text { anchors.centerIn: parent
+                                   text: qsTr("Aa")
+                                   color: win.matchCase ? Theme.accent
+                                                         : Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   font.weight: Font.DemiBold }
+                            MouseArea { id: matchCaseArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                onClicked: { matchCaseButton.forceActiveFocus()
+                                             win.matchCase = !win.matchCase } }
+                            Accessible.role: Accessible.CheckBox
+                            Accessible.name: qsTr("Match case")
+                            Accessible.checked: win.matchCase
+                            Accessible.onPressAction:
+                                win.matchCase = !win.matchCase }
                         GlassIconButton { icon: "x"; label: qsTr("Close find")
                             onClicked: win.findOpen = false } } } }
 
@@ -778,6 +902,17 @@ GlassWindow {
                             easing.type: Easing.OutCubic } }
                         color: Theme.sidebarGlass
                         border.color: Theme.hairline; border.width: 1
+                // Specular top edge (GlassPanel grammar); gone
+                // under Reduce Transparency, where the capsule
+                // is near-opaque with a firmer border instead.
+                Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: Theme.specularInset
+                            anchors.rightMargin: Theme.specularInset
+                            height: Theme.hairlineWidth
+                            color: Theme.specular
+                            opacity: Theme.reduceTransparency ? 0 : 0.55 }
                 Row { id: gotoRow; anchors.centerIn: parent; spacing: 8
                     Text { text: qsTr("Go to line"); color: Theme.text
                            font.family: Theme.font
@@ -815,9 +950,20 @@ GlassWindow {
                         radius: 21
                         color: Theme.sidebarGlass
                         border.color: Theme.hairline; border.width: 1
+                // Specular top edge (GlassPanel grammar); gone
+                // under Reduce Transparency, where the capsule
+                // is near-opaque with a firmer border instead.
+                Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: Theme.specularInset
+                            anchors.rightMargin: Theme.specularInset
+                            height: Theme.hairlineWidth
+                            color: Theme.specular
+                            opacity: Theme.reduceTransparency ? 0 : 0.55 }
                 Row { id: formatRow; anchors.centerIn: parent; spacing: 8
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                        GlassIconButton { icon: "list"; label: qsTr("Wrap lines")
+                        GlassIconButton { icon: "lyrics"; label: qsTr("Wrap lines")
                                           selected: win.wrap
                             onClicked: { win.wrap = !win.wrap
                                 Doc.setSetting("wrap", win.wrap ? "1" : "0") } }
@@ -828,7 +974,7 @@ GlassWindow {
                                 Doc.setSetting("mono", win.mono ? "1" : "0") } } }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { id: sortButton; icon: "sort"
-                                          label: qsTr("Sort lines")
+                                          label: qsTr("Lines")
                             onClicked: {
                                 var p = sortButton.mapToItem(null, 0, 0)
                                 sortMenu.openAt(p.x,
@@ -863,6 +1009,12 @@ GlassWindow {
                onActivated: win.sortLines(false) }
     Shortcut { sequence: "Ctrl+Shift+D"
                onActivated: win.sortLines(true) }
+    Shortcut { sequence: "Alt+Up"; onActivated: win.moveLines("up") }
+    Shortcut { sequence: "Alt+Down"; onActivated: win.moveLines("down") }
+    Shortcut { sequence: "Alt+Shift+Up"
+               onActivated: win.moveLines("duplicate-up") }
+    Shortcut { sequence: "Alt+Shift+Down"
+               onActivated: win.moveLines("duplicate-down") }
     Shortcut { sequence: "Escape"; enabled: win.findOpen || win.gotoOpen
                onActivated: { win.findOpen = false; win.gotoOpen = false
                               editor.forceActiveFocus() } }
@@ -884,11 +1036,24 @@ GlassWindow {
                  nameFilters: Doc.dialogNameFilters()
         onAccepted: win.saveAsUrl(selectedFile) }
 
-    // Sort Lines menu (format capsule): labels name the scope
-    // the backend will use — the selected lines, or the whole
+    // Lines menu (format capsule): move / duplicate / sort.
+    // Labels name the scope the backend will use — the cursor
+    // line, the selected lines, or (sort only) the whole
     // document when nothing is selected.
     GlassContextMenu { id: sortMenu
         model: [
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Move Selected Lines Up")
+                  : qsTr("Move Line Up"),
+              id: "up", shortcut: "Alt+Up" },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Move Selected Lines Down")
+                  : qsTr("Move Line Down"),
+              id: "down", shortcut: "Alt+Down" },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Duplicate Selected Lines")
+                  : qsTr("Duplicate Line"),
+              id: "duplicate-down", shortcut: "Alt+Shift+Down" },
             { label: editor.selectionStart !== editor.selectionEnd
                   ? qsTr("Sort Selected Lines Ascending")
                   : qsTr("Sort All Lines Ascending"),
@@ -897,7 +1062,8 @@ GlassWindow {
                   ? qsTr("Sort Selected Lines Descending")
                   : qsTr("Sort All Lines Descending"),
               id: "desc", shortcut: "Ctrl+Shift+D" } ]
-        onTriggered: (index, id) => win.sortLines(id === "desc") }
+        onTriggered: (index, id) => (id === "asc" || id === "desc")
+            ? win.sortLines(id === "desc") : win.moveLines(id) }
 
     // Preferences — a sheet is the mac grammar here (TextEdit
     // Settings); every control writes the same saved settings the

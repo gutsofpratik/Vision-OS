@@ -1,6 +1,7 @@
 #pragma once
 #include "filedialog.h"
 #include "goto.h"
+#include "linemove.h"
 #include "history.h"
 #include "linesort.h"
 #include <QHash>
@@ -112,6 +113,15 @@ public:
     Q_INVOKABLE QVariant sortLines(const QString& text,
                                    int selectionStart, int selectionEnd,
                                    bool descending) const;
+    // Move / Duplicate Lines (src/linemove.h): op is "up",
+    // "down", "duplicate-up" or "duplicate-down". Same block
+    // scope as Sort Lines; a cursor-only move keeps its column,
+    // a selected block stays selected. Returns the same shape
+    // as sortLines — changed=false at the document edge, so
+    // the caller records no phantom undo step.
+    Q_INVOKABLE QVariant moveLines(const QString& text,
+                                   int selectionStart, int selectionEnd,
+                                   const QString& op) const;
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();

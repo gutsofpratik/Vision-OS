@@ -24,10 +24,15 @@ Rectangle {
     function select(start, end) { area.forceActiveFocus(); area.select(start, end) }
     function selectAndShow(start, end) {
         area.forceActiveFocus(); area.select(start, end)
+        // positionToRectangle is relative to the TextEdit, which
+        // sits area.y below the Flickable content origin — the
+        // cursor handler below accounts for it, and this must
+        // too or Find / Go to Line landings scroll 28px short.
         var r = area.positionToRectangle(start)
-        if (r.y < flick.contentY) flick.contentY = Math.max(0, r.y - 24)
-        else if (r.y + r.height > flick.contentY + flick.height)
-            flick.contentY = r.y + r.height - flick.height + 24
+        if (r.y + area.y < flick.contentY)
+            flick.contentY = Math.max(0, r.y + area.y - 24)
+        else if (r.y + area.y + r.height > flick.contentY + flick.height)
+            flick.contentY = r.y + area.y + r.height - flick.height + 24
     }
     function scrollToEnd() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
     color: Theme.content
@@ -48,6 +53,7 @@ Rectangle {
             width: root.wrap ? Math.min(flick.width - 96, 760)
                              : Math.max(flick.width - 96, implicitWidth)
             readOnly: root.readOnly
+            Accessible.name: qsTr("Document text")
             color: Theme.text
             selectionColor: Theme.selection
             selectedTextColor: Theme.text

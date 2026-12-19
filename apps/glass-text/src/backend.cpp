@@ -525,6 +525,26 @@ QVariant TextBackend::sortLines(const QString& text, int selectionStart,
         {QStringLiteral("selectionStart"), r.selectionStart},
         {QStringLiteral("selectionEnd"), r.selectionEnd}});
 }
+QVariant TextBackend::moveLines(const QString& text, int selectionStart,
+                                int selectionEnd, const QString& op) const {
+    const textmove::Op parsed =
+        op == QStringLiteral("down") ? textmove::Op::Down
+        : op == QStringLiteral("duplicate-up")
+            ? textmove::Op::DuplicateUp
+        : op == QStringLiteral("duplicate-down")
+            ? textmove::Op::DuplicateDown
+            : textmove::Op::Up;
+    const textmove::Result r =
+        textmove::moveLines(text, selectionStart, selectionEnd, parsed);
+    return QVariant(QVariantMap{
+        {QStringLiteral("changed"), r.changed},
+        {QStringLiteral("lineCount"), r.lineCount},
+        {QStringLiteral("rangeStart"), r.rangeStart},
+        {QStringLiteral("rangeEnd"), r.rangeEnd},
+        {QStringLiteral("replacement"), r.replacement},
+        {QStringLiteral("selectionStart"), r.selectionStart},
+        {QStringLiteral("selectionEnd"), r.selectionEnd}});
+}
 QString TextBackend::setting(const QString& key, const QString& fallback) const {
     return QSettings().value(key, fallback).toString();
 }

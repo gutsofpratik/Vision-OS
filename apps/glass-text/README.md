@@ -131,3 +131,35 @@ Verified: tests/run-linesort-test.sh 20/20 PASS, format
 17/17, replace 22/22, goto 31/31, history 20/20, file-dialog
 32/32, build + qmllint 0 + offscreen smoke. Still missing:
 nothing labelled.
+
+Move / Duplicate Lines + icon/shadow audit (Dec 19, 2026):
+Alt+Up/Down moves the cursor line or selected block,
+Alt+Shift+Up/Down duplicates it, and the format capsule's
+Lines menu names the scope (move/duplicate/sort). Block math
+is pure backend logic (src/linemove.h, `Doc.moveLines`):
+selection expands to whole lines like Sort, cursor-only
+keeps its column, the block stays selected for repeats, the
+final newline is a terminator in every swap, and the
+document edge records no phantom undo — one Undo step via
+`replaceRange` under a forced snapshot. Broken-icon audit
+fixes within the GlassIcon vocabulary: Save check→download
+(the audit's flagged glyph), Replace All refresh→repeat,
+Match Case eye→mac find-bar "Aa" toggle (checkbox
+semantics), Wrap list→lyrics, Outline note→list, folder
+files folder→file; the rejected hicolor app tile + PNG are
+deleted and metainfo gains a stock icon, so the MacTahoe
+alias is the only app icon. The three floating capsules
+(find / go-to / format) gain the glass-ui soft shadow +
+specular top edge (specular off under Reduce Transparency);
+dirty-dot bounce removed (no bounce on chrome). Search
+pill, tab pills, close buttons and Ln/Col are now
+keyboard-focusable with Accessible names/press actions;
+status-bar language/format hide before squeezing the
+status text at minimum width; `selectAndShow` now accounts
+for the editor's top margin (Find/Go-to landings scrolled
+28px short). Verified: tests/run-linemove-test.sh 25/25,
+linesort 20/20, goto 31/31, history 20/20, build +
+qmllint 0 + offscreen smoke. Still missing: nothing
+labelled; Phosphor system symbols remain the shell team's
+spec (docs/LIQUID_GLASS_AND_ICONS_RESEARCH.md §3), and the
+portal chooser still needs the VM session to prove.
