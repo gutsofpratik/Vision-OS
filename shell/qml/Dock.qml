@@ -217,6 +217,37 @@ Window {
                 win.contextHighlight = i; return }
         }
     }
+    // Type-ahead (mac menu grammar, same as the menu bar):
+    // typing "emp" highlights Empty Trash; the buffer decays
+    // after a pause and a repeated letter cycles its matches
+    // instead of searching for "eee". Disabled rows skip.
+    property string typeBuffer: ""
+    property double typeLastAt: 0
+    function typeAhead(ch) {
+        var now = Date.now()
+        if (now - win.typeLastAt > 800) win.typeBuffer = ""
+        win.typeLastAt = now
+        win.typeBuffer += ch
+        var buf = win.typeBuffer
+        var cycle = buf.length > 1
+        for (var k = 1; k < buf.length; ++k)
+            if (buf.charAt(k) !== buf.charAt(0)) cycle = false
+        var needle = cycle ? buf.charAt(0) : buf
+        var items = win.contextItems
+        var start = win.contextHighlight
+        // A fresh multi-letter search includes the current row;
+        // cycling / a first letter moves to the NEXT match.
+        if (!(buf.length > 1 && !cycle)) start += 1
+        for (var step = 0; step < items.length; ++step) {
+            var i = (start + step + items.length) % items.length
+            var it = items[i]
+            if (it.enabled === false || !it.label) continue
+            if (it.label.toLowerCase().indexOf(needle) === 0) {
+                win.contextHighlight = i
+                return
+            }
+        }
+    }
     function trashStatus() {
         return Apps.trashEmpty ? "Empty"
             : Apps.trashCount + (Apps.trashCount === 1 ? " item" : " items")
@@ -248,7 +279,7 @@ Window {
         win.contextRunning = running; win.contextCentre = centre
         win.contextKind = kind || "app"
         win.contextConfirmEmpty = false; win.contextMessage = ""
-        win.contextHighlight = -1
+        win.contextHighlight = -1; win.typeBuffer = ""
         win.hoverLabel = ""; win.hoverStack = ""
         if (win.contextKind === "trash") Apps.refreshTrash()
         win.rebuildContext()
@@ -256,6 +287,7 @@ Window {
     function closeContext() {
         win.contextName = ""; win.contextConfirmEmpty = false
         win.contextMessage = ""; win.contextHighlight = -1
+        win.typeBuffer = ""
     }
     function contextAction(action) {
         if (action === "empty") {
@@ -952,6 +984,59 @@ Window {
     // Keypad Enter is the same key to a menu (Launcher grammar).
     Shortcut { sequence: "Enter"; enabled: win.contextName !== ""
                onActivated: win.activateContextHighlight() }
+    // Type-ahead keys: only while the context menu is open.
+    Shortcut { sequence: "a"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("a") }
+    Shortcut { sequence: "b"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("b") }
+    Shortcut { sequence: "c"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("c") }
+    Shortcut { sequence: "d"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("d") }
+    Shortcut { sequence: "e"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("e") }
+    Shortcut { sequence: "f"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("f") }
+    Shortcut { sequence: "g"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("g") }
+    Shortcut { sequence: "h"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("h") }
+    Shortcut { sequence: "i"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("i") }
+    Shortcut { sequence: "j"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("j") }
+    Shortcut { sequence: "k"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("k") }
+    Shortcut { sequence: "l"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("l") }
+    Shortcut { sequence: "m"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("m") }
+    Shortcut { sequence: "n"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("n") }
+    Shortcut { sequence: "o"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("o") }
+    Shortcut { sequence: "p"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("p") }
+    Shortcut { sequence: "q"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("q") }
+    Shortcut { sequence: "r"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("r") }
+    Shortcut { sequence: "s"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("s") }
+    Shortcut { sequence: "t"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("t") }
+    Shortcut { sequence: "u"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("u") }
+    Shortcut { sequence: "v"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("v") }
+    Shortcut { sequence: "w"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("w") }
+    Shortcut { sequence: "x"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("x") }
+    Shortcut { sequence: "y"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("y") }
+    Shortcut { sequence: "z"; enabled: win.contextName !== ""
+               onActivated: win.typeAhead("z") }
     // While the context menu is open the surface holds keyboard
     // focus (main.cpp flips interactivity with contextName);
     // clicking into an app takes focus away and closes it,
