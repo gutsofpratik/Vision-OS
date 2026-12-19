@@ -1,5 +1,9 @@
 #include "backend.h"
+#include <QClipboard>
+#include <QDesktopServices>
 #include <QFile>
+#include <QGuiApplication>
+#include <QUrl>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -614,4 +618,76 @@ void DisksBackend::destructiveAction(const QString& action,
                       .arg(action, vol.value(QStringLiteral("name")).toString()), true);
     }
     emit changed();
+}
+
+void DisksBackend::revealVolume(const QString& device) {
+    const QVariantMap vol = findVolume(device);
+    if (vol.isEmpty()) {
+        setStatus(QStringLiteral("That volume is no longer listed — refresh and try again."), true);
+        emit changed(); return;
+    }
+    const QString mountPoint =
+        vol.value(QStringLiteral("mountPoint")).toString();
+    if (!vol.value(QStringLiteral("mounted")).toBool()
+            || mountPoint.isEmpty()) {
+        setStatus(QStringLiteral("%1 is not mounted, so there is no folder to open. Use Volume + to mount it first.")
+                      .arg(vol.value(QStringLiteral("name")).toString()),
+                  true);
+        emit changed(); return;
+    }
+    if (!QFileInfo(mountPoint).isDir()) {
+        setStatus(QStringLiteral("Mount point %1 no longer exists — refresh and try again.")
+                      .arg(mountPoint), true);
+        emit changed(); return;
+    }
+    if (QDesktopServices::openUrl(QUrl::fromLocalFile(mountPoint)))
+        setStatus(QStringLiteral("Opened %1 in Files.").arg(mountPoint),
+                  false);
+    else
+        setStatus(QStringLiteral("No file manager answered for %1. The mount point is unchanged.")
+                      .arg(mountPoint), true);
+    emit changed();
+}
+void DisksBackend::copyText(const QString& text, const QString& what) {
+    if (text.isEmpty()) {
+        setStatus(QStringLiteral("Nothing to copy — %1 is not reported for this volume.")
+                      .arg(what), true);
+        emit changed(); return;
+    }
+    auto* gui = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
+    if (!gui || !QGuiApplication::clipboard()) {
+        setStatus(QStringLiteral("Clipboard is not available in this session, so %1 was not copied.")
+                      .arg(what), true);
+        emit changed(); return;
+    }
+    QGuiApplication::clipboard()->setText(text);
+    setStatus(QStringLiteral("Copied %1: %2").arg(what, text.left(120)),
+              false);
+    emit changed();
+}
+QString DisksBackend::volumeInfoText(const QString& device) const {
+    const QVariantMap vol = findVolume(device);
+    if (vol.isEmpty()) return QString();
+    auto get = [&vol](const char* key) {
+        return vol.value(QLatin1String(key)).toString();
+    };
+    QStringList lines;
+    lines << get("name");
+    lines << QStringLiteral("Device: ") + get("device");
+    lines << QStringLiteral("Mount Point: ")
+        + (vol.value(QStringLiteral("mounted")).toBool()
+               ? get("mountPoint") : QStringLiteral("Not mounted"));
+    lines << QStringLiteral("Type: ") + get("fsType").toUpper()
+        + (get("role").isEmpty() ? QString()
+                                 : QStringLiteral(" ") + get("role"));
+    lines << QStringLiteral("Capacity: ") + get("totalText");
+    if (vol.value(QStringLiteral("mounted")).toBool()) {
+        lines << QStringLiteral("Used: ") + get("usedText");
+        lines << QStringLiteral("Available: ") + get("availText");
+    }
+    if (!get("model").isEmpty())
+        lines << QStringLiteral("Model: ") + get("model");
+    if (!get("uuid").isEmpty())
+        lines << QStringLiteral("Volume UUID: ") + get("uuid");
+    return lines.join(QLatin1Char('\n'));
 }
