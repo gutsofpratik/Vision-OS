@@ -1,4 +1,5 @@
 #pragma once
+#include "units.h"
 #include <QDateTime>
 #include <QDBusObjectPath>
 #include <QHash>
@@ -30,6 +31,12 @@
 // once via org.freedesktop.Notifications (ids persisted, so the
 // 30-minute refresh never re-notifies the same alert).
 //
+// Wind and pressure units (src/units.*) are chosen independently of
+// the °C/°F toggle and persisted in places.json; a store written
+// before they existed starts from the old behaviour (mph iff °F,
+// hPa) and is then the user's own choice. Stored measurements stay
+// metric; only display formatting converts.
+//
 // The Air Quality Map is a real OpenStreetMap tile map centred on the
 // selected place (layout math in src/maptiles.*). Only the tiles on
 // screen are fetched, with an identifying User-Agent, and they are
@@ -47,6 +54,10 @@ class WeatherBackend : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString searchNote READ searchNote NOTIFY changed)
     Q_PROPERTY(bool fahrenheit READ fahrenheit WRITE setFahrenheit NOTIFY changed)
+    // Canonical unit strings (weatherunits::*ToString); setters
+    // ignore an unparseable value rather than guessing a unit.
+    Q_PROPERTY(QString windUnit READ windUnit WRITE setWindUnit NOTIFY changed)
+    Q_PROPERTY(QString pressureUnit READ pressureUnit WRITE setPressureUnit NOTIFY changed)
     Q_PROPERTY(int selectedIndex READ selectedIndex WRITE setSelectedIndex NOTIFY changed)
     Q_PROPERTY(bool locating READ locating NOTIFY changed)
     Q_PROPERTY(QString locationNote READ locationNote NOTIFY changed)
@@ -69,6 +80,24 @@ public:
     QString searchNote() const { return m_searchNote; }
     bool fahrenheit() const { return m_fahrenheit; }
     void setFahrenheit(bool v);
+    QString windUnit() const {
+        return weatherunits::windUnitToString(m_windUnit);
+    }
+    void setWindUnit(const QString& v);
+    QString pressureUnit() const {
+        return weatherunits::pressureUnitToString(m_pressureUnit);
+    }
+    void setPressureUnit(const QString& v);
+    // Display formatting in the chosen units, from the stored
+    // metric values (km/h, hPa); "—" for a missing measurement.
+    // QML must read windUnit/pressureUnit in the same binding so a
+    // unit change re-evaluates it.
+    Q_INVOKABLE QString formatWind(double kmh) const {
+        return weatherunits::formatWind(kmh, m_windUnit);
+    }
+    Q_INVOKABLE QString formatPressure(double hpa) const {
+        return weatherunits::formatPressure(hpa, m_pressureUnit);
+    }
     int selectedIndex() const { return m_selected; }
     void setSelectedIndex(int v);
     bool locating() const { return m_locating; }
@@ -174,6 +203,9 @@ private:
     QString m_error;
     QString m_searchNote;
     bool m_fahrenheit = false;
+    weatherunits::WindUnit m_windUnit = weatherunits::WindUnit::Kmh;
+    weatherunits::PressureUnit m_pressureUnit =
+        weatherunits::PressureUnit::Hpa;
     bool m_searching = false;
     int m_selected = 0;
     int m_pending = 0;
