@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap): on Qt 6.4 a Loader cannot instantiate ANY bound
+// sourceComponent -- "Cannot instantiate bound component outside
+// its creation context", item stays null. Under Bound the press-lens GlassSlab
+// inside the knob
+// silently never existed. Unbound, Loader captures of toggle.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint calls
+// unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 // GlassToggle: canonical control (formerly Team8Toggle, polish8).
 // No-bounce spring, interruptible, RM0/RM1, keyboard+focus.
@@ -82,7 +91,7 @@ Rectangle {
         id: knob
         width: toggle._knobW.value
         height: Theme.toggleKnob
-        radius: height / 2
+        radius: knob.height / 2
         color: toggle.enabled ? "white" : Theme.disabledCapsule
         border.width: 1
         border.color: Theme.hairline
@@ -92,7 +101,7 @@ Rectangle {
         // the knob becomes clear glass refracting the track colour;
         // resting knob stays solid white as on mac.
         Loader { anchors.fill: parent; active: toggle._dragging
-            sourceComponent: GlassSlab { cornerR: height / 2
+            sourceComponent: GlassSlab { cornerR: knob.height / 2
                 baseColor: toggle.on ? Theme.appAccent : Theme.off
                 thickness: 18; blurPx: 1.5; tint: 0.23; rim: 0.45 } }
     }
@@ -123,6 +132,7 @@ Rectangle {
     }
 
     MouseArea {
+        id: dragArea
         anchors.fill: parent
         enabled: toggle.enabled
         cursorShape: Qt.ArrowCursor
@@ -137,7 +147,7 @@ Rectangle {
             toggle._knobW.setTarget(Theme.toggleKnob + 4)
         }
         onPositionChanged: mouse => {
-            if (!pressed)
+            if (!dragArea.pressed)
                 return
             var now = Date.now()
             if (now > toggle._lastT)
@@ -163,7 +173,7 @@ Rectangle {
                 var value = Math.abs(toggle._velX) > 300
                     ? toggle._velX > 0 : toggle._pos > 0.5
                 toggle._commit(value)
-            } else if (containsMouse) {
+            } else if (dragArea.containsMouse) {
                 toggle._velX = 0
                 toggle._commit(!toggle.on)
             } else {

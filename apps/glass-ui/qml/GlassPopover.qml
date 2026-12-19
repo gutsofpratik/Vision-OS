@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap): on Qt 6.4 a Loader cannot instantiate ANY bound
+// sourceComponent -- "Cannot instantiate bound component outside
+// its creation context", item stays null. Under Bound the click-away and
+// swallow MouseAreas (panel painted, outside click dead)
+// silently never existed. Unbound, Loader captures of root.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint calls
+// unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Window
 // Glass popover: anchored frosted panel (menuGlass), hairline,
@@ -121,9 +130,9 @@ Item {
         on_EdgeChanged: requestPaint()
         on_AboveChanged: requestPaint()
         onPaint: {
-            const ctx = getContext("2d")
+            const ctx = arrow.getContext("2d")
             ctx.reset()
-            const w = width, h = height
+            const w = arrow.width, h = arrow.height
             // arrowAbove: panel below anchor, nub points UP.
             const tipY = root.arrowAbove ? 0.5 : h - 0.5
             const baseY = root.arrowAbove ? h : 0

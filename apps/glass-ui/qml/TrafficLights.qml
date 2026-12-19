@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap): on Qt 6.4 a Loader cannot instantiate ANY bound
+// sourceComponent -- "Cannot instantiate bound component outside
+// its creation context", item stays null. Under Bound the green-disc Fill /
+// Full Screen / Zoom menu (long-press/Option-click dead)
+// silently never existed. Unbound, Loader captures of root.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint calls
+// unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Window
 // Window controls, macOS-first placement (top-left): close / minimise /
@@ -148,11 +157,12 @@ Row {
                 enabled: dot.dotEnabled
                 cursorShape: Qt.ArrowCursor
                 property bool menuOpened: false
-                onPressed: menuOpened = false
+                onPressed: area.menuOpened = false
                 onPressAndHold: if (dot.index === 2) {
-                                    menuOpened = true; root.openZoomMenu() }
+                                    area.menuOpened = true
+                                    root.openZoomMenu() }
                 onClicked: mouse => {
-                    if (menuOpened) { menuOpened = false; return }
+                    if (area.menuOpened) { area.menuOpened = false; return }
                     if (dot.index === 2 && (mouse.modifiers & Qt.AltModifier)) {
                         root.openZoomMenu(); return
                     }

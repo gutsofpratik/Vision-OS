@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap): on Qt 6.4 a Loader cannot instantiate ANY bound
+// sourceComponent -- "Cannot instantiate bound component outside
+// its creation context", item stays null. Under Bound the whole dialog surface
+// (backdrop, panel, buttons, Escape/Return shortcuts)
+// silently never existed. Unbound, Loader captures of root.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint calls
+// unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Window
 // Alert/dialog, Tahoe grammar (video 07:34 Notes, 13:35 Activity
@@ -146,12 +155,13 @@ Item {
                 model: [{ dy: 18, a: 0.35 }, { dy: 10, a: 0.55 },
                         { dy: 4, a: 0.8 }]
                 delegate: Rectangle {
+                    id: shadow
                     required property var modelData
-                    x: panel.x - 2; y: panel.y + modelData.dy
+                    x: panel.x - 2; y: panel.y + shadow.modelData.dy
                     width: panel.width + 4; height: panel.height
                     radius: Theme.radiusDialog + 2
                     color: Theme.shadowSoft
-                    opacity: panel.opacity * modelData.a
+                    opacity: panel.opacity * shadow.modelData.a
                 }
             }
             Rectangle {
@@ -216,15 +226,16 @@ Item {
                             id: btnRepeater
                             model: root._model
                             delegate: GlassButton {
+                                id: btn
                                 required property var modelData
                                 required property int index
-                                label: String(modelData.label)
-                                primary: modelData.role === "primary"
+                                label: String(btn.modelData.label)
+                                primary: btn.modelData.role === "primary"
                                 // Destructive secondary: grey pill,
                                 // red text via danger=false + label
                                 // colour override below.
                                 danger: false
-                                labelColor: modelData.role === "destructive"
+                                labelColor: btn.modelData.role === "destructive"
                                             ? Theme.danger : "transparent"
                                 width: root.sideBySide
                                     ? (btnGrid.width
@@ -234,7 +245,7 @@ Item {
                                     : btnGrid.width
                                 height: Theme.alertButtonH
                                 radius: Theme.alertButtonH / 2
-                                onClicked: root._activate(modelData)
+                                onClicked: root._activate(btn.modelData)
                                 Keys.onTabPressed: event => {
                                     Theme.noteKeyboard()
                                     surface.cycleFocus(1)

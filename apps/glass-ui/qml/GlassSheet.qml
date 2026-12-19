@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap): on Qt 6.4 a Loader cannot instantiate ANY bound
+// sourceComponent -- "Cannot instantiate bound component outside
+// its creation context", item stays null. Under Bound the backdrop wash and
+// layered shadow stack (panel painted, no wash/shadow)
+// silently never existed. Unbound, Loader captures of root.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint calls
+// unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Window
 // Sheet, Tahoe grammar (video 08:03 Notes smart folder, Settings
@@ -85,12 +94,13 @@ Item {
                 model: [{ dy: 18, a: 0.35 }, { dy: 10, a: 0.55 },
                         { dy: 4, a: 0.8 }]
                 delegate: Rectangle {
+                    id: shadow
                     required property var modelData
-                    x: panel.x - 2; y: panel.y + modelData.dy
+                    x: panel.x - 2; y: panel.y + shadow.modelData.dy
                     width: panel.width + 4; height: panel.height
                     radius: Theme.radiusSheet + 2
                     color: Theme.shadowSoft
-                    opacity: panel.opacity * modelData.a
+                    opacity: panel.opacity * shadow.modelData.a
                 }
             }
         }
@@ -125,7 +135,7 @@ Item {
                    width: parent.width
                    readonly property real _titleSpace:
                        root._hasTitle ? sheetTitle.implicitHeight + 12 : 0
-                   height: parent.height - _titleSpace }
+                   height: parent.height - contentHolder._titleSpace }
         }
     }
     Accessible.role: Accessible.Dialog; Accessible.name: root.title

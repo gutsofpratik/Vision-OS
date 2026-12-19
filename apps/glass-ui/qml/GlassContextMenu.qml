@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap): on Qt 6.4 a Loader cannot instantiate ANY bound
+// sourceComponent -- "Cannot instantiate bound component outside
+// its creation context", item stays null. Under Bound the whole menu surface
+// (panel, rows, submenu, click-away catcher)
+// silently never existed. Unbound, Loader captures of root.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint calls
+// unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import QtQuick.Window
 // Glass context / pull-down menu, macOS-first: translucent glass panel,
@@ -88,7 +97,7 @@ Item {
         const firsts = []
         for (let i = 0; i < model.length; ++i) {
             const e = model[i]
-            h += (e && e.separator) ? 9 : rowHeight
+            h += (e && e.separator) ? 9 : root.rowHeight
             if (!e) continue
             if (e.glyph || e.icon) glyph = true
             if (e.checked) checked = true
@@ -451,10 +460,12 @@ Item {
                     boundsBehavior: Flickable.StopAtBounds
                     function ensureVisible(i) {
                         const y = i * root.rowHeight
-                        if (y < contentY)
-                            contentY = y
-                        else if (y + root.rowHeight > contentY + height)
-                            contentY = y + root.rowHeight - height
+                        if (y < menuFlick.contentY)
+                            menuFlick.contentY = y
+                        else if (y + root.rowHeight
+                                 > menuFlick.contentY + menuFlick.height)
+                            menuFlick.contentY = y + root.rowHeight
+                                                 - menuFlick.height
                     }
                     Connections {
                         target: root
@@ -685,10 +696,12 @@ Item {
                     boundsBehavior: Flickable.StopAtBounds
                     function ensureVisible(i) {
                         const y = i * root.rowHeight
-                        if (y < contentY)
-                            contentY = y
-                        else if (y + root.rowHeight > contentY + height)
-                            contentY = y + root.rowHeight - height
+                        if (y < subFlick.contentY)
+                            subFlick.contentY = y
+                        else if (y + root.rowHeight
+                                 > subFlick.contentY + subFlick.height)
+                            subFlick.contentY = y + root.rowHeight
+                                                - subFlick.height
                     }
                     Connections {
                         target: root

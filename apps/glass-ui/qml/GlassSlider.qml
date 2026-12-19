@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap): on Qt 6.4 a Loader cannot instantiate ANY bound
+// sourceComponent -- "Cannot instantiate bound component outside
+// its creation context", item stays null. Under Bound the detent ticks and
+// the value bubble
+// silently never existed. Unbound, Loader captures of slider.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint calls
+// unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 // GlassSlider: canonical control (formerly Team8Slider, polish8).
 // No-bounce spring, interruptible, RM0/RM1, keyboard+focus.
@@ -215,12 +224,15 @@ Item {
     // Value bubble: fades 100 ms in / 140 ms out, text is exact
     // every frame (never waits for the spring).
     Loader { // value bubble, built only while (fading) visible
+        id: bubbleLoader
         active: slider.showBubble && slider._bubbleOpacity > 0.01
         y: -28
         // x gated on active: the clamp re-ran on every thumb tick
         // even while the bubble did not exist.
-        x: active ? Math.max(0, Math.min(slider.width - width,
-                                slider._thumbCentre - width / 2)) : 0
+        x: bubbleLoader.active
+           ? Math.max(0, Math.min(slider.width - bubbleLoader.width,
+                                  slider._thumbCentre
+                                  - bubbleLoader.width / 2)) : 0
         sourceComponent: Rectangle {
             opacity: slider._bubbleOpacity
             width: bubbleText.implicitWidth + 16
@@ -256,6 +268,7 @@ Item {
     }
 
     MouseArea {
+        id: dragArea
         anchors.fill: parent
         enabled: slider.enabled
         cursorShape: Qt.ArrowCursor
@@ -272,7 +285,7 @@ Item {
             slider._dragTo(mouse.x)
         }
         onPositionChanged: mouse => {
-            if (pressed)
+            if (dragArea.pressed)
                 slider._dragTo(mouse.x)
         }
         onReleased: slider._endDrag()
