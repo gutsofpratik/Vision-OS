@@ -60,6 +60,7 @@ GlassWindow {
     property string roman: ""
     property int known: 0
     property int total: 0
+    property int derived: 0 // matched via root word (books -> book)
     property var suggestions: []
     property string sideTab: "history"
     property bool copied: false
@@ -79,11 +80,15 @@ GlassWindow {
         var r = Translator.translateEx(input.text, win.fromLang, win.toLang)
         win.result = r.result; win.roman = r.roman
         win.known = r.known; win.total = r.total
+        win.derived = r.derived || 0
         var parts = []
         for (var i = 0; i < r.words.length; ++i) {
             var w = r.words[i]
-            parts.push(w.known ? win.esc(w.target)
-                : "<font color=\"#e5484d\"><u>" + win.esc(w.target) + "</u></font>")
+            parts.push(!w.known
+                ? "<font color=\"#e5484d\"><u>" + win.esc(w.target) + "</u></font>"
+                : w.derived
+                ? "<u>" + win.esc(w.target) + "</u>"
+                : win.esc(w.target))
         }
         win.resultRich = parts.join(" ")
         var words = input.text.trim().split(/\s+/)
@@ -364,10 +369,13 @@ GlassWindow {
                                                     duration: Theme.springMs
                                                     easing.type: Easing.OutCubic } }
                                         Text { id: covText; anchors.centerIn: parent
-                                               text: win.known === win.total
+                                               text: (win.known === win.total
                                                    ? qsTr("All %1 known").arg(win.total)
                                                    : qsTr("%1 of %2 known — unknown marked [?word]")
-                                                       .arg(win.known).arg(win.total)
+                                                       .arg(win.known).arg(win.total))
+                                                   + (win.derived > 0
+                                                      ? qsTr(" · %1 via root word").arg(win.derived)
+                                                      : "")
                                                color: Theme.text; font.family: Theme.font
                                                font.pixelSize: Theme.subhead } }
                                     GlassButton { label: qsTr("Copy roman")
@@ -407,7 +415,7 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
-                           text: qsTr("Phrases match whole and single words match one by one; unknown words are marked, never guessed. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).") }
+                           text: qsTr("Phrases match whole, contractions expand (don't → do not), and derived forms match via their root word, underlined (books → book). Unknown words are marked, never guessed. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).") }
                 }
             }
         }
