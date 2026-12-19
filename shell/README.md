@@ -466,3 +466,18 @@ QML files 0 errors, no unicode glyphs left in shell/qml.
 Not verified here: qmllint/CMake/consumer harness (no Qt6
 moc/qmllint in sandbox) and compositor/VM look -- owed on
 Arch/VM, as for the rest of the shell.
+
+Shell polishing tokens 2 (Dec 19, 2026): Theme gains
+radiusSmall (8), radiusControlCard (23, the Control Centre
+large-card corner) and dwellMs (1200, the one dwell-to-click
+rest time -- was a literal in 11 files). Exact-match radius
+literals now read tokens: MenuBar/Dock radiusChip, Dock
+context menu radiusMenu, Wallpaper windowRadius/radiusMedia,
+Widgets radiusSmall, LockScreen cardRadius/radiusCard/
+radiusCapsule, ControlCentre radiusControlCard/radiusSmall.
+Real fix: Control Centre Sound and detail cards lacked the
+GlassEdge rim the Display card already had -- added, so all
+large cards share the same edge light. Capsule radii that are
+exactly half their height stay literal geometry. Not verified
+here: qmllint/compositor look (no Qt6 tool in sandbox) --
+owed on Arch/VM, as for the rest of the shell.
