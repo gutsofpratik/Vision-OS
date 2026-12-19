@@ -103,18 +103,13 @@ GlassWindow {
         win.goPane(label.split(" › ")[0])
         search.text = ""
     }
-    // Floating sidebar (8px inset); traffic lights live inside it.
-    // Soft shadow under it, matching Store (GlassSidebar itself
-    // carries only hairline + specular).
-    Rectangle { anchors.fill: sidebar
-                anchors.margins: -2
-                anchors.topMargin: 4; anchors.bottomMargin: -6
-                radius: Theme.radiusCard + 2; color: Theme.shadowSoft
-                opacity: Theme.reduceTransparency ? 0 : 0.55 }
+    // Flush sidebar (macOS System Settings grammar): full-height,
+    // square corners, hairline separator on the content edge;
+    // traffic lights live inside it. Not a floating card.
     GlassSidebar { id: sidebar
                  anchors.top: parent.top; anchors.bottom: parent.bottom
-                 anchors.left: parent.left; anchors.margins: Theme.sidebarInset
-                 width: Theme.sidebarWidth
+                 anchors.left: parent.left
+                 width: Theme.sidebarWidth; radius: 0
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2
                         onCloseClicked: win.close()
@@ -214,57 +209,6 @@ GlassWindow {
                     : qsTr("Local account")
                 Accessible.onPressAction: win.goPane("Users")
                 Row { spacing: 10; height: 48; leftPadding: 8
-                    Rectangle { width: 40; height: 40; radius: 20
-                        anchors.verticalCenter: parent.verticalCenter
-                        gradient: Gradient {
-                            GradientStop { position: 0; color: Theme.dark ? "#636366" : "#aeaeb2" }
-                            GradientStop { position: 1; color: Theme.dark ? "#48484a" : "#8e8e93" } }
-                        border.color: Qt.rgba(1, 1, 1, 0.25); border.width: 1
-                        Text { anchors.centerIn: parent
-                               text: Backend.userName.length > 0
-                                     ? Backend.userName.charAt(0).toUpperCase() : "?"
-                               color: win.onAccent
-                               font.family: Theme.font; font.pixelSize: Theme.title2
-                               font.weight: Font.DemiBold } }
-                    Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                             width: 132
-                        Text { text: Backend.userName.length > 0
-                                     ? Backend.userName
-                                     : qsTr("Local account")
-                               color: Theme.text
-                               width: parent.width; elide: Text.ElideRight
-                               font.family: Theme.font; font.pixelSize: Theme.fontSize
-                               font.weight: Font.DemiBold }
-                        Text { visible: Backend.userName.length > 0
-                               text: qsTr("Local account"); color: Theme.muted
-                               width: parent.width; elide: Text.ElideRight
-                               font.family: Theme.font; font.pixelSize: Theme.subhead } }
-                }
-                MouseArea { id: profileArea; anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: win.goPane("Users") } }
-                Item { width: 1; height: 10 }
-                Item { id: profileRow; width: parent.width; height: 48
-                Rectangle { anchors.fill: parent; radius: Theme.radiusRow
-                    color: profileArea.pressed
-                           ? Theme.sidebarSelectionHover
-                           : profileArea.containsMouse ? Theme.hover
-                                                     : "transparent"
-                    border.width: profileRow.activeFocus ? 1 : 0
-                    border.color: Theme.focusRing
-                    Behavior on color { ColorAnimation {
-                        duration: Theme.fadeMs } } }
-                activeFocusOnTab: true
-                Keys.onSpacePressed: win.goPane("Users")
-                Keys.onReturnPressed: win.goPane("Users")
-                Keys.onEnterPressed: win.goPane("Users")
-                Accessible.role: Accessible.Button
-                Accessible.name: Backend.userName.length > 0
-                    ? qsTr("%1, local account").arg(Backend.userName)
-                    : qsTr("Local account")
-                Accessible.onPressAction: win.goPane("Users")
-                Row { spacing: 10; height: 48; leftPadding: 8
                     Rectangle { width: 36; height: 36; radius: 18
                         anchors.verticalCenter: parent.verticalCenter
                         gradient: Gradient {
@@ -279,7 +223,10 @@ GlassWindow {
                                font.weight: Font.DemiBold } }
                     Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
                              width: 132
-                        Text { text: Backend.userName; color: Theme.text
+                        Text { text: Backend.userName.length > 0
+                                     ? Backend.userName
+                                     : qsTr("Local account")
+                               color: Theme.text
                                width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.weight: Font.DemiBold }
@@ -347,14 +294,12 @@ GlassWindow {
                         width: parent ? parent.width : 208; spacing: 2
                         Item { visible: grp.index > 0
                                width: 1; height: 7 }
-                        Item { visible: grp.index > 0
-                               width: 1; height: 7 }
                         Text { visible: grp.modelData.title.length > 0
                                text: grp.modelData.title
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                font.weight: Font.DemiBold
-                               leftPadding: 10
+                               leftPadding: Theme.sidebarPad
                                topPadding: grp.index > 0 ? 2 : 14
                                bottomPadding: 4 }
                         Repeater { model: grp.modelData.panes
@@ -411,7 +356,7 @@ GlassWindow {
                                     win.goPane(item.modelData)
                                     search.text = "" } } } } } } } }
     Item { id: content; anchors.top: parent.top; anchors.bottom: parent.bottom
-           anchors.left: sidebar.right; anchors.leftMargin: 8
+           anchors.left: sidebar.right
            anchors.right: parent.right
         Row { visible: search.text.length === 0
               anchors.top: parent.top; anchors.topMargin: 14

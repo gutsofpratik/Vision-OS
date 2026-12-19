@@ -1347,7 +1347,11 @@ GlassWindow {
                            font.weight: Font.DemiBold }
                     Text { text: {
                                var n = rowsRepeater.count
-                               var base = n === 1 ? qsTr("1 reminder")
+                               // macOS Completed grammar: "0 Completed",
+                               // never "0 reminders" in this list.
+                               var base = win.mode === "completed"
+                                   ? qsTr("%1 Completed").arg(n)
+                                   : n === 1 ? qsTr("1 reminder")
                                                   : qsTr("%1 reminders").arg(n)
                                if (win.searchQuery.length > 0)
                                    base += qsTr(" matching “%1”")
@@ -1370,14 +1374,53 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout
                            width: parent.width; elide: Text.ElideRight } }
+                // macOS grammar: a "Clear" text button, shown only
+                // when there is something to clear (0 Completed = none).
                 GlassGroup { anchors.right: parent.right
                              anchors.rightMargin: Theme.margin
                              anchors.verticalCenter: parent.verticalCenter
                              visible: win.mode === "completed"
                                       && Reminders.completedCount > 0
-                    GlassIconButton { icon: "trash"
-                                      label: qsTr("Clear completed")
-                                      onClicked: win.clearConfirmOpen = true } } }
+                    Rectangle { id: clearBtn
+                                width: clearText.implicitWidth + 24
+                                height: Theme.iconButtonH
+                                radius: height / 2
+                                color: clearArea.containsMouse
+                                       ? Theme.hover : "transparent"
+                                border.width: clearBtn.activeFocus ? 1 : 0
+                                border.color: Theme.focusRing
+                                objectName: "localFocus"
+                                activeFocusOnTab: true
+                                scale: clearArea.pressed
+                                       && !Theme.reduceMotion
+                                       ? Theme.pressScale : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion
+                                              ? 0 : Theme.pressMs
+                                    easing.type: Easing.OutCubic } }
+                                Keys.onSpacePressed:
+                                    win.clearConfirmOpen = true
+                                Keys.onReturnPressed:
+                                    win.clearConfirmOpen = true
+                                Keys.onEnterPressed:
+                                    win.clearConfirmOpen = true
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Clear completed")
+                                Accessible.onPressAction:
+                                    win.clearConfirmOpen = true
+                                Text { id: clearText
+                                       anchors.centerIn: parent
+                                       text: qsTr("Clear")
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout
+                                       font.weight: Font.DemiBold }
+                                MouseArea { id: clearArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            onClicked: {
+                                                clearBtn.forceActiveFocus()
+                                                win.clearConfirmOpen = true } } } } }
 
             Row { visible: win.mode !== "completed"
                   x: Theme.margin; width: parent.width - Theme.margin * 2

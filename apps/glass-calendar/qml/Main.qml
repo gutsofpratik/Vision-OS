@@ -1584,11 +1584,11 @@ GlassWindow {
                                font.weight: Font.Light } }
                     Item { width: Math.max(10, parent.width - titleRow.width
                                            - navRow.width - 24); height: 1 }
-                    Row { id: navRow; spacing: 6
-                        GlassGroup {
+                    // One capsule: < Today > (macOS grammar),
+                    // not three separate glass groups.
+                    GlassGroup { id: navRow
                             GlassIconButton { icon: "chevron-left"; label: qsTr("Previous")
-                                onClicked: win.shiftPeriod(-1) } }
-                        GlassGroup {
+                                onClicked: win.shiftPeriod(-1) }
                             Rectangle { id: todayBtn
                                 width: todayText.implicitWidth + 22
                                 height: Theme.iconButtonH; radius: Theme.radiusCard
@@ -1616,10 +1616,9 @@ GlassWindow {
                                                  win.goToday() } }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Today")
-                                Accessible.onPressAction: win.goToday() } }
-                        GlassGroup {
+                                Accessible.onPressAction: win.goToday() }
                             GlassIconButton { icon: "chevron-right"; label: qsTr("Next")
-                                onClicked: win.shiftPeriod(1) } } } }
+                                onClicked: win.shiftPeriod(1) } } }
                 Text { visible: win.viewMode === "day"; width: parent.width
                        elide: Text.ElideRight
                        text: Calendar.dateLabel(win.selected, "dddd")
@@ -2408,90 +2407,9 @@ GlassWindow {
             boundsBehavior: Flickable.DragAndOvershootBounds
             flickDeceleration: 2200; maximumFlickVelocity: 4200
             Column { id: insCol; width: parent.width; spacing: 12
-                // mini-month + Today pills
-                Row { width: parent.width; spacing: 8
-                    Grid { id: insMini; columns: 7; spacing: 0; width: 154
-                        // Was mouse-only (MiniMonth has the keyboard
-                        // route, this duplicate did not): one Tab
-                        // stop, arrows move the selected day.
-                        objectName: "localFocus"
-                        activeFocusOnTab: true
-                        Accessible.role: Accessible.Grouping
-                        Accessible.name: qsTr("Mini month")
-                        Accessible.description: qsTr("Arrow keys move the selected day.")
-                        Keys.onLeftPressed: win.selectDate(
-                            Calendar.addDays(win.selected, -1))
-                        Keys.onRightPressed: win.selectDate(
-                            Calendar.addDays(win.selected, 1))
-                        Keys.onUpPressed: win.selectDate(
-                            Calendar.addDays(win.selected, -7))
-                        Keys.onDownPressed: win.selectDate(
-                            Calendar.addDays(win.selected, 7))
-                        Rectangle { anchors.fill: parent; anchors.margins: -4
-                                    radius: Theme.radiusRow; color: "transparent"
-                                    border.width: 1; border.color: Theme.focusRing
-                                    visible: insMini.activeFocus; z: 2 }
-                        Repeater { model: win.weekdayInitials
-                            Text { required property string modelData; text: modelData
-                                width: 22; height: 16; horizontalAlignment: Text.AlignHCenter
-                                color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.caption } }
-                        Repeater { model: Calendar.monthGrid(win.year, win.month)
-                            Item { id: im; required property var modelData; width: 22; height: 20
-                                Rectangle { anchors.centerIn: parent; width: 19; height: 19; radius: 9.5
-                                    border.width: win.selected === im.modelData.date ? 2 : 0
-                                    border.color: win.calRed
-                                    visible: im.modelData.isToday
-                                             || win.selected === im.modelData.date
-                                             || imArea.containsMouse
-                                    color: im.modelData.isToday ? win.calRed
-                                         : win.selected === im.modelData.date
-                                           ? Theme.selection : Theme.hover }
-                                Text { anchors.centerIn: parent; text: im.modelData.day
-                                    color: im.modelData.isToday ? "white"
-                                         : im.modelData.inMonth ? Theme.text : Theme.muted
-                                    font.family: Theme.font; font.pixelSize: Theme.subhead
-                                    font.weight: win.selected === im.modelData.date ? Font.Bold : Font.Normal }
-                                MouseArea { id: imArea; anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: win.selectDate(im.modelData.date) } } } }
-                    Column { spacing: 6
-                        Row { spacing: 5
-                            GlassGroup { pad: 2
-                                GlassIconButton { icon: "chevron-left"; label: qsTr("Previous")
-                                    implicitWidth: 26; implicitHeight: 24
-                                    onClicked: win.shiftPeriod(-1) } }
-                            GlassGroup { pad: 2
-                                Rectangle { id: insTodayBtn; width: 52; height: 24; radius: 12
-                                    color: insTodayArea.containsMouse ? Theme.hover : "transparent"
-                                    border.color: insTodayBtn.activeFocus
-                                                  ? Theme.focusRing : "transparent"
-                                    border.width: insTodayBtn.activeFocus ? 1 : 0
-                                    objectName: "localFocus"
-                                    activeFocusOnTab: true
-                                    scale: insTodayArea.pressed
-                                           && !Theme.reduceMotion
-                                           ? Theme.pressScale : 1
-                                    Behavior on scale { NumberAnimation {
-                                        duration: Theme.reduceMotion
-                                                  ? 0 : Theme.pressMs
-                                        easing.type: Easing.OutCubic } }
-                                    Keys.onSpacePressed: win.goToday()
-                                    Keys.onReturnPressed: win.goToday()
-                                    Keys.onEnterPressed: win.goToday()
-                                    Accessible.role: Accessible.Button
-                                    Accessible.name: qsTr("Today")
-                                    Accessible.onPressAction: win.goToday()
-                                    Text { anchors.centerIn: parent; text: qsTr("Today")
-                                        color: Theme.text; font.family: Theme.font
-                                        font.pixelSize: Theme.callout; font.weight: Font.DemiBold }
-                                    MouseArea { id: insTodayArea; anchors.fill: parent
-                                        hoverEnabled: true
-                                        onClicked: { insTodayBtn.forceActiveFocus()
-                                                     win.goToday() } } } }
-                            GlassGroup { pad: 2
-                                GlassIconButton { icon: "chevron-right"; label: qsTr("Next")
-                                    implicitWidth: 26; implicitHeight: 24
-                                    onClicked: win.shiftPeriod(1) } } } } }
+                // No mini-month/Today header here: the main
+                // header capsule and sidebar mini-month
+                // already carry it (duplicate removed).
                 // Event / Reminder segmented, selected red
                 Rectangle { width: parent.width; height: Theme.segmentedH
                     radius: Theme.radiusCapsule

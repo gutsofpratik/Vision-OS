@@ -1021,6 +1021,13 @@ GlassWindow {
                       : qsTr("Choose Sync Folder…")
                   icon: "folder"
                   onPicked: { win.menuOpen = ""; syncFolderDialog.open() } }
+        MenuRow { label: qsTr("Turn Off Sync")
+                  enabledRow: Notes.syncConfigured
+                  onPicked: { win.menuOpen = ""
+                              win.showToast(
+                                  Notes.clearSyncFolder()
+                                  ? qsTr("Sync off — notes stay here and in the folder")
+                                  : Notes.syncError) } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
         MenuRow { label: qsTr("New Folder")
                   onPicked: { win.menuOpen = ""; win.sidebarOpen = true
@@ -1795,46 +1802,48 @@ GlassWindow {
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                width: parent.width; wrapMode: Text.Wrap }
+                        // Compact sync footer (was a full explainer
+                        // block): status + actions in one row. Full
+                        // controls live in the toolbar menu; sync
+                        // itself, its error line and the locked-note
+                        // disclosure stay visible here.
                         Column { width: parent.width; spacing: 4
-                            SectionLabel { text: qsTr("Sync")
-                                           leftPadding: 8 }
-                            Text { width: parent.width; wrapMode: Text.Wrap
-                                   leftPadding: 8; rightPadding: 8
-                                   text: Notes.syncStatus
-                                   color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: Theme.caption
-                                   lineHeight: Theme.lineHeightBody }
+                            Rectangle { width: parent.width; height: 1
+                                        color: Theme.separator }
+                            Row { width: parent.width; spacing: 2
+                                GlassIconButton { icon: "refresh"
+                                    label: qsTr("Sync Now")
+                                    implicitWidth: 28; implicitHeight: 26
+                                    enabled: Notes.syncConfigured
+                                    opacity: Notes.syncConfigured ? 1 : 0.35
+                                    onClicked: win.runSync(true) }
+                                Text { width: parent.width - 62
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       elide: Text.ElideRight
+                                       text: Notes.syncStatus
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.caption }
+                                GlassIconButton { icon: "folder"
+                                    label: Notes.syncConfigured
+                                           ? qsTr("Change Sync Folder…")
+                                           : qsTr("Choose Sync Folder…")
+                                    implicitWidth: 28; implicitHeight: 26
+                                    onClicked: syncFolderDialog.open() } }
                             Text { visible: Notes.syncConfigured
                                    width: parent.width; wrapMode: Text.Wrap
                                    leftPadding: 8; rightPadding: 8
-                                   text: qsTr("Unlocked notes are readable files in that folder. Locked notes sync encrypted only. Folder renames and deletions sync too; notes in a deleted folder move to Notes. Changed on both sides? A conflict copy is kept — nothing is silently overwritten.")
+                                   text: qsTr("Locked notes sync encrypted only.")
                                    color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: Theme.caption
-                                   lineHeight: Theme.lineHeightBody }
+                                   font.pixelSize: Theme.caption }
                             Text { visible: Notes.syncError.length > 0
                                    width: parent.width; wrapMode: Text.Wrap
                                    leftPadding: 8; rightPadding: 8
-                                   text: Notes.syncError; color: Theme.dangerText
+                                   text: Notes.syncError
+                                   color: Theme.dangerText
                                    font.family: Theme.font
                                    font.pixelSize: Theme.caption
-                                   lineHeight: Theme.lineHeightBody }
-                            Column { width: parent.width; spacing: 2
-                                MenuRow { visible: Notes.syncConfigured
-                                          label: qsTr("Sync Now")
-                                          icon: "refresh"
-                                          onPicked: win.runSync(true) }
-                                MenuRow { label: Notes.syncConfigured
-                                              ? qsTr("Change Sync Folder…")
-                                              : qsTr("Choose Sync Folder…")
-                                          icon: "folder"
-                                          onPicked: syncFolderDialog.open() }
-                                MenuRow { visible: Notes.syncConfigured
-                                          label: qsTr("Turn Off Sync")
-                                          onPicked: {
-                                              win.showToast(
-                                                  Notes.clearSyncFolder()
-                                                  ? qsTr("Sync off — notes stay here and in the folder")
-                                                  : Notes.syncError) } } } }
+                                   lineHeight: Theme.lineHeightBody } }
                     } } }
         }
 
