@@ -251,6 +251,7 @@ private:
     bool m_updatesFromCache = false, m_systemFromCache = false;
     QString m_updatesCheckedAt, m_systemCheckedAt;
     bool m_triedLocalUpdateCheck = false;
+    QString m_updateCheckError; // why checkupdates failed (not just 'network')
     bool m_archUpdateCheckFailed = false;
     bool m_updatesPartial = false; // last check covered only one source
     bool knownOffline() const { return m_connectivityKnown && !m_online; }

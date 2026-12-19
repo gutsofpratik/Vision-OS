@@ -1,0 +1,19 @@
+[Unit]
+Description=Initialise pacman keyring (live session)
+# checkupdates/pacman verify signed Arch databases; if the image
+# ships without a populated /etc/pacman.d/gnupg (mkarchiso build
+# chroots do not guarantee one), every Store update check fails
+# and was misreported as a network failure. Guarded: a populated
+# keyring (installed system, pacstrap -K) skips this entirely.
+ConditionPathExists=!/etc/pacman.d/gnupg/pubring.gpg
+After=network-pre.target
+Before=sddm.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate archlinux
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -204,6 +204,17 @@ static QVariantList parseArchInstalled(const QString& out) {
     }
     return rows;
 }
+// checkupdates shells out to fakeroot; without it the network
+// check dies instantly and used to be misreported as a network
+// failure (live session, Dec 19). Treat missing fakeroot as
+// "no checkupdates" so the local-DB fallback is labelled honestly.
+static QString usableCheckupdates() {
+    const QString cu = QStandardPaths::findExecutable(QStringLiteral("checkupdates"));
+    if (cu.isEmpty()
+        || QStandardPaths::findExecutable(QStringLiteral("fakeroot")).isEmpty())
+        return QString();
+    return cu;
+}
 // pacman -Qu / checkupdates: "name oldver -> newver".
 static QVariantList parseArchUpdates(const QString& out) {
     QVariantList rows;
@@ -476,6 +487,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 && fromCheckupdates && !m_triedLocalUpdateCheck
                 && !m_pacman.isEmpty()) {
                 m_triedLocalUpdateCheck = true;
+                m_updateCheckError = out.trimmed().split(QLatin1Char('\n'),
+                    Qt::SkipEmptyParts).value(0).left(160);
                 run({QStringLiteral("-Qu")}, m_job, m_pacman);
                 return;
             }
@@ -778,7 +791,9 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                     "System Update check.").arg(aurRows.size());
             if (m_triedLocalUpdateCheck)
                 m_status += QStringLiteral(" Checked against the local database only "
-                    "(the network check failed), so this may be stale.");
+                    "(the network check failed%1), so this may be stale.")
+                    .arg(m_updateCheckError.isEmpty() ? QString()
+                         : QStringLiteral(": ") + m_updateCheckError);
             // A local-DB fallback must not renew the timestamp.
             // Preserved AUR rows label the list partial, but the
             // Arch check itself was real, so the updates timestamp
@@ -819,7 +834,9 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                               : QString());
                 if (m_triedLocalUpdateCheck)
                     m_status += QStringLiteral(" Arch was checked against the local "
-                        "database only (the network check failed), so that part may be stale.");
+                        "database only (the network check failed%1), so that part may be stale.")
+                    .arg(m_updateCheckError.isEmpty() ? QString()
+                         : QStringLiteral(": ") + m_updateCheckError);
                 saveUpdatesCache(!m_triedLocalUpdateCheck);
                 m_updatesPartial = m_triedLocalUpdateCheck
                     || countSource(m_updates, QStringLiteral("AUR")) > 0;
@@ -1512,10 +1529,11 @@ void StoreBackend::checkUpdates() {
     m_forceUpdateCheck = false;
     m_lastUpdateCheckStart = now;
     m_triedLocalUpdateCheck = false; m_archUpdateCheckFailed = false;
+    m_updateCheckError.clear();
     // All app updates: Arch (checkupdates = read-only temp sync DB,
     // never a partial -Sy) then Flatpak, merged with source labels.
     m_appendStage = false; m_chainQuery = QStringLiteral("");
-    const QString cu = QStandardPaths::findExecutable(QStringLiteral("checkupdates"));
+    const QString cu = usableCheckupdates();
     if (!cu.isEmpty()) {
         run({}, QStringLiteral("arch update check"), cu);
         return;
@@ -1868,7 +1886,9 @@ void StoreBackend::updateApp(const QString& source, const QString& appId) {
 QString StoreBackend::systemStatusLine() const {
     QString tail = m_triedLocalUpdateCheck
         ? QStringLiteral(" Checked against the local database only (the network "
-                         "check failed), so this may be stale.")
+                         "check failed%1), so this may be stale.")
+              .arg(m_updateCheckError.isEmpty() ? QString()
+                   : QStringLiteral(": ") + m_updateCheckError)
         : QString();
     if (!m_systemCheckNote.isEmpty())
         tail += QLatin1Char(' ') + m_systemCheckNote;
@@ -1931,7 +1951,7 @@ void StoreBackend::finishSystemCheck(bool complete) {
     else { m_cachedUpdates = m_updates; saveUpdatesCache(false); }
     // Snapshot health is part of the verdict, checked every time.
     const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
-    if (!snapper.isEmpty()) {
+    if (!snapper.isEmpty() && snapshotAvailable()) {
         QTimer::singleShot(0, this, [this, snapper] {
             run({QStringLiteral("-c"), QStringLiteral("root"), QStringLiteral("list")},
                 QStringLiteral("snapshot status"), snapper);
@@ -1939,7 +1959,9 @@ void StoreBackend::finishSystemCheck(bool complete) {
         m_status = systemStatusLine();
         emit changed(); return;
     }
-    m_snapshotStatus = QStandardPaths::findExecutable(QStringLiteral("timeshift")).isEmpty()
+    m_snapshotStatus = !snapper.isEmpty()
+        ? QStringLiteral("Snapper found, but /.snapshots is not mounted (live session?) — no rollback point can be created here.")
+        : QStandardPaths::findExecutable(QStringLiteral("timeshift")).isEmpty()
         ? QStringLiteral("No snapshot tool found (snapper/timeshift) — updating has no rollback safety net.")
         : QStringLiteral("timeshift found; snapshot creation is not wired yet — no automatic rollback point.");
     m_status = systemStatusLine();
@@ -1954,6 +1976,7 @@ void StoreBackend::checkSystemUpdates() {
     m_forceSystemCheck = false;
     m_lastSystemCheckStart = now;
     m_triedLocalUpdateCheck = false;
+    m_updateCheckError.clear();
     m_systemPartial = false; m_systemCheckNote.clear();
     // Read-only: checkupdates syncs a TEMP database; pacman -Qu reads
     // the existing sync DB. Never a bare -Sy (partial-upgrade risk).
@@ -1961,7 +1984,7 @@ void StoreBackend::checkSystemUpdates() {
         m_status = QStringLiteral("pacman is not installed here; system updates unavailable, nothing invented.");
         emit changed(); return;
     }
-    const QString cu = QStandardPaths::findExecutable(QStringLiteral("checkupdates"));
+    const QString cu = usableCheckupdates();
     if (!cu.isEmpty()) { run({}, QStringLiteral("system update check"), cu); return; }
     run({QStringLiteral("-Qu")}, QStringLiteral("system update check"), m_pacman);
 }
@@ -2004,7 +2027,7 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
     m_pendingJobSource = QStringLiteral("Arch");
     m_pendingJobRemote.clear(); m_pendingJobAppId.clear();
     const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
-    if (!snapper.isEmpty()) {
+    if (!snapper.isEmpty() && snapshotAvailable()) {
         // Fixed script, no user input interpolated: snapshot must
         // succeed before pacman runs; failure stops the update.
         run({QStringLiteral("/bin/sh"), QStringLiteral("-c"),
@@ -2014,7 +2037,7 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
     }
     if (!allowNoSnapshot) {
         m_pendingJobKind.clear();
-        m_status = QStringLiteral("No snapshot tool (snapper) — refusing to update without a rollback point unless you confirm explicitly.");
+        m_status = QStringLiteral("No usable snapshot setup (snapper + mounted /.snapshots) — refusing to update without a rollback point unless you confirm explicitly.");
         emit changed(); return;
     }
     run({m_pacman, QStringLiteral("-Syu"), QStringLiteral("--noconfirm")},
@@ -2073,7 +2096,22 @@ QVariant StoreBackend::metadataFor(const QString& source,
 }
 
 bool StoreBackend::snapshotAvailable() const {
-    return !QStandardPaths::findExecutable(QStringLiteral("snapper")).isEmpty();
+    // Binary alone is not a rollback point: on the live ISO snapper
+    // is installed and a root config ships, but /.snapshots is a
+    // plain directory on overlayfs, so `snapper create` always
+    // fails and Update Now looped on it. Require the config AND
+    // @snapshots actually mounted (installed Btrfs layout).
+    if (QStandardPaths::findExecutable(QStringLiteral("snapper")).isEmpty())
+        return false;
+    if (!QFile::exists(QStringLiteral("/etc/snapper/configs/root")))
+        return false;
+    QFile mounts(QStringLiteral("/proc/mounts"));
+    if (!mounts.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray& line : mounts.readAll().split('\n')) {
+        const QList<QByteArray> f = line.split(' ');
+        if (f.size() >= 2 && f[1] == "/.snapshots") return true;
+    }
+    return false;
 }
 
 // ---- Connectivity, cache, offline queue, permissions ----

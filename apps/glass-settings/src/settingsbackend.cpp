@@ -2071,8 +2071,20 @@ QString SettingsBackend::defaultBrowser() const {
 // Apply is snapshot-first: snapper snapshot, then pkexec pacman -Syu.
 // No snapshot tool = no apply, explained — never fake, never silent.
 QString SettingsBackend::snapshotStatus() const {
-    if (!QStandardPaths::findExecutable(QStringLiteral("snapper")).isEmpty())
-        return tr("Snapper found — a snapshot is taken before updating");
+    if (!QStandardPaths::findExecutable(QStringLiteral("snapper")).isEmpty()) {
+        // Live ISO: snapper + config ship, but /.snapshots is not a
+        // mounted @snapshots subvolume, so creation cannot succeed.
+        QFile mounts(QStringLiteral("/proc/mounts"));
+        bool mounted = false;
+        if (mounts.open(QIODevice::ReadOnly))
+            for (const QByteArray& line : mounts.readAll().split('\n')) {
+                const QList<QByteArray> f = line.split(' ');
+                if (f.size() >= 2 && f[1] == "/.snapshots") mounted = true;
+            }
+        return mounted
+            ? tr("Snapper found — a snapshot is taken before updating")
+            : tr("Snapper found, but /.snapshots is not mounted (live session?) — no rollback point can be created here");
+    }
     if (!QStandardPaths::findExecutable(QStringLiteral("timeshift")).isEmpty())
         return tr("Timeshift found — snapshot support is not wired yet, updates will not apply");
     return tr("No snapshot tool (snapper) found — updates can be checked but not applied");
@@ -2162,8 +2174,9 @@ void SettingsBackend::applySystemUpdates() {
         m_sysStatus = tr("pacman is not installed — update not applied.");
         emit systemUpdateChanged(); return;
     }
-    if (snapper.isEmpty()) {
-        m_sysStatus = tr("Snapshot-first: no snapper found, so the update was not applied. Install snapper on Btrfs, then retry.");
+    if (snapper.isEmpty()
+        || !snapshotStatus().startsWith(tr("Snapper found —"))) {
+        m_sysStatus = tr("Snapshot-first: no usable snapshot setup (snapper + mounted /.snapshots), so the update was not applied. On the installed Btrfs system this works; the live session has no rollback point.");
         emit systemUpdateChanged(); return;
     }
     const QString sh = QStandardPaths::findExecutable(QStringLiteral("sh"));

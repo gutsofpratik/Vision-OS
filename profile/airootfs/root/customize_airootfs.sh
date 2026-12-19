@@ -61,6 +61,8 @@ systemctl enable ModemManager.service
 systemctl enable udisks2.service
 systemctl enable accounts-daemon.service
 systemctl enable systemd-resolved.service
+# Live pacman keyring if the image lacks one (Store update checks).
+systemctl enable pacman-init.service
 # Keep the shipped mirrorlist fresh; without this the live system
 # keeps the single geo mirror forever.
 systemctl enable reflector.timer

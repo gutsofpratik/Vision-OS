@@ -219,6 +219,16 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // "en_IN.UTF-8" name matches nothing and LANG points at a locale
     // that was never generated. Match either spelling by base code.
     const QString localeBase = locale.section(QLatin1Char('.'), 0, 0);
+    // Timezone/fullName/avatar reach root shell scripts below, so
+    // they are validated here, never trusted from the QML caller:
+    // a full name like $(reboot) used to execute as root.
+    static const QRegularExpression tzRe(
+        R"(^(UTC|[A-Za-z]+/[A-Za-z_+-]+(/[A-Za-z_+-]+)?)$)");
+    const QString tz = tzRe.match(timezone).hasMatch()
+        ? timezone : QStringLiteral("Asia/Kolkata");
+    static const QRegularExpression colorRe(R"(^#[0-9A-Fa-f]{6}$)");
+    const QString avatar = colorRe.match(avatarColor).hasMatch()
+        ? avatarColor : QStringLiteral("#3a3a3c");
     auto sh = [](const QString& script) {
         return QStringList{"bash", "-c", script};
     };
@@ -249,23 +259,46 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     s << Step{tr("Installing Vision OS (this takes a while)"), sh(
         "pacstrap -K /mnt base linux linux-firmware systemd-boot "
         "btrfs-progs networkmanager sddm sudo polkit pacman-contrib "
-        "snapper fwupd flatpak glass-shell glass-ui glass-apps "
-        "qt6-base qt6-declarative kwin layer-shell-qt mesa"), {}};
-    s << Step{tr("Writing fstab"), sh("genfstab -U /mnt >> /mnt/etc/fstab"), {}};
+        "fakeroot snapper snap-pac reflector archlinux-keyring "
+        "intel-ucode amd-ucode fwupd flatpak glass-shell glass-ui "
+        "glass-apps qt6-base qt6-declarative kwin layer-shell-qt mesa"), {}};
+    s << Step{tr("Writing fstab"), sh("genfstab -U /mnt > /mnt/etc/fstab"), {}};
+    // pacstrap leaves the STOCK pacman.conf/mirrorlist in the
+    // target (every mirror commented, no [visionos] repo), no
+    // snapper config, and no Glass session/SDDM config -- the
+    // installed system booted to a greeter with no Vision session
+    // and Store updates could never reach a repo. Carry the live
+    // system's update/session configuration across (autologin
+    // stripped: the installed account signs in with its password).
+    s << Step{tr("Configuring updates and session"), sh(
+        "install -Dm644 /etc/pacman.conf /mnt/etc/pacman.conf && "
+        "install -Dm644 /etc/pacman.d/mirrorlist /mnt/etc/pacman.d/mirrorlist && "
+        "install -Dm644 /etc/snapper/configs/root /mnt/etc/snapper/configs/root && "
+        "install -Dm644 /etc/conf.d/snapper /mnt/etc/conf.d/snapper && "
+        "install -Dm644 /etc/snap-pac.ini /mnt/etc/snap-pac.ini && "
+        "install -Dm755 /usr/local/bin/glass-session /mnt/usr/local/bin/glass-session && "
+        "install -Dm755 /usr/local/bin/glass-session-shell /mnt/usr/local/bin/glass-session-shell && "
+        "install -Dm644 /usr/share/wayland-sessions/glass.desktop /mnt/usr/share/wayland-sessions/glass.desktop && "
+        "mkdir -p /mnt/etc/sddm.conf.d && "
+        "printf '[General]\nDisplayServer=wayland\n\n[Wayland]\nCompositorCommand=kwin_wayland --no-lockscreen --no-global-shortcuts\n' "
+        "> /mnt/etc/sddm.conf.d/glass.conf && "
+        "mkdir -p /mnt/.snapshots && chmod 750 /mnt/.snapshots"), {}};
     s << Step{tr("Configuring system"), sh(
         "arch-chroot /mnt /bin/bash -c '"
-        "ln -sf /usr/share/zoneinfo/" + timezone + " /etc/localtime && "
+        "ln -sf /usr/share/zoneinfo/" + tz + " /etc/localtime && "
         "hwclock --systohc && "
         "sed -i -E \"s/^#(" + localeBase + "(\\.UTF-8)?[[:space:]])/\\1/\" /etc/locale.gen && "
         "locale-gen && echo LANG=" + locale + " > /etc/locale.conf && "
         "echo vision > /etc/hostname && "
         "printf \"HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)\\n\" > /etc/mkinitcpio.conf.d/vision.conf && "
         "mkinitcpio -P && "
-        "systemctl enable sddm NetworkManager systemd-timesyncd fstrim.timer fwupd-refresh.timer && "
+        "systemctl enable sddm NetworkManager systemd-resolved systemd-timesyncd fstrim.timer fwupd-refresh.timer reflector.timer paccache.timer snapper-timeline.timer snapper-cleanup.timer && "
         "sed -i \"s/^# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/\" /etc/sudoers'"), {}};
-    s << Step{tr("Creating your account"), sh(
-        "arch-chroot /mnt useradd -m -G wheel -c \"" + fullName + "\" " + username),
-        {}};
+    // argv, not bash -c: the full name is free text and must never
+    // be shell-interpreted as root.
+    s << Step{tr("Creating your account"),
+              {"arch-chroot", "/mnt", "useradd", "-m", "-G", "wheel",
+               "-c", fullName.left(64), username}, {}};
     // Store works in --user scope: register Flathub for the new
     // account (a system remote alone is invisible to it). Offline
     // install must not fail here — remote-add only writes config,
@@ -287,7 +320,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         s << Step{tr("Personalising your account"), sh(
             "mkdir -p /mnt/var/lib/AccountsService/users && "
             "printf '[User]\nSession=glass\n' > /mnt/var/lib/AccountsService/users/" + username + " && "
-            "printf '%s' '" + avatarColor + "' > /mnt/home/" + username + "/.vision-avatar && "
+            "printf '%s' '" + avatar + "' > /mnt/home/" + username + "/.vision-avatar && "
             "printf 'KEYMAP=" + keymap + "\n' > /mnt/etc/vconsole.conf"), {}};
         if (!hint.isEmpty())
             s << Step{tr("Saving password hint"),
@@ -437,6 +470,13 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
     if (!dryRun) {
         if (!isRoot()) { finish(false, tr("Disk changes need root (pkexec).")); return false; }
         if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
+    }
+    static const QRegularExpression devRe(R"(^/dev/[a-zA-Z0-9]+$)");
+    if (!partPath.isEmpty()
+        && (!devRe.match(partPath).hasMatch()
+            || !partPath.startsWith(diskPath))) {
+        finish(false, tr("Partition does not belong to the selected disk."));
+        return false;
     }
     auto sh = [](const QString& script) {
         return QStringList{"bash", "-c", script};
