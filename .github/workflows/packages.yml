@@ -96,60 +96,97 @@ jobs:
       - name: Prune old release assets
         # packages-latest is a rolling release: versioned filenames differ every
         # run, so assets accumulate until GitHub's 1000-asset-per-release cap
-        # fails the attach step (run 66). Delete every asset that is not part
-        # of this run's file set before uploading the fresh packages.
+        # fails the attach step (run 66). Delete stale assets before uploading.
+        # Keep the previous generation until the fresh attach succeeds, so a
+        # failed attach never leaves an empty release; the post-attach prune
+        # below then removes it. Only our own asset shapes are ever deleted.
+        # A re-run of an older run must never clobber a newer publish: if the
+        # release already carries a higher version, abort before deleting.
         env:
           GH_TOKEN: ${{ github.token }}
+          PRUNE_KEEP_PREV: "1"
         run: |
-          python3 - <<'PY'
-          import concurrent.futures, json, os, time, urllib.request, urllib.error
+          cat > /tmp/prune_assets.py <<'PY'
+          import concurrent.futures, json, os, re, sys, time, urllib.request, urllib.error
           repo = os.environ["GITHUB_REPOSITORY"]
           keep = set(os.listdir("repo/x86_64"))
+          if not any(".pkg.tar." in n for n in keep):
+              print("::error::repo/x86_64 has no packages; refusing to prune")
+              sys.exit(1)
+          VER = re.compile(r"^.+-(\d+(?:\.\d+)*)-(\d+)-(?:x86_64|any)\.pkg\.tar\.")
+          def version(name):
+              m = VER.match(name)
+              return tuple(int(x) for x in m.group(1).split(".")) + (int(m.group(2)),) if m else None
+          def ours(name):
+              return ".pkg.tar." in name or name.startswith(("visionos.db", "visionos.files"))
           def call(method, url):
-              req = urllib.request.Request(url, method=method, headers={
-                  "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
-                  "Accept": "application/vnd.github+json",
-                  "User-Agent": "visionos-ci"})
-              with urllib.request.urlopen(req, timeout=30) as r:
-                  body = r.read()
-                  return json.loads(body) if body else None
+              for attempt in range(5):
+                  req = urllib.request.Request(url, method=method, headers={
+                      "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                      "Accept": "application/vnd.github+json",
+                      "User-Agent": "visionos-ci"})
+                  try:
+                      with urllib.request.urlopen(req, timeout=30) as r:
+                          body = r.read()
+                          return json.loads(body) if body else None
+                  except urllib.error.HTTPError as e:
+                      if method == "DELETE" and e.code == 404:
+                          return None  # already gone: desired end state
+                      if (e.code not in (403, 429) and e.code < 500) or attempt == 4:
+                          raise
+                      ra = e.headers.get("Retry-After") if e.headers else None
+                      time.sleep(min(int(ra), 120) if ra and ra.isdigit() else 2 ** attempt)
+                  except urllib.error.URLError:
+                      if attempt == 4:
+                          raise
+                      time.sleep(2 ** attempt)
           try:
               rel = call("GET", f"https://api.github.com/repos/{repo}/releases/tags/packages-latest")
           except urllib.error.HTTPError as e:
               if e.code == 404:
-                  print("no packages-latest release yet; nothing to prune"); raise SystemExit(0)
+                  print("no packages-latest release yet; nothing to prune"); sys.exit(0)
               raise
           assets, page = [], 1
           while True:
               batch = call("GET", f"{rel['assets_url']}?per_page=100&page={page}")
               if not batch: break
               assets += batch; page += 1
-          stale = [a for a in assets if a["name"] not in keep]
-          print(f"release assets={len(assets)} keep={len(assets)-len(stale)} deleting={len(stale)}")
+          current = max(v for v in (version(n) for n in keep) if v)
+          existing = [v for v in (version(a["name"]) for a in assets) if v]
+          if existing and max(existing) > current:
+              print(f"::error::release already has version {max(existing)} > this run {current}; stale re-run, refusing to publish")
+              sys.exit(1)
+          prev = None
+          if os.environ.get("PRUNE_KEEP_PREV") == "1":
+              older = [v for v in existing if v < current]
+              prev = max(older) if older else None
+          stale = [a for a in assets if ours(a["name"]) and a["name"] not in keep
+                   and not (prev and version(a["name"]) == prev)]
+          print(f"release assets={len(assets)} keep={len(assets)-len(stale)} deleting={len(stale)} prev={prev}")
           # Sequential deletes of ~950 stale assets took ~40 min (run 74);
-          # delete 8-wide with backoff on rate-limit/5xx. A 404 means the
-          # asset is already gone, which is the desired end state.
+          # delete 8-wide. call() retries rate-limit/5xx with backoff.
           def delete(a):
-              for attempt in range(5):
-                  try:
-                      call("DELETE", f"https://api.github.com/repos/{repo}/releases/assets/{a['id']}")
-                      return
-                  except urllib.error.HTTPError as e:
-                      if e.code == 404:
-                          return
-                      if e.code not in (403, 429) and e.code < 500:
-                          raise
-                      time.sleep(2 ** attempt)
-              raise RuntimeError(f"could not delete stale asset {a['name']}")
+              call("DELETE", f"https://api.github.com/repos/{repo}/releases/assets/{a['id']}")
           with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
               list(pool.map(delete, stale))
           print("prune done")
           PY
+          python3 /tmp/prune_assets.py
       - name: Attach packages to release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: packages-latest
           files: repo/x86_64/*
+          fail_on_unmatched_files: true
+      - name: Prune previous generation
+        # Cleanup only: the fresh generation is already attached. If this
+        # fails, the next run's pre-prune still bounds the release to two
+        # generations, so do not block the Pages deploy on it.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRUNE_KEEP_PREV: "0"
+        run: python3 /tmp/prune_assets.py
   deploy:
     needs: build
     runs-on: ubuntu-latest
