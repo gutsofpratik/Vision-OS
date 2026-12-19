@@ -655,9 +655,14 @@ void FilesModel::setSearchRecursive(bool v) {
 QString FilesModel::groupLabelFor(const QFileInfo& fi,
                                   const QDateTime& now) const {
     if (m_groupBy != QStringLiteral("tags"))
-        return grouping::labelFor(m_groupBy, fi.fileName(), kindOf(fi),
-                                  fi.isDir(), fi.size(),
-                                  fi.lastModified(), now);
+        // "added" reads the birth time (when the item was created
+        // on this volume); every other key that needs a date reads
+        // the mtime. No birth time -> invalid -> "Unknown Date".
+        return grouping::labelFor(
+            m_groupBy, fi.fileName(), kindOf(fi), fi.isDir(), fi.size(),
+            m_groupBy == QStringLiteral("added") ? fi.birthTime()
+                                                 : fi.lastModified(),
+            now);
     // Tags live in an xattr: one read per path per listing, cached,
     // never one per sort comparison or header paint.
     const QString path = fi.absoluteFilePath();
