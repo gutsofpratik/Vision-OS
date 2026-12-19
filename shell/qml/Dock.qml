@@ -751,7 +751,7 @@ Window {
                             ? (Theme.differentiateWithoutColour
                                ? 14 : 4) : 4
                         radius: 2
-                        color: Theme.text; opacity: 0.85
+                        color: Theme.text; opacity: Theme.dockIndicatorOpacity
                         x: win.vertical
                            ? (win.dockLeft ? -5 : parent.width + 1)
                            : (parent.width - width) / 2
