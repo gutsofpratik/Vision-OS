@@ -148,12 +148,19 @@ Window {
     signal undoRequested()
     signal redoRequested()
     signal menuAction(string actionId)
+    // "<App> Settings…" (app menu, mac grammar): an app with its
+    // own settings surface sets hasSettings and handles
+    // settingsRequested; every other app gets the honest built-in
+    // dialog below instead of a dead menu item.
+    property bool hasSettings: false
+    signal settingsRequested()
     // Publish is coalesced to one call per frame and the menus JSON
     // is cached by reference: canUndo flips while typing, and the old
     // path JSON.stringify'd the whole menu + hit D-Bus per keystroke.
     property bool _publishQueued: false
     property var _menusRef: null
     property string _menusJson: ""
+    property string _menusName: "\0" // default Help label embeds it
     // Derived id/name cached by their inputs: canUndo flips while
     // typing republish per frame, and the slug regex + lowercase
     // ran on every one of those publishes for an unchanged title.
@@ -186,28 +193,36 @@ Window {
         }
         var id = win._idCache
         var name = win._nameCache
-        if (win._menusRef !== win.appMenus || win._menusJson === "") {
+        if (win._menusRef !== win.appMenus || win._menusJson === ""
+                || win._menusName !== name) {
             win._menusRef = win.appMenus
+            win._menusName = name
             // Default macOS menus for apps without appMenus
             // (14 of 20 shipped): standard actions handled here.
+            // Actions MUST carry the "app:" prefix -- the shell
+            // menu bar routes only app:* to the focused app, so
+            // the bare verbs published before Dec 19 (close/undo/
+            // copy/minimise/about) were silently dropped and
+            // Help > About <App> fell through to System
+            // Information. Same grammar custom appMenus use.
             win._menusJson = JSON.stringify(win.appMenus || [
                 { title: qsTr("File"), items: [
-                    { label: qsTr("Close Window"), action: "close" } ] },
+                    { label: qsTr("Close Window"), action: "app:close" } ] },
                 { title: qsTr("Edit"), items: [
-                    { label: qsTr("Undo"), action: "undo" },
-                    { label: qsTr("Redo"), action: "redo" },
+                    { label: qsTr("Undo"), action: "app:undo" },
+                    { label: qsTr("Redo"), action: "app:redo" },
                     { sep: true },
-                    { label: qsTr("Cut"), action: "cut" },
-                    { label: qsTr("Copy"), action: "copy" },
-                    { label: qsTr("Paste"), action: "paste" },
-                    { label: qsTr("Select All"), action: "select-all" } ] },
+                    { label: qsTr("Cut"), action: "app:cut" },
+                    { label: qsTr("Copy"), action: "app:copy" },
+                    { label: qsTr("Paste"), action: "app:paste" },
+                    { label: qsTr("Select All"), action: "app:select-all" } ] },
                 { title: qsTr("Window"), items: [
-                    { label: qsTr("Minimise"), action: "minimise" },
-                    { label: qsTr("Zoom"), action: "zoom" },
-                    { label: qsTr("Full Screen"), action: "fullscreen" } ] },
+                    { label: qsTr("Minimise"), action: "app:minimise" },
+                    { label: qsTr("Zoom"), action: "app:zoom" },
+                    { label: qsTr("Full Screen"), action: "app:fullscreen" } ] },
                 { title: qsTr("Help"), items: [
                     { label: qsTr("About %1").arg(name),
-                      action: "about" } ] } ])
+                      action: "app:about" } ] } ])
         }
         GlassAppMenu.publishFocused(id, name, win.title, win._menusJson,
             win.canBack, win.canUndo, win.canRedo)
@@ -236,7 +251,16 @@ Window {
         target: GlassAppMenu
         function onActionInvoked(actionId) {
             if (actionId === "close") win.closeWindow()
-            else if (actionId === "minimise") win.minimiseWindow()
+            else if (actionId === "minimise" || actionId === "hide")
+                // Hide <App> (app menu): mac hides every window
+                // of the app; Glass apps are one window per
+                // process, so minimise IS hide here -- the Dock
+                // icon brings it back, same as mac.
+                win.minimiseWindow()
+            else if (actionId === "settings") {
+                if (win.hasSettings) win.settingsRequested()
+                else settingsLoader.openSettings()
+            }
             else if (actionId === "zoom") win.toggleMaximised()
             else if (actionId === "fullscreen") win.toggleFullScreen()
             else if (actionId === "back") win.backRequested()
@@ -271,6 +295,30 @@ Window {
             glyph: "◉"
             message: qsTr("A Vision app. Part of the macOS-first, "
                           + "original-design Glass desktop.")
+            confirmLabel: qsTr("OK")
+            showCancel: false
+        }
+    }
+    // Built-in "<App> Settings…" fallback (see hasSettings):
+    // most Glass apps have no settings window of their own --
+    // appearance/notifications/permissions live in Settings --
+    // so say exactly that instead of the item doing nothing.
+    Loader {
+        id: settingsLoader
+        anchors.fill: parent
+        function openSettings() {
+            if (!settingsLoader.item) settingsLoader.active = true
+            if (settingsLoader.item) settingsLoader.item.open()
+        }
+        active: false
+        sourceComponent: GlassDialog {
+            title: qsTr("%1 Settings").arg(
+                win.appName !== "" ? win.appName : win.title)
+            glyph: "⚙"
+            message: qsTr("%1 has no separate settings window. "
+                          + "Appearance, notifications and "
+                          + "permissions live in Settings.")
+                     .arg(win.appName !== "" ? win.appName : win.title)
             confirmLabel: qsTr("OK")
             showCancel: false
         }

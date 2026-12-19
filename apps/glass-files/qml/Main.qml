@@ -77,6 +77,146 @@ GlassWindow {
     }
     width: 1120; height: 740; minimumWidth: 1040; minimumHeight: 600
     visible: true; title: qsTr("Files")
+    // Finder grammar in the menu bar: Vision, bold Files, then
+    // File Edit View Go Window Help (focusedapp.cpp genericMenus
+    // carries the same profile for the pre-publish path). Files
+    // had no appId/appName/appMenus, so it published the generic
+    // defaults -- no View/Go at all, and bare actions the shell
+    // dropped. Every item below runs a real Files action via
+    // onMenuAction; selection/archive-gated items disable with
+    // the reason on the right, mac-style.
+    appId: "org.glassos.files"; appName: qsTr("Files")
+    readonly property bool hasSelection: win.selected >= 0
+    appMenus: [
+        { title: qsTr("File"), items: [
+            { label: qsTr("New Folder…"), action: "app:new-folder",
+              enabled: !win.activeModel.inArchive,
+              detail: win.activeModel.inArchive
+                      ? qsTr("Archives are read-only") : "Ctrl+Shift+N" },
+            { label: qsTr("New Tab"), action: "app:new-tab",
+              detail: "Ctrl+T" },
+            { sep: true },
+            { label: qsTr("Open"), action: "app:open",
+              enabled: win.hasSelection,
+              detail: win.hasSelection ? "" : qsTr("Select an item") },
+            { label: qsTr("Get Info"), action: "app:info",
+              enabled: win.hasSelection, detail: "Ctrl+I" },
+            { label: qsTr("Duplicate"), action: "app:duplicate",
+              enabled: win.hasSelection
+                       && !win.activeModel.inArchive,
+              detail: win.activeModel.inArchive
+                      ? qsTr("Archives are read-only") : "Ctrl+D" },
+            { sep: true },
+            { label: qsTr("Move to Trash"), action: "app:trash",
+              enabled: win.hasSelection
+                       && !win.activeModel.inArchive,
+              detail: win.activeModel.inArchive
+                      ? qsTr("Archives are read-only") : "" },
+            { sep: true },
+            { label: qsTr("Close Window"), action: "app:close",
+              detail: "Ctrl+W" } ] },
+        { title: qsTr("Edit"), items: [
+            { label: qsTr("Cut"), action: "app:cut",
+              enabled: win.hasSelection
+                       && !win.activeModel.inArchive,
+              detail: win.activeModel.inArchive
+                      ? qsTr("Archives are read-only") : "Ctrl+X" },
+            { label: qsTr("Copy"), action: "app:copy",
+              enabled: win.hasSelection, detail: "Ctrl+C" },
+            { label: qsTr("Paste"), action: "app:paste",
+              enabled: win.activeModel.clipboardHasFiles
+                       && !win.activeModel.inArchive,
+              detail: win.activeModel.inArchive
+                      ? qsTr("Archives are read-only")
+                      : win.activeModel.clipboardHasFiles
+                        ? "Ctrl+V" : qsTr("Copy a file first") },
+            { sep: true },
+            { label: qsTr("Select All"), action: "app:select-all",
+              detail: "Ctrl+A" } ] },
+        { title: qsTr("View"), items: [
+            { label: qsTr("as Icons"), action: "app:view-icons",
+              checked: win.activeModel.viewMode === "icons",
+              detail: "Ctrl+1" },
+            { label: qsTr("as List"), action: "app:view-list",
+              checked: win.activeModel.viewMode === "list",
+              detail: "Ctrl+2" },
+            { label: qsTr("as Columns"), action: "app:view-columns",
+              checked: win.activeModel.viewMode === "columns",
+              detail: "Ctrl+3" },
+            { label: qsTr("as Gallery"), action: "app:view-gallery",
+              checked: win.activeModel.viewMode === "gallery",
+              detail: "Ctrl+4" },
+            { sep: true },
+            { label: qsTr("Show Hidden Files"), action: "app:hidden",
+              checked: win.activeModel.showHidden },
+            { label: qsTr("Show Inspector"), action: "app:inspector",
+              checked: win.inspectorOn },
+            { label: qsTr("Show Second Pane"), action: "app:dual-pane",
+              checked: win.dualPane } ] },
+        { title: qsTr("Go"), items: [
+            { label: qsTr("Back"), action: "app:go-back",
+              enabled: win.activeModel.canGoBack,
+              detail: win.activeModel.canGoBack
+                      ? "" : qsTr("Nowhere to go back to") },
+            { label: qsTr("Forward"), action: "app:go-forward",
+              enabled: win.activeModel.canGoForward,
+              detail: win.activeModel.canGoForward
+                      ? "" : qsTr("Nowhere to go forward to") },
+            { sep: true },
+            { label: qsTr("Home"), action: "app:go-home" },
+            { label: qsTr("Desktop"), action: "app:go-desktop" },
+            { label: qsTr("Documents"), action: "app:go-documents" },
+            { label: qsTr("Downloads"), action: "app:go-downloads" },
+            { label: qsTr("Applications"),
+              action: "app:go-applications" },
+            { label: qsTr("Computer"), action: "app:go-computer" },
+            { sep: true },
+            { label: qsTr("Go to Folder…"), action: "app:go-to-folder",
+              detail: "Ctrl+Shift+G" },
+            { label: qsTr("Trash"), action: "app:go-trash" } ] },
+        { title: qsTr("Window"), items: [
+            { label: qsTr("Minimise"), action: "app:minimise" },
+            { label: qsTr("Zoom"), action: "app:zoom" },
+            { label: qsTr("Full Screen"), action: "app:fullscreen" } ] },
+        { title: qsTr("Help"), items: [
+            { label: qsTr("About Files"), action: "app:about" } ] } ]
+    onMenuAction: actionId => {
+        // Standard verbs (close/minimise/zoom/fullscreen/about/
+        // hide/settings) are GlassWindow's; cut/copy/paste/
+        // select-all reach here only when no text field took
+        // them first, so they act on the file selection.
+        if (actionId === "new-folder") newFolderSheet.open()
+        else if (actionId === "new-tab") win.newTab()
+        else if (actionId === "open") win.fileAction("open")
+        else if (actionId === "info") win.fileAction("info")
+        else if (actionId === "duplicate") win.fileAction("duplicate")
+        else if (actionId === "trash") win.fileAction("trash")
+        else if (actionId === "cut") win.fileAction("cut")
+        else if (actionId === "copy") win.fileAction("copy")
+        else if (actionId === "paste") {
+            win.activeModel.pasteHere(); win.refreshOtherPane() }
+        else if (actionId === "select-all") win.selectAll()
+        else if (actionId === "view-icons")
+            win.activeModel.viewMode = "icons"
+        else if (actionId === "view-list")
+            win.activeModel.viewMode = "list"
+        else if (actionId === "view-columns") {
+            win.activeModel.clearTag()
+            win.activeModel.viewMode = "columns" }
+        else if (actionId === "view-gallery")
+            win.activeModel.viewMode = "gallery"
+        else if (actionId === "hidden")
+            win.activeModel.showHidden = !win.activeModel.showHidden
+        else if (actionId === "inspector")
+            win.inspectorOn = !win.inspectorOn
+        else if (actionId === "dual-pane") win.toggleDualPane()
+        else if (actionId === "go-back") win.activeModel.goBack()
+        else if (actionId === "go-forward")
+            win.activeModel.goForward()
+        else if (actionId === "go-to-folder") goToSheet.open()
+        else if (actionId.indexOf("go-") === 0)
+            win.activeModel.navigateStandard(actionId.substring(3))
+    }
     color: "transparent" // Liquid Glass body from GlassWindow
     property bool dualPane: Files.dualPane
     // Bare-key shortcuts (Space/Return/Delete/arrows…) are live only
@@ -440,13 +580,13 @@ GlassWindow {
                 // Action copies paths: copy glyph + honest label
                 // (was share glyph labelled Share).
                 GlassIconButton { icon: "copy"; label: qsTr("Copy Path")
-                    enabled: win.selected >= 0
+                    enabled: win.hasSelection
                     onClicked: win.activeModel.copyPaths(win.selectedPaths(), false) }
                 GlassIconButton { icon: "split-right"; label: qsTr("Dual Pane")
                     selected: win.dualPane
                     onClicked: win.toggleDualPane() }
                 GlassIconButton { icon: "tag"; label: qsTr("Tags and Info")
-                    selected: win.inspectorOn && win.selected >= 0
+                    selected: win.inspectorOn && win.hasSelection
                     onClicked: win.inspectorOn = !win.inspectorOn }
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("More")
                     onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
@@ -985,7 +1125,7 @@ GlassWindow {
         property string meta: ""
         property string kind: ""
         property bool isDir: false
-        onVisibleChanged: if (visible && win.selected >= 0) {
+        onVisibleChanged: if (visible && win.hasSelection) {
             const m = win.activeModel.infoMap(win.selected)
             renameSheet.original = m.name ? String(m.name) : ""
             renameSheet.kind = m.kind || ""
@@ -1967,7 +2107,7 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+C"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), false) }
     Shortcut { sequence: "Ctrl+X"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), true) }
     Shortcut { sequence: "Ctrl+V"; onActivated: { win.activeModel.pasteHere(); win.refreshOtherPane() } }
-    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.selected >= 0) { win.activeModel.duplicateIndex(win.selected); win.refreshOtherPane() } }
+    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.hasSelection) { win.activeModel.duplicateIndex(win.selected); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+I"; onActivated: win.inspectorOn = true }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.activeModel.showHidden = !win.activeModel.showHidden }
     // Bare keys yield to a focused control (Space/Return activate
@@ -1980,7 +2120,7 @@ GlassWindow {
     Shortcut { sequence: "Space"; enabled: win.bareKeysLive
                onActivated: {
                    if (springLoader.armed) springLoader.fireNow()
-                   else if (win.selected >= 0 && !quickLook.visible)
+                   else if (win.hasSelection && !quickLook.visible)
                        quickLook.open() } }
     // Escape cancels a pending spring. Enabled only while armed,
     // so sheets/Quick Look keep their own Escape; during a native

@@ -36,6 +36,10 @@ GlassWindow {
             { label: qsTr("Full Screen"), action: "app:fullscreen" } ] },
         { title: qsTr("Help"), items: [
             { label: qsTr("About Settings"), action: "app:about" } ] } ]
+    // "Settings Settings…" in the app menu lands here: this app
+    // IS the settings surface, so focus its search (mac grammar).
+    hasSettings: true
+    onSettingsRequested: searchInput.forceActiveFocus()
     onMenuAction: actionId => {
         if (actionId === "search") searchInput.forceActiveFocus()
         else if (actionId === "general") win.goPane("General")

@@ -78,45 +78,42 @@ Window {
     // Signature-cached: a fresh array per focus change (every
     // alt-tab / dbusmenu update) recreated every title
     // delegate even when the strings were identical.
-    property var titles: ["Vision"]
+    // Titles carry a stable id beside the label: openMenu holds
+    // the ID, never the label. Keying by label shadowed any app
+    // menu titled exactly like the app (itemsFor matched the app
+    // menu first) and forced the Files/File stem-dedupe that
+    // dropped Finder's File menu from the bar. Ids: "Vision",
+    // "__app__" (bold app name), "menu:<title>" (app-published).
+    property var titles: [{ id: "Vision", label: "Vision" }]
     property string _titlesSig: "\u0000"
     // Refresh imperatively on FocusedApp.changed: writing the
     // cache inside the titles binding was a binding loop
     // (render log Dec 19) -- a binding must never write a
     // property it reads.
-    // App-name/menu-title collision (Pratik Dec 19: "Files File
-    // two times in the top bar"): mac grammar is Apple, bold app
-    // name, then File/Edit/... -- Finder never collides, but our
-    // file manager is called Files, so "Files File" read as a
-    // duplicate. Same class: Vision Help/Help, Text Editor/Edit.
-    // A menu title that merely restates the app name (exact,
-    // singular/plural, or the app name's last word) is dropped
-    // from the bar and its items merge into the app menu below,
-    // so no command is lost.
-    function _stem(s) {
-        var w = (s || "").toLowerCase().trim().split(/\s+/).pop()
-        return w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w
-    }
-    function isDupTitle(title) {
-        var app = FocusedApp.appName
-        if (!title || !app || app === "Vision") return false
-        if (title.toLowerCase() === app.toLowerCase()) return true
-        var a = win._stem(app), b = win._stem(title)
-        return a === b || (b.length >= 4 && a.startsWith(b))
-    }
+    // App-name/menu-title adjacency is mac grammar, not a
+    // duplicate: Finder shows "Finder File Edit View Go Window
+    // Help", so Files shows "Files File Edit View Go Window
+    // Help" -- the bold app name is the app menu, File is a
+    // different menu with different items. (The Dec 19 stem-
+    // dedupe dropped File/Edit/Help here and merged their items
+    // into the app menu; that broke the grammar Pratik asked
+    // to match.) Only a literal repeat of the same published
+    // title is deduped, first one wins.
     function refreshTitles() {
-        var t = ["Vision", FocusedApp.appName]
+        var t = [{ id: "Vision", label: "Vision" },
+                 { id: "__app__", label: FocusedApp.appName }]
         var menus = FocusedApp.menus
         for (var i = 0; i < menus.length; ++i) {
             var title = menus[i].title
-            if (win.isDupTitle(title)) continue
+            if (!title) continue
             var seen = false
-            for (var j = 0; j < t.length; ++j)
-                if (t[j].toLowerCase() === title.toLowerCase())
+            for (var j = 2; j < t.length; ++j)
+                if (t[j].label.toLowerCase() === title.toLowerCase())
                     seen = true
-            if (!seen) t.push(title)
+            if (!seen) t.push({ id: "menu:" + title, label: title })
         }
-        var sig = t.join("\u0001")
+        var sig = t.map(function(x) { return x.id }).join("\u0001")
+            + "\u0002" + FocusedApp.appName
         if (sig === win._titlesSig) return
         win._titlesSig = sig
         win.titles = t
@@ -709,39 +706,39 @@ Window {
                      ? "Confirm Log Out"
                      : "Log Out " + user + "…", action: "logout" } ]
         }
-        if (name === FocusedApp.appName && name !== "Vision") {
-            var appItems = [
+        if (name === "__app__") {
+            // mac app menu: About / Settings… / Hide / Quit, all
+            // for THIS app. Glass apps handle every one in
+            // GlassWindow (About dialog, settings dialog or the
+            // app's own, hide = minimise, quit = close); foreign
+            // apps keep them honestly disabled with the reason.
+            return [
             { label: "About " + FocusedApp.appName, action: "app:about",
               enabled: FocusedApp.isGlass,
               detail: FocusedApp.isGlass ? "" : "In the app" },
             { sep: true },
-            { label: FocusedApp.appName + " Settings…", action: "app-settings" } ]
-            // Items of a deduped menu (Files/File) live here now.
-            var focusedMenus = FocusedApp.menus
-            for (var mi = 0; mi < focusedMenus.length; ++mi) {
-                if (!win.isDupTitle(focusedMenus[mi].title)) continue
-                var merged = win.withoutUndoRedo(focusedMenus[mi].items)
-                if (merged.length === 0) continue
-                appItems.push({ sep: true })
-                for (var ii = 0; ii < merged.length; ++ii) {
-                    // Quit below already closes; a merged
-                    // "Close Window" would duplicate it.
-                    if (merged[ii].action === "app:close"
-                            || merged[ii].action === "close") continue
-                    appItems.push(merged[ii])
-                }
-            }
-            appItems.push({ sep: true },
-            { label: "Hide " + FocusedApp.appName, enabled: false, detail: "" },
+            { label: FocusedApp.appName + " Settings…",
+              action: "app-settings",
+              enabled: FocusedApp.isGlass,
+              detail: FocusedApp.isGlass ? "" : "In the app" },
+            { sep: true },
+            { label: "Hide " + FocusedApp.appName, action: "app:hide",
+              enabled: FocusedApp.isGlass,
+              detail: FocusedApp.isGlass ? "" : "In the app" },
             { label: "Quit " + FocusedApp.appName, action: "app:close",
               enabled: FocusedApp.isGlass,
-              detail: FocusedApp.isGlass ? "" : "In the app" })
-            return appItems
+              detail: FocusedApp.isGlass ? "" : "In the app" } ]
         }
+        // App-published menu: id is "menu:<title>", so a menu
+        // titled exactly like the app (or "Vision"/"Help") is
+        // its own menu, never shadowed by the app/Vision menu.
+        var menuTitle = name.indexOf("menu:") === 0
+                        ? name.substring(5) : name
         var focused = FocusedApp.menus
         for (var i = 0; i < focused.length; ++i)
-            if (focused[i].title === name)
+            if (focused[i].title === menuTitle)
                 return win.withoutUndoRedo(focused[i].items)
+        name = menuTitle
         if (name === "File") return [
             { label: "Open Files", action: "files" },
             { label: "Open Terminal", action: "terminal" },
@@ -749,9 +746,9 @@ Window {
             { sep: true },
             { label: "Reload App List", action: "reload-apps" } ]
         if (name === "Edit") return [
-            { label: "Cut", enabled: false, detail: "" },
-            { label: "Copy", enabled: false, detail: "" },
-            { label: "Paste", enabled: false, detail: "" },
+            { label: "Cut", enabled: false, detail: "In the app" },
+            { label: "Copy", enabled: false, detail: "In the app" },
+            { label: "Paste", enabled: false, detail: "In the app" },
             { sep: true },
             { label: "Search…", action: "search" } ]
         if (name === "View") return [
@@ -770,16 +767,19 @@ Window {
             { label: "Light Appearance", action: "appearance",
               checked: Theme.light } ]
         if (name === "Window") return [
-            { label: "Minimise", enabled: false, detail: "" },
-            { label: "Zoom", enabled: false, detail: "" },
-            { label: "Full Screen", enabled: false, detail: "" },
+            { label: "Minimise", enabled: false,
+              detail: "Traffic lights" },
+            { label: "Zoom", enabled: false, detail: "Traffic lights" },
+            { label: "Full Screen", enabled: false,
+              detail: "Traffic lights" },
             { sep: true },
             { label: "Close Shell Panels", action: "close-panels" } ]
         if (name === "Help") return [
             { label: "About Vision", action: "about" },
             { label: "Search Actions…", action: "search" },
             { sep: true },
-            { label: "Report a Problem", enabled: false, detail: "" } ]
+            { label: "Report a Problem", enabled: false,
+              detail: "Not available yet" } ]
         return []
     }
     // app:* actions belong to the focused app (menu compat layer):
@@ -846,8 +846,26 @@ Window {
         else if (action === "widgets") ShellState.toggleWidgets()
         else if (action === "close-panels") ShellState.closeOverlays()
         else if (action === "reload-apps") Apps.reload()
+        else if (action === "app-settings")
+            // "<App> Settings…": route to the focused app like
+            // About/Hide/Quit (GlassWindow opens the app's own
+            // settings or the honest no-settings dialog). This
+            // branch was missing, so the item was dead for
+            // every app (polish round 2 P1).
+            FocusedApp.invokeAction("app:settings",
+                                    dbusId === undefined ? -1 : dbusId)
         else if (action && action.startsWith("app:"))
             FocusedApp.invokeAction(action,
+                                    dbusId === undefined ? -1 : dbusId)
+        else if (["close", "undo", "redo", "cut", "copy", "paste",
+                  "select-all", "minimise", "zoom", "fullscreen",
+                  "hide"].indexOf(action) >= 0)
+            // Belt and braces: an app that still publishes bare
+            // standard verbs (pre-fix GlassWindow defaults) gets
+            // them routed to itself instead of dropped. "about"
+            // is NOT remapped: bare about is the Vision menu's
+            // About Vision; app About is always app:about.
+            FocusedApp.invokeAction("app:" + action,
                                     dbusId === undefined ? -1 : dbusId)
         else if (action === "appearance"
                  || action === "appearance-light"
@@ -1053,10 +1071,12 @@ Window {
     // titles (mac menu keyboard grammar); previously they were dead
     // keys unless the highlighted row happened to have a submenu.
     function trackTitle(dir) {
-        var i = win.titles.indexOf(win.openMenu)
+        var i = -1
+        for (var k = 0; k < win.titles.length; ++k)
+            if (win.titles[k].id === win.openMenu) i = k
         if (i < 0) return
         i = (i + dir + win.titles.length) % win.titles.length
-        win.openMenu = win.titles[i]
+        win.openMenu = win.titles[i].id
         var title = titleRow.children[i]
         if (title) { win.menuX = 12 + title.x
                      win.titlePillX = 12 + title.x
@@ -1270,16 +1290,18 @@ Window {
           anchors.top: parent.top; height: 28; spacing: 2
         // No traffic lights here: those belong to windows only.
         Repeater { model: win.titles
-            Rectangle { id: title; required property string modelData
+            Rectangle { id: title; required property var modelData
                 width: titleText.implicitWidth + 16; height: 22; radius: 11
                 anchors.verticalCenter: parent.verticalCenter
                 color: "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                Text { id: titleText; anchors.centerIn: parent; text: title.modelData
+                Text { id: titleText; anchors.centerIn: parent
+                       text: title.modelData.label
                        style: Text.Raised; styleColor: win.barHalo
                        color: win.barInk; font.family: Theme.font; font.pixelSize: Theme.fontSize
-                       font.bold: title.modelData === FocusedApp.appName
-                                  && title.modelData !== "Vision" }
+                       // Bold is the app menu only (mac grammar),
+                       // even when a published menu shares its name.
+                       font.bold: title.modelData.id === "__app__" }
                 HoverHandler { id: titleHover
                     onHoveredChanged: {
                         if (hovered) {
@@ -1289,23 +1311,23 @@ Window {
                         } else if (win.openMenu === "")
                             win.titlePillShown = false } }
                 Accessible.role: Accessible.Button
-                Accessible.name: title.modelData + " menu"
+                Accessible.name: title.modelData.label + " menu"
                 Accessible.onPressAction: win.toggleTitle(
-                    title.modelData, title.x, titleHover.hovered)
+                    title.modelData.id, title.x, titleHover.hovered)
                 DwellArea { anchors.fill: parent
                     // Armed only to open: while any menu is open,
                     // hover tracking has already switched it to
                     // this title, so a rest here must not close it.
-                    dwellArmed: win.openMenu !== title.modelData
-                    onEntered: if (win.openMenu !== "" && win.openMenu !== title.modelData) {
-                                   win.openMenu = title.modelData
+                    dwellArmed: win.openMenu !== title.modelData.id
+                    onEntered: if (win.openMenu !== "" && win.openMenu !== title.modelData.id) {
+                                   win.openMenu = title.modelData.id
                                    win.menuX = 12 + title.x
                                    win.highlight = -1 }
                     onDwellActivated: win.toggleTitle(
-                        title.modelData, title.x,
+                        title.modelData.id, title.x,
                         titleHover.hovered)
                     onClicked: win.toggleTitle(
-                        title.modelData, title.x,
+                        title.modelData.id, title.x,
                         titleHover.hovered) }
             } }
     }

@@ -72,17 +72,39 @@ QVariantList FocusedApp::genericMenus(const QString& appId, const QString& name)
     const auto cached = m_genericCache.constFind(cacheKey);
     if (cached != m_genericCache.constEnd()) return cached.value();
     const bool glass = appId.startsWith(QStringLiteral("org.glassos."));
-    QVariantList file, edit, view, window, help;
+    QVariantList file, edit, view, go, window, help;
     if (appId == QStringLiteral("org.glassos.files")) {
-        file = {item("New Folder", "app:new-folder"), item("Open…", "app:open"),
-                sep(), item("Move to Trash", "app:trash"),
-                sep(), item("Close Window", "app:close")};
-        edit = {item("Undo", "app:undo"), item("Redo", "app:redo"), sep(),
-                item("Cut", "app:cut"), item("Copy", "app:copy"),
-                item("Paste", "app:paste"), sep(), item("Select All", "app:select-all")};
-        view = {item("as Icons", "app:view-icons"), item("as List", "app:view-list"),
-                item("as Columns", "app:view-columns"), item("as Gallery", "app:view-gallery"),
-                sep(), item("Show Path Bar", "app:path-bar")};
+        // Finder grammar, mirroring Files' own published appMenus
+        // (apps/glass-files) action for action: this profile is
+        // what the bar shows before Files publishes / if it ever
+        // stops publishing, so the two must never drift apart.
+        // No Undo/Redo rows: the menu bar strips them by design.
+        file = {item("New Folder…", "app:new-folder"),
+                item("New Tab", "app:new-tab"), sep(),
+                item("Open", "app:open"), item("Get Info", "app:info"),
+                item("Duplicate", "app:duplicate"), sep(),
+                item("Move to Trash", "app:trash"), sep(),
+                item("Close Window", "app:close")};
+        edit = {item("Cut", "app:cut"), item("Copy", "app:copy"),
+                item("Paste", "app:paste"), sep(),
+                item("Select All", "app:select-all")};
+        view = {item("as Icons", "app:view-icons"),
+                item("as List", "app:view-list"),
+                item("as Columns", "app:view-columns"),
+                item("as Gallery", "app:view-gallery"), sep(),
+                item("Show Hidden Files", "app:hidden"),
+                item("Show Inspector", "app:inspector"),
+                item("Show Second Pane", "app:dual-pane")};
+        go = {item("Back", "app:go-back"),
+              item("Forward", "app:go-forward"), sep(),
+              item("Home", "app:go-home"),
+              item("Desktop", "app:go-desktop"),
+              item("Documents", "app:go-documents"),
+              item("Downloads", "app:go-downloads"),
+              item("Applications", "app:go-applications"),
+              item("Computer", "app:go-computer"), sep(),
+              item("Go to Folder…", "app:go-to-folder"),
+              item("Trash", "app:go-trash")};
     } else if (appId == QStringLiteral("org.glassos.settings")) {
         file = {item("Close Window", "app:close")};
         edit = {item("Undo", "app:undo"), sep(), item("Copy", "app:copy"),
@@ -122,9 +144,10 @@ QVariantList FocusedApp::genericMenus(const QString& appId, const QString& name)
     help = {item("About " + name, "app:about", glass,
                  glass ? QString() : QStringLiteral("In the app")),
             item("Search Actions…", "search")};
-    const QVariantList menus = {menu("File", file), menu("Edit", edit),
-                                menu("View", view), menu("Window", window),
-                                menu("Help", help)};
+    QVariantList menus = {menu("File", file), menu("Edit", edit),
+                          menu("View", view)};
+    if (!go.isEmpty()) menus << menu("Go", go);
+    menus << menu("Window", window) << menu("Help", help);
     if (m_genericCache.size() >= 64) m_genericCache.clear();
     m_genericCache.insert(cacheKey, menus);
     return menus;
