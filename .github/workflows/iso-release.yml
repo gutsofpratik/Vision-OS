@@ -265,7 +265,7 @@ jobs:
           for name in $SHIPPED; do
             st=$(cat "/tmp/build-status/$name" 2>/dev/null || echo lost)
             if [ "$st" = ok ]; then built=$((built+1)); echo "ok $name";
-            else failed="$failed $name($st)"; echo "::group::build log $name"; cat "/tmp/build-logs/$name.log" 2>/dev/null; echo "::endgroup::"; echo "::error::$name build tail: $(tail -5 "/tmp/build-logs/$name.log" 2>/dev/null | tr '\n' ' ' | cut -c1-400)"; fi
+            else failed="$failed $name($st)"; echo "::group::build log $name"; cat "/tmp/build-logs/$name.log" 2>/dev/null; echo "::endgroup::"; echo "::error::$name build tail: $(grep -B5 -A2 -iE 'error:' "/tmp/build-logs/$name.log" | head -20 2>/dev/null | tr '\n' ' ' | cut -c1-900)"; fi
           done
           ccache --show-stats 2>/dev/null | head -5 || true
           set -- $SHIPPED; expected=$#
