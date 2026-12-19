@@ -38,6 +38,11 @@ Window {
     // (default on, video: file icon top-right, selectable).
     property bool showDesktopItems: true
     property string selectedDesktopItem: ""
+    // Desktop-icon context menu (S9): right-click an item.
+    property string deskMenuPath: ""
+    property string deskMenuName: ""
+    property real deskMenuX: 0
+    property real deskMenuY: 0
 
     property bool stageRecent: true
     property bool stageItems: false
@@ -819,9 +824,63 @@ Window {
                     if (!ShellState.locked)
                         Apps.openPath(deskItem.filePath)
                 MouseArea { anchors.fill: parent
-                    onClicked: win.selectedDesktopItem =
-                                   deskItem.filePath
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => {
+                        win.selectedDesktopItem = deskItem.filePath
+                        if (mouse.button === Qt.RightButton
+                                && !ShellState.locked) {
+                            var pt = deskItem.mapToItem(null,
+                                                        mouse.x, mouse.y)
+                            win.deskMenuPath = deskItem.filePath
+                            win.deskMenuName = deskItem.fileName
+                            win.deskMenuX = pt.x; win.deskMenuY = pt.y
+                        } else win.deskMenuPath = "" }
                     onDoubleClicked: if (!ShellState.locked)
                         Apps.openPath(deskItem.filePath) } } }
+        // Context menu: Open / Move to Trash (recoverable).
+        MouseArea { anchors.fill: parent; z: 40
+            visible: win.deskMenuPath !== ""
+            onClicked: win.deskMenuPath = "" }
+        GlassPanel { z: 41; visible: win.deskMenuPath !== ""
+            width: 220; height: deskMenuCol.implicitHeight + 12
+            radius: Theme.radiusMenu; color: Theme.glassStrong
+            x: Math.max(6, Math.min(win.deskMenuX - width,
+                                    win.width - width - 6))
+            y: Math.max(34, Math.min(win.deskMenuY,
+                                     win.height - height - 6))
+            Column { id: deskMenuCol; anchors.fill: parent
+                     anchors.margins: 6; spacing: 0
+                Repeater { model: [
+                    { label: "Open", action: "open" },
+                    { label: "Move to Trash", action: "trash" } ]
+                    Item { required property var modelData
+                        width: deskMenuCol.width; height: 28
+                        Accessible.role: Accessible.MenuItem
+                        Accessible.name: modelData.label + " "
+                                         + win.deskMenuName
+                        Accessible.onPressAction: deskRow.activate()
+                        Rectangle { id: deskRowBg; anchors.fill: parent
+                            radius: Theme.radiusChip
+                            color: deskHover.hovered
+                                   ? Theme.accent : "transparent" }
+                        HoverHandler { id: deskHover }
+                        Text { anchors.left: parent.left
+                               anchors.leftMargin: 12
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: modelData.label
+                               color: deskHover.hovered
+                                      ? "white" : Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        MouseArea { id: deskRow; anchors.fill: parent
+                            function activate() {
+                                var p = win.deskMenuPath
+                                win.deskMenuPath = ""
+                                if (p === "" || ShellState.locked) return
+                                if (modelData.action === "open")
+                                    Apps.openPath(p)
+                                else if (Apps.moveToTrash(p))
+                                    win.selectedDesktopItem = "" }
+                            onClicked: activate() } } } } }
     }
 }

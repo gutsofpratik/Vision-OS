@@ -270,17 +270,13 @@ Window {
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                            anchors.horizontalCenter: parent.horizontalCenter } }
             }
-            Row { width: parent.width; spacing: 8
+            Item { width: parent.width; height: 32
                 PillButton { label: "Edit Widgets"
+                             anchors.horizontalCenter: parent.horizontalCenter
                              accessibleName: "Edit Widgets"
                              onClicked: {
                                  ShellState.notificationsOpen = false
                                  ShellState.widgetsOpen = true } }
-                PillButton { label: "Clear all"; visible: Notifications.count > 0
-                             accessibleName: "Clear all "
-                                 + Notifications.count
-                                 + " notifications"
-                             onClicked: Notifications.clearAll() }
                 Text { Accessible.role: Accessible.StaticText
                        Accessible.name: Notifications.snoozedCount > 0
                            ? Notifications.snoozedCount
@@ -290,7 +286,13 @@ Window {
                        text: Notifications.snoozedCount > 0
                              ? Notifications.snoozedCount + " snoozed" : ""
                        color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead
-                       anchors.verticalCenter: parent.verticalCenter } }
+                       anchors.left: parent.left
+                       anchors.verticalCenter: parent.verticalCenter }
+                PillButton { label: "Clear all"
+                             anchors.right: parent.right
+                             visible: Notifications.count > 0
+                             accessibleName: "Clear all notifications"
+                             onClicked: Notifications.clearAll() } }
         }
     }
     // Keyboard scrolling: the panel takes keyboard focus on

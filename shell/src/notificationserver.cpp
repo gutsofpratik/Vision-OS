@@ -512,6 +512,7 @@ void NotificationServer::setFocusMode(bool on) {
             shared.setValue(QStringLiteral("focus/activeMode"),
                             QStringLiteral("dnd"));
         shared.remove(QStringLiteral("focus/manualOverrideUntil"));
+        shared.remove(QStringLiteral("focus/timedUntil"));
     } else {
         shared.setValue(QStringLiteral("focus/activeMode"), QString());
         // Turning Focus off during a scheduled window must stick
@@ -520,6 +521,20 @@ void NotificationServer::setFocusMode(bool on) {
                         QDateTime::currentDateTime().addSecs(3600)
                             .toString(Qt::ISODate));
     }
+    shared.remove(QStringLiteral("focus/timedUntil"));
+    shared.sync();
+    reloadFocus(true);
+}
+void NotificationServer::setFocusForMinutes(int minutes) {
+    QSettings shared(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
+    if (shared.value(QStringLiteral("focus/activeMode")).toString().isEmpty())
+        shared.setValue(QStringLiteral("focus/activeMode"),
+                        QStringLiteral("dnd"));
+    shared.remove(QStringLiteral("focus/manualOverrideUntil"));
+    shared.setValue(QStringLiteral("focus/timedUntil"),
+                    QDateTime::currentDateTime()
+                        .addSecs(qint64(qMax(1, minutes)) * 60)
+                        .toString(Qt::ISODate));
     shared.sync();
     reloadFocus(true);
 }
@@ -635,6 +650,8 @@ void NotificationServer::reloadFocus(bool force) {
             QStringLiteral("focus/activeMode")).toString();
         m_focusManualOverrideUntil = shared.value(
             QStringLiteral("focus/manualOverrideUntil")).toString();
+        m_focusTimedUntil = shared.value(
+            QStringLiteral("focus/timedUntil")).toString();
         m_focusCustomModes = shared.value(
             QStringLiteral("focus/customModes")).toStringList();
         m_focusStatusMode = shared.value(
@@ -761,7 +778,14 @@ void NotificationServer::reloadFocus(bool force) {
     }
     m_focusMinute = minute;
     QString mode = m_focusActiveMode;
-    if (mode.isEmpty()) {
+    // Timed Focus expiry: deadline passed -> off, and do not
+    // fall through into a scheduled mode in the same minute.
+    const QDateTime timedUntil = QDateTime::fromString(
+        m_focusTimedUntil, Qt::ISODate);
+    const bool timedExpired = !mode.isEmpty()
+        && timedUntil.isValid() && now >= timedUntil;
+    if (timedExpired) mode.clear();
+    if (mode.isEmpty() && !timedExpired) {
         const QDateTime overrideUntil = QDateTime::fromString(
             m_focusManualOverrideUntil, Qt::ISODate);
         if (!overrideUntil.isValid() || now >= overrideUntil) {

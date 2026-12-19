@@ -78,6 +78,12 @@ public:
     // Only ever touches those two directories; symlinks are unlinked,
     // never followed. Returns false if anything could not be removed.
     Q_INVOKABLE bool emptyTrash();
+    // Vision menu > Recent Items: [{name,exec}] newest first,
+    // resolved against installed apps (stale execs dropped).
+    Q_INVOKABLE QVariantList recentApps() const;
+    // Desktop-icon context menu: freedesktop trash via Qt
+    // (recoverable), never a permanent delete.
+    Q_INVOKABLE bool moveToTrash(const QString& path) const;
 signals:
     void countChanged();
     void trashChanged();

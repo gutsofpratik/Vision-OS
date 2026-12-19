@@ -575,21 +575,45 @@ Window {
                 { label: "Display Settings…",
                   action: "settings-displays" }])
         }
-        if (name === "Vision") return [
+        if (name === "Focus") return [
+            { label: Notifications.focusModeName !== ""
+                     ? Notifications.focusModeName : "Focus",
+              enabled: false, detail: Notifications.focusMode
+                     ? "On" : "Off" },
+            { sep: true },
+            { label: "On", action: "focus-on",
+              checked: Notifications.focusMode },
+            { label: "For 1 hour", action: "focus-1h" },
+            { label: "Until this evening", action: "focus-evening" },
+            { sep: true },
+            { label: "Focus Settings…", action: "focus-settings" } ]
+        if (name === "Vision") {
+            var recent = Apps.recentApps().map(a => ({
+                label: a.name, action: "recent:" + a.exec }))
+            if (recent.length === 0)
+                recent = [{ label: "No Recent Items",
+                            enabled: false, detail: "" }]
+            var user = ShellPrefs.userFullName() !== ""
+                ? ShellPrefs.userFullName() : System.userName
+            return [
             { label: "About Vision", action: "about" },
             { sep: true },
             { label: "Settings…", action: "settings" },
             { label: "App Store…", action: "store" },
-            { label: "Appearance", submenu: [
-                { label: "Light", action: "appearance-light",
-                  checked: Theme.light },
-                { label: "Dark", action: "appearance-dark",
-                  checked: !Theme.light } ] },
+            { sep: true },
+            { label: "Recent Items", submenu: recent },
+            { sep: true },
+            { label: "Force Quit…", action: "force-quit" },
             { sep: true },
             { label: "Lock Screen", action: "lock" },
             { label: "Sleep", action: "sleep" },
             { label: win.confirmAction === "restart" ? "Confirm Restart" : "Restart…", action: "restart" },
-            { label: win.confirmAction === "shutdown" ? "Confirm Shut Down" : "Shut Down…", action: "shutdown" } ]
+            { label: win.confirmAction === "shutdown" ? "Confirm Shut Down" : "Shut Down…", action: "shutdown" },
+            { sep: true },
+            { label: win.confirmAction === "logout"
+                     ? "Confirm Log Out"
+                     : "Log Out " + user + "…", action: "logout" } ]
+        }
         if (name === FocusedApp.appName && name !== "Vision") return [
             { label: "About " + FocusedApp.appName, action: "app:about",
               enabled: FocusedApp.isGlass,
@@ -666,7 +690,8 @@ Window {
             }
             return
         }
-        if ((action === "restart" || action === "shutdown")
+        if ((action === "restart" || action === "shutdown"
+                || action === "logout")
                 && win.confirmAction !== action) {
             win.confirmAction = action; return // menu stays open to confirm
         }
@@ -683,6 +708,24 @@ Window {
         else if (action === "sleep") Apps.launchExec("systemctl suspend")
         else if (action === "restart") Apps.launchExec("systemctl reboot")
         else if (action === "shutdown") Apps.launchExec("systemctl poweroff")
+        else if (action === "logout")
+            Apps.launchExec("loginctl terminate-session self")
+        else if (action === "force-quit")
+            Apps.launchExec("glass-monitor")
+        else if (action && action.startsWith("recent:"))
+            Apps.launchExec(action.substring(7))
+        else if (action === "focus-on")
+            Notifications.setFocusMode(!Notifications.focusMode)
+        else if (action === "focus-1h")
+            Notifications.setFocusForMinutes(60)
+        else if (action === "focus-evening") {
+            var now = new Date(), eve = new Date(now)
+            eve.setHours(18, 0, 0, 0)
+            if (eve <= now) eve.setDate(eve.getDate() + 1)
+            Notifications.setFocusForMinutes(
+                Math.max(1, Math.round((eve - now) / 60000))) }
+        else if (action === "focus-settings")
+            Apps.launchExec("glass-settings --pane=Focus")
         else if (action === "search") ShellState.toggleSearch()
         else if (action === "launcher") ShellState.toggleLauncher()
         else if (action === "controls") ShellState.toggleControlCentre()
@@ -770,7 +813,7 @@ Window {
         if (win.openMenu === name) {
             win.closeAll()
             win.titlePillShown = hovered
-        } else {
+        } else if (win.itemsFor(name).length > 0) {
             win.openMenu = name
             win.menuX = 12 + x
             win.highlight = -1
@@ -781,6 +824,13 @@ Window {
         else { win.menuX = win.width - 260
                win.openMenu = "Vision"
                win.highlight = -1 }
+    }
+    function toggleFocusMenu(icon) {
+        if (win.openMenu === "Focus") { win.closeAll(); return }
+        var pt = icon.mapToItem(barContent, 0, 0)
+        win.menuX = pt.x + icon.width - 264
+        win.highlight = -1
+        win.openMenu = "Focus"
     }
     function toggleDisplayModes(icon) {
         if (!win.allowResolution) {
@@ -1193,15 +1243,12 @@ Window {
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: win.barInk }
                 HoverHandler { id: hoverFocus }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr(
-                    "Focus, %1. Notification Centre")
+                Accessible.name: qsTr("Focus, %1")
                     .arg(Notifications.focusModeName)
-                Accessible.onPressAction:
-                    ShellState.toggleNotifications()
+                Accessible.onPressAction: win.toggleFocusMenu(parent)
                 DwellArea { anchors.fill: parent
-                    onDwellActivated:
-                        ShellState.toggleNotifications()
-                    onClicked: ShellState.toggleNotifications() } }
+                    onDwellActivated: win.toggleFocusMenu(parent)
+                    onClicked: win.toggleFocusMenu(parent) } }
             GlassUI.GlassIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: Theme.sidebarIconSize; height: Theme.sidebarIconSize
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.wifiOn ? win.barInk : win.barInkDim
@@ -1725,7 +1772,10 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
     GlassPanel { id: menuPanel
         visible: win.openMenu !== "" || opacity > 0.01
         x: Math.max(6, Math.min(win.menuX, win.width - width - 6)); y: 32
-        width: 264; height: menuCol.implicitHeight + 12; radius: Theme.radiusMenu
+        width: 264
+        height: Math.min(menuCol.implicitHeight + 12,
+                         Math.max(120, win.height - 40))
+        radius: Theme.radiusMenu
         color: Theme.glassStrong
         opacity: win.openMenu !== "" ? 1 : 0
         scale: win.openMenu !== "" ? 1 : 0.97
@@ -1749,6 +1799,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
             height: 28; radius: Theme.radiusChip
             color: Theme.accent
             y: 6 + win.itemY(win.shownItems, win.highlightRow)
+               - menuFlick.contentY
             opacity: win.openMenu !== "" && win.highlight >= 0
                      && win.shownItems[win.highlight]
                      && !win.shownItems[win.highlight].sep
@@ -1760,8 +1811,11 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                 damping: Theme.springDamping; epsilon: 0.1 } }
             Behavior on opacity { NumberAnimation {
                 duration: Theme.reduceMotion ? 0 : 90 } } }
-        Column { id: menuCol; anchors.left: parent.left; anchors.right: parent.right
-                 anchors.top: parent.top; anchors.margins: 6; spacing: 0
+        Flickable { id: menuFlick; anchors.fill: parent
+            anchors.margins: 6; clip: true
+            contentHeight: menuCol.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+        Column { id: menuCol; width: menuFlick.width; spacing: 0
             Repeater { model: win.shownItems
                 Item { id: menuItem; required property var modelData
                        required property int index
@@ -1876,6 +1930,20 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                         onClicked: menuItem.activate() }
                 } }
         }
+        }
+        // Bottom fade + chevron when more rows sit below (S5).
+        Rectangle { anchors.left: parent.left; anchors.right: parent.right
+            anchors.bottom: parent.bottom; height: 22; radius: Theme.radiusMenu
+            visible: menuFlick.contentHeight > menuFlick.height
+                     && menuFlick.contentY
+                        < menuFlick.contentHeight - menuFlick.height - 2
+            gradient: Gradient {
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 1; color: Theme.glassStrong } }
+            GlassUI.GlassIcon { name: "chevron-down"; width: 12; height: 12
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 3
+                color: Theme.muted } }
     }
 
     GlassPanel { id: submenuPanel

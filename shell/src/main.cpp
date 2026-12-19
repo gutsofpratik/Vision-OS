@@ -99,7 +99,17 @@ static void configure(QQuickWindow* w) {
                         : pos == QLatin1String("right")
                             ? LS::AnchorRight
                             : LS::AnchorBottom});
-        ls->setExclusiveZone(76);
+        // Autohide ON reclaims the space: windows use the full
+        // edge, Dock reveals over them (mac grammar). OFF keeps
+        // the 76px reservation. Same shared key Dock.qml reads.
+        const QVariant hide = GlassWallpaper::sharedGet(
+            QStringLiteral(
+                "customize/desktop-dock-automatically-hide-and-show-the-dock"),
+            QString());
+        const bool autoHide = hide.toBool()
+            || hide.toString() == QLatin1String("true")
+            || hide.toString() == QLatin1String("1");
+        ls->setExclusiveZone(autoHide ? 0 : 76);
     } else if (name == QLatin1String("search")) {
         // Spotlight grammar: top-centred; QML pads below the menu bar.
         ls->setLayer(LS::LayerOverlay);
@@ -189,7 +199,11 @@ int main(int argc, char* argv[]) {
     qint64 lastDockStamp = dockStamp();
     QString lastDockPos = GlassWallpaper::sharedGet(
         QStringLiteral("customize/desktop-dock-position-on-screen"),
-        QStringLiteral("bottom")).toString();
+        QStringLiteral("bottom")).toString()
+        + QLatin1Char('|') + GlassWallpaper::sharedGet(
+            QStringLiteral(
+                "customize/desktop-dock-automatically-hide-and-show-the-dock"),
+            QString()).toString();
     auto reanchorDock = [&dockWatcher, dockWindow, sharedPath,
                          dockStamp, &lastDockStamp, &lastDockPos]() {
         if (QFileInfo::exists(sharedPath)
@@ -201,7 +215,11 @@ int main(int argc, char* argv[]) {
         const QString pos = GlassWallpaper::sharedGet(
             QStringLiteral(
                 "customize/desktop-dock-position-on-screen"),
-            QStringLiteral("bottom")).toString();
+            QStringLiteral("bottom")).toString()
+            + QLatin1Char('|') + GlassWallpaper::sharedGet(
+                QStringLiteral(
+                    "customize/desktop-dock-automatically-hide-and-show-the-dock"),
+                QString()).toString();
         if (pos == lastDockPos) return;
         lastDockPos = pos;
         if (dockWindow) configure(dockWindow);

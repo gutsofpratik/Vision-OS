@@ -478,6 +478,24 @@ bool AppsModel::launchExec(const QString& exec,bool terminal) {
     if (ok) recordRecent(exec);
     return ok;
 }
+QVariantList AppsModel::recentApps() const {
+    QVariantList out;
+    const QStringList recent = QSettings().value(
+        QStringLiteral("dock/recentExecs")).toStringList();
+    for (const QString& exec : recent) {
+        const auto it = m_byExec.constFind(exec);
+        if (it == m_byExec.constEnd()) continue;
+        const AppEntry& a = m_apps[it.value()];
+        out.append(QVariantMap{{QStringLiteral("name"), a.name},
+                               {QStringLiteral("exec"), a.exec}});
+        if (out.size() >= 8) break;
+    }
+    return out;
+}
+bool AppsModel::moveToTrash(const QString& path) const {
+    if (path.isEmpty() || !QFileInfo::exists(path)) return false;
+    return QFile::moveToTrash(path);
+}
 void AppsModel::recordRecent(const QString& exec) {
     if (exec.trimmed().isEmpty()) return;
     QSettings store;

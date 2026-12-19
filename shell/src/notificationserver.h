@@ -108,6 +108,10 @@ public:
     void closeNotification(uint id); // reason 3
 
     Q_INVOKABLE void setFocusMode(bool on);
+    // Timed Focus (menu-bar Focus dropdown: For 1 hour / Until
+    // this evening): same mode, auto-expires; indefinite
+    // setFocusMode clears the deadline.
+    Q_INVOKABLE void setFocusForMinutes(int minutes);
     Q_INVOKABLE void dismiss(uint id);          // reason 2 (user)
     Q_INVOKABLE void dismissGroup(const QString& app);
     Q_INVOKABLE void clearAll();
@@ -238,6 +242,7 @@ private:
     qint64 m_focusMinute = -1;
     QString m_focusActiveMode;
     QString m_focusManualOverrideUntil;
+    QString m_focusTimedUntil;
     QStringList m_focusCustomModes;
     QHash<QString, FocusModePrefs> m_focusModes;
     QString m_focusStatusMode;
