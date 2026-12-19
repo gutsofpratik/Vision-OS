@@ -34,9 +34,11 @@ Window {
               : 124
     width: win.vertical ? win.dockThickness : win.dockLength
     height: win.vertical ? win.dockLength : win.dockThickness
-    Behavior on height { SpringAnimation { spring: Theme.springPanel
+    Behavior on height { enabled: !Theme.reduceMotion
+        SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
-    Behavior on width { SpringAnimation { spring: Theme.springPanel
+    Behavior on width { enabled: !Theme.reduceMotion
+        SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
     // Defaults reproduce the original 46px icon / 64px plate geometry.
@@ -472,13 +474,16 @@ Window {
         anchors.topMargin: 4
         anchors.bottomMargin: win.vertical ? 4
             : plate.plateHidden ? -(plate.height + 6) : 8
-        Behavior on anchors.bottomMargin { SpringAnimation {
+        Behavior on anchors.bottomMargin { enabled: !Theme.reduceMotion
+            SpringAnimation {
             spring: Theme.springPanel; damping: Theme.springDamping
             epsilon: 0.25 } }
-        Behavior on anchors.leftMargin { SpringAnimation {
+        Behavior on anchors.leftMargin { enabled: !Theme.reduceMotion
+            SpringAnimation {
             spring: Theme.springPanel; damping: Theme.springDamping
             epsilon: 0.25 } }
-        Behavior on anchors.rightMargin { SpringAnimation {
+        Behavior on anchors.rightMargin { enabled: !Theme.reduceMotion
+            SpringAnimation {
             spring: Theme.springPanel; damping: Theme.springDamping
             epsilon: 0.25 } }
         // Cross-axis thickness for the bottom starting state;
@@ -545,7 +550,8 @@ Window {
                                ? win.shiftFor(
                                      win.cellCentre(cell.index))
                                : bounce.y
-                            Behavior on x { SpringAnimation {
+                            Behavior on x { enabled: !Theme.reduceMotion
+                                SpringAnimation {
                                 spring: Theme.springDock
                                 damping: Theme.springDamping
                                 epsilon: 0.1 } } }
@@ -572,7 +578,8 @@ Window {
                             NumberAnimation { target: bounce; property: "y"
                                 to: 0; duration: 380
                                 easing.type: Easing.OutBounce } }
-                        Behavior on scale { SpringAnimation {
+                        Behavior on scale { enabled: !Theme.reduceMotion
+                            SpringAnimation {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         Text { anchors.centerIn: parent
@@ -757,11 +764,13 @@ Window {
                                ? win.shiftFor(
                                      win.stackCentre(stackCell.index))
                                : 0
-                            Behavior on x { SpringAnimation {
+                            Behavior on x { enabled: !Theme.reduceMotion
+                                SpringAnimation {
                                 spring: Theme.springDock
                                 damping: Theme.springDamping
                                 epsilon: 0.1 } } }
-                        Behavior on scale { SpringAnimation {
+                        Behavior on scale { enabled: !Theme.reduceMotion
+                            SpringAnimation {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         // Dwell pause filling under the icon.
