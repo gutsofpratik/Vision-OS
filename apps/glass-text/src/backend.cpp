@@ -494,6 +494,24 @@ QVariant TextBackend::goToLineTarget(const QString& text,
         {QStringLiteral("lineEnd"), t.lineEnd},
         {QStringLiteral("totalLines"), t.totalLines}});
 }
+QVariant TextBackend::dialogSeed(const QString& path) const {
+    const textdialog::Seed s = textdialog::seedFor(
+        path, QDir::homePath(),
+        QDir::homePath() + QStringLiteral("/Documents"));
+    return QVariant(QVariantMap{
+        {QStringLiteral("folderUrl"), s.folderUrl},
+        {QStringLiteral("fileUrl"), s.fileUrl},
+        {QStringLiteral("name"), s.name}});
+}
+QString TextBackend::localPathFromUrl(const QString& url) const {
+    return textdialog::localPathFromUrl(url);
+}
+QStringList TextBackend::dialogNameFilters() const {
+    return textdialog::nameFilters();
+}
+bool TextBackend::samePath(const QString& a, const QString& b) const {
+    return textdialog::samePath(a, b, QDir::homePath());
+}
 QString TextBackend::setting(const QString& key, const QString& fallback) const {
     return QSettings().value(key, fallback).toString();
 }
