@@ -9,11 +9,14 @@ on:
       - 'docs/**'
       - 'screenshots/**'
       - '**/*.md'
+      # ISO-only inputs: packages.yml never reads them. (A push touching
+      # these plus code still runs; validate.yml checks workflow YAML.)
+      - '.github/workflows/iso-release.yml'
+      - 'build.sh'
   workflow_dispatch:
 concurrency:
   group: packages-main
   cancel-in-progress: false
-  id-token: write
 jobs:
   build:
     # workflow_dispatch from a stale/feature branch must not publish
@@ -37,8 +40,10 @@ jobs:
         with:
           enablement: true
       - name: Install build deps
+        shell: bash
         run: pacman -Syu --noconfirm base-devel git cmake ninja qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python openssl qtkeychain-qt6 libepoxy
       - name: Build packages
+        shell: bash
         run: |
           useradd -m builder || true
           chown -R builder:builder "$GITHUB_WORKSPACE"
@@ -88,6 +93,7 @@ jobs:
           [ "$count" -eq "$expected" ] || { echo "::error::repo has $count packages, expected $expected"; exit 1; }
           ls -la repo/x86_64/
       - name: Create pacman repo database
+        shell: bash
         run: |
           cd repo/x86_64
           repo-add visionos.db.tar.gz *.pkg.tar.*
@@ -114,6 +120,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PRUNE_KEEP_PREV: "1"
+        shell: bash
         run: |
           cat > /tmp/prune_assets.py <<'PY'
           import concurrent.futures, json, os, re, sys, time, urllib.request, urllib.error
@@ -207,6 +214,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PRUNE_KEEP_PREV: "0"
+        shell: bash
         run: python3 /tmp/prune_assets.py
   deploy:
     needs: build
