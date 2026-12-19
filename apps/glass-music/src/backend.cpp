@@ -292,7 +292,12 @@ void MusicBackend::refreshLibraryWatch() {
 void MusicBackend::noteLibraryChange() {
     // Directory changed somewhere in the tree (or the Music folder
     // itself just appeared): coalesce the storm into one rescan.
-    if (!m_watchingLibrary) refreshLibraryWatch();
+    if (!m_watchingLibrary) {
+        refreshLibraryWatch();
+        // Still no Music folder: the change was something else in
+        // the parent directory; do not rescan an absent library.
+        if (!m_watchingLibrary) return;
+    }
     m_watchDebounce.noteChange(QDateTime::currentMSecsSinceEpoch());
     const qint64 delay = m_watchDebounce.delayMs(
         QDateTime::currentMSecsSinceEpoch());
