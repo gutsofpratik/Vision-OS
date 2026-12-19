@@ -25,8 +25,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # Read-only: builder-owned code (makepkg, cmake) runs in this job,
+    # so it must never hold a write token. Publishing is the separate
+    # publish job below, which runs no repo code.
     permissions:
-      contents: write
+      contents: read
     outputs:
       version: ${{ steps.buildpkgs.outputs.version }}
     container: archlinux:latest
@@ -137,6 +140,51 @@ jobs:
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: repo
+      - name: Upload repo for publish job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: visionos-repo
+          path: repo
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  publish:
+    # Token isolation: only this job holds contents:write, and it runs
+    # no code from the repo — it downloads the built repo artifact and
+    # attaches it to packages-latest. A compromised build step in the
+    # read-only build job cannot reach this token.
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      SHIPPED: "glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download built repo
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: visionos-repo
+          path: repo
+      - name: Verify downloaded repo is the complete shipped set
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          for name in $SHIPPED; do
+            ls repo/x86_64/"$name-$VERSION-1-"*.pkg.tar.* >/dev/null 2>&1 \
+              || { echo "::error::artifact missing $name-$VERSION-1"; exit 1; }
+          done
+          set -- $SHIPPED
+          count=$(ls repo/x86_64/*.pkg.tar.* | wc -l)
+          [ "$count" -eq "$#" ] || { echo "::error::artifact has $count packages, expected $#"; exit 1; }
+          test -s repo/x86_64/visionos.db.tar.gz \
+            || { echo "::error::artifact missing visionos.db.tar.gz"; exit 1; }
+          echo "artifact ok: $count packages at $VERSION"
       - name: Prune old release assets
         # packages-latest is a rolling release: versioned filenames differ every
         # run, so assets accumulate until GitHub's 1000-asset-per-release cap
@@ -151,9 +199,9 @@ jobs:
           PRUNE_KEEP_PREV: "1"
         shell: bash
         run: |
-          # builder ran before this root step: never follow a
-          # pre-planted /tmp/prune_assets.py (symlink or writable file
-          # executed below with GH_TOKEN in env). Recreate noclobber.
+          # Never follow a pre-planted /tmp/prune_assets.py (symlink
+          # or writable file executed below with GH_TOKEN in env).
+          # Recreate noclobber.
           rm -f /tmp/prune_assets.py
           ( set -C; cat > /tmp/prune_assets.py <<'PY'
           import concurrent.futures, json, os, re, sys, time, urllib.request, urllib.error
@@ -285,7 +333,7 @@ jobs:
         shell: bash
         run: python3 /tmp/prune_assets.py
   deploy:
-    needs: build
+    needs: [build, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

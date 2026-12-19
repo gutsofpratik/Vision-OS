@@ -10,9 +10,9 @@ name: Validate workflows, packaging and profile
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop']
   pull_request:
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop']
   workflow_dispatch:
 
 permissions:
@@ -131,6 +131,41 @@ jobs:
                   s = re.search(rf'^\t{field} = (.+)$', si, re.M)
                   if not m or not s or m.group(1) != s.group(1):
                       errors.append(f'{d}: {field} PKGBUILD/.SRCINFO drift')
+              # Full metadata agreement, not just version: a depends/
+              # optdepends edit without .SRCINFO regen ships stale
+              # metadata to the pacman repo. Source the PKGBUILD in a
+              # clean bash (top-level is declarations only; functions
+              # are defined, never called) and compare every field
+              # .SRCINFO carries.
+              script = ('source "$1"; '
+                        'printf "pkgname\\t%s\\n" "$pkgname"; '
+                        'printf "pkgdesc\\t%s\\n" "$pkgdesc"; '
+                        'printf "url\\t%s\\n" "$url"; '
+                        'for f in arch license depends optdepends makedepends; do '
+                        'declare -n arr=$f; '
+                        'for v in "${arr[@]}"; do printf "%s\\t%s\\n" "$f" "$v"; done; '
+                        'unset -n arr; done')
+              r = subprocess.run(['bash', '--noprofile', '--norc', '-c',
+                                  script, 'validate', pb],
+                                 capture_output=True, text=True,
+                                 env={'PATH': os.environ.get('PATH', '/usr/bin:/bin')})
+              if r.returncode:
+                  errors.append(f'{pb}: sourcing failed: {r.stderr.strip()}')
+              else:
+                  vals = {}
+                  for line in r.stdout.splitlines():
+                      k, _, v = line.partition('\t')
+                      vals.setdefault(k, []).append(v)
+                  for field in ('pkgdesc', 'url', 'arch', 'license',
+                                'depends', 'optdepends', 'makedepends'):
+                      si_vals = re.findall(rf'^\t{field} = (.+)$', si, re.M)
+                      if vals.get(field, []) != si_vals:
+                          errors.append(f'{d}: {field} PKGBUILD/.SRCINFO drift '
+                                        f'{vals.get(field, [])} != {si_vals}')
+                  for field in ('pkgbase', 'pkgname'):
+                      m = re.search(rf'^{field} = (.+)$', si, re.M)
+                      if not m or vals.get('pkgname') != [m.group(1)]:
+                          errors.append(f'{d}: {field} PKGBUILD/.SRCINFO drift')
           # Profile: no duplicate packages; glass-* list is the shipped
           # set the build workflows guard against.
           pkgs = [l.strip() for l in open('profile/packages.x86_64')
@@ -143,19 +178,88 @@ jobs:
               r = subprocess.run(['bash', '-n', f], capture_output=True, text=True)
               if r.returncode:
                   errors.append(f'{f}: bash -n failed: {r.stderr.strip()}')
-          # Unsigned [visionos] must stay the LAST repo in both
-          # pacman.confs so it can never shadow official repos.
+          # Unsigned repos ([visionos] remote, [glassos] local build)
+          # must stay AFTER the official repos in both pacman.confs
+          # so they can never shadow official packages, and
+          # [visionos] must stay last of all.
           for f in ('profile/pacman.conf',
                     'profile/airootfs/etc/pacman.conf'):
               if not os.path.isfile(f):
                   continue
               repos = re.findall(r'^\[([^\]]+)\]', open(f).read(), re.M)
               repos = [r for r in repos if r != 'options']
+              official = [repos.index(r) for r in ('core', 'extra', 'multilib')
+                          if r in repos]
+              for unsigned in ('glassos', 'visionos'):
+                  if unsigned in repos and official \
+                          and repos.index(unsigned) < max(official):
+                      errors.append(f'{f}: unsigned [{unsigned}] before official repos {repos}')
               if 'visionos' in repos and repos[-1] != 'visionos':
                   errors.append(f'{f}: [visionos] is not the last repo {repos}')
+          # mimeapps defaults must name desktop entries that exist
+          # (org.glassos.* in apps/) or packages the profile installs
+          # (firefox/mpv/okular/gwenview): a stale default makes
+          # xdg-open dead-end on that file type.
+          known_external = {'firefox.desktop': 'firefox', 'mpv.desktop': 'mpv',
+                            'org.kde.okular.desktop': 'okular',
+                            'org.kde.gwenview.desktop': 'gwenview'}
+          desktop_names = {os.path.basename(f) for f in
+                           glob.glob('apps/*/data/*.desktop')}
+          mimeapps = 'profile/airootfs/etc/xdg/mimeapps.list'
+          if os.path.isfile(mimeapps):
+              for line in open(mimeapps):
+                  line = line.strip()
+                  if not line or line.startswith(('#', '[')) or '=' not in line:
+                      continue
+                  target = line.split('=', 1)[1].strip().rstrip(';')
+                  if target.startswith('org.glassos.'):
+                      if target not in desktop_names:
+                          errors.append(f'{mimeapps}: {target} has no desktop entry')
+                  elif target in known_external:
+                      if known_external[target] not in pkgs:
+                          errors.append(f'{mimeapps}: {target} but {known_external[target]} not in profile')
+                  else:
+                      errors.append(f'{mimeapps}: unknown default {target} (add to validate map)')
+          # SHIPPED (packages.yml) must equal the profile glass-* list:
+          # same guard packages.yml runs, but in seconds here instead
+          # of at the start of the 26-package build.
+          wf = open('.github/workflows/packages.yml').read()
+          m = re.search(r'SHIPPED: "([^"]+)"', wf)
+          shipped = sorted(m.group(1).split()) if m else []
+          profile_glass = sorted(p for p in pkgs
+                                 if p.startswith('glass-')
+                                 or p == 'kwin-effect-glass')
+          if shipped != profile_glass:
+              errors.append(f'SHIPPED != profile glass-* list: {shipped} != {profile_glass}')
+          for name in shipped:
+              if not os.path.isfile(f'packaging/{name}/PKGBUILD'):
+                  errors.append(f'shipped {name}: missing packaging/{name}/PKGBUILD')
+          # Desktop entries: a MimeType handler whose Exec takes no
+          # file argument opens empty when a file is double-clicked;
+          # a missing Icon/Name renders as a blank launcher tile.
+          desktops = sorted(glob.glob('apps/*/data/*.desktop')
+                            + glob.glob('shell/data/*.desktop')
+                            + glob.glob('profile/airootfs/etc/xdg/autostart/*.desktop'))
+          for f in desktops:
+              kv = {}
+              for line in open(f):
+                  if '=' in line and not line.startswith('['):
+                      k, _, v = line.strip().partition('=')
+                      kv.setdefault(k, v)
+              if kv.get('Type') != 'Application':
+                  errors.append(f'{f}: Type is not Application')
+              for field in ('Name', 'Exec', 'Icon'):
+                  if not kv.get(field):
+                      errors.append(f'{f}: missing {field}')
+              if kv.get('MimeType'):
+                  if not kv['MimeType'].endswith(';'):
+                      errors.append(f'{f}: MimeType must end with ;')
+                  if not re.search(r'%[fFuU]', kv.get('Exec', '')):
+                      errors.append(f'{f}: MimeType handler Exec takes no %f/%F/%u/%U')
           if errors:
               for e in errors:
                   print(f'::error::{e}')
               sys.exit(1)
-          print(f'packaging/profile ok: {len(pkgs)} profile packages')
+          print(f'packaging/profile ok: {len(pkgs)} profile packages, '
+                f'{len(shipped)} shipped, {len(desktops)} desktop entries')
           PYEOF
