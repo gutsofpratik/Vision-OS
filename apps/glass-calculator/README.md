@@ -39,6 +39,11 @@ Programmer, Convert, RPN Mode, Math Notes…** with checkmarks.
   currency (no rates source, never faked) answer `⚠ …` and assign
   nothing; non-calculation lines stay as notes. The keypad evaluator
   converts too (`5 km in mi` typed/pasted, `ans m in km`).
+  Spelled-out numbers work everywhere the parser does (`five km in
+  miles`, `twenty-five + three`, `one hundred and five`, `three
+  point one four`, `a thousand`, `minus forty c in f`, `fifty
+  percent`, `five minus three`); a variable of the same name wins,
+  and prose with a number word stays a note.
 - **Math Notes graphs**: `y = x^2` or `f(x) = ...` lines (variables
   and unit conversions above apply as constants; `y = x km in mi`
   and `y = x °C in °F` sample the affine conversion; an assigned `x`
@@ -105,3 +110,26 @@ tests/run-export-test.sh 6/6 PASS for the path rules; the grab
 itself is QML-scene code (qmllint-clean, not harness-run).
 Still missing: currency conversion (rates source), spelled-out
 numbers, derived compound units, implicit equations.
+
+Spelled-out numbers (Dec 19, 2026, app-depth pass): the parser
+reads English number words — zero–nineteen, tens, hundred,
+thousand–trillion with strictly decreasing scales, optional
+"and" after hundred/a scale, unspaced tens-ones hyphens
+("twenty-five" = 25, spaced "twenty - five" stays subtraction),
+"point" digit sequences, "a/an" as one only before hundred/a
+scale, leading "minus/negative", binary "plus/minus", and the
+"percent" postfix word with the same macOS percent context.
+Because it lives in the parser, Math Notes quantities,
+conversions, quantity variables, graph lines and the keypad
+evaluator inherit it ("five km in miles", "trip = five km",
+"y = x + five"); digit-free notes lines with a number word now
+calculate, while prose that does not parse ("I have five
+apples", "chapter five in book") stays a note and shaped
+conversions keep their honest errors ("five furlong in m",
+"five dollars in rupees"). A variable named like a number word
+("five = 3") wins over the word, so existing notes keep their
+meaning. Verified: tests/run-unit-test.sh 172/172 PASS (32 new
+spelled-number checks). Still missing: currency conversion
+(rates source), derived compound units, implicit equations,
+word operators beyond plus/minus ("five times three" stays a
+note), "half"/fractions in words.
