@@ -61,6 +61,7 @@ Rectangle {
         dwellAnim.stop(); root.dwellProgress = 0
         root.dwellDone = false
     }
+    GlassEdge { anchors.fill: parent; radius: root.radius }
     Rectangle { id: circle; width: 38; height: 38; radius: 19
         anchors.left: parent.left; anchors.leftMargin: 12
         anchors.verticalCenter: parent.verticalCenter
