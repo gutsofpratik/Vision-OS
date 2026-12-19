@@ -22,6 +22,7 @@ GlassWindow {
             { label: qsTr("Move Place Up"), action: "app:move-place-up" },
             { label: qsTr("Move Place Down"), action: "app:move-place-down" },
             { label: qsTr("Rename Place…"), action: "app:rename-place" },
+            { label: qsTr("Copy Weather Summary"), action: "app:copy-summary" },
             { label: qsTr("Remove Place…"), action: "app:remove-place" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
@@ -43,6 +44,8 @@ GlassWindow {
             Weather.movePlaceBy(Weather.selectedIndex, 1)
         else if (actionId === "rename-place" && win.place)
             win.requestRenamePlace(Weather.selectedIndex)
+        else if (actionId === "copy-summary")
+            win.copySummary()
         else if (actionId === "remove-place" && win.place)
             win.requestRemovePlace(Weather.selectedIndex)
         else if (actionId === "celsius") Weather.fahrenheit = false
@@ -72,6 +75,18 @@ GlassWindow {
         if (!p) return ""
         return p.nickname && p.nickname.length > 0 ? p.nickname : p.name
     }
+    // Copy Weather Summary feedback (toolbar button, File menu and
+    // Ctrl+Shift+C all land here; Ctrl+C stays with text fields).
+    property string copyNote: ""
+    function copySummary() {
+        win.copyNote = Weather.copySummary(Weather.selectedIndex)
+            ? qsTr("Weather summary copied for %1")
+                  .arg(win.place ? win.displayName(win.place) : "")
+            : qsTr("No forecast to copy yet for this place")
+        copyNoteTimer.restart()
+    }
+    Timer { id: copyNoteTimer; interval: 2600
+            onTriggered: win.copyNote = "" }
     property int pendingRename: -1
     function requestRenamePlace(index) {
         if (index < 0 || index >= Weather.places.length) return
@@ -434,6 +449,11 @@ GlassWindow {
                     enabled: !Weather.locating
                     onClicked: Weather.useCurrentLocation() } }
             GlassGroup {
+                GlassIconButton { icon: "copy"
+                    label: qsTr("Copy Weather Summary")
+                    enabled: win.hasData
+                    onClicked: win.copySummary() } }
+            GlassGroup {
                 GlassIconButton { icon: "refresh"
                     label: Weather.busy ? qsTr("Updating") : qsTr("Refresh")
                     enabled: !Weather.busy
@@ -448,6 +468,9 @@ GlassWindow {
                enabled: Weather.selectedIndex >= 0
                         && Weather.selectedIndex < Weather.places.length - 1
                onActivated: Weather.movePlaceBy(Weather.selectedIndex, 1) }
+    Shortcut { sequence: "Ctrl+Shift+C"
+               enabled: win.hasData
+               onActivated: win.copySummary() }
     Shortcut { sequence: "Escape"
                enabled: win.searchOpen && !removeAlert.shown
                onActivated: { sideSearchField.text = ""
@@ -455,6 +478,21 @@ GlassWindow {
     // Click-away layer for the search dropdown.
     MouseArea { anchors.fill: parent; z: 15; visible: win.searchOpen
                 onClicked: win.searchOpen = false }
+
+    // Transient copy feedback pill (never blocks clicks).
+    GlassPanel { z: 30; radius: 14; color: Theme.glassStrong
+                 visible: opacity > 0.01
+                 opacity: win.copyNote.length > 0 ? 1 : 0
+                 Behavior on opacity { NumberAnimation {
+                     duration: Theme.fadeMs } }
+                 anchors.bottom: parent.bottom; anchors.bottomMargin: 22
+                 anchors.horizontalCenter: parent.horizontalCenter
+                 anchors.horizontalCenterOffset: Theme.sidebarWidth / 2
+                 width: copyNoteText.implicitWidth + 32; height: 38
+        Text { id: copyNoteText; anchors.centerIn: parent
+               text: win.copyNote; color: Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize
+               font.weight: Font.DemiBold } }
 
     // ---- Search suggestions ------------------------------------------
     GlassPanel {
