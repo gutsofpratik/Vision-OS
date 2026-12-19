@@ -449,15 +449,14 @@ Window {
     Loader { anchors.fill: parent; z: 99989
         active: win.chromeActive
         sourceComponent: Item {
-            Rectangle { anchors.left: parent.left; anchors.right: parent.right
-                        anchors.top: parent.top; height: 10
+            Rectangle { width: parent.width; height: 10
                         radius: Theme.windowRadius
                         gradient: Gradient { GradientStop { position: 0
                                                 color: Theme.windowShade }
                                              GradientStop { position: 1
                                                 color: "transparent" } } }
-            Rectangle { anchors.left: parent.left; anchors.right: parent.right
-                        anchors.bottom: parent.bottom; height: 14
+            Rectangle { y: parent.height - 14
+                        width: parent.width; height: 14
                         radius: Theme.windowRadius
                         gradient: Gradient { GradientStop { position: 0
                                                 color: "transparent" }
@@ -471,14 +470,13 @@ Window {
         anchors.fill: parent; z: 9990
         active: win.isFullScreen
         sourceComponent: Item {
-            MouseArea { anchors.top: parent.top; anchors.left: parent.left
-                        anchors.right: parent.right; height: 2
+            MouseArea { width: parent.width; height: 2
                         hoverEnabled: true
                         onEntered: { win.edgeRevealRequested("top")
                                      hint.show(qsTr("Menu bar — Esc or F11 exits full screen")) }
                         onExited: { win.edgeRevealEnded("top"); hint.hide() } }
-            MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
-                        anchors.right: parent.right; height: 2
+            MouseArea { y: parent.height - 2
+                        width: parent.width; height: 2
                         hoverEnabled: true
                         onEntered: { win.edgeRevealRequested("bottom")
                                      hint.show(qsTr("Dock — Esc or F11 exits full screen")) }
@@ -531,10 +529,8 @@ Window {
         // Specular strip: direct rect (Loader+rect was two objects
         // for one strip; invisible under Reduce Transparency).
         Rectangle { visible: Theme.edgesOn
-                    anchors.top: parent.top; anchors.topMargin: 1
-                    anchors.left: parent.left; anchors.right: parent.right
-                    anchors.leftMargin: Theme.specularInset
-                    anchors.rightMargin: Theme.specularInset
+                    x: Theme.specularInset; y: 1
+                    width: parent.width - Theme.specularInset * 2
                     height: 1; radius: 0.5; color: Theme.specular }
         Row { id: controlsRow; anchors.centerIn: parent; spacing: 2
             Repeater {
@@ -582,9 +578,7 @@ Window {
 
     // --- Titlebar drag (under toolbar content: empty space only) -------
     MouseArea {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
+        width: parent.width
         height: win.toolbarHeight
         z: -2
         acceptedButtons: Qt.LeftButton

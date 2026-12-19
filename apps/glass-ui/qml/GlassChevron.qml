@@ -22,7 +22,7 @@ Item {
     Component.onCompleted: chev._rot.jumpTo(chev.expanded ? 90 : 0)
     GlassIcon {
         id: glyph
-        anchors.fill: parent
+        width: chev.width; height: chev.height
         name: "chevron-right"
         color: chev.color
         // Declarative: was a JS onValueChanged handler per frame.

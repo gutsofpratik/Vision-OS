@@ -268,17 +268,16 @@ Item {
                     // hidden part carries no text/icon name.
                     Rectangle { // separator
                         visible: row._sep
-                        anchors.left: parent.left; anchors.right: parent.right
-                        anchors.leftMargin: 12; anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
+                        x: 12; y: (parent.height - 1) / 2
+                        width: parent.width - 24
                         height: 1; color: Theme.hairline
                     }
                     Rectangle { // hover / keyboard highlight: only the
                         // current row's rect is visible at all (every
                         // row used to render a transparent rect).
                         visible: row.enabledRow && row._current
-                        anchors.fill: parent
-                        anchors.leftMargin: 5; anchors.rightMargin: 5
+                        x: 5; width: parent.width - 10
+                        height: parent.height
                         radius: 6
                         color: Theme.accent
                     }

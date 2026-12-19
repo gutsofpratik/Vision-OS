@@ -39,10 +39,10 @@ Rectangle {
                 GradientStop { position: 1.0
                     color: Theme.glassShadeBottom }
             }
-            Rectangle { anchors.top: parent.top
-                anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: root._rimInset
-                anchors.rightMargin: root._rimInset
+            // Rim strips as x/y/width: six anchor lines each
+            // re-evaluated on every panel resize for inset math.
+            Rectangle { x: root._rimInset; y: 0
+                width: parent.width - root._rimInset * 2
                 height: Theme.hairlineWidth
                 z: 999
                 gradient: Gradient {
@@ -52,10 +52,9 @@ Rectangle {
                     GradientStop { position: 0.82; color: Theme.specular }
                     GradientStop { position: 1.0; color: "transparent" }
                 } }
-            Rectangle { anchors.bottom: parent.bottom
-                anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: root._rimInset
-                anchors.rightMargin: root._rimInset
+            Rectangle { x: root._rimInset
+                y: parent.height - Theme.hairlineWidth
+                width: parent.width - root._rimInset * 2
                 height: Theme.hairlineWidth
                 z: 999
                 gradient: Gradient {

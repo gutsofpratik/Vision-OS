@@ -53,14 +53,20 @@ GlassPreferences::~GlassPreferences() { if (m_dirtyKeys) writeNow(); }
 // the last change; changed() still emits immediately for live repaint.
 void GlassPreferences::save(quint32 keyBit) {
     m_dirtyKeys |= keyBit;
-    switch (keyBit) {
-    case 1: emit darkChanged(); break;
-    case 2: emit accentChanged(); break;
-    case 4: emit glassAlphaChanged(); break;
-    case 8: emit reduceTransparencyChanged(); break;
-    case 16: emit reduceMotionChanged(); break;
-    case 32: emit increaseContrastChanged(); break;
-    default: break;
+    // Signal dispatch table: glassAlpha setters fire per slider
+    // tick and re-ran the switch each time.
+    static constexpr void (GlassPreferences::*kSignals[])() = {
+        &GlassPreferences::darkChanged,
+        &GlassPreferences::accentChanged,
+        &GlassPreferences::glassAlphaChanged,
+        &GlassPreferences::reduceTransparencyChanged,
+        &GlassPreferences::reduceMotionChanged,
+        &GlassPreferences::increaseContrastChanged,
+    };
+    if (keyBit) {
+        const int idx = __builtin_ctz(keyBit);
+        if (idx < 6)
+            emit (this->*kSignals[idx])();
     }
     emit changed();
     if (!m_saveTimer) {

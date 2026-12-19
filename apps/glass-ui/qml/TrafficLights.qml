@@ -121,7 +121,7 @@ Row {
             // Focus ring + glyph direct, visible gated: the
             // Loaders destroyed/recreated both on every cluster
             // hover enter/leave and focus flip, per disc.
-            Rectangle { anchors.fill: parent; anchors.margins: -3
+            Rectangle { x: -3; y: -3; width: 18; height: 18
                         visible: dot.activeFocus && dot.dotEnabled
                         radius: 9; color: "transparent"
                         border.width: 2; border.color: Theme.accent }
@@ -185,7 +185,7 @@ Row {
                 event.accepted = true
             }
         }
-        Rectangle { anchors.fill: parent; anchors.margins: -3
+        Rectangle { x: -3; y: -3; width: 18; height: 18
                     visible: fsDot.activeFocus && root.fullScreenEnabled
                     radius: 9; color: "transparent"
                     border.width: 2; border.color: Theme.accent }

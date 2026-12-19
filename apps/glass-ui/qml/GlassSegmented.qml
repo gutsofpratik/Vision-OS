@@ -282,8 +282,8 @@ Rectangle {
     }
     Row {
         id: segRow
-        anchors.fill: parent
-        anchors.margins: 4
+        x: 4; y: 4
+        width: parent.width - 8; height: parent.height - 8
         spacing: 0
         Repeater {
             id: segRepeater
@@ -328,8 +328,8 @@ Rectangle {
     // Focus ring direct (SidebarItem precedent): Loader creation
     // on focus added a frame of latency to keyboard navigation.
     Rectangle {
-        anchors.fill: parent
-        anchors.margins: -3
+        x: -3; y: -3
+        width: parent.width + 6; height: parent.height + 6
         visible: seg.activeFocus && seg.enabled
         radius: Theme.radiusCapsule + 3
         color: "transparent"

@@ -160,7 +160,7 @@ Item {
 
     // Track + fill (fill ends at thumb centre, radius-capped).
     Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
+        y: (slider.height - height) / 2
         x: 10
         width: slider._trackW
         height: 6
@@ -168,7 +168,7 @@ Item {
         color: Theme.off
     }
     Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
+        y: (slider.height - height) / 2
         x: 10
         width: Math.max(6, slider._thumbCentre - 10)
         height: 6
@@ -207,7 +207,7 @@ Item {
         color: "white"
         border.width: 1
         border.color: Theme.hairline
-        anchors.verticalCenter: parent.verticalCenter
+        y: (slider.height - height) / 2
         x: slider._thumbCentre - 10
         scale: slider._thumbScale.value
         transformOrigin: Item.Center
@@ -245,8 +245,8 @@ Item {
     // Focus ring direct (SidebarItem precedent): Loader creation
     // on focus added a frame of latency to keyboard navigation.
     Rectangle {
-        anchors.fill: parent
-        anchors.margins: -3
+        x: -3; y: -3
+        width: parent.width + 6; height: parent.height + 6
         visible: slider.activeFocus && slider.enabled
         radius: 17
         color: "transparent"

@@ -68,6 +68,10 @@ void GlassAppMenu::resignFocused(const QString& appId) {
                 // construction, no duplicate Clear, and a stale
                 // resign cannot clear the current app's menus
     m_published = false;
+    // Clear identity: onShellAction matched the resigned appId
+    // forever, and appId/appName properties stayed stale.
+    m_appId.clear(); m_appName.clear();
+    emit changed();
     QDBusInterface* s = shell();
     if (s->isValid())
         s->asyncCall(kClearFocused, appId);

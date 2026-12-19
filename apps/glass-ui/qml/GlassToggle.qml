@@ -83,7 +83,7 @@ Rectangle {
         color: "white"
         border.width: 1
         border.color: Theme.hairline
-        anchors.verticalCenter: parent.verticalCenter
+        y: (toggle.height - height) / 2
         x: 3 + toggle._pos * toggle._travel
     }
     // Focus ring: instant, outside the track, never animated in.
@@ -92,8 +92,8 @@ Rectangle {
     // on focus added a frame of latency (SidebarItem precedent).
     Rectangle {
         visible: toggle.activeFocus && toggle.enabled
-        anchors.fill: parent
-        anchors.margins: -3
+        x: -3; y: -3
+        width: parent.width + 6; height: parent.height + 6
         radius: 16
         color: "transparent"
         border.width: 2

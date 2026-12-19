@@ -51,25 +51,25 @@ Item {
     // row -- Settings lists carry hundreds of these). With detail,
     // the pair centres as a block: label sits 8px above centre,
     // detail 8px below, matching the old Column spacing:1 layout.
-    Text { anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
-           anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
-           anchors.verticalCenter: parent.verticalCenter
-           anchors.verticalCenterOffset: root._hasDetail ? -8 : 0
+    // x/y/width, not five anchors per text in hundred-row lists.
+    Text { x: Theme.rowInset
+           width: controlSlot.x - Theme.rowInset - Theme.space12
+           y: (root.height - height) / 2 + (root._hasDetail ? -8 : 0)
            text: root.label; color: Theme.text; font.family: Theme.font
            font.pixelSize: Theme.fontSize; elide: Text.ElideRight }
     // Detail direct, visible+text gated: Loader+Text was two
     // objects in every one of hundreds of Settings rows; a hidden
     // detail carries no text, so no layout/elide work.
     Text { visible: root._hasDetail
-        anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
-        anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
-        anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: 8
+        x: Theme.rowInset
+        width: controlSlot.x - Theme.rowInset - Theme.space12
+        y: (root.height - height) / 2 + 8
         text: root._hasDetail ? root.detail : ""; color: Theme.muted
         font.family: Theme.font; font.pixelSize: Theme.subhead
         elide: Text.ElideRight }
-    Row { id: controlSlot; anchors.right: parent.right; anchors.rightMargin: Theme.rowInset
-          anchors.verticalCenter: parent.verticalCenter; spacing: 8 }
+    Row { id: controlSlot
+          x: root.width - width - Theme.rowInset
+          y: (root.height - height) / 2; spacing: 8 }
     // Separator: direct rect (most rows show it; Loader+rect was
     // two objects per row in hundred-row Settings lists).
     Rectangle { visible: !root.last

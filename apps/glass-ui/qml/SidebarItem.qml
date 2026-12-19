@@ -65,31 +65,30 @@ Rectangle {
     }
     // Focus ring direct rect: Loader creation on focus added a
     // frame of latency to keyboard navigation for one rectangle.
-    Rectangle { anchors.fill: parent; visible: root.activeFocus
+    Rectangle { width: parent.width; height: parent.height
+                visible: root.activeFocus
                 radius: root.radius; color: "transparent"
                 border.width: 2; border.color: Theme.accent }
     // Icon direct, visible+name gated: most rows HAVE an icon, so
     // the Loader was an extra object per row; icon-less rows gate
     // the name to "" so no SVG resolves/decodes for them.
     GlassIcon { visible: root._hasIcon
-        anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
-        anchors.verticalCenter: parent.verticalCenter
+        x: Theme.sidebarPad
+        y: (root.height - Theme.sidebarGlyph) / 2
         width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
         name: root._hasIcon ? root.icon : ""
         weight: root.selected ? "fill" : "bold"
         color: root.selected ? Theme.text : Theme.muted }
-    Text { anchors.left: parent.left
-           anchors.leftMargin: root._hasIcon ? Theme.sidebarLabelX : Theme.space10
-           anchors.right: parent.right
+    Text { x: root._hasIcon ? Theme.sidebarLabelX : Theme.space10
            // Reserve exactly the badge's width (+gap) when present;
            // the old fixed 28px elided labels early with no badge
            // and let a long badge overlap the label.
-           anchors.rightMargin: root._hasBadge
+           width: root.width - x - (root._hasBadge
                                 ? badgeText.width
                                   + Theme.space10 + Theme.space8
-                                : Theme.space10
+                                : Theme.space10)
            elide: Text.ElideRight
-           anchors.verticalCenter: parent.verticalCenter
+           y: (root.height - height) / 2
            text: root.label; color: Theme.text; font.family: Theme.font
            font.pixelSize: Theme.fontSize
            font.weight: root.selected ? Font.DemiBold : Font.Normal }
@@ -97,9 +96,8 @@ Rectangle {
     // objects per row; a hidden badge carries no text, so no
     // layout/elide work either.
     Text { id: badgeText; visible: root._hasBadge
-        anchors.right: parent.right
-        anchors.rightMargin: Theme.space10
-        anchors.verticalCenter: parent.verticalCenter
+        x: root.width - width - Theme.space10
+        y: (root.height - height) / 2
         width: Math.min(implicitWidth, 64); elide: Text.ElideRight
         horizontalAlignment: Text.AlignRight
         text: root._hasBadge ? root.badge : ""

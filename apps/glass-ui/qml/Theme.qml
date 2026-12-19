@@ -84,6 +84,11 @@ QtObject {
     readonly property real _ga10: glassAlpha * 0.10
     readonly property real _ga20: glassAlpha * 0.20
     readonly property real _ga40: glassAlpha * 0.40
+    readonly property real _ga22: glassAlpha * 0.22
+    readonly property real _ga26: glassAlpha * 0.26
+    readonly property real _ga28: glassAlpha * 0.28
+    readonly property real _ga30: glassAlpha * 0.30
+    readonly property real _ga60: glassAlpha * 0.60
     // Shared solid fills: glass/glassStrong and capsule/grouped
     // each recomputed the identical solid colour per flip.
     readonly property color _solidPanel: dark ? "#232323" : "#f2f2f5"
@@ -93,10 +98,10 @@ QtObject {
     // alpha, colour comes from wallpaper behind, not own tint.
     readonly property color glass: solidGlass ? _solidPanel
         : Qt.rgba(1, 1, 1, dark ? 0.06 + _ga20
-                                 : 0.16 + glassAlpha * 0.22)
+                                 : 0.16 + _ga22)
     readonly property color glassStrong: solidGlass ? _solidPanel
-        : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.26
-                                 : 0.26 + glassAlpha * 0.30)
+        : Qt.rgba(1, 1, 1, dark ? 0.10 + _ga26
+                                 : 0.26 + _ga30)
     readonly property color hairline: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45))
         : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.16) // shell mirror
@@ -118,7 +123,7 @@ QtObject {
         : Qt.rgba(dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, Math.max(0.4, bodyAlpha - 0.14))
     readonly property color toolbarGlass: "transparent"
     readonly property color sidebarGlass: solidGlass ? windowBody
-        : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.22 : 0.24 + glassAlpha * 0.28)
+        : Qt.rgba(1, 1, 1, dark ? 0.10 + _ga22 : 0.24 + _ga28)
     readonly property color contentGlass: solidGlass ? windowBody
         : Qt.rgba(dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, Math.min(0.92, bodyAlpha + 0.10))
     // Capsules are the app-side card step: same slider coherence as
@@ -130,7 +135,7 @@ QtObject {
     readonly property color capsuleHover: solidGlass
         ? (dark ? Qt.rgba(0.22,0.22,0.22,1) : Qt.rgba(0.90,0.90,0.91,1))
         : Qt.rgba(1,1,1, dark ? 0.18 + _ga40
-                              : 0.46 + glassAlpha * 0.60)
+                              : 0.46 + _ga60)
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
     // Reduce Transparency flattens all of them (opaque panel).
@@ -191,7 +196,7 @@ QtObject {
     readonly property color backdrop: Qt.rgba(0, 0, 0, 0.34)
     readonly property color segmentedPill: solidGlass
         ? (dark ? Qt.rgba(0.30,0.30,0.30,1) : "white")
-        : dark ? Qt.rgba(1,1,1,0.16 + glassAlpha * 0.30) : "white"
+        : dark ? Qt.rgba(1,1,1,0.16 + _ga30) : "white"
     readonly property color segmentedPillDisabled: dark ? Qt.rgba(1,1,1,0.10)
                                                          : Qt.rgba(1,1,1,0.55)
     readonly property color windowSheen: !edgesOn ? "transparent"

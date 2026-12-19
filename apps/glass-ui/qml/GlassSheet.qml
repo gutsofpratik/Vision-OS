@@ -88,9 +88,7 @@ Item {
         // Square off the top corners so the sheet reads as attached to
         // the toolbar, not floating: cover strip in panel colour.
         Rectangle { visible: root._alive
-                    anchors.top: parent.top; anchors.topMargin: 1
-                    anchors.left: parent.left; anchors.leftMargin: 1
-                    anchors.right: parent.right; anchors.rightMargin: 1
+                    x: 1; y: 1; width: parent.width - 2
                     height: 12; color: root.panelColor }
         Column {
             anchors.fill: parent; anchors.margins: 20; spacing: 12
