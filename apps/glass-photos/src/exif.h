@@ -22,6 +22,7 @@
 //   flash         "Fired" / "Did not fire"
 //   orientation   "Rotated 90° CW" etc. (only when not normal)
 //   location      "19.07600° N, 72.87770° E" (GPS IFD, when present)
+//   latitude/longitude  signed decimal degrees (same GPS fix)
 //   altitude      "12 m" (GPS altitude, when present)
 // An empty map means: no readable EXIF camera details in this file.
 namespace GlassExif {
