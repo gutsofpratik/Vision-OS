@@ -219,6 +219,12 @@ QVariantMap parseTiff(const QByteArray& payload) {
             out[QStringLiteral("location")] = QStringLiteral("%1° %2, %3° %4")
                 .arg(QString::number(la, 'f', 5), latRef,
                      QString::number(lo, 'f', 5), lonRef);
+            // Signed decimals for the Map places grouping; the
+            // display string above stays the inspector's.
+            out[QStringLiteral("latitude")] =
+                latRef == QLatin1String("S") ? -la : la;
+            out[QStringLiteral("longitude")] =
+                lonRef == QLatin1String("W") ? -lo : lo;
         }
         const QList<double> alt = t.rationals(gps, 0x0006);
         if (!alt.isEmpty()) {
