@@ -151,6 +151,11 @@ jobs:
           fi
           printf '%s\n' $SHIPPED | grep -vx glass-ui \
             | xargs -P 2 -n 1 bash -c 'build_one "$@"' _
+          # Parallel LTO+zstd-19 builds flake on runner memory (a
+          # different app each run); retry failures once, serially.
+          for name in $SHIPPED; do
+            [ "$(cat "/tmp/build-status/$name" 2>/dev/null)" = ok ] || { echo "retry serial: $name"; build_one "$name"; }
+          done
           for name in $SHIPPED; do
             st=$(cat "/tmp/build-status/$name" 2>/dev/null || echo lost)
             if [ "$st" = ok ]; then built=$((built+1)); echo "ok $name";
