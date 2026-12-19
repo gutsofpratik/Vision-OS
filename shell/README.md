@@ -9,9 +9,15 @@ The 2026-12-18 shell deepening (search grammar, launcher icons, brightness,
 PAM lock) is **structural-lint only so far — not compiled, not booted**;
 the next Arch build + QEMU boot is its proof gate.
 
-Surfaces (layer-shell Windows configured in `src/main.cpp` by objectName):
-menu bar (28px, exclusive zone, clock, battery only if present, Search/
-Controls), Dock (fixed plate, icons magnify upward, separator before
+Surfaces (layer-shell Windows configured in `src/main.cpp` by objectName;
+keyboard policy in `src/surfaces.h`): menu bar and Dock take keyboard
+focus only while a menu/context menu is open (arrows/Return/Enter/Escape
+work, focus-loss closes, idle keys stay with the app — they were
+previously `KeyboardInteractivityNone`, so the QML menu keyboard flow
+could never receive a key), wallpaper/banners never, lock exclusive,
+panels on demand. Menu bar (28px, exclusive zone, clock, battery only
+if present, Search/Controls), Dock (fixed plate, icons magnify upward,
+separator before
 Downloads/Trash, real apps from XDG desktop entries; Downloads opens
 the Downloads folder and Trash opens `trash://` in Files — both real
 locations, never Files home; Trash shows empty/full from
@@ -104,6 +110,7 @@ Weather widget (Dec 19, 2026): the placeholder card now reads
 places.json (v1 array and v2 object formats, selected index
 clamped, nickname shown). No place / no forecast yet keeps the
 honest empty state with distinct wording; refreshes on panel
-open and every 10 s while open. Consumer harness: 114 checks
-(5 weather). Shell build + offscreen smoke verified; qmllint
+open and every 10 s while open. Consumer harness: 126 checks
+(5 weather, 12 surface-keyboard policy). Shell build +
+offscreen smoke verified; qmllint
 7 pre-existing warnings, none in the weather card.
