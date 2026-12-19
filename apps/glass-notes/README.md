@@ -114,7 +114,8 @@ are the pre-existing QVariantMap `.ok` class), offscreen
 screenshot with seeded tags in a throwaway HOME (local Qt 6.4
 needed the pre-existing `TextEdit.lineHeight` dropped for that
 run only — that property is newer-Qt and untouched in tree).
-Still missing: tag colours. (Smart folders landed below; body
+Still missing: tag colours (landed below). (Smart folders
+landed below; body
 hashtags below that.)
 
 Smart folders (Dec 19, 2026, Task C): saved searches, closing the
@@ -147,7 +148,7 @@ lacks the QtQuick.Dialogs/GlassNotes import paths), offscreen
 screenshots of the smart view + editor sheet with seeded data in
 a throwaway HOME (QA copy only: pre-existing `TextEdit.lineHeight`
 dropped for local Qt 6.4 and a stub QtQuick.Dialogs, neither in
-tree). Still missing: tag colours, smart-folder
+tree). Still missing: smart-folder
 deletion does not propagate through folder sync.
 
 Body hashtags (Dec 19, 2026): a `#name` typed in an unlocked
@@ -177,4 +178,35 @@ removed and the note is next saved/loaded. Export is unchanged
 (the hashtag line lists each tag once; the body's own hashtag
 stays body text). Verified: tests/run-tag-test.sh 70/70 PASS
 (28 new body-hashtag checks), tests/run-smart-test.sh ALL PASS
-(51 checks). Still missing: tag colours.
+(51 checks). Still missing: tag colours (landed below).
+
+Tag colours (Dec 19, 2026, app-depth chunk C): each tag may carry
+one colour from a fixed 8-colour Finder-grammar palette (red,
+orange, yellow, green, blue, purple, pink, gray). Hovering a
+sidebar tag row (or right-clicking it) opens a swatch row under
+the tag -- ring marks the current colour, x clears it -- and the
+colour shows on the sidebar tag icon, the note's tag chips (dot +
+label), suggestion chips, and each hashtag in the note-list card.
+Stored in `tagcolors.json` as `[{tag, color, updated}]` (palette
+name, hex derived; empty color is an explicit clear kept as an
+entry so folder sync can propagate it). Folder sync union-merges
+`tagcolors.json` by tag name, newer `updated` wins, invalid remote
+entries drop, a corrupt remote file is reported and left
+untouched. Renaming a tag moves its colour (merging onto an
+already-coloured tag keeps the target's), deleting a tag clears
+it, and a colour whose tag has no notes is hidden until the tag
+returns. Colours are metadata like tags: visible on a locked
+note, never in the ciphertext; export is unchanged (plain hashtag
+line). QA state: `GLASS_NOTES_STATE=tagcolors` opens the first
+tag's palette. Verified: tests/run-tag-test.sh 89/89 PASS (19 new
+colour checks), tests/run-smart-test.sh ALL PASS (52 checks),
+full app CMake build, qmllint same warning classes as HEAD (+3
+unqualified-access from the new Notes calls, the pre-existing
+unresolved-import class), offscreen screenshot with seeded
+coloured tags (QA copy only: pre-existing `TextEdit.lineHeight`
+dropped for local Qt 6.4, not in tree; palette overflow caught
+and fixed from that screenshot). Still missing: custom colours
+beyond the fixed palette, colour-based smart-folder rules, and a
+future-dated remote colour entry wins over a later local clear
+until its timestamp passes (same newer-wins clock assumption as
+smart folders).
