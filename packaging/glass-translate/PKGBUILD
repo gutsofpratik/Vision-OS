@@ -8,6 +8,7 @@ arch=('x86_64')
 url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+optdepends=('speech-dispatcher: Listen spoken output' 'espeak-ng: Listen spoken output')
 makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
