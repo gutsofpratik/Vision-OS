@@ -2,12 +2,13 @@
 # Build on Arch:  cd packaging/glass-browser && makepkg -f   (glass-ui first)
 pkgname=glass-browser
 pkgver=0.1.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Vision OS Browser: Bookmarks, history and web search"
 arch=('x86_64')
 url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
-depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative'
+         'xdg-utils')  # openUrl: open address in default browser
 makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
