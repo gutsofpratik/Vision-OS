@@ -925,7 +925,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         shader->setUniform("tintColor", tintColor);
         shader->setUniform("lightAngleRad", m_lightAngleRad);
         shader->setUniform("specularStrength",
-                           params.displaced ? 0.9f : 0.0f);
+                           params.displaced ? 0.8f : 0.0f); // Clear specular, never blown
         shader->setUniform("dispersionPx",
                            params.dispersionPx * float(scale));
         shader->setUniform("ditherAmount", 1.0f);

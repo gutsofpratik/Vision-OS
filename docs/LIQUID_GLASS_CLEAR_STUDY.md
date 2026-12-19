@@ -70,3 +70,12 @@ reconfigure, write-on-change only. Glass-ui gains Increase
 Contrast (solid glass, stronger rims/hairline/muted, mirroring
 shell) fed from the same shared-store key via Prefs into every
 app. VM verdict owed (slider drag -> Dock/CC tint live).
+Batch Dec 19 (next): compositor Clear refinement -- menu/
+menubar/foreign-window tint 0.12-0.16 -> 0.10 with saturation
+1.30-1.32 (wallpaper colour carries menus too, legibility from
+blur+halo), capsule tint 0.06; shader saturation cap aligned to
+host 1.40, inner shadow softened (0.10/6px -> 0.06/8px, no dark
+band under Clear pills), specular arc wider/softer (cap 0.75,
+host strength 0.8, fresnel 0.20); LowPower frost caps saturation
+1.25, Increase Contrast caps 1.15; lock clock light tint neutral
+grey (was blue). VM/video verdict owed.

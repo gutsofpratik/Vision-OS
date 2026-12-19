@@ -457,7 +457,7 @@ Window {
                    Accessible.name: text
                    horizontalAlignment: Text.AlignHCenter
                    color: win.reduceTransparency ? win.ink
-                        : win.light ? Qt.rgba(0.10,0.12,0.24,0.16)
+                        : win.light ? Qt.rgba(0.12,0.12,0.13,0.16) // neutral, wallpaper is colour
                                     : Qt.rgba(1,1,1,0.10)
                    style: Text.Outline
                    styleColor: Qt.rgba(1,1,1, win.light ? 0.72 : 0.58)

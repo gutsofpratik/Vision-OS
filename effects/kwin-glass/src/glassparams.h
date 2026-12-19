@@ -42,10 +42,10 @@ inline GlassParams presetFor(SurfaceKind kind)
     case SurfaceKind::Dock:
         return {12.0f, 10.0f, 3.0f, 1.35f, 0.05f, 0.8f, true}; // Clear Dock: wallpaper colour, near-zero tint
     case SurfaceKind::ToolbarCapsule:
-        return {8.0f, 7.5f, 2.0f, 1.32f, 0.07f, 0.6f, true};
+        return {8.0f, 7.5f, 2.0f, 1.32f, 0.06f, 0.6f, true}; // Clear capsule
     case SurfaceKind::Menu:
         // Legibility beats lens at 13px: higher tint, gentler shift.
-        return {8.0f, 7.0f, 4.0f, 1.30f, 0.12f, 0.5f, true};
+        return {8.0f, 7.0f, 4.0f, 1.32f, 0.10f, 0.5f, true};
     case SurfaceKind::Search:
     case SurfaceKind::ControlCentre:
         // Exclusive surfaces: never both displaced at once (perf budget).
@@ -57,7 +57,7 @@ inline GlassParams presetFor(SurfaceKind kind)
         // text on wallpaper). Effect bails while height <= 40; when a
         // dropdown expands the surface these Menu-like values apply to
         // the published menu rects only.
-        return {8.0f, 7.0f, 4.0f, 1.30f, 0.12f, 0.5f, true};
+        return {8.0f, 7.0f, 4.0f, 1.32f, 0.10f, 0.5f, true};
     case SurfaceKind::Launcher:
     case SurfaceKind::Overlay:
         return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true}; // Clear overlay
@@ -66,7 +66,7 @@ inline GlassParams presetFor(SurfaceKind kind)
         // radius/SDF/light metadata — so third parties get honest plain
         // blur until/unless a private Glass protocol exists. Never fake
         // refraction we cannot shape correctly.
-        return {0.0f, 0.0f, 12.0f, 1.24f, 0.16f, 0.0f, false};
+        return {0.0f, 0.0f, 12.0f, 1.30f, 0.10f, 0.0f, false}; // Clear frost, wallpaper colour
     }
     return presetFor(SurfaceKind::GenericWindow);
 }
@@ -92,15 +92,18 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
         p.displaced = false;
         p.rimShiftPx = 0.0f;
         p.blurPx = std::max(p.blurPx, 12.0f);
+        p.saturation = std::min(p.saturation, 1.25f); // frosted, not vivid
     }
     if (o.increaseContrast) {
         p.tintStrength = std::min(1.0f, p.tintStrength + 0.25f);
+        p.saturation = std::min(p.saturation, 1.15f); // legibility over colour
     }
     // Hard caps from the study, whatever the caller asked for.
     p.dispersionPx = std::clamp(p.dispersionPx, 0.0f, 1.0f);
     p.bezelPx = std::clamp(p.bezelPx, 0.0f, 12.0f);
     p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 10.0f);
     p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
+    p.tintStrength = std::clamp(p.tintStrength, 0.0f, 1.0f);
     return p;
 }
 

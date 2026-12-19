@@ -89,7 +89,7 @@ void main()
     float radius = clamp(cornerRadiusPx, 0.0, minHalf);
     float bezel = clamp(bezelPx, 1.0, max(minHalf, 1.0));
     float rimShift = clamp(rimShiftPx, 0.0, bezel);
-    float saturation = clamp(glassSaturation, 0.0, 2.0);
+    float saturation = clamp(glassSaturation, 0.0, 1.40); // study cap, matches host
     float tintA = clamp(tintColor.a, 0.0, 1.0);
     float specStrength = clamp(specularStrength, 0.0, 1.0);
     float dispersion = clamp(dispersionPx, 0.0, 1.0);
@@ -157,22 +157,22 @@ void main()
     col = mix(col, clamp(tintColor.rgb, 0.0, 1.0), tintA);
 
     // Inner shadow: soft darkening just inside the rim sells thickness.
-    float innerShadow = (1.0 - smoothstep(0.0, 6.0, inset)) * 0.10;
+    float innerShadow = (1.0 - smoothstep(0.0, 8.0, inset)) * 0.06; // Clear: soft, no dark band
     col *= 1.0 - innerShadow;
 
     // Specular: one arc where the rim normal faces the light, plus a
     // 35% counter-arc opposite. Band sits on the rim (inset ~1.5px).
     vec2 lightDir = vec2(cos(lightAngleRad), sin(lightAngleRad));
-    float rimBand = (1.0 - smoothstep(1.5, 3.5, inset))
+    float rimBand = (1.0 - smoothstep(1.5, 4.5, inset))
                   * smoothstep(0.0, 1.0, inset);
     float facing = pow(max(dot(normal, lightDir), 0.0), 3.0);
     float counter = pow(max(dot(normal, -lightDir), 0.0), 3.0) * 0.35;
     // Fresnel-ish boost at the very edge of the bezel.
-    float fresnel = pow(t, 3.0) * 0.25;
+    float fresnel = pow(t, 3.0) * 0.20;
     // Cap the combined arc so specular can never blow past white
     // before the final clamp (facing+counter+fresnel peaks > 1).
     float specular = min(rimBand * (facing + counter + fresnel)
-                         * specStrength, 0.85);
+                         * specStrength, 0.75);
     col += vec3(1.0) * specular;
 
     // Dither last, ~1/255, before masking.
