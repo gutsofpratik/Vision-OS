@@ -843,11 +843,13 @@ Window {
         visible: FocusedApp.canBack || FocusedApp.canUndo
         anchors.left: titleRow.right; anchors.leftMargin: 10
         anchors.top: parent.top; anchors.topMargin: 3
-        width: customRow.implicitWidth + 18; height: 22; radius: 11
+        width: customRow.implicitWidth + 10; height: 22; radius: 11
         color: Theme.card; border.color: Theme.hairline; border.width: 1
-        Row { id: customRow; anchors.centerIn: parent; spacing: 12
-            Text { text: "‹"; font.pixelSize: 16
-                   color: FocusedApp.canBack ? Theme.text : Theme.muted
+        Row { id: customRow; anchors.centerIn: parent; spacing: 2
+            Item { width: 24; height: 22
+                   SystemIcon { anchors.centerIn: parent; name: "chevron-left"
+                       width: 15; height: 15
+                       color: FocusedApp.canBack ? Theme.text : Theme.muted }
                    Accessible.role: Accessible.Button
                    Accessible.name: "Back"
                    Accessible.onPressAction:
@@ -858,8 +860,10 @@ Window {
                        onDwellActivated:
                            FocusedApp.invokeAction("app:back", -1)
                        onClicked: FocusedApp.invokeAction("app:back", -1) } }
-            Text { text: "↶"; font.pixelSize: Theme.fontSize
-                   color: FocusedApp.canUndo ? Theme.text : Theme.muted
+            Item { width: 24; height: 22
+                   SystemIcon { anchors.centerIn: parent; name: "undo"
+                       width: 15; height: 15
+                       color: FocusedApp.canUndo ? Theme.text : Theme.muted }
                    Accessible.role: Accessible.Button
                    Accessible.name: "Undo"
                    Accessible.onPressAction:
@@ -870,8 +874,10 @@ Window {
                        onDwellActivated:
                            FocusedApp.invokeAction("app:undo", -1)
                        onClicked: FocusedApp.invokeAction("app:undo", -1) } }
-            Text { text: "↷"; font.pixelSize: Theme.fontSize
-                   color: FocusedApp.canUndo ? Theme.text : Theme.muted
+            Item { width: 24; height: 22
+                   SystemIcon { anchors.centerIn: parent; name: "redo"
+                       width: 15; height: 15
+                       color: FocusedApp.canUndo ? Theme.text : Theme.muted }
                    Accessible.role: Accessible.Button
                    Accessible.name: "Redo"
                    Accessible.onPressAction:
@@ -1427,14 +1433,14 @@ Window {
                     Rectangle { anchors.centerIn: parent; width: parent.width - 16
                         height: 1; color: Theme.hairline
                         visible: menuItem.modelData.sep === true }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 8
+                    SystemIcon { anchors.left: parent.left; anchors.leftMargin: 7
                            anchors.verticalCenter: parent.verticalCenter
+                           name: "check"; width: 13; height: 13
                            visible: !menuItem.modelData.sep
-                           text: menuItem.modelData.checked ? "✓" : ""
+                                    && menuItem.modelData.checked === true
                            color: win.highlight === menuItem.index
                                   && menuItem.modelData.enabled !== false
-                                  ? "white" : Theme.text
-                           font.family: Theme.font; font.pixelSize: Theme.callout }
+                                  ? "white" : Theme.text }
                     Text { anchors.left: parent.left; anchors.leftMargin: 26
                            anchors.right: parent.right
                            anchors.rightMargin: menuItem.modelData.submenu
@@ -1563,12 +1569,11 @@ Window {
                             parts.push(qsTr("Highlighted"))
                         return parts.join(", ") }
                     Accessible.onPressAction: subItem.activate()
-                    Text { anchors.left: parent.left; anchors.leftMargin: 8
+                    SystemIcon { anchors.left: parent.left; anchors.leftMargin: 7
                            anchors.verticalCenter: parent.verticalCenter
-                           text: subItem.modelData.checked ? "✓" : ""
-                           color: win.subHighlight === subItem.index
-                                  ? "white" : Theme.text
-                           font.family: Theme.font; font.pixelSize: Theme.callout }
+                           name: "check"; width: 13; height: 13
+                           visible: subItem.modelData.checked === true
+                           color: win.subHighlight === subItem.index ? "white" : Theme.text }
                     Text { anchors.left: parent.left; anchors.leftMargin: 26
                            anchors.right: parent.right
                            anchors.rightMargin: 10; elide: Text.ElideRight
