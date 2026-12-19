@@ -543,7 +543,7 @@ Window {
         property real dwellX: 0
         property real dwellY: 0
         NumberAnimation { id: dwellAnim; target: dwellArea
-            property: "dwellProgress"; from: 0; to: 1; duration: 1200
+            property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
             onFinished: { dwellArea.dwellDone = true
                 if (Theme.dwellControl && dwellArea.dwellArmed
                         && !ShellState.locked)
