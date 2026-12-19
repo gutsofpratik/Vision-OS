@@ -43,6 +43,9 @@ class QVideoSink;
 //    (burstDone/burstTotal/burstSaved) is live, cancelBurst() stops
 //    after the frame in flight, and the final status always says
 //    how many of the requested frames actually saved.
+//  * Photo effects (None/Mono/Sepia/Vivid, maths in effects.h)
+//    apply to the saved still on both routes; the live preview
+//    stays unfiltered and the panel says so.
 //  * Video recording is not wired yet; the UI labels that plainly.
 class CameraBackend : public QObject {
     Q_OBJECT
@@ -101,10 +104,13 @@ public:
     // once, then `changed` fires with lastCapture/status when it
     // lands. width/height are a request — the camera may grant
     // another size.
+    // effect: "" / "mono" / "sepia" / "vivid" (unknown = none),
+    // applied to the saved photo; preview is not filtered.
     Q_INVOKABLE void captureStill(const QString& devicePath,
                                   int width = 1280, int height = 720,
                                   bool mirror = false,
-                                  const QString& format = QStringLiteral("jpg"));
+                                  const QString& format = QStringLiteral("jpg"),
+                                  const QString& effect = QString());
     // Capture `count` stills in a row (clamped to 2..30) with the
     // same device/mirror/format rules as captureStill(). burstActive
     // stays true (and `capturing` with it) until the burst finishes,
@@ -113,7 +119,8 @@ public:
     Q_INVOKABLE void captureBurst(const QString& devicePath, int count,
                                   int width = 1280, int height = 720,
                                   bool mirror = false,
-                                  const QString& format = QStringLiteral("jpg"));
+                                  const QString& format = QStringLiteral("jpg"),
+                                  const QString& effect = QString());
     // Stop the running burst after the frame in flight; frames
     // already saved stay in Pictures. No-op when no burst runs.
     Q_INVOKABLE void cancelBurst();
@@ -124,7 +131,8 @@ private:
     struct CaptureResult { QString path; QString status; };
     static CaptureResult doCapture(const QString& devicePath, int width, int height,
                             bool mirror, const QString& format,
-                            const QString& picturesDir);
+                            const QString& picturesDir,
+                            const QString& effect);
     // V4L2 burst: one stream, consecutive frames. Runs on a worker
     // thread; reports each landed frame through `onFrame` (called on
     // that thread — the caller queues it to the UI thread) and polls
@@ -133,6 +141,7 @@ private:
     static BurstResult doCaptureBurst(
         const QString& devicePath, int width, int height, bool mirror,
         const QString& format, const QString& picturesDir, int count,
+        const QString& effect,
         const std::shared_ptr<std::atomic<bool>>& cancel,
         const std::function<void(const QString& savedPath, int attempted)>& onFrame);
     // Qt-route burst chaining: fire the next frame, or close the
@@ -159,6 +168,7 @@ private:
     // Pending QImageCapture save settings (one capture at a time).
     bool m_pendingMirror = false;
     QString m_pendingFormat = QStringLiteral("jpg");
+    QString m_pendingEffect; // "" = no effect
     QString m_pendingSuffix; // burst frame suffix, "" for a still
     // Burst state (both routes). m_burstCancel is shared with the
     // V4L2 worker thread; the Qt route reads it between frames.
