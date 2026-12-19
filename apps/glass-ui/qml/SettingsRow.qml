@@ -9,8 +9,8 @@ Item {
     readonly property bool _hasDetail: root.detail.length > 0
     // Label/detail share one width expr (both re-ran it per resize
     // in hundred-row Settings lists).
-    readonly property real _textW:
-        controlSlot.x - Theme.rowInset - Theme.space12
+    readonly property real _textW: Math.max(0,
+        controlSlot.x - Theme.rowInset - Theme.space12)
     // Arrow nav: Up/Down from a focused control (keys the control
     // does not consume propagate here) moves to the same control
     // slot of the neighbouring row. Rows are not Tab stops.
@@ -27,14 +27,17 @@ Item {
     }
     function _moveRow(dir) {
         if (!root.parent) return
-        // Single pass, no row array alloc per arrow key.
+        // Single pass, no row array alloc per arrow key. Rows
+        // whose control is not focusable (label-only rows) are
+        // skipped, not a dead end for arrow navigation.
         var prev = null, next = null, seenSelf = false
         var kids = root.parent.children
         for (var i = 0; i < kids.length; ++i) {
             var c = kids[i]
             if (!c.isSettingsRow || !c.visible) continue
-            if (c === root) seenSelf = true
-            else if (!seenSelf) prev = c
+            if (c === root) { seenSelf = true; continue }
+            if (!c._firstFocusable(c)) continue
+            if (!seenSelf) prev = c
             else if (!next) { next = c; break }
         }
         var row = dir < 0 ? prev : next

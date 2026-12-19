@@ -21,10 +21,12 @@ Item {
     readonly property bool shown: _shown
     property bool _shown: false
     readonly property bool _hasTitle: root.title.length > 0
-    readonly property real _panelW:
-        Math.max(240, Math.min(root.sheetWidth, root.width - 32))
-    readonly property real _panelH:
-        Math.min(root.sheetHeight, root.height - Theme.toolbarHeight - 24)
+    readonly property real _panelW: Math.max(0,
+        Math.min(Math.max(240, root.sheetWidth),
+                 Math.max(0, root.width - 32)))
+    readonly property real _panelH: Math.max(0,
+        Math.min(root.sheetHeight,
+                 root.height - Theme.toolbarHeight - 24))
     signal cancelled()
     // Shared alive gate: visible, backdrop Loader and the square
     // strip each re-ran shown/opacity per slide frame.
@@ -40,6 +42,8 @@ Item {
         root._shown = true; root.forceActiveFocus()
     }
     function close() {
+        if (!root._shown)
+            return // never steal focus for a sheet that is not up
         root._shown = false
         // Restore focus to the invoker (mac grammar); guard a
         // destroyed/hidden invoker instead of stranding focus.

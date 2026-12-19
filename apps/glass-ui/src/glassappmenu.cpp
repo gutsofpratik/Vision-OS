@@ -49,8 +49,9 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
             && canRedo == m_lastRedo)
         return; // identical payload: no D-Bus, no signal storm
     if (!m_connected) {
-        m_connected = true;
-        QDBusConnection::sessionBus().connect(
+        // Only latch on success: no session bus yet used to mark
+        // connected forever and actions never arrived.
+        m_connected = QDBusConnection::sessionBus().connect(
             kService, kPath, kService, kActionInvoked, this,
             SLOT(onShellAction(QString,QString)));
     }

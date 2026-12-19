@@ -5,7 +5,8 @@ Rectangle {
     default property alias content: row.children
     property int pad: 4
     readonly property int _pad2: pad * 2
-    readonly property real _specW: root.width - Theme.specularInset * 2
+    readonly property real _specW: Math.max(0,
+        root.width - Theme.specularInset * 2)
     implicitWidth: row.implicitWidth + _pad2
     implicitHeight: Theme.groupH
     radius: height / 2

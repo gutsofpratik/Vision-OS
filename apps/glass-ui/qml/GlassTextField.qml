@@ -8,7 +8,8 @@ Rectangle {
     readonly property bool _showPlaceholder:
         root._empty && root._hasPlaceholder
     // Input + placeholder shared the same width expr per resize.
-    readonly property real _innerW: root.width - Theme.space10 * 2
+    readonly property real _innerW: Math.max(0,
+        root.width - Theme.space10 * 2)
     signal accepted()
     // Edit-menu compat (Team7 polish8): GlassWindow's Edit fallback
     // calls these on the focused item; forward to the inner input.

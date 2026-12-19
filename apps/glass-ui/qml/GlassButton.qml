@@ -48,7 +48,8 @@ Rectangle {
     // Rim pair as direct rects (was Loader+Item+2 rects per button).
     readonly property bool _rims: root.enabled && Theme.edgesOn
     // Rim width shared: both strips recomputed it per resize.
-    readonly property real _rimW: root.width - Theme.specularInset * 2
+    readonly property real _rimW: Math.max(0,
+        root.width - Theme.specularInset * 2)
     readonly property real _labelMax: root.width - 16
     // Rim geometry as x/width bindings: four anchor lines per rim
     // re-evaluated on every button resize for the same inset math.

@@ -3,7 +3,8 @@ import QtQuick
 // radius, specular top, hairline. Selection pills live inside.
 Rectangle {
     id: root
-    readonly property real _specW: root.width - Theme.specularInset * 2
+    readonly property real _specW: Math.max(0,
+        root.width - Theme.specularInset * 2)
     radius: Theme.radiusCard
     color: Theme.sidebarGlass
     border.color: Theme.hairline; border.width: 1

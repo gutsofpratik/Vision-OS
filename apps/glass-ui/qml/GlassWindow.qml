@@ -128,8 +128,11 @@ Window {
             win._idAppId = win.appId
             win._idAppName = win.appName
             win._idTitle = win.title
+            var slug = (win.title || "app").toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-+|-+$/g, "")
             win._idCache = win.appId !== "" ? win.appId
-                : "org.glassos." + (win.title || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+                : "org.glassos." + (slug !== "" ? slug : "app")
             win._nameCache = win.appName !== "" ? win.appName
                                                 : (win.title || "App")
         }
@@ -137,7 +140,14 @@ Window {
         var name = win._nameCache
         if (win._menusRef !== win.appMenus) {
             win._menusRef = win.appMenus
-            win._menusJson = win.appMenus ? JSON.stringify(win.appMenus) : ""
+            // Circular menu data must not throw out of the publish
+            // path (it runs on the typing path via canUndo flips).
+            try {
+                win._menusJson = win.appMenus
+                    ? JSON.stringify(win.appMenus) : ""
+            } catch (e) {
+                win._menusJson = ""
+            }
         }
         GlassAppMenu.publishFocused(id, name, win.title, win._menusJson,
             win.canBack, win.canUndo, win.canRedo)
@@ -373,6 +383,10 @@ Window {
             win._exit.stop() // interruptible: retarget from current values
             win._exit.action = action
             win._exit.start()
+        } else {
+            // Animation creation failed: never strand the close.
+            if (action === "minimise") win.showMinimized()
+            else { win._closeApproved = true; win.close() }
         }
     }
     function minimiseWindow() { win._exitWith("minimise") }
@@ -550,7 +564,8 @@ Window {
         // for one strip; invisible under Reduce Transparency).
         Rectangle { visible: Theme.edgesOn
                     x: Theme.specularInset; y: 1
-                    width: parent.width - Theme.specularInset * 2
+                    width: Math.max(0,
+                        parent.width - Theme.specularInset * 2)
                     height: 1; radius: 0.5; color: Theme.specular }
         Row { id: controlsRow; x: (parent.width - width) / 2
               y: (parent.height - height) / 2; spacing: 2

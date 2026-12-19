@@ -50,6 +50,14 @@ Rectangle {
             if (c === root) seenSelf = true
             else if (!seenSelf) prev = c
             else if (!next) next = c
+            // Early exit once the target is known (dir 2/End must
+            // scan to the true last row, so it never breaks).
+            if (dir === 0 && first && seenSelf)
+                break
+            if (dir < 0 && seenSelf)
+                break
+            if (dir === 1 && next)
+                break
         }
         var target = dir === 0 ? first : dir === 2 ? last
                    : dir < 0 ? prev : next

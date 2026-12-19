@@ -61,22 +61,29 @@ function tintedSource(url, hex) {
         return hit;
     }
     var out = url;
+    var ok = false;
     try {
         var xhr = new XMLHttpRequest();
         xhr.open("GET", url, false);
         xhr.send();
-        if (xhr.responseText && xhr.responseText.indexOf("#ffffff") >= 0)
+        if (xhr.responseText && xhr.responseText.indexOf("#ffffff") >= 0) {
             out = "data:image/svg+xml;utf8," + encodeURIComponent(
                       xhr.responseText.replace(_whiteRe, hex));
+            ok = true;
+        }
     } catch (e) {
         // Unreadable source: fall back to the white glyph rather
         // than no glyph at all.
     }
     // Bounded: a long session cycling accent colours would
     // otherwise grow this cache (full SVG text per entry) forever.
-    if (_tintCount >= 512) { _tintCache = {}; _tintCount = 0; }
-    _tintCache[key] = out;
-    _tintCount++;
-    _lastUrl = url; _lastHex = hex; _lastOut = out;
+    // Failures are not cached: one transient unreadable read
+    // used to pin that glyph+tint to white until eviction.
+    if (ok) {
+        if (_tintCount >= 512) { _tintCache = {}; _tintCount = 0; }
+        _tintCache[key] = out;
+        _tintCount++;
+        _lastUrl = url; _lastHex = hex; _lastOut = out;
+    }
     return out;
 }

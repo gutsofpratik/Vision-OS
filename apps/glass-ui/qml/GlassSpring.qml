@@ -19,13 +19,16 @@ QtObject {
     property bool _running: false
     signal settled()
     // Cached per-frame constants (were recomputed every frame).
-    readonly property real _omega: 2 * Math.PI / Math.max(0.03, spring.response)
+    readonly property real _omega: 2 * Math.PI
+        / Math.max(0.03, isFinite(spring.response) ? spring.response : 0.24)
     readonly property real _zeta: spring.allowOvershoot
         ? Math.max(0.2, spring.dampingRatio)
         : Math.max(1.0, spring.dampingRatio)
     // Settle thresholds + branch choice cached: step() runs per
     // frame per spring and recomputed epsilon*8 / |zeta-1| each time.
-    readonly property real _epsVel: spring.epsilon * 8
+    readonly property real _eps: isFinite(spring.epsilon)
+        ? Math.max(0, spring.epsilon) : 0.05
+    readonly property real _epsVel: spring._eps * 8
     readonly property bool _critical: Math.abs(_zeta - 1) < 1e-6
     readonly property real _zw: _zeta * _omega
     // Branch constants only compute their sqrt in the branch that
@@ -41,6 +44,11 @@ QtObject {
     readonly property real _r2: _zeta > 1 ? -_omega * (_zeta + _disc) : 0
 
     function setTarget(newTarget, initialVelocity) {
+        // A NaN/Infinity target (bad slider math upstream) used to
+        // poison value/velocity and keep the frame clock running
+        // forever: the settle test can never pass on NaN.
+        if (!isFinite(newTarget))
+            return
         if (spring.reduceMotion) {
             spring.jumpTo(newTarget)
             return
@@ -49,6 +57,7 @@ QtObject {
         // onto the current value used to notify target bindings,
         // then jumpTo notified them again with the same value.
         var vel = initialVelocity !== undefined
+                && isFinite(initialVelocity)
                 ? initialVelocity : spring.velocity
         // Already running to this exact target at this velocity:
         // retarget spam (segmented/slider re-syncs) re-wrote target
@@ -56,7 +65,7 @@ QtObject {
         if (spring._running && newTarget === spring.target
                 && vel === spring.velocity)
             return
-        if (Math.abs(spring.value - newTarget) <= spring.epsilon
+        if (Math.abs(spring.value - newTarget) <= spring._eps
                 && Math.abs(vel) <= spring._epsVel) {
             spring.jumpTo(newTarget)
             return
@@ -69,6 +78,8 @@ QtObject {
     }
 
     function jumpTo(v) {
+        if (!isFinite(v))
+            return
         // Clamped drags jumpTo the same end value per pointer tick;
         // same-value writes still notify every bound pill/thumb.
         if (!spring._running && spring.value === v
@@ -92,15 +103,15 @@ QtObject {
     // at 60/120/185 Hz. dt clamped to 100 ms: a longer hitch lands
     // near-settled instead of teleporting past the target state.
     function step(dt) {
-        if (!spring._running)
-            return
+        if (!spring._running || !(dt > 0))
+            return // NaN/negative/zero dt: no frame, no poison
         var t = Math.min(dt, 0.1)
         var omega = spring._omega
         var zeta = spring._zeta
         var target = spring.target
         var x0 = spring.value - target
         var v0 = spring.velocity
-        var epsilon = spring.epsilon
+        var epsilon = spring._eps
         var epsVel = spring._epsVel
         var x, vel
         if (spring._critical) {
@@ -164,6 +175,10 @@ QtObject {
         }
     }
     onPausedChanged: spring._syncClock()
+    // Reduce Motion switched on mid-flight: land now instead of
+    // finishing the spatial animation the user just opted out of.
+    onReduceMotionChanged: if (spring.reduceMotion && spring._running)
+                               spring.jumpTo(spring.target)
     function _syncClock() {
         if (spring._running && !spring.paused) {
             if (!spring._clock)
@@ -172,6 +187,13 @@ QtObject {
             if (spring._clock)
                 spring._clock.running = true
         } else if (spring._clock) {
+            // Rapid settle->restart->settle before the deferred
+            // destroy ran used to overwrite _deadClock and leak
+            // the first FrameAnimation for the spring's lifetime.
+            // It is not the clock whose handler we are in (that
+            // is the one being retired now), so destroy it here.
+            if (spring._deadClock)
+                spring._deadClock.destroy()
             spring._deadClock = spring._clock
             spring._clock = null
             spring._deadClock.running = false

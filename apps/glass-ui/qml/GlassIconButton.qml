@@ -52,7 +52,8 @@ Rectangle {
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
                 onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
-    Accessible.role: Accessible.Button; Accessible.name: root.label
+    Accessible.role: Accessible.Button
+    Accessible.name: root.label !== "" ? root.label : root.icon
     Accessible.focusable: root.enabled
     Accessible.onPressAction: if (root.enabled) root.clicked()
     // Tooltip (Dock pattern): 450 ms settle on hover so sweeping a

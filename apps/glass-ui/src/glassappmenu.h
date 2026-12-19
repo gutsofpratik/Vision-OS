@@ -33,7 +33,10 @@ signals:
     void actionInvoked(const QString& actionId);
 private slots:
     void onShellAction(const QString& appId, const QString& actionId) {
-        if (appId == m_appId) emit actionInvoked(actionId);
+        // m_published + non-empty: after resign m_appId is empty
+        // and an empty-id action matched it forever.
+        if (m_published && !appId.isEmpty() && appId == m_appId)
+            emit actionInvoked(actionId);
     }
 private:
     QString m_appId, m_appName;

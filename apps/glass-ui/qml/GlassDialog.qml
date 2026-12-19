@@ -61,6 +61,8 @@ Item {
             dialogLoader.item.focusConfirm()
     }
     function close() {
+        if (!root._shown)
+            return // never steal focus for a dialog that is not up
         root._shown = false
         // Restore focus to the invoker (mac grammar); guard a
         // destroyed/hidden invoker instead of stranding focus.
@@ -88,15 +90,20 @@ Item {
             function focusConfirm() { confirmBtn.forceActiveFocus() }
             // Equal button width computed once (both buttons bound
             // the identical Math.max over both implicit widths).
-            readonly property real _btnWidth: Math.max(96,
-                cancelBtn.implicitWidth, confirmBtn.implicitWidth)
+            readonly property real _btnWidth: Math.max(0, Math.min(
+                Math.max(96, cancelBtn.implicitWidth,
+                         confirmBtn.implicitWidth),
+                (surface._panelW - 44 - (root.showCancel ? 10 : 0))
+                    / (root.showCancel ? 2 : 1)))
             // Panel clamp cached (shadow + panel bindings each
             // re-ran the same Math.min/max on window resize).
-            readonly property real _panelW:
-                Math.max(200, Math.min(400, root.width - 40))
-            readonly property real _panelH:
+            readonly property real _panelW: Math.max(0,
+                Math.min(400, Math.max(200, root.width - 40),
+                         Math.max(0, root.width - 40)))
+            readonly property real _panelH: Math.max(0,
                 Math.min(col.implicitHeight + 44,
-                         Math.max(160, root.height - 40))
+                         Math.max(160, root.height - 40),
+                         Math.max(0, root.height - 40)))
 
             Rectangle { width: parent.width; height: parent.height
                         color: Theme.backdrop

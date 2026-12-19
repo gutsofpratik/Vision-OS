@@ -17,7 +17,8 @@ Rectangle {
     readonly property real _innerRadius: Math.max(0, root.radius - 1)
     // Rim strip width shared: both strips recomputed it per resize
     // (inner rect is panel minus the 1px margin on each side).
-    readonly property real _rimW: root.width - 2 - root._rimInset * 2
+    readonly property real _rimW: Math.max(0,
+        root.width - 2 - root._rimInset * 2)
     color: Theme.glass; radius: Theme.radius
     border.color: Theme.hairline; border.width: 1
     // Edge overlays exist only when transparency is on: under Reduce

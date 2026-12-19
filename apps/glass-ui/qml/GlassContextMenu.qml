@@ -44,7 +44,13 @@ Item {
     // model itself is replaced: three readonly bindings used to
     // re-loop the model independently on every model change.
     property var _metrics: root._computeMetrics()
-    onModelChanged: root._metrics = root._computeMetrics()
+    onModelChanged: {
+        root._metrics = root._computeMetrics()
+        // Model replaced under an open menu: a stale index past
+        // the new end highlighted nothing and Enter was dead.
+        if (root.currentIndex >= (root.model ? root.model.length : 0))
+            root.currentIndex = -1
+    }
     readonly property bool hasGlyph: root._metrics.hasGlyph
     readonly property int menuWidth: root._metrics.width
     readonly property int menuHeight: root._metrics.height
@@ -58,19 +64,21 @@ Item {
         // 268px Calculator window (reference menu is ~60% of it).
         let glyph = false, labelled = false
         let w = 0, h = 12
+        const entries = root.model || []
         // Type-select first letters cached in the same walk: the
         // key handler used to charAt+toLowerCase every label on
         // every keystroke.
         const firsts = []
-        for (let i = 0; i < model.length; ++i) {
-            const e = model[i]
+        for (let i = 0; i < entries.length; ++i) {
+            const e = entries[i]
             h += (e && e.separator) ? 9 : rowHeight
             if (!e) continue
             if (e.glyph) glyph = true
             if (!e.label) continue
             labelled = true
-            firsts[i] = e.label.charAt(0).toLowerCase()
-            let need = 26 + e.label.length * 7.2 + 16
+            const labelText = String(e.label)
+            firsts[i] = labelText.charAt(0).toLowerCase()
+            let need = 26 + labelText.length * 7.2 + 16
             const tail = e.shortcut !== undefined ? String(e.shortcut)
                        : (e.enabled === false && e.why !== undefined
                           ? String(e.why) : "")
@@ -93,6 +101,8 @@ Item {
         menuLoader.item ? menuLoader.item.panelOpacity : 0
 
     function openAt(x, y) {
+        if (!isFinite(x) || !isFinite(y))
+            return
         // root may not be laid out yet when opened from
         // Component.onCompleted (width 0 clamps every menu to x=4);
         // fall back to the window size, which is already known.
@@ -208,7 +218,12 @@ Item {
             Rectangle {
                 id: panel
                 x: root._panelX; y: root._panelY
-                width: root.menuWidth; height: root.menuHeight
+                width: root.menuWidth
+                // Taller than the window: clamp + clip instead of
+                // drawing rows past the window edge.
+                height: Math.min(root.menuHeight,
+                                 Math.max(0, root.height - 8))
+                clip: true
                 radius: Theme.radiusMenu
                 color: root.panelColor
                 border.color: Theme.hairline; border.width: 1
@@ -308,9 +323,9 @@ Item {
                         visible: !row._sep
                         x: root._labelX
                         y: (parent.height - height) / 2
-                        width: panel.width - root._labelX - 12
-                               - (row.hasTail
-                                  ? tailText.implicitWidth + 14 : 0)
+                        width: Math.max(0, panel.width - root._labelX
+                               - 12 - (row.hasTail
+                                  ? tailText.implicitWidth + 14 : 0))
                         elide: Text.ElideRight
                         text: row._sep ? "" : row._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize

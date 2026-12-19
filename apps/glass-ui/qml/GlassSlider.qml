@@ -34,8 +34,12 @@ Item {
     }
 
     readonly property real _range: slider.to - slider.from
+    // Reversed ranges (from > to) are legal in Qt controls: clamp
+    // against lo/hi, not from/to, or every set pinned to `from`.
+    readonly property real _lo: Math.min(slider.from, slider.to)
+    readonly property real _hi: Math.max(slider.from, slider.to)
     readonly property real _step: slider.step > 0 ? slider.step
-        : slider._range / 20
+        : Math.abs(slider._range) / 20
     // Displayed value: exact while dragging; spring tail for
     // keyboard/wheel/programmatic changes (90 ms, 27-C12).
     // Bound to the spring (drag jumpTo drives it too): was a JS
@@ -106,7 +110,9 @@ Item {
         slider._a11yText = shown.toFixed(slider.decimals) + slider.suffix
     }
     function _setValue(v, fromDrag) {
-        v = Math.max(slider.from, Math.min(slider.to, v))
+        if (!isFinite(v))
+            return // NaN from caller math must not poison value/spring
+        v = Math.max(slider._lo, Math.min(slider._hi, v))
         if (v !== slider.value) {
             slider.value = v
             slider.moved(v)       // commits same frame as input
@@ -198,7 +204,9 @@ Item {
                 radius: 1
                 color: Theme.muted
                 x: 0
-                anchors.verticalCenter: parent.verticalCenter
+                // y geometry, not an anchor: the delegate parent is
+                // the Loader, whose height is the slider's.
+                y: (parent.height - height) / 2
             }
         }
     }
@@ -226,7 +234,8 @@ Item {
                                 slider._thumbCentre - width / 2)) : 0
         sourceComponent: Rectangle {
             opacity: slider._bubbleOpacity
-            width: bubbleText.implicitWidth + 16
+            width: Math.min(slider.width,
+                            bubbleText.implicitWidth + 16)
             height: 22
             radius: 11
             color: Theme.glassStrong
@@ -281,7 +290,13 @@ Item {
         onWheel: wheel => {
             if (!slider.enabled)
                 return
-            var dir = wheel.angleDelta.y > 0 ? 1 : -1
+            // Horizontal wheels report angleDelta.x; a zero delta
+            // (trackpad jitter) used to step DOWN by one.
+            var delta = wheel.angleDelta.y !== 0
+                      ? wheel.angleDelta.y : wheel.angleDelta.x
+            if (delta === 0)
+                return
+            var dir = delta > 0 ? 1 : -1
             slider._setValue(slider.value + dir * slider._step, false)
         }
     }
@@ -307,7 +322,8 @@ Item {
             slider._setValue(v, true)
             return
         }
-        var pxPerUnit = slider._trackW / Math.max(1e-9, slider._range)
+        var pxPerUnit = slider._trackW
+                      / Math.max(1e-9, Math.abs(slider._range))
         if (!isNaN(slider._detentHeld)) {
             if (Math.abs(v - slider._detentHeld) * pxPerUnit > 6)
                 slider._detentHeld = NaN

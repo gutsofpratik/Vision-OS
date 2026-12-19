@@ -67,6 +67,10 @@ Rectangle {
     // Knob travel cached: x binding re-ran width-6-knobWidth on
     // every spring tick (knob width itself animates on press).
     readonly property real _travel: toggle.width - 6 - knob.width
+    // Pointer->position denominator at rest knob width: was the
+    // literal 18 (44px track), wrong for any caller-set width.
+    readonly property real _travelRest:
+        Math.max(1, toggle.width - 6 - Theme.toggleKnob)
     readonly property real _knobHalf: knob.width / 2
     readonly property bool _focused: toggle.activeFocus && toggle.enabled
     readonly property real _knobY: (toggle.height - Theme.toggleKnob) / 2
@@ -115,7 +119,7 @@ Rectangle {
         if (value !== toggle.on)
             toggle.toggled(value)
         toggle._spring.setTarget(toggle.on ? 1 : 0,
-                                 toggle._velX / 18)
+                                 toggle._velX / toggle._travelRest)
     }
 
     MouseArea {
@@ -144,7 +148,8 @@ Rectangle {
                 toggle._dragging = true
             if (toggle._dragging) {
                 // 1:1 under the pointer, clamped to the track.
-                var p = (mouse.x - 3 - toggle._knobHalf) / 18
+                var p = (mouse.x - 3 - toggle._knobHalf)
+                      / toggle._travelRest
                 p = Math.max(0, Math.min(1, p))
                 toggle._spring.jumpTo(p)
             }
@@ -153,6 +158,10 @@ Rectangle {
             toggle._knobW.setTarget(Theme.toggleKnob)
             if (toggle._dragging) {
                 toggle._dragging = false
+                // Held still before release: the last move's
+                // velocity is stale and must not read as a flick.
+                if (Date.now() - toggle._lastT > 80)
+                    toggle._velX = 0
                 // Flick velocity beats position (27-C05).
                 var value = Math.abs(toggle._velX) > 300
                     ? toggle._velX > 0 : toggle._pos > 0.5
@@ -173,7 +182,8 @@ Rectangle {
     // One key handler (was two).
     Keys.onPressed: event => {
         if (!toggle.enabled) return
-        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return) {
+        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                || event.key === Qt.Key_Enter) {
             toggle._commit(!toggle.on); event.accepted = true
         }
     }

@@ -67,8 +67,9 @@ Item {
     Component.onCompleted: if (root._unknown) root._warnUnknown()
 
     // ceil(box/8)*16 == 2x box quantised to 16px steps.
-    readonly property int _raster: Math.max(32,
-        Math.ceil(root._box / 8) * 16)
+    // Capped: a caller passing size:4000 rasterised an 8000px SVG.
+    readonly property int _raster: Math.min(512, Math.max(32,
+        Math.ceil(root._box / 8) * 16))
     readonly property bool _white:
         color.r > 0.99 && color.g > 0.99 && color.b > 0.99
     // "#rrggbb" = last 6 of the colour's string form (opaque

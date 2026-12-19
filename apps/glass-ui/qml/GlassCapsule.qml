@@ -2,7 +2,8 @@ import QtQuick
 // White-glass capsule control, hairline, specular top.
 Rectangle {
     id: root; property bool hovered: false
-    readonly property real _specW: root.width - root.radius * 2
+    readonly property real _specW: Math.max(0,
+        root.width - root.radius * 2)
     radius: height / 2
     color: root.hovered ? Theme.capsuleHover : Theme.capsule
     border.color: Theme.hairline; border.width: 1

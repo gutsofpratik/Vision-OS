@@ -1,6 +1,7 @@
 #include "glasspreferences.h"
 #include <QSettings>
 #include <QTimer>
+#include <cmath>
 namespace {
 // Settings keys as statics: QStringLiteral in the ctor + every
 // coalesced flush re-allocated the same six key strings.
@@ -22,6 +23,11 @@ GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
     m_dark = s.value(kDark, true).toBool();
     m_accent = s.value(kAccent, m_accent).toString();
     m_glassAlpha = s.value(kGlassAlpha, m_glassAlpha).toDouble();
+    // A hand-edited/corrupt conf must not feed NaN into every
+    // Theme token (all glass alphas go NaN, surfaces vanish).
+    if (!std::isfinite(m_glassAlpha))
+        m_glassAlpha = 0.2;
+    m_glassAlpha = qBound(0.0, m_glassAlpha, 1.0);
     // One-time Clear migration: 0.55 was the old shipped default and
     // reads as Tinted in Settings; Clear is the default material now.
     // A user who deliberately re-picks 0.55 afterwards keeps it (the
@@ -90,10 +96,17 @@ void GlassPreferences::writeNow() {
     if (dirty & 8) s.setValue(kReduceTransparency, m_reduceTransparency);
     if (dirty & 16) s.setValue(kReduceMotion, m_reduceMotion);
     if (dirty & 32) s.setValue(kIncreaseContrast, m_increaseContrast);
+    // Flush the coalesced write: without sync() QSettings may
+    // buffer it, so other processes (shell vs apps) keep reading
+    // the old appearance until this process exits.
+    s.sync();
 }
 void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
 void GlassPreferences::setAccent(const QString& v) { if (m_accent != v) { m_accent = v; save(2); } }
 void GlassPreferences::setGlassAlpha(double v) {
+    if (!std::isfinite(v))
+        return;
+    v = qBound(0.0, v, 1.0);
     // Slider ticks can repeat the same value at double precision;
     // a fuzzy-equal write must not emit + reschedule a disk flush.
     if (!qFuzzyCompare(m_glassAlpha + 1.0, v + 1.0)) {

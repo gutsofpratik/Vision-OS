@@ -22,7 +22,7 @@ Rectangle {
     // so the natural size never truncates; a caller-imposed narrower
     // width elides labels inside their cells instead.
     property real _naturalCell: 92
-    readonly property int _count: seg.options.length
+    readonly property int _count: seg.options ? seg.options.length : 0
     // Pill/hover-wash geometry shared: both recomputed the same
     // (segmentedH - segmentedPillH) / 2 + height + radius triple.
     readonly property real _pillY: (Theme.segmentedH - Theme.segmentedPillH) / 2
@@ -114,7 +114,8 @@ Rectangle {
         // bindings to cell.selected / cell.modelData.label
         // corrupt the heap on Qt 6.4 unbound inline components
         // (bisected; see DESIGN_ALIGNMENT_ALL.md §9).
-        var optLabel = seg.options[i].label
+        var optLabel = seg.options[i].label !== undefined
+                     ? String(seg.options[i].label) : ""
         var label = item.children[0]
         if (label) {
             if (label.text !== optLabel)
@@ -151,6 +152,15 @@ Rectangle {
             var labelW = Math.max(0, item.width - 16)
             if (label.width !== labelW)
                 label.width = labelW
+            // Centred imperatively (was anchors.centerIn in the
+            // delegate: two anchor lines re-evaluated per resize
+            // in every segmented cell).
+            var labelX = (item.width - labelW) / 2
+            if (label.x !== labelX)
+                label.x = labelX
+            var labelY = (item.height - label.height) / 2
+            if (label.y !== labelY)
+                label.y = labelY
         }
         // Separator on the cell's left edge, hidden next to the
         // selected pill (mac segmented grammar).
@@ -305,7 +315,6 @@ Rectangle {
                 height: Theme.segmentedPillH
                 Text {
                     id: cellText
-                    anchors.centerIn: parent
                     elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
                     color: Theme.text
@@ -316,8 +325,8 @@ Rectangle {
                 Rectangle { // left separator, driven by _syncCells
                     width: 1
                     height: 14
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
+                    x: 0
+                    y: (Theme.segmentedPillH - 14) / 2
                     color: Theme.separator
                     visible: false
                 }

@@ -27,6 +27,8 @@ Item {
     z: 19000
 
     function openAt(anchor) {
+        if (!anchor)
+            return
         // Opened from Component.onCompleted, neither root nor anchor
         // is laid out yet (all zeros -> panel pinned top-left).
         if (root.width === 0 || anchor.width === 0) {
@@ -56,6 +58,10 @@ Item {
         root.forceActiveFocus()
     }
     function close() {
+        // Cancel a pending deferred open too: close() during the
+        // layout retry used to be undone a frame later.
+        root._deferAnchor = null
+        root._deferTries = 0
         if (root._shown) { root._shown = false; root.dismissed() }
     }
 
@@ -66,10 +72,12 @@ Item {
     }
     // Panel size cached: shadow + panel each re-ran the same
     // Math.min/max clamp on every window resize.
-    readonly property real _panelW:
-        Math.min(root.panelWidth, Math.max(160, root.width - 12))
-    readonly property real _panelH:
-        Math.min(root.panelHeight, Math.max(120, root.height - 12))
+    readonly property real _panelW: Math.max(0,
+        Math.min(root.panelWidth, Math.max(160, root.width - 12),
+                 Math.max(0, root.width - 12)))
+    readonly property real _panelH: Math.max(0,
+        Math.min(root.panelHeight, Math.max(120, root.height - 12),
+                 Math.max(0, root.height - 12)))
     focus: root._shown
     Keys.onEscapePressed: root.close()
     // Click-away catcher exists only while shown (every popover
