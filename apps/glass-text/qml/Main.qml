@@ -336,6 +336,34 @@ GlassWindow {
             win.setStatus(win.current, r.clamped
                 ? qsTr("line %1 of %2 (clamped)").arg(r.line).arg(r.totalLines)
                 : qsTr("line %1 of %2").arg(r.line).arg(r.totalLines)) }
+    function sortLines(descending) {
+        if (!win.doc) return
+        // Pure backend ordering (src/linesort.h): a selection
+        // expands to whole lines, no selection sorts the
+        // document. Applied via replaceRange under one forced
+        // snapshot, so the whole sort is a single Undo step;
+        // already-sorted records nothing (no phantom undo).
+        var r = Doc.sortLines(editor.text, editor.selectionStart,
+                              editor.selectionEnd, descending)
+        var order = descending ? qsTr("Z–A") : qsTr("A–Z")
+        if (!r.changed) {
+            editor.selectAndShow(r.selectionStart, r.selectionEnd)
+            win.setStatus(win.current, r.lineCount < 2
+                ? qsTr("nothing to sort — one line")
+                : qsTr("already sorted %1").arg(order))
+            return }
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var applied = Doc.replaceRange(editor.textDocument, r.rangeStart,
+                                       r.rangeEnd, r.replacement)
+        if (!applied.ok) {
+            win.setStatus(win.current,
+                qsTr("could not sort: %1").arg(applied.error))
+            return }
+        editor.selectAndShow(r.selectionStart, r.selectionEnd)
+        win.setStatus(win.current,
+            qsTr("sorted %1 lines %2 — undo to revert")
+                .arg(r.lineCount).arg(order)) }
     function cursorLineCol() {
         var before = editor.text.substring(0, editor.cursorPosition)
         var line = before.split("\n").length
@@ -765,6 +793,13 @@ GlassWindow {
                             onClicked: { win.mono = !win.mono
                                 Doc.setSetting("mono", win.mono ? "1" : "0") } } }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                        GlassIconButton { id: sortButton; icon: "sort"
+                                          label: qsTr("Sort lines")
+                            onClicked: {
+                                var p = sortButton.mapToItem(null, 0, 0)
+                                sortMenu.openAt(p.x,
+                                    p.y - sortMenu.menuHeight - 6) } } }
+                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "minus"; label: qsTr("Smaller text")
                             onClicked: win.setFontSize(win.fontSize - 1) }
                         GlassIconButton { icon: "plus"; label: qsTr("Larger text")
@@ -790,6 +825,10 @@ GlassWindow {
                               if (win.findOpen) findField.forceActiveFocus()
                               else editor.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+G"; onActivated: win.openGoTo() }
+    Shortcut { sequence: "Ctrl+Shift+A"
+               onActivated: win.sortLines(false) }
+    Shortcut { sequence: "Ctrl+Shift+D"
+               onActivated: win.sortLines(true) }
     Shortcut { sequence: "Escape"; enabled: win.findOpen || win.gotoOpen
                onActivated: { win.findOpen = false; win.gotoOpen = false
                               editor.forceActiveFocus() } }
@@ -810,6 +849,21 @@ GlassWindow {
                  defaultSuffix: "txt"
                  nameFilters: Doc.dialogNameFilters()
         onAccepted: win.saveAsUrl(selectedFile) }
+
+    // Sort Lines menu (format capsule): labels name the scope
+    // the backend will use — the selected lines, or the whole
+    // document when nothing is selected.
+    GlassContextMenu { id: sortMenu
+        model: [
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Sort Selected Lines Ascending")
+                  : qsTr("Sort All Lines Ascending"),
+              id: "asc", shortcut: "Ctrl+Shift+A" },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Sort Selected Lines Descending")
+                  : qsTr("Sort All Lines Descending"),
+              id: "desc", shortcut: "Ctrl+Shift+D" } ]
+        onTriggered: (index, id) => win.sortLines(id === "desc") }
 
     // Preferences — a sheet is the mac grammar here (TextEdit
     // Settings); every control writes the same saved settings the
