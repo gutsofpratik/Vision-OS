@@ -840,6 +840,80 @@ bool PhotosBackend::removePerson(const QString& id) {
             .arg(name)
             .arg(tags));
 }
+bool PhotosBackend::mergePeople(const QString& keepId,
+                                const QString& mergeId) {
+    if (m_peopleUnreadable) {
+        m_status = peopleUnreadableStatus();
+        emit changed();
+        return false;
+    }
+    const int keepAt = GlassPeople::indexOfId(m_people, keepId);
+    const int mergeAt = GlassPeople::indexOfId(m_people, mergeId);
+    if (keepId == mergeId || keepAt < 0 || mergeAt < 0) {
+        m_status = keepId == mergeId
+            ? QStringLiteral("a person cannot be merged into "
+                             "themselves.")
+            : QStringLiteral("that person is no longer in People.");
+        emit changed();
+        return false;
+    }
+    const QString keepName = m_people[keepAt].name;
+    const QString mergeName = m_people[mergeAt].name;
+    const auto before = m_people;
+    const GlassPeople::MergeOutcome outcome =
+        GlassPeople::mergePeople(m_people, keepId, mergeId);
+    if (!outcome.found) { // raced removal; nothing was changed
+        m_people = before;
+        m_status = QStringLiteral("that person is no longer in People.");
+        emit changed();
+        return false;
+    }
+    // Viewing the merged-away person: land on the keeper's grid
+    // instead of an empty view for a record that no longer exists.
+    if (m_album == QStringLiteral("person:") + mergeId)
+        m_album = QStringLiteral("person:") + keepId;
+    QString message = QStringLiteral(
+                          "merged “%1” into “%2” — %3 moved over")
+                          .arg(mergeName, keepName,
+                               photosNoun(outcome.movedTags));
+    if (outcome.alreadyTagged > 0)
+        message += QStringLiteral(", %1 already tagged “%2”")
+                       .arg(photosNoun(outcome.alreadyTagged), keepName);
+    message += QStringLiteral(". The photos stay in your library.");
+    return commitPeople(before, message);
+}
+bool PhotosBackend::setPersonCover(const QString& id,
+                                   const QString& path) {
+    if (m_peopleUnreadable) {
+        m_status = peopleUnreadableStatus();
+        emit changed();
+        return false;
+    }
+    const int at = GlassPeople::indexOfId(m_people, id);
+    if (at < 0) {
+        m_status = QStringLiteral("that person is no longer in People.");
+        emit changed();
+        return false;
+    }
+    if (!path.isEmpty() && !m_people[at].paths.contains(path)) {
+        m_status = QStringLiteral(
+                       "that photo is not tagged “%1”, so it cannot "
+                       "be their cover.")
+                       .arg(m_people[at].name);
+        emit changed();
+        return false;
+    }
+    const auto before = m_people;
+    GlassPeople::setCover(m_people, id, path);
+    return commitPeople(
+        before,
+        path.isEmpty()
+            ? QStringLiteral("cover for “%1” is back to their "
+                             "first tagged photo.")
+                  .arg(m_people[GlassPeople::indexOfId(m_people, id)].name)
+            : QStringLiteral("cover photo set for “%1”.")
+                  .arg(m_people[GlassPeople::indexOfId(m_people, id)].name));
+}
 // Shared tag/untag: only library photos can change; paths
 // outside it count as missing, already-/not-tagged as unchanged,
 // and every count lands in both the return map and the status.
