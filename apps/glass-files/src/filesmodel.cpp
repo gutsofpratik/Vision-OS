@@ -246,9 +246,7 @@ QVariant FilesModel::data(const QModelIndex& index, int role) const {
     case KindRole: return kindOf(fi);
     case SizeBytesRole: return fi.isDir() ? qint64(-1) : fi.size();
     case GroupRole:
-        return grouping::labelFor(m_groupBy, fi.fileName(), kindOf(fi),
-                                  fi.isDir(), fi.size(), fi.lastModified(),
-                                  QDateTime::currentDateTime());
+        return groupLabelFor(fi, QDateTime::currentDateTime());
     case GroupStartRole: {
         // First row of a group: the list view draws the header
         // inside that row (Qt 6.4 section delegates do not
@@ -256,12 +254,8 @@ QVariant FilesModel::data(const QModelIndex& index, int role) const {
         if (m_groupBy == QStringLiteral("none")) return false;
         if (index.row() == 0) return true;
         const QDateTime now = QDateTime::currentDateTime();
-        auto label = [&](const QFileInfo& f) {
-            return grouping::labelFor(m_groupBy, f.fileName(), kindOf(f),
-                                      f.isDir(), f.size(),
-                                      f.lastModified(), now);
-        };
-        return label(fi) != label(m_entries.at(index.row() - 1));
+        return groupLabelFor(fi, now)
+            != groupLabelFor(m_entries.at(index.row() - 1), now);
     }
     default: return {};
     }
@@ -317,6 +311,7 @@ void FilesModel::reload() {
     }
     beginResetModel();
     m_entries.clear();
+    m_tagGroupCache.clear(); // tags may have changed on disk
     m_savedSearchTruncated = false;
     if (m_special == QStringLiteral("saved")) {
         // Live evaluation: walk the scope now, every reload, so a
@@ -411,26 +406,7 @@ void FilesModel::reload() {
         }
     }
     if (m_special != QStringLiteral("recents")) sortEntries();
-    else if (m_groupBy != QStringLiteral("none")) {
-        // Recents keeps recency order within each group; only the
-        // group order is imposed (stable sort), or headers would
-        // repeat whenever the recency list crosses a bucket twice.
-        const QString key = m_groupBy;
-        const QDateTime now = QDateTime::currentDateTime();
-        auto label = [&](const QFileInfo& fi) {
-            return grouping::labelFor(key, fi.fileName(), kindOf(fi),
-                                      fi.isDir(), fi.size(),
-                                      fi.lastModified(), now);
-        };
-        std::stable_sort(m_entries.begin(), m_entries.end(),
-            [&](const QFileInfo& a, const QFileInfo& b) {
-                const QString la = label(a), lb = label(b);
-                const int ra = grouping::rankFor(key, la);
-                const int rb = grouping::rankFor(key, lb);
-                if (ra != rb) return ra < rb;
-                return la.compare(lb, Qt::CaseInsensitive) < 0;
-            });
-    }
+    else if (m_groupBy != QStringLiteral("none")) sortByGroupOnly();
     endResetModel();
     emit pathChanged();
 }
@@ -676,14 +652,60 @@ void FilesModel::setSearchRecursive(bool v) {
     if (m_searchRecursive == v) return; m_searchRecursive = v;
     emit filterChanged(); reload();
 }
+QString FilesModel::groupLabelFor(const QFileInfo& fi,
+                                  const QDateTime& now) const {
+    if (m_groupBy != QStringLiteral("tags"))
+        return grouping::labelFor(m_groupBy, fi.fileName(), kindOf(fi),
+                                  fi.isDir(), fi.size(),
+                                  fi.lastModified(), now);
+    // Tags live in an xattr: one read per path per listing, cached,
+    // never one per sort comparison or header paint.
+    const QString path = fi.absoluteFilePath();
+    auto it = m_tagGroupCache.constFind(path);
+    if (it != m_tagGroupCache.constEnd()) return it.value();
+    const QString label = grouping::labelFor(
+        m_groupBy, fi.fileName(), kindOf(fi), fi.isDir(), fi.size(),
+        fi.lastModified(), now, readTags(path));
+    m_tagGroupCache.insert(path, label);
+    return label;
+}
+int FilesModel::rowForPath(const QString& path) const {
+    for (int i = 0; i < m_entries.size(); ++i)
+        if (m_entries.at(i).absoluteFilePath() == path) return i;
+    return -1;
+}
+void FilesModel::sortByGroupOnly() {
+    // Recents keeps recency order within each group; only the
+    // group order is imposed (stable sort), or headers would
+    // repeat whenever the recency list crosses a bucket twice.
+    const QString key = m_groupBy;
+    const QDateTime now = QDateTime::currentDateTime();
+    std::stable_sort(m_entries.begin(), m_entries.end(),
+        [&](const QFileInfo& a, const QFileInfo& b) {
+            const QString la = groupLabelFor(a, now);
+            const QString lb = groupLabelFor(b, now);
+            const int ra = grouping::rankFor(key, la);
+            const int rb = grouping::rankFor(key, lb);
+            if (ra != rb) return ra < rb;
+            return la.compare(lb, Qt::CaseInsensitive) < 0;
+        });
+}
+void FilesModel::resortInPlace() {
+    if (m_entries.isEmpty()) return;
+    emit entriesWillReorder();
+    layoutAboutToBeChanged();
+    if (m_special == QStringLiteral("recents")) sortByGroupOnly();
+    else sortEntries();
+    layoutChanged();
+    emit dataChanged(index(0), index(int(m_entries.size()) - 1));
+    emit entriesReordered();
+}
 void FilesModel::sortEntries() {
     const QString key = m_sortKey; const bool asc = m_sortAscending;
     const QString group = m_groupBy;
     const QDateTime now = QDateTime::currentDateTime();
     auto groupLabel = [&](const QFileInfo& fi) {
-        return grouping::labelFor(group, fi.fileName(), kindOf(fi),
-                                  fi.isDir(), fi.size(),
-                                  fi.lastModified(), now);
+        return groupLabelFor(fi, now);
     };
     std::stable_sort(m_entries.begin(), m_entries.end(),
         [&](const QFileInfo& a, const QFileInfo& b) {
@@ -1293,21 +1315,25 @@ bool FilesModel::setTagsForPath(const QString& path, const QStringList& tags) {
     s.setValue(QStringLiteral("taggedPaths"), indexed);
     rebuildTagIndexAll();
     for (FilesModel* other : allInstances()) {
+        other->m_tagGroupCache.remove(path); // its group may move
         if (other == this || other->m_entries.isEmpty()) continue;
         if (!other->m_tagFilter.isEmpty()
             || other->m_special == QStringLiteral("saved"))
             other->reload(); // tag/saved-search membership may change
+        else if (other->m_groupBy == QStringLiteral("tags"))
+            other->resortInPlace(); // group order follows the edit
         else emit other->dataChanged(other->index(0),
                                      other->index(int(other->m_entries.size()) - 1),
                                      {TagsRole});
     }
-    if (m_special == QStringLiteral("recents")) {
-        // Refresh dots in place (appending here duplicated every row).
-        if (!m_entries.isEmpty())
-            emit dataChanged(index(0), index(int(m_entries.size()) - 1), {TagsRole});
-    } else if (!m_tagFilter.isEmpty()
-               || m_special == QStringLiteral("saved")) {
+    if (!m_tagFilter.isEmpty()
+        || m_special == QStringLiteral("saved")) {
         reload(); // tag/saved-search membership may have changed
+    } else if (m_groupBy == QStringLiteral("tags")) {
+        // Reorder in place (Recents included): a full reload would
+        // reset the selection and close the inspector mid-edit,
+        // while leaving the order stale would repeat group headers.
+        resortInPlace();
     } else if (!m_entries.isEmpty()) {
         // Refresh tag dots in place; a full reload would reset the
         // selection and close the inspector mid-edit.
@@ -1594,7 +1620,12 @@ void FilesModel::finishTagScan(const QStringList& found, bool truncated,
     rebuildTagIndexAll();
     for (FilesModel* m : allInstances()) {
         emit m->tagScanRunningChanged();
+        // Externally tagged items may sit in a listed folder: a
+        // pane grouped by tags re-reads and re-orders in place.
+        m->m_tagGroupCache.clear();
         if (!m->m_tagFilter.isEmpty()) m->reload();
+        else if (m->m_groupBy == QStringLiteral("tags"))
+            m->resortInPlace();
     }
     QString message;
     if (cancelled)
