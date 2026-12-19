@@ -1275,9 +1275,9 @@ GlassWindow {
                 color: win.profile.fg; opacity: 0; visible: opacity > 0.01
         SequentialAnimation { id: bellAnim
             NumberAnimation { target: bellFlash; property: "opacity"
-                              to: 0.16; duration: 70 }
+                              to: 0.16; duration: Theme.reduceMotion ? 0 : 70 }
             NumberAnimation { target: bellFlash; property: "opacity"
-                              to: 0; duration: 220; easing.type: Easing.OutCubic } } }
+                              to: 0; duration: Theme.reduceMotion ? 0 : 220; easing.type: Easing.OutCubic } } }
     Connections { target: Term
         function onBell(id) { if (!Theme.reduceMotion) bellAnim.restart() }
         function onScreenChanged(id, rich, plain, cursorLine, cursorCol, alt, scrollback) {

@@ -547,9 +547,12 @@ GlassWindow {
                         transform: Translate { id: heroFloat
                             SequentialAnimation on y {
                                 running: !Theme.reduceMotion && win.page === "discover"
+                                // Rest at 0, not mid-float, when RM or
+                                // page change stops the animation.
+                                onRunningChanged: if (!running) heroFloat.y = 0
                                 loops: Animation.Infinite
-                                NumberAnimation { to: -6; duration: 2600; easing.type: Easing.InOutSine }
-                                NumberAnimation { to: 0; duration: 2600; easing.type: Easing.InOutSine } } } }
+                                NumberAnimation { to: -6; duration: Theme.reduceMotion ? 0 : 2600; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 0; duration: Theme.reduceMotion ? 0 : 2600; easing.type: Easing.InOutSine } } } }
                     HeroTile { icon: "play"; from: "#30d158"; to: "#64d2ff"
                                width: 88; height: 88; radius: 22
                                x: parent.width - 196; y: 96; rotation: 6 }

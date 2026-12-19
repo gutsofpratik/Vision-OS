@@ -1266,25 +1266,48 @@ Flickable {
                 readonly property bool selected:
                     String(root.wpGet(wpk.which + "Id", "first-light"))
                     === tile.modelData.id
-                Rectangle { width: 152; height: 95; radius: 12; clip: true
+                Rectangle { id: tileRect
+                    width: 152; height: 95; radius: 12; clip: true
                     color: Theme.capsule
-                    border.color: tile.selected ? Theme.accent
+                    // Focus ring is wider than the selected ring,
+                    // so the two states never read as one.
+                    border.color: tileRect.activeFocus
+                                  || tile.selected ? Theme.accent
                                                 : Theme.hairline
-                    border.width: tile.selected ? 2 : 1
+                    border.width: tileRect.activeFocus ? 3
+                                  : tile.selected ? 2 : 1
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: tileRect.pick()
+                    Keys.onReturnPressed: tileRect.pick()
+                    Keys.onEnterPressed: tileRect.pick()
+                    function pick() { root.wpSet(wpk.which + "Id",
+                                                  tile.modelData.id) }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: qsTr("%1 wallpaper for %2")
+                        .arg(tile.modelData.name)
+                        .arg(wpk.which === "lock"
+                             ? qsTr("lock screen") : qsTr("desktop"))
+                    Accessible.selected: tile.selected
+                    Accessible.checked: tile.selected
+                    Accessible.onPressAction: tileRect.pick()
                     Image { anchors.fill: parent; asynchronous: true
                         fillMode: Image.PreserveAspectCrop
                         source: root.wpDark() ? tile.modelData.darkUrl
                                               : tile.modelData.lightUrl }
                     Text { anchors.centerIn: parent
                         visible: !tile.modelData.exists
+                        width: parent.width - 16
+                        elide: Text.ElideRight
+                        horizontalAlignment: Text.AlignHCenter
                         text: tile.modelData.name; color: Theme.muted
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
                     MouseArea { anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: root.wpSet(wpk.which + "Id",
-                                              tile.modelData.id) } }
+                        onClicked: tileRect.pick() } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                    width: 152; elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
                     text: tile.modelData.name; color: Theme.text
                     font.family: Theme.font; font.pixelSize: Theme.fontSize
                     font.weight: tile.selected ? Font.DemiBold
@@ -1294,32 +1317,66 @@ Flickable {
             visible: String(root.wpGet(wpk.which + "Custom", "")) !== ""
             readonly property bool selected:
                 String(root.wpGet(wpk.which + "Id", "")) === "custom"
-            Rectangle { width: 152; height: 95; radius: 12; clip: true
+            Rectangle { id: customTileRect
+                width: 152; height: 95; radius: 12; clip: true
                 color: Theme.capsule
-                border.color: parent.selected ? Theme.accent : Theme.hairline
-                border.width: parent.selected ? 2 : 1
+                border.color: customTileRect.activeFocus
+                              || parent.selected ? Theme.accent
+                                                 : Theme.hairline
+                border.width: customTileRect.activeFocus ? 3
+                              : parent.selected ? 2 : 1
+                activeFocusOnTab: true
+                Keys.onSpacePressed: customTileRect.pick()
+                Keys.onReturnPressed: customTileRect.pick()
+                Keys.onEnterPressed: customTileRect.pick()
+                function pick() { root.wpSet(wpk.which + "Id",
+                                              "custom") }
+                Accessible.role: Accessible.RadioButton
+                Accessible.name: qsTr("Your picture, %1 wallpaper")
+                    .arg(wpk.which === "lock" ? qsTr("lock screen")
+                                              : qsTr("desktop"))
+                Accessible.selected: parent.selected
+                Accessible.checked: parent.selected
+                Accessible.onPressAction: customTileRect.pick()
                 Image { anchors.fill: parent; asynchronous: true
                     cache: false; fillMode: Image.PreserveAspectCrop
                     source: "file://"
                             + String(root.wpGet(wpk.which + "Custom", "")) }
                 MouseArea { anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: root.wpSet(wpk.which + "Id", "custom") } }
+                    onClicked: customTileRect.pick() } }
             Text { anchors.horizontalCenter: parent.horizontalCenter
+                width: 152; elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
                 text: qsTr("Your picture"); color: Theme.text
                 font.family: Theme.font; font.pixelSize: Theme.fontSize
                 font.weight: parent.selected ? Font.DemiBold : Font.Normal } }
         Column { spacing: 5
-            Rectangle { width: 152; height: 95; radius: 12
+            Rectangle { id: chooseTileRect
+                width: 152; height: 95; radius: 12
                 color: Theme.capsule
-                border.color: Theme.hairline; border.width: 1
+                border.color: chooseTileRect.activeFocus
+                              ? Theme.accent : Theme.hairline
+                border.width: chooseTileRect.activeFocus ? 3 : 1
+                activeFocusOnTab: true
+                Keys.onSpacePressed: chooseTileRect.pick()
+                Keys.onReturnPressed: chooseTileRect.pick()
+                Keys.onEnterPressed: chooseTileRect.pick()
+                function pick() { root.wpTarget = wpk.which
+                                  wpFileDialog.open() }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Choose your own %1 picture")
+                    .arg(wpk.which === "lock" ? qsTr("lock screen")
+                                              : qsTr("desktop"))
+                Accessible.onPressAction: chooseTileRect.pick()
                 GlassIcon { anchors.centerIn: parent; name: "plus"
                     width: 30; height: 30; color: Theme.muted }
                 MouseArea { anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: { root.wpTarget = wpk.which
-                                 wpFileDialog.open() } } }
+                    onClicked: chooseTileRect.pick() } }
             Text { anchors.horizontalCenter: parent.horizontalCenter
+                width: 152; elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
                 text: qsTr("Choose your own…"); color: Theme.text
                 font.family: Theme.font; font.pixelSize: Theme.fontSize } }
     }
@@ -1450,13 +1507,38 @@ Flickable {
                                               updSection.updateArmed = false
                                               Backend.applySystemUpdates()
                                           } }
-                            GlassIcon { name: "info"; width: 16; height: 16
-                                        color: Theme.muted
+                            Rectangle { id: updInfoBtn
+                                        width: 16; height: 16; radius: 8
+                                        color: "transparent"
+                                        border.width:
+                                            updInfoBtn.activeFocus ? 2 : 0
+                                        border.color: Theme.accent
                                         anchors.verticalCenter: parent.verticalCenter
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: updInfoBtn.toggle()
+                                Keys.onReturnPressed: updInfoBtn.toggle()
+                                Keys.onEnterPressed: updInfoBtn.toggle()
+                                function toggle() { updSection.moreOpen
+                                    = !updSection.moreOpen }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr(
+                                    "More information about "
+                                    + "software updates")
+                                Accessible.checked: updSection.moreOpen
+                                Accessible.onPressAction:
+                                    updInfoBtn.toggle()
+                                GlassIcon { anchors.centerIn: parent
+                                            name: "info"
+                                            width: 16; height: 16
+                                            color: Theme.muted }
                                 MouseArea { anchors.fill: parent
                                             anchors.margins: -6
-                                            onClicked: updSection.moreOpen
-                                                       = !updSection.moreOpen } } } }
+                                            hoverEnabled: true
+                                            cursorShape:
+                                                Qt.PointingHandCursor
+                                            onClicked:
+                                                updInfoBtn.toggle()
+                                } } } }
                     Rectangle { visible: updSection.moreOpen
                         anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.right: parent.right; anchors.rightMargin: 14
@@ -1496,15 +1578,42 @@ Flickable {
                                          + updRow.modelData.to
                                    color: Theme.muted; font.family: Theme.monoFont
                                    font.pixelSize: Theme.callout } } }
-                    Text { width: parent.width; leftPadding: 14
+                    Text { id: moreInfoText
+                           width: parent.width; leftPadding: 14
                            topPadding: 2; bottomPadding: 12
                            text: updSection.moreOpen ? qsTr("Less Info…")
                                                      : qsTr("More Info…")
                            color: Theme.accentText; font.family: Theme.font
                            font.pixelSize: Theme.callout
-                        MouseArea { anchors.fill: parent
-                                    onClicked: updSection.moreOpen
-                                               = !updSection.moreOpen } } } }
+                           activeFocusOnTab: true
+                           Keys.onSpacePressed: moreInfoText.toggle()
+                           Keys.onReturnPressed: moreInfoText.toggle()
+                           Keys.onEnterPressed: moreInfoText.toggle()
+                           function toggle() { updSection.moreOpen
+                               = !updSection.moreOpen }
+                           Accessible.role: Accessible.Button
+                           Accessible.name: qsTr(
+                               "More information about "
+                               + "software updates")
+                           Accessible.checked: updSection.moreOpen
+                           Accessible.onPressAction: moreInfoText.toggle()
+                        Rectangle { z: -1; anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            radius: Theme.radiusRow
+                            color: moreInfoArea.containsMouse
+                                   ? Theme.hover : "transparent"
+                            border.width:
+                                moreInfoText.activeFocus ? 2 : 0
+                            border.color: Theme.accent
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } } }
+                        MouseArea { id: moreInfoArea
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: moreInfoText.toggle()
+                        } } } }
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: 48
@@ -1536,12 +1645,32 @@ Flickable {
                                    ? qsTr("Glass updates") : qsTr("Off") }
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
-                    GlassIcon { name: "info"; width: 16; height: 16
-                                color: Theme.muted
+                    Rectangle { id: autoInfoBtn
+                                width: 16; height: 16; radius: 8
+                                color: "transparent"
+                                border.width:
+                                    autoInfoBtn.activeFocus ? 2 : 0
+                                border.color: Theme.accent
                                 anchors.verticalCenter: parent.verticalCenter
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: autoInfoBtn.toggle()
+                        Keys.onReturnPressed: autoInfoBtn.toggle()
+                        Keys.onEnterPressed: autoInfoBtn.toggle()
+                        function toggle() { updSection.autoOpen
+                            = !updSection.autoOpen }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr(
+                            "More information about automatic updates")
+                        Accessible.checked: updSection.autoOpen
+                        Accessible.onPressAction: autoInfoBtn.toggle()
+                        GlassIcon { anchors.centerIn: parent; name: "info"
+                                    width: 16; height: 16
+                                    color: Theme.muted }
                         MouseArea { anchors.fill: parent; anchors.margins: -6
-                                    onClicked: updSection.autoOpen
-                                               = !updSection.autoOpen } } } }
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: autoInfoBtn.toggle()
+                        } } } }
             T1Section { visible: updSection.autoOpen; title: ""
                 rows: [["Check for updates automatically", "Daily checkupdates run by a systemd user timer · nothing installs automatically", "realToggle", "autoUpdate", "", ""],
                        ["Download new updates when available", "Daily system timer downloads packages only (pacman -Syuw) · nothing installs · administrator approval may be asked", "realToggle", "updateDownload", "", ""],
@@ -1564,9 +1693,30 @@ Flickable {
                                 : qsTr("Learn more…"))
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.subhead
-                    MouseArea { anchors.fill: parent
-                                onClicked: updSection.licenceOpen
-                                           = !updSection.licenceOpen } } } }
+                       activeFocusOnTab: true
+                       Keys.onSpacePressed: licenceText.toggle()
+                       Keys.onReturnPressed: licenceText.toggle()
+                       Keys.onEnterPressed: licenceText.toggle()
+                       function toggle() { updSection.licenceOpen
+                           = !updSection.licenceOpen }
+                       Accessible.role: Accessible.Button
+                       Accessible.name: qsTr(
+                           "Learn more about the software licence")
+                       Accessible.checked: updSection.licenceOpen
+                       Accessible.onPressAction: licenceText.toggle()
+                    Rectangle { z: -1; anchors.fill: parent
+                        anchors.margins: -6; radius: Theme.radiusRow
+                        color: licenceArea.containsMouse
+                               ? Theme.hover : "transparent"
+                        border.width: licenceText.activeFocus ? 2 : 0
+                        border.color: Theme.accent
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } } }
+                    MouseArea { id: licenceArea; anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: licenceText.toggle()
+                    } } } }
         // Appearance: real mode / accent / glass controls
         Column { visible: root.pane === "Appearance" && root.sub.length === 0
                  width: parent.width; spacing: 22
@@ -2075,10 +2225,15 @@ Flickable {
                              : Image.PreserveAspectCrop } }
                 Rectangle { anchors.left: parent.left; anchors.leftMargin: 12
                     anchors.bottom: parent.bottom; anchors.bottomMargin: 12
-                    width: wpName.implicitWidth + 24; height: 28; radius: 14
-                    color: Qt.rgba(0.05, 0.05, 0.08, 0.45)
+                    width: Math.min(parent.width - 24,
+                                    wpName.implicitWidth + 24)
+                    height: 28; radius: 14
+                    color: Qt.rgba(0.05, 0.05, 0.08, 0.62)
                     border.color: Qt.rgba(1, 1, 1, 0.35); border.width: 1
                     Text { id: wpName; anchors.centerIn: parent
+                        width: parent.width - 24
+                        elide: Text.ElideRight
+                        horizontalAlignment: Text.AlignHCenter
                         text: root.wpName("desktop")
                               + (wpPreview.status === Image.Ready ? ""
                                  : qsTr(" — picture not found, "
@@ -2213,6 +2368,29 @@ Flickable {
                             required property int index
                             width: parent ? parent.width : 520
                             implicitHeight: 48
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: appRow.activate()
+                            Keys.onReturnPressed: appRow.activate()
+                            Keys.onEnterPressed: appRow.activate()
+                            function activate() { root.goSub(
+                                appRow.modelData, "notif-app") }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr(
+                                "%1 notification settings")
+                                .arg(appRow.modelData)
+                            Accessible.onPressAction: appRow.activate()
+                            Rectangle { z: -1; anchors.fill: parent
+                                anchors.margins: 3
+                                radius: Theme.radiusRow
+                                color: appArea.pressed
+                                       ? Theme.selection
+                                       : appArea.containsMouse
+                                       ? Theme.hover : "transparent"
+                                border.width:
+                                    appRow.activeFocus ? 2 : 0
+                                border.color: Theme.accent
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } } }
                             Rectangle { width: 30; height: 30; radius: 8
                                 anchors.left: parent.left
                                 anchors.leftMargin: 14
@@ -2232,9 +2410,13 @@ Flickable {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
                                 Text { text: appRow.modelData; color: Theme.text
+                                       width: parent.width
+                                       elide: Text.ElideRight
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
-                                Text { text: {
+                                Text { width: parent.width
+                                       elide: Text.ElideRight
+                                       text: {
                                         var rev = root.prefRev
                                         var slug = appRow.modelData
                                             .toLowerCase()
@@ -2275,9 +2457,11 @@ Flickable {
                                 anchors.right: parent.right; height: 1
                                 color: Theme.separator
                                 visible: appRow.index < 17 }
-                            MouseArea { anchors.fill: parent
-                                onClicked: root.goSub(appRow.modelData,
-                                                      "notif-app") } } } } } }
+                            MouseArea { id: appArea; anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: appRow.activate()
+                            } } } } } }
 
         // General › About hero (centred device identity, real facts)
         Column { visible: root.pane === "General" && root.sub === "about"

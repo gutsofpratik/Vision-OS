@@ -7,6 +7,11 @@ Rectangle {
     id: root
     property string icon: "search"
     property string label: ""
+    // Tooltip text (icon-only control: the label IS the tooltip).
+    // Override for a longer hint; "" disables. toolTipAbove for
+    // bottom-bar buttons whose tooltip would fall off-window.
+    property string toolTip: root.label
+    property bool toolTipAbove: false
     property bool selected: false
     property bool enabled: true
     signal clicked()
@@ -21,7 +26,9 @@ Rectangle {
     color: !root.enabled ? (root.selected ? Theme.disabledCapsule : "transparent")
          : root.selected ? Theme.selection
          : (area.containsMouse ? Theme.hover : "transparent")
-    border.color: root._focused ? Theme.accent : "transparent"
+    // accentText, not raw accent: a pale-yellow accent ring
+    // vanishes on the light body (Theme walks it to >=4.6:1).
+    border.color: root._focused ? Theme.accentText : "transparent"
     border.width: root._focused ? 2 : 0
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
@@ -46,5 +53,33 @@ Rectangle {
                 enabled: root.enabled
                 onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button; Accessible.name: root.label
+    Accessible.focusable: root.enabled
     Accessible.onPressAction: if (root.enabled) root.clicked()
+    // Tooltip (Dock pattern): 450 ms settle on hover so sweeping a
+    // toolbar flashes nothing; keyboard focus gets the same delay
+    // so Tabbing through does not strobe labels. Near-opaque
+    // panelColor pill: glassStrong ghosted over busy content.
+    readonly property bool _tipWanted: root.enabled
+        && root.toolTip.length > 0
+        && (area.containsMouse || root.activeFocus)
+    property bool _tipShown: false
+    on_TipWantedChanged: {
+        if (root._tipWanted) tipTimer.restart()
+        else { tipTimer.stop(); root._tipShown = false }
+    }
+    Timer { id: tipTimer; interval: 450
+            onTriggered: if (root._tipWanted) root._tipShown = true }
+    Rectangle { id: tip; z: 999; visible: opacity > 0.01
+        opacity: root._tipShown ? 1 : 0
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.fadeMs } }
+        width: tipText.implicitWidth + 20; height: 24; radius: 12
+        x: (root.width - width) / 2
+        y: root.toolTipAbove ? -height - 6 : root.height + 6
+        color: Theme.panelColor
+        border.color: Theme.hairline; border.width: 1
+        Text { id: tipText; anchors.centerIn: parent
+               text: tip.opacity > 0.01 ? root.toolTip : ""
+               color: Theme.text; font.family: Theme.font
+               font.pixelSize: Theme.callout } }
 }

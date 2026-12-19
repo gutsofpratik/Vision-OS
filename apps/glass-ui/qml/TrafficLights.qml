@@ -49,6 +49,24 @@ Row {
     readonly property bool windowActive: !root.win || root.win.active
     readonly property bool clusterHover: clusterHoverHandler.hovered
     spacing: 8
+    // Shared tooltip (Dock pattern): one pill for the cluster,
+    // 450 ms settle on hover, same on keyboard focus; once shown
+    // it follows disc-to-disc instantly. Parented to root.parent
+    // (below) so the Row never lays it out / shifts the discs.
+    property string _tipText: ""
+    property real _tipCentre: 0
+    property bool _tipShown: false
+    function _showTip(name, centre) {
+        root._tipText = name; root._tipCentre = centre
+        if (!root._tipShown) tipTimer.restart()
+    }
+    function _hideTip(name) {
+        if (root._tipText !== name) return
+        root._tipText = ""; root._tipShown = false; tipTimer.stop()
+    }
+    Timer { id: tipTimer; interval: 450
+            onTriggered: if (root._tipText !== "")
+                             root._tipShown = true }
 
     HoverHandler { id: clusterHoverHandler }
 
@@ -108,9 +126,18 @@ Row {
             border.color: Theme.hairline; border.width: 1
             scale: area.pressed && dot.dotEnabled && !Theme.reduceMotion ? 0.88 : 1
             Behavior on scale { enabled: !Theme.reduceMotion
-                NumberAnimation { duration: 80
+                NumberAnimation { duration: Theme.pressMs
                 easing.type: Easing.OutCubic } }
             activeFocusOnTab: dot.dotEnabled
+            // HoverHandler (not MouseArea hover): fires even for
+            // the greyed zoom disc, so its name is still learnable.
+            HoverHandler {
+                onHoveredChanged: hovered
+                    ? root._showTip(dot._name, dot.x + 6)
+                    : root._hideTip(dot._name) }
+            onActiveFocusChanged: dot.activeFocus
+                ? root._showTip(dot._name, dot.x + 6)
+                : root._hideTip(dot._name)
             Keys.onPressed: event => {
                 if (!dot.dotEnabled) return
                 if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
@@ -124,7 +151,7 @@ Row {
             Rectangle { x: -3; y: -3; width: 18; height: 18
                         visible: dot.activeFocus && dot.dotEnabled
                         radius: 9; color: "transparent"
-                        border.width: 2; border.color: Theme.accent }
+                        border.width: 2; border.color: Theme.accentText }
             Text { x: (12 - width) / 2; y: (12 - height) / 2
                    visible: dot._glyphOn
                    text: dot._glyphOn ? dot._g : ""
@@ -159,6 +186,7 @@ Row {
     // its Rectangle/MouseArea/Canvas-loader tree at all. Invisible
     // Loader = Row skips it (no spacing), same as the old disc.
     Loader {
+        id: fsLoader
         active: root.showFullScreenDisc
         visible: active
         width: 12; height: 12
@@ -174,9 +202,16 @@ Row {
         scale: fsArea.pressed && root.fullScreenEnabled
                && !Theme.reduceMotion ? 0.88 : 1
         Behavior on scale { enabled: !Theme.reduceMotion
-            NumberAnimation { duration: 80
+            NumberAnimation { duration: Theme.pressMs
             easing.type: Easing.OutCubic } }
         activeFocusOnTab: root.showFullScreenDisc && root.fullScreenEnabled
+        HoverHandler {
+            onHoveredChanged: hovered
+                ? root._showTip(qsTr("Full Screen"), fsLoader.x + 6)
+                : root._hideTip(qsTr("Full Screen")) }
+        onActiveFocusChanged: fsDot.activeFocus
+            ? root._showTip(qsTr("Full Screen"), fsLoader.x + 6)
+            : root._hideTip(qsTr("Full Screen"))
         Keys.onPressed: event => {
             if (!root.fullScreenEnabled) return
             if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
@@ -189,7 +224,7 @@ Row {
         Rectangle { x: -3; y: -3; width: 18; height: 18
                     visible: fsDot.activeFocus && root.fullScreenEnabled
                     radius: 9; color: "transparent"
-                    border.width: 2; border.color: Theme.accent }
+                    border.width: 2; border.color: Theme.accentText }
         // Expand glyph: shared cached SVG (white = shader-free),
         // direct + name gated -- the Loader rebuilt the icon tree
         // on every cluster hover enter/leave.
@@ -212,4 +247,18 @@ Row {
         }
         }
     }
+    Rectangle { id: tip; parent: root.parent; z: 999
+        visible: opacity > 0.01
+        opacity: root._tipShown ? 1 : 0
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.fadeMs } }
+        width: tipText.implicitWidth + 20; height: 24; radius: 12
+        x: root.x + Math.max(-2, root._tipCentre - width / 2)
+        y: root.y + root.height + 6
+        color: Theme.panelColor
+        border.color: Theme.hairline; border.width: 1
+        Text { id: tipText; anchors.centerIn: parent
+               text: tip.opacity > 0.01 ? root._tipText : ""
+               color: Theme.text; font.family: Theme.font
+               font.pixelSize: Theme.callout } }
 }

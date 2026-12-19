@@ -21,7 +21,10 @@ Rectangle {
     activeFocusOnTab: true
     onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
     implicitWidth: 220; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
-    color: Theme.capsule; border.color: input.activeFocus ? Theme.accent : Theme.hairline; border.width: 1
+    // 2 px accentText focus border, matching every other
+    // control's focus ring (was 1 px raw accent: pale accents
+    // vanished on the light capsule).
+    color: Theme.capsule; border.color: input.activeFocus ? Theme.accentText : Theme.hairline; border.width: input.activeFocus ? 2 : 1
     TextInput { id: input; x: Theme.space10; height: root.height
                 width: root._innerW
                 verticalAlignment: TextInput.AlignVCenter; clip: true

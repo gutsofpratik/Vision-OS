@@ -291,17 +291,24 @@ Window {
         ParallelAnimation {
             id: exitAnim
             property string action: "" // "minimise" | "close"
+            // RM-gated durations too, not just the _exitWith entry
+            // gate: toggling Reduce Motion mid-exit must not let
+            // the spatial scale/y legs run out their 140/160 ms.
             NumberAnimation { target: win.contentItem; property: "opacity"
                               to: 0; easing.type: Easing.OutCubic
-                              duration: exitAnim.action === "close" ? 140 : 160 }
+                              duration: Theme.reduceMotion
+                                  ? Theme.reduceMotionFadeMs
+                                  : exitAnim.action === "close" ? 140 : 160 }
             NumberAnimation { target: win.contentItem; property: "scale"
                               easing.type: Easing.OutCubic
                               to: exitAnim.action === "close" ? 0.98 : 0.96
-                              duration: exitAnim.action === "close" ? 140 : 160 }
+                              duration: Theme.reduceMotion ? 0
+                                  : exitAnim.action === "close" ? 140 : 160 }
             NumberAnimation { target: win.contentItem; property: "y"
                               easing.type: Easing.OutCubic
                               to: exitAnim.action === "close" ? 0 : 28
-                              duration: exitAnim.action === "close" ? 140 : 160 }
+                              duration: Theme.reduceMotion ? 0
+                                  : exitAnim.action === "close" ? 140 : 160 }
             onFinished: win._exitFinished(exitAnim.action)
         }
     }
@@ -575,15 +582,58 @@ Window {
                            ? Theme.pressScaleIcon : 1
                     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs } }
+                    // Keyboard parity (was pointer-only): Tab focus
+                    // when live, Space/Return activate, accentText
+                    // ring, tooltip on hover AND focus (450 ms
+                    // settle, Dock pattern) above the capsule.
+                    activeFocusOnTab: on
+                    Keys.onPressed: event => {
+                        if (!on) return
+                        if (event.key === Qt.Key_Space
+                                || event.key === Qt.Key_Return
+                                || event.key === Qt.Key_Enter) {
+                            activate(); event.accepted = true
+                        }
+                    }
+                    readonly property bool _tipWanted: on
+                        && (ctlArea.containsMouse || activeFocus)
+                    property bool _tipShown: false
+                    on_TipWantedChanged: {
+                        if (_tipWanted) ctlTipTimer.restart()
+                        else { ctlTipTimer.stop(); _tipShown = false }
+                    }
+                    Timer { id: ctlTipTimer; interval: 450
+                            onTriggered: if (_tipWanted)
+                                             _tipShown = true }
+                    Rectangle { anchors.fill: parent; anchors.margins: -1
+                                visible: parent.activeFocus && on
+                                radius: 9; color: "transparent"
+                                border.width: 2
+                                border.color: Theme.accentText }
                     GlassIcon { x: (28 - 17) / 2; y: (24 - 17) / 2
                                 width: 17; height: 17
                                 name: _icon
                                 color: on ? Theme.text : Theme.muted }
                     MouseArea { id: ctlArea; width: 28; height: 24
-                                enabled: on
+                                enabled: on; hoverEnabled: on
                                 onClicked: parent.activate() }
+                    Rectangle { id: ctlTip; z: 999
+                        visible: opacity > 0.01
+                        opacity: _tipShown ? 1 : 0
+                        Behavior on opacity { NumberAnimation {
+                            duration: Theme.fadeMs } }
+                        width: ctlTipText.implicitWidth + 20
+                        height: 24; radius: 12
+                        x: (parent.width - width) / 2; y: -height - 10
+                        color: Theme.panelColor
+                        border.color: Theme.hairline; border.width: 1
+                        Text { id: ctlTipText; anchors.centerIn: parent
+                               text: ctlTip.opacity > 0.01 ? _label : ""
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.callout } }
                     Accessible.role: Accessible.Button
                     Accessible.name: _label
+                    Accessible.focusable: on
                     Accessible.onPressAction: if (on) activate()
                 }
             }

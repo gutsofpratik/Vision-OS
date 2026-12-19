@@ -19,7 +19,8 @@ Item {
 
     implicitWidth: 220
     implicitHeight: 28
-    opacity: slider.enabled ? 1 : 0.45
+    // No blanket disabled opacity (was 0.45): fill/thumb below
+    // desaturate per Theme grammar, staying legible.
     activeFocusOnTab: slider.enabled
     Accessible.role: Accessible.Slider
     Accessible.name: slider.label
@@ -173,7 +174,9 @@ Item {
         width: Math.max(6, slider._thumbCentre - 10)
         height: 6
         radius: 3
-        color: Theme.accent
+        // Disabled fill is muted grey, still distinct from the
+        // Theme.off track (disabledFill would match it).
+        color: slider.enabled ? Theme.accent : Theme.muted
     }
     // Detent ticks (positions set imperatively in _syncDetents:
     // delegate bindings to outer ids are the Qt 6.4 unbound-inline
@@ -206,7 +209,7 @@ Item {
         radius: 10
         color: "white"
         border.width: 1
-        border.color: Theme.hairline
+        border.color: slider.enabled ? Theme.hairline : Theme.muted
         y: (slider.height - 20) / 2
         x: slider._thumbCentre - 10
         scale: slider._thumbScale.value
@@ -252,7 +255,7 @@ Item {
         radius: 17
         color: "transparent"
         border.width: 2
-        border.color: Theme.accent
+        border.color: Theme.accentText
     }
 
     MouseArea {

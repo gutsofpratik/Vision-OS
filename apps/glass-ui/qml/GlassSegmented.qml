@@ -334,7 +334,7 @@ Rectangle {
         radius: Theme.radiusCapsule + 3
         color: "transparent"
         border.width: 2
-        border.color: Theme.accent
+        border.color: Theme.accentText
     }
 
     MouseArea {

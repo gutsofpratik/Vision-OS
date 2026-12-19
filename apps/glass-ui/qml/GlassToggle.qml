@@ -15,10 +15,13 @@ Rectangle {
     implicitWidth: Theme.toggleW
     implicitHeight: Theme.toggleH
     radius: Theme.toggleH / 2
-    color: toggle.on ? Theme.accent : Theme.off
+    // Disabled desaturates to the grey fill (Theme grammar);
+    // the old blanket opacity 0.45 washed the accent track and
+    // white knob toward the body in both appearances.
+    color: !toggle.enabled ? Theme.disabledFill
+         : toggle.on ? Theme.accent : Theme.off
     border.width: 1
     border.color: Theme.hairline
-    opacity: toggle.enabled ? 1 : 0.45
     activeFocusOnTab: toggle.enabled
     Accessible.role: Accessible.CheckBox
     Accessible.name: toggle.label
@@ -84,7 +87,9 @@ Rectangle {
         radius: Theme.toggleKnob / 2
         color: "white"
         border.width: 1
-        border.color: Theme.hairline
+        // Disabled: muted knob edge (hairline alone let the white
+        // knob merge into the light grey disabled track).
+        border.color: toggle.enabled ? Theme.hairline : Theme.muted
         y: toggle._knobY
         x: 3 + toggle._pos * toggle._travel
     }
@@ -99,7 +104,7 @@ Rectangle {
         radius: 16
         color: "transparent"
         border.width: 2
-        border.color: Theme.accent
+        border.color: Theme.accentText
     }
 
     function _commit(value) {

@@ -163,6 +163,7 @@ GlassWindow {
                anchors.rightMargin: Theme.space10
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
+               Accessible.ignored: true // field name carries it
                text: pf.placeholder; color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
     }
@@ -281,7 +282,9 @@ GlassWindow {
             Rectangle { width: parent.width; radius: Theme.radiusCard
                         color: Theme.dark ? Theme.grouped
                                           : Qt.rgba(0, 0, 0, 0.035)
-                        border.width: 1; border.color: Theme.hairline
+                        border.width: contents.activeFocus ? 2 : 1
+                        border.color: contents.activeFocus
+                                      ? Theme.accent : Theme.hairline
                         clip: true
                         // Fill to the status bar from the real heights
                         // above (title wraps/elides, unsafe note wraps):
@@ -317,10 +320,50 @@ GlassWindow {
                         Item { width: 52; height: 1 } }
                     Rectangle { width: parent.width; height: 1
                                 color: Theme.separator }
+                    // Keyboard route (rows were hover-only): Tab
+                    // lands on the list, arrows/Page/Home/End move
+                    // the selection and scroll it into view; focus
+                    // lives on the list, never a delegate (the
+                    // filtered model recreates delegates).
                     ListView { id: contents; width: parent.width
                                height: parent.height - 33; clip: true
                                boundsBehavior: Flickable.StopAtBounds
                                model: win.visibleRows()
+                               objectName: "localFocus"
+                               activeFocusOnTab: count > 0
+                               keyNavigationEnabled: false
+                               Accessible.role: Accessible.List
+                               Accessible.name: qsTr("Archive contents")
+                               Accessible.description: qsTr("Arrow keys move the selection.")
+                               function moveBy(delta) {
+                                   if (contents.count === 0) return
+                                   contents.currentIndex = Math.max(0,
+                                       Math.min(contents.count - 1,
+                                           contents.currentIndex < 0
+                                               ? (delta >= 0 ? 0
+                                                             : contents.count - 1)
+                                               : contents.currentIndex + delta))
+                                   contents.positionViewAtIndex(
+                                       contents.currentIndex,
+                                       ListView.Contain)
+                               }
+                               onCountChanged: if (currentIndex >= count)
+                                                   currentIndex = count - 1
+                               Keys.onUpPressed: contents.moveBy(-1)
+                               Keys.onDownPressed: contents.moveBy(1)
+                               Keys.onPressed: function(event) {
+                                   if (event.key === Qt.Key_PageUp) {
+                                       contents.moveBy(-10)
+                                       event.accepted = true }
+                                   else if (event.key === Qt.Key_PageDown) {
+                                       contents.moveBy(10)
+                                       event.accepted = true }
+                                   else if (event.key === Qt.Key_Home) {
+                                       contents.moveBy(-1000000)
+                                       event.accepted = true }
+                                   else if (event.key === Qt.Key_End) {
+                                       contents.moveBy(1000000)
+                                       event.accepted = true } }
                                add: Transition { NumberAnimation {
                                    property: "opacity"; from: 0; to: 1
                                    duration: Theme.fadeMs } }
@@ -328,17 +371,28 @@ GlassWindow {
                                    property: "y"; duration: Theme.springMs
                                    easing.type: Easing.OutCubic } }
                         delegate: Item { id: row; required property var modelData
+                            required property int index
+                            readonly property bool selected:
+                                row.index === contents.currentIndex
                             width: contents.width; height: 30
                             Rectangle { anchors.fill: parent
+                                border.color: Theme.accent
+                                border.width: row.selected
+                                              && contents.activeFocus ? 2 : 0
                                 color: row.modelData.unsafe
                                        ? Qt.rgba(Theme.danger.r, Theme.danger.g,
-                                                 Theme.danger.b, 0.12)
+                                                 Theme.danger.b,
+                                                 row.selected ? 0.22 : 0.12)
+                                       : row.selected ? Theme.selection
                                        : (rowHover.containsMouse
                                           ? Theme.hover : "transparent")
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
                             MouseArea { id: rowHover; anchors.fill: parent
-                                        hoverEnabled: true; z: -1 }
+                                        hoverEnabled: true; z: -1
+                                        onClicked: {
+                                            contents.currentIndex = row.index
+                                            contents.forceActiveFocus() } }
                             Row { anchors.fill: parent; spacing: 0
                                 Item { width: 42; height: 30
                                     GlassIcon { anchors.centerIn: parent
@@ -382,6 +436,10 @@ GlassWindow {
                                         color: Theme.separator; opacity: 0.55 }
                             Accessible.role: Accessible.ListItem
                             Accessible.name: row.modelData.name
+                            Accessible.selectable: true
+                            Accessible.selected: row.selected
+                            Accessible.onPressAction:
+                                contents.currentIndex = row.index
                             Accessible.description: row.modelData.unsafe
                                 ? qsTr("%1, %2, unsafe path")
                                       .arg(row.modelData.kind)
@@ -446,14 +504,58 @@ GlassWindow {
         Rectangle { width: parent.width; radius: Theme.radiusCard
                     color: Theme.dark ? Theme.grouped
                                       : Qt.rgba(0, 0, 0, 0.035)
-                    border.width: 1; border.color: Theme.hairline
+                    border.width: sourceList.activeFocus ? 2 : 1
+                    border.color: sourceList.activeFocus
+                                  ? Theme.accent : Theme.hairline
                     clip: true
                     height: Math.max(90, parent.height - createTitle.height
                         - addRow.height - formatRow.height - pwRow.height
                         - destRow.height - createNote.height - 86)
+            // Same keyboard route as the contents list, plus
+            // Delete removes the selected source (the row's ×
+            // button stays for mouse/Tab users).
             ListView { id: sourceList; anchors.fill: parent; clip: true
                        boundsBehavior: Flickable.StopAtBounds
                        model: Arc.sources
+                       objectName: "localFocus"
+                       activeFocusOnTab: count > 0
+                       keyNavigationEnabled: false
+                       Accessible.role: Accessible.List
+                       Accessible.name: qsTr("Files to archive")
+                       Accessible.description: qsTr("Arrow keys move the selection. Delete removes the selected file.")
+                       function moveBy(delta) {
+                           if (sourceList.count === 0) return
+                           sourceList.currentIndex = Math.max(0,
+                               Math.min(sourceList.count - 1,
+                                   sourceList.currentIndex < 0
+                                       ? (delta >= 0 ? 0
+                                                     : sourceList.count - 1)
+                                       : sourceList.currentIndex + delta))
+                           sourceList.positionViewAtIndex(
+                               sourceList.currentIndex, ListView.Contain)
+                       }
+                       onCountChanged: if (currentIndex >= count)
+                                           currentIndex = count - 1
+                       Keys.onUpPressed: sourceList.moveBy(-1)
+                       Keys.onDownPressed: sourceList.moveBy(1)
+                       Keys.onPressed: function(event) {
+                           if (event.key === Qt.Key_PageUp) {
+                               sourceList.moveBy(-10)
+                               event.accepted = true }
+                           else if (event.key === Qt.Key_PageDown) {
+                               sourceList.moveBy(10)
+                               event.accepted = true }
+                           else if (event.key === Qt.Key_Home) {
+                               sourceList.moveBy(-1000000)
+                               event.accepted = true }
+                           else if (event.key === Qt.Key_End) {
+                               sourceList.moveBy(1000000)
+                               event.accepted = true }
+                           else if ((event.key === Qt.Key_Delete
+                                     || event.key === Qt.Key_Backspace)
+                                    && sourceList.currentIndex >= 0) {
+                               Arc.removeSource(sourceList.currentIndex)
+                               event.accepted = true } }
                        add: Transition { NumberAnimation {
                            property: "opacity"; from: 0; to: 1
                            duration: Theme.fadeMs }
@@ -468,14 +570,24 @@ GlassWindow {
                            easing.type: Easing.OutCubic } }
                 delegate: Item { id: srow; required property var modelData
                     required property int index
+                    readonly property bool selected:
+                        srow.index === sourceList.currentIndex
                     width: sourceList.width; height: 48
                     Rectangle { anchors.fill: parent; radius: Theme.radiusRow
-                                color: srowHover.containsMouse
+                                border.color: Theme.accent
+                                border.width: srow.selected
+                                              && sourceList.activeFocus
+                                              ? 2 : 0
+                                color: srow.selected ? Theme.selection
+                                       : srowHover.containsMouse
                                        ? Theme.hover : "transparent"
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
                     MouseArea { id: srowHover; anchors.fill: parent
-                                hoverEnabled: true; z: -1 }
+                                hoverEnabled: true; z: -1
+                                onClicked: {
+                                    sourceList.currentIndex = srow.index
+                                    sourceList.forceActiveFocus() } }
                     Item { width: 42; height: parent.height
                         GlassIcon { anchors.centerIn: parent
                                     name: srow.modelData.kind === "Folder"
@@ -516,6 +628,10 @@ GlassWindow {
                                 color: Theme.separator; opacity: 0.55 }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: srow.modelData.name
+                    Accessible.selectable: true
+                    Accessible.selected: srow.selected
+                    Accessible.onPressAction:
+                        sourceList.currentIndex = srow.index
                     Accessible.description: qsTr("%1, %2")
                         .arg(srow.modelData.kind)
                         .arg(srow.modelData.sizeText) } }
@@ -887,6 +1003,7 @@ GlassWindow {
                            anchors.left: parent.left
                            anchors.leftMargin: Theme.space10
                            anchors.verticalCenter: parent.verticalCenter
+                           Accessible.ignored: true // field name carries it
                            text: qsTr("Password"); color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }

@@ -53,6 +53,7 @@ GlassWindow {
     property int progAcc: 0
     property bool progFresh: true
     property bool showBinary: true
+    property int bitFocus: 31 // roving keyboard bit in the binary strip
     property bool progUnicode: false
     property var progStack: [] // [{acc, op}] parenthesis contexts
     property bool demoSeed: false // screenshot QA: never persist seed state
@@ -103,6 +104,21 @@ GlassWindow {
     property real graphDomain: 10 // x in [-graphDomain, graphDomain]
     property string graphReadout: ""
     property string graphSaveStatus: ""
+    property var graphTraceX: null // traced x (hover or arrow keys)
+    // One trace path for mouse hover and keyboard arrows, so the
+    // readout and the painted rule/dots never disagree.
+    function updateGraphTrace(hx) {
+        win.graphTraceX = hx
+        var g = win.graphData()
+        var parts = ["x = " + Calc.format(Math.round(hx * 1000) / 1000)]
+        for (var i = 0; i < g.series.length; ++i) {
+            var near = win.nearestPoint(g.series[i], hx)
+            if (near) parts.push(g.series[i].label + " = "
+                + Calc.format(Math.round(near.y * 1000) / 1000))
+        }
+        win.graphReadout = parts.join("   ·   ")
+        graphCanvas.requestPaint()
+    }
     // Dark-mode hues are too pale on the light graph card (cyan/green/
     // orange under 2:1 on white); light mode gets deeper variants.
     readonly property var graphColors: Theme.dark
@@ -646,6 +662,11 @@ GlassWindow {
         signal tapped(string act)
         width: key.keyW; height: key.keyH
         radius: key.keyH / 2
+        // A digit outside the programmer base is disabled, not just
+        // greyed: Item.enabled is what AT reports as the disabled
+        // state (keyEnabled alone was invisible to it, so the key
+        // still presented as a live pressable button).
+        enabled: key.keyEnabled
         readonly property color fg: !key.keyEnabled ? Theme.disabledText
             : key.active && (key.kind === "op" || key.kind === "eq")
             ? "#b25e00"
@@ -697,6 +718,7 @@ GlassWindow {
             : key.act === "enter" ? qsTr("Enter") : key.label
         Accessible.description: key.keyEnabled ? ""
             : qsTr("Not available in this base")
+        Accessible.focusable: key.keyEnabled
         Accessible.onPressAction: if (key.keyEnabled) key.tapped(key.act)
     }
 
@@ -705,7 +727,19 @@ GlassWindow {
         property string symbol: ""
         property string name: ""
         property bool selected: false
+        property var flick: null // unit list scroller, for focus reveal
         signal tapped()
+        // Tabbing through the unit list used to walk focus below
+        // the Flickable fold, clipped and invisible; reveal the
+        // focused row (y is in the column = content coordinates).
+        onActiveFocusChanged: if (unitRow.activeFocus && unitRow.flick) {
+            if (unitRow.y < unitRow.flick.contentY)
+                unitRow.flick.contentY = unitRow.y
+            else if (unitRow.y + unitRow.height
+                     > unitRow.flick.contentY + unitRow.flick.height)
+                unitRow.flick.contentY = unitRow.y + unitRow.height
+                                         - unitRow.flick.height
+        }
         width: parent ? parent.width : 200; height: 28; radius: Theme.radiusRow
         color: unitRow.selected ? Theme.sidebarSelection
              : unitArea.containsMouse ? Theme.hover : "transparent"
@@ -777,6 +811,9 @@ GlassWindow {
                     onClicked: cap.tapped() }
         Accessible.role: Accessible.Button; Accessible.name: cap.label
         Accessible.selected: cap.selected
+        // Disabled capsules (Copy result with no result, …) must
+        // not present as focusable/pressable to AT either.
+        Accessible.focusable: cap.enabled
         Accessible.onPressAction: if (cap.enabled) cap.activate()
     }
 
@@ -1063,8 +1100,33 @@ GlassWindow {
                                          onTapped: win.progSetBase(modelData) } } }
                 }
                 // Binary strip: 64 bits, groups of four, click a bit.
-                Column { visible: win.mode === "programmer" && win.showBinary
+                // One Tab stop for the whole strip (32 tabbable cells
+                // would bury Tab order, MiniMonth pattern): arrows
+                // move the roving bit (bits run 31→0 left to right,
+                // so Left raises the bit number), Space toggles it.
+                Column { id: bitStrip
+                         visible: win.mode === "programmer" && win.showBinary
                          width: parent.width; spacing: 3
+                         objectName: "localFocus"
+                         activeFocusOnTab: visible
+                         Accessible.role: Accessible.Grouping
+                         Accessible.name: qsTr("Binary bits")
+                         Accessible.description: qsTr("Arrow keys move between bits. Space toggles the highlighted bit.")
+                         Keys.onLeftPressed:
+                             win.bitFocus = Math.min(31, win.bitFocus + 1)
+                         Keys.onRightPressed:
+                             win.bitFocus = Math.max(0, win.bitFocus - 1)
+                         Keys.onUpPressed:
+                             win.bitFocus = Math.min(31, win.bitFocus + 8)
+                         Keys.onDownPressed:
+                             win.bitFocus = Math.max(0, win.bitFocus - 8)
+                         Keys.onSpacePressed: win.progToggleBit(win.bitFocus)
+                         Keys.onReturnPressed: win.progToggleBit(win.bitFocus)
+                         Keys.onPressed: function(event) {
+                             if (event.key === Qt.Key_Home) {
+                                 win.bitFocus = 31; event.accepted = true }
+                             else if (event.key === Qt.Key_End) {
+                                 win.bitFocus = 0; event.accepted = true } }
                     Repeater { model: [32, 0]
                         Column { id: bitBlock; required property int modelData
                                  width: calcCol.width; spacing: 1
@@ -1083,20 +1145,33 @@ GlassWindow {
                                                    height: 17
                                                 Rectangle { anchors.fill: parent
                                                     radius: Theme.radiusChip
-                                                    color: bitArea.containsMouse
+                                                    // Roving keyboard bit
+                                                    // ring, only while the
+                                                    // strip holds focus.
+                                                    border.color: Theme.accent
+                                                    border.width: bitStrip.activeFocus
+                                                        && bitCell.bit === win.bitFocus
+                                                        ? 2 : 0
+                                                    color: bitStrip.activeFocus
+                                                           && bitCell.bit === win.bitFocus
+                                                           ? Theme.selection
+                                                           : bitArea.containsMouse
                                                            && bitCell.bit < 32
                                                            ? Theme.hover
                                                            : "transparent"
                                                     Behavior on color {
                                                         ColorAnimation {
                                                             duration: Theme.hoverMs } } }
+                                                // Bits 63–32 are unused
+                                                // placeholders ("·"): not
+                                                // dead checkboxes for AT.
+                                                Accessible.ignored: bitCell.bit >= 32
                                                 Accessible.role: Accessible.CheckBox
                                                 Accessible.name: qsTr("Bit %1")
                                                     .arg(bitCell.bit)
+                                                Accessible.checkable: bitCell.bit < 32
                                                 Accessible.checked: bitCell.bit < 32
                                                     && ((win.progValue >>> bitCell.bit) & 1) === 1
-                                                Accessible.description: bitCell.bit >= 32
-                                                    ? qsTr("Not used in 32-bit values") : ""
                                                 Accessible.onPressAction:
                                                     if (bitCell.bit < 32)
                                                         win.progToggleBit(bitCell.bit)
@@ -1111,7 +1186,12 @@ GlassWindow {
                                                             anchors.fill: parent
                                                             hoverEnabled: true
                                                             enabled: bitCell.bit < 32
-                                                            onClicked: win.progToggleBit(bitCell.bit) } } } } }
+                                                            // Keep the roving
+                                                            // bit where the
+                                                            // mouse last was.
+                                                            onClicked: {
+                                                                win.bitFocus = bitCell.bit
+                                                                win.progToggleBit(bitCell.bit) } } } } } }
                             }
                             Item { width: parent.width; height: 13
                                 Text { x: 0; text: String(bitBlock.modelData + 31)
@@ -1190,9 +1270,11 @@ GlassWindow {
                                             font.family: Theme.font
                                             font.pixelSize: Theme.largeTitle
                                             font.weight: Font.Light
+                                            Accessible.role: Accessible.EditableText
+                                            Accessible.name: qsTr("Value to convert from %1").arg(win.fromUnit)
                                             onTextChanged: win.doConvert(false)
                                             onAccepted: win.doConvert(true) } }
-                            Flickable { width: parent.width; clip: true
+                            Flickable { id: fromFlick; width: parent.width; clip: true
                                         height: win.category === "Currency" ? 170 : 238
                                         contentHeight: fromUnits.implicitHeight
                                 Column { id: fromUnits; width: parent.width; spacing: 2
@@ -1201,6 +1283,7 @@ GlassWindow {
                                             symbol: modelData
                                             name: Calc.unitName(win.category, modelData)
                                             selected: win.fromUnit === modelData
+                                            flick: fromFlick
                                             onTapped: { win.fromUnit = modelData
                                                         win.doConvert(false) } } } } } } }
                     Rectangle { anchors.centerIn: parent; width: 44; height: 44
@@ -1259,7 +1342,7 @@ GlassWindow {
                                            ? Theme.largeTitle
                                            : text.length <= 15 ? Theme.title1
                                                                : Theme.title2 } }
-                            Flickable { width: parent.width; clip: true
+                            Flickable { id: toFlick; width: parent.width; clip: true
                                         height: win.category === "Currency" ? 170 : 238
                                         contentHeight: toUnits.implicitHeight
                                 Column { id: toUnits; width: parent.width; spacing: 2
@@ -1268,6 +1351,7 @@ GlassWindow {
                                             symbol: modelData
                                             name: Calc.unitName(win.category, modelData)
                                             selected: win.toUnit === modelData
+                                            flick: toFlick
                                             onTapped: { win.toUnit = modelData
                                                         win.doConvert(false) } } } } } } } }
                 Column { visible: win.category === "Currency"
@@ -1378,6 +1462,9 @@ GlassWindow {
                                            color: Theme.text; selectionColor: Theme.selection
                                            font.family: Theme.font; font.pixelSize: Theme.title3
                                            wrapMode: TextEdit.NoWrap
+                                           Accessible.role: Accessible.EditableText
+                                           Accessible.name: qsTr("Math Notes")
+                                           Accessible.description: qsTr("One calculation per line. Answers appear on the right.")
                                            text: "12400 / 4\n2380 + 1450 + 620\n85000 × 15%"
                                            onTextChanged: if (win.notesReady
                                                               && !win.demoSeed)
@@ -1409,30 +1496,52 @@ GlassWindow {
                                                // unit included ("3.106… mi",
                                                // "22.22… °C"); errors/notes
                                                // are not copyable results.
-                                               font.underline:
-                                                   answerArea.containsMouse
-                                                   || answerText.activeFocus
-                                               objectName: "localFocus"
-                                               activeFocusOnTab:
+                                               readonly property bool copyable:
                                                    modelData.startsWith("= ")
+                                               font.underline: copyable
+                                                   && (answerArea.containsMouse
+                                                       || answerText.activeFocus)
+                                               objectName: "localFocus"
+                                               activeFocusOnTab: copyable
+                                               // Guarded like the press
+                                               // action: focus can outlive
+                                               // an edit that turns the
+                                               // answer into an error.
                                                Keys.onSpacePressed:
-                                                   Calc.copyText(
-                                                       answerText.modelData.substring(2))
+                                                   if (answerText.copyable)
+                                                       Calc.copyText(
+                                                           answerText.modelData.substring(2))
                                                Keys.onReturnPressed:
-                                                   Calc.copyText(
-                                                       answerText.modelData.substring(2))
-                                               Accessible.role: Accessible.Button
-                                               Accessible.name: modelData.startsWith("= ")
+                                                   if (answerText.copyable)
+                                                       Calc.copyText(
+                                                           answerText.modelData.substring(2))
+                                               // Only a copyable answer
+                                               // is a button. Errors,
+                                               // "Graph" and plain notes
+                                               // were dead Buttons to AT
+                                               // (press did nothing);
+                                               // blank lines are ignored.
+                                               Accessible.ignored:
+                                                   modelData.length === 0
+                                               Accessible.role: copyable
+                                                   ? Accessible.Button
+                                                   : Accessible.StaticText
+                                               Accessible.focusable: copyable
+                                               Accessible.name: copyable
                                                    ? qsTr("Copy answer %1").arg(modelData.substring(2))
                                                    : modelData
+                                               Accessible.description:
+                                                   modelData === "Graph"
+                                                   ? qsTr("Graphable line. Use the Graph button below.")
+                                                   : ""
                                                Accessible.onPressAction:
-                                                   if (answerText.modelData.startsWith("= "))
+                                                   if (answerText.copyable)
                                                        Calc.copyText(
                                                            answerText.modelData.substring(2))
                                                MouseArea { id: answerArea
                                                    anchors.fill: parent
                                                    hoverEnabled: true
-                                                   enabled: answerText.modelData.startsWith("= ")
+                                                   enabled: answerText.copyable
                                                    cursorShape: Qt.PointingHandCursor
                                                    onClicked: Calc.copyText(
                                                        answerText.modelData.substring(2)) } } } } } } }
@@ -1451,6 +1560,7 @@ GlassWindow {
                                      visible: win.graphCount() > 0
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.graphReadout = ""
+                                                 win.graphTraceX = null
                                                  win.graphSaveStatus = ""
                                                  graphSheet.open()
                                                  graphCanvas.requestPaint() } }
@@ -1504,6 +1614,26 @@ GlassWindow {
                      anchors.top: parent.top
                      anchors.margins: 14
             Canvas { id: graphCanvas; width: parent.width; height: 300
+                // Keyboard trace (was hover-only): Tab here, arrows
+                // move the same rule/dots/readout the mouse drives.
+                objectName: "localFocus"
+                activeFocusOnTab: graphSheet.shown
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Graph")
+                Accessible.description: win.graphReadout.length > 0
+                    ? win.graphReadout
+                    : qsTr("Arrow keys trace values.")
+                Keys.onLeftPressed: win.updateGraphTrace(Math.max(
+                    -win.graphDomain,
+                    (win.graphTraceX === null ? 0 : win.graphTraceX)
+                        - win.graphDomain / 25))
+                Keys.onRightPressed: win.updateGraphTrace(Math.min(
+                    win.graphDomain,
+                    (win.graphTraceX === null ? 0 : win.graphTraceX)
+                        + win.graphDomain / 25))
+                Rectangle { anchors.fill: parent; color: "transparent"
+                            border.color: Theme.accent; border.width: 2
+                            visible: graphCanvas.activeFocus }
                 // Repaint when the note, angle mode or domain changes
                 // while the sheet is up (sampling stays backend-side).
                 property string repaintKey: graphSheet.shown
@@ -1573,9 +1703,9 @@ GlassWindow {
                         }
                         ctx.stroke()
                     }
-                    // Hover trace: vertical rule + a dot per series.
-                    if (graphHover.containsMouse) {
-                        var hx = xmin + graphHover.mouseX / W * (xmax - xmin)
+                    // Trace (hover or arrow keys): rule + dot/series.
+                    if (win.graphTraceX !== null) {
+                        var hx = win.graphTraceX
                         ctx.strokeStyle = axis; ctx.lineWidth = 1
                         ctx.beginPath(); ctx.moveTo(px(hx), 0)
                         ctx.lineTo(px(hx), H); ctx.stroke()
@@ -1594,19 +1724,9 @@ GlassWindow {
                             hoverEnabled: true
                     onPositionChanged: {
                         var g = win.graphData()
-                        var hx = g.xmin + mouseX / width * (g.xmax - g.xmin)
-                        var parts = ["x = " + Calc.format(
-                            Math.round(hx * 1000) / 1000)]
-                        for (var s = 0; s < g.series.length; ++s) {
-                            var near = win.nearestPoint(g.series[s], hx)
-                            if (near) parts.push(g.series[s].label + " = "
-                                + Calc.format(Math.round(near.y * 1000) / 1000))
-                        }
-                        win.graphReadout = parts.join("   ·   ")
-                        graphCanvas.requestPaint()
-                    }
-                    onExited: { win.graphReadout = ""
-                                graphCanvas.requestPaint() } } }
+                        win.updateGraphTrace(
+                            g.xmin + mouseX / width * (g.xmax - g.xmin))
+                    } } }
             // Legend: colour dot + the real equation from the note.
             Flow { width: parent.width; spacing: 14
                 Repeater { model: graphSheet.shown
@@ -1632,7 +1752,7 @@ GlassWindow {
                        : graphSheet.shown && win.graphData().truncated
                          ? qsTr("Showing the first 6 graph lines of %1.")
                                .arg(win.graphData().total)
-                         : qsTr("Hover the graph to trace values.")
+                         : qsTr("Hover the graph, or tab to it and use the arrow keys, to trace values.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Row { width: parent.width; spacing: 8

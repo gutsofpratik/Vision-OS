@@ -313,9 +313,23 @@ GlassWindow {
         Text { id: countdownText
                visible: win.countdown > 0; anchors.centerIn: parent
                text: win.countdown; color: "white"
-               Accessible.role: Accessible.StaticText
-               Accessible.name: qsTr("Photo in %1 seconds")
-                                    .arg(win.countdown)
+               // Alert, not StaticText: the name changes every
+               // second and AT must announce each tick (an unfocused
+               // static text change is silent). Mode/burst-aware —
+               // the timer also precedes recording and bursts.
+               Accessible.role: Accessible.Alert
+               Accessible.name: win.countdown === 1
+                   ? (win.mode === "video"
+                      ? qsTr("Recording in 1 second")
+                      : win.burstCount > 1
+                        ? qsTr("Burst in 1 second")
+                        : qsTr("Photo in 1 second"))
+                   : (win.mode === "video"
+                      ? qsTr("Recording in %1 seconds").arg(win.countdown)
+                      : win.burstCount > 1
+                        ? qsTr("Burst in %1 seconds").arg(win.countdown)
+                        : qsTr("Photo in %1 seconds").arg(win.countdown))
+               Accessible.description: qsTr("Press Esc or the shutter to cancel")
                font.family: Theme.font; font.pixelSize: 96
                font.weight: Font.Light
                onTextChanged: countdownPulse.restart() }
@@ -330,6 +344,7 @@ GlassWindow {
                anchors.horizontalCenter: parent.horizontalCenter
                anchors.top: countdownText.bottom; anchors.topMargin: 8
                text: qsTr("Press Esc or the shutter to cancel")
+               Accessible.ignored: true // countdown description carries it
                color: Qt.rgba(1, 1, 1, 0.88)
                font.family: Theme.font; font.pixelSize: Theme.callout }
         Rectangle { id: flash; anchors.fill: parent; color: "white"
@@ -337,7 +352,7 @@ GlassWindow {
         SequentialAnimation {
             id: flashAnim
             NumberAnimation { target: flash; property: "opacity"
-                              to: Theme.reduceMotion ? 0 : 0.85; duration: 60 }
+                              to: Theme.reduceMotion ? 0 : 0.85; duration: Theme.reduceMotion ? 0 : 60 }
             NumberAnimation { target: flash; property: "opacity"
                               to: 0; duration: Theme.reduceMotion ? 0 : 420
                               easing.type: Easing.OutCubic }
@@ -527,7 +542,7 @@ GlassWindow {
     }
 
     // ---- recent filmstrip, floating over the stage --------------------
-    Flickable { visible: Camera.recentPhotos.length > 0
+    Flickable { id: recentFlick; visible: Camera.recentPhotos.length > 0
                 anchors.left: parent.left; anchors.leftMargin: 20
                 anchors.right: parent.right
                 anchors.rightMargin: win.panelOpen ? 332 : 20
@@ -559,6 +574,18 @@ GlassWindow {
                                   ? 2 : 1)
                     objectName: "localFocus"
                     activeFocusOnTab: true
+                    // Tabbing the strip used to walk focus past
+                    // the Flickable edge, clipped; reveal the card
+                    // (x is row-relative; the row is centred).
+                    onActiveFocusChanged: if (recentCard.activeFocus) {
+                        var left = recentRow.x + recentCard.x
+                        if (left < recentFlick.contentX)
+                            recentFlick.contentX = left
+                        else if (left + recentCard.width
+                                 > recentFlick.contentX + recentFlick.width)
+                            recentFlick.contentX = left + recentCard.width
+                                                   - recentFlick.width
+                    }
                     Keys.onSpacePressed: win.viewing = recentCard.modelData
                     Keys.onReturnPressed: win.viewing = recentCard.modelData
                     Behavior on border.color { ColorAnimation {
@@ -650,7 +677,10 @@ GlassWindow {
                         Keys.onReturnPressed:
                             if (Camera.recentPhotos.length > 0)
                                 win.viewing = Camera.recentPhotos[0]
-                        Accessible.role: Accessible.Button
+                        // No captures: not a dead button for AT.
+                        Accessible.role: Camera.recentPhotos.length > 0
+                            ? Accessible.Button : Accessible.StaticText
+                        Accessible.focusable: Camera.recentPhotos.length > 0
                         Accessible.name: Camera.recentPhotos.length > 0
                             ? qsTr("View last capture") : qsTr("No captures yet")
                         Accessible.onPressAction:
@@ -751,12 +781,14 @@ GlassWindow {
                     ? qsTr("Stop recording")
                     : Camera.burstActive
                       ? qsTr("Cancel burst")
-                      : win.mode === "video"
-                        ? qsTr("Start recording")
-                        : win.burstCount > 1
-                          ? qsTr("Take burst of %1 photos")
-                                .arg(win.burstCount)
-                          : qsTr("Take photo") }
+                      : win.countdown > 0
+                        ? qsTr("Cancel countdown")
+                        : win.mode === "video"
+                          ? qsTr("Start recording")
+                          : win.burstCount > 1
+                            ? qsTr("Take burst of %1 photos")
+                                  .arg(win.burstCount)
+                            : qsTr("Take photo") }
             Row { anchors.right: parent.right; anchors.rightMargin: 14
                   anchors.verticalCenter: parent.verticalCenter; spacing: 12
                 Text { text: Camera.recording

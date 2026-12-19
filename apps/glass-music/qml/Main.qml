@@ -784,7 +784,7 @@ GlassWindow {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     NumberAnimation on rotation {
-                        from: 0; to: 360; duration: 1400
+                        from: 0; to: 360; duration: Theme.reduceMotion ? 0 : 1400
                         loops: Animation.Infinite
                         running: Music.scanning
                                  && !Theme.reduceMotion

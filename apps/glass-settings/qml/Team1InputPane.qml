@@ -1111,6 +1111,37 @@ Flickable {
                             required property int index
                             width: parent ? parent.width : 520
                             implicitHeight: 48
+                            activeFocusOnTab: !Backend.printersBusy
+                            Keys.onSpacePressed: prn.activate()
+                            Keys.onReturnPressed: prn.activate()
+                            Keys.onEnterPressed: prn.activate()
+                            function activate() {
+                                if (!Backend.printersBusy
+                                        && !prn.modelData.isDefault)
+                                    Backend.setDefaultPrinter(
+                                        prn.modelData.name) }
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: qsTr("%1 printer, %2")
+                                .arg(prn.modelData.name)
+                                .arg(prn.modelData.isDefault
+                                     ? qsTr("default")
+                                     : qsTr("not default"))
+                            Accessible.selected: prn.modelData.isDefault
+                            Accessible.checked: prn.modelData.isDefault
+                            Accessible.onPressAction: prn.activate()
+                            Rectangle { z: -1; anchors.fill: parent
+                                anchors.margins: 3
+                                radius: Theme.radiusRow
+                                color: prnArea.pressed
+                                       && !prn.modelData.isDefault
+                                       ? Theme.selection
+                                       : prnArea.containsMouse
+                                       && !prn.modelData.isDefault
+                                       ? Theme.hover : "transparent"
+                                border.width: prn.activeFocus ? 2 : 0
+                                border.color: Theme.accent
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } } }
                             Column { anchors.left: parent.left
                                 anchors.leftMargin: 14
                                 anchors.right: parent.right
@@ -1153,11 +1184,13 @@ Flickable {
                                 color: Theme.separator
                                 visible: prn.index
                                     < Backend.printers.length - 1 }
-                            MouseArea { anchors.fill: parent
+                            MouseArea { id: prnArea; anchors.fill: parent
                                 enabled: !Backend.printersBusy
-                                onClicked: if (!prn.modelData.isDefault)
-                                    Backend.setDefaultPrinter(
-                                        prn.modelData.name) } } } } }
+                                hoverEnabled: enabled
+                                cursorShape: prn.modelData.isDefault
+                                    ? Qt.ArrowCursor
+                                    : Qt.PointingHandCursor
+                                onClicked: prn.activate() } } } } }
             BackendError { message: Backend.printersError }
             GlassButton { label: Backend.printersBusy
                               ? qsTr("Working…") : qsTr("Refresh")

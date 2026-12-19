@@ -1696,6 +1696,33 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                             required property int index
                             width: parent ? parent.width : 520
                             implicitHeight: 48
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: iface.activate()
+                            Keys.onReturnPressed: iface.activate()
+                            Keys.onEnterPressed: iface.activate()
+                            function activate() { root.goSub(
+                                iface.modelData.kind + " · "
+                                    + iface.modelData.name,
+                                "net-iface") }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("%1, %2, %3")
+                                .arg(iface.modelData.kind)
+                                .arg(iface.modelData.name)
+                                .arg(iface.modelData.state.length > 0
+                                     ? iface.modelData.state
+                                     : qsTr("unknown"))
+                            Accessible.onPressAction: iface.activate()
+                            Rectangle { z: -1; anchors.fill: parent
+                                anchors.margins: 3
+                                radius: Theme.radiusRow
+                                color: ifaceArea.pressed
+                                       ? Theme.selection
+                                       : ifaceArea.containsMouse
+                                       ? Theme.hover : "transparent"
+                                border.width: iface.activeFocus ? 2 : 0
+                                border.color: Theme.accent
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } } }
                             Rectangle { width: 8; height: 8; radius: 4
                                 anchors.left: parent.left
                                 anchors.leftMargin: 14
@@ -1709,9 +1736,13 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
                                 Text { text: iface.modelData.kind
+                                       width: parent.width
+                                       elide: Text.ElideRight
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
-                                Text { text: iface.modelData.name + " · "
+                                Text { width: parent.width
+                                       elide: Text.ElideRight
+                                       text: iface.modelData.name + " · "
                                            + (iface.modelData.state.length > 0
                                               ? iface.modelData.state
                                               : qsTr("unknown"))
@@ -1729,11 +1760,10 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                 color: Theme.separator
                                 visible: iface.index
                                     < root.visibleInterfaces.length - 1 }
-                            MouseArea { anchors.fill: parent
-                                onClicked: root.goSub(
-                                    iface.modelData.kind + " · "
-                                        + iface.modelData.name,
-                                    "net-iface") } } } } } }
+                            MouseArea { id: ifaceArea
+                                anchors.fill: parent; hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: iface.activate() } } } } } }
 
         // Known networks: saved NetworkManager profiles (nmcli via
         // Backend). Auto-join writes connection.autoconnect and is

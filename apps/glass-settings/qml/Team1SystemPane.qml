@@ -915,6 +915,49 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                     required property int index
                                     width: parent ? parent.width : 520
                                     implicitHeight: 48
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed: dev.activate()
+                                    Keys.onReturnPressed: dev.activate()
+                                    Keys.onEnterPressed: dev.activate()
+                                    function activate() {
+                                        if (!dev.modelData.isDefault)
+                                            Backend.setDefaultSoundDevice(
+                                                dev.modelData.id) }
+                                    Accessible.role:
+                                        Accessible.RadioButton
+                                    Accessible.name: qsTr(
+                                        "%1, sound %2, %3")
+                                        .arg(dev.modelData.name)
+                                        .arg(sndSec.modelData.out
+                                             ? qsTr("output")
+                                             : qsTr("input"))
+                                        .arg(dev.modelData.isDefault
+                                             ? qsTr("default")
+                                             : qsTr("not default"))
+                                    Accessible.selected:
+                                        dev.modelData.isDefault
+                                    Accessible.checked:
+                                        dev.modelData.isDefault
+                                    Accessible.onPressAction:
+                                        dev.activate()
+                                    Rectangle { z: -1
+                                        anchors.fill: parent
+                                        anchors.margins: 3
+                                        radius: Theme.radiusRow
+                                        color: devArea.pressed
+                                               && !dev.modelData.isDefault
+                                               ? Theme.selection
+                                               : devArea.containsMouse
+                                               && !dev.modelData.isDefault
+                                               ? Theme.hover
+                                               : "transparent"
+                                        border.width:
+                                            dev.activeFocus ? 2 : 0
+                                        border.color: Theme.accent
+                                        Behavior on color {
+                                            ColorAnimation {
+                                                duration:
+                                                    Theme.fadeMs } } }
                                     Column { anchors.left: parent.left
                                         anchors.leftMargin: 14
                                         anchors.right: parent.right
@@ -949,10 +992,15 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                         visible: dev.index < (sndSec.modelData.out
                                             ? Backend.soundSinks
                                             : Backend.soundSources).length - 1 }
-                                    MouseArea { anchors.fill: parent
-                                        onClicked: if (!dev.modelData.isDefault)
-                                            Backend.setDefaultSoundDevice(
-                                                dev.modelData.id) } } } } } } }
+                                    MouseArea { id: devArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape:
+                                            dev.modelData.isDefault
+                                            ? Qt.ArrowCursor
+                                            : Qt.PointingHandCursor
+                                        onClicked: dev.activate()
+                                    } } } } } } }
             BackendError { message: Backend.soundError }
             BackendError { message: Backend.soundBalanceError }
             GlassButton { label: Backend.soundBusy ? qsTr("Working…")
@@ -1052,11 +1100,27 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                             required property int index
                             width: parent ? parent.width : 520
                             implicitHeight: 52
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: fm.activate()
+                            Keys.onReturnPressed: fm.activate()
+                            Keys.onEnterPressed: fm.activate()
+                            function activate() { root.goSub(
+                                fm.modelData.name, "focus-mode") }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr(
+                                "Open %1 focus mode settings, %2")
+                                .arg(fm.modelData.name)
+                                .arg(fm.modelData.active
+                                     ? qsTr("on") : qsTr("off"))
+                            Accessible.checked: fm.modelData.active
+                            Accessible.onPressAction: fm.activate()
                             Rectangle { z: -1; anchors.fill: parent
                                 anchors.margins: 3; radius: Theme.radiusRow
                                 color: fmArea.pressed ? Theme.capsuleHover
                                        : fmArea.containsMouse ? Theme.hover
                                        : "transparent"
+                                border.width: fm.activeFocus ? 2 : 0
+                                border.color: Theme.accent
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
                             Column { anchors.left: parent.left
@@ -1091,8 +1155,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                             MouseArea { id: fmArea; anchors.fill: parent
                                 anchors.rightMargin: 64; hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: root.goSub(fm.modelData.name,
-                                                      "focus-mode") }
+                                onClicked: fm.activate() }
                             Rectangle { anchors.bottom: parent.bottom
                                 anchors.left: parent.left
                                 anchors.leftMargin: 14

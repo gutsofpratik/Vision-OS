@@ -28,7 +28,7 @@ Rectangle {
          : root.danger ? Theme.danger
          : root.primary ? Theme.accent
          : (area.containsMouse ? Theme.capsuleHover : Theme.capsule)
-    border.color: root._focused ? Theme.accent : Theme.hairline
+    border.color: root._focused ? Theme.accentText : Theme.hairline
     border.width: root._focused ? 2 : 1
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
