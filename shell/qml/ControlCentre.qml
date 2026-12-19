@@ -642,7 +642,7 @@ Window {
                                             Rectangle {
                                                 anchors.fill: parent
                                                 anchors.margins: -3
-                                                radius: 8; color: "transparent"
+                                                radius: Theme.radiusSmall; color: "transparent"
                                                 visible: transport.activeFocus
                                                 border.color: Theme.focusRing
                                                 border.width: 2 }
@@ -709,11 +709,11 @@ Window {
                     }
                     // Display card: label inside top-left, slider inside.
                     Rectangle { id: displayCard; width: parent.width; height: 74
-                        radius: 23; color: Theme.card
+                        radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
                         opacity: win.stage(2)
                         transform: Translate { y: (1 - win.stage(2)) * 12 }
-                        GlassEdge { anchors.fill: parent; radius: 23 }
+                        GlassEdge { anchors.fill: parent; radius: Theme.radiusControlCard }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Display"; color: Theme.text
@@ -770,10 +770,12 @@ Window {
                     }
                     // Sound card: same, plus round AirPlay button right.
                     Rectangle { id: soundCard; width: parent.width; height: 74
-                        radius: 23; color: Theme.card
+                        radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
                         opacity: win.stage(3)
                         transform: Translate { y: (1 - win.stage(3)) * 12 }
+                        GlassEdge { anchors.fill: parent
+                                    radius: Theme.radiusControlCard }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Sound"; color: Theme.text
@@ -1030,8 +1032,10 @@ Window {
                         visible: win.view === "display" || win.view === "sound"
                         opacity: win.detailStage(2)
                         transform: Translate { y: (1 - win.detailStage(2)) * 10 }
-                        radius: 23; color: Theme.card
+                        radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
+                        GlassEdge { anchors.fill: parent
+                                    radius: Theme.radiusControlCard }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: win.view === "display" ? "Brightness" : "Volume"
