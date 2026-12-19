@@ -38,16 +38,25 @@ networkmanager-strongswan
 firewalld
 samba
 rygel
-iwd
+# Settings Remote Management (cockpit.socket, socket-activated,
+# default-off) and Screen Sharing (wayvnc user unit written by
+# Settings itself); rows dead-ended as install-first without.
+cockpit
+wayvnc
+zram-generator
 bluez
 bluez-utils
+# bluez-obex: user obex.service for Settings Bluetooth sharing;
+# bluedevil: pairing agent/wizard (code pairing times out without).
+bluez-obex
+bluedevil
 # KDE Connect: phone pairing for Settings Shared clipboard /
 # Notifications from phone / Handoff rows (per-device clipboard,
 # notifications and share plugins; phone needs the KDE Connect app).
 kdeconnect
-wireless_tools
+# NetworkManager default backend + internal DHCP; iwd/dhcpcd/
+# wireless_tools were dead weight and a conflict trap.
 wpa_supplicant
-dhcpcd
 
 # --- Audio (PipeWire) ------------------------------------------------------
 pipewire
@@ -153,18 +162,15 @@ tesseract-data-eng
 tesseract-data-hin
 tesseract-data-mar
 
-# --- Interim first-party placeholders --------------------------------------
-# Until the Qt6/QML Glass apps land, these keep the live session usable.
-# They are placeholders, not the product; each gets replaced by a Glass app.
-dolphin
+# --- KDE helpers the first-party apps still rely on ------------------------
+# konsole: Terminal=true fallback + bare-KWin session fallback.
+# gwenview: TIFF/AVIF/HEIC mime defaults. okular: PDF/EPUB defaults.
+# spectacle: glass-screenshot backend. (dolphin/kate/ark/kcalc/
+# plasma-systemmonitor placeholders removed: Glass apps replaced them.)
 konsole
-kate
-ark
 gwenview
 okular
-kcalc
 spectacle
-plasma-systemmonitor
 # ebook-tools: okular mobi/epub backend (its optdepend); without it
 # the application/epub+zip default in mimeapps.list dead-ends.
 ebook-tools
