@@ -16,6 +16,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QUuid>
+#include <QSet>
 #include <algorithm>
 namespace {
 QString dataFile(const QString& name) {
@@ -166,11 +167,15 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
         if (s0.contains(QStringLiteral("sleepReminder")))
             m_sleepReminder =
                 s0.value(QStringLiteral("sleepReminder")).toBool();
+        sleep.perDay = GlassAlarm::sleepPerDayFromJson(
+            QJsonValue::fromVariant(
+                s0.value(QStringLiteral("sleepPerDay"))));
         if (GlassAlarm::validSleepSchedule(sleep)) {
             m_sleepEnabled = sleep.enabled;
             m_bedtime = sleep.bedtime.toString(QStringLiteral("HH:mm"));
             m_wakeTime = sleep.wakeTime.toString(QStringLiteral("HH:mm"));
             m_sleepDays = sleep.days;
+            m_sleepPerDay = sleep.perDay;
         }
     }
     reconcileSleepAlarm();
@@ -201,6 +206,12 @@ void ClockBackend::persist() {
     settingsRecord[QStringLiteral("sleepWakeTime")] = m_wakeTime;
     settingsRecord[QStringLiteral("sleepDays")] = m_sleepDays;
     settingsRecord[QStringLiteral("sleepReminder")] = m_sleepReminder;
+    {
+        GlassAlarm::SleepSchedule sleep;
+        sleep.perDay = m_sleepPerDay;
+        settingsRecord[QStringLiteral("sleepPerDay")] =
+            GlassAlarm::sleepPerDayToJson(sleep).toVariantMap();
+    }
     m_settingsExtra = settingsRecord;
     const QVariantList settings{settingsRecord};
     const bool ok = saveList(QStringLiteral("alarms.json"), m_alarms)
@@ -291,14 +302,16 @@ bool ClockBackend::validAlarmTime(const QString& time) {
     return false;
 }
 namespace {
-GlassAlarm::SleepSchedule sleepOf(bool enabled, const QString& bedtime,
-                                  const QString& wakeTime,
-                                  const QString& days) {
+GlassAlarm::SleepSchedule sleepOf(
+        bool enabled, const QString& bedtime, const QString& wakeTime,
+        const QString& days,
+        const QMap<int, GlassAlarm::SleepDayOverride>& perDay = {}) {
     GlassAlarm::SleepSchedule s;
     s.enabled = enabled;
     s.bedtime = QTime::fromString(bedtime.trimmed(), QStringLiteral("HH:mm"));
     s.wakeTime = QTime::fromString(wakeTime.trimmed(), QStringLiteral("HH:mm"));
     s.days = days;
+    s.perDay = perDay;
     return s;
 }
 QString sleepDayLabel(const QDateTime& when, const QDate& today,
@@ -315,12 +328,15 @@ QString sleepDayLabel(const QDateTime& when, const QDate& today,
 } // namespace
 
 QString ClockBackend::sleepSummary() const {
-    const GlassAlarm::SleepSchedule s =
-        sleepOf(m_sleepEnabled, m_bedtime, m_wakeTime, m_sleepDays);
+    const GlassAlarm::SleepSchedule s = sleepOf(
+        m_sleepEnabled, m_bedtime, m_wakeTime, m_sleepDays, m_sleepPerDay);
     const QString duration = GlassAlarm::sleepDurationLabel(
         GlassAlarm::sleepDurationMinutes(s.bedtime, s.wakeTime));
+    const QString perDay = m_sleepPerDay.isEmpty()
+        ? QString() : QStringLiteral(" · Per-day times");
     if (!m_sleepEnabled)
-        return duration + QStringLiteral(" in bed · Wake alarm off");
+        return duration + QStringLiteral(" in bed · Wake alarm off")
+             + perDay;
     const QDateTime now = QDateTime::currentDateTime();
     const QDateTime bed = GlassAlarm::nextSleepBedtime(s, now);
     const QDateTime wake = GlassAlarm::nextSleepWake(s, now);
@@ -335,84 +351,91 @@ QString ClockBackend::sleepSummary() const {
         out += QStringLiteral(" · Wake Up ")
              + wake.toString(QStringLiteral("HH:mm")) + QLatin1Char(' ')
              + sleepDayLabel(wake, now.date(), false);
-    return out;
+    return out + perDay;
 }
 
 void ClockBackend::syncSleepAlarm() {
-    for (QVariant& v : m_alarms) {
-        QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("id")).toString()
-                != GlassAlarm::sleepWakeAlarmId())
-            continue;
-        const bool changed =
-            m.value(QStringLiteral("time")).toString() != m_wakeTime
-            || m.value(QStringLiteral("days")).toString() != m_sleepDays
-            || m.value(QStringLiteral("enabled")).toBool() != m_sleepEnabled;
-        m[QStringLiteral("time")] = m_wakeTime;
-        m[QStringLiteral("label")] = QStringLiteral("Wake Up");
-        m[QStringLiteral("days")] = m_sleepDays;
-        m[QStringLiteral("enabled")] = m_sleepEnabled;
-        m[QStringLiteral("kind")] = QStringLiteral("sleep-wake");
-        // Re-arm only on a real change so a no-op save cannot make a
-        // past-today wake time look freshly armed to the daemon.
-        if (changed && m_sleepEnabled)
-            m[QStringLiteral("armedAt")] = nowIso();
-        v = m;
-        return;
+    // Desired managed records: one per distinct effective wake time.
+    const GlassAlarm::SleepSchedule schedule = sleepOf(
+        m_sleepEnabled, m_bedtime, m_wakeTime, m_sleepDays, m_sleepPerDay);
+    const QList<GlassAlarm::SleepWakeAlarm> desired =
+        GlassAlarm::sleepWakeAlarms(schedule);
+    QSet<QString> desiredIds;
+    for (const auto& g : desired) desiredIds << g.id;
+    // Drop managed rows whose group no longer exists (a per-day time
+    // was cleared/merged); user alarms are never touched.
+    for (int i = m_alarms.size() - 1; i >= 0; --i) {
+        const QString id = m_alarms[i].toMap()
+                               .value(QStringLiteral("id")).toString();
+        if (GlassAlarm::isSleepWakeAlarmId(id) && !desiredIds.contains(id))
+            m_alarms.removeAt(i);
     }
-    if (!m_sleepEnabled) return; // never create a disabled row
-    m_alarms << QVariantMap{
-        {QStringLiteral("id"), GlassAlarm::sleepWakeAlarmId()},
-        {QStringLiteral("time"), m_wakeTime},
-        {QStringLiteral("label"), QStringLiteral("Wake Up")},
-        {QStringLiteral("enabled"), true},
-        {QStringLiteral("days"), m_sleepDays},
-        {QStringLiteral("kind"), QStringLiteral("sleep-wake")},
-        {QStringLiteral("armedAt"), nowIso()}};
+    for (const auto& g : desired) {
+        const QString time = g.time.toString(QStringLiteral("HH:mm"));
+        bool found = false;
+        for (QVariant& v : m_alarms) {
+            QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("id")).toString() != g.id) continue;
+            found = true;
+            const bool changed =
+                m.value(QStringLiteral("time")).toString() != time
+                || m.value(QStringLiteral("days")).toString() != g.days
+                || m.value(QStringLiteral("enabled")).toBool()
+                       != m_sleepEnabled;
+            m[QStringLiteral("time")] = time;
+            m[QStringLiteral("label")] = QStringLiteral("Wake Up");
+            m[QStringLiteral("days")] = g.days;
+            m[QStringLiteral("enabled")] = m_sleepEnabled;
+            m[QStringLiteral("kind")] = QStringLiteral("sleep-wake");
+            // Re-arm only on a real change so a no-op save cannot make
+            // a past-today wake time look freshly armed to the daemon.
+            if (changed && m_sleepEnabled)
+                m[QStringLiteral("armedAt")] = nowIso();
+            v = m;
+            break;
+        }
+        if (!found && m_sleepEnabled) // never create a disabled row
+            m_alarms << QVariantMap{
+                {QStringLiteral("id"), g.id},
+                {QStringLiteral("time"), time},
+                {QStringLiteral("label"), QStringLiteral("Wake Up")},
+                {QStringLiteral("enabled"), true},
+                {QStringLiteral("days"), g.days},
+                {QStringLiteral("kind"), QStringLiteral("sleep-wake")},
+                {QStringLiteral("armedAt"), nowIso()}};
+    }
 }
 
 void ClockBackend::reconcileSleepAlarm() {
-    bool dirty = false;
+    bool anyRow = false, anyEnabled = false;
     for (const QVariant& v : m_alarms) {
         const QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("id")).toString()
-                != GlassAlarm::sleepWakeAlarmId())
+        if (!GlassAlarm::isSleepWakeAlarmId(
+                m.value(QStringLiteral("id")).toString()))
             continue;
-        // The record is what glass-alarmd rings: adopt its enabled
-        // state and, when they still form a valid schedule with the
-        // stored bedtime, its wake time/days.
-        const bool enabled = m.value(QStringLiteral("enabled")).toBool();
-        if (enabled != m_sleepEnabled) {
-            m_sleepEnabled = enabled;
-            dirty = true;
+        anyRow = true;
+        anyEnabled = anyEnabled
+            || m.value(QStringLiteral("enabled")).toBool();
+    }
+    if (!anyRow) {
+        if (m_sleepEnabled) { // rows deleted while closed; re-arm
+            syncSleepAlarm();
+            persist();
         }
-        QString days;
-        const GlassAlarm::SleepSchedule adopted = sleepOf(
-            enabled, m_bedtime,
-            m.value(QStringLiteral("time")).toString(),
-            GlassAlarm::normalizeSleepDays(
-                m.value(QStringLiteral("days")).toString(), &days)
-                ? days : QStringLiteral("never"));
-        if (GlassAlarm::validSleepSchedule(adopted)) {
-            if (m_wakeTime != adopted.wakeTime.toString(
-                    QStringLiteral("HH:mm"))
-                || m_sleepDays != adopted.days) {
-                m_wakeTime = adopted.wakeTime.toString(
-                    QStringLiteral("HH:mm"));
-                m_sleepDays = adopted.days;
-                dirty = true;
-            }
-        } else {
-            syncSleepAlarm(); // record was mangled; settings win
-            dirty = true;
-        }
-        if (dirty) persist();
         return;
     }
-    if (m_sleepEnabled) { // row deleted while closed; schedule re-arms
-        syncSleepAlarm();
-        persist();
+    // The records are what glass-alarmd rings: if every Wake Up row
+    // was switched off behind the app's back, the schedule is off.
+    // Times/days come from settings (per-day groups have no single
+    // row to adopt from), so sync rewrites any drifted row.
+    bool dirty = false;
+    if (anyEnabled != m_sleepEnabled) {
+        m_sleepEnabled = anyEnabled;
+        dirty = true;
     }
+    const QVariantList before = m_alarms;
+    syncSleepAlarm();
+    if (dirty || m_alarms != before) persist();
 }
 
 void ClockBackend::saveSleepSchedule(bool enabled, const QString& bedtime,
@@ -426,7 +449,7 @@ void ClockBackend::saveSleepSchedule(bool enabled, const QString& bedtime,
         return;
     }
     const GlassAlarm::SleepSchedule s =
-        sleepOf(enabled, bedtime, wakeTime, days);
+        sleepOf(enabled, bedtime, wakeTime, days, m_sleepPerDay);
     if (!GlassAlarm::validSleepSchedule(s, &error)) {
         m_error = error;
         emit changed();
@@ -443,6 +466,79 @@ void ClockBackend::saveSleepSchedule(bool enabled, const QString& bedtime,
     m_bedtime = bed;
     m_wakeTime = wake;
     m_sleepDays = days;
+    m_error.clear();
+    syncSleepAlarm();
+    persist();
+}
+QVariantList ClockBackend::sleepPerDay() const {
+    const GlassAlarm::SleepSchedule s = sleepOf(
+        m_sleepEnabled, m_bedtime, m_wakeTime, m_sleepDays, m_sleepPerDay);
+    QVariantList out;
+    for (int day = 1; day <= 7; ++day) {
+        const GlassAlarm::SleepDayTimes t =
+            GlassAlarm::sleepDayTimes(s, day);
+        const auto it = m_sleepPerDay.constFind(day);
+        const QString mode = it == m_sleepPerDay.constEnd()
+            ? QStringLiteral("default")
+            : it->off ? QStringLiteral("off")
+                      : QStringLiteral("custom");
+        out << QVariantMap{
+            {QStringLiteral("day"), day},
+            {QStringLiteral("mode"), mode},
+            {QStringLiteral("on"), t.on},
+            // Effective pair; for default/off this is the base pair,
+            // which seeds the custom editor fields.
+            {QStringLiteral("bedtime"),
+             (t.custom && t.on ? t.bedtime : s.bedtime)
+                 .toString(QStringLiteral("HH:mm"))},
+            {QStringLiteral("wakeTime"),
+             (t.custom && t.on ? t.wakeTime : s.wakeTime)
+                 .toString(QStringLiteral("HH:mm"))}};
+    }
+    return out;
+}
+
+void ClockBackend::saveSleepDay(int day, const QString& mode,
+                                const QString& bedtime,
+                                const QString& wakeTime) {
+    if (day < 1 || day > 7) {
+        m_error = QStringLiteral(
+            "Sleep schedule days must be weekdays (Mon–Sun).");
+        emit changed();
+        return;
+    }
+    QMap<int, GlassAlarm::SleepDayOverride> perDay = m_sleepPerDay;
+    if (mode == QStringLiteral("default")) {
+        perDay.remove(day);
+    } else if (mode == QStringLiteral("off")) {
+        GlassAlarm::SleepDayOverride o;
+        o.off = true;
+        perDay.insert(day, o);
+    } else if (mode == QStringLiteral("custom")) {
+        GlassAlarm::SleepDayOverride o;
+        o.bedtime = QTime::fromString(bedtime.trimmed(),
+                                      QStringLiteral("HH:mm"));
+        o.wakeTime = QTime::fromString(wakeTime.trimmed(),
+                                       QStringLiteral("HH:mm"));
+        perDay.insert(day, o);
+    } else {
+        m_error = QStringLiteral("Unknown per-day sleep mode.");
+        emit changed();
+        return;
+    }
+    if (perDay == m_sleepPerDay) {
+        if (!m_error.isEmpty()) { m_error.clear(); emit changed(); }
+        return; // no-op save; no rewrite, no re-arm
+    }
+    QString error;
+    const GlassAlarm::SleepSchedule s = sleepOf(
+        m_sleepEnabled, m_bedtime, m_wakeTime, m_sleepDays, perDay);
+    if (!GlassAlarm::validSleepSchedule(s, &error)) {
+        m_error = error;
+        emit changed();
+        return;
+    }
+    m_sleepPerDay = perDay;
     m_error.clear();
     syncSleepAlarm();
     persist();
@@ -466,10 +562,72 @@ void ClockBackend::addAlarm(const QString& time, const QString& label,
 }
 void ClockBackend::editAlarm(const QString& id, const QString& time,
                              const QString& label, const QString& daysCsv) {
-    if (id == GlassAlarm::sleepWakeAlarmId()) {
-        // Editing the Wake Up row edits the schedule's wake side
-        // (label stays "Wake Up", Repeat: Never is not a schedule).
-        saveSleepSchedule(true, m_bedtime, time, daysCsv);
+    if (GlassAlarm::isSleepWakeAlarmId(id)) {
+        if (m_sleepPerDay.isEmpty()) {
+            // Editing the Wake Up row edits the schedule's wake side
+            // (label stays "Wake Up", Repeat: Never is not a schedule).
+            saveSleepSchedule(true, m_bedtime, time, daysCsv);
+            return;
+        }
+        // Per-day schedule: the row is one wake-time group. Editing
+        // its time retimes exactly that group's days (custom days
+        // keep their bedtime; base days move the base wake). The
+        // repeat days themselves live in the Sleep Schedule card.
+        const GlassAlarm::SleepSchedule s = sleepOf(
+            m_sleepEnabled, m_bedtime, m_wakeTime, m_sleepDays,
+            m_sleepPerDay);
+        const QTime newWake = QTime::fromString(
+            time.trimmed(), QStringLiteral("HH:mm"));
+        for (const auto& g : GlassAlarm::sleepWakeAlarms(s)) {
+            if (g.id != id) continue;
+            QString days;
+            if (!GlassAlarm::normalizeSleepDays(daysCsv, &days)
+                    || days != g.days) {
+                m_error = QStringLiteral(
+                    "Per-day wake days are edited in the Sleep "
+                    "Schedule card above.");
+                emit changed();
+                return;
+            }
+            QMap<int, GlassAlarm::SleepDayOverride> perDay =
+                m_sleepPerDay;
+            QString wake = m_wakeTime;
+            const QList<int> groupDays = g.days.isEmpty()
+                ? QList<int>{1, 2, 3, 4, 5, 6, 7}
+                : [&] {
+                      QList<int> d;
+                      for (const QString& t :
+                           g.days.split(QLatin1Char(',')))
+                          d << t.toInt();
+                      return d;
+                  }();
+            for (int day : groupDays) {
+                const auto it = perDay.find(day);
+                if (it != perDay.end() && !it->off)
+                    it->wakeTime = newWake;
+                else
+                    wake = time.trimmed();
+            }
+            QString error;
+            if (!GlassAlarm::validSleepSchedule(
+                    sleepOf(true, m_bedtime, wake, m_sleepDays, perDay),
+                    &error)) {
+                m_error = error;
+                emit changed();
+                return;
+            }
+            m_sleepEnabled = true;
+            m_wakeTime = QTime::fromString(wake, QStringLiteral("HH:mm"))
+                             .toString(QStringLiteral("HH:mm"));
+            m_sleepPerDay = perDay;
+            m_error.clear();
+            syncSleepAlarm();
+            persist();
+            return;
+        }
+        m_error = QStringLiteral(
+            "That Wake Up row no longer matches the Sleep Schedule.");
+        emit changed();
         return;
     }
     if (!validAlarmTime(time)) return;
@@ -488,7 +646,8 @@ void ClockBackend::editAlarm(const QString& id, const QString& time,
     persist();
 }
 void ClockBackend::toggleAlarm(const QString& id) {
-    if (id == GlassAlarm::sleepWakeAlarmId()) {
+    if (GlassAlarm::isSleepWakeAlarmId(id)) {
+        // Any Wake Up group row toggles the whole schedule.
         saveSleepSchedule(!m_sleepEnabled, m_bedtime, m_wakeTime,
                           m_sleepDays);
         return;
@@ -507,8 +666,18 @@ void ClockBackend::toggleAlarm(const QString& id) {
     persist();
 }
 void ClockBackend::removeAlarm(const QString& id) {
-    if (id == GlassAlarm::sleepWakeAlarmId())
-        m_sleepEnabled = false; // deleting Wake Up turns the schedule off
+    if (GlassAlarm::isSleepWakeAlarmId(id)) {
+        // Deleting a Wake Up row turns the schedule off and removes
+        // every managed group row, so none is left ringing.
+        m_sleepEnabled = false;
+        for (int i = m_alarms.size() - 1; i >= 0; --i)
+            if (GlassAlarm::isSleepWakeAlarmId(
+                    m_alarms[i].toMap()
+                        .value(QStringLiteral("id")).toString()))
+                m_alarms.removeAt(i);
+        persist();
+        return;
+    }
     for (int i = 0; i < m_alarms.size(); ++i)
         if (m_alarms[i].toMap().value(QStringLiteral("id")).toString() == id) {
             m_alarms.removeAt(i);
