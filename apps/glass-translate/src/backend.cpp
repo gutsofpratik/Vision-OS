@@ -1,12 +1,16 @@
 #include "backend.h"
+#include "speech.h"
 #include <QClipboard>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QStandardPaths>
 
 namespace {
 struct Entry { QString en, hi, roman, mr, mrRoman; };
@@ -523,6 +527,12 @@ TranslateBackend::TranslateBackend(QObject* parent) : QObject(parent) {
     m_history = load(QStringLiteral("history"));
     m_favourites = load(QStringLiteral("favourites"));
 }
+TranslateBackend::~TranslateBackend() {
+    if (m_speech && m_speech->state() != QProcess::NotRunning) {
+        m_speech->kill();
+        m_speech->waitForFinished(500);
+    }
+}
 void TranslateBackend::save() const {
     QSettings st;
     auto dump = [&](const QString& key, const QVariantList& list) {
@@ -732,4 +742,103 @@ bool TranslateBackend::copyText(const QString& text) {
 QString TranslateBackend::clipboardText() const {
     QClipboard* clip = QGuiApplication::clipboard();
     return clip ? clip->text() : QString();
+}
+
+// --- Listen (spoken output) -------------------------------------
+// The speech process is owned, not detached: its lifetime is the
+// utterance (spd-say -w, espeak blocks), so `speaking` is real
+// and Stop actually stops. Failures land in error, shown in the
+// window; nothing here claims speech happened when it did not.
+namespace {
+QString findSpeechTool() {
+    for (const QString& tool : GlassSpeech::toolCandidates()) {
+        const QString exe = QStandardPaths::findExecutable(tool);
+        if (!exe.isEmpty()) return exe;
+    }
+    return QString();
+}
+} // namespace
+bool TranslateBackend::speechAvailable() const {
+    return !findSpeechTool().isEmpty();
+}
+bool TranslateBackend::speaking() const {
+    return m_speech && m_speech->state() != QProcess::NotRunning;
+}
+void TranslateBackend::endSpeech(bool tellTool) {
+    if (!m_speech) return;
+    QProcess* proc = m_speech;
+    m_speech = nullptr;
+    m_speechStopping = true;
+    if (proc->state() != QProcess::NotRunning) proc->kill();
+    if (tellTool) {
+        const GlassSpeech::Command stop =
+            GlassSpeech::stopCommandFor(m_speechTool);
+        if (stop.isValid())
+            QProcess::startDetached(stop.program, stop.arguments);
+    }
+    m_speechTool.clear();
+    if (!m_speakingSide.isEmpty()) {
+        m_speakingSide.clear();
+        emit speechChanged();
+    }
+}
+void TranslateBackend::stopSpeaking() { endSpeech(true); }
+bool TranslateBackend::speak(const QString& text, const QString& lang,
+                             const QString& side) {
+    if (GlassSpeech::spokenText(text).isEmpty()) return false;
+    const QString tool = findSpeechTool();
+    if (tool.isEmpty()) {
+        m_error = tr("No speech tool is installed, so Listen cannot "
+                     "speak. Install speech-dispatcher or espeak "
+                     "from the Store, then try again.");
+        emit changed();
+        emit speechChanged(); // speechAvailable re-reads as false
+        return false;
+    }
+    const GlassSpeech::Command cmd =
+        GlassSpeech::commandFor(tool, text, lang);
+    if (!cmd.isValid()) return false;
+    endSpeech(false); // replace any current utterance
+    m_speechStopping = false;
+    m_error.clear();
+    emit changed();
+    QProcess* proc = new QProcess(this);
+    m_speech = proc;
+    m_speechTool = tool;
+    m_speakingSide = side;
+    connect(proc, &QProcess::finished, this,
+            [this, proc, tool](int exitCode, QProcess::ExitStatus status) {
+                const bool current = (m_speech == proc);
+                proc->deleteLater();
+                if (!current) return; // replaced or stopped already
+                m_speech = nullptr;
+                m_speechTool.clear();
+                m_speakingSide.clear();
+                if (!m_speechStopping
+                    && (status != QProcess::NormalExit || exitCode != 0)) {
+                    m_error = tr("%1 exited with an error (code %2), "
+                                 "so the text may not have been spoken.")
+                                  .arg(QFileInfo(tool).fileName())
+                                  .arg(exitCode);
+                    emit changed();
+                }
+                emit speechChanged();
+            });
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, proc, tool](QProcess::ProcessError error) {
+                if (error != QProcess::FailedToStart || m_speech != proc)
+                    return;
+                m_speech = nullptr;
+                m_speechTool.clear();
+                m_speakingSide.clear();
+                proc->deleteLater();
+                m_error = tr("%1 could not be started, so nothing was "
+                             "spoken.")
+                              .arg(QFileInfo(tool).fileName());
+                emit changed();
+                emit speechChanged();
+            });
+    proc->start(cmd.program, cmd.arguments);
+    emit speechChanged();
+    return true;
 }
