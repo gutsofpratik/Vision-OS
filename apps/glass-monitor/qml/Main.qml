@@ -331,13 +331,13 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Column { anchors.left: parent.left; anchors.leftMargin: 102
+        Column { anchors.left: parent.left; anchors.leftMargin: 92
                  anchors.verticalCenter: parent.verticalCenter; spacing: 1
             Text { text: qsTr("Activity Monitor"); color: Theme.text
                    width: 148; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.Bold }
-            Text { text: win.tab === "network" ? qsTr("Interfaces")
+            Text { text: win.tab === "network" ? qsTr("Interfaces · per-interface")
                          : win.viewFilter === "mine" ? qsTr("My Processes")
                          : qsTr("All Processes")
                    color: Theme.muted; font.family: Theme.font
@@ -355,14 +355,14 @@ GlassWindow {
         Row { anchors.right: parent.right; anchors.rightMargin: 18
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassGroup { visible: !win.searchOpen
+                GlassIconButton { icon: "x"; label: qsTr("Quit Process")
+                                  enabled: win.selectedPid > 0 && win.tab !== "network"
+                                  onClicked: { quitAlert.force = false
+                                               quitAlert.open() } }
                 GlassIconButton { icon: "info"; label: qsTr("Inspect Process")
                                   enabled: win.selectedPid > 0 && win.tab !== "network"
                                   onClicked: { win.inspector = Mon.processInfo(win.selectedPid)
                                                inspectorSheet.open() } }
-                GlassIconButton { icon: "stop"; label: qsTr("Quit Process")
-                                  enabled: win.selectedPid > 0 && win.tab !== "network"
-                                  onClicked: { quitAlert.force = false
-                                               quitAlert.open() } }
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("View options")
                                   onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
                                                viewMenu.openAt(p.x - 180, p.y + 6) } } }
@@ -610,13 +610,18 @@ GlassWindow {
                     enabled: win.selectedPid > 0
                     onClicked: Mon.signalProcess(win.selectedPid,
                                                  "continue") }
+                GlassButton { id: inspQuit; label: qsTr("Quit"); danger: true
+                    enabled: win.selectedPid > 0
+                    onClicked: { inspectorSheet.close()
+                                 quitAlert.force = false
+                                 quitAlert.open() } }
                 GlassButton { id: inspSample; label: qsTr("Sample")
                     enabled: win.selectedPid > 0
                     onClicked: win.openSample() }
                 Item { width: Math.max(0, parent.width - inspSuspend.width
-                        - inspResume.width - inspSample.width
+                        - inspResume.width - inspQuit.width - inspSample.width
                         - inspRefresh.width
-                        - inspDone.width - 40); height: 1 }
+                        - inspDone.width - 48); height: 1 }
                 GlassButton { id: inspRefresh; label: qsTr("Refresh")
                     enabled: win.selectedPid > 0
                     onClicked: win.inspector =
@@ -852,7 +857,7 @@ GlassWindow {
         model: win.rows()
         delegate: Item { id: row; required property var modelData
             required property int index
-            width: table.width; height: 28
+            width: table.width; height: 26
             readonly property bool selected: row.modelData.pid !== undefined
                                              && row.modelData.pid === win.selectedPid
             Accessible.role: Accessible.ListItem
@@ -872,9 +877,8 @@ GlassWindow {
             Rectangle { anchors.fill: parent; radius: Theme.radiusChip
                 color: row.selected
                        ? (rowArea.pressed || rowArea.containsMouse
-                          ? Qt.rgba(Theme.accent.r, Theme.accent.g,
-                                    Theme.accent.b, 0.38)
-                          : Theme.selection)
+                          ? Qt.lighter(Theme.accentFill, 1.12)
+                          : Theme.accentFill)
                      : rowArea.pressed ? Theme.sidebarSelection
                      : rowArea.containsMouse ? Theme.hover
                      : row.index % 2 === 1 ? win.stripe
@@ -895,8 +899,8 @@ GlassWindow {
                                horizontalAlignment: cell.modelData.num
                                                     ? Text.AlignRight : Text.AlignLeft
                                text: win.cellText(row.modelData, cell.modelData.key)
-                               color: row.selected
-                                      || cell.modelData.key === "name"
+                               color: row.selected ? Theme.accentInk
+                                      : cell.modelData.key === "name"
                                       ? Theme.text : Theme.muted
                                font.family: cell.modelData.num ? Theme.monoFont
                                                                : Theme.font
@@ -928,8 +932,8 @@ GlassWindow {
     Rectangle { id: summary
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: statusBar.top; anchors.bottomMargin: 8
-        width: Math.min(920, parent.width - 40)
-        height: win.detailVisible ? 183 + detailStrip.height : 168
+        width: Math.min(860, parent.width * 0.84)
+        height: win.detailVisible ? 163 + detailStrip.height : 148
         radius: Theme.radiusPanel; color: Theme.grouped
         border.color: Theme.hairline; border.width: 1
         Behavior on height { NumberAnimation { duration: Theme.springMs
@@ -941,7 +945,7 @@ GlassWindow {
                     height: 1; color: Theme.specular; opacity: 0.55 }
         Column { anchors.fill: parent; anchors.margins: 18; spacing: 12
             Row { id: cardRow; width: parent.width
-                  height: win.detailVisible ? 122 : 132; spacing: 18
+                  height: win.detailVisible ? 110 : 116; spacing: 18
                 Column { width: 220; anchors.verticalCenter: parent.verticalCenter
                     Repeater { model: win.stats().slice(0, 3)
                         delegate: StatRow { required property var modelData
@@ -1209,13 +1213,8 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: Mon.status ? Mon.status
-                   : win.selectedPid > 0
-                     ? qsTr("Selected: %1 (pid %2)").arg(win.selectedName).arg(win.selectedPid)
-                     : qsTr("%1 processes · %2 threads · %3")
-                           .arg(Mon.processCount).arg(Mon.threadCount)
-                           .arg(refreshTimer.running
-                                ? qsTr("updated every %1s").arg(refreshTimer.interval / 1000)
-                                : qsTr("updates paused"))
+                   : refreshTimer.running ? ""
+                     : qsTr("Updates paused")
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.callout }
         GlassButton { id: forceQuitBtn

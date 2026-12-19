@@ -9,10 +9,10 @@ import GlassDisks
 // nothing is ever formatted, partitioned or restored from here.
 GlassWindow {
     id: win
-    width: 1060; height: 720; visible: true; title: qsTr("Disk Utility")
+    width: 1060; height: 720; visible: true; title: qsTr("Disks")
     minimumWidth: 860; minimumHeight: 580
     color: "transparent"
-    toolbarHeight: 78
+    toolbarHeight: 68
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
@@ -93,7 +93,7 @@ GlassWindow {
         win.pendingAction = action
         confirmDialog.title = qsTr("%1 “%2”?").arg(action)
             .arg(win.selected() ? win.selected().name : "")
-        confirmDialog.message = qsTr("This can erase data on the volume. Disk Utility will ask the system backend, which refuses system volumes and does not perform destructive changes.")
+        confirmDialog.message = qsTr("This can erase data on the volume. Disks asks the system backend, which refuses system volumes and does not perform destructive changes.")
         confirmDialog.open()
     }
 
@@ -162,7 +162,7 @@ GlassWindow {
         property string accessibleName: ""
         property string why: ""
         signal clicked()
-        width: 58; height: 62
+        width: 54; height: 56
         objectName: "localFocus"
         activeFocusOnTab: ta.enabled
         Keys.onSpacePressed: if (ta.enabled) ta.clicked()
@@ -180,8 +180,8 @@ GlassWindow {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
         Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter; y: 4
-            width: 34; height: 34; radius: 17
+            anchors.horizontalCenter: parent.horizontalCenter; y: 2
+            width: 32; height: 32; radius: 16
             color: !ta.enabled ? Theme.disabledCapsule
                  : taArea.pressed ? Theme.selection
                  : ta.selected ? Theme.selection
@@ -195,7 +195,7 @@ GlassWindow {
                              : ta.danger ? Theme.dangerText
                              : ta.selected ? Theme.accentText : Theme.text }
         }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 42
+        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 38
                width: parent.width; elide: Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
                text: ta.label
@@ -313,7 +313,7 @@ GlassWindow {
         Text { x: 172; anchors.top: parent.top; anchors.topMargin: 16
                width: Math.max(80, parent.width - 172 - 492)
                elide: Text.ElideRight
-               text: qsTr("Disk Utility"); color: Theme.text
+               text: qsTr("Disks"); color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.title3
                font.weight: Font.DemiBold }
         Row {
@@ -378,7 +378,7 @@ GlassWindow {
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.top: parent.top; anchors.topMargin: 8
             anchors.bottom: parent.bottom; anchors.bottomMargin: 8
-            width: win.sidebarVisible ? Theme.sidebarWidth : 0
+            width: win.sidebarVisible ? 216 : 0
             ListView { id: sidebar; width: parent.width - 16
                        height: parent.height - 16
                        x: 8; y: 8; clip: true
@@ -648,19 +648,9 @@ GlassWindow {
                                     color: Theme.grouped
                                     border.color: Theme.hairline
                                     border.width: 1
-                            Rectangle { x: 10; y: 12; width: 38; height: 26
-                                        radius: 5; color: Theme.capsule
-                                        border.color: Theme.hairline
-                                        border.width: 1
-                                Rectangle { x: 6; y: 6; width: 26; height: 3
-                                            radius: 1.5; color: Theme.muted }
-                                Rectangle { x: 6; y: 13; width: 18; height: 3
-                                            radius: 1.5; color: Theme.off } }
-                            Rectangle { x: 34; y: 34; width: 18; height: 18
-                                        radius: 9; color: Theme.accent
-                                GlassIcon { anchors.centerIn: parent
-                                            name: "disk"; width: 11
-                                            height: 11; color: Theme.accentInk } } }
+                            GlassIcon { anchors.centerIn: parent
+                                        name: "disk"; width: 34
+                                        height: 34; color: Theme.text } }
                         Column { anchors.left: driveIcon.right
                                  anchors.leftMargin: 16
                                  anchors.right: capBox.left
@@ -772,7 +762,7 @@ GlassWindow {
                                width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout
-                               text: qsTr("Not mounted — used and free space are unknown until it is mounted. Use Volume + to mount it.") } }
+                               text: qsTr("Not mounted — mount it to see used and free space.") } }
                     // Details grid
                     Column { visible: height > 1; clip: true
                              opacity: win.infoVisible ? 1 : 0
@@ -882,8 +872,7 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: Disks.status.length > 0 ? Disks.status
-                     : qsTr("%1 volume(s) · system volumes are never modified here")
-                           .arg(Disks.mounts.length)
+                     : qsTr("%1 volumes").arg(Disks.mounts.length)
                color: Disks.isError ? Theme.dangerText : Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout }
         // Cancel a running job, or a quiet refreshing note while

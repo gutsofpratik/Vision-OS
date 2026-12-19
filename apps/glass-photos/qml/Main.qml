@@ -816,13 +816,13 @@ GlassWindow {
                     source: sideRow.cover ? "file://" + sideRow.cover : "" }
             Icon { anchors.centerIn: parent; kind: sideRow.iconKind
                    visible: !sideRow.cover
-                   stroke: sideRow.active ? Theme.accent : Theme.text }
+                   stroke: sideRow.active ? Theme.accentText : Theme.text }
         }
         Text { anchors.left: coverBox.right; anchors.leftMargin: 9
                anchors.right: countText.left; anchors.rightMargin: 6
                anchors.verticalCenter: parent.verticalCenter
                text: sideRow.label; elide: Text.ElideRight
-               color: sideRow.active ? Theme.accent : Theme.text
+               color: sideRow.active ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: sideRow.active ? Font.DemiBold : Font.Normal }
         Text { id: countText
@@ -1155,9 +1155,8 @@ GlassWindow {
                     Rectangle {
                         anchors.fill: parent; radius: 14
                         visible: parent.containsDrag
-                        color: Qt.rgba(Theme.accent.r, Theme.accent.g,
-                                       Theme.accent.b, 0.14)
-                        border.color: Theme.accent; border.width: 2
+                        color: Theme.hover
+                        border.color: Theme.focusRing; border.width: 1
                         Text { anchors.centerIn: parent
                                width: parent.width - 40
                                horizontalAlignment: Text.AlignHCenter
@@ -1176,7 +1175,7 @@ GlassWindow {
                              && !(win.section === "map"
                                   && win.placeKey.length === 0)
                     anchors.top: parent.top; anchors.left: parent.left
-                    anchors.right: parent.right; height: 70
+                    anchors.right: parent.right; height: 60
                     GlassTitle {
                         anchors.left: parent.left; anchors.leftMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
@@ -1302,7 +1301,7 @@ GlassWindow {
                             onChanged: v => win.sortMode = v }
                         GlassGroup { pad: 2; visible: !win.multiSelected
                             GlassSlider {
-                                width: 104; from: 0.55; to: 1.6
+                                width: 88; from: 0.55; to: 1.6
                                 value: win.rowTarget / 200
                                 onMoved: value => win.rowTarget = value * 200
                             } }
@@ -1359,14 +1358,14 @@ GlassWindow {
                               } } }
                     Item { width: 1; height: 10 }
                     GlassButton { anchors.horizontalCenter: parent.horizontalCenter
-                        label: qsTr("Refresh"); primary: true
+                        label: qsTr("Refresh")
                         onClicked: Photos.refresh() } }
                 // Honest pinned sections with no backend yet
                 EmptyState { anchors.centerIn: parent
                     visible: !win.current && win.honestSection
                     icon: win.section === "map" ? "map"
                         : win.section === "videos" ? "video"
-                        : win.section === "projects" ? "folder" : "trash"
+                        : win.section === "projects" ? "folder" : "lock"
                     title: win.section === "map" ? qsTr("No places yet")
                          : win.section === "videos" ? qsTr("No videos")
                          : win.section === "projects" ? qsTr("My Projects")
@@ -1377,7 +1376,7 @@ GlassWindow {
                         ? qsTr("Videos in Pictures aren't shown in Photos yet.")
                         : win.section === "projects"
                         ? qsTr("Photo projects aren't available yet. Albums in Collections are the way to group photos today.")
-                        : qsTr("Deleted photos go to the system trash. Restore them from Files.") }
+                        : qsTr("Deleted photos are in the system trash. Restore them from Files.") }
                 // People & Pets, nobody named yet: manual tagging,
                 // honestly labelled (no recognition is claimed).
                 Column { anchors.centerIn: parent; spacing: Theme.space12
@@ -2288,8 +2287,8 @@ GlassWindow {
                                         }
                                         Rectangle { anchors.fill: parent
                                             radius: 8; color: "transparent"
-                                            border.width: 3
-                                            border.color: Theme.accent
+                                            border.width: 2
+                                            border.color: Theme.text
                                             opacity: win.isSelectedPath(
                                                 tile.modelData.item.path)
                                                 ? 1 : 0
@@ -2297,7 +2296,7 @@ GlassWindow {
                                                 duration: Theme.fadeMs } } }
                                         Rectangle { anchors.fill: parent
                                             radius: 8; color: "transparent"
-                                            border.width: 3
+                                            border.width: 2
                                             border.color: Theme.focusRing
                                             opacity: tile.activeFocus
                                                      ? 1 : 0
@@ -2489,11 +2488,11 @@ GlassWindow {
                                         Keys.onEnterPressed:
                                             win.openPhoto(thumb.modelData.path)
                                         border.width: thumb.activeFocus
-                                                      || thumb.modelData.path === win.current ? 3 : 1
+                                                      || thumb.modelData.path === win.current ? 2 : 1
                                         border.color: thumb.activeFocus
                                                       ? Theme.focusRing
                                                       : thumb.modelData.path === win.current
-                                                      ? Theme.accent : Theme.hairline
+                                                      ? Theme.text : Theme.hairline
                                         Behavior on border.width {
                                             NumberAnimation {
                                                 duration: Theme.fadeMs
@@ -2529,7 +2528,7 @@ GlassWindow {
                                             border.color: thumb.activeFocus
                                                           ? Theme.focusRing
                                                           : thumb.modelData.path === win.current
-                                                          ? Theme.accent : Theme.hairline
+                                                          ? Theme.text : Theme.hairline
                                             Behavior on border.color {
                                                 ColorAnimation {
                                                     duration: Theme.fadeMs } } }

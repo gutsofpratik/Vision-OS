@@ -645,10 +645,7 @@ GlassWindow {
                                   : (recentArea.containsMouse
                                      ? Qt.rgba(1, 1, 1, 0.55)
                                      : Qt.rgba(1, 1, 1, 0.25)))
-                    border.width: recentCard.activeFocus ? 1
-                                  : (win.viewing
-                                  && win.viewing.path === recentCard.modelData.path
-                                  ? 2 : 1)
+                    border.width: 1
                     objectName: "localFocus"
                     activeFocusOnTab: true
                     // Tabbing the strip used to walk focus past

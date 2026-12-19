@@ -905,14 +905,14 @@ GlassWindow {
                                 onAccepted: searchField.accepted() }
                             GlassIcon { name: "search"; width: 14; height: 14
                                 color: Qt.rgba(1, 1, 1, 0.85)
-                                anchors.right: parent.right
-                                anchors.rightMargin: 12
+                                anchors.left: parent.left
+                                anchors.leftMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter } }
                         Rectangle { id: locRow
                                     width: parent.width; height: 36
                                     radius: Theme.radiusRow
                                     color: locArea.containsMouse
-                                           ? Theme.selection : "transparent"
+                                           ? Qt.rgba(1,1,1,0.14) : "transparent"
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
                             border.width: locRow.activeFocus ? 1 : 0
@@ -946,7 +946,7 @@ GlassWindow {
                                   anchors.verticalCenter: parent.verticalCenter
                                   spacing: 8
                                 GlassIcon { name: "globe"; width: 16
-                                            height: 16; color: Theme.accentText
+                                            height: 16; color: "white"
                                             anchors.verticalCenter: parent.verticalCenter }
                                 Text { anchors.verticalCenter: parent.verticalCenter
                                        color: Weather.locating
@@ -968,18 +968,6 @@ GlassWindow {
                                font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
                                leftPadding: 4; rightPadding: 4
                                text: Weather.locationNote }
-                        Item { width: parent.width; height: 16
-                            Text { text: qsTr("Places"); color: Qt.rgba(1,1,1,0.68)
-                                   font.family: Theme.font
-                                   font.pixelSize: Theme.subhead
-                                   font.weight: Font.DemiBold
-                                   leftPadding: 4 }
-                            Text { anchors.right: parent.right
-                                   anchors.rightMargin: 4
-                                   visible: Weather.places.length > 0
-                                   text: Weather.places.length
-                                   color: Qt.rgba(1,1,1,0.72); font.family: Theme.font
-                                   font.pixelSize: Theme.subhead } }
                         Repeater { id: placeRepeater
                                    model: Weather.places
                             Rectangle { id: placeCard
@@ -996,13 +984,13 @@ GlassWindow {
                                     || pinArea.containsMouse
                                     || moveUpArea.containsMouse
                                     || moveDownArea.containsMouse
-                                width: sideCol.width; height: 84; radius: Theme.radiusCard; clip: true
+                                width: sideCol.width; height: 80; radius: Theme.radiusCard; clip: true
                                 // Still card; hover shows its buttons,
                                 // selection/focus is the border.
-                                border.width: placeCard.activeFocus ? 2
-                                              : placeCard.sel ? 2 : 1
+                                border.width: 1
                                 border.color: placeCard.activeFocus
-                                              || placeCard.sel ? "white"
+                                              || placeCard.sel
+                                              ? Qt.rgba(1,1,1,0.9)
                                               : Qt.rgba(1,1,1,0.25)
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed:
@@ -3523,11 +3511,7 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
-                           text: qsTr("Alerts: derived from Open-Meteo forecast thresholds (labelled, not official); US places also get official National Weather Service alerts (api.weather.gov). Severe alerts notify once via desktop notifications. Current location comes from GeoClue2 (the system location service) only — never guessed from your IP address; the place name for a fix is looked up from its coordinates via BigDataCloud. Map tiles are © OpenStreetMap contributors, fetched for the visible map only and cached on this device.") }
-                    Text { width: parent.width; wrapMode: Text.Wrap
-                           color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
-                           text: qsTr("Free Open-Meteo quota is shared by this network (10,000 weighted calls/day, non-commercial). A refresh sends 2 requests per place, a search 1; places refresh one at a time so the app never bursts the limit.") } }
+                           text: qsTr("Derived alerts are labelled; US places also get official NWS alerts. Map © OpenStreetMap contributors.") } }
                     GlassGroup {
                         anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "trash"

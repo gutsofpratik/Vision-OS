@@ -184,7 +184,7 @@ GlassWindow {
     GlassSidebar { id: sidebar
                  anchors.top: parent.top; anchors.bottom: parent.bottom
                  anchors.left: parent.left; anchors.margins: Theme.sidebarInset
-                 width: 248
+                 width: Theme.sidebarWidth
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2
                         onCloseClicked: win.close()
@@ -204,6 +204,7 @@ GlassWindow {
                         required property var modelData
                         required property int index
                         width: parent ? parent.width : 232; spacing: 1
+                        topPadding: cat.index > 0 ? 10 : 0
                         TreeRow { label: cat.modelData.name; isCategory: true
                             flick: treeFlick
                             isExpanded: win.expanded[cat.modelData.name] === true
@@ -318,10 +319,10 @@ GlassWindow {
                      y: 4; spacing: 4
                 Text { text: (win.currentNode ? win.currentNode.name : "")
                              + (win.childName.length === 0
-                                ? qsTr(" Overview:") : ":")
+                                ? qsTr(" Overview") : "")
                        color: Theme.text; font.family: Theme.font
-                       font.pixelSize: Theme.callout; font.weight: Font.DemiBold
-                       bottomPadding: 6 }
+                       font.pixelSize: Theme.title2; font.weight: Font.DemiBold
+                       bottomPadding: 8 }
                 Repeater { model: win.currentNode ? win.currentNode.rows : []
                     delegate: Row { id: kv
                         required property var modelData
@@ -392,11 +393,7 @@ GlassWindow {
                                     Behavior on width { NumberAnimation {
                                         duration: Theme.springMs
                                         easing.type: Easing.OutCubic } } } } } } }
-                Text { width: parent.width; wrapMode: Text.Wrap
-                       topPadding: Theme.space10
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.subhead
-                       text: qsTr("Serial numbers and network addresses are never collected.") } } }
+                } }
         // Bottom breadcrumb: device > category (> child).
         Item { id: breadcrumb
                anchors.bottom: parent.bottom

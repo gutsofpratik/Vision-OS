@@ -58,7 +58,7 @@ GlassWindow {
         if (Arc.extractConflictPending || Arc.passwordPending) return
         Arc.extract(path.text, win.extractNewFolder)
     }
-    minimumWidth: 820; minimumHeight: 560
+    minimumWidth: 760; minimumHeight: 520
     color: "transparent"
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -164,7 +164,7 @@ GlassWindow {
         || (win.encryptable && createPw.text.length > 0
             && createPw.text === createPw2.text)
     // Status bar grows smoothly when a job starts (no layout jump).
-    property real statusH: Arc.busy ? 84 : 56
+    property real statusH: Arc.busy ? 84 : 44
     Behavior on statusH { NumberAnimation { duration: Theme.springMs
                                             easing.type: Easing.OutCubic } }
     function visibleRows() {
@@ -278,8 +278,14 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
+        Text { anchors.left: parent.left; anchors.leftMargin: 104
+               anchors.verticalCenter: parent.verticalCenter
+               text: qsTr("Archive"); color: Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.title3
+               font.weight: Font.DemiBold }
         GlassSegmented { anchors.horizontalCenter: parent.horizontalCenter
                          anchors.verticalCenter: parent.verticalCenter
+                         equalWidths: false
                          label: qsTr("Archive mode")
                          value: win.mode
                          options: [ { label: qsTr("Inspect"), value: "open" },
@@ -574,10 +580,10 @@ GlassWindow {
                                 win.isSelected(row.modelData.name)
                             width: contents.width; height: 30
                             Rectangle { anchors.fill: parent
-                                border.color: Theme.accentText
+                                border.color: Theme.focusRing
                                 border.width: row.index
                                               === contents.currentIndex
-                                              && contents.activeFocus ? 2 : 0
+                                              && contents.activeFocus ? 1 : 0
                                 color: row.modelData.unsafe
                                        ? Qt.rgba(Theme.danger.r, Theme.danger.g,
                                                  Theme.danger.b,

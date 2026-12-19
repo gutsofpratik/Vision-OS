@@ -250,21 +250,22 @@ GlassWindow {
              anchors.leftMargin: 20; anchors.rightMargin: 20
              anchors.bottomMargin: 44; spacing: 12
         Item { width: 1; height: 2 }
-        GlassTitle { width: parent.width; size: Theme.largeTitle
+        GlassTitle { width: parent.width; size: Theme.title1
                      title: qsTr("Screenshot")
                      subtitle: Shot.lastFile.length > 0
-                               ? Shot.lastName + " · " + Shot.lastInfo
-                               : qsTr("Capture, mark up, keep the original untouched") }
+                               ? Shot.lastName + " · " + Shot.lastInfo : "" }
         Item { width: parent.width; height: 40
           Row { anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter; spacing: 10
             GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                equalWidths: false
                 value: win.mode
                 options: [ { label: qsTr("Full Screen"), value: "full" },
                            { label: qsTr("Window"), value: "window" },
                            { label: qsTr("Region"), value: "region" } ]
                 onChanged: function(v) { win.mode = v } }
             GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                equalWidths: false
                 value: String(win.delay)
                 options: [ { label: qsTr("No delay"), value: "0" },
                            { label: qsTr("5 s"), value: "5" },
@@ -298,13 +299,13 @@ GlassWindow {
                color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout
                text: win.tool === "crop" && Shot.lastFile.length > 0
-                     ? qsTr("Drag the handles or draw a new selection. Arrows move, Option+arrows resize, Return exports the cropped copy, Esc cancels — the original is untouched.")
+                     ? qsTr("Drag the handles, Return exports the cropped copy, Esc cancels.")
                      : !Shot.available
-                     ? qsTr("Marking up existing images still works — open one or pick a recent capture.")
+                     ? qsTr("Capture is unavailable — marking up existing images still works.")
                      : win.strokes.length > 0
                        ? (win.strokes.length === 1
-                          ? qsTr("1 mark — saved as a separate annotated copy; the capture is never modified.")
-                          : qsTr("%1 marks — saved as a separate annotated copy; the capture is never modified.")
+                          ? qsTr("1 mark — saves as a separate annotated copy.")
+                          : qsTr("%1 marks — saves as a separate annotated copy.")
                                 .arg(win.strokes.length))
                        : "" }
 
@@ -314,8 +315,8 @@ GlassWindow {
                // (below) so the stage keeps usable room instead
                // of collapsing to ~150px under both capsules.
                height: parent.height - (Shot.recents.length > 0
-                                        ? (win.height < 680 ? 312 : 352)
-                                        : 234)
+                                        ? (win.height < 680 ? 282 : 322)
+                                        : 204)
                Behavior on height { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
             Rectangle { anchors.fill: parent; radius: Theme.radiusCard
@@ -963,12 +964,12 @@ GlassWindow {
                                     recent.modelData.path)
                                 border.width: recentCard.activeFocus
                                               || Shot.lastFile
-                                              === recent.modelData.path ? 3 : 1
+                                              === recent.modelData.path ? 2 : 1
                                 border.color: recentCard.activeFocus
                                               ? Theme.focusRing
                                               : Shot.lastFile
                                               === recent.modelData.path
-                                              ? Theme.accent
+                                              ? Theme.text
                                               : recentArea.containsMouse
                                               ? Theme.muted : Theme.hairline
                                 Behavior on border.color {
@@ -998,12 +999,12 @@ GlassWindow {
                                 color: "transparent"
                                 border.width: recentCard.activeFocus
                                               || Shot.lastFile
-                                              === recent.modelData.path ? 3 : 1
+                                              === recent.modelData.path ? 2 : 1
                                 border.color: recentCard.activeFocus
                                               ? Theme.focusRing
                                               : Shot.lastFile
                                               === recent.modelData.path
-                                              ? Theme.accent
+                                              ? Theme.text
                                               : recentArea.containsMouse
                                               ? Theme.muted : Theme.hairline
                                 Behavior on border.color {
@@ -1322,7 +1323,7 @@ GlassWindow {
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
                    text: Shot.available
-                         ? qsTr("Choices are remembered. Annotated and cropped copies stay beside their source image.")
+                         ? qsTr("Annotated copies stay beside their source image.")
                          : qsTr("Choices are remembered, but capture needs spectacle, which is not installed on this system.") }
         }
     }

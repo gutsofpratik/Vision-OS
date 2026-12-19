@@ -529,10 +529,7 @@ GlassWindow {
                    width: 180; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold }
-            Text { text: qsTr("Offline dictionary")
-                   width: 180; elide: Text.ElideRight
-                   color: Theme.muted; font.family: Theme.font
-                   font.pixelSize: Theme.subhead } }
+            }
         GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { icon: "recents"; label: qsTr("History")
@@ -581,8 +578,10 @@ GlassWindow {
                         Rectangle { id: swapDisc; anchors.centerIn: parent
                                     width: 40; height: 40; radius: 20
                                     color: swapArea.containsMouse
-                                           ? Qt.lighter(Theme.accent, 1.12)
-                                           : Theme.accent
+                                           ? Theme.capsuleHover
+                                           : Theme.capsule
+                                    border.width: 1
+                                    border.color: Theme.hairline
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.hoverMs } }
                                     activeFocusOnTab: true
@@ -611,7 +610,7 @@ GlassWindow {
                                         Behavior on rotation { NumberAnimation {
                                             duration: Theme.springMs
                                             easing.type: Easing.OutCubic } }
-                                        width: 19; height: 19; color: Theme.accentInk }
+                                        width: 19; height: 19; color: Theme.text }
                             MouseArea { id: swapArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: win.swap() }
@@ -656,7 +655,7 @@ GlassWindow {
                                      radius: Theme.radiusCard
                                      color: Theme.reduceTransparency
                                             ? Theme.glass : Theme.grouped
-                                     border.width: 1; border.color: Theme.separator
+                                     border.width: 1; border.color: Theme.hairline
                             Column { id: sourceCol; anchors.fill: parent
                                      anchors.margins: 16; spacing: 8
                                 Row { width: parent.width; spacing: 8
@@ -717,7 +716,6 @@ GlassWindow {
                                                    implicitHeight)
                                                color: Theme.text; font.family: Theme.font
                                                font.pixelSize: Translator.paneFontSize; wrapMode: TextEdit.Wrap
-                                               lineHeight: 1.3
                                                selectByMouse: true
                                                selectionColor: Theme.selection
                                                selectedTextColor: Theme.text
@@ -835,7 +833,7 @@ GlassWindow {
                                      radius: Theme.radiusCard
                                      color: Theme.reduceTransparency
                                             ? Theme.glass : Theme.grouped
-                                     border.width: 1; border.color: Theme.separator
+                                     border.width: 1; border.color: Theme.hairline
                             Column { id: targetCol; anchors.fill: parent
                                      anchors.margins: 16; spacing: 8
                                 Row { width: parent.width; spacing: 8
@@ -906,7 +904,6 @@ GlassWindow {
                                                Accessible.description: win.roman
                                                selectByMouse: true; textFormat: TextEdit.RichText
                                                text: win.resultRich
-                                               lineHeight: 1.3
                                                selectionColor: Theme.selection
                                                selectedTextColor: Theme.text
                                                Accessible.role: Accessible.StaticText
@@ -1637,15 +1634,6 @@ GlassWindow {
                                           ? Translator.history.length
                                           : Translator.favourites.length) > 0
                                 onClicked: clearDialog.open() } } }
-                    Text { width: parent.width; leftPadding: 4
-                           elide: Text.ElideRight
-                           color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.subhead
-                           text: win.sideTab === "history"
-                               ? qsTr("%1 translation(s) kept on this device")
-                                     .arg(Translator.history.length)
-                               : qsTr("%1 favourite(s) kept on this device")
-                                     .arg(Translator.favourites.length) }
                     GlassTextField { id: sideFilterField; width: parent.width
                         placeholder: win.sideTab === "history"
                                      ? qsTr("Search history…")
@@ -1653,7 +1641,7 @@ GlassWindow {
                         Accessible.name: placeholder
                         onTextChanged: win.sideFilter = text
                         Keys.onEscapePressed: text = "" }
-                    Item { width: parent.width; height: parent.height - 118
+                    Item { width: parent.width; height: parent.height - 90
                         EmptyState { anchors.centerIn: parent; width: parent.width
                             visible: sideList.count === 0
                             icon: win.sideFilter.trim().length > 0 ? "search"
