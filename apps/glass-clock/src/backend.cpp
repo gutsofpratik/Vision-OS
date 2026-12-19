@@ -138,6 +138,9 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
             && GlassAlarm::normalizeSleepDays(
                    s0.value(QStringLiteral("sleepDays")).toString(), &days))
             sleep.days = days;
+        if (s0.contains(QStringLiteral("sleepReminder")))
+            m_sleepReminder =
+                s0.value(QStringLiteral("sleepReminder")).toBool();
         if (GlassAlarm::validSleepSchedule(sleep)) {
             m_sleepEnabled = sleep.enabled;
             m_bedtime = sleep.bedtime.toString(QStringLiteral("HH:mm"));
@@ -169,6 +172,7 @@ void ClockBackend::persist() {
     settingsRecord[QStringLiteral("sleepBedtime")] = m_bedtime;
     settingsRecord[QStringLiteral("sleepWakeTime")] = m_wakeTime;
     settingsRecord[QStringLiteral("sleepDays")] = m_sleepDays;
+    settingsRecord[QStringLiteral("sleepReminder")] = m_sleepReminder;
     m_settingsExtra = settingsRecord;
     const QVariantList settings{settingsRecord};
     const bool ok = saveList(QStringLiteral("alarms.json"), m_alarms)
@@ -414,6 +418,11 @@ void ClockBackend::saveSleepSchedule(bool enabled, const QString& bedtime,
     m_error.clear();
     syncSleepAlarm();
     persist();
+}
+void ClockBackend::saveSleepReminder(bool on) {
+    if (on == m_sleepReminder) return;
+    m_sleepReminder = on;
+    persist(); // daemon watches settings.json and re-reads it
 }
 
 void ClockBackend::addAlarm(const QString& time, const QString& label,
