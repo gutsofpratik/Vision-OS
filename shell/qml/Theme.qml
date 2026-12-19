@@ -278,6 +278,27 @@ QtObject {
     readonly property int radiusControlCard: 23
     // Dwell-to-click rest time, one grammar everywhere.
     readonly property int dwellMs: 1200
+    // Press-and-hold (Control Centre detail): hold progress fills
+    // over holdMs, unwinds over holdResetMs -- one grammar for the
+    // circle and tile variants.
+    readonly property int holdMs: 550
+    readonly property int holdResetMs: 160
+    // Menu-bar glass (research Dec 19): the bar is a clear strip,
+    // not a dark slab -- fill alpha <= 0.18 dark so wallpaper reads
+    // through, bottom hairline only. Light keeps a slightly firmer
+    // white so dark text holds over bright art. Reduce
+    // Transparency / Increase Contrast go near-opaque like every
+    // other glass surface; wallpaper tint still applies.
+    readonly property color menuBarGlassBase:
+        reduceTransparency || increaseContrast
+        ? (light ? Qt.rgba(1, 1, 1, 0.97)
+                 : Qt.rgba(0.08, 0.08, 0.11, 0.97))
+        : light ? Qt.rgba(1, 1, 1, 0.32)
+                : Qt.rgba(0.08, 0.08, 0.11, 0.18)
+    readonly property color menuBarGlass: tintWithWallpaper
+        ? Qt.tint(menuBarGlassBase, Qt.rgba(tintColour.r, tintColour.g,
+                                            tintColour.b, 0.22))
+        : menuBarGlassBase
     readonly property color controlSpecular: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.22)
