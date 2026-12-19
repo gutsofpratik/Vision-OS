@@ -38,6 +38,7 @@ Rectangle {
             flick.contentY = r.y + r.height - flick.height + 20
     }
     function scrollToEnd() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
+    function selectAll() { area.selectAll() }
     // Scroll so plainText line `line` is at the top (prompt-mark
     // jump). Line height is the same estimate the inline input uses.
     function scrollToLine(line) {
