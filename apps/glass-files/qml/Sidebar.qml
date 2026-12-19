@@ -11,6 +11,10 @@ GlassSidebar {
     id: root
     property var model: Files
     property var dropHandler: null
+    // Main's SpringLoader: favourite/volume rows spring-load
+    // like folder rows (Trash never springs; the loader refuses
+    // it). Tags do not spring -- they are not folders.
+    property var springLoader: null
     // Saved-search editing lives in Main (sheet + delete alert);
     // the sidebar only names which search was right-clicked.
     signal editSavedSearch(string name)
@@ -65,16 +69,33 @@ GlassSidebar {
         Rectangle { anchors.fill: parent; radius: 8; color: "transparent"
             visible: rowDrop.containsDrag
             border.width: 2; border.color: Theme.accent }
+        SpringProgress {
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: 8; anchors.rightMargin: 8
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+            delayMs: root.springLoader ? root.springLoader.delayMs : 700
+            active: root.springLoader !== null
+                    && root.springLoader.armed
+                    && root.springLoader.pendingPath === dropRow.dest
+                    && root.springLoader.pendingModel
+                       === dropRow.destModel }
         DropArea { id: rowDrop; anchors.fill: parent
             enabled: dropRow.dest.length > 0; keys: ["text/uri-list"]
+            onExited: if (root.springLoader)
+                          root.springLoader.disarm(dropRow.dest,
+                                                  dropRow.destModel)
             onEntered: drag => {
                 const a = dropRow.handler
                     ? dropRow.handler("probe", drag, dropRow.dest,
                                       dropRow.destModel) : ""
-                if (a.length > 0)
+                if (a.length > 0) {
                     drag.accept(a === "move" ? Qt.MoveAction : Qt.CopyAction)
-                else drag.accepted = false }
+                    if (root.springLoader)
+                        root.springLoader.arm(dropRow.dest,
+                                              dropRow.destModel)
+                } else drag.accepted = false }
             onDropped: drop => {
+                if (root.springLoader) root.springLoader.commit()
                 const a = dropRow.handler
                     ? dropRow.handler("drop", drop, dropRow.dest,
                                       dropRow.destModel) : ""
@@ -153,18 +174,42 @@ GlassSidebar {
                     MouseArea { id: volArea; anchors.fill: parent; z: -1
                         hoverEnabled: true
                         onClicked: root.model.navigate(volItem.modelData.mount) }
+                    SpringProgress {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 8; anchors.rightMargin: 8
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 2
+                        delayMs: root.springLoader
+                                 ? root.springLoader.delayMs : 700
+                        active: root.springLoader !== null
+                                && root.springLoader.armed
+                                && root.springLoader.pendingPath
+                                   === volItem.modelData.mount
+                                && root.springLoader.pendingModel
+                                   === root.model }
                     DropArea { id: volDrop; anchors.fill: parent
                         keys: ["text/uri-list"]
+                        onExited: if (root.springLoader)
+                                      root.springLoader.disarm(
+                                          volItem.modelData.mount,
+                                          root.model)
                         onEntered: drag => {
                             const a = root.dropHandler
                                 ? root.dropHandler("probe", drag,
                                       volItem.modelData.mount, root.model)
                                 : ""
-                            if (a.length > 0)
+                            if (a.length > 0) {
                                 drag.accept(a === "move" ? Qt.MoveAction
                                                           : Qt.CopyAction)
-                            else drag.accepted = false }
+                                if (root.springLoader)
+                                    root.springLoader.arm(
+                                        volItem.modelData.mount,
+                                        root.model)
+                            } else drag.accepted = false }
                         onDropped: drop => {
+                            if (root.springLoader)
+                                root.springLoader.commit()
                             const a = root.dropHandler
                                 ? root.dropHandler("drop", drop,
                                       volItem.modelData.mount, root.model)
