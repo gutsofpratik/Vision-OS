@@ -6,7 +6,7 @@ set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
 find_package(GlassUI REQUIRED) # from glass-ui package; build that first
-qt_add_executable(glass-monitor src/main.cpp src/backend.cpp src/columns.cpp)
+qt_add_executable(glass-monitor src/main.cpp src/backend.cpp src/columns.cpp src/sample.cpp)
 qt_add_qml_module(glass-monitor
     URI GlassActivityMonitor VERSION 1.0
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassActivityMonitor
