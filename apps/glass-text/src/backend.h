@@ -1,4 +1,5 @@
 #pragma once
+#include "goto.h"
 #include "history.h"
 #include <QHash>
 #include <QMap>
@@ -79,6 +80,14 @@ public:
     Q_INVOKABLE void historyBreakGroup(int tabId);
     Q_INVOKABLE void historyReset(int tabId); // load/open: fresh history
     Q_INVOKABLE void historyForget(int tabId); // tab closed
+    // Go to Line (src/goto.h): resolve "12", "12:5", "+5"/"-2"
+    // against the document text and cursor offset. Returns
+    // {ok, error, line, column, hasColumn, clamped, offset,
+    // lineStart, lineEnd, totalLines}; out-of-range targets clamp
+    // (and say so) instead of failing.
+    Q_INVOKABLE QVariant goToLineTarget(const QString& text,
+                                        const QString& input,
+                                        int cursorOffset) const;
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();
