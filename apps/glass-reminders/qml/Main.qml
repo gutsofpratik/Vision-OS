@@ -47,12 +47,19 @@ GlassWindow {
             win.mode = st
         else if (st === "list" && Reminders.lists.length > 0) {
             win.mode = "list"; win.selectedListId = Reminders.lists[0].id }
+        else if (st === "smart" && Reminders.smartLists.length > 0) {
+            win.mode = "smart"
+            win.selectedSmartId = Reminders.smartLists[0].id }
+        else if (st === "smart-edit")
+            win.openSmartEditor(Reminders.smartLists.length > 0
+                                ? Reminders.smartLists[0] : null)
         else if (st === "quick") // QA: NL quick-add preview state
             quickField.text = "Buy milk tomorrow 9am flagged #groceries"
     }
 
-    property string mode: "today"      // today|scheduled|all|flagged|completed|list
+    property string mode: "today"      // today|scheduled|all|flagged|completed|list|smart
     property string selectedListId: ""
+    property string selectedSmartId: ""
     property string searchQuery: ""
     property string selectedId: ""
 
@@ -82,6 +89,16 @@ GlassWindow {
         deleteDialog.open()
     }
 
+    // Smart-list editor state (in the sidebar, below My Lists).
+    property bool smartEditorOpen: false
+    property string editingSmartId: ""  // "" = new smart list
+    property string smartColor: "#bf5af2"
+    property bool smartFlagged: false
+    property bool smartCompleted: false
+    property int smartPriority: 0
+    property string smartDueMode: "any"
+    property string smartListId: ""     // "" = any list
+    property string smartError: ""
     // List editor state (in the sidebar).
     property bool listEditorOpen: false
     property string editingListId: ""  // "" = new list
@@ -103,7 +120,17 @@ GlassWindow {
              : id === "completed" ? Reminders.completedCount
              : Reminders.allCount
     }
+    function currentSmart() {
+        for (var i = 0; i < Reminders.smartLists.length; ++i)
+            if (Reminders.smartLists[i].id === win.selectedSmartId)
+                return Reminders.smartLists[i]
+        return null
+    }
     function currentTitle() {
+        if (win.mode === "smart") {
+            var sl = win.currentSmart()
+            return sl ? sl.name : qsTr("Smart List")
+        }
         if (win.mode === "list") {
             for (var i = 0; i < Reminders.lists.length; ++i)
                 if (Reminders.lists[i].id === win.selectedListId)
@@ -115,6 +142,10 @@ GlassWindow {
         return qsTr("Completed")
     }
     function currentColor() {
+        if (win.mode === "smart") {
+            var sl = win.currentSmart()
+            return sl ? sl.color : Theme.accent
+        }
         if (win.mode === "list") {
             for (var i = 0; i < Reminders.lists.length; ++i)
                 if (Reminders.lists[i].id === win.selectedListId)
@@ -129,8 +160,51 @@ GlassWindow {
         return Reminders.lists.length > 0 ? Reminders.lists[0].id : ""
     }
     function defaultListId() {
-        return win.mode === "list" && win.selectedListId.length > 0
-            ? win.selectedListId : win.firstListId()
+        if (win.mode === "list" && win.selectedListId.length > 0)
+            return win.selectedListId
+        // Composing from a smart list that pins a list lands there.
+        if (win.mode === "smart") {
+            var sl = win.currentSmart()
+            if (sl && sl.listId) return sl.listId
+        }
+        return win.firstListId()
+    }
+    function openSmartEditor(sl) {
+        win.editingSmartId = sl ? sl.id : ""
+        smartNameField.text = sl ? sl.name : ""
+        smartTagField.text = sl && sl.tag ? "#" + sl.tag : ""
+        win.smartColor = sl ? sl.color
+            : win.palette[(Reminders.lists.length
+                           + Reminders.smartLists.length)
+                          % win.palette.length]
+        win.smartFlagged = sl ? sl.flaggedOnly === true : false
+        win.smartCompleted = sl ? sl.includeCompleted === true : false
+        win.smartPriority = sl ? (sl.priorityMin || 0) : 0
+        win.smartDueMode = sl ? (sl.dueMode || "any") : "any"
+        win.smartListId = sl ? (sl.listId || "") : ""
+        win.smartError = ""
+        win.smartEditorOpen = true
+        smartNameField.forceActiveFocus()
+    }
+    function saveSmart() {
+        var criteria = { flaggedOnly: win.smartFlagged,
+                         priorityMin: win.smartPriority,
+                         tag: smartTagField.text,
+                         dueMode: win.smartDueMode,
+                         listId: win.smartListId,
+                         includeCompleted: win.smartCompleted }
+        var r = win.editingSmartId.length > 0
+            ? Reminders.updateSmartList(win.editingSmartId,
+                                        smartNameField.text,
+                                        win.smartColor, criteria)
+            : Reminders.createSmartList(smartNameField.text,
+                                        win.smartColor, criteria)
+        if (!r.ok) { win.smartError = r.error; return }
+        win.smartEditorOpen = false
+        win.mode = "smart"
+        win.selectedSmartId = win.editingSmartId.length > 0
+            ? win.editingSmartId : r.id
+        win.selectedId = ""
     }
     function quickAdd() {
         var title = quickField.text.trim()
@@ -241,6 +315,7 @@ GlassWindow {
              : win.mode === "scheduled" ? qsTr("Nothing scheduled")
              : win.mode === "flagged" ? qsTr("No flagged reminders")
              : win.mode === "completed" ? qsTr("Nothing completed yet")
+             : win.mode === "smart" ? qsTr("Nothing matches yet")
              : qsTr("No reminders")
     }
     function emptyDetail() {
@@ -254,6 +329,9 @@ GlassWindow {
                ? qsTr("Flag a reminder to keep it in this list.")
              : win.mode === "completed"
                ? qsTr("Tick a reminder's circle and it moves here.")
+             : win.mode === "smart"
+               ? qsTr("Reminders matching every rule (%1) land here automatically.")
+                     .arg(Reminders.describeSmartList(win.selectedSmartId))
              : qsTr("Add your first reminder above.")
     }
     function duePreset() {
@@ -389,6 +467,32 @@ GlassWindow {
     component SectionLabel: Text {
         color: Theme.muted; font.family: Theme.font
         font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
+    }
+
+    // Single-choice capsule chip (smart-list rule pickers).
+    component ChoiceChip: Rectangle {
+        id: chip
+        property string label: ""
+        property bool chosen: false
+        signal picked()
+        height: 26; radius: 13
+        width: chipText.implicitWidth + 24
+        activeFocusOnTab: true
+        color: chip.chosen ? Theme.selection
+             : (chipArea.containsMouse ? Theme.hover : Theme.grouped)
+        border.width: chip.activeFocus ? 2 : 1
+        border.color: chip.activeFocus || chip.chosen
+                      ? Theme.accent : Theme.hairline
+        Keys.onSpacePressed: chip.picked()
+        Keys.onReturnPressed: chip.picked()
+        Text { id: chipText; anchors.centerIn: parent
+               text: chip.label
+               color: chip.chosen ? Theme.accent : Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               font.weight: chip.chosen ? Font.DemiBold : Font.Normal }
+        MouseArea { id: chipArea; anchors.fill: parent
+                    hoverEnabled: true; onClicked: chip.picked() }
+        Accessible.role: Accessible.Button; Accessible.name: chip.label
     }
 
     // Pure content ground (white light / near-black dark); glass is
@@ -651,6 +755,203 @@ GlassWindow {
                                        font.pixelSize: Theme.subhead }
                             }
                         }
+                        Item { width: parent.width; height: 26
+                            SectionLabel { text: qsTr("Smart Lists")
+                                           leftPadding: 8
+                                           anchors.verticalCenter: parent.verticalCenter }
+                            GlassGroup { anchors.right: parent.right
+                                         anchors.verticalCenter: parent.verticalCenter
+                                GlassIconButton { icon: "plus"
+                                    label: qsTr("New smart list")
+                                    implicitWidth: 28; implicitHeight: 24
+                                    onClicked: win.openSmartEditor(null) } } }
+                        Text { visible: Reminders.smartLists.length === 0
+                               width: parent.width; leftPadding: 8
+                               wrapMode: Text.Wrap
+                               text: qsTr("Saved rule sets — flagged, priority, tag, due date, list — that gather reminders automatically.")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead; lineHeight: 1.3 }
+                        Column { width: parent.width; spacing: 2
+                            Repeater { model: Reminders.smartLists
+                                Rectangle {
+                                    id: smartRow
+                                    required property var modelData
+                                    width: sideCol.width
+                                    height: Theme.sidebarRow; radius: 8
+                                    activeFocusOnTab: true
+                                    border.width: activeFocus ? 2 : 0
+                                    border.color: Theme.accent
+                                    Keys.onSpacePressed: smartRowArea.clicked(null)
+                                    Keys.onReturnPressed: smartRowArea.clicked(null)
+                                    Accessible.role: Accessible.ListItem
+                                    Accessible.name: modelData.name
+                                    color: win.mode === "smart"
+                                           && win.selectedSmartId === modelData.id
+                                        ? Theme.selection
+                                        : smartRowArea.containsMouse ? Theme.hover
+                                                                     : "transparent"
+                                    GlassIcon { anchors.left: parent.left
+                                                anchors.leftMargin: 8
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                name: "gear"; width: 16; height: 16
+                                                color: smartRow.modelData.color }
+                                    Text { anchors.left: parent.left
+                                           anchors.leftMargin: 32
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           width: parent.width - 96
+                                           text: smartRow.modelData.name
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.weight: win.mode === "smart"
+                                               && win.selectedSmartId === smartRow.modelData.id
+                                               ? Font.DemiBold : Font.Normal
+                                           elide: Text.ElideRight }
+                                    Text { anchors.right: parent.right
+                                           anchors.rightMargin: 34
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           text: smartRow.modelData.count
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.subhead }
+                                    GlassIconButton {
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 2
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        implicitWidth: 28; implicitHeight: 24
+                                        icon: "more"; label: qsTr("Edit smart list")
+                                        visible: smartRowArea.containsMouse
+                                            || (win.mode === "smart"
+                                                && win.selectedSmartId
+                                                   === smartRow.modelData.id)
+                                        onClicked: win.openSmartEditor(smartRow.modelData) }
+                                    MouseArea { id: smartRowArea; anchors.fill: parent
+                                                hoverEnabled: true; z: -1
+                                                onClicked: {
+                                                    win.mode = "smart"
+                                                    win.selectedSmartId = smartRow.modelData.id
+                                                    win.selectedId = ""
+                                                } }
+                                } }
+                        }
+                        Rectangle {
+                            visible: height > 4; clip: true
+                            width: parent.width; radius: 12
+                            color: Theme.grouped
+                            opacity: win.smartEditorOpen ? 1 : 0
+                            height: win.smartEditorOpen
+                                    ? smartEditorCol.implicitHeight + 24 : 0
+                            Behavior on height { NumberAnimation {
+                                duration: Theme.springMs
+                                easing.type: Easing.OutCubic } }
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.fadeMs } }
+                            Column { id: smartEditorCol
+                                     anchors.left: parent.left
+                                     anchors.right: parent.right
+                                     anchors.top: parent.top; anchors.margins: 12
+                                     spacing: 10
+                                Text { text: win.editingSmartId.length > 0
+                                           ? qsTr("Edit Smart List") : qsTr("New Smart List")
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: 14
+                                       font.weight: Font.DemiBold }
+                                GlassTextField { id: smartNameField
+                                                 width: parent.width
+                                                 placeholder: qsTr("Smart list name") }
+                                Flow { width: parent.width; spacing: 8
+                                    Repeater { model: win.palette
+                                        Rectangle {
+                                            required property string modelData
+                                            width: 24; height: 24; radius: 12
+                                            color: modelData
+                                            border.color: win.smartColor === modelData
+                                                ? Theme.text : Theme.hairline
+                                            border.width: win.smartColor === modelData ? 2 : 1
+                                            MouseArea { anchors.fill: parent
+                                                onClicked: win.smartColor = parent.modelData }
+                                        } } }
+                                Row { width: parent.width
+                                    Text { width: parent.width - 54; height: 26
+                                           verticalAlignment: Text.AlignVCenter
+                                           text: qsTr("Flagged only"); color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize }
+                                    GlassToggle { on: win.smartFlagged
+                                                  onToggled: (v) => win.smartFlagged = v } }
+                                Column { width: parent.width; spacing: 6
+                                    SectionLabel { text: qsTr("Priority") }
+                                    Flow { width: parent.width; spacing: 6
+                                        Repeater { model: [
+                                                { label: qsTr("Any"), value: 0 },
+                                                { label: qsTr("Low +"), value: 1 },
+                                                { label: qsTr("Medium +"), value: 2 },
+                                                { label: qsTr("High"), value: 3 } ]
+                                            ChoiceChip { required property var modelData
+                                                         label: modelData.label
+                                                         chosen: win.smartPriority === modelData.value
+                                                         onPicked: win.smartPriority = modelData.value } } } }
+                                Column { width: parent.width; spacing: 6
+                                    SectionLabel { text: qsTr("Due") }
+                                    Flow { width: parent.width; spacing: 6
+                                        Repeater { model: [
+                                                { label: qsTr("Any time"), value: "any" },
+                                                { label: qsTr("Overdue"), value: "overdue" },
+                                                { label: qsTr("Today"), value: "today" },
+                                                { label: qsTr("7 days"), value: "week" },
+                                                { label: qsTr("30 days"), value: "month" },
+                                                { label: qsTr("No date"), value: "none" } ]
+                                            ChoiceChip { required property var modelData
+                                                         label: modelData.label
+                                                         chosen: win.smartDueMode === modelData.value
+                                                         onPicked: win.smartDueMode = modelData.value } } } }
+                                GlassTextField { id: smartTagField
+                                                 width: parent.width
+                                                 placeholder: qsTr("Tag, e.g. #work (optional)") }
+                                Column { width: parent.width; spacing: 6
+                                    SectionLabel { text: qsTr("List") }
+                                    Flow { width: parent.width; spacing: 6
+                                        ChoiceChip { label: qsTr("Every list")
+                                                     chosen: win.smartListId.length === 0
+                                                     onPicked: win.smartListId = "" }
+                                        Repeater { model: Reminders.lists
+                                            ChoiceChip { required property var modelData
+                                                         label: modelData.name
+                                                         chosen: win.smartListId === modelData.id
+                                                         onPicked: win.smartListId = modelData.id } } } }
+                                Row { width: parent.width
+                                    Text { width: parent.width - 54; height: 26
+                                           verticalAlignment: Text.AlignVCenter
+                                           text: qsTr("Include completed"); color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize }
+                                    GlassToggle { on: win.smartCompleted
+                                                  onToggled: (v) => win.smartCompleted = v } }
+                                Text { visible: win.smartError.length > 0
+                                       width: parent.width; wrapMode: Text.Wrap
+                                       text: win.smartError
+                                       color: Theme.danger; font.family: Theme.font
+                                       font.pixelSize: Theme.callout }
+                                Row { spacing: 8
+                                    GlassButton { label: qsTr("Save"); primary: true
+                                                  onClicked: win.saveSmart() }
+                                    GlassButton { label: qsTr("Cancel")
+                                        onClicked: win.smartEditorOpen = false } }
+                                GlassButton {
+                                    visible: win.editingSmartId.length > 0
+                                    label: qsTr("Delete Smart List"); danger: true
+                                    onClicked: {
+                                        var wasSelected = win.mode === "smart"
+                                            && win.selectedSmartId === win.editingSmartId
+                                        Reminders.deleteSmartList(win.editingSmartId)
+                                        win.smartEditorOpen = false
+                                        if (wasSelected) win.mode = "all"
+                                    } }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: qsTr("Reminders matching every rule appear here automatically. Deleting a smart list never deletes reminders.")
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.subhead }
+                            }
+                        }
                     } } }
         }
 
@@ -770,7 +1071,10 @@ GlassWindow {
                                     id: rowsRepeater
                                     model: { Reminders.items
                                              return win.sortedRows(Reminders.filtered(
-                                                 win.mode, win.selectedListId,
+                                                 win.mode,
+                                                 win.mode === "smart"
+                                                     ? win.selectedSmartId
+                                                     : win.selectedListId,
                                                  win.searchQuery)) }
                                     Rectangle {
                                         id: remRow
