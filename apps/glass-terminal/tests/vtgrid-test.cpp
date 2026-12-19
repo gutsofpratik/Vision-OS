@@ -268,6 +268,43 @@ int main(int argc, char** argv) {
         check(g.cursorCol() == 0, "lone ZWJ dropped, no cell taken");
     }
 
+    // Grapheme clusters: Indic conjuncts (consonant + virama +
+    // consonant) are one cell, tag-sequence flags join their
+    // black flag, and keycap sequences widen to two cells.
+    {
+        VtGrid g(40, 8);
+        g.feed("\xe0\xa4\x95\xe0\xa5\x8d\xe0\xa4\xb7" "x"); // क्षx
+        check(g.cursorCol() == 2, "Devanagari conjunct is one cell");
+        check(g.plainText()
+                  == QString::fromUtf8(
+                         "\xe0\xa4\x95\xe0\xa5\x8d\xe0\xa4\xb7" "x"),
+              "conjunct preserved in plainText");
+        g.feed("\r\n\xe0\xa4\xa4\xe0\xa5\x8d\xe0\xa4\xb0\xe0\xa4\xbf");
+        check(g.cursorCol() == 1, "conjunct + matra is one cell"); // त्रि
+        g.feed("\r\n\xe0\xa6\x95\xe0\xa7\x8d\xe0\xa6\xb7"
+               "\xe0\xb4\x95\xe0\xb5\x8d\xe0\xb4\xb7"); // ক্ষ + ക്ഷ
+        check(g.cursorCol() == 2, "Bengali/Malayalam conjuncts join");
+        g.feed("\r\n\xe0\xa4\x95\xe0\xa5\x8d" " x"); // क् + space + x
+        check(g.cursorCol() == 3, "space after virama keeps its cell");
+        g.feed("\r\n\xe0\xa4\x95\xe0\xa5\x8d\xe2\x80\x8c\xe0\xa4\xb7");
+        check(g.cursorCol() == 2, "ZWNJ after virama breaks conjunct");
+        g.feed("\r\n\xe0\xa4\x95\xe0\xa5\x8d\xe2\x80\x8d\xe0\xa4\xb7");
+        check(g.cursorCol() == 1, "ZWJ after virama keeps conjunct");
+        g.feed("\r\n1\xef\xb8\x8f\xe2\x83\xa3" "x"); // 1️⃣x
+        check(g.cursorCol() == 3, "keycap sequence widens to two");
+        g.feed("\r\n#\xe2\x83\xa3");
+        check(g.cursorCol() == 2, "hash keycap widens to two");
+        g.feed("\r\na\xe2\x83\xa3");
+        check(g.cursorCol() == 1, "keycap mark on a letter stays one");
+        // England subdivision flag: black flag + tag letters.
+        g.feed("\r\n\xf0\x9f\x8f\xb4\xf3\xa0\x81\xa7\xf3\xa0\x81\xa2"
+               "\xf3\xa0\x81\xa5\xf3\xa0\x81\xae\xf3\xa0\x81\xa7"
+               "\xf3\xa0\x81\xbf" "x");
+        check(g.cursorCol() == 3, "tag-sequence flag is one wide cell");
+        g.feed("\r\n\xf0\x9f\x91\xa8\xe2\x80\x8d" " x"); // 👨 ZWJ space x
+        check(g.cursorCol() == 4, "space after ZWJ keeps its cell");
+    }
+
     // Wrapping at the right edge: a wide char that cannot fit
     // blanks the last cell and wraps whole; one that exactly
     // fills the line leaves wrap-pending for the next char.
