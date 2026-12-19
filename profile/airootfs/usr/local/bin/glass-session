@@ -20,7 +20,12 @@ echo "glass-session $(date -Is) uid=$(id -u) dri=$(ls /dev/dri 2>/dev/null | tr 
 
 # Session services that must exist before the shell paints.
 systemctl --user import-environment XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM 2>/dev/null || true
-systemctl --user start graphical-session.target 2>/dev/null || true
+# graphical-session.target is RefuseManualStart=yes; starting our own
+# BindsTo target pulls it in, so xdg-autostart units (installer,
+# polkit agent, KDE Connect) actually run. daemon-reload first so the
+# autostart generator sees XDG_CURRENT_DESKTOP=Glass:KDE.
+systemctl --user daemon-reload 2>/dev/null || true
+systemctl --user start glass-session.target 2>/dev/null || true
 dbus-update-activation-environment --systemd XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM 2>/dev/null || true
 
 # The shell binary is built from ../../shell and packaged as glass-shell.
