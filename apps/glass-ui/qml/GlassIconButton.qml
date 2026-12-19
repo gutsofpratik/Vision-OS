@@ -127,7 +127,11 @@ Rectangle {
         Text { id: tipText; anchors.centerIn: parent
                width: Math.min(implicitWidth, 260)
                elide: Text.ElideRight
-               text: tip.opacity > 0.01 ? root.toolTip : ""
+               // Carry text while hidden: _placeTip runs on
+               // _tipShownChanged, when opacity is still 0 --
+               // the gated text measured a 20px pill and the
+               // window clamp placed the real tooltip wrong.
+               text: root.toolTip
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.callout } }
 }

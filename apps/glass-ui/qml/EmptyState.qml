@@ -13,7 +13,8 @@ Column {
     readonly property real _w: isFinite(root.width)
         ? Math.max(0, root.width) : 340
     Rectangle { x: Math.max(0, (root._w - 64) / 2)
-        width: Math.min(64, root._w); height: 64; radius: 32
+        width: Math.min(64, root._w); height: 64
+        radius: Math.min(32, width / 2) // narrow: ellipse disc
         color: Theme.grouped
         Accessible.ignored: true // decorative disc/glyph
 // Direct parts, visible-toggled: two Loaders for one icon OR

@@ -204,9 +204,11 @@ Window {
             else if (actionId === "fullscreen") win.toggleFullScreen()
             else if (actionId === "back") win.backRequested()
             else if (actionId === "about") aboutLoader.openAbout()
-            else if ((actionId === "undo" || actionId === "redo")
-                     && (win.canUndo || win.canRedo)) {
-                // App declared undo: it owns it via the signals.
+            else if ((actionId === "undo" && win.canUndo)
+                     || (actionId === "redo" && win.canRedo)) {
+                // App declared this direction: it owns it via
+                // the signal. (Either-flag gating fired undo
+                // when only redo was live, and vice versa.)
                 if (actionId === "undo") win.undoRequested()
                 else win.redoRequested()
             }
@@ -663,11 +665,17 @@ Window {
                             duration: Theme.fadeMs } }
                         width: ctlTipText.implicitWidth + 20
                         height: 24; radius: 12
-                        x: (parent.width - width) / 2; y: -height - 10
+                        // Clamp at the window's right edge: the
+                        // capsule sits 14px from it, so a wide
+                        // tooltip centred on Redo spilled past.
+                        x: Math.min((parent.width - width) / 2,
+                                    44 - width)
+                        y: -height - 10
                         color: Theme.panelColor
                         border.color: Theme.hairline; border.width: 1
                         Text { id: ctlTipText; anchors.centerIn: parent
-                               text: ctlTip.opacity > 0.01 ? _label : ""
+                               text: _label // carried: width/clamp
+                               // must measure the real pill
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.callout } }
                     Accessible.role: Accessible.Button
