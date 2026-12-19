@@ -175,6 +175,22 @@ public:
     // infoMap carries owner/group/mode/symbolic + per-class bits.
     Q_INVOKABLE bool setPermissionForRow(int row, const QString& who,
                                          const QString& kind, bool on);
+    // ACL editing (access ACL only; folder default ACLs stay
+    // read-only in Get Info): add/update a named user/group by
+    // name or numeric id, change one entry's perms (named,
+    // owning group or mask), or remove a named entry. Real
+    // system.posix_acl_access setxattr, verified by re-reading;
+    // refused for symlinks, non-owners, the owner/owning group
+    // as a named principal, and unknown names — exact error
+    // emitted. infoMap carries aclEntries (structured, editable
+    // rows) + aclDefaultRows (read-only text).
+    Q_INVOKABLE bool addAclEntryForRow(int row,
+                                       const QString& principalKind,
+                                       const QString& name, int perms);
+    Q_INVOKABLE bool setAclEntryForRow(int row, const QString& tag,
+                                       int id, int perms);
+    Q_INVOKABLE bool removeAclEntryForRow(int row,
+                                          const QString& tag, int id);
     Q_INVOKABLE QString previewText(const QString& path) const;
     Q_INVOKABLE QString selectionSummary(const QVariantList& rows) const;
     Q_INVOKABLE QStringList pathParts() const; // alternating label,path
@@ -255,6 +271,11 @@ signals:
     void entriesWillReorder();
     void entriesReordered();
 private:
+    // Shared ACL edit path: op "add"/"set"/"remove" over the
+    // access ACL, verified by re-reading the xattr.
+    bool applyAclEdit(int row, const QString& op,
+                      const QString& tag, quint32 id, int perms,
+                      const QString& description);
     void reload();
     void rebuildTagIndex(); // verify index vs xattrs, prune, recompute allTags
     static QStringList readTags(const QString& path);

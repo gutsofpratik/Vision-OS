@@ -4,7 +4,10 @@
 // strips them from the entries it wrote and says how many of
 // each; other bits (plain exec, group-writable, sticky) are
 // restored as recorded, zip/7z extracts carry neither either,
-// and a pre-existing file the user chose to skip is not touched.
+// a pre-existing file the user chose to skip is not touched,
+// and implicit parent folders the listing never named (0777
+// under a zero umask) are stripped too — unless they already
+// existed, when they are the user's own folders.
 // Real tools, real backend, asserted on stat() modes.
 // Run via tests/run-special-bits-test.sh.
 #include "backend.h"
@@ -155,6 +158,80 @@ int main(int argc, char* argv[]) {
           "skip: pre-existing contents kept");
     check(QFile::exists(dest + "/other.txt"),
           "skip: non-conflicting entry extracted");
+
+    // Implicit parent folders: the listing names only
+    // deep/nested/file.txt, so the tool creates deep/ and
+    // deep/nested/ itself — 0777 under a zero umask. Those
+    // folders carry no recorded bits, but world-writable is
+    // stripped all the same; a parent that already existed is
+    // the user's own folder and keeps its mode.
+    QDir().mkpath(root + "/implicit-src/deep/nested");
+    writeFile(root + "/implicit-src/deep/nested/file.txt",
+              "deep\n", 00644);
+    check(makeArchive("tar", {"-cf", root + "/implicit.tar",
+                              "deep/nested/file.txt"},
+                      root + "/implicit-src"),
+          "implicit tar fixture created");
+    check(makeArchive("zip", {"-q", root + "/implicit.zip",
+                              "deep/nested/file.txt"},
+                      root + "/implicit-src"),
+          "implicit zip fixture created");
+    for (const QString& file
+             : {QStringLiteral("implicit.tar"),
+                QStringLiteral("implicit.zip")}) {
+        const QString idest = root + "/" + file + "-dest";
+        QDir().mkpath(idest);
+        QFile::copy(root + "/" + file, idest + "/" + file);
+        ArchiveBackend iarc;
+        const mode_t oldUmask = ::umask(0);
+        iarc.extract(idest + "/" + file, false);
+        const bool idle = waitIdle(iarc);
+        ::umask(oldUmask);
+        check(idle && !iarc.isError(),
+              file + ": implicit extract succeeds: "
+                  + iarc.status());
+        check(modeOf(idest + "/deep") == mode_t(00775)
+                  && modeOf(idest + "/deep/nested")
+                         == mode_t(00775),
+              file + ": implicit parents 777 -> 775");
+        check(iarc.status().contains(
+                  "World-writable permission was removed from "
+                  "2 item(s)")
+                  && iarc.status().contains(
+                      "includes 2 folder(s) the archive did "
+                      "not list"),
+              file + ": status reports implicit strip: "
+                  + iarc.status());
+        QFile deep(idest + "/deep/nested/file.txt");
+        check(deep.open(QIODevice::ReadOnly)
+                  && deep.readAll() == "deep\n",
+              file + ": implicit contents intact");
+    }
+    // Pre-existing parent: deep/ is already the user's folder
+    // at 0777; only the created deep/nested/ is stripped.
+    const QString pdest = root + "/implicit-pre-dest";
+    QDir().mkpath(pdest + "/deep");
+    ::chmod(QFile::encodeName(pdest + "/deep").constData(), 00777);
+    QFile::copy(root + "/implicit.tar", pdest + "/implicit.tar");
+    {
+        ArchiveBackend parc;
+        const mode_t oldUmask = ::umask(0);
+        parc.extract(pdest + "/implicit.tar", false);
+        const bool idle = waitIdle(parc);
+        ::umask(oldUmask);
+        check(idle && !parc.isError(),
+              "pre-existing parent extract succeeds: "
+                  + parc.status());
+        check(modeOf(pdest + "/deep") == mode_t(00777),
+              "pre-existing implicit parent untouched (777)");
+        check(modeOf(pdest + "/deep/nested") == mode_t(00775),
+              "created nested parent stripped (777 -> 775)");
+        check(parc.status().contains(
+                  "includes 1 folder(s) the archive did not "
+                  "list"),
+              "status counts only the created folder: "
+                  + parc.status());
+    }
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

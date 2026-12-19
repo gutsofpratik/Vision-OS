@@ -1142,60 +1142,75 @@ bool FilesModel::pasteHere() {
                      emitClipboardChangedAll(); }
     return ok;
 }
-// POSIX ACL rows for Get Info: real system.posix_acl_* xattrs,
+// POSIX ACLs for Get Info: real system.posix_acl_* xattrs,
 // parsed by FilePermissions. Only extended access ACLs and
 // default ACLs (folders) produce rows — a base ACL is just the
-// mode bits already shown. Returns false with `note` set when
-// the filesystem cannot report ACLs; no ACL is not an error.
-static bool aclRows(const QString& path, const char* xattrName,
-                    bool isDefault, QStringList& rows,
-                    QString& note) {
+// mode bits already shown. No ACL xattr is not an error; a
+// filesystem that cannot report ACLs says so in `note`.
+struct AclRead {
+    bool ok = false;      // read (or known-absent) successfully
+    bool present = false; // an xattr was actually there
+    FilePermissions::Acl acl;
+    QString note;
+};
+static AclRead readAcl(const QString& path, const char* xattrName) {
+    AclRead out;
     const QByteArray raw = QFile::encodeName(path);
     ssize_t size = ::getxattr(raw.constData(), xattrName,
                               nullptr, 0);
     if (size < 0) {
-        if (errno == ENODATA) return true; // no ACL set
-        note = (errno == EOPNOTSUPP || errno == ENOTSUP)
+        if (errno == ENODATA) { out.ok = true; return out; }
+        out.note = (errno == EOPNOTSUPP || errno == ENOTSUP)
             ? QStringLiteral(
                   "ACLs are not supported on this filesystem.")
             : QStringLiteral("Could not read the ACL: %1")
                   .arg(QString::fromLocal8Bit(
                       std::strerror(errno)));
-        return false;
+        return out;
     }
     QByteArray buf(int(size), Qt::Uninitialized);
     const ssize_t got = ::getxattr(raw.constData(), xattrName,
                                    buf.data(), size_t(buf.size()));
     if (got < 0) {
-        if (errno == ENODATA) return true; // removed meanwhile
-        note = QStringLiteral("Could not read the ACL: %1")
-                   .arg(QString::fromLocal8Bit(
-                       std::strerror(errno)));
-        return false;
+        if (errno == ENODATA) { out.ok = true; return out; }
+        out.note = QStringLiteral("Could not read the ACL: %1")
+                       .arg(QString::fromLocal8Bit(
+                           std::strerror(errno)));
+        return out;
     }
     buf.resize(int(got));
-    const FilePermissions::Acl acl =
-        FilePermissions::parsePosixAcl(buf);
-    if (!acl.valid) {
-        note = QStringLiteral(
+    out.acl = FilePermissions::parsePosixAcl(buf);
+    if (!out.acl.valid) {
+        out.note = QStringLiteral(
             "This item's ACL could not be understood.");
-        return false;
+        return out;
     }
-    if (!isDefault && !acl.extended) return true; // mode bits only
-    for (const FilePermissions::AclEntry& e : acl.entries) {
-        QString name;
-        if (e.hasId) {
-            if (e.tag == QStringLiteral("named-user")) {
-                if (passwd* pw = ::getpwuid(uid_t(e.id)))
-                    name = QString::fromLocal8Bit(pw->pw_name);
-            } else if (struct group* gr = ::getgrgid(gid_t(e.id))) {
-                name = QString::fromLocal8Bit(gr->gr_name);
-            }
-            if (name.isEmpty()) name = QString::number(e.id);
-        }
-        QString row = (isDefault ? QStringLiteral("Default ")
-                                 : QString())
-            + FilePermissions::aclEntryLabel(e, name)
+    out.ok = true;
+    out.present = true;
+    return out;
+}
+static QString aclPrincipalName(const FilePermissions::AclEntry& e) {
+    if (!e.hasId) return QString();
+    QString name;
+    if (e.tag == QStringLiteral("named-user")) {
+        if (passwd* pw = ::getpwuid(uid_t(e.id)))
+            name = QString::fromLocal8Bit(pw->pw_name);
+    } else if (struct group* gr = ::getgrgid(gid_t(e.id))) {
+        name = QString::fromLocal8Bit(gr->gr_name);
+    }
+    return name.isEmpty() ? QString::number(e.id) : name;
+}
+// Read-only text rows (folder default ACLs; the access ACL gets
+// structured editable rows in infoMap instead).
+static bool aclRows(const QString& path, const char* xattrName,
+                    QStringList& rows, QString& note) {
+    const AclRead read = readAcl(path, xattrName);
+    if (!read.ok) { note = read.note; return false; }
+    if (!read.present) return true;
+    for (const FilePermissions::AclEntry& e : read.acl.entries) {
+        QString row = QStringLiteral("Default ")
+            + FilePermissions::aclEntryLabel(
+                  e, aclPrincipalName(e))
             + QStringLiteral(" — ")
             + FilePermissions::aclPerms(e.perms);
         if (e.hasEffective && e.effective != e.perms)
@@ -1270,22 +1285,62 @@ QVariantMap FilesModel::infoMap(int row) const {
                 FilePermissions::accessLabel(mode, who);
         }
     }
-    // ACLs beyond the mode classes (named users/groups, mask,
-    // folder defaults). A symlink's ACL belongs to its target,
-    // like its permissions, so it is not read here.
+    // ACLs beyond the mode classes. The access ACL's named
+    // users/groups, owning group and mask are structured rows
+    // Get Info edits in place; folder default ACLs stay
+    // read-only text rows. A symlink's ACL belongs to its
+    // target, like its permissions, so it is not read here.
     {
-        QStringList rows;
+        QVariantList entries;
+        QStringList defaultRows;
         QString note;
         if (!fi.isSymLink()) {
-            aclRows(fi.absoluteFilePath(),
-                    "system.posix_acl_access", false, rows, note);
+            const AclRead read = readAcl(
+                fi.absoluteFilePath(), "system.posix_acl_access");
+            if (!read.ok) note = read.note;
+            else if (read.present && read.acl.extended) {
+                for (const FilePermissions::AclEntry& e
+                         : read.acl.entries) {
+                    // Owner/everyone are the mode rows above;
+                    // listing them again would double-edit.
+                    if (e.tag == QStringLiteral("owner")
+                            || e.tag == QStringLiteral("everyone"))
+                        continue;
+                    QVariantMap row;
+                    row[QStringLiteral("tag")] = e.tag;
+                    row[QStringLiteral("id")] =
+                        e.hasId ? int(e.id) : 0;
+                    row[QStringLiteral("label")] =
+                        e.tag == QStringLiteral("group")
+                            ? QStringLiteral("Owning group")
+                            : FilePermissions::aclEntryLabel(
+                                  e, aclPrincipalName(e));
+                    row[QStringLiteral("perms")] = e.perms;
+                    row[QStringLiteral("read")] = (e.perms & 4) != 0;
+                    row[QStringLiteral("write")] = (e.perms & 2) != 0;
+                    row[QStringLiteral("execute")] =
+                        (e.perms & 1) != 0;
+                    row[QStringLiteral("effective")] =
+                        e.hasEffective
+                            && e.effective != e.perms
+                        ? QStringLiteral("effective %1")
+                              .arg(FilePermissions::aclPerms(
+                                  e.effective))
+                        : QString();
+                    row[QStringLiteral("removable")] =
+                        e.tag == QStringLiteral("named-user")
+                        || e.tag == QStringLiteral("named-group");
+                    entries.append(row);
+                }
+            }
             if (fi.isDir() && note.isEmpty())
                 aclRows(fi.absoluteFilePath(),
-                        "system.posix_acl_default", true, rows,
+                        "system.posix_acl_default", defaultRows,
                         note);
         }
-        m[QStringLiteral("aclRows")] = rows;
-        m[QStringLiteral("hasAcl")] = !rows.isEmpty();
+        m[QStringLiteral("aclEntries")] = entries;
+        m[QStringLiteral("hasAcl")] = !entries.isEmpty();
+        m[QStringLiteral("aclDefaultRows")] = defaultRows;
         m[QStringLiteral("aclNote")] = note;
     }
     m[QStringLiteral("hidden")] = fi.fileName().startsWith(QLatin1Char('.'));
@@ -1362,6 +1417,194 @@ bool FilesModel::setPermissionForRow(int row, const QString& who,
                          FilePermissions::octal(after)));
     reload();
     return true;
+}
+bool FilesModel::applyAclEdit(int row, const QString& op,
+                              const QString& tag, quint32 id,
+                              int perms,
+                              const QString& description) {
+    if (row < 0 || row >= m_entries.size()) {
+        emit error(tr("That item is no longer in this folder."));
+        return false;
+    }
+    const QFileInfo fi = m_entries.at(row);
+    const QString path = fi.absoluteFilePath();
+    if (fi.isSymLink()) {
+        emit error(tr("“%1” is an alias — change the ACL on the "
+                      "item it points to.").arg(fi.fileName()));
+        return false;
+    }
+    struct stat st {};
+    const QByteArray raw = QFile::encodeName(path);
+    if (::lstat(raw.constData(), &st) != 0) {
+        emit error(tr("Could not read permissions for %1: %2")
+                       .arg(fi.fileName(),
+                            QString::fromLocal8Bit(
+                                std::strerror(errno))));
+        return false;
+    }
+    if (st.st_uid != ::getuid() && ::getuid() != 0) {
+        emit error(tr("Only the owner can change the ACL for %1.")
+                       .arg(fi.fileName()));
+        return false;
+    }
+    if ((perms & ~7) != 0) {
+        emit error(tr("Unknown ACL permissions: %1.").arg(perms));
+        return false;
+    }
+    // A named principal that is already the owner/owning group
+    // would duplicate the base entry; point at the row that
+    // owns it instead of writing a redundant ACL.
+    if (op == QStringLiteral("add")
+            && tag == QStringLiteral("named-user")
+            && id == quint32(st.st_uid)) {
+        emit error(tr("%1 already owns %2 — use the Owner row.")
+                       .arg(description, fi.fileName()));
+        return false;
+    }
+    if (op == QStringLiteral("add")
+            && tag == QStringLiteral("named-group")
+            && id == quint32(st.st_gid)) {
+        emit error(tr("%1 is already the owning group of %2 — "
+                      "use the Owning group entry.")
+                       .arg(description, fi.fileName()));
+        return false;
+    }
+    // Read fresh, transform purely, write once. No xattr yet
+    // means the base ACL the mode implies.
+    const AclRead read = readAcl(path, "system.posix_acl_access");
+    if (!read.ok) {
+        emit error(tr("%1 Nothing was changed.").arg(read.note));
+        return false;
+    }
+    const FilePermissions::Acl before = read.present
+        ? read.acl
+        : FilePermissions::aclFromMode(int(st.st_mode & 0777));
+    FilePermissions::Acl after;
+    if (op == QStringLiteral("add"))
+        after = FilePermissions::withAddedAclEntry(
+            before, tag, id, perms);
+    else if (op == QStringLiteral("set"))
+        after = FilePermissions::withAclEntryPerms(
+            before, tag, id, perms);
+    else if (op == QStringLiteral("remove"))
+        after = FilePermissions::withoutAclEntry(before, tag, id);
+    const QByteArray bytes =
+        FilePermissions::serializePosixAcl(after);
+    if (!after.valid || bytes.isEmpty()) {
+        emit error(tr("That ACL change is not valid for %1. "
+                      "Nothing was changed.").arg(fi.fileName()));
+        return false;
+    }
+    if (::setxattr(raw.constData(), "system.posix_acl_access",
+                   bytes.constData(), size_t(bytes.size()),
+                   0) != 0) {
+        emit error(tr("Could not change the ACL for %1: %2")
+                       .arg(fi.fileName(),
+                            QString::fromLocal8Bit(
+                                std::strerror(errno))));
+        return false;
+    }
+    // Verify, don't trust: re-read and compare the whole ACL.
+    // A base result drops the xattr entirely (ENODATA), which
+    // is the same ACL by definition.
+    const AclRead check = readAcl(path, "system.posix_acl_access");
+    bool verified = check.ok;
+    if (verified && after.extended)
+        verified = check.present
+            && FilePermissions::serializePosixAcl(check.acl)
+                   == bytes;
+    else if (verified)
+        verified = !check.present
+            || FilePermissions::serializePosixAcl(check.acl)
+                   == bytes;
+    if (!verified) {
+        emit error(tr("The ACL for %1 did not change as asked.")
+                       .arg(fi.fileName()));
+        reload();
+        return false;
+    }
+    emit notice(tr("%1: %2.").arg(fi.fileName(), description));
+    reload();
+    return true;
+}
+bool FilesModel::addAclEntryForRow(int row,
+                                   const QString& principalKind,
+                                   const QString& name, int perms) {
+    const QString trimmed = name.trimmed();
+    const bool user = principalKind == QStringLiteral("user");
+    if (!user && principalKind != QStringLiteral("group")) {
+        emit error(tr("Unknown principal kind: %1.")
+                       .arg(principalKind));
+        return false;
+    }
+    if (trimmed.isEmpty()) {
+        emit error(tr("Type a %1 name first.")
+                       .arg(user ? tr("user") : tr("group")));
+        return false;
+    }
+    quint32 id = 0;
+    bool numeric = false;
+    const qulonglong parsed = trimmed.toULongLong(&numeric);
+    if (numeric) {
+        if (parsed > 0xfffffffeULL) {
+            emit error(tr("“%1” is not a valid %2 id.")
+                           .arg(trimmed,
+                                user ? tr("user") : tr("group")));
+            return false;
+        }
+        id = quint32(parsed);
+    } else if (user) {
+        passwd* pw = ::getpwnam(
+            QFile::encodeName(trimmed).constData());
+        if (!pw) {
+            emit error(tr("No user named “%1” on this computer.")
+                           .arg(trimmed));
+            return false;
+        }
+        id = quint32(pw->pw_uid);
+    } else {
+        struct group* gr = ::getgrnam(
+            QFile::encodeName(trimmed).constData());
+        if (!gr) {
+            emit error(tr("No group named “%1” on this computer.")
+                           .arg(trimmed));
+            return false;
+        }
+        id = quint32(gr->gr_gid);
+    }
+    const QString label = user
+        ? tr("Named user %1").arg(trimmed)
+        : tr("Named group %1").arg(trimmed);
+    return applyAclEdit(
+        row, QStringLiteral("add"),
+        user ? QStringLiteral("named-user")
+             : QStringLiteral("named-group"),
+        id, perms,
+        tr("%1 granted %2")
+            .arg(label, FilePermissions::aclPerms(perms)));
+}
+bool FilesModel::setAclEntryForRow(int row, const QString& tag,
+                                   int id, int perms) {
+    FilePermissions::AclEntry probe;
+    probe.tag = tag; probe.id = quint32(id); probe.hasId = id >= 0;
+    const QString label = tag == QStringLiteral("group")
+        ? tr("Owning group")
+        : FilePermissions::aclEntryLabel(
+              probe, aclPrincipalName(probe));
+    return applyAclEdit(
+        row, QStringLiteral("set"), tag, quint32(id), perms,
+        tr("%1 now %2")
+            .arg(label, FilePermissions::aclPerms(perms)));
+}
+bool FilesModel::removeAclEntryForRow(int row, const QString& tag,
+                                      int id) {
+    FilePermissions::AclEntry probe;
+    probe.tag = tag; probe.id = quint32(id); probe.hasId = true;
+    return applyAclEdit(
+        row, QStringLiteral("remove"), tag, quint32(id), 0,
+        tr("%1 removed")
+            .arg(FilePermissions::aclEntryLabel(
+                probe, aclPrincipalName(probe))));
 }
 QString FilesModel::previewText(const QString& path) const {
     QFile f(path);

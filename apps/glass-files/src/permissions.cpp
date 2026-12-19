@@ -1,4 +1,5 @@
 #include "permissions.h"
+#include <algorithm>
 
 namespace FilePermissions {
 namespace {
@@ -136,6 +137,197 @@ QString aclEntryLabel(const AclEntry& entry, const QString& name) {
     if (entry.tag == QStringLiteral("mask"))
         return QStringLiteral("Mask");
     return QStringLiteral("Everyone");
+}
+
+namespace {
+bool isNamed(const QString& tag) {
+    return tag == QStringLiteral("named-user")
+        || tag == QStringLiteral("named-group");
+}
+// Structural rules the kernel enforces (posix_acl_valid); an ACL
+// that breaks them is never serialised or edited, only reported.
+bool structureValid(const Acl& acl) {
+    if (!acl.valid) return false;
+    int owner = 0, group = 0, everyone = 0, mask = 0, named = 0;
+    for (const AclEntry& e : acl.entries) {
+        if (e.perms & ~7) return false;
+        if (e.tag == QStringLiteral("owner")) ++owner;
+        else if (e.tag == QStringLiteral("group")) ++group;
+        else if (e.tag == QStringLiteral("everyone")) ++everyone;
+        else if (e.tag == QStringLiteral("mask")) ++mask;
+        else if (isNamed(e.tag)) {
+            if (!e.hasId) return false;
+            ++named;
+            for (const AclEntry& other : acl.entries)
+                if (&other != &e && other.tag == e.tag
+                        && other.id == e.id)
+                    return false; // duplicate named id
+        } else return false;
+    }
+    return owner == 1 && group == 1 && everyone == 1
+        && mask <= 1 && (named > 0) == (mask == 1);
+}
+// Recompute extended/effective after a transform, and apply the
+// mask rule when recalcMask: mask = union of owning-group and
+// named perms (created when the first named entry appears,
+// removed with the last one).
+Acl finalize(Acl acl, bool recalcMask) {
+    int named = 0, groupPerms = 0, maskPerms = -1;
+    for (const AclEntry& e : acl.entries) {
+        if (isNamed(e.tag)) ++named;
+        else if (e.tag == QStringLiteral("group"))
+            groupPerms = e.perms;
+        else if (e.tag == QStringLiteral("mask"))
+            maskPerms = e.perms;
+    }
+    if (named == 0) {
+        acl.entries.removeIf([](const AclEntry& e) {
+            return e.tag == QStringLiteral("mask");
+        });
+        maskPerms = -1;
+    } else if (recalcMask || maskPerms < 0) {
+        int uni = groupPerms;
+        for (const AclEntry& e : acl.entries)
+            if (isNamed(e.tag)) uni |= e.perms;
+        maskPerms = uni;
+        bool found = false;
+        for (AclEntry& e : acl.entries)
+            if (e.tag == QStringLiteral("mask")) {
+                e.perms = uni; found = true;
+            }
+        if (!found) {
+            AclEntry m;
+            m.tag = QStringLiteral("mask");
+            m.perms = uni;
+            acl.entries.append(m);
+        }
+    }
+    acl.extended = named > 0;
+    for (AclEntry& e : acl.entries) {
+        e.hasEffective = maskPerms >= 0
+            && (isNamed(e.tag)
+                || e.tag == QStringLiteral("group"));
+        e.effective = e.hasEffective ? (e.perms & maskPerms) : 0;
+    }
+    if (!structureValid(acl)) return Acl();
+    acl.valid = true;
+    return acl;
+}
+AclEntry* findEntry(Acl& acl, const QString& tag, quint32 id) {
+    for (AclEntry& e : acl.entries)
+        if (e.tag == tag && (!isNamed(tag) || e.id == id))
+            return &e;
+    return nullptr;
+}
+} // namespace
+
+Acl aclFromMode(int mode) {
+    Acl acl;
+    acl.valid = true;
+    const struct { const char* tag; int shift; } base[] = {
+        {"owner", 6}, {"group", 3}, {"everyone", 0}};
+    for (const auto& b : base) {
+        AclEntry e;
+        e.tag = QString::fromLatin1(b.tag);
+        e.perms = (mode >> b.shift) & 7;
+        acl.entries.append(e);
+    }
+    return acl;
+}
+
+QByteArray serializePosixAcl(const Acl& acl) {
+    if (!structureValid(acl)) return QByteArray();
+    // Canonical order the kernel expects entries sorted in.
+    QVector<AclEntry> sorted = acl.entries;
+    auto rank = [](const QString& tag) {
+        if (tag == QStringLiteral("owner")) return 0;
+        if (tag == QStringLiteral("named-user")) return 1;
+        if (tag == QStringLiteral("group")) return 2;
+        if (tag == QStringLiteral("named-group")) return 3;
+        if (tag == QStringLiteral("mask")) return 4;
+        return 5; // everyone
+    };
+    std::sort(sorted.begin(), sorted.end(),
+              [&](const AclEntry& a, const AclEntry& b) {
+                  if (rank(a.tag) != rank(b.tag))
+                      return rank(a.tag) < rank(b.tag);
+                  return a.id < b.id;
+              });
+    auto tagCode = [](const QString& tag) -> quint16 {
+        if (tag == QStringLiteral("owner")) return 0x01;
+        if (tag == QStringLiteral("named-user")) return 0x02;
+        if (tag == QStringLiteral("group")) return 0x04;
+        if (tag == QStringLiteral("named-group")) return 0x08;
+        if (tag == QStringLiteral("mask")) return 0x10;
+        return 0x20; // everyone
+    };
+    QByteArray out;
+    auto put32 = [&](quint32 v) {
+        for (int i = 0; i < 4; ++i)
+            out.append(char((v >> (8 * i)) & 0xff));
+    };
+    auto put16 = [&](quint16 v) {
+        out.append(char(v & 0xff));
+        out.append(char((v >> 8) & 0xff));
+    };
+    put32(2); // POSIX_ACL_XATTR_VERSION
+    for (const AclEntry& e : sorted) {
+        put16(tagCode(e.tag));
+        put16(quint16(e.perms));
+        put32(e.hasId ? e.id : quint32(0xffffffff));
+    }
+    return out;
+}
+
+int aclEntryPerms(const Acl& acl, const QString& tag, quint32 id) {
+    for (const AclEntry& e : acl.entries)
+        if (e.tag == tag && (!isNamed(tag) || e.id == id))
+            return e.perms;
+    return -1;
+}
+
+Acl withAddedAclEntry(const Acl& acl, const QString& tag,
+                      quint32 id, int perms) {
+    if (!structureValid(acl) || !isNamed(tag) || (perms & ~7))
+        return Acl();
+    Acl out = acl;
+    if (AclEntry* found = findEntry(out, tag, id)) {
+        found->perms = perms; // already listed: update in place
+    } else {
+        AclEntry e;
+        e.tag = tag; e.id = id; e.hasId = true; e.perms = perms;
+        out.entries.append(e);
+    }
+    return finalize(out, true);
+}
+
+Acl withAclEntryPerms(const Acl& acl, const QString& tag,
+                      quint32 id, int perms) {
+    if (!structureValid(acl) || (perms & ~7)) return Acl();
+    const bool mask = tag == QStringLiteral("mask");
+    if (!mask && !isNamed(tag)
+            && tag != QStringLiteral("group"))
+        return Acl(); // owner/everyone belong to the mode rows
+    Acl out = acl;
+    AclEntry* e = findEntry(out, tag, id);
+    if (!e) return Acl();
+    e->perms = perms;
+    // A mask edit is an intentional cap: set it exactly. Any
+    // other edit recalculates so the grant is not silently
+    // capped by a stale mask.
+    return finalize(out, !mask);
+}
+
+Acl withoutAclEntry(const Acl& acl, const QString& tag,
+                    quint32 id) {
+    if (!structureValid(acl) || !isNamed(tag)) return Acl();
+    Acl out = acl;
+    const int before = int(out.entries.size());
+    out.entries.removeIf([&](const AclEntry& e) {
+        return e.tag == tag && e.id == id;
+    });
+    if (out.entries.size() == before) return Acl(); // not listed
+    return finalize(out, true);
 }
 
 } // namespace FilePermissions

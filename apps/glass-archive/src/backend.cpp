@@ -9,6 +9,7 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QSet>
+#include <cerrno>
 #include <sys/stat.h>
 
 namespace {
@@ -526,6 +527,48 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
     m_jobExtractNames.clear();
     for (const QString& name : entryNames)
         if (!skipNames.contains(name)) m_jobExtractNames << name;
+    // Implicit parent folders: ancestors of written entries the
+    // listing never names. The tool creates them with its
+    // default mode (0777 under a zero umask), carrying no
+    // recorded bits — but world-writable is world-writable, so
+    // the strip covers the ones that do not exist yet. A parent
+    // already on disk (including a skipped conflict) is the
+    // user's own folder and is never touched; an explicit
+    // folder entry is already in m_jobExtractNames.
+    m_jobImplicitParents.clear();
+    {
+        QSet<QString> explicitNames;
+        for (const QString& name : entryNames) {
+            QString clean = name;
+            while (clean.endsWith(QLatin1Char('/')))
+                clean.chop(1);
+            explicitNames.insert(clean);
+        }
+        QSet<QString> seen;
+        for (const QString& name : m_jobExtractNames) {
+            QString parent = name;
+            while (parent.endsWith(QLatin1Char('/')))
+                parent.chop(1);
+            while (true) {
+                const int slash = parent.lastIndexOf(
+                    QLatin1Char('/'));
+                if (slash <= 0) break;
+                parent = parent.left(slash);
+                if (parent == QStringLiteral(".")
+                        || explicitNames.contains(parent)
+                        || seen.contains(parent))
+                    continue;
+                seen.insert(parent);
+                struct stat st {};
+                const QString full = dest + QLatin1Char('/')
+                    + parent;
+                if (::lstat(QFile::encodeName(full).constData(),
+                            &st) != 0
+                        && errno == ENOENT)
+                    m_jobImplicitParents << parent;
+            }
+        }
+    }
     runJob(Job::Extract, exe, ea,
            QStringLiteral("Extracting %1").arg(QFileInfo(full).fileName()),
            success, QString(),
@@ -535,10 +578,24 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
 QString ArchiveBackend::stripExtractedSpecialBits() {
     const QString dest = m_jobExtractDest;
     const QStringList names = m_jobExtractNames;
+    const QStringList implicitParents = m_jobImplicitParents;
     m_jobExtractDest.clear();
     m_jobExtractNames.clear();
+    m_jobImplicitParents.clear();
     int stripped = 0, worldWritable = 0, failed = 0;
-    for (const QString& name : names) {
+    int implicitStripped = 0;
+    // Written entries first, then the implicit parent folders
+    // the tool created for them (recorded before the job, when
+    // they did not exist — a pre-existing folder is the user's
+    // own and never appears here). Implicit parents only count
+    // when they are real folders now, never a link the extract
+    // or something else put there.
+    QStringList all = names;
+    for (const QString& parent : implicitParents)
+        if (!all.contains(parent)) all << parent;
+    for (const QString& name : all) {
+        const bool implicit = implicitParents.contains(name)
+            && !names.contains(name);
         const QString path = dest + QLatin1Char('/') + name;
         struct stat st {};
         if (::lstat(QFile::encodeName(path).constData(), &st) != 0)
@@ -547,6 +604,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         // follow to the target — never touch them. Devices/fifos
         // are refused by the probe before writing.
         if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) continue;
+        if (implicit && !S_ISDIR(st.st_mode)) continue;
         const bool special = st.st_mode & (S_ISUID | S_ISGID);
         const bool otherWrite = st.st_mode & S_IWOTH;
         if (!special && !otherWrite) continue;
@@ -558,6 +616,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         if (::chmod(QFile::encodeName(path).constData(), mode) == 0) {
             if (special) ++stripped;
             if (otherWrite) ++worldWritable;
+            if (implicit) ++implicitStripped;
         } else {
             ++failed;
         }
@@ -569,6 +628,9 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
     if (worldWritable > 0)
         note += QStringLiteral(" World-writable permission was removed from %1 item(s).")
                     .arg(worldWritable);
+    if (implicitStripped > 0)
+        note += QStringLiteral(" That includes %1 folder(s) the archive did not list, created during extraction.")
+                    .arg(implicitStripped);
     if (failed > 0)
         note += QStringLiteral(" Could not remove setuid/setgid/world-writable bits from %1 item(s) — check them before running anything extracted.")
                     .arg(failed);

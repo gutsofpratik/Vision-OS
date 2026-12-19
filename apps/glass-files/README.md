@@ -341,3 +341,35 @@ Path (copy glyph) and Dual Pane (columns glyph) semantics, search
 clear button, list headers aligned over their row columns,
 Icons/Gallery empty states mirror List, inspector actions full
 width, thumbnails clipped to media radius.
+
+
+ACL editing (Dec 19, 2026, app-depth chunk): the "ACL editing"
+gap closes for the access ACL. Get Info's Access control list
+now edits in place — named users/groups, the owning group and
+the mask each get Read/Write/Execute chips, named entries get
+Remove, and a User/Group + name-or-id field adds a principal
+(granted Read, folders also Execute; widen with the chips).
+Writes are real `system.posix_acl_access` setxattr, transformed
+purely in `src/permissions.*` (canonical serialisation,
+structural validation — duplicate ids, mask-without-named and
+broken ACLs are refused, never rewritten by guessing) and
+verified by re-reading the xattr. Mask rule is setfacl's
+default: adding/changing a named or owning-group entry
+recalculates the mask as their union so a grant is not silently
+capped; editing the mask itself sets an exact cap (effective
+perms shown); removing the last named entry drops the mask and
+the xattr, restoring the base mode. The Group mode row edits
+the mask while an ACL exists, and Get Info says so. Refused
+with the exact reason, writing nothing: symlinks, non-owners,
+the owner/owning group as a named principal, unknown names,
+unsupported filesystems. Harnesses:
+`tests/run-permissions-test.sh` (60 checks, 14 new transform/
+serialisation) and `tests/run-acl-model-test.sh` (23 checks,
+real xattrs end to end incl. refusals and read-only default
+rows); qmllint on GetInfo.qml shows only the pre-existing
+ungenerated-module warnings. Still missing: sharing,
+icon-theme mimetype artwork (drawn bands until the shell
+resolver covers mimes), grouped-grid virtualisation; folder
+default ACLs are still shown read-only (editing inheritance
+is not offered), and there is no recursive apply-to-enclosed
+yet.

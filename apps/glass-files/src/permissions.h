@@ -27,10 +27,12 @@ QString octal(int mode);
 
 // POSIX ACLs (system.posix_acl_access / _default xattrs): the
 // named-user/group access Finder's Get Info lists beyond the
-// three mode classes. Pure parsing of the kernel xattr format
-// (little-endian header + 8-byte entries); filesmodel does the
-// getxattr and resolves uid/gid names. Display is read-only —
-// editing named entries is not offered yet, and the UI says so.
+// three mode classes. Pure parsing/serialising of the kernel
+// xattr format (little-endian header + 8-byte entries) plus the
+// edit transforms; filesmodel does the getxattr/setxattr and
+// resolves uid/gid names. The access ACL is editable (named
+// users/groups, the owning group and the mask); folder default
+// ACLs are still display-only, and the UI says so.
 struct AclEntry {
     // "owner" | "named-user" | "group" | "named-group" |
     // "mask" | "everyone"
@@ -56,5 +58,36 @@ QString aclPerms(int perms);
 // "Named user alice", "Mask", "Everyone", … (name is the
 // resolved uid/gid name, or the number when unresolved).
 QString aclEntryLabel(const AclEntry& entry, const QString& name);
+
+// --- ACL editing (pure transforms; invalid input or an invalid
+// request returns valid=false and nothing is written) ---
+// The base ACL a mode implies (owner/group/everyone, no mask) —
+// the starting point when an item has no ACL xattr yet.
+Acl aclFromMode(int mode);
+// Canonical kernel xattr bytes (owner, named users by id, group,
+// named groups by id, mask, everyone). Empty when the ACL is
+// structurally invalid: not exactly one owner/group/everyone,
+// more than one mask, a mask with no named entry (or a named
+// entry with no mask), duplicate named ids, perms outside 0–7.
+QByteArray serializePosixAcl(const Acl& acl);
+// Perms of one entry ("named-user"/"named-group" by id, "group"
+// and "mask" ignore id), or -1 when absent.
+int aclEntryPerms(const Acl& acl, const QString& tag, quint32 id);
+// Add a named user/group (adding an existing one updates its
+// perms), change one entry's perms, or remove a named entry.
+// Owner/everyone are refused here — the mode rows own them.
+// Mask rule (setfacl's default): adding/changing a named or
+// owning-group entry recalculates the mask as the union of the
+// owning-group and named perms, so a grant takes effect instead
+// of being silently capped; changing the mask itself sets it
+// exactly (an intentional cap). Removing the last named entry
+// removes the mask, leaving the base ACL (the kernel then drops
+// the xattr and the group mode bits are the owning group's).
+Acl withAddedAclEntry(const Acl& acl, const QString& tag,
+                      quint32 id, int perms);
+Acl withAclEntryPerms(const Acl& acl, const QString& tag,
+                      quint32 id, int perms);
+Acl withoutAclEntry(const Acl& acl, const QString& tag,
+                    quint32 id);
 
 } // namespace FilePermissions

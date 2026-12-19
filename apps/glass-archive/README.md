@@ -254,3 +254,26 @@ setuid+world-writable file untouched). Still missing: an
 implicit parent folder the listing never named is created by
 the tool with default mode and is not stripped (it carries no
 recorded bits to strip).
+
+Implicit parent strip (Dec 19, 2026, app-depth chunk): the
+"implicit parent folder … is not stripped" gap closes. Before
+an extract job starts, the backend records ancestor folders of
+written entries that the listing never names and that do not
+exist yet; the tool creates them with its default mode (0777
+under a zero umask), and the post-extract strip now removes
+setuid/setgid/world-writable from those created folders too
+(success, failure or cancel, like listed entries), reporting
+"That includes N folder(s) the archive did not list, created
+during extraction." A parent that already existed — including
+a skipped conflict — is the user's own folder and is never
+touched, explicit folder entries keep their existing strip,
+and an implicit path that is not a real folder afterwards
+(link, file) is left alone. Verified:
+tests/run-special-bits-test.sh extended, 47/47 PASS (tar and
+zip fixtures listing only deep/nested/file.txt under umask 0:
+both implicit parents 777 -> 775 with the status note;
+pre-existing 777 parent untouched while the created nested
+parent is stripped; prior setuid/world-writable/skip cases
+unchanged). Still missing: nothing from the permission-strip
+line — group-writable, sticky and exec bits are still restored
+as recorded, by design.

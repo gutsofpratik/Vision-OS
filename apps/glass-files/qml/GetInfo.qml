@@ -11,6 +11,7 @@ GlassPanel {
     border.width: 0
     property var currentTags: []
     property var info: ({})
+    property string aclPrincipalKind: "user"
     signal quickLookRequested()
     signal openWithRequested()
     signal trashed()
@@ -108,6 +109,77 @@ GlassPanel {
                         .arg(permChip.modelData[1])
                     Accessible.checked: permChip.on
                     Accessible.onToggleAction: permChip.toggle() } } } }
+    // One editable ACL entry (named user/group, owning group or
+    // mask): label + effective perms when the mask caps it, then
+    // Read/Write/Execute chips and Remove for named entries.
+    // Real setxattr via the backend, verified there by re-read.
+    component AclRow: Column {
+        id: aclRow
+        property var entry: ({})
+        width: parent ? parent.width : 232; spacing: 4
+        Row { width: parent.width; spacing: 8
+            Text { width: 74; text: aclRow.entry.label || ""
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   horizontalAlignment: Text.AlignRight
+                   wrapMode: Text.Wrap }
+            Text { width: parent.width - 82
+                   text: aclRow.entry.effective || ""
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption
+                   elide: Text.ElideRight } }
+        Row { x: 82; spacing: 6
+            Repeater { model: [["read", qsTr("Read"), 4],
+                               ["write", qsTr("Write"), 2],
+                               ["execute", qsTr("Execute"), 1]]
+                delegate: Rectangle { id: aclChip
+                    required property var modelData
+                    readonly property bool on:
+                        aclRow.entry[aclChip.modelData[0]] === true
+                    objectName: "localFocus"
+                    activeFocusOnTab: root.info.canEditPermissions === true
+                    Keys.onSpacePressed: aclChip.toggle()
+                    Keys.onReturnPressed: aclChip.toggle()
+                    function toggle() {
+                        if (root.info.canEditPermissions === true)
+                            root.model.setAclEntryForRow(
+                                root.row, aclRow.entry.tag,
+                                aclRow.entry.id,
+                                aclChip.on
+                                    ? aclRow.entry.perms
+                                          & ~aclChip.modelData[2]
+                                    : aclRow.entry.perms
+                                          | aclChip.modelData[2]) }
+                    width: aclText.implicitWidth + 18; height: 22
+                    radius: 11
+                    opacity: root.info.canEditPermissions === true ? 1 : 0.45
+                    color: aclChip.on ? Theme.selection : Theme.capsule
+                    border.width: aclChip.activeFocus ? 2 : 1
+                    border.color: aclChip.activeFocus ? Theme.accent
+                                  : aclChip.on ? Theme.accent
+                                               : Theme.hairline
+                    Text { id: aclText; anchors.centerIn: parent
+                           text: aclChip.modelData[1]
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.caption
+                           font.weight: aclChip.on ? Font.DemiBold
+                                                   : Font.Normal }
+                    MouseArea { anchors.fill: parent
+                                enabled: root.info.canEditPermissions === true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: aclChip.toggle() }
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.name: qsTr("%1 %2")
+                        .arg(aclRow.entry.label || "")
+                        .arg(aclChip.modelData[1])
+                    Accessible.checked: aclChip.on } }
+            GlassButton { visible: aclRow.entry.removable === true
+                          label: qsTr("Remove"); danger: true
+                          enabled: root.info.canEditPermissions === true
+                          onClicked: root.model.removeAclEntryForRow(
+                              root.row, aclRow.entry.tag,
+                              aclRow.entry.id) } }
+    }
     Flickable { anchors.fill: parent; clip: true
         contentHeight: col.implicitHeight + 28
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
@@ -177,24 +249,87 @@ GlassPanel {
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.caption }
             // POSIX ACL beyond the mode classes: named users/
-            // groups, mask (with effective perms), folder
-            // defaults. Read-only for now, and labelled so.
+            // groups, owning group and mask are editable here
+            // (real setxattr, verified by the backend); folder
+            // default ACLs below stay read-only, labelled so.
             Text { visible: root.info.hasAcl === true
                    text: qsTr("Access control list")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold }
-            Repeater { model: root.info.aclRows || []
+            Text { visible: root.info.hasAcl === true
+                   width: parent.width; wrapMode: Text.Wrap
+                   text: qsTr("With an ACL, the Group row above "
+                              + "edits the mask — the cap on "
+                              + "named and owning-group access.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption }
+            Repeater { model: root.info.aclEntries || []
+                delegate: AclRow { required property var modelData
+                                   entry: modelData } }
+            // Add a named user/group by name or numeric id.
+            // Granted Read (folders also Execute, so the
+            // principal can open what they can list); widen
+            // with the chips afterwards.
+            Row { visible: root.info.canEditPermissions === true
+                           && (root.info.aclNote || "").length === 0
+                  spacing: 6
+                Repeater { model: [["user", qsTr("User")],
+                                   ["group", qsTr("Group")]]
+                    delegate: Rectangle { id: kindChip
+                        required property var modelData
+                        readonly property bool on:
+                            root.aclPrincipalKind
+                                === kindChip.modelData[0]
+                        width: kindText.implicitWidth + 18
+                        height: 22; radius: 11
+                        color: kindChip.on ? Theme.selection
+                                           : Theme.capsule
+                        border.width: 1
+                        border.color: kindChip.on ? Theme.accent
+                                                  : Theme.hairline
+                        Text { id: kindText; anchors.centerIn: parent
+                               text: kindChip.modelData[1]
+                               color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.caption
+                               font.weight: kindChip.on
+                                   ? Font.DemiBold : Font.Normal }
+                        MouseArea { anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.aclPrincipalKind =
+                                kindChip.modelData[0] }
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: kindChip.modelData[1]
+                        Accessible.checked: kindChip.on } } }
+            Row { visible: root.info.canEditPermissions === true
+                           && (root.info.aclNote || "").length === 0
+                  spacing: 8
+                GlassTextField { id: aclName; width: 140
+                    placeholder: root.aclPrincipalKind === "user"
+                        ? qsTr("User name or id")
+                        : qsTr("Group name or id")
+                    onAccepted: aclAdd.clicked() }
+                GlassButton { id: aclAdd; label: qsTr("Add")
+                    onClicked: {
+                        if (aclName.text.trim().length === 0)
+                            return
+                        if (root.model.addAclEntryForRow(
+                                root.row, root.aclPrincipalKind,
+                                aclName.text,
+                                root.info.isDir === true ? 5 : 4))
+                            aclName.text = "" } } }
+            Repeater { model: root.info.aclDefaultRows || []
                 delegate: Text { required property string modelData
                     width: col.width; wrapMode: Text.Wrap
                     text: modelData; color: Theme.text
                     font.family: Theme.font
                     font.pixelSize: Theme.subhead } }
-            Text { visible: root.info.hasAcl === true
+            Text { visible: (root.info.aclDefaultRows || []).length > 0
                    width: parent.width; wrapMode: Text.Wrap
-                   text: qsTr("ACL entries are shown read-only; "
-                              + "editing named-user access is "
-                              + "not yet available.")
+                   text: qsTr("Default ACL entries (inherited by "
+                              + "new items in this folder) are "
+                              + "shown read-only.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.caption }
             Text { visible: (root.info.aclNote || "").length > 0

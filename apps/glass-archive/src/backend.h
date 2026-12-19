@@ -171,7 +171,10 @@ private:
                       const QStringList& skipNames);
     // Remove setuid/setgid and world-writable from the
     // just-extracted entries (m_jobExtractNames under
-    // m_jobExtractDest; symlinks and skipped items untouched).
+    // m_jobExtractDest, plus m_jobImplicitParents — folders the
+    // listing never named that the tool created on the way;
+    // symlinks, skipped items and pre-existing folders
+    // untouched).
     // Returns the status-line note ("" when nothing carried the
     // bits) and clears the job list.
     QString stripExtractedSpecialBits();
@@ -238,6 +241,12 @@ private:
     // the special/world-writable strip when the job ends.
     QString m_jobExtractDest;
     QStringList m_jobExtractNames;
+    // Ancestor folders of written entries that the listing does
+    // not name and that did not exist before the job started:
+    // the tool creates them with its default mode (0777 under a
+    // zero umask), so the strip covers them too. A parent that
+    // already existed is the user's own folder, never listed.
+    QStringList m_jobImplicitParents;
     QString m_pwPath, m_passwordError;
     QHash<QString, QString> m_passwords;
     int m_progressLines = 0, m_progressPercent = -1, m_unsafeCount = 0;

@@ -145,6 +145,98 @@ int main(int argc, char** argv) {
                "perms outside 0-7 invalid");
     }
 
+    // ACL editing transforms + serialisation round-trip.
+    {
+        const Acl base = aclFromMode(0644);
+        expect(base.valid && !base.extended
+                   && aclEntryPerms(base, "owner", 0) == 6
+                   && aclEntryPerms(base, "group", 0) == 4
+                   && aclEntryPerms(base, "everyone", 0) == 4
+                   && aclEntryPerms(base, "mask", 0) == -1,
+               "aclFromMode 644 base entries");
+        // Add a named user: mask appears as union(group, named).
+        const Acl added = withAddedAclEntry(base, "named-user",
+                                            1001, 6);
+        expect(added.valid && added.extended
+                   && aclEntryPerms(added, "named-user", 1001) == 6
+                   && aclEntryPerms(added, "mask", 0) == 6,
+               "add named user creates union mask");
+        const Acl reparsed = parsePosixAcl(serializePosixAcl(added));
+        expect(reparsed.valid && reparsed.extended
+                   && reparsed.entries.size() == 5
+                   && aclEntryPerms(reparsed, "named-user", 1001) == 6
+                   && aclEntryPerms(reparsed, "mask", 0) == 6,
+               "serialised ACL round-trips through the parser");
+        // Canonical order even when entries were appended unsorted.
+        const Acl two = withAddedAclEntry(
+            withAddedAclEntry(added, "named-user", 999, 4),
+            "named-group", 2002, 5);
+        const Acl twoRt = parsePosixAcl(serializePosixAcl(two));
+        expect(twoRt.entries.size() == 7
+                   && twoRt.entries[1].id == 999
+                   && twoRt.entries[2].id == 1001
+                   && twoRt.entries[3].tag == "group"
+                   && twoRt.entries[4].tag == "named-group"
+                   && twoRt.entries[5].tag == "mask"
+                   && aclEntryPerms(two, "mask", 0) == 7,
+               "named entries serialise sorted, mask is the union");
+        // Adding an existing principal updates, never duplicates.
+        const Acl upd = withAddedAclEntry(two, "named-user",
+                                          1001, 4);
+        expect(upd.entries.size() == two.entries.size()
+                   && aclEntryPerms(upd, "named-user", 1001) == 4,
+               "re-adding a principal updates its perms");
+        // Granting more recalculates a capping mask away...
+        Acl capped = withAclEntryPerms(two, "mask", 0, 4);
+        expect(capped.valid
+                   && aclEntryPerms(capped, "mask", 0) == 4
+                   && capped.entries[1].hasEffective
+                   && capped.entries[1].effective == 4,
+               "mask edit is an exact cap (effective shown)");
+        const Acl granted = withAclEntryPerms(
+            capped, "named-user", 1001, 7);
+        expect(aclEntryPerms(granted, "mask", 0) == 7,
+               "named grant recalculates the mask (not capped)");
+        // Owning-group edit also recalculates; owner/everyone
+        // are refused (the mode rows own them).
+        expect(withAclEntryPerms(two, "group", 0, 7).valid,
+               "owning group entry editable");
+        expect(!withAclEntryPerms(two, "owner", 0, 7).valid
+                   && !withAclEntryPerms(two, "everyone", 0, 7).valid
+                   && !withAddedAclEntry(base, "owner", 0, 7).valid,
+               "owner/everyone ACL edits refused");
+        // Removing entries: mask narrows, last removal drops it.
+        const Acl oneLeft = withoutAclEntry(
+            withoutAclEntry(two, "named-user", 999),
+            "named-group", 2002);
+        expect(oneLeft.valid && oneLeft.extended
+                   && aclEntryPerms(oneLeft, "mask", 0) == 6,
+               "removals narrow the mask to the remaining union");
+        const Acl noneLeft = withoutAclEntry(oneLeft,
+                                             "named-user", 1001);
+        expect(noneLeft.valid && !noneLeft.extended
+                   && aclEntryPerms(noneLeft, "mask", 0) == -1
+                   && aclEntryPerms(noneLeft, "group", 0) == 4,
+               "last named removal drops the mask, base remains");
+        expect(!withoutAclEntry(two, "named-user", 4242).valid
+                   && !withoutAclEntry(two, "mask", 0).valid
+                   && !withAddedAclEntry(base, "named-user",
+                                         1001, 8).valid,
+               "removing absent/mask and bad perms refused");
+        // Structurally broken ACLs are never serialised/edited.
+        Acl broken = added;
+        broken.entries.append(broken.entries[1]); // duplicate id
+        expect(serializePosixAcl(broken).isEmpty()
+                   && !withAddedAclEntry(broken, "named-user",
+                                         1002, 4).valid,
+               "duplicate named id: no serialise, no edit");
+        Acl maskOnly = base;
+        AclEntry m; m.tag = "mask"; m.perms = 7;
+        maskOnly.entries.append(m);
+        expect(serializePosixAcl(maskOnly).isEmpty(),
+               "mask without named entries does not serialise");
+    }
+
     std::printf("%s (%d/%d checks)\n",
                 failures == 0 ? "ALL PASS" : "FAILURES",
                 checks - failures, checks);
