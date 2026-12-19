@@ -1,4 +1,4 @@
-pkgbase = 
+pkgbase = glass-photos
 	pkgdesc = Vision OS Photos: Your pictures, in one quiet library
 	pkgver = 0.1.0
 	pkgrel = 9
@@ -17,4 +17,4 @@ pkgbase =
 	optdepends = speech-dispatcher: audio descriptions spoken output
 	optdepends = espeak-ng: audio descriptions fallback voice
 
-pkgname = 
+pkgname = glass-photos
