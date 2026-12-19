@@ -20,6 +20,13 @@ Real behaviour, nothing seeded/faked:
 - Installed: name/id/version rows, lane badge, leftover scan of
   `~/.var/app/<id>` (files + size) before uninstall, two-step confirm,
   uninstall with `--delete-data`.
+- Shared by family (Installed): other local accounts' shared
+  app libraries / Flatpak remotes from Settings > Family
+  purchase/subscription sharing
+  (`/var/lib/vision/family/<user>/*.json`, read on refresh;
+  own account excluded, malformed files skipped). App rows
+  Find (searches the app id), remote rows Add source
+  (real `addRemote`, errors verbatim).
 - Updates: `remote-ls --updates` list + `flatpak update --user`;
   system/pacman update is labelled, not faked.
 - Compatibility Centre / universal installer: file verdict with lane
