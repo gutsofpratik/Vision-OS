@@ -582,6 +582,24 @@ static QVariant sharedCustomize(const QString& key,
                      QStringLiteral("glass-ui"))
         .value(QStringLiteral("customize/") + key, fallback);
 }
+static void sharedCustomizeSet(const QString& key,
+                               const QVariant& value) {
+    QSettings shared(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-ui"));
+    shared.setValue(QStringLiteral("customize/") + key, value);
+    shared.sync();
+}
+// Hot Corners > Require modifier key (shared customize/*):
+// while on, the shell parks KWin's electric borders in
+// customize/hot-corners-saved-<Corner> and fires them only
+// with Option held on the desktop, so the corner rows read
+// and write the parked labels, not the None in kwinrc.
+static bool hotCornerModifierOn() {
+    const QVariant v = sharedCustomize(
+        QStringLiteral("hot-corners-require-modifier-key"),
+        false);
+    return v.toBool() || v.toString() == QStringLiteral("true");
+}
 // Password-manager picker value; the row's first option is the
 // default until the user picks otherwise.
 static QString autofillManager() {
@@ -673,10 +691,21 @@ void PersonalInputBackend::readAll() {
         : binding == QStringLiteral("none") ? tr("Not bound") : binding;
     static const char* corners[4] = {"TopLeft", "TopRight",
                                      "BottomLeft", "BottomRight"};
-    for (int i = 0; i < 4; ++i)
-        m_hotCorners[i] = cornerLabel(iniGet(
-            kwin, QStringLiteral("ElectricBorders"),
-            QString::fromLatin1(corners[i]), QString()));
+    for (int i = 0; i < 4; ++i) {
+        const QString corner = QString::fromLatin1(corners[i]);
+        QString value = iniGet(kwin,
+                               QStringLiteral("ElectricBorders"),
+                               corner, QString());
+        if (hotCornerModifierOn()
+            && (value.isEmpty()
+                || value == QStringLiteral("None")))
+            value = sharedCustomize(
+                        QStringLiteral("hot-corners-saved-")
+                            + corner,
+                        QString())
+                        .toString();
+        m_hotCorners[i] = cornerLabel(value);
+    }
 
     const QString lang = localeOf(QStringLiteral("LANG"));
     m_localeRegion = lang.startsWith(QStringLiteral("en_IN")) ? tr("India")
@@ -1847,8 +1876,20 @@ void PersonalInputBackend::setHotCorner(const QString& corner,
             ? QStringLiteral("BottomLeft")
             : QStringLiteral("BottomRight");
     QString error;
-    if (!iniSet(kwinPath(), QStringLiteral("ElectricBorders"), key,
-                cornerValue(label), error)) {
+    if (hotCornerModifierOn()) {
+        // Parked: the shell fires this label with Option held
+        // and restores it to kwinrc when the row goes off.
+        sharedCustomizeSet(QStringLiteral("hot-corners-saved-")
+                               + key,
+                           cornerValue(label));
+        if (!iniSet(kwinPath(),
+                    QStringLiteral("ElectricBorders"), key,
+                    QStringLiteral("None"), error)) {
+            fail(error); return;
+        }
+    } else if (!iniSet(kwinPath(),
+                       QStringLiteral("ElectricBorders"), key,
+                       cornerValue(label), error)) {
         fail(error); return;
     }
     readAll(); kwinReconfigure();
@@ -1858,7 +1899,7 @@ void PersonalInputBackend::setHotCorner(const QString& corner,
         : corner == QStringLiteral("bottomLeft") ? m_hotCorners[2]
                                                  : m_hotCorners[3];
     if (now != label)
-        fail(tr("Hot corner was set to %1, but kwinrc still "
+        fail(tr("Hot corner was set to %1, but it still "
                 "reports %2.").arg(label, now));
     else emit changed();
 }
