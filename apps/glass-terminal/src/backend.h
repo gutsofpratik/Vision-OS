@@ -31,6 +31,19 @@ public:
     // Save a transcript under ~/Documents (unique name); returns path or "".
     Q_INVOKABLE QString saveTranscript(const QString& text, const QString& label);
     Q_INVOKABLE bool write(int id, const QString& text);
+    // Mouse reporting: encodes via the grid's DECSET modes and
+    // writes raw bytes (X10 coordinates are not valid UTF-8).
+    // False when the app has not asked for this event class.
+    Q_INVOKABLE bool sendMouse(int id, int button, bool pressed,
+                               bool motion, int col, int row,
+                               int modifiers);
+    // Paste: bracketed when the app enabled 2004, plain otherwise.
+    Q_INVOKABLE bool pasteText(int id, const QString& text);
+    Q_INVOKABLE bool bracketedPaste(int id) const;
+    // Focus reporting (1004): ESC[I / ESC[O, only when enabled.
+    Q_INVOKABLE void sendFocus(int id, bool focused);
+    Q_INVOKABLE QString clipboardText() const;
+    Q_INVOKABLE bool copyText(const QString& text);
     Q_INVOKABLE void resize(int id, int cols, int rows);
     Q_INVOKABLE void closeSession(int id);
     Q_INVOKABLE void clearSession(int id); // grid + scrollback
@@ -44,7 +57,8 @@ signals:
     // Full grid render after each drain: rich (SGR spans), plain
     // (find/export), and the cursor cell for the inline input.
     void screenChanged(int id, const QString& rich, const QString& plain,
-                       int cursorLine, int cursorCol, bool alternate);
+                       int cursorLine, int cursorCol, bool alternate,
+                       int scrollbackLines);
     void titleChanged(int id, const QString& title); // OSC 0/2 from the shell
     void cwdChanged(int id, const QString& cwd);     // OSC 7 file:// report
     void finished(int id, int code); // code -1 when killed by a signal/unknown
@@ -54,9 +68,15 @@ signals:
     // commandLine (plainText line indices), exitCode (-1 unknown)
     // and finished. Emitted only when the marks actually change.
     void promptMarksChanged(int id, const QVariantList& marks);
+    // DECSET input modes changed (mouse tracking level,
+    // bracketed paste, focus reporting) so QML can route pointer
+    // events to the app instead of text selection.
+    void modesChanged(int id, int mouseMode, bool bracketedPaste,
+                      bool focusReporting);
 private:
     struct Session { int master = -1; qint64 pid = -1; QSocketNotifier* notifier = nullptr; VtGrid grid; };
     void drain(int id);
+    bool writeBytes(int id, const QByteArray& bytes);
     void emitScreen(int id);
     void reap();
     QString m_shell;
