@@ -36,6 +36,19 @@ static QStringList names(FilesModel& m) {
 static QStringList labels(FilesModel& m) {
     return column(m, FilesModel::GroupRole);
 }
+// groupSections() as "label@start+count" strings, the shape the
+// Icons/Gallery grouped layout consumes.
+static QStringList sections(FilesModel& m) {
+    QStringList out;
+    for (const QVariant& v : m.groupSections()) {
+        const QVariantMap s = v.toMap();
+        out << QStringLiteral("%1@%2+%3")
+                   .arg(s.value("label").toString())
+                   .arg(s.value("start").toInt())
+                   .arg(s.value("count").toInt());
+    }
+    return out;
+}
 
 int main(int argc, char** argv) {
     QGuiApplication app(argc, argv);
@@ -63,6 +76,8 @@ int main(int argc, char** argv) {
     check(column(model, FilesModel::GroupStartRole)
               == QStringList(5, "false"), "no group starts ungrouped");
     check(labels(model) == QStringList(5, ""), "no labels ungrouped");
+    check(sections(model) == QStringList({"@0+5"}),
+          "ungrouped: one empty-label section");
 
     // Kind: Folder first, then alphabetical kinds; name sort
     // inside the Image group.
@@ -78,6 +93,21 @@ int main(int argc, char** argv) {
     check(column(model, FilesModel::GroupStartRole)
               == QStringList({"true", "true", "false", "true", "false"}),
           "groupStart on each kind group's first row");
+    check(sections(model)
+              == QStringList({"Folder@0+1", "Image@1+2", "Text@3+2"}),
+          "kind sections for grid headers");
+    {
+        const QVariantMap e = model.entryForRow(1);
+        check(e.value("name") == "apple.png"
+                  && e.value("isImage").toBool()
+                  && !e.value("isDir").toBool()
+                  && e.value("suffix") == "png"
+                  && e.value("kind") == "Image",
+              "entryForRow map for grouped cells");
+        check(model.entryForRow(99).isEmpty()
+                  && model.entryForRow(-1).isEmpty(),
+              "entryForRow out of range -> empty");
+    }
 
     // Size: Folders, Zero, Small, Medium; descending name sort
     // applies within Small but must not flip the group order.
@@ -168,6 +198,10 @@ int main(int argc, char** argv) {
     check(labels(model) == QStringList({"Red", "Red", "Green",
                                         "Blue", "No Tags"}),
           "banana moved into Red group");
+    check(sections(model)
+              == QStringList({"Red@0+2", "Green@2+1", "Blue@3+1",
+                              "No Tags@4+1"}),
+          "sections follow in-place tag reorder");
     check(names(model).mid(0, 2)
               == QStringList({"apple.png", "banana.png"}),
           "name sort inside Red group after edit");
