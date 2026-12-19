@@ -1,12 +1,17 @@
 #include "backend.h"
 #include "burst.h"
 #include "effects.h"
+#include "videorec.h"
+#include <QAudioDevice>
+#include <QAudioInput>
 #include <QCamera>
 #include <QCameraDevice>
 #include <QCameraFormat>
 #include <QImageCapture>
 #include <QMediaCaptureSession>
 #include <QMediaDevices>
+#include <QMediaFormat>
+#include <QMediaRecorder>
 #include <QVideoSink>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -293,6 +298,38 @@ CameraBackend::CameraBackend(QObject* parent) : QObject(parent) {
     m_imageCapture = new QImageCapture(this);
     m_imageCapture->setQuality(QImageCapture::VeryHighQuality);
     m_session->setImageCapture(m_imageCapture);
+    // Video: QMediaRecorder on the same session; the microphone
+    // is attached per recording (default input may come and go).
+    m_recorder = new QMediaRecorder(this);
+    m_recorder->setQuality(QMediaRecorder::VeryHighQuality);
+    QMediaFormat videoFormat;
+    videoFormat.setFileFormat(QMediaFormat::MPEG4);
+    m_recorder->setMediaFormat(videoFormat);
+    m_session->setRecorder(m_recorder);
+    connect(m_recorder, &QMediaRecorder::durationChanged, this,
+            [this](qint64 ms) {
+        m_recordingMs = ms;
+        emit changed();
+    });
+    connect(m_recorder, &QMediaRecorder::recorderStateChanged, this,
+            [this](QMediaRecorder::RecorderState state) {
+        if (state == QMediaRecorder::RecordingState) {
+            m_recording = true;
+            emit changed();
+        } else if (state == QMediaRecorder::StoppedState
+                   && m_recording) {
+            finishRecording();
+        }
+    });
+    connect(m_recorder, &QMediaRecorder::errorOccurred, this,
+            [this](QMediaRecorder::Error, const QString& errorString) {
+        m_recordingFailed = true;
+        m_status = errorString.isEmpty()
+            ? QStringLiteral("Video recording failed.")
+            : QStringLiteral("Video recording failed: %1")
+                  .arg(errorString);
+        emit changed();
+    });
     connect(m_imageCapture, &QImageCapture::imageCaptured, this,
             [this](int, const QImage& image) {
         SaveResult saved = saveCapturedImage(image, m_pendingMirror,
@@ -423,15 +460,27 @@ void CameraBackend::refresh() {
     QDir pics(picturesDir());
     auto infos = pics.entryInfoList(
         {QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"),
-         QStringLiteral("*.png"), QStringLiteral("*.webp")},
+         QStringLiteral("*.png"), QStringLiteral("*.webp"),
+         QStringLiteral("*.mp4"), QStringLiteral("*.mov"),
+         QStringLiteral("*.mkv"), QStringLiteral("*.webm"),
+         QStringLiteral("*.m4v")},
         QDir::Files, QDir::Time);
     for (const QFileInfo& fi : infos) {
         if (m_photos.size() >= 24) break;
-        QImageReader reader(fi.absoluteFilePath());
-        QSize size = reader.size();
+        // Videos list beside stills (kind says which); no
+        // duration/resolution is claimed for them here -- the
+        // viewer opens them in the default player.
+        const bool video = VideoRec::isVideoFile(fi.fileName());
+        QSize size;
+        if (!video) {
+            QImageReader reader(fi.absoluteFilePath());
+            size = reader.size();
+        }
         m_photos << QVariantMap{
             {QStringLiteral("name"), fi.fileName()},
             {QStringLiteral("path"), fi.absoluteFilePath()},
+            {QStringLiteral("kind"),
+             video ? QStringLiteral("video") : QStringLiteral("photo")},
             {QStringLiteral("width"), size.width()},
             {QStringLiteral("height"), size.height()},
             {QStringLiteral("sizeKb"), qint64(fi.size() / 1024)},
@@ -455,6 +504,7 @@ bool CameraBackend::moveToTrash(const QString& path) {
     }
     m_status = QStringLiteral("Moved %1 to the trash.").arg(QFileInfo(path).fileName());
     if (m_lastCapture == path) m_lastCapture.clear();
+    if (m_lastVideo == path) m_lastVideo.clear();
     refresh();
     return true;
 }
@@ -462,6 +512,11 @@ void CameraBackend::captureStill(const QString& devicePath, int width,
                                  int height, bool mirror,
                                  const QString& format,
                                  const QString& effect) {
+    if (m_recording) {
+        m_status = QStringLiteral("Stop the video recording before "
+                                  "taking a photo.");
+        emit changed(); return;
+    }
     if (m_capturing) {
         m_status = QStringLiteral("A capture is already running.");
         emit changed(); return;
@@ -580,6 +635,11 @@ void CameraBackend::captureBurst(const QString& devicePath, int count,
                                  int width, int height, bool mirror,
                                  const QString& format,
                                  const QString& effect) {
+    if (m_recording) {
+        m_status = QStringLiteral("Stop the video recording before "
+                                  "taking photos.");
+        emit changed(); return;
+    }
     if (m_capturing) {
         m_status = QStringLiteral("A capture is already running.");
         emit changed(); return;
@@ -738,6 +798,98 @@ CameraBackend::BurstResult CameraBackend::doCaptureBurst(
 // the user picked; matching to a QCameraDevice happened in refresh()
 // (qtId) with id/description fallbacks here.
 
+QString CameraBackend::recordingDurationText() const {
+    return VideoRec::durationText(m_recordingMs);
+}
+void CameraBackend::startRecording() {
+    if (m_recording) {
+        m_status = QStringLiteral("Already recording — press the "
+                                  "shutter to stop.");
+        emit changed(); return;
+    }
+    if (m_capturing || m_burstActive) {
+        m_status = QStringLiteral("Wait for the photo capture to "
+                                  "finish before recording video.");
+        emit changed(); return;
+    }
+    if (!m_camera || !m_previewActive || !m_recorder) {
+        // The V4L2 fallback streams stills only; never pretend
+        // it can record. The preview error, when there is one,
+        // is the more useful reason.
+        m_status = m_previewError.isEmpty()
+            ? QStringLiteral("Video recording needs the live camera "
+                             "preview, which is not running.")
+            : QStringLiteral("Video recording needs the live camera "
+                             "preview: %1").arg(m_previewError);
+        emit changed(); return;
+    }
+    // Microphone: default input when one exists, honestly
+    // video-only when none does (stated in the saved summary).
+    const QAudioDevice mic = QMediaDevices::defaultAudioInput();
+    m_recordingWithAudio = !mic.isNull();
+    if (m_recordingWithAudio) {
+        if (!m_audioInput) m_audioInput = new QAudioInput(this);
+        m_audioInput->setDevice(mic);
+        m_session->setAudioInput(m_audioInput);
+    } else if (m_session) {
+        m_session->setAudioInput(nullptr);
+    }
+    const QString pics = picturesDir();
+    QDir().mkpath(pics);
+    const QString stamp = QDateTime::currentDateTime()
+                              .toString(QStringLiteral(
+                                  "yyyy-MM-dd HH.mm.ss"));
+    QString dest;
+    for (int n = 1;; n++) {
+        dest = pics + QLatin1Char('/') + VideoRec::fileName(stamp, n);
+        if (!QFileInfo::exists(dest)) break;
+    }
+    m_recordingPath = dest;
+    m_recordingMs = 0;
+    m_recordingFailed = false;
+    m_recorder->setOutputLocation(QUrl::fromLocalFile(dest));
+    m_status = m_recordingWithAudio
+        ? QStringLiteral("Recording video…")
+        : QStringLiteral("Recording video (no microphone — "
+                         "video only)…");
+    emit changed();
+    m_recorder->record(); // state/error land in the ctor connects
+}
+void CameraBackend::stopRecording() {
+    if (!m_recording || !m_recorder) return; // idle stop: no-op
+    if (m_recorder->recorderState()
+            == QMediaRecorder::StoppedState) {
+        finishRecording(); // already stopped; report what landed
+        return;
+    }
+    m_status = QStringLiteral("Finishing recording…");
+    emit changed();
+    m_recorder->stop(); // finishRecording on StoppedState
+}
+void CameraBackend::toggleRecording() {
+    if (m_recording) stopRecording();
+    else startRecording();
+}
+void CameraBackend::finishRecording() {
+    m_recording = false;
+    // The recorder may have chosen a sibling name/extension;
+    // actualLocation is the file that really landed.
+    QString landed = m_recorder
+        ? m_recorder->actualLocation().toLocalFile() : QString();
+    if (landed.isEmpty()) landed = m_recordingPath;
+    const QFileInfo fi(landed);
+    if (!m_recordingFailed && fi.exists() && fi.size() > 0) {
+        m_lastVideo = landed;
+        m_status = VideoRec::summaryText(
+            fi.fileName(), m_recordingMs, m_recordingWithAudio);
+    } else if (!m_recordingFailed) {
+        m_status = QStringLiteral(
+            "Recording stopped, but no video file was written.");
+    }
+    // On failure the error text from errorOccurred stays.
+    m_recordingPath.clear();
+    refresh(); // recent strip + status land together
+}
 void CameraBackend::attachPreview(QObject* videoSink) {
     m_sink = qobject_cast<QVideoSink*>(videoSink);
     if (m_session) m_session->setVideoOutput(m_sink.data());
@@ -770,6 +922,12 @@ void CameraBackend::applyCameraFormat() {
         m_camera->setCameraFormat(best);
 }
 void CameraBackend::stopCamera() {
+    // A recording in flight finalises first; the camera going
+    // away under it would corrupt the file.
+    if (m_recording && m_recorder
+        && m_recorder->recorderState()
+               != QMediaRecorder::StoppedState)
+        m_recorder->stop();
     if (!m_camera) { m_previewActive = false; return; }
     m_camera->stop();
     if (m_session) m_session->setCamera(nullptr);
@@ -779,6 +937,14 @@ void CameraBackend::stopCamera() {
 }
 void CameraBackend::selectDevice(const QString& devicePath,
                                  const QString& qtId) {
+    if (m_recording) {
+        // Switching cameras mid-recording would kill the file;
+        // the user stops the recording first, then switches.
+        m_status = QStringLiteral("Stop the video recording before "
+                                  "switching cameras.");
+        emit changed();
+        return;
+    }
     m_selectedDevice = devicePath;
     m_selectedQtId = qtId;
     if (devicePath.isEmpty() && qtId.isEmpty()) {
