@@ -502,6 +502,8 @@ Window {
                                     Image { id: artImg; anchors.fill: parent
                                         source: Mpris.artUrl
                                         fillMode: Image.PreserveAspectCrop
+                                        sourceSize.width: 92
+                                        sourceSize.height: 92
                                         asynchronous: true
                                         visible: status === Image.Ready }
                                     Glyph { anchors.centerIn: parent

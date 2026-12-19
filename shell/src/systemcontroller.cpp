@@ -78,11 +78,12 @@ SystemController::SystemController(QObject* p):QObject(p){
     m_phoneTimer.start(20000);
     checkPhonePresence();
     // fn/Control watcher (Settings fn + dictation-shortcut
-    // rows): the 50ms drain is inert unless a row needs it
-    // (pollModifierKeys re-checks the prefs once a second).
+    // rows): adaptive cadence -- 1s pref re-check while no row
+    // needs it (was a 50ms wakeup forever, 20/s idle), 50ms
+    // drain only while a row is actually watching keys.
     connect(&m_keyTimer,&QTimer::timeout,this,
             &SystemController::pollModifierKeys);
-    m_keyTimer.start(50);
+    m_keyTimer.start(1000);
     m_fnSingleTimer.setSingleShot(true);
     connect(&m_fnSingleTimer,&QTimer::timeout,this,
             [this]{ runFnAction(); });
@@ -112,17 +113,29 @@ void SystemController::refreshCapsLock(){
     // 1) /sys/class/leds: input*::capslock / *capslock* brightness.
     //    World-readable, no permissions needed; any keyboard on = on.
     bool sysfsSeen=false, sysfsOn=false;
-    for(const QString& e:QDir(QStringLiteral("/sys/class/leds"))
-            .entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
-        if(!e.contains(QStringLiteral("capslock"),Qt::CaseInsensitive))
-            continue;
-        QFile f(QStringLiteral("/sys/class/leds/%1/brightness").arg(e));
+    // LED paths are cached: listing /sys/class/leds every 400ms
+    // tick forever is pure waste. Rediscover every 25 ticks
+    // (10s, catches a plugged keyboard) or when a cached path
+    // stops reading.
+    if(m_capsLedPaths.isEmpty() || (m_capsPolls%25)==0){
+        m_capsLedPaths.clear();
+        for(const QString& e:QDir(QStringLiteral("/sys/class/leds"))
+                .entryList(QDir::Dirs|QDir::NoDotAndDotDot))
+            if(e.contains(QStringLiteral("capslock"),
+                          Qt::CaseInsensitive))
+                m_capsLedPaths<<QStringLiteral(
+                    "/sys/class/leds/%1/brightness").arg(e);
+    }
+    for(const QString& path:m_capsLedPaths){
+        QFile f(path);
         if(f.open(QIODevice::ReadOnly)){
             sysfsSeen=true;
             if(QString::fromUtf8(f.readAll()).trimmed().toInt()>0)
                 sysfsOn=true;
         }
     }
+    if(!sysfsSeen && !m_capsLedPaths.isEmpty())
+        m_capsLedPaths.clear(); // stale (unplugged): rediscover
     if(sysfsSeen){
         setCapsLock(sysfsOn,true,QStringLiteral("keyboard LED"));
         return;
@@ -326,7 +339,14 @@ void SystemController::checkDevices(){
     QStringList usbNow;
     QMap<QString,QString> usbNames;
     const QDir usbDir(QStringLiteral("/sys/bus/usb/devices"));
-    for(const QString& e:usbDir.entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
+    const QStringList usbDirs=usbDir.entryList(
+        QDir::Dirs|QDir::NoDotAndDotDot);
+    // Fingerprint first: same device dirs as last tick = same
+    // devices, skip the 4 sysfs reads per device every 4s.
+    const bool usbSame = m_devicesSeeded && usbDirs==m_usbDirs;
+    m_usbDirs=usbDirs;
+    if(usbSame) usbNow=m_usbSeen;
+    for(const QString& e:usbSame?QStringList():usbDirs){
         auto read=[&](const char* f){
             QFile file(usbDir.filePath(e+QLatin1Char('/')
                                        +QLatin1String(f)));
@@ -1915,10 +1935,9 @@ QString SystemController::noteModifierKey(const QString& key,
 }
 void SystemController::pollModifierKeys(){
 #ifdef __linux__
-    if((++m_keyPolls%20)==1){
-        // Re-read the rows once a second; the drain itself is
-        // inert (and no device is held open) while no row
-        // needs fn/Control.
+    // Pref re-check once a second either way: every tick at the
+    // 1s idle cadence, every 20th tick at the 50ms drain cadence.
+    if(!m_keyWatchActive || (++m_keyPolls%20)==1){
         const QString fnChoice=GlassWallpaper::sharedGet(
             QStringLiteral("customize/keyboard-press-fn-key-to"),
             QStringLiteral("Show Emoji & Symbols")).toString();
@@ -1940,8 +1959,10 @@ void SystemController::pollModifierKeys(){
         if(!m_keyWatchActive){
             for(int fd:m_keyFds) ::close(fd);
             m_keyFds.clear();
+            if(m_keyTimer.interval()!=1000) m_keyTimer.start(1000);
             return;
         }
+        if(m_keyTimer.interval()!=50) m_keyTimer.start(50);
         if(m_keyFds.isEmpty()){
             for(const QString& e:QDir(QStringLiteral("/dev/input"))
                     .entryList({QStringLiteral("event*")},

@@ -336,6 +336,8 @@ private:
     QString m_trueTonePriorActive, m_trueTonePriorMode,
         m_trueTonePriorTemp; // NightColor before True Tone
     QStringList m_usbSeen, m_mountSeen;
+    QStringList m_usbDirs; // last /sys/bus/usb/devices listing
+    QStringList m_capsLedPaths; // cached capslock LED brightness files
     bool m_devicesSeeded = false;
     QString m_pendingSpeech, m_lastSpoken;
     QString m_vpnName;
