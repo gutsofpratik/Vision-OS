@@ -242,8 +242,8 @@ GlassWindow {
         property string accessibleName: ""
         height: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
-        border.color: pfInput.activeFocus ? Theme.accentText : Theme.hairline
-        border.width: pfInput.activeFocus ? 2 : 1
+        border.color: pfInput.activeFocus ? Theme.focusRing : Theme.hairline
+        border.width: pfInput.activeFocus ? 1 : 1
         // The inner TextInput is the one Tab stop; the wrapper
         // taking Tab too made Shift+Tab bounce wrapper->input
         // forever (backtab trap) and doubled the stop forward.
@@ -426,9 +426,9 @@ GlassWindow {
             Rectangle { width: parent.width; radius: Theme.radiusCard
                         color: Theme.dark ? Theme.grouped
                                           : Qt.rgba(0, 0, 0, 0.035)
-                        border.width: contents.activeFocus ? 2 : 1
+                        border.width: contents.activeFocus ? 1 : 1
                         border.color: contents.activeFocus
-                                      ? Theme.accentText : Theme.hairline
+                                      ? Theme.focusRing : Theme.hairline
                         clip: true
                         // Fill to the status bar from the real heights
                         // above (title wraps/elides, unsafe note wraps):
@@ -705,9 +705,9 @@ GlassWindow {
         Rectangle { width: parent.width; radius: Theme.radiusCard
                     color: Theme.dark ? Theme.grouped
                                       : Qt.rgba(0, 0, 0, 0.035)
-                    border.width: sourceList.activeFocus ? 2 : 1
+                    border.width: sourceList.activeFocus ? 1 : 1
                     border.color: sourceList.activeFocus
-                                  ? Theme.accentText : Theme.hairline
+                                  ? Theme.focusRing : Theme.hairline
                     clip: true
                     height: Math.max(90, parent.height - createTitle.height
                         - addRow.height - formatRow.height - pwRow.height
@@ -782,10 +782,10 @@ GlassWindow {
                         && srow.index === sourceList.currentIndex
                     width: sourceList.width; height: 48
                     Rectangle { anchors.fill: parent; radius: Theme.radiusRow
-                                border.color: Theme.accentText
+                                border.color: Theme.focusRing
                                 border.width: srow.selected
                                               && sourceList.activeFocus
-                                              ? 2 : 0
+                                              ? 1 : 0
                                 color: srow.selected ? Theme.selection
                                        : srowHover.containsMouse
                                        ? Theme.hover : "transparent"
@@ -1227,9 +1227,9 @@ GlassWindow {
                 Rectangle { width: parent.width; height: Theme.fieldH
                             radius: Theme.radiusCapsule
                             color: Theme.capsule
-                            border.width: pwField.activeFocus ? 2 : 1
+                            border.width: pwField.activeFocus ? 1 : 1
                             border.color: pwField.activeFocus
-                                ? Theme.accentText : Theme.hairline
+                                ? Theme.focusRing : Theme.hairline
                     TextInput { id: pwField; anchors.fill: parent
                                 anchors.leftMargin: Theme.space10
                                 anchors.rightMargin: Theme.space10

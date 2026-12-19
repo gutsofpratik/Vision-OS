@@ -205,8 +205,8 @@ GlassWindow {
         property alias text: searchInput.text
         property string placeholder: ""
         height: 44; radius: 22; color: Theme.capsule
-        border.width: searchInput.activeFocus ? 2 : 1
-        border.color: searchInput.activeFocus ? Theme.accent : Theme.hairline
+        border.width: searchInput.activeFocus ? 1 : 1
+        border.color: searchInput.activeFocus ? Theme.focusRing : Theme.hairline
         Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
         Rectangle { x: 17; anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: -2

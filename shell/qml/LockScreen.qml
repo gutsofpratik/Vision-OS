@@ -794,7 +794,7 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
             width: 292; height: 46; radius: Theme.radiusControlCard; color: win.panelGlass
             border.color: prototypeUnlock.activeFocus ? Theme.focusRing
                                                       : win.glassEdge
-            border.width: prototypeUnlock.activeFocus ? 2 : 1
+            border.width: prototypeUnlock.activeFocus ? 1 : 1
             anchors.horizontalCenter: parent.horizontalCenter
             LockGlassSheen { }
             activeFocusOnTab: true
@@ -888,7 +888,7 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 height: 36; radius: Theme.cardRadius; color: win.panelGlass
                 border.color: moreItem.activeFocus ? Theme.focusRing
                                                    : win.glassEdge
-                border.width: moreItem.activeFocus ? 2 : 1
+                border.width: moreItem.activeFocus ? 1 : 1
                 anchors.right: parent.right
                 // Keyboard route (Tab from the password field):
                 // the power/accessibility pills were mouse-only,
@@ -942,7 +942,7 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 width: 208; height: 36; radius: Theme.cardRadius; color: win.panelGlass
                 border.color: a11yItem.activeFocus ? Theme.focusRing
                                                    : win.glassEdge
-                border.width: a11yItem.activeFocus ? 2 : 1
+                border.width: a11yItem.activeFocus ? 1 : 1
                 anchors.right: parent.right
                 property bool on: a11yItem.modelData === "Reduce Motion"
                     ? win.reduceMotion : win.reduceTransparency
@@ -986,7 +986,7 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 width: 42; height: 42; radius: 21; color: win.panelGlass
                 border.color: a11yCircle.activeFocus ? Theme.focusRing
                                                      : win.glassEdge
-                border.width: a11yCircle.activeFocus ? 2 : 1
+                border.width: a11yCircle.activeFocus ? 1 : 1
                 activeFocusOnTab: true
                 function activate() {
                     win.moreOpen = true; win.a11yOpen = !win.a11yOpen }
@@ -1015,7 +1015,7 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 width: 42; height: 42; radius: 21; color: win.panelGlass
                 border.color: powerCircle.activeFocus ? Theme.focusRing
                                                       : win.glassEdge
-                border.width: powerCircle.activeFocus ? 2 : 1
+                border.width: powerCircle.activeFocus ? 1 : 1
                 activeFocusOnTab: true
                 function activate() {
                     win.moreOpen = !win.moreOpen

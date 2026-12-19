@@ -169,8 +169,8 @@ GlassSidebar {
                            : (volArea.containsMouse ? Theme.hover
                                                     : "transparent")
                     border.width: volDrop.containsDrag
-                                  || volItem.activeFocus ? 2 : 0
-                    border.color: Theme.accentText // focus + drop ring
+                                  || volItem.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing // focus + drop ring
                     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                     GlassIcon { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
                         anchors.verticalCenter: parent.verticalCenter
@@ -296,8 +296,8 @@ GlassSidebar {
                     Keys.onEnterPressed:
                         root.model.showSavedSearch(savedItem.modelData.name)
                     border.color: savedItem.activeFocus
-                                  ? Theme.accentText : "transparent"
-                    border.width: savedItem.activeFocus ? 2 : 0
+                                  ? Theme.focusRing : "transparent"
+                    border.width: savedItem.activeFocus ? 1 : 0
                     color: savedItem.isActive
                            ? (savedArea.containsMouse || savedArea.pressed
                               ? Theme.sidebarSelectionHover
@@ -370,8 +370,8 @@ GlassSidebar {
                            : (tagArea.containsMouse ? Theme.hover
                                                     : "transparent")
                     border.width: tagDrop.containsDrag
-                                  || tagItem.activeFocus ? 2 : 0
-                    border.color: Theme.accentText // focus + drop ring
+                                  || tagItem.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing // focus + drop ring
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } }
                     TagDots { anchors.left: parent.left

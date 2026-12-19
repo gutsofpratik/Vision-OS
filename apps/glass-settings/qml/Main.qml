@@ -106,8 +106,8 @@ GlassWindow {
                            ? Theme.sidebarSelectionHover
                            : profileArea.containsMouse ? Theme.hover
                                                      : "transparent"
-                    border.width: profileRow.activeFocus ? 2 : 0
-                    border.color: Theme.accentText
+                    border.width: profileRow.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
                 activeFocusOnTab: true
@@ -161,7 +161,7 @@ GlassWindow {
                                  color: Theme.capsule
                                  border.width: 1
                                  border.color: searchInput.activeFocus
-                                               ? Theme.accentText : Theme.hairline
+                                               ? Theme.focusRing : Theme.hairline
                                  Behavior on border.color {
                                      ColorAnimation {
                                          duration: Theme.fadeMs } }
@@ -202,8 +202,8 @@ GlassWindow {
                              ? Theme.capsuleHover : Theme.off
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
-                        border.width: clearSearchBtn.activeFocus ? 2 : 0
-                        border.color: Theme.accentText
+                        border.width: clearSearchBtn.activeFocus ? 1 : 0
+                        border.color: Theme.focusRing
                         activeFocusOnTab: clearSearchBtn.visible
                         Keys.onSpacePressed: clearSearchBtn.clear()
                         Keys.onReturnPressed: clearSearchBtn.clear()
@@ -230,8 +230,8 @@ GlassWindow {
                            ? Theme.sidebarSelectionHover
                            : updateArea.containsMouse ? Theme.hover
                                                       : "transparent"
-                    border.width: updateRow.activeFocus ? 2 : 0
-                    border.color: Theme.accentText
+                    border.width: updateRow.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     activeFocusOnTab: true
                     Keys.onSpacePressed: win.goPane("General")
                     Keys.onReturnPressed: win.goPane("General")
@@ -297,8 +297,8 @@ GlassWindow {
                                 width: parent ? parent.width : 208
                                 height: Theme.sidebarRow
                                 radius: Theme.sidebarRowRadius
-                                border.width: item.activeFocus ? 2 : 0
-                                border.color: Theme.accentText
+                                border.width: item.activeFocus ? 1 : 0
+                                border.color: Theme.focusRing
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: {
                                     win.goPane(item.modelData)
@@ -407,8 +407,8 @@ GlassWindow {
                                                      : Theme.grouped
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
-                        border.width: hit.activeFocus ? 2 : 0
-                        border.color: Theme.accentText
+                        border.width: hit.activeFocus ? 1 : 0
+                        border.color: Theme.focusRing
                         activeFocusOnTab: true
                         Keys.onSpacePressed: win.openResult(hit.modelData)
                         Keys.onReturnPressed: win.openResult(hit.modelData)

@@ -183,7 +183,7 @@ Item {
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
             border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
-            border.width: root.activeFocus ? 2 : 1
+            border.width: root.activeFocus ? 1 : 1
             GlassEdge { anchors.fill: parent; radius: 10 }
             Behavior on x { enabled: !area.pressed
                 && !Theme.reduceMotion

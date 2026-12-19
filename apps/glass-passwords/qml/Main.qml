@@ -108,7 +108,7 @@ GlassWindow {
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter
                     width: 280; height: 30; radius: Theme.radiusSmall
                     color: Theme.off
-                    border.color: passInput.activeFocus ? Theme.accent : Theme.hairline
+                    border.color: passInput.activeFocus ? Theme.focusRing : Theme.hairline
                     border.width: 1
             TextInput { id: passInput; anchors.fill: parent
                         anchors.leftMargin: 10; anchors.rightMargin: 10

@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 // Window controls, macOS-first placement (top-left): close / minimise /
-// maximise discs + ONE fullscreen disc after green (Pratik Dec 18), all
+// maximise discs only (3, Pratik Dec 19 -- no 4th blue disc), all
 // 12px on one centre line, 8px spacing. Glyphs appear when hovering the
 // whole cluster (one HoverHandler, so moving disc-to-disc never
 // flickers); discs grey out when the window is inactive. Green =
@@ -52,7 +52,7 @@ Row {
         else if (index === 1) root.minimiseClicked()
         else root.zoomClicked()
     }
-    property bool showFullScreenDisc: true
+    property bool showFullScreenDisc: false // 3 discs only (Pratik Dec 19); fullscreen via green menu/F11
     readonly property bool windowActive: !root.win || root.win.active
     readonly property bool clusterHover: clusterHoverHandler.hovered
     spacing: 8
@@ -180,7 +180,7 @@ Row {
             Rectangle { x: -3; y: -3; width: 18; height: 18
                         visible: dot.activeFocus && dot.dotEnabled
                         radius: 9; color: "transparent"
-                        border.width: 2; border.color: Theme.accentText }
+                        border.width: 1; border.color: Theme.focusRing }
             GlassIcon { x: 2; y: 2; width: 8; height: 8
                    visible: dot._glyphOn
                    name: dot._glyphOn ? dot._g : ""
@@ -250,7 +250,7 @@ Row {
         Rectangle { x: -3; y: -3; width: 18; height: 18
                     visible: fsDot.activeFocus && root.fullScreenEnabled
                     radius: 9; color: "transparent"
-                    border.width: 2; border.color: Theme.accentText }
+                    border.width: 1; border.color: Theme.focusRing }
         // Expand glyph: shared cached SVG (white = shader-free),
         // direct + name gated -- the Loader rebuilt the icon tree
         // on every cluster hover enter/leave.

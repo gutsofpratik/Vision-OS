@@ -560,8 +560,8 @@ GlassWindow {
                          : pickOptArea.containsMouse ? Theme.hover
                                                      : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                    border.width: pickOpt.activeFocus ? 2 : 0
-                    border.color: Theme.accentText
+                    border.width: pickOpt.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     activeFocusOnTab: true
                     Keys.onSpacePressed: pickOpt.pick()
                     Keys.onReturnPressed: pickOpt.pick()
@@ -602,8 +602,8 @@ GlassWindow {
                          : subDueArea.containsMouse ? Theme.hover
                                                     : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                    border.width: subDueOpt.activeFocus ? 2 : 0
-                    border.color: Theme.accentText
+                    border.width: subDueOpt.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     activeFocusOnTab: true
                     Keys.onSpacePressed: subDueOpt.pick()
                     Keys.onReturnPressed: subDueOpt.pick()
@@ -679,8 +679,8 @@ GlassWindow {
         Keys.onSpacePressed: sr.clicked()
         Keys.onReturnPressed: sr.clicked()
         Keys.onEnterPressed: sr.clicked()
-        border.width: sr.activeFocus ? 2 : 0
-        border.color: Theme.accentText
+        border.width: sr.activeFocus ? 1 : 0
+        border.color: Theme.focusRing
         color: srArea.pressed ? Theme.sidebarSelectionHover
              : sr.selected ? Theme.selection
              : (srArea.containsMouse ? Theme.hover : "transparent")
@@ -731,8 +731,8 @@ GlassWindow {
              : chip.chosen ? Theme.selection
              : (chipArea.containsMouse ? Theme.hover : Theme.grouped)
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        border.width: chip.activeFocus ? 2 : 1
-        border.color: chip.activeFocus ? Theme.accentText
+        border.width: chip.activeFocus ? 1 : 1
+        border.color: chip.activeFocus ? Theme.focusRing
                       : chip.chosen ? Theme.accentText : Theme.hairline
         Keys.onSpacePressed: chip.picked()
         Keys.onReturnPressed: chip.picked()
@@ -827,8 +827,8 @@ GlassWindow {
                                     required property var modelData
                                     width: (sideCol.width - 8) / 2; height: 62
                                     radius: Theme.radiusCard
-                                    border.width: smartCard.activeFocus ? 2 : 0
-                                    border.color: Theme.accentText
+                                    border.width: smartCard.activeFocus ? 1 : 0
+                                    border.color: Theme.focusRing
                                     activeFocusOnTab: true
                                     onActiveFocusChanged: if (activeFocus)
                                         win.revealFocus(smartCard)
@@ -915,8 +915,8 @@ GlassWindow {
                                     required property var modelData
                                     width: sideCol.width
                                     height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
-                                    border.width: listRow.activeFocus ? 2 : 0
-                                    border.color: Theme.accentText
+                                    border.width: listRow.activeFocus ? 1 : 0
+                                    border.color: Theme.focusRing
                                     activeFocusOnTab: true
                                     onActiveFocusChanged: if (activeFocus)
                                         win.revealFocus(listRow)
@@ -1023,7 +1023,7 @@ GlassWindow {
                                                               ? 0 : Theme.pressMs
                                                     easing.type: Easing.OutCubic } }
                                             border.color: listSwatch.activeFocus
-                                                ? Theme.accentText
+                                                ? Theme.focusRing
                                                 : win.editListColor === modelData
                                                 ? Theme.text
                                                 : swatchArea.containsMouse
@@ -1114,8 +1114,8 @@ GlassWindow {
                                     activeFocusOnTab: true
                                     onActiveFocusChanged: if (activeFocus)
                                         win.revealFocus(smartRow)
-                                    border.width: activeFocus ? 2 : 0
-                                    border.color: Theme.accentText
+                                    border.width: activeFocus ? 1 : 0
+                                    border.color: Theme.focusRing
                                     Keys.onSpacePressed: smartRowArea.clicked(null)
                                     Keys.onReturnPressed: smartRowArea.clicked(null)
                                     Keys.onEnterPressed: smartRowArea.clicked(null)
@@ -1229,7 +1229,7 @@ GlassWindow {
                                                               ? 0 : Theme.pressMs
                                                     easing.type: Easing.OutCubic } }
                                             border.color: smartSwatch.activeFocus
-                                                ? Theme.accentText
+                                                ? Theme.focusRing
                                                 : win.smartColor === modelData
                                                 ? Theme.text
                                                 : smartSwatchArea.containsMouse
@@ -1512,8 +1512,8 @@ GlassWindow {
                                         Keys.onEnterPressed:
                                             win.openInspector(remRow.modelData)
                                         border.width: remRow.activeFocus
-                                                      ? 2 : 0
-                                        border.color: Theme.accentText
+                                                      ? 1 : 0
+                                        border.color: Theme.focusRing
                                         Accessible.role: Accessible.ListItem
                                         Accessible.focusable: true
                                         Accessible.name: remRow.modelData.title
@@ -1565,10 +1565,10 @@ GlassWindow {
                                                 ColorAnimation {
                                                     duration: Theme.fadeMs } }
                                             border.color: doneBox.activeFocus
-                                                ? Theme.accentText
+                                                ? Theme.focusRing
                                                 : remRow.modelData.listColor
                                             border.width: doneBox.activeFocus
-                                                          ? 3 : 2
+                                                          ? 1 : 2
                                             activeFocusOnTab: true
                                             onActiveFocusChanged: if (activeFocus)
                                                 win.revealFocus(doneBox)
@@ -1750,8 +1750,8 @@ GlassWindow {
                                                         Behavior on color {
                                                             ColorAnimation {
                                                                 duration: Theme.fadeMs } }
-                                                        border.width: flagBtn.activeFocus ? 2 : 0
-                                                        border.color: Theme.accentText
+                                                        border.width: flagBtn.activeFocus ? 1 : 0
+                                                        border.color: Theme.focusRing
                                                         activeFocusOnTab: true
                                             onActiveFocusChanged: if (activeFocus)
                                                 win.revealFocus(flagBtn)
@@ -2077,9 +2077,9 @@ GlassWindow {
                                               ? Theme.hover : "transparent"
                                         Behavior on color { ColorAnimation {
                                             duration: Theme.fadeMs } }
-                                        border.color: Theme.accentText
+                                        border.color: Theme.focusRing
                                         border.width: subDoneBox.activeFocus
-                                                      ? 3 : 1.5
+                                                      ? 1 : 1.5
                                         activeFocusOnTab: true
                                         Keys.onSpacePressed:
                                             Reminders.toggleSubtask(
@@ -2419,9 +2419,9 @@ GlassWindow {
                                             Behavior on color {
                                                 ColorAnimation {
                                                     duration: Theme.fadeMs } }
-                                            border.width: editRepeatBtn.activeFocus ? 2 : 1
+                                            border.width: editRepeatBtn.activeFocus ? 1 : 1
                                             border.color: editRepeatBtn.activeFocus
-                                                ? Theme.accentText : Theme.hairline
+                                                ? Theme.focusRing : Theme.hairline
                                             activeFocusOnTab: true
                                             Keys.onSpacePressed: repeatArea.clicked(null)
                                             Keys.onReturnPressed: repeatArea.clicked(null)
@@ -2460,9 +2460,9 @@ GlassWindow {
                                             Behavior on color {
                                                 ColorAnimation {
                                                     duration: Theme.fadeMs } }
-                                            border.width: editEarlyBtn.activeFocus ? 2 : 1
+                                            border.width: editEarlyBtn.activeFocus ? 1 : 1
                                             border.color: editEarlyBtn.activeFocus
-                                                ? Theme.accentText : Theme.hairline
+                                                ? Theme.focusRing : Theme.hairline
                                             activeFocusOnTab: true
                                             Keys.onSpacePressed: earlyArea.clicked(null)
                                             Keys.onReturnPressed: earlyArea.clicked(null)
@@ -2558,10 +2558,10 @@ GlassWindow {
                                                                  : Theme.capsule
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
-                                    border.width: listChip.activeFocus ? 2 : 1
+                                    border.width: listChip.activeFocus ? 1 : 1
                                     border.color: listChip.activeFocus
                                         || win.editListId === modelData.id
-                                        ? Theme.accentText : "transparent"
+                                        ? Theme.focusRing : "transparent"
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed:
                                         win.editListId = listChip.modelData.id
@@ -2654,8 +2654,8 @@ GlassWindow {
                                                  : "transparent"
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
-                    border.width: ctxRow.activeFocus ? 2 : 0
-                    border.color: Theme.accentText
+                    border.width: ctxRow.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     activeFocusOnTab: ctxRow.rowEnabled
                     Keys.onSpacePressed: if (ctxRow.rowEnabled)
                                              ctxArea.clicked(null)

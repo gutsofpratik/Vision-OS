@@ -102,7 +102,7 @@ Rectangle {
     Rectangle { width: root.width; height: root.height
                 visible: root.activeFocus && root.enabled
                 radius: root.radius; color: "transparent"
-                border.width: 2; border.color: Theme.accentText }
+                border.width: 1; border.color: Theme.focusRing }
     // Icon direct, visible+name gated: most rows HAVE an icon, so
     // the Loader was an extra object per row; icon-less rows gate
     // the name to "" so no SVG resolves/decodes for them.

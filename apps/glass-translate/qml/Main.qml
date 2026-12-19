@@ -484,8 +484,8 @@ GlassWindow {
         Accessible.onPressAction: if (chip.enabled) chip.tapped()
         color: !chip.enabled ? Theme.disabledCapsule
                : chipArea.containsMouse ? Theme.selection : Theme.grouped
-        border.width: chip.activeFocus && chip.enabled ? 2 : 1
-        border.color: chip.activeFocus ? Theme.accentText : Theme.separator
+        border.width: chip.activeFocus && chip.enabled ? 1 : 1
+        border.color: chip.activeFocus ? Theme.focusRing : Theme.separator
         scale: chipArea.pressed && chip.enabled
                && !Theme.reduceMotion ? Theme.pressScale : 1
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -603,8 +603,8 @@ GlassWindow {
                                         width: 46; height: 46; radius: 23
                                         color: "transparent"
                                         visible: swapDisc.activeFocus
-                                        border.width: 2
-                                        border.color: Theme.accentText }
+                                        border.width: 1
+                                        border.color: Theme.focusRing }
                             GlassIcon { anchors.centerIn: parent
                                         name: "shuffle"
                                         rotation: win.swapRot
@@ -1692,8 +1692,8 @@ GlassWindow {
                                 color: sideArea.containsMouse
                                        || sideRow.activeFocus
                                        ? Theme.selection : "transparent"
-                                border.width: sideRow.activeFocus ? 2 : 0
-                                border.color: Theme.accentText
+                                border.width: sideRow.activeFocus ? 1 : 0
+                                border.color: Theme.focusRing
                                 activeFocusOnTab: true
                                 // Up/Down/Tab focus must not sit
                                 // on a row scrolled out of view.

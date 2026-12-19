@@ -154,7 +154,7 @@ Window {
         color: circ.on && circ.available ? Theme.accent
                : (circArea.containsMouse ? Theme.cardHover : Theme.off)
         border.color: circ.activeFocus ? Theme.focusRing : Theme.hairline
-        border.width: circ.activeFocus ? 2 : 1
+        border.width: circ.activeFocus ? 1 : 1
         opacity: circ.available ? 1.0 : 0.55
         scale: circArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
@@ -293,7 +293,7 @@ Window {
         height: 62; radius: height / 2
         color: tileArea.containsMouse ? Theme.cardHover : Theme.card
         border.color: tile.activeFocus ? Theme.focusRing : Theme.hairline
-        border.width: tile.activeFocus ? 2 : 1
+        border.width: tile.activeFocus ? 1 : 1
         opacity: tile.available ? 1.0 : 0.62
         scale: tileArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
@@ -517,7 +517,7 @@ Window {
                             radius: Theme.radiusControlCard; color: Theme.card
                             border.color: nowPlaying.activeFocus
                                 ? Theme.focusRing : Theme.hairline
-                            border.width: nowPlaying.activeFocus ? 2 : 1
+                            border.width: nowPlaying.activeFocus ? 1 : 1
                             Accessible.role: Accessible.Button
                             Accessible.name: Mpris.available
                                 ? "Now Playing. " + (Mpris.title !== ""
@@ -734,7 +734,7 @@ Window {
                                 duration: Theme.hoverMs } }
                             border.color: activeFocus ? Theme.focusRing
                                                       : Theme.hairline
-                            border.width: activeFocus ? 2 : 1
+                            border.width: activeFocus ? 1 : 1
                             scale: dispExpandArea.pressed ? Theme.pressScaleIcon : 1
                             Behavior on scale { enabled: !Theme.reduceMotion
                                 SpringAnimation {
@@ -801,7 +801,7 @@ Window {
                                 duration: Theme.hoverMs } }
                             border.color: activeFocus ? Theme.focusRing
                                                       : Theme.hairline
-                            border.width: activeFocus ? 2 : 1
+                            border.width: activeFocus ? 1 : 1
                             scale: sndExpandArea.pressed ? Theme.pressScaleIcon : 1
                             Behavior on scale { enabled: !Theme.reduceMotion
                                 SpringAnimation {
@@ -904,7 +904,7 @@ Window {
                                               ? Theme.cardHover : Theme.card
                         border.color: editBtn.activeFocus ? Theme.focusRing
                                                           : Theme.hairline
-                        border.width: editBtn.activeFocus ? 2 : 1
+                        border.width: editBtn.activeFocus ? 1 : 1
                         scale: editArea.pressed ? Theme.pressScaleIcon : 1.0
                         Behavior on scale { enabled: !Theme.reduceMotion
                             SpringAnimation {
@@ -958,7 +958,7 @@ Window {
                             activeFocusOnTab: Theme.keyboardNavigation
                             border.color: activeFocus ? Theme.focusRing
                                                       : Theme.hairline
-                            border.width: activeFocus ? 2 : 1
+                            border.width: activeFocus ? 1 : 1
                             Keys.onSpacePressed: win.view = "main"
                             Keys.onReturnPressed: win.view = "main"
                             Keys.onEnterPressed: win.view = "main"

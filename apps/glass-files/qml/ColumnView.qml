@@ -531,8 +531,8 @@ Item {
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.hoverMs } }
                                 border.color: chip.activeFocus
-                                              ? Theme.accentText : Theme.hairline
-                                border.width: chip.activeFocus ? 2 : 1
+                                              ? Theme.focusRing : Theme.hairline
+                                border.width: chip.activeFocus ? 1 : 1
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Remove tag %1")
                                                       .arg(chip.modelData)

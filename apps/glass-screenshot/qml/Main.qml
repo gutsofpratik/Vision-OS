@@ -546,9 +546,9 @@ GlassWindow {
                 Rectangle { x: cropOverlay.sx; y: cropOverlay.sy
                             width: cropOverlay.sw; height: cropOverlay.sh
                             color: "transparent"
-                            border.width: cropOverlay.activeFocus ? 2 : 1
+                            border.width: cropOverlay.activeFocus ? 1 : 1
                             border.color: cropOverlay.activeFocus
-                                          ? Theme.accentText : "white"
+                                          ? Theme.focusRing : "white"
                     Repeater { model: [1, 2]
                         delegate: Rectangle {
                             required property int modelData
@@ -824,12 +824,12 @@ GlassWindow {
                             Keys.onSpacePressed: win.ink = swatch.modelData.hex
                             Keys.onReturnPressed: win.ink = swatch.modelData.hex
                             Keys.onEnterPressed: win.ink = swatch.modelData.hex
-                            border.width: swatch.activeFocus ? 3 : 1
+                            border.width: swatch.activeFocus ? 1 : 1
                             // White ink vanishes on the light
                             // capsule, black ink on the dark one:
                             // muted border keeps both readable.
                             border.color: swatch.activeFocus
-                                          ? Theme.accentText : Theme.muted
+                                          ? Theme.focusRing : Theme.muted
                             scale: swatchArea.containsMouse
                                    && !Theme.reduceMotion ? 1.18
                                    : (win.ink === swatch.modelData.hex ? 1.1 : 1)
@@ -957,7 +957,7 @@ GlassWindow {
                                               || Shot.lastFile
                                               === recent.modelData.path ? 3 : 1
                                 border.color: recentCard.activeFocus
-                                              ? Theme.accentText
+                                              ? Theme.focusRing
                                               : Shot.lastFile
                                               === recent.modelData.path
                                               ? Theme.accent
@@ -992,7 +992,7 @@ GlassWindow {
                                               || Shot.lastFile
                                               === recent.modelData.path ? 3 : 1
                                 border.color: recentCard.activeFocus
-                                              ? Theme.accentText
+                                              ? Theme.focusRing
                                               : Shot.lastFile
                                               === recent.modelData.path
                                               ? Theme.accent
@@ -1112,8 +1112,8 @@ GlassWindow {
                     Keys.onEnterPressed: Shot.setSaveLocation(locRow.modelData.key)
                     Accessible.onPressAction:
                         Shot.setSaveLocation(locRow.modelData.key)
-                    border.width: locRow.activeFocus ? 2 : 0
-                    border.color: Theme.accentText
+                    border.width: locRow.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     color: locArea.pressed ? Theme.selection
                          : locArea.containsMouse ? Theme.hover
                                                  : "transparent"
@@ -1158,8 +1158,8 @@ GlassWindow {
                 function pick() { optionsPopover.close()
                                   customFolderDialog.open() }
                 Accessible.onPressAction: otherFolderRow.pick()
-                border.width: otherFolderRow.activeFocus ? 2 : 0
-                border.color: Theme.accentText
+                border.width: otherFolderRow.activeFocus ? 1 : 0
+                border.color: Theme.focusRing
                 color: otherArea.pressed ? Theme.selection
                      : otherArea.containsMouse ? Theme.hover
                                                : "transparent"

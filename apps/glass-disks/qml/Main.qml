@@ -172,7 +172,7 @@ GlassWindow {
                     radius: Theme.radiusCard
                     color: "transparent"
                     visible: ta.activeFocus
-                    border.width: 2; border.color: Theme.accentText }
+                    border.width: 1; border.color: Theme.focusRing }
         // Disabled desaturates (Theme grammar), never blanket opacity.
         scale: taArea.pressed && ta.enabled && !Theme.reduceMotion
                ? Theme.pressScale : 1
@@ -530,8 +530,8 @@ GlassWindow {
                                         anchors.margins: -3; radius: 7
                                         color: "transparent"
                                         visible: ejectBtn.activeFocus
-                                        border.width: 2
-                                        border.color: Theme.accentText }
+                                        border.width: 1
+                                        border.color: Theme.focusRing }
                             MouseArea { id: ejectArea
                                         anchors.fill: parent
                                         anchors.margins: -7
@@ -584,7 +584,7 @@ GlassWindow {
 
         Rectangle { anchors.fill: sidebarPane; anchors.margins: 2
                     radius: Theme.radiusCard; color: "transparent"
-                    border.width: 2; border.color: Theme.accentText
+                    border.width: 1; border.color: Theme.focusRing
                     visible: sidebar.activeFocus && win.sidebarVisible
                     z: 3 }
         // ---- Detail ----
@@ -866,7 +866,7 @@ GlassWindow {
                            text: Disks.smartDetail } } } }
         Rectangle { anchors.fill: detailFlick; anchors.margins: 2
                     radius: Theme.radiusCard; color: "transparent"
-                    border.width: 2; border.color: Theme.accentText
+                    border.width: 1; border.color: Theme.focusRing
                     visible: detailFlick.activeFocus; z: 3 }
     }
 

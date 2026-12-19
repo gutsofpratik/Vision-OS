@@ -37,12 +37,10 @@ Rectangle {
     Accessible.readOnly: input.readOnly
     Accessible.focusable: root.enabled
     implicitWidth: 220; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
-    // 2 px accentText focus border, matching every other
-    // control's focus ring (was 1 px raw accent: pale accents
-    // vanished on the light capsule).
+    // 1px subtle neutral focus border (no blue outline).
     color: root.enabled ? Theme.capsule : Theme.disabledCapsule
-    border.color: input.activeFocus && root.enabled ? Theme.accentText : Theme.hairline
-    border.width: input.activeFocus && root.enabled ? 2 : 1
+    border.color: input.activeFocus && root.enabled ? Theme.focusRing : Theme.hairline
+    border.width: input.activeFocus && root.enabled ? 1 : 1
     // Padding click focuses too: only the inner input strip
     // was clickable, so clicking the capsule edge did nothing.
     // Under the input (declared first), so text clicks and

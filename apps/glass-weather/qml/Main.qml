@@ -801,8 +801,8 @@ GlassWindow {
                                 duration: Theme.reduceMotion ? 0
                                           : Theme.pressMs
                                 easing.type: Easing.OutCubic } }
-                            border.width: activeFocus ? 2 : 0
-                            border.color: Theme.accentText
+                            border.width: activeFocus ? 1 : 0
+                            border.color: Theme.focusRing
                             color: rowArea.containsMouse || activeFocus
                                    ? Theme.selection : "transparent"
                             Behavior on color { ColorAnimation {
@@ -877,8 +877,8 @@ GlassWindow {
                                            ? Theme.selection : "transparent"
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
-                            border.width: locRow.activeFocus ? 2 : 0
-                            border.color: Theme.accentText
+                            border.width: locRow.activeFocus ? 1 : 0
+                            border.color: Theme.focusRing
                             activeFocusOnTab: !Weather.locating
                             Keys.onSpacePressed: {
                                 if (!Weather.locating)
@@ -1179,7 +1179,7 @@ GlassWindow {
                                             Behavior on color {
                                                 ColorAnimation {
                                                     duration: Theme.hoverMs } }
-                                            border.width: activeFocus ? 2 : 0
+                                            border.width: activeFocus ? 1 : 0
                                             border.color: "white"
                                             activeFocusOnTab: true
                                             Keys.onSpacePressed:
@@ -1214,7 +1214,7 @@ GlassWindow {
                                                      ? 1 : 0
                                             // Was mouse-only (remove/move
                                             // beside it are tabbable).
-                                            border.width: activeFocus ? 2 : 0
+                                            border.width: activeFocus ? 1 : 0
                                             border.color: "white"
                                             activeFocusOnTab: true
                                             Keys.onSpacePressed:
@@ -1285,7 +1285,7 @@ GlassWindow {
                                                 Behavior on color {
                                                     ColorAnimation {
                                                         duration: Theme.hoverMs } }
-                                                border.width: activeFocus ? 2 : 0
+                                                border.width: activeFocus ? 1 : 0
                                                 border.color: "white"
                                                 activeFocusOnTab:
                                                     placeCard.index > 0
@@ -1329,7 +1329,7 @@ GlassWindow {
                                                 Behavior on color {
                                                     ColorAnimation {
                                                         duration: Theme.hoverMs } }
-                                                border.width: activeFocus ? 2 : 0
+                                                border.width: activeFocus ? 1 : 0
                                                 border.color: "white"
                                                 activeFocusOnTab: placeCard.index
                                                     < Weather.places.length - 1
@@ -1829,7 +1829,7 @@ GlassWindow {
                                             event.accepted = true } }
                                     Rectangle { anchors.fill: parent
                                         radius: 11; color: "transparent"
-                                        border.width: 2; border.color: "white"
+                                        border.width: 1; border.color: "white"
                                         visible: zoomOutBtn.activeFocus }
                                     GlassIcon { anchors.centerIn: parent
                                                 name: "minus"
@@ -1874,7 +1874,7 @@ GlassWindow {
                                             event.accepted = true } }
                                     Rectangle { anchors.fill: parent
                                         radius: 11; color: "transparent"
-                                        border.width: 2; border.color: "white"
+                                        border.width: 1; border.color: "white"
                                         visible: zoomInBtn.activeFocus }
                                     GlassIcon { anchors.centerIn: parent
                                                 name: "plus"
@@ -2028,7 +2028,7 @@ GlassWindow {
                                                 event.accepted = true } }
                                         Rectangle { anchors.fill: parent
                                             radius: 11; color: "transparent"
-                                            border.width: 2
+                                            border.width: 1
                                             border.color: "white"
                                             visible: mapRetryBtn.activeFocus }
                                         Text { anchors.centerIn: parent
@@ -2055,7 +2055,7 @@ GlassWindow {
                                         text: qsTr("© OpenStreetMap contributors") } }
                                 Rectangle { z: 4; anchors.fill: parent
                                     radius: 10; color: "transparent"
-                                    border.width: 2; border.color: "white"
+                                    border.width: 1; border.color: "white"
                                     visible: mapArea.activeFocus } }
                             Text { width: parent.width; elide: Text.ElideRight
                                    color: Qt.rgba(1,1,1,0.85)
@@ -2128,7 +2128,7 @@ GlassWindow {
                                             event.accepted = true } }
                                     Rectangle { anchors.fill: parent
                                         radius: 8; color: "transparent"
-                                        border.width: 2
+                                        border.width: 1
                                         border.color: "white"
                                         visible: hourFlick.activeFocus }
                             Row { id: hourRow; spacing: 4

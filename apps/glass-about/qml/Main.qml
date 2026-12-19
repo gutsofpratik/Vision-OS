@@ -138,8 +138,8 @@ GlassWindow {
                                 tr.chevronClicked()
         Keys.onRightPressed: if (tr.isCategory && !tr.isExpanded)
                                  tr.chevronClicked()
-        border.width: tr.activeFocus ? 2 : 0
-        border.color: Theme.accentText
+        border.width: tr.activeFocus ? 1 : 0
+        border.color: Theme.focusRing
         // White on a light user accent (yellow/orange) is unreadable;
         // pick the foreground by accent luminance, as Calendar does.
         readonly property color selectedFg: Theme.accentInk

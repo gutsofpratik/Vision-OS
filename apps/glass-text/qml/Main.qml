@@ -1340,8 +1340,8 @@ GlassWindow {
             : (toggleArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation {
             duration: Theme.hoverMs } }
-        border.width: activeFocus ? 2 : 0
-        border.color: Theme.accentText
+        border.width: activeFocus ? 1 : 0
+        border.color: Theme.focusRing
         activeFocusOnTab: true
         Keys.onSpacePressed: toggle.toggled()
         Keys.onReturnPressed: toggle.toggled()
@@ -1406,8 +1406,8 @@ GlassWindow {
                             duration: Theme.hoverMs } }
                         border.color: win.findOpen
                                       || searchCapsule.activeFocus
-                                      ? Theme.accentText : Theme.hairline
-                        border.width: searchCapsule.activeFocus ? 2 : 1
+                                      ? Theme.focusRing : Theme.hairline
+                        border.width: searchCapsule.activeFocus ? 1 : 1
                         activeFocusOnTab: true
                         Keys.onSpacePressed: { win.findOpen = true
                                                findField.forceActiveFocus() }
@@ -1511,8 +1511,8 @@ GlassWindow {
                                                 Behavior on color {
                                                     ColorAnimation {
                                                         duration: Theme.hoverMs } }
-                                                border.width: activeFocus ? 2 : 0
-                                                border.color: Theme.accentText
+                                                border.width: activeFocus ? 1 : 0
+                                                border.color: Theme.focusRing
                                                 activeFocusOnTab: true
                                                 Keys.onSpacePressed:
                                                     win.closeTab(docItem.index)
@@ -1593,8 +1593,8 @@ GlassWindow {
                                             color: clearRecentsArea.containsMouse
                                                 ? Theme.hover : "transparent"
                                             activeFocusOnTab: true
-                                            border.width: activeFocus ? 2 : 0
-                                            border.color: Theme.accentText
+                                            border.width: activeFocus ? 1 : 0
+                                            border.color: Theme.focusRing
                                     GlassIcon { anchors.centerIn: parent
                                                 name: "x"; width: 11
                                                 height: 11
@@ -1663,9 +1663,9 @@ GlassWindow {
                                            ? Theme.hover : Theme.capsule)
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
-                                    border.width: pill.activeFocus ? 2 : 1
+                                    border.width: pill.activeFocus ? 1 : 1
                                     border.color: pill.activeFocus
-                                        ? Theme.accentText
+                                        ? Theme.focusRing
                                         : (pill.index === win.pendingClose
                                            ? Theme.dangerText : Theme.hairline)
                                     activeFocusOnTab: true
@@ -1735,8 +1735,8 @@ GlassWindow {
                                                 Behavior on color {
                                                     ColorAnimation {
                                                         duration: Theme.hoverMs } }
-                                                border.width: activeFocus ? 2 : 0
-                                                border.color: Theme.accentText
+                                                border.width: activeFocus ? 1 : 0
+                                                border.color: Theme.focusRing
                                                 activeFocusOnTab: true
                                                 onActiveFocusChanged:
                                                     if (activeFocus)
@@ -1865,8 +1865,8 @@ GlassWindow {
                                     ? Theme.hover : "transparent"
                            Behavior on color { ColorAnimation {
                                duration: Theme.hoverMs } }
-                           border.width: activeFocus ? 2 : 0
-                           border.color: Theme.accentText
+                           border.width: activeFocus ? 1 : 0
+                           border.color: Theme.focusRing
                            activeFocusOnTab: true
                         Keys.onSpacePressed: win.openGoTo()
                         Keys.onReturnPressed: win.openGoTo()
@@ -3275,7 +3275,7 @@ GlassWindow {
                                               : "transparent"
                                         border.width:
                                             spellRow.activeFocus ? 2 : 0
-                                        border.color: Theme.accentText }
+                                        border.color: Theme.focusRing }
                             Text { anchors.left: parent.left
                                    anchors.leftMargin: 8
                                    anchors.verticalCenter: parent.verticalCenter
@@ -3404,8 +3404,8 @@ GlassWindow {
                             radius: Theme.radiusRow
                             color: extractArea.containsMouse
                                    ? Theme.hover : "transparent"
-                            border.width: activeFocus ? 2 : 0
-                            border.color: Theme.accentText
+                            border.width: activeFocus ? 1 : 0
+                            border.color: Theme.focusRing
                             activeFocusOnTab: true
                             function jump() {
                                 extractSheet.close()

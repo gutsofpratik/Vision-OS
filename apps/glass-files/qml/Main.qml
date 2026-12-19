@@ -231,8 +231,8 @@ GlassWindow {
         property string placeholder: qsTr("Search")
         implicitWidth: 200; implicitHeight: 32; radius: 16
         color: Theme.capsule
-        border.color: pillInput.activeFocus ? Theme.accentText : Theme.hairline
-        border.width: pillInput.activeFocus ? 2 : 1
+        border.color: pillInput.activeFocus ? Theme.focusRing : Theme.hairline
+        border.width: pillInput.activeFocus ? 1 : 1
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             name: "search"; width: 14; height: 14; color: Theme.muted }
@@ -268,8 +268,8 @@ GlassWindow {
                                     pillInput.forceActiveFocus() }
             Keys.onEnterPressed: { pillInput.text = ""
                                    pillInput.forceActiveFocus() }
-            border.width: clearBtn.activeFocus ? 2 : 0
-            border.color: Theme.accentText
+            border.width: clearBtn.activeFocus ? 1 : 0
+            border.color: Theme.focusRing
             color: clearArea.pressed ? Theme.selection
                  : clearArea.containsMouse ? Theme.capsuleHover
                                            : Theme.off
@@ -493,8 +493,8 @@ GlassWindow {
                              : crumbArea.containsMouse ? Theme.hover
                                                        : "transparent"
                         border.color: crumb.activeFocus
-                                      ? Theme.accentText : "transparent"
-                        border.width: crumb.activeFocus ? 2 : 0
+                                      ? Theme.focusRing : "transparent"
+                        border.width: crumb.activeFocus ? 1 : 0
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
                     Text { id: crumbText; anchors.left: parent.left
@@ -716,8 +716,8 @@ GlassWindow {
         signal accepted()
         implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
-        border.width: sfInput.activeFocus ? 2 : 1
-        border.color: sfInput.activeFocus ? Theme.accentText : Theme.hairline
+        border.width: sfInput.activeFocus ? 1 : 1
+        border.color: sfInput.activeFocus ? Theme.focusRing : Theme.hairline
         Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
         TextInput { id: sfInput; anchors.fill: parent
             anchors.leftMargin: 14; anchors.rightMargin: 14
@@ -1038,9 +1038,9 @@ GlassWindow {
                  : critArea.containsMouse ? Theme.capsuleHover
                                           : Theme.capsule
             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-            border.color: critBtn.activeFocus ? Theme.accentText
+            border.color: critBtn.activeFocus ? Theme.focusRing
                                               : Theme.hairline
-            border.width: critBtn.activeFocus ? 2 : 1
+            border.width: critBtn.activeFocus ? 1 : 1
             Text { id: critText; anchors.left: parent.left
                 anchors.leftMargin: 14
                 anchors.verticalCenter: parent.verticalCenter

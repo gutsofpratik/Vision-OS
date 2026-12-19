@@ -143,6 +143,14 @@ QtObject {
         // Dark 0.16 kills the chalk outline; light 0.22 keeps
         // the panel edge over pale bands. Shell mirror.
         : dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.22)
+    // Keyboard-focus indicator (Pratik Dec 19 VM verdict): NO
+    // blue outline anywhere -- selection is the quiet fill,
+    // focus is only this subtle neutral 1px edge where a
+    // keyboard user genuinely needs to see where they are.
+    // Increase Contrast strengthens it, never recolours it.
+    readonly property color focusRing: increaseContrast
+        ? (dark ? Qt.rgba(1, 1, 1, 0.75) : Qt.rgba(0, 0, 0, 0.65))
+        : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.30)
     readonly property color text: dark ? "white" : "#1c1c20"
     readonly property color muted: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))

@@ -491,7 +491,7 @@ Window {
                                     win.enteredIds[card.modelData.id] = true
                                 radius: Theme.radiusDock; color: Theme.card
                                 GlassEdge { anchors.fill: parent; radius: Theme.radiusDock }
-                                border.width: card.activeFocus ? 2 : 1
+                                border.width: card.activeFocus ? 1 : 1
                                 border.color: card.activeFocus
                                               ? Theme.focusRing
                                               : win.dragId === card.modelData.id
@@ -817,7 +817,7 @@ Window {
                                                   ? Theme.focusRing
                                                   : Theme.hairline
                                     border.width: removeBadge.activeFocus
-                                                  ? 2 : 1
+                                                  ? 1 : 1
                                     activeFocusOnTab:
                                         Theme.keyboardNavigation
                                     function activate() {

@@ -186,8 +186,8 @@ GlassWindow {
         signal clicked()
         width: Math.max(64, pillText.implicitWidth + 28)
         height: Theme.buttonH; radius: Theme.radiusButton
-        border.width: activeFocus && enabled ? 2 : 1
-        border.color: activeFocus && enabled ? Theme.accentText : Theme.separator
+        border.width: activeFocus && enabled ? 1 : 1
+        border.color: activeFocus && enabled ? Theme.focusRing : Theme.separator
         activeFocusOnTab: enabled
         Keys.onSpacePressed: if (enabled) clicked()
         Keys.onReturnPressed: if (enabled) clicked()
@@ -297,8 +297,8 @@ GlassWindow {
             Rectangle { width: parent.width; height: Theme.searchHeight; radius: Theme.radiusCapsule
                 color: Theme.dark ? Qt.rgba(1, 1, 1, 0.09)
                                   : Qt.rgba(0, 0, 0, 0.055)
-                border.width: query.activeFocus ? 2 : 1
-                border.color: query.activeFocus ? Theme.accentText : Theme.hairline
+                border.width: query.activeFocus ? 1 : 1
+                border.color: query.activeFocus ? Theme.focusRing : Theme.hairline
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassIcon { name: "search"; width: 14; height: 14
@@ -332,8 +332,8 @@ GlassWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 22; height: 22; radius: 11
                             color: clearArea.containsMouse ? Theme.hover : "transparent"
-                            border.width: activeFocus ? 2 : 0
-                            border.color: Theme.accentText
+                            border.width: activeFocus ? 1 : 0
+                            border.color: Theme.focusRing
                             activeFocusOnTab: visible
                             Keys.onSpacePressed: { query.text = ""
                                                    query.forceActiveFocus() }
@@ -629,7 +629,7 @@ GlassWindow {
                                     Keys.onSpacePressed: win.page = "categories"
                                     Keys.onReturnPressed: win.page = "categories"
                                     Keys.onEnterPressed: win.page = "categories"
-                                    border.width: heroBrowseBtn.activeFocus ? 2 : 0
+                                    border.width: heroBrowseBtn.activeFocus ? 1 : 0
                                     // White pill on the dark hero:
                                     // ring in the pill's own ink,
                                     // accentText lightens in dark
@@ -659,9 +659,9 @@ GlassWindow {
                                 Keys.onSpacePressed: win.openCategory("create", "Create")
                                 Keys.onReturnPressed: win.openCategory("create", "Create")
                                 Keys.onEnterPressed: win.openCategory("create", "Create")
-                                border.width: createCard.activeFocus ? 2 : 1
+                                border.width: createCard.activeFocus ? 1 : 1
                                 border.color: createCard.activeFocus
-                                              ? Theme.accentText : Theme.separator
+                                              ? Theme.focusRing : Theme.separator
                                 color: createArea.containsMouse ? Theme.hover
                                        : Theme.grouped
                                 Behavior on color { ColorAnimation {
@@ -711,9 +711,9 @@ GlassWindow {
                                 Keys.onSpacePressed: win.page = "compat"
                                 Keys.onReturnPressed: win.page = "compat"
                                 Keys.onEnterPressed: win.page = "compat"
-                                border.width: compatCard.activeFocus ? 2 : 1
+                                border.width: compatCard.activeFocus ? 1 : 1
                                 border.color: compatCard.activeFocus
-                                              ? Theme.accentText : Theme.separator
+                                              ? Theme.focusRing : Theme.separator
                                 color: compatArea.containsMouse ? Theme.hover
                                        : Theme.grouped
                                 Behavior on color { ColorAnimation {
@@ -819,8 +819,8 @@ GlassWindow {
                                 color: rowArea.pressed ? Theme.selection
                                        : (row.expanded || rowArea.containsMouse
                                           ? Theme.hover : "transparent")
-                                border.width: row.activeFocus ? 2 : 0
-                                border.color: Theme.accentText
+                                border.width: row.activeFocus ? 1 : 0
+                                border.color: Theme.focusRing
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.hoverMs } } }
                             activeFocusOnTab: true

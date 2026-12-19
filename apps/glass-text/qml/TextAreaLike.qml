@@ -41,8 +41,8 @@ Rectangle {
     function scrollToEnd() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
     color: Theme.contentGlass
     radius: Theme.radiusCard
-    border.width: area.activeFocus ? 2 : 1
-    border.color: area.activeFocus ? Theme.accentText : Theme.separator
+    border.width: area.activeFocus ? 1 : 1
+    border.color: area.activeFocus ? Theme.focusRing : Theme.separator
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
     clip: true

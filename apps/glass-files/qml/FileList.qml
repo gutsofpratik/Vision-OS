@@ -139,8 +139,8 @@ Item {
                          : headArea.containsMouse ? Theme.hover
                                                   : "transparent"
                     border.color: colHead.activeFocus
-                                  ? Theme.accentText : "transparent"
-                    border.width: colHead.activeFocus ? 2 : 0
+                                  ? Theme.focusRing : "transparent"
+                    border.width: colHead.activeFocus ? 1 : 0
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } } }
                 Accessible.role: Accessible.Button

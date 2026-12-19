@@ -745,8 +745,8 @@ GlassWindow {
         width: parent ? parent.width : 200; height: 28; radius: Theme.radiusRow
         color: unitRow.selected ? Theme.sidebarSelection
              : unitArea.containsMouse ? Theme.hover : "transparent"
-        border.color: unitRow.activeFocus ? Theme.accentText : "transparent"
-        border.width: unitRow.activeFocus ? 2 : 0
+        border.color: unitRow.activeFocus ? Theme.focusRing : "transparent"
+        border.width: unitRow.activeFocus ? 1 : 0
         activeFocusOnTab: true
         Keys.onSpacePressed: { unitRow.tapped()
                                convertInput.forceActiveFocus() }
@@ -796,8 +796,8 @@ GlassWindow {
         color: !cap.enabled ? Theme.disabledCapsule
              : cap.selected ? Theme.selection
              : capArea.containsMouse ? Theme.capsuleHover : Theme.capsule
-        border.color: cap.activeFocus ? Theme.accentText : Theme.hairline
-        border.width: cap.activeFocus ? 2 : 1
+        border.color: cap.activeFocus ? Theme.focusRing : Theme.hairline
+        border.width: cap.activeFocus ? 1 : 1
         activeFocusOnTab: cap.enabled
         Keys.onSpacePressed: cap.activate()
         Keys.onReturnPressed: cap.activate()
@@ -873,8 +873,8 @@ GlassWindow {
                 easing.type: Easing.OutCubic } }
             color: modeMenu.shown ? Theme.selection
                  : modeArea.containsMouse ? Theme.capsuleHover : Theme.capsule
-            border.color: modeBtn.activeFocus ? Theme.accentText : Theme.hairline
-            border.width: modeBtn.activeFocus ? 2 : 1
+            border.color: modeBtn.activeFocus ? Theme.focusRing : Theme.hairline
+            border.width: modeBtn.activeFocus ? 1 : 1
             activeFocusOnTab: true
             Keys.onSpacePressed: modeMenu.shown ? modeMenu.close()
                                                 : win.openMenu()
@@ -944,8 +944,8 @@ GlassWindow {
                                 width: tapeList.width; height: 52; radius: Theme.radiusRow
                                 color: tapeArea.containsMouse ? Theme.hover : "transparent"
                                 border.color: tapeRow.activeFocus
-                                              ? Theme.accentText : "transparent"
-                                border.width: tapeRow.activeFocus ? 2 : 0
+                                              ? Theme.focusRing : "transparent"
+                                border.width: tapeRow.activeFocus ? 1 : 0
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
                                 // Tab walks delegates, not
@@ -991,10 +991,10 @@ GlassWindow {
                                                    ? Theme.capsuleHover
                                                    : Theme.capsule
                                             border.color: tapeDelete.activeFocus
-                                                          ? Theme.accentText
+                                                          ? Theme.focusRing
                                                           : "transparent"
                                             border.width: tapeDelete.activeFocus
-                                                          ? 2 : 0
+                                                          ? 1 : 0
                                             visible: tapeArea.containsMouse
                                                      || tapeDelete.activeFocus
                                             objectName: "localFocus"
@@ -1161,10 +1161,10 @@ GlassWindow {
                                                     // Roving keyboard bit
                                                     // ring, only while the
                                                     // strip holds focus.
-                                                    border.color: Theme.accentText
+                                                    border.color: Theme.focusRing
                                                     border.width: bitStrip.activeFocus
                                                         && bitCell.bit === win.bitFocus
-                                                        ? 2 : 0
+                                                        ? 1 : 0
                                                     color: bitStrip.activeFocus
                                                            && bitCell.bit === win.bitFocus
                                                            ? Theme.selection
@@ -1275,9 +1275,9 @@ GlassWindow {
                             Rectangle { width: parent.width; height: 52; radius: Theme.radiusMedia
                                         color: Theme.contentGlass
                                         border.color: convertInput.activeFocus
-                                            ? Theme.accentText : Theme.separator
+                                            ? Theme.focusRing : Theme.separator
                                         border.width: convertInput.activeFocus
-                                            ? 2 : 1
+                                            ? 1 : 1
                                 TextInput { id: convertInput; anchors.fill: parent
                                             anchors.leftMargin: 14; anchors.rightMargin: 14
                                             verticalAlignment: TextInput.AlignVCenter; clip: true
@@ -1307,9 +1307,9 @@ GlassWindow {
                                 radius: 22; z: 3
                                 color: swapArea.containsMouse ? "#f08c00"
                                                                : "#ff9f0a"
-                                border.color: activeFocus ? Theme.accentText
+                                border.color: activeFocus ? Theme.focusRing
                                                           : Theme.hairline
-                                border.width: activeFocus ? 2 : 1
+                                border.width: activeFocus ? 1 : 1
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: swapArea.doSwap()
                                 Keys.onReturnPressed: swapArea.doSwap()
@@ -1382,9 +1382,9 @@ GlassWindow {
                                     radius: Theme.radiusCapsule
                                     color: Theme.capsule
                                     border.color: rateValueInput.activeFocus
-                                        ? Theme.accentText : Theme.separator
+                                        ? Theme.focusRing : Theme.separator
                                     border.width: rateValueInput.activeFocus
-                                        ? 2 : 1
+                                        ? 1 : 1
                             TextInput { id: rateValueInput; anchors.fill: parent
                                         anchors.leftMargin: 10
                                         anchors.rightMargin: 10
@@ -1400,9 +1400,9 @@ GlassWindow {
                                     radius: Theme.radiusCapsule
                                     color: Theme.capsule
                                     border.color: rateCodeInput.activeFocus
-                                        ? Theme.accentText : Theme.separator
+                                        ? Theme.focusRing : Theme.separator
                                     border.width: rateCodeInput.activeFocus
-                                        ? 2 : 1
+                                        ? 1 : 1
                             TextInput { id: rateCodeInput; anchors.fill: parent
                                         anchors.leftMargin: 10
                                         anchors.rightMargin: 10
@@ -1683,7 +1683,7 @@ GlassWindow {
                     (win.graphTraceX === null ? 0 : win.graphTraceX)
                         + win.graphDomain / 25))
                 Rectangle { anchors.fill: parent; color: "transparent"
-                            border.color: Theme.accentText; border.width: 2
+                            border.color: Theme.focusRing; border.width: 1
                             visible: graphCanvas.activeFocus
                                      && !win.graphExporting }
                 // Repaint when the note, angle mode or domain changes

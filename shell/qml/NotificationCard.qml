@@ -91,7 +91,7 @@ Rectangle {
     border.color: root.activeFocus
         ? (root.captionClassic ? Theme.accentInk : Theme.focusRing)
         : Theme.hairline
-    border.width: root.activeFocus ? 2 : 1
+    border.width: root.activeFocus ? 1 : 1
     // Liquid Glass card material (same tokens as GlassPanel):
     // top light falloff, inner glow, fading specular/bottom rims.
     // Classic/Transparent caption styles and Reduce Transparency

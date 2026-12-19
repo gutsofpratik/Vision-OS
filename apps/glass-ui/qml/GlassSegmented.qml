@@ -375,8 +375,8 @@ Rectangle {
         visible: seg.activeFocus && seg.enabled
         radius: Theme.radiusCapsule + 3
         color: "transparent"
-        border.width: 2
-        border.color: Theme.accentText
+        border.width: 1
+        border.color: Theme.focusRing
     }
 
     MouseArea {

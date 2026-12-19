@@ -380,7 +380,7 @@ GlassWindow {
                                        searchInput.forceActiveFocus() }
                 border.color: searchInput.activeFocus
                               || searchCapsule.activeFocus
-                              ? Theme.accentText : Theme.hairline
+                              ? Theme.focusRing : Theme.hairline
                 Behavior on width { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
                 MouseArea { id: searchArea; anchors.fill: parent; hoverEnabled: true
@@ -758,8 +758,8 @@ GlassWindow {
                              : hcellArea.containsMouse ? Theme.hover
                                                        : "transparent"
                         border.color: hcell.activeFocus
-                                      ? Theme.accentText : "transparent"
-                        border.width: hcell.activeFocus ? 2 : 0
+                                      ? Theme.focusRing : "transparent"
+                        border.width: hcell.activeFocus ? 1 : 0
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
                     width: win.columnWidth(hcell.modelData, header.width)
@@ -918,7 +918,7 @@ GlassWindow {
 
     Rectangle { anchors.fill: table; radius: Theme.radiusChip
                 color: "transparent"
-                border.color: Theme.accentText; border.width: 2
+                border.color: Theme.focusRing; border.width: 1
                 visible: table.activeFocus; z: 2 }
     // ---- Bottom centred stats card ----------------------------------
     // Left: first three figures (CPU: System / User / Idle).
@@ -1195,7 +1195,7 @@ GlassWindow {
                 }
             Rectangle { anchors.fill: parent; radius: Theme.radiusChip
                         color: "transparent"
-                        border.width: 2; border.color: Theme.accentText
+                        border.width: 1; border.color: Theme.focusRing
                         visible: detailStrip.activeFocus }
             }
         }

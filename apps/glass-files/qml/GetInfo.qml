@@ -93,8 +93,8 @@ GlassPanel {
                                          : Theme.capsule
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } }
-                    border.width: permChip.activeFocus ? 2 : 1
-                    border.color: permChip.activeFocus ? Theme.accentText
+                    border.width: permChip.activeFocus ? 1 : 1
+                    border.color: permChip.activeFocus ? Theme.focusRing
                                   : permChip.on ? Theme.accentText
                                                 : Theme.hairline
                     Text { id: permText; anchors.centerIn: parent
@@ -179,8 +179,8 @@ GlassPanel {
                                                    : Theme.capsule
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } }
-                    border.width: aclChip.activeFocus ? 2 : 1
-                    border.color: aclChip.activeFocus ? Theme.accentText
+                    border.width: aclChip.activeFocus ? 1 : 1
+                    border.color: aclChip.activeFocus ? Theme.focusRing
                                   : aclChip.on ? Theme.accentText
                                                : Theme.hairline
                     Text { id: aclText; anchors.centerIn: parent
@@ -341,8 +341,8 @@ GlassPanel {
                                  ? Theme.capsuleHover : Theme.capsule
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } }
-                        border.width: kindChip.activeFocus ? 2 : 1
-                        border.color: kindChip.activeFocus ? Theme.accentText
+                        border.width: kindChip.activeFocus ? 1 : 1
+                        border.color: kindChip.activeFocus ? Theme.focusRing
                                       : kindChip.on ? Theme.accentText
                                                   : Theme.hairline
                         Text { id: kindText; anchors.centerIn: parent
@@ -487,8 +487,8 @@ GlassPanel {
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } }
                         border.color: chip.activeFocus
-                                      ? Theme.accentText : Theme.hairline
-                        border.width: chip.activeFocus ? 2 : 1
+                                      ? Theme.focusRing : Theme.hairline
+                        border.width: chip.activeFocus ? 1 : 1
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Remove tag %1")
                                               .arg(chip.modelData)
@@ -530,12 +530,12 @@ GlassPanel {
                                       ? 0 : Theme.hoverMs
                             easing.type: Easing.OutCubic } }
                         color: dots.tagColor(preset.modelData)
-                        border.color: preset.activeFocus ? Theme.accentText
+                        border.color: preset.activeFocus ? Theme.focusRing
                             : root.currentTags.indexOf(preset.modelData) >= 0
                                       ? Theme.text : Theme.hairline
                         border.width: preset.activeFocus
                             || root.currentTags.indexOf(preset.modelData) >= 0
-                            ? 2 : 1
+                            ? 1 : 1
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: qsTr("%1 tag").arg(preset.modelData)
                         Accessible.checked:

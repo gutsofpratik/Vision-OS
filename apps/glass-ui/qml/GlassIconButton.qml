@@ -30,10 +30,9 @@ Rectangle {
     color: !root.enabled ? (root.selected ? Theme.disabledCapsule : "transparent")
          : root.selected ? Theme.selection
          : (area.containsMouse ? Theme.hover : "transparent")
-    // accentText, not raw accent: a pale-yellow accent ring
-    // vanishes on the light body (Theme walks it to >=4.6:1).
-    border.color: root._focused ? Theme.accentText : "transparent"
-    border.width: root._focused ? 2 : 0
+    // Subtle neutral focus edge (no blue outline).
+    border.color: root._focused ? Theme.focusRing : "transparent"
+    border.width: root._focused ? 1 : 0
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs

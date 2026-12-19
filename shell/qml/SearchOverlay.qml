@@ -957,7 +957,7 @@ Window {
                             ? (chip.active ? "white"
                                            : Theme.focusRing)
                             : Theme.hairline
-                        border.width: chip.activeFocus ? 2 : 1
+                        border.width: chip.activeFocus ? 1 : 1
                         activeFocusOnTab: Theme.keyboardNavigation
                         function activate() {
                             // Keep the typed term across modes.

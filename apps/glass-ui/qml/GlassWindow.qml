@@ -649,8 +649,8 @@ Window {
                     Rectangle { anchors.fill: parent; anchors.margins: -1
                                 visible: parent.activeFocus && on
                                 radius: 9; color: "transparent"
-                                border.width: 2
-                                border.color: Theme.accentText }
+                                border.width: 1
+                                border.color: Theme.focusRing }
                     GlassIcon { x: (28 - 17) / 2; y: (24 - 17) / 2
                                 width: 17; height: 17
                                 name: _icon

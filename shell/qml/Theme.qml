@@ -76,9 +76,15 @@ QtObject {
     property string pointerColour: "Accent"
     property string captionStyle: "Default"
     property bool mouseSwipePages: true
+    // No blue outline (Pratik Dec 19): default focus edge is a
+    // subtle neutral 1px; only an explicit White/Black pointer
+    // colour choice recolours it.
     readonly property color focusRing:
         pointerColour === "White" ? "#ffffff"
-        : pointerColour === "Black" ? "#000000" : accent
+        : pointerColour === "Black" ? "#000000"
+        : increaseContrast
+          ? (light ? Qt.rgba(0, 0, 0, 0.65) : Qt.rgba(1, 1, 1, 0.75))
+          : light ? Qt.rgba(0, 0, 0, 0.30) : Qt.rgba(1, 1, 1, 0.38)
     // Colour-blindness simulation matrices (protan/deutan/tritan
     // approximations), blended by intensity so the slider is a
     // real 0..1 mix, not an on/off in disguise.
@@ -468,7 +474,7 @@ QtObject {
     readonly property real dockIndicatorOpacity: 0.85
     readonly property real knobShadowOpacity: 0.55
     // Keyboard focus ring weight (CC transport / Widgets grip).
-    readonly property int focusBorderWidth: 2
+    readonly property int focusBorderWidth: 1
     // Launcher fallback icon plate corner (72px plate).
     readonly property int radiusLauncherPlate: 17
     // Per-rect refraction tracking: panels spring scale/translate

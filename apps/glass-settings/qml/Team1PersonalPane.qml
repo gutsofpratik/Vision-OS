@@ -279,8 +279,8 @@ Flickable {
              : pkArea.pressed ? Theme.selection
              : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
-        border.width: pk.activeFocus ? 2 : 1
-        border.color: pk.activeFocus ? Theme.accentText : Theme.hairline
+        border.width: pk.activeFocus ? 1 : 1
+        border.color: pk.activeFocus ? Theme.focusRing : Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
             ColorAnimation { duration: Theme.fadeMs } }
@@ -450,8 +450,8 @@ Flickable {
                     color: rwArea.pressed ? Theme.selection
                          : rwArea.containsMouse ? Theme.hover
                                                 : "transparent"
-                    border.width: rw.activeFocus ? 2 : 0
-                    border.color: Theme.accentText
+                    border.width: rw.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
         function realValue(k) {
@@ -991,9 +991,9 @@ Flickable {
                     ? rw.getPref(rw.def) : false }
                 color: val ? Theme.accent
                        : activeFocus ? Theme.hover : "transparent"
-                border.color: activeFocus || val ? Theme.accentText
+                border.color: activeFocus || val ? Theme.focusRing
                                                  : Theme.hairline
-                border.width: activeFocus ? 2 : 1
+                border.width: activeFocus ? 1 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
                     width: 12; height: 12; color: Theme.accentInk
@@ -1250,7 +1250,7 @@ Flickable {
                 Rectangle { width: 232; height: 30; radius: 15
                     color: Theme.capsule; border.width: 1
                     border.color: manualDateInput.activeFocus
-                                  ? Theme.accentText : Theme.hairline
+                                  ? Theme.focusRing : Theme.hairline
                     TextInput { id: manualDateInput
                         anchors.fill: parent
                         anchors.leftMargin: 12
@@ -1353,7 +1353,7 @@ Flickable {
                                       : tile.selected ? 2 : 1
                         border.color: tileRect.activeFocus
                                       || tile.selected
-                                      ? Theme.accentText
+                                      ? Theme.focusRing
                                       : tileArea.containsMouse
                                       ? Theme.muted : Theme.hairline
                         Behavior on border.color {
@@ -1406,7 +1406,7 @@ Flickable {
                                   : parent.parent.selected ? 2 : 1
                     border.color: customTileRect.activeFocus
                                   || parent.parent.selected
-                                  ? Theme.accentText
+                                  ? Theme.focusRing
                                   : customTileArea.containsMouse
                                   ? Theme.muted : Theme.hairline
                     Behavior on border.color {
@@ -1429,10 +1429,10 @@ Flickable {
                 Behavior on color { ColorAnimation {
                     duration: Theme.fadeMs } }
                 border.color: chooseTileRect.activeFocus
-                              ? Theme.accentText
+                              ? Theme.focusRing
                               : chooseTileArea.containsMouse
                               ? Theme.muted : Theme.hairline
-                border.width: chooseTileRect.activeFocus ? 3 : 1
+                border.width: chooseTileRect.activeFocus ? 1 : 1
                 activeFocusOnTab: true
                 Keys.onSpacePressed: chooseTileRect.pick()
                 Keys.onReturnPressed: chooseTileRect.pick()
@@ -1680,7 +1680,7 @@ Flickable {
                                    ? Theme.hover : "transparent"
                             border.width:
                                 moreInfoText.activeFocus ? 2 : 0
-                            border.color: Theme.accentText
+                            border.color: Theme.focusRing
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } } }
                         MouseArea { id: moreInfoArea
@@ -1725,7 +1725,7 @@ Flickable {
                                 color: "transparent"
                                 border.width:
                                     autoInfoBtn.activeFocus ? 2 : 0
-                                border.color: Theme.accentText
+                                border.color: Theme.focusRing
                                 anchors.verticalCenter: parent.verticalCenter
                         activeFocusOnTab: true
                         Keys.onSpacePressed: autoInfoBtn.toggle()
@@ -1785,8 +1785,8 @@ Flickable {
                         anchors.margins: -6; radius: Theme.radiusRow
                         color: licenceArea.containsMouse
                                ? Theme.hover : "transparent"
-                        border.width: licenceText.activeFocus ? 2 : 0
-                        border.color: Theme.accentText
+                        border.width: licenceText.activeFocus ? 1 : 0
+                        border.color: Theme.focusRing
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } } }
                     MouseArea { id: licenceArea; anchors.fill: parent
@@ -1894,9 +1894,9 @@ Flickable {
                                     // ring (text colour) or vice versa.
                                     border.width: sw.activeFocus ? 3
                                         : Theme.accent === sw.modelData
-                                        ? 2 : 1
+                                        ? 1 : 1
                                     border.color: sw.activeFocus
-                                        ? Theme.accentText
+                                        ? Theme.focusRing
                                         : Theme.accent === sw.modelData
                                         ? Theme.text : Theme.hairline
                                     activeFocusOnTab: true
@@ -2469,7 +2469,7 @@ Flickable {
                                        ? Theme.hover : "transparent"
                                 border.width:
                                     appRow.activeFocus ? 2 : 0
-                                border.color: Theme.accentText
+                                border.color: Theme.focusRing
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
                             Rectangle { width: 30; height: 30; radius: 8
@@ -2798,9 +2798,9 @@ Flickable {
                         color: helpArea.pressed ? Theme.selection
                              : helpArea.containsMouse ? Theme.capsuleHover
                                                       : Theme.capsule
-                        border.color: helpBtn.activeFocus ? Theme.accentText
+                        border.color: helpBtn.activeFocus ? Theme.focusRing
                                                           : Theme.hairline
-                        border.width: helpBtn.activeFocus ? 2 : 1
+                        border.width: helpBtn.activeFocus ? 1 : 1
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
                 activeFocusOnTab: true

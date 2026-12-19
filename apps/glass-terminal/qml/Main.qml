@@ -466,7 +466,7 @@ GlassWindow {
         property color fg: "#eef1f8" // capsule navy; panels pass panelText
         signal clicked()
         width: 30; height: 26; radius: 13
-        border.width: activeFocus && btn.enabled ? 2 : 0
+        border.width: activeFocus && btn.enabled ? 1 : 0
         border.color: win.profileAccent
         activeFocusOnTab: btn.enabled
         Keys.onSpacePressed: if (btn.enabled) btn.clicked()
@@ -927,7 +927,7 @@ GlassWindow {
                                  ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
                                           win.profileAccent.b, 0.20)
                                  : win.capsuleChip
-                        border.width: tabPill.activeFocus ? 2 : 1
+                        border.width: tabPill.activeFocus ? 1 : 1
                         border.color: tabPill.activeFocus ? win.profileAccent
                                : tabPill.index === win.current
                                ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
@@ -979,7 +979,7 @@ GlassWindow {
                                               ? Qt.rgba(0, 0, 0, 0.10)
                                               : Qt.rgba(1, 1, 1, 0.16))
                                            : "transparent"
-                                    border.width: activeFocus ? 2 : 0
+                                    border.width: activeFocus ? 1 : 0
                                     border.color: win.profileAccent
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed:
@@ -1158,7 +1158,7 @@ GlassWindow {
                                font.family: Theme.font; font.pixelSize: Theme.callout
                                font.weight: chip.chosen
                                    ? Font.DemiBold : Font.Normal }
-                        border.width: chip.activeFocus ? 2 : 1
+                        border.width: chip.activeFocus ? 1 : 1
                         activeFocusOnTab: true
                         Keys.onSpacePressed: win.setProfile(chip.modelData.id)
                         Keys.onReturnPressed: win.setProfile(chip.modelData.id)
@@ -1209,7 +1209,7 @@ GlassWindow {
                                    : win.panelChip
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
-                            border.width: activeFocus ? 2 : 1
+                            border.width: activeFocus ? 1 : 1
                             border.color: activeFocus ? win.profileAccent
                                                       : win.panelHairline
                             activeFocusOnTab: true
@@ -1273,7 +1273,7 @@ GlassWindow {
                                   : win.panelChip)
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
-                        border.width: curChip.activeFocus ? 2 : 1
+                        border.width: curChip.activeFocus ? 1 : 1
                         border.color: curChip.activeFocus ? win.profileAccent
                                : curChip.chosen
                                ? win.profileAccent : win.panelHairline

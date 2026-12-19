@@ -116,8 +116,8 @@ Rectangle {
         width: toggle.width + 6; height: toggle.height + 6
         radius: Math.max(0, toggle.height + 6) / 2
         color: "transparent"
-        border.width: 2
-        border.color: Theme.accentText
+        border.width: 1
+        border.color: Theme.focusRing
     }
 
     function _commit(value) {

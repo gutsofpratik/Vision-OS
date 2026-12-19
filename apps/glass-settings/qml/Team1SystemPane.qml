@@ -245,8 +245,8 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
              : pkArea.pressed ? Theme.selection
              : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
-        border.width: pk.activeFocus ? 2 : 1
-        border.color: pk.activeFocus ? Theme.accentText : Theme.hairline
+        border.width: pk.activeFocus ? 1 : 1
+        border.color: pk.activeFocus ? Theme.focusRing : Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
             ColorAnimation { duration: Theme.fadeMs } }
@@ -336,8 +336,8 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     color: rwArea.pressed ? Theme.selection
                          : rwArea.containsMouse ? Theme.hover
                                                 : "transparent"
-                    border.width: rw.activeFocus ? 2 : 0
-                    border.color: Theme.accentText
+                    border.width: rw.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
         // Rows the shell consumes live in the shared store
@@ -681,7 +681,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.capsule; border.width: 1
                 border.color: lockMsgInput.activeFocus
-                              ? Theme.accentText : Theme.hairline
+                              ? Theme.focusRing : Theme.hairline
                 TextInput { id: lockMsgInput
                     anchors.fill: parent
                     anchors.leftMargin: 12; anchors.rightMargin: 12
@@ -802,9 +802,9 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     ? rw.getPref(rw.def) : false }
                 color: val ? Theme.accent
                        : activeFocus ? Theme.hover : "transparent"
-                border.color: activeFocus || val ? Theme.accentText
+                border.color: activeFocus || val ? Theme.focusRing
                                                  : Theme.hairline
-                border.width: activeFocus ? 2 : 1
+                border.width: activeFocus ? 1 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
                     width: 12; height: 12; color: Theme.accentInk
@@ -999,7 +999,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                                : "transparent"
                                         border.width:
                                             dev.activeFocus ? 2 : 0
-                                        border.color: Theme.accentText
+                                        border.color: Theme.focusRing
                                         Behavior on color {
                                             ColorAnimation {
                                                 duration:
@@ -1164,8 +1164,8 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                 color: fmArea.pressed ? Theme.capsuleHover
                                        : fmArea.containsMouse ? Theme.hover
                                        : "transparent"
-                                border.width: fm.activeFocus ? 2 : 0
-                                border.color: Theme.accentText
+                                border.width: fm.activeFocus ? 1 : 0
+                                border.color: Theme.focusRing
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
                             Column { anchors.left: parent.left
@@ -1214,7 +1214,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                     anchors.verticalCenter: parent.verticalCenter
                     color: Theme.capsule; border.width: 1
                     border.color: newFocusName.activeFocus
-                                  ? Theme.accentText : Theme.hairline
+                                  ? Theme.focusRing : Theme.hairline
                     Behavior on border.color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     TextInput { id: newFocusName; anchors.fill: parent
@@ -1262,7 +1262,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                         radius: Theme.radiusRow
                         color: Theme.capsule; border.width: 1
                         border.color: allowedInput.activeFocus
-                                      ? Theme.accentText : Theme.hairline
+                                      ? Theme.focusRing : Theme.hairline
                         Behavior on border.color { ColorAnimation {
                             duration: Theme.fadeMs } }
                         TextInput { id: allowedInput
@@ -1304,7 +1304,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                         radius: Theme.radiusRow
                         color: Theme.capsule; border.width: 1
                         border.color: peopleInput.activeFocus
-                                      ? Theme.accentText : Theme.hairline
+                                      ? Theme.focusRing : Theme.hairline
                         TextInput { id: peopleInput
                             anchors.fill: parent
                             anchors.leftMargin: 12
@@ -1341,7 +1341,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                         radius: Theme.radiusRow
                         color: Theme.capsule; border.width: 1
                         border.color: filterInput.activeFocus
-                                      ? Theme.accentText : Theme.hairline
+                                      ? Theme.focusRing : Theme.hairline
                         TextInput { id: filterInput
                             anchors.fill: parent
                             anchors.leftMargin: 12
@@ -1396,7 +1396,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                         radius: Theme.radiusRow
                         color: Theme.capsule; border.width: 1
                         border.color: commAppsInput.activeFocus
-                                      ? Theme.accentText
+                                      ? Theme.focusRing
                                       : Theme.hairline
                         Behavior on border.color { ColorAnimation {
                             duration: Theme.fadeMs } }
@@ -1634,7 +1634,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                font.pixelSize: Theme.fontSize }
         Rectangle { width: 232; height: 30; radius: 15
             color: Theme.capsule; border.width: 1
-            border.color: pfInput.activeFocus ? Theme.accentText
+            border.color: pfInput.activeFocus ? Theme.focusRing
                                               : Theme.hairline
             TextInput { id: pfInput; anchors.fill: parent
                 anchors.leftMargin: 12; anchors.rightMargin: 12
@@ -1741,7 +1741,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                            font.pixelSize: Theme.fontSize }
                     Rectangle { width: 232; height: 30; radius: 15
                         color: Theme.capsule; border.width: 1
-                        border.color: auName.activeFocus ? Theme.accentText
+                        border.color: auName.activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                         opacity: 1
                         TextInput { id: auName; anchors.fill: parent
@@ -1767,7 +1767,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                            font.pixelSize: Theme.fontSize }
                     Rectangle { width: 232; height: 30; radius: 15
                         color: Theme.capsule; border.width: 1
-                        border.color: auAcct.activeFocus ? Theme.accentText
+                        border.color: auAcct.activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                         opacity: 1
                         TextInput { id: auAcct; anchors.fill: parent
@@ -1793,7 +1793,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                            font.pixelSize: Theme.fontSize }
                     Rectangle { width: 232; height: 30; radius: 15
                         color: Theme.capsule; border.width: 1
-                        border.color: auPw.activeFocus ? Theme.accentText
+                        border.color: auPw.activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                         opacity: 1
                         TextInput { id: auPw; anchors.fill: parent
@@ -1819,7 +1819,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                            font.pixelSize: Theme.fontSize }
                     Rectangle { width: 232; height: 30; radius: 15
                         color: Theme.capsule; border.width: 1
-                        border.color: auPw2.activeFocus ? Theme.accentText
+                        border.color: auPw2.activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                         opacity: 1
                         TextInput { id: auPw2; anchors.fill: parent
@@ -1869,7 +1869,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                            font.pixelSize: Theme.fontSize }
                     Rectangle { width: 232; height: 30; radius: 15
                         color: Theme.capsule; border.width: 1
-                        border.color: cpNew.activeFocus ? Theme.accentText
+                        border.color: cpNew.activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                         opacity: 1
                         TextInput { id: cpNew; anchors.fill: parent
@@ -1895,7 +1895,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                            font.pixelSize: Theme.fontSize }
                     Rectangle { width: 232; height: 30; radius: 15
                         color: Theme.capsule; border.width: 1
-                        border.color: cpNew2.activeFocus ? Theme.accentText
+                        border.color: cpNew2.activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                         opacity: 1
                         TextInput { id: cpNew2; anchors.fill: parent

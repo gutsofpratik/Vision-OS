@@ -4,7 +4,7 @@ import QtQuick
 // Disabled (mac grammar): prominent fills desaturate to grey and the
 // label drops to Theme.disabledText — never a blanket opacity fade,
 // which washed the label to ~2:1 against the window body.
-// Keyboard-focusable (Tab) with accent focus ring; Space/Return activate.
+// Keyboard-focusable (Tab) with subtle neutral focus edge; Space/Return activate.
 // Press feedback is a 0.97 scale (80ms) + instant slight dim, interruptible
 // (Behavior retargets mid-flight); Reduce Motion removes the scale.
 // Original component, no Apple/Microsoft assets.
@@ -31,8 +31,8 @@ Rectangle {
          : root.danger ? Theme.dangerFill
          : root.primary ? Theme.accentFill
          : (area.containsMouse ? Theme.capsuleHover : Theme.capsule)
-    border.color: root._focused ? Theme.accentText : Theme.hairline
-    border.width: root._focused ? 2 : 1
+    border.color: root._focused ? Theme.focusRing : Theme.hairline
+    border.width: root._focused ? 1 : 1
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs

@@ -224,8 +224,8 @@ Flickable {
              : pkArea.pressed ? Theme.selection
              : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
-        border.width: pk.activeFocus ? 2 : 1
-        border.color: pk.activeFocus ? Theme.accentText : Theme.hairline
+        border.width: pk.activeFocus ? 1 : 1
+        border.color: pk.activeFocus ? Theme.focusRing : Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
             ColorAnimation { duration: Theme.fadeMs } }
@@ -324,8 +324,8 @@ Flickable {
                     color: rwArea.pressed ? Theme.selection
                          : rwArea.containsMouse ? Theme.hover
                                                 : "transparent"
-                    border.width: rw.activeFocus ? 2 : 0
-                    border.color: Theme.accentText
+                    border.width: rw.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
         // Prefix families live in the shared customize/* store so
@@ -693,9 +693,9 @@ Flickable {
                     ? rw.getPref(rw.def) : false }
                 color: val ? Theme.accent
                        : activeFocus ? Theme.hover : "transparent"
-                border.color: activeFocus || val ? Theme.accentText
+                border.color: activeFocus || val ? Theme.focusRing
                                                  : Theme.hairline
-                border.width: activeFocus ? 2 : 1
+                border.width: activeFocus ? 1 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 GlassIcon { anchors.centerIn: parent; name: "check"
                     width: 12; height: 12; color: Theme.accentInk
@@ -712,7 +712,7 @@ Flickable {
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.capsule; border.width: 1
                 border.color: formInput.activeFocus
-                              ? Theme.accentText : Theme.hairline
+                              ? Theme.focusRing : Theme.hairline
                 TextInput { id: formInput
                     anchors.fill: parent
                     anchors.leftMargin: 12; anchors.rightMargin: 12
@@ -1182,8 +1182,8 @@ Flickable {
                                        : prnArea.containsMouse
                                        && !prn.modelData.isDefault
                                        ? Theme.hover : "transparent"
-                                border.width: prn.activeFocus ? 2 : 0
-                                border.color: Theme.accentText
+                                border.width: prn.activeFocus ? 1 : 0
+                                border.color: Theme.focusRing
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
                             Column { anchors.left: parent.left

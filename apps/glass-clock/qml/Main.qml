@@ -819,7 +819,7 @@ GlassWindow {
                                                 ? Theme.text : Theme.hairline
                                             border.width:
                                                 meetingChip.activeFocus
-                                                ? 2 : 1
+                                                ? 1 : 1
                                             Text { id: meetingChipText
                                                 anchors.centerIn: parent
                                                 text: meetingChip.modelData.city
@@ -998,8 +998,8 @@ GlassWindow {
                             Keys.onReturnPressed: if (!suggRow.modelData.added) suggArea.clicked(null)
                             Keys.onEnterPressed: if (!suggRow.modelData.added) suggArea.clicked(null)
                             border.color: suggRow.activeFocus
-                                          ? Theme.accentText : "transparent"
-                            border.width: suggRow.activeFocus ? 2 : 0
+                                          ? Theme.focusRing : "transparent"
+                            border.width: suggRow.activeFocus ? 1 : 0
                             color: suggArea.pressed && !modelData.added
                                    ? Theme.selection
                                    : suggArea.containsMouse
@@ -1135,7 +1135,7 @@ GlassWindow {
                                 // focus ring was invisible on it.
                                 border.color: sleepDayChip.activeFocus
                                               ? Theme.text : Theme.hairline
-                                border.width: sleepDayChip.activeFocus ? 2 : 1
+                                border.width: sleepDayChip.activeFocus ? 1 : 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayShort[parent.index]
                                        color: win.sleepDayOn(parent.index)
@@ -1199,7 +1199,7 @@ GlassWindow {
                                     duration: Theme.fadeMs } }
                                 border.color: sleepEditChip.activeFocus
                                               ? Theme.text : Theme.hairline
-                                border.width: sleepEditChip.activeFocus ? 2 : 1
+                                border.width: sleepEditChip.activeFocus ? 1 : 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayNames[parent.index]
                                        color: win.sleepEditDay === parent.day
@@ -1426,7 +1426,7 @@ GlassWindow {
                                     duration: Theme.fadeMs } }
                                 border.color: editDayChip.activeFocus
                                               ? Theme.text : Theme.hairline
-                                border.width: editDayChip.activeFocus ? 2 : 1
+                                border.width: editDayChip.activeFocus ? 1 : 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayShort[parent.index]
                                        color: win.editDays[parent.index]
@@ -1613,8 +1613,8 @@ GlassWindow {
                         Keys.onReturnPressed: alarmSoundPop.openAt(alarmSoundBtn)
                         Keys.onEnterPressed: alarmSoundPop.openAt(alarmSoundBtn)
                         border.color: alarmSoundBtn.activeFocus
-                                      ? Theme.accentText : Theme.hairline
-                        border.width: alarmSoundBtn.activeFocus ? 2 : 1
+                                      ? Theme.focusRing : Theme.hairline
+                        border.width: alarmSoundBtn.activeFocus ? 1 : 1
                         color: alarmSoundArea.pressed ? Theme.selection
                              : alarmSoundArea.containsMouse
                                ? Theme.capsuleHover : Theme.capsule
@@ -1779,8 +1779,8 @@ GlassWindow {
                                    : lapArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             border.color: lapBtn.activeFocus
-                                          ? Theme.accentText : Theme.hairline
-                            border.width: lapBtn.activeFocus ? 2 : 1
+                                          ? Theme.focusRing : Theme.hairline
+                            border.width: lapBtn.activeFocus ? 1 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent
@@ -1805,7 +1805,7 @@ GlassWindow {
                             Keys.onReturnPressed: win.toggleStopwatch()
                             Keys.onEnterPressed: win.toggleStopwatch()
                             border.color: "white"
-                            border.width: swBtn.activeFocus ? 2 : 0
+                            border.width: swBtn.activeFocus ? 1 : 0
                             readonly property color base:
                                 win.swRunning ? "#c62f35" : win.startGreen
                             color: swArea.pressed ? Qt.darker(base, 1.25)
@@ -1955,8 +1955,8 @@ GlassWindow {
                             Keys.onReturnPressed: soundPop.openAt(soundBtn)
                             Keys.onEnterPressed: soundPop.openAt(soundBtn)
                             border.color: soundBtn.activeFocus
-                                          ? Theme.accentText : Theme.hairline
-                            border.width: soundBtn.activeFocus ? 2 : 1
+                                          ? Theme.focusRing : Theme.hairline
+                            border.width: soundBtn.activeFocus ? 1 : 1
                             color: soundArea.pressed ? Theme.selection
                                  : soundArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
@@ -2007,7 +2007,7 @@ GlassWindow {
                                       || win.timerTotal
                                          === presetChip.modelData * 60
                                       ? Theme.accentText : Theme.hairline
-                        border.width: presetChip.activeFocus ? 2 : 1
+                        border.width: presetChip.activeFocus ? 1 : 1
                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                         Text { anchors.centerIn: parent
                                text: presetChip.modelData < 60 ? qsTr("%1 min").arg(presetChip.modelData)
@@ -2093,8 +2093,8 @@ GlassWindow {
                                    : recentArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             border.color: recentChip.activeFocus
-                                          ? Theme.accentText : Theme.hairline
-                            border.width: recentChip.activeFocus ? 2 : 1
+                                          ? Theme.focusRing : Theme.hairline
+                            border.width: recentChip.activeFocus ? 1 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                             Text { id: recentText
@@ -2165,8 +2165,8 @@ GlassWindow {
                                    : cancelArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             border.color: cancelBtn.activeFocus
-                                          ? Theme.accentText : Theme.hairline
-                            border.width: cancelBtn.activeFocus ? 2 : 1
+                                          ? Theme.focusRing : Theme.hairline
+                            border.width: cancelBtn.activeFocus ? 1 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent; text: qsTr("Cancel")
@@ -2196,7 +2196,7 @@ GlassWindow {
                             Keys.onEnterPressed: win.startOrPauseTimer()
                             border.color: win.timerRunning
                                           ? "#1c1c20" : "white"
-                            border.width: timerBtn.activeFocus ? 2 : 0
+                            border.width: timerBtn.activeFocus ? 1 : 0
                             readonly property color base:
                                 win.timerRunning ? "#ff9f0a" : win.startGreen
                             color: timerArea.pressed ? Qt.darker(base, 1.25)
@@ -2231,8 +2231,8 @@ GlassWindow {
                     Keys.onReturnPressed: alarmSndArea.clicked(null)
                     Keys.onEnterPressed: alarmSndArea.clicked(null)
                     border.color: alarmSndOpt.activeFocus
-                                  ? Theme.accentText : "transparent"
-                    border.width: alarmSndOpt.activeFocus ? 2 : 0
+                                  ? Theme.focusRing : "transparent"
+                    border.width: alarmSndOpt.activeFocus ? 1 : 0
                     color: alarmSndArea.pressed ? Theme.selection
                          : alarmSndArea.containsMouse ? Theme.hover
                                                       : "transparent"
@@ -2270,8 +2270,8 @@ GlassWindow {
                     Keys.onReturnPressed: sndArea.clicked(null)
                     Keys.onEnterPressed: sndArea.clicked(null)
                     border.color: sndOpt.activeFocus
-                                  ? Theme.accentText : "transparent"
-                    border.width: sndOpt.activeFocus ? 2 : 0
+                                  ? Theme.focusRing : "transparent"
+                    border.width: sndOpt.activeFocus ? 1 : 0
                     color: sndArea.pressed ? Theme.selection
                          : sndArea.containsMouse ? Theme.hover
                                                  : "transparent"

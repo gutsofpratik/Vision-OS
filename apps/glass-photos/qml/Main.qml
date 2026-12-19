@@ -713,8 +713,8 @@ GlassWindow {
         signal clicked()
         objectName: "localFocus"
         width: 34; height: 28; radius: 14
-        border.color: btn.activeFocus ? Theme.accentText : "transparent"
-        border.width: btn.activeFocus ? 2 : 0
+        border.color: btn.activeFocus ? Theme.focusRing : "transparent"
+        border.width: btn.activeFocus ? 1 : 0
         activeFocusOnTab: btn.btnEnabled
         Keys.onSpacePressed: if (btn.btnEnabled) btn.clicked()
         Keys.onReturnPressed: if (btn.btnEnabled) btn.clicked()
@@ -780,8 +780,8 @@ GlassWindow {
         signal clicked()
         objectName: "localFocus"
         width: parent ? parent.width : 184; height: 30; radius: 9
-        border.color: sideRow.activeFocus ? Theme.accentText : "transparent"
-        border.width: sideRow.activeFocus ? 2 : 0
+        border.color: sideRow.activeFocus ? Theme.focusRing : "transparent"
+        border.width: sideRow.activeFocus ? 1 : 0
         activeFocusOnTab: true
         Keys.onSpacePressed: sideRow.clicked()
         Keys.onReturnPressed: sideRow.clicked()
@@ -862,7 +862,7 @@ GlassWindow {
         readonly property bool focused: pillInput.activeFocus
         implicitWidth: 200; implicitHeight: 32; radius: 16
         color: Theme.capsule
-        border.color: pillInput.activeFocus ? Theme.accentText : Theme.hairline
+        border.color: pillInput.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: 1
         Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
@@ -892,8 +892,8 @@ GlassWindow {
                  : clearArea.containsMouse ? Theme.capsuleHover
                                            : Theme.off
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-            border.width: clearBtn.activeFocus ? 2 : 0
-            border.color: Theme.accentText
+            border.width: clearBtn.activeFocus ? 1 : 0
+            border.color: Theme.focusRing
             activeFocusOnTab: clearBtn.visible
             Keys.onSpacePressed: clearBtn.clear()
             Keys.onReturnPressed: clearBtn.clear()
@@ -1407,9 +1407,9 @@ GlassWindow {
                                             height: parent.width * 0.745
                                             radius: 12
                                     clip: true; color: Theme.capsule
-                                    border.width: collCover.activeFocus ? 2 : 1
+                                    border.width: collCover.activeFocus ? 1 : 1
                                     border.color: collCover.activeFocus
-                                                  ? Theme.accentText
+                                                  ? Theme.focusRing
                                                   : collArea.containsMouse
                                                   ? Theme.muted
                                                   : Theme.hairline
@@ -1448,9 +1448,9 @@ GlassWindow {
                                     // focus never showed.
                                     Rectangle { anchors.fill: parent
                                         radius: 12; color: "transparent"
-                                        border.width: collCover.activeFocus ? 2 : 1
+                                        border.width: collCover.activeFocus ? 1 : 1
                                         border.color: collCover.activeFocus
-                                                      ? Theme.accentText
+                                                      ? Theme.focusRing
                                                       : collArea.containsMouse
                                                       ? Theme.muted
                                                       : Theme.hairline
@@ -1688,9 +1688,9 @@ GlassWindow {
                                                 height: parent.width * 0.745
                                                 radius: 12; clip: true
                                                 color: Theme.capsule
-                                                border.width: placeCover.activeFocus ? 2 : 1
+                                                border.width: placeCover.activeFocus ? 1 : 1
                                                 border.color: placeCover.activeFocus
-                                                              ? Theme.accentText
+                                                              ? Theme.focusRing
                                                               : placeArea.containsMouse
                                                               ? Theme.muted
                                                               : Theme.hairline
@@ -1727,9 +1727,9 @@ GlassWindow {
                                             stroke: Theme.muted }
                                         Rectangle { anchors.fill: parent
                                             radius: 12; color: "transparent"
-                                            border.width: placeCover.activeFocus ? 2 : 1
+                                            border.width: placeCover.activeFocus ? 1 : 1
                                             border.color: placeCover.activeFocus
-                                                          ? Theme.accentText
+                                                          ? Theme.focusRing
                                                           : placeArea.containsMouse
                                                           ? Theme.muted
                                                           : Theme.hairline
@@ -1805,9 +1805,9 @@ GlassWindow {
                                                 height: parent.width * 0.745
                                                 radius: 12; clip: true
                                                 color: Theme.capsule
-                                                border.width: personCover.activeFocus ? 2 : 1
+                                                border.width: personCover.activeFocus ? 1 : 1
                                                 border.color: personCover.activeFocus
-                                                              ? Theme.accentText
+                                                              ? Theme.focusRing
                                                               : personArea.containsMouse
                                                               ? Theme.muted
                                                               : Theme.hairline
@@ -1845,9 +1845,9 @@ GlassWindow {
                                                stroke: Theme.muted }
                                         Rectangle { anchors.fill: parent
                                             radius: 12; color: "transparent"
-                                            border.width: personCover.activeFocus ? 2 : 1
+                                            border.width: personCover.activeFocus ? 1 : 1
                                             border.color: personCover.activeFocus
-                                                          ? Theme.accentText
+                                                          ? Theme.focusRing
                                                           : personArea.containsMouse
                                                           ? Theme.muted
                                                           : Theme.hairline
@@ -2061,7 +2061,7 @@ GlassWindow {
                                         Rectangle { anchors.fill: parent
                                             radius: 8; color: "transparent"
                                             border.width: 3
-                                            border.color: Theme.accentText
+                                            border.color: Theme.focusRing
                                             opacity: tile.activeFocus
                                                      ? 1 : 0
                                             Behavior on opacity { NumberAnimation {
@@ -2254,7 +2254,7 @@ GlassWindow {
                                         border.width: thumb.activeFocus
                                                       || thumb.modelData.path === win.current ? 3 : 1
                                         border.color: thumb.activeFocus
-                                                      ? Theme.accentText
+                                                      ? Theme.focusRing
                                                       : thumb.modelData.path === win.current
                                                       ? Theme.accent : Theme.hairline
                                         Behavior on border.width {
@@ -2290,7 +2290,7 @@ GlassWindow {
                                             border.width: thumb.activeFocus
                                                           || thumb.modelData.path === win.current ? 3 : 1
                                             border.color: thumb.activeFocus
-                                                          ? Theme.accentText
+                                                          ? Theme.focusRing
                                                           : thumb.modelData.path === win.current
                                                           ? Theme.accent : Theme.hairline
                                             Behavior on border.color {
@@ -2483,9 +2483,9 @@ GlassWindow {
                                             panelCol.width)
                                         color: Theme.capsule
                                         border.width: personChip.activeFocus
-                                                      ? 2 : 1
+                                                      ? 1 : 1
                                         border.color: personChip.activeFocus
-                                                      ? Theme.accentText
+                                                      ? Theme.focusRing
                                                       : Theme.hairline
                                         // Whole chip untags: it must be
                                         // reachable without a mouse too.

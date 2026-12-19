@@ -606,7 +606,7 @@ GlassWindow {
                                   : (recentArea.containsMouse
                                      ? Qt.rgba(1, 1, 1, 0.55)
                                      : Qt.rgba(1, 1, 1, 0.25)))
-                    border.width: recentCard.activeFocus ? 3
+                    border.width: recentCard.activeFocus ? 1
                                   : (win.viewing
                                   && win.viewing.path === recentCard.modelData.path
                                   ? 2 : 1)
@@ -727,7 +727,7 @@ GlassWindow {
                                         && Camera.recentPhotos.length > 0
                                         ? Qt.rgba(1, 1, 1, 0.55)
                                         : Qt.rgba(1, 1, 1, 0.28)
-                        border.width: lastThumb.activeFocus ? 2 : 1
+                        border.width: lastThumb.activeFocus ? 1 : 1
                         Behavior on border.color { ColorAnimation {
                             duration: Theme.hoverMs } }
                         objectName: "localFocus"
@@ -830,7 +830,7 @@ GlassWindow {
                                                : win.shoot()
                 Rectangle { anchors.fill: parent; anchors.margins: -5
                             radius: 35; color: "transparent"
-                            border.color: "white"; border.width: 2
+                            border.color: "white"; border.width: 1
                             visible: shutter.activeFocus }
                         anchors.centerIn: parent
                         color: "transparent"
@@ -1355,7 +1355,7 @@ GlassWindow {
                             border.color: centrePlay.activeFocus
                                           ? "white"
                                           : Qt.rgba(1, 1, 1, 0.35)
-                            border.width: centrePlay.activeFocus ? 2 : 1
+                            border.width: centrePlay.activeFocus ? 1 : 1
                             scale: centrePlayArea.pressed
                                    && !Theme.reduceMotion
                                    ? Theme.pressScale : 1
