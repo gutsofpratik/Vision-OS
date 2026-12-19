@@ -11,7 +11,10 @@ import GlassTranslate
 // (word and phrase lookup, honestly labelled: not sentence machine
 // translation). Image OCR (file picker or drop on the source pane)
 // reads still images through the system tesseract into the source
-// pane. No network is used, ever. Original design.
+// pane; dictation records the microphone with pw-record and
+// transcribes on-device with whisper-cli + a ggml model,
+// appending to the source pane. No network is used, ever.
+// Original design.
 GlassWindow {
     id: win
     width: 1080; height: 690; minimumWidth: 820; minimumHeight: 540; visible: true; title: qsTr("Translate")
@@ -29,7 +32,9 @@ GlassWindow {
         { title: qsTr("Edit"), items: [
             { label: qsTr("Copy"), action: "app:copy" },
             { label: qsTr("Paste"), action: "app:paste" },
-            { label: qsTr("Select All"), action: "app:select-all" } ] },
+            { label: qsTr("Select All"), action: "app:select-all" },
+            { sep: true },
+            { label: qsTr("Dictate"), action: "app:dictate" } ] },
         { title: qsTr("View"), items: [
             { label: qsTr("Swap Languages"), action: "app:swap" },
             { sep: true },
@@ -48,6 +53,7 @@ GlassWindow {
         else if (actionId === "clear-history"
                  && Translator.history.length > 0) clearDialog.open()
         else if (actionId === "from-image") imageDialog.open()
+        else if (actionId === "dictate") win.dictate()
         else if (actionId === "swap") win.swap()
         else if (actionId === "listen-source") win.listenSource()
         else if (actionId === "listen-target") win.listenTarget()
@@ -191,6 +197,19 @@ GlassWindow {
             Translator.stopSpeaking()
         else
             Translator.speak(win.result, win.toLang, "target")
+    }
+    // Dictation toggle: idle starts recording in the source
+    // language, recording stops and transcribes, transcribing
+    // cancels. The backend owns the recorder/recogniser
+    // processes, so dictationState is the real state; a missing
+    // recorder, recogniser or model lands in the error line.
+    function dictate() {
+        if (Translator.dictationState === "recording")
+            Translator.stopDictation()
+        else if (Translator.dictationState === "transcribing")
+            Translator.cancelDictation()
+        else
+            Translator.startDictation(win.fromLang)
     }
     function restore(entry) {
         win.fromLang = entry.from; win.toLang = entry.to
@@ -360,7 +379,7 @@ GlassWindow {
                                             label: qsTr("Clear")
                                             enabled: input.text.length > 0
                                             onClicked: { input.text = ""; win.run(); input.forceActiveFocus() } } } }
-                                Item { width: parent.width; height: 148
+                                Item { width: parent.width; height: 112
                                     Flickable { id: inputFlick
                                         anchors.fill: parent; clip: true
                                         boundsBehavior: Flickable.StopAtBounds
@@ -388,16 +407,30 @@ GlassWindow {
                                                : win.fromLang === "hi" ? "हिंदी शब्द लिखें… (romanised works too)"
                                                : "मराठी शब्द लिहा… (romanised works too)"
                                            color: Theme.muted; font.family: Theme.font; font.pixelSize: 20 } }
-                                Row { width: parent.width; spacing: 8
+                                // Wraps at narrow widths instead of
+                                // squeezing the buttons off the pane.
+                                Flow { width: parent.width; spacing: 8
                                     Text { id: charCount
                                            text: qsTr("%1 characters").arg(input.text.length)
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.subhead
-                                           anchors.verticalCenter: parent.verticalCenter }
-                                    Item { height: 1
-                                           width: Math.max(0, parent.width
-                                               - charCount.width
-                                               - imageButton.width - 16) }
+                                           height: 30
+                                           verticalAlignment: Text.AlignVCenter }
+                                    // Dictation: tap to record in the
+                                    // source language, tap again to
+                                    // stop and transcribe (appended
+                                    // to the pane), tap while
+                                    // transcribing to cancel. The
+                                    // label is the real backend state;
+                                    // failures land in the error line
+                                    // and never wipe the typed text.
+                                    GlassButton { id: dictateButton
+                                        label: Translator.dictationState === "recording"
+                                               ? qsTr("Listening… Stop")
+                                               : Translator.dictationState === "transcribing"
+                                               ? qsTr("Transcribing… Cancel")
+                                               : qsTr("Dictate…")
+                                        onClicked: win.dictate() }
                                     // Image OCR: picker here, or drop
                                     // an image on the pane. While a
                                     // read runs the button cancels it;
@@ -592,7 +625,10 @@ GlassWindow {
                                      : qsTr("Listen needs a system speech tool (speech-dispatcher or espeak), which is not installed."))
                                  + " " + (Translator.ocrAvailable
                                      ? qsTr("From image reads text from a still image with tesseract in the source language; Hindi and Marathi need their language data installed.")
-                                     : qsTr("Reading text from an image needs tesseract, which is not installed.")) }
+                                     : qsTr("Reading text from an image needs tesseract, which is not installed."))
+                                 + " " + (Translator.dictationAvailable
+                                     ? qsTr("Dictate records the microphone and transcribes on this device with whisper; Hindi and Marathi need a multilingual model, and recording stops by itself after a minute.")
+                                     : qsTr("Dictation needs pw-record, whisper-cli and a ggml speech model, which are not all installed.")) }
                 }
             }
         }
@@ -758,8 +794,21 @@ GlassWindow {
                       win.fromLang = lang
                       input.text = text
                       win.run(); input.forceActiveFocus()
+                  }
+                  // Dictation appends to what is already typed
+                  // (unlike OCR, which replaces); the source
+                  // picker follows the language actually spoken
+                  // if it changed while recording.
+                  function onDictationFinished(text, lang) {
+                      if (lang === win.toLang) win.toLang = win.fromLang
+                      win.fromLang = lang
+                      var existing = input.text.replace(/\s+$/, "")
+                      input.text = existing.length > 0
+                          ? existing + " " + text : text
+                      win.run(); input.forceActiveFocus()
                   } }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.swap() }
     Shortcut { sequence: "Ctrl+L"; onActivated: input.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+O"; onActivated: imageDialog.open() }
+    Shortcut { sequence: "Ctrl+Shift+D"; onActivated: win.dictate() }
 }
