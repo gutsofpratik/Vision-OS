@@ -14,6 +14,8 @@ moc=$(pkg-config --variable=libexecdir Qt6Core)/moc
 # shellcheck disable=SC2046
 g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
     "$here/sleep-schedule-test.cpp" "$app/src/backend.cpp" \
+    "$app/src/timerrecents.cpp" "$app/src/stopwatchstate.cpp" \
+    "$app/src/timerstate.cpp" \
     "$work/moc_backend.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6Qml Qt6DBus) \
     -o "$work/sleep-schedule-test"
