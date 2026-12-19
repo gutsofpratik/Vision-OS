@@ -809,7 +809,7 @@ Window {
                                     Rectangle { anchors.fill: parent
                                         radius: Theme.radiusSmall; color: "transparent"
                                         border.color: Theme.focusRing
-                                        border.width: 2
+                                        border.width: Theme.focusBorderWidth
                                         visible: grip.activeFocus }
                                     Column { anchors.centerIn: parent
                                              spacing: 3
