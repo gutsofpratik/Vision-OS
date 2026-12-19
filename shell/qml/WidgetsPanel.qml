@@ -437,7 +437,7 @@ Window {
                                 NumberAnimation { id: cardDwellAnim
                                     target: card
                                     property: "dwellProgress"
-                                    from: 0; to: 1; duration: 1200
+                                    from: 0; to: 1; duration: Theme.dwellMs
                                     onFinished: { card.dwellDone = true
                                         if (Theme.dwellControl
                                                 && win.open
