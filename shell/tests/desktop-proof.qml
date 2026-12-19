@@ -46,9 +46,9 @@ Window {
         Theme.reduceMotion = true
         ShellState.controlCentreOpen = true
         menuBar.width = root.width
-        menuBar.show()
-        dock.show()
-        cc.show()
+        menuBar.visible = true
+        dock.visible = true
+        cc.visible = true
         grabTimer.start()
     }
 
@@ -73,7 +73,7 @@ Window {
 
     Timer {
         id: grabTimer
-        interval: 1200 // layout, icons, CC cascade settle
+        interval: 3000 // layout, icons, CC cascade settle
         onTriggered: {
             // CC is a Window: its onCompleted runs on show(),
             // after root's, and re-reads appearance from prefs --
@@ -86,8 +86,9 @@ Window {
     }
     Timer {
         id: grabDelay
-        interval: 250
+        interval: 1000
         onTriggered: {
+            console.log("proof visible menu=" + menuBar.visible + " cc=" + cc.visible + " dock=" + dock.visible + " ccOpen=" + ShellState.controlCentreOpen)
             var jobs = [
                 { win: menuBar, img: menuImg },
                 { win: cc, img: ccImg },

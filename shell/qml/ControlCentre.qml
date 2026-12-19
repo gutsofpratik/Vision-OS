@@ -102,14 +102,14 @@ Window {
     readonly property var catalogue: [
         { key: "wifi", label: "Wi-Fi", icon: "wifi", cat: "Connectivity" },
         { key: "bluetooth", label: "Bluetooth", icon: "bluetooth", cat: "Connectivity" },
-        { key: "nearby", label: "AirDrop", icon: "nearby", cat: "Connectivity" },
-        { key: "mirror", label: "Screen Mirroring", icon: "mirror", cat: "Connectivity" },
+        { key: "nearby", label: "AirDrop", icon: "nearby", macGlyph: "airdrop", cat: "Connectivity" },
+        { key: "mirror", label: "Screen Mirroring", icon: "mirror", macGlyph: "mirror", cat: "Connectivity" },
         { key: "focus", label: "Focus", icon: "focus", cat: "Focus" },
         { key: "dark", label: "Dark Mode", icon: "appearance", cat: "Display & Brightness" },
         { key: "display", label: "Display", icon: "sun", cat: "Display & Brightness" },
         { key: "sound", label: "Sound", icon: "sound", cat: "Sound" },
         { key: "nowplaying", label: "Now Playing", icon: "music", cat: "Now Playing" },
-        { key: "stage", label: "Stage", icon: "sidebar", cat: "Desktop" },
+        { key: "stage", label: "Stage", icon: "sidebar", macGlyph: "stage", cat: "Desktop" },
         { key: "screenshot", label: "Screenshot", icon: "screenshot", cat: "Utilities" } ]
     property string pickerCat: "All Controls"
     property string pickerQuery: ""
@@ -164,6 +164,134 @@ Window {
         width: 24; height: 24
     }
 
+    // CC glass finish: the pills float on wallpaper over a DARK
+    // veil in both modes, so GlassEdge's mode-keyed tokens
+    // under-light them in Dark (cardSheen 0.02) and the flat
+    // ccGlass fill read as matte grey. This overlay is
+    // mode-independent and calibrated for the dark veil:
+    // top sheen falling to a bottom shade, a 1px inner rim,
+    // a specular top arc fading before the corners, and a
+    // bottom shade line -- light from above, never a closed
+    // bright ring (Tahoe clear glass). Fill the parent;
+    // radius mirrors it. Flat under Reduce Transparency.
+    component CcGlass: Item {
+        id: ccg
+        property int radius: 21
+        property real strength: 1.0
+        Item { anchors.fill: parent
+            visible: !Theme.reduceTransparency
+                Rectangle { x: 1; y: 1
+                    width: parent.width - 2; height: parent.height - 2
+                    radius: Math.max(0, ccg.radius - 1)
+                    gradient: Gradient {
+                        GradientStop { position: 0.0
+                            color: Qt.rgba(1, 1, 1, 0.15 * ccg.strength) }
+                        GradientStop { position: 0.38
+                            color: Qt.rgba(1, 1, 1, 0.035 * ccg.strength) }
+                        GradientStop { position: 0.65
+                            color: "transparent" }
+                        GradientStop { position: 1.0
+                            color: Qt.rgba(0, 0, 0, 0.17 * ccg.strength) } } }
+                Rectangle { x: 1; y: 1
+                    width: parent.width - 2; height: parent.height - 2
+                    radius: Math.max(0, ccg.radius - 1)
+                    color: "transparent"; border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.20 * ccg.strength) }
+                Rectangle { height: 1; y: 1
+                    x: Math.max(6, Math.min(26, ccg.radius * 0.55))
+                    width: Math.max(0, parent.width - 2 * x)
+                    gradient: Gradient { orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 0.22
+                            color: Qt.rgba(1, 1, 1, 0.52 * ccg.strength) }
+                        GradientStop { position: 0.78
+                            color: Qt.rgba(1, 1, 1, 0.52 * ccg.strength) }
+                        GradientStop { position: 1.0; color: "transparent" } } }
+                Rectangle { height: 1; y: parent.height - 2
+                    x: Math.max(6, Math.min(26, ccg.radius * 0.55))
+                    width: Math.max(0, parent.width - 2 * x)
+                    gradient: Gradient { orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "transparent" }
+                        GradientStop { position: 0.25
+                            color: Qt.rgba(0, 0, 0, 0.30 * ccg.strength) }
+                        GradientStop { position: 0.75
+                            color: Qt.rgba(0, 0, 0, 0.30 * ccg.strength) }
+                        GradientStop { position: 1.0; color: "transparent" } } }
+        }
+    }
+
+    // Mac-correct glyphs the vendored MacTahoe subset cannot
+    // supply: "nearby" is byte-identical to the Wi-Fi fan,
+    // "sidebar" is a chevron in a box (not Stage Manager),
+    // "copy-stack" is 1px edit-copy outlines, "radio" a 35%
+    // ring. Drawn here at Tahoe weight instead: AirDrop =
+    // dot + three arcs fanning up; Stage = thumbnail strip +
+    // main window; Mirroring = two overlapping rounded rects;
+    // AirPlay = triangle + arcs. Canvas, repainted on tint /
+    // fill / size change; fill occludes the rear rect.
+    component MacGlyph: Canvas {
+        id: mg
+        property string kind: "airdrop"
+        property color tint: Theme.ccInk
+        property color fill: "transparent"
+        width: 24; height: 24
+        antialiasing: true
+        onKindChanged: requestPaint()
+        onTintChanged: requestPaint()
+        onFillChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            var ctx = getContext("2d"); ctx.reset()
+            var w = width, h = height
+            var lw = Math.max(2, w * 0.088)
+            ctx.strokeStyle = mg.tint; ctx.fillStyle = mg.tint
+            ctx.lineWidth = lw; ctx.lineCap = "round"
+            function rr(x, y, rw, rh, r) {
+                ctx.beginPath()
+                ctx.moveTo(x + r, y)
+                ctx.arcTo(x + rw, y, x + rw, y + rh, r)
+                ctx.arcTo(x + rw, y + rh, x, y + rh, r)
+                ctx.arcTo(x, y + rh, x, y, r)
+                ctx.arcTo(x, y, x + rw, y, r)
+                ctx.closePath() }
+            function arcs(cx, cy, radii, span) {
+                for (var i = 0; i < radii.length; ++i) {
+                    ctx.beginPath()
+                    ctx.arc(cx, cy, radii[i],
+                            -Math.PI / 2 - span, -Math.PI / 2 + span)
+                    ctx.stroke() } }
+            if (mg.kind === "airdrop") {
+                arcs(w / 2, h * 0.88, [w * 0.19, w * 0.33, w * 0.47], 0.96)
+                ctx.beginPath()
+                ctx.arc(w / 2, h * 0.88, Math.max(1.8, w * 0.078),
+                        0, Math.PI * 2)
+                ctx.fill()
+            } else if (mg.kind === "airplay") {
+                arcs(w / 2, h * 0.80, [w * 0.24, w * 0.40], 0.85)
+                ctx.beginPath()
+                ctx.moveTo(w * 0.50, h * 0.56)
+                ctx.lineTo(w * 0.78, h * 0.94)
+                ctx.lineTo(w * 0.22, h * 0.94)
+                ctx.closePath(); ctx.fill()
+            } else if (mg.kind === "stage") {
+                rr(w * 0.05, h * 0.14, w * 0.21, h * 0.31, 3); ctx.fill()
+                rr(w * 0.05, h * 0.55, w * 0.21, h * 0.31, 3); ctx.fill()
+                rr(w * 0.36 + lw / 2, h * 0.14 + lw / 2,
+                   w * 0.59 - lw, h * 0.72 - lw, 4); ctx.stroke()
+            } else { // mirror
+                rr(w * 0.32 + lw / 2, h * 0.07 + lw / 2,
+                   w * 0.61 - lw, h * 0.61 - lw, 4); ctx.stroke()
+                rr(w * 0.07, h * 0.32, w * 0.61, h * 0.61, 4)
+                if (mg.fill.a > 0.01) {
+                    ctx.fillStyle = mg.fill; ctx.fill()
+                    ctx.fillStyle = mg.tint }
+                rr(w * 0.07 + lw / 2, h * 0.32 + lw / 2,
+                   w * 0.61 - lw, h * 0.61 - lw, 4); ctx.stroke()
+            }
+        }
+    }
+
     // Edit-mode minus badge overlapping a control's top-left
     // corner (video 01:59); tap removes that control.
     component MinusBadge: Rectangle {
@@ -182,6 +310,7 @@ Window {
         Keys.onSpacePressed: win.setShown(editKey, false)
         Keys.onReturnPressed: win.setShown(editKey, false)
         Keys.onEnterPressed: win.setShown(editKey, false)
+        CcGlass { anchors.fill: parent; radius: 11; strength: 0.7 }
         GlassUI.GlassIcon { anchors.centerIn: parent; name: "minus"
             width: 12; height: 12; color: Theme.ccInk }
         MouseArea { anchors.fill: parent; anchors.margins: -6
@@ -195,6 +324,7 @@ Window {
         property bool glassPill: true
         property string icon: ""        // GlassIcon name, or…
         property string glyph: ""       // …original Glyph kind
+        property string macGlyph: ""    // …or MacGlyph kind
         property bool on: false
         property bool available: true
         property bool holdable: false
@@ -215,7 +345,9 @@ Window {
                  ? "white" : Theme.ccGlass
         border.color: circ.activeFocus ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
         border.width: circ.activeFocus ? 1 : 1
-        opacity: circ.available ? 1.0 : 0.55
+        // Unavailable stays clearly legible white-on-grey
+        // (macOS), not half-faded: state reads from the disc.
+        opacity: circ.available ? 1.0 : 0.85
         scale: circArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
@@ -281,7 +413,14 @@ Window {
             ? (circ.whiteDisc ? "#1c1c20" : "white")
             : circArea.containsMouse && !win.editing
               ? "#1c1c20"
-              : (circ.available ? Theme.ccInk : Theme.ccMuted)
+              : Theme.ccInk
+        // Glass finish over the veil / blue disc; the white
+        // hover + white-disc fills are already lit, skip them.
+        CcGlass { anchors.fill: parent; radius: circ.radius
+            strength: circ.on && circ.available ? 0.65 : 1.0
+            visible: !(circ.on && circ.available && circ.whiteDisc)
+                     && !(circArea.containsMouse && !win.editing
+                          && !(circ.on && circ.available)) }
         Item { anchors.fill: parent
             scale: circ.on && circ.available ? 1.0 : 0.9
             Behavior on scale { enabled: !Theme.reduceMotion
@@ -290,12 +429,16 @@ Window {
             GlassUI.GlassIcon { visible: circ.icon !== ""; name: circ.icon
                 weight: circ.on && circ.available ? "fill" : "bold"
                 anchors.centerIn: parent
-                width: circ.width * 0.42; height: circ.height * 0.42
+                width: circ.width * 0.46; height: circ.height * 0.46
                 color: circ.glyphColor }
             Glyph { visible: circ.glyph !== ""; kind: circ.glyph
                 anchors.centerIn: parent
-                width: circ.width * 0.46; height: circ.height * 0.46
-                tint: circ.glyphColor } }
+                width: circ.width * 0.50; height: circ.height * 0.50
+                tint: circ.glyphColor }
+            MacGlyph { visible: circ.macGlyph !== ""; kind: circ.macGlyph
+                anchors.centerIn: parent
+                width: circ.width * 0.52; height: circ.height * 0.52
+                tint: circ.glyphColor; fill: circ.color } }
         // Hold-progress ring: fills over the 550ms hold so the
         // hold-for-details grammar is discoverable, never a surprise.
         // Loader-built while holding only: every circle carried
@@ -355,15 +498,18 @@ Window {
         property bool holdable: false
         property string editKey: ""
         property bool whiteDisc: false
-        // Focus capsule: bare moon, no off-disc, no slash (v1 1:30).
         property bool bareDisc: false
+        property string macGlyph: ""    // MacGlyph kind, replaces icon
+        // Off slash: Wi-Fi/Bluetooth carry it on macOS;
+        // AirDrop never does (availability, not a radio kill).
+        property bool slash: true
         signal clicked()
         signal held()
         height: 60; radius: height / 2
         color: tileArea.containsMouse ? Theme.ccGlassHover : Theme.ccGlass
         border.color: tile.activeFocus ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
         border.width: tile.activeFocus ? 1 : 1
-        opacity: tile.available ? 1.0 : 0.62
+        opacity: tile.available ? 1.0 : 0.88
         scale: tileArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
@@ -412,6 +558,7 @@ Window {
             tileDwellAnim.stop(); tile.dwellProgress = 0
             tile.dwellDone = false
         }
+        CcGlass { anchors.fill: parent; radius: tile.radius }
         Rectangle { id: circle; width: 39; height: 39; radius: 20
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
@@ -425,15 +572,26 @@ Window {
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-            Rectangle { visible: !tile.on && !tile.bareDisc
+            CcGlass { anchors.fill: parent; radius: 20; strength: 0.8
+                visible: !(tile.on && tile.available && tile.whiteDisc)
+                         && !tile.bareDisc }
+            Rectangle { visible: !tile.on && !tile.bareDisc && tile.slash
                 anchors.centerIn: parent; width: 26; height: 2
                 radius: 1; rotation: -45; color: Theme.ccInk; z: 2 }
             GlassUI.GlassIcon { anchors.centerIn: parent; name: tile.icon
+                   visible: tile.macGlyph === ""
                    weight: tile.on && tile.available ? "fill" : "bold"
-                   width: 21; height: 21
+                   width: 22; height: 22
                    color: tile.on && tile.available
                           ? (tile.whiteDisc ? Theme.accent : "white")
-                          : (tile.available ? Theme.ccInk : Theme.ccMuted) } }
+                          : Theme.ccInk }
+            MacGlyph { anchors.centerIn: parent; kind: tile.macGlyph
+                   visible: tile.macGlyph !== ""
+                   width: 24; height: 24
+                   tint: tile.on && tile.available
+                         ? (tile.whiteDisc ? Theme.accent : "white")
+                         : Theme.ccInk
+                   fill: circle.color } }
         Column { anchors.left: circle.right; anchors.leftMargin: 10
                  anchors.right: parent.right; anchors.rightMargin: 8
                  anchors.verticalCenter: parent.verticalCenter; spacing: 1
@@ -587,8 +745,8 @@ Window {
                             Capsule { width: parent.width
                                 visible: win.isShown("nearby")
                                 editKey: "nearby"
-                                label: "AirDrop"; icon: "nearby"
-                                holdable: true
+                                label: "AirDrop"; macGlyph: "airdrop"
+                                slash: false; holdable: true
                                 on: false; available: false
                                 subtitle: "Off"
                                 onClicked: win.view = "hotspot"
@@ -631,14 +789,22 @@ Window {
                                         "This player can't play or pause"
                                 } else { ShellState.closeOverlays()
                                          Apps.launchExec("glass-music") } }
-                            GlassEdge { anchors.fill: parent; radius: 21 }
+                            CcGlass { anchors.fill: parent; radius: 27 }
                             MinusBadge { editKey: "nowplaying"
                                          editName: "Now Playing" }
-                            Column { anchors.fill: parent; anchors.margins: 12
-                                     spacing: 6
-                                Rectangle { width: 46; height: 46; radius: 11
-                                    color: Theme.ccOffDisc; clip: true
-                                    border.color: Qt.rgba(1,1,1,0.18); border.width: 1
+                            Column { anchors.fill: parent; anchors.margins: 11
+                                     spacing: 3
+                                // Artwork: tinted glass + music note
+                                // when idle (never a dark empty
+                                // square); real art covers it.
+                                Rectangle { width: 42; height: 42; radius: 10
+                                    clip: true
+                                    gradient: Gradient {
+                                        GradientStop { position: 0.0
+                                            color: Qt.rgba(1, 1, 1, 0.22) }
+                                        GradientStop { position: 1.0
+                                            color: Qt.rgba(1, 1, 1, 0.06) } }
+                                    border.color: Qt.rgba(1,1,1,0.28); border.width: 1
                                     Image { id: artImg; anchors.fill: parent
                                         source: Mpris.artUrl
                                         fillMode: Image.PreserveAspectCrop
@@ -646,8 +812,12 @@ Window {
                                         sourceSize.height: 92
                                         asynchronous: true
                                         visible: status === Image.Ready }
-                                    // Idle artwork is a blank tile
-                                    // (video), no music-note glyph.
+                                    GlassUI.GlassIcon {
+                                        anchors.centerIn: parent
+                                        name: "music"; width: 22; height: 22
+                                        color: Qt.rgba(1, 1, 1, 0.92)
+                                        visible: artImg.status
+                                                 !== Image.Ready }
                                 }
                                 Text { text: !Mpris.available
                                            ? "Not Playing"
@@ -656,9 +826,9 @@ Window {
                                        color: Theme.ccInk; elide: Text.ElideRight
                                        width: parent.width
                                        font.family: Theme.font; font.pixelSize: 13
-                                       font.bold: Mpris.available }
-                                Text { visible: Mpris.available
-                                       text: !Mpris.available ? ""
+                                       font.bold: true }
+                                Text { text: !Mpris.available
+                                           ? "Open Music"
                                            : Mpris.artist !== "" ? Mpris.artist
                                            : Mpris.album !== "" ? Mpris.album
                                            : Mpris.playerName
@@ -666,10 +836,7 @@ Window {
                                        elide: Text.ElideRight
                                        width: parent.width
                                        font.family: Theme.font; font.pixelSize: Theme.callout }
-                                Item { width: 1
-                                       height: Math.max(0,
-                                           nowPlaying.height - 168) }
-                                Row { spacing: 18; topPadding: 2
+                                Row { spacing: 16; topPadding: 3
                                     Repeater {
                                         model: ["prev", "play", "next"]
                                         Item { id: transport
@@ -680,8 +847,8 @@ Window {
                                                 : transport.modelData === "next"
                                                 ? Mpris.canNext
                                                 : Mpris.canPlayPause
-                                            width: 26; height: 26
-                                            opacity: transport.usable ? 1 : 0.38
+                                            width: 24; height: 24
+                                            opacity: transport.usable ? 1 : 0.45
                                             Behavior on opacity {
                                                 NumberAnimation {
                                                     duration: Theme.fadeMs } }
@@ -751,7 +918,7 @@ Window {
                                                       ? "pause"
                                                       : transport.modelData
                                                 width: transport.modelData === "play"
-                                                       ? 24 : 21
+                                                       ? 22 : 19
                                                 height: width
                                                 weight: "fill"
                                                 tint: Theme.ccInk }
@@ -774,7 +941,7 @@ Window {
                                 CircleBtn { width: 60; height: 60
                                     visible: win.isShown("stage")
                                     editKey: "stage"
-                                    glyph: "sidebar"
+                                    macGlyph: "stage"
                                     name: "Stage"
                                     description: win.stageOn
                                         ? "On. Recent-apps strip on the desktop."
@@ -788,7 +955,7 @@ Window {
                                 CircleBtn { width: 60; height: 60
                                     visible: win.isShown("mirror")
                                     editKey: "mirror"
-                                    glyph: "copy-stack"; holdable: true
+                                    macGlyph: "mirror"; holdable: true
                                     name: "Screen mirroring"
                                     description: "Not available. Hold, or press Right when focused, for Screen Cast."
                                     on: false; available: false
@@ -834,12 +1001,17 @@ Window {
                             editKey: "focus"
                             // Off: "Focus" one line. On: relabels
                             // with a white moon disc (video 01:38).
+                            // Moon in a glass disc off / white disc
+                            // on, name + state always: the wide
+                            // pill never sits half-empty.
                             label: Notifications.focusMode
+                                   && Notifications.focusModeName !== ""
                                    ? Notifications.focusModeName : "Focus"
                             icon: "focus"; holdable: true
-                            whiteDisc: true; bareDisc: true
+                            whiteDisc: true
                             on: Notifications.focusMode
-                            subtitle: Notifications.focusMode ? "On" : ""
+                            subtitle: Notifications.focusMode
+                                      ? "On" : "Off"
                             onClicked: Notifications.setFocusMode(
                                            !Notifications.focusMode)
                             onHeld: win.view = "focus" }
@@ -852,7 +1024,7 @@ Window {
                         border.color: Qt.rgba(1,1,1,0.18); border.width: 1
                         opacity: win.stages[2]
                         transform: Translate { y: (1 - win.stages[2]) * 12 }
-                        GlassEdge { anchors.fill: parent; radius: 21 }
+                        CcGlass { anchors.fill: parent; radius: 21 }
                         MinusBadge { editKey: "display"; editName: "Display" }
                         MouseArea { anchors.top: parent.top
                             anchors.left: parent.left
@@ -891,7 +1063,7 @@ Window {
                         border.color: Qt.rgba(1,1,1,0.18); border.width: 1
                         opacity: win.stages[3]
                         transform: Translate { y: (1 - win.stages[3]) * 12 }
-                        GlassEdge { anchors.fill: parent; radius: 21 }
+                        CcGlass { anchors.fill: parent; radius: 21 }
                         MinusBadge { editKey: "sound"; editName: "Sound" }
                         MouseArea { anchors.top: parent.top
                             anchors.left: parent.left
@@ -925,7 +1097,7 @@ Window {
                         CircleBtn { id: mirrorBtn; width: 36; height: 36
                             anchors.right: parent.right; anchors.rightMargin: 12
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-                            glyph: "radio"; checkable: false
+                            macGlyph: "airplay"; checkable: false
                             name: "Sound output options"
                             description: "Screen mirroring isn't available yet"
                             onClicked: win.view = "sound" }
@@ -951,7 +1123,9 @@ Window {
                                 border.color: Qt.rgba(1,1,1,0.18)
                                 border.width: 1
                                 opacity: 0.55
-                                Accessible.ignored: true } } }
+                                Accessible.ignored: true
+                                CcGlass { anchors.fill: parent
+                                          radius: 39 } } } }
                     Row { anchors.horizontalCenter: parent.horizontalCenter
                         spacing: 8
                         opacity: win.stages[5]
@@ -972,6 +1146,7 @@ Window {
                             Keys.onSpacePressed: win.view = "add"
                             Keys.onReturnPressed: win.view = "add"
                             Keys.onEnterPressed: win.view = "add"
+                            CcGlass { anchors.fill: parent; radius: 12 }
                             GlassUI.GlassIcon { anchors.centerIn: parent
                                 name: "plus"; width: 13; height: 13
                                 color: Theme.ccInk }
@@ -1009,6 +1184,7 @@ Window {
                             Keys.onSpacePressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onReturnPressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onEnterPressed: win.view = win.view === "edit" ? "main" : "edit"
+                            CcGlass { anchors.fill: parent; radius: 12 }
                             Text { id: editText; anchors.centerIn: parent
                                    text: win.view === "edit" ? "Done"
                                          : "Edit Controls"
@@ -1060,6 +1236,7 @@ Window {
                             Keys.onSpacePressed: win.view = "main"
                             Keys.onReturnPressed: win.view = "main"
                             Keys.onEnterPressed: win.view = "main"
+                            CcGlass { anchors.fill: parent; radius: 15 }
                             GlassUI.GlassIcon { anchors.centerIn: parent
                                 name: "chevron-left"; width: 16; height: 16
                                 color: Theme.ccInk }
@@ -1125,7 +1302,7 @@ Window {
                         transform: Translate { y: (1 - win.detailStages[2]) * 10 }
                         radius: 21; color: Theme.ccGlass
                         border.color: Qt.rgba(1,1,1,0.18); border.width: 1
-                        GlassEdge { anchors.fill: parent; radius: 21 }
+                        CcGlass { anchors.fill: parent; radius: 21 }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: win.view === "display" ? "Brightness" : "Volume"
@@ -1341,11 +1518,19 @@ Window {
                                                 anchors.centerIn: parent
                                                 spacing: 7
                                                 GlassUI.GlassIcon {
+                                                    visible: !tilePick.modelData.macGlyph
                                                     anchors.horizontalCenter:
                                                         parent.horizontalCenter
                                                     name: tilePick.modelData.icon
                                                     width: 28; height: 28
                                                     color: Theme.text }
+                                                MacGlyph {
+                                                    visible: !!tilePick.modelData.macGlyph
+                                                    anchors.horizontalCenter:
+                                                        parent.horizontalCenter
+                                                    kind: tilePick.modelData.macGlyph || "airdrop"
+                                                    width: 28; height: 28
+                                                    tint: Theme.text }
                                                 Text {
                                                     anchors.horizontalCenter:
                                                         parent.horizontalCenter

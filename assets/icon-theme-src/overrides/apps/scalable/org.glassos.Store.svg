@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Vision OS Store icon: original artwork drawn for this project
+     (Dec 19, 2026). Blue-gradient squircle with a white stylised
+     "A" formed from artist's tools — brush stroke on the left,
+     pencil stroke on the right, ruler crossbar. Not copied from
+     any Apple asset; replaces the upstream software-manager /
+     synaptic orange-box glyph for org.glassos.Store. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"
+     viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3ec6f8"/>
+      <stop offset="0.45" stop-color="#1493ee"/>
+      <stop offset="1" stop-color="#0a5ae0"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="0.55" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="squircle">
+      <rect x="10" y="10" width="108" height="108" rx="25"/>
+    </clipPath>
+  </defs>
+
+  <!-- plate -->
+  <rect x="10" y="10" width="108" height="108" rx="25"
+        fill="url(#plate)"/>
+  <g clip-path="url(#squircle)">
+    <rect x="10" y="10" width="108" height="108"
+          fill="url(#gloss)"/>
+  </g>
+  <rect x="10.75" y="10.75" width="106.5" height="106.5" rx="24.5"
+        fill="none" stroke="#ffffff" stroke-opacity="0.28"
+        stroke-width="1.5"/>
+
+  <!-- soft shadow under the A -->
+  <g transform="translate(0 3)" fill="none" stroke="#00449e"
+     stroke-opacity="0.35" stroke-linecap="round"
+     stroke-linejoin="round">
+    <path d="M39 95 L64 35 L89 95" stroke-width="13.5"/>
+    <path d="M48.5 76.5 L79.5 76.5" stroke-width="11"/>
+  </g>
+
+  <!-- the A: brush (left) + pencil (right) strokes -->
+  <g fill="none" stroke="#ffffff" stroke-linecap="round"
+     stroke-linejoin="round">
+    <path d="M39 95 L64 35 L89 95" stroke-width="13.5"/>
+    <!-- ruler crossbar -->
+    <path d="M48.5 76.5 L79.5 76.5" stroke-width="11"/>
+  </g>
+
+  <!-- ruler ticks cut into the crossbar -->
+  <g stroke="#0d6fe8" stroke-width="2.4" stroke-linecap="round">
+    <path d="M56 72.5 L56 77.5"/>
+    <path d="M64 71.5 L64 78.5"/>
+    <path d="M72 72.5 L72 77.5"/>
+  </g>
+</svg>

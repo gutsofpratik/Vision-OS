@@ -159,16 +159,22 @@ Item {
             Behavior on height { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.05 } }
+            // whiteFill = on CC's dark veil in BOTH modes:
+            // the track is pale glass either way (a black
+            // track in Light was dark-on-dark, near invisible).
             color: root.whiteFill
-                   ? (Theme.light ? Qt.rgba(0, 0, 0, 0.28)
-                                  : Qt.rgba(1, 1, 1, 0.30))
+                   ? Qt.rgba(1, 1, 1, 0.30)
                    : Theme.light ? Qt.rgba(0, 0, 0, 0.18)
                                  : Qt.rgba(1, 1, 1, 0.34)
+            Rectangle { anchors.left: parent.left
+                anchors.right: parent.right; anchors.top: parent.top
+                height: 1; radius: 1
+                color: root.whiteFill ? Qt.rgba(1, 1, 1, 0.22)
+                                      : "transparent" }
             Rectangle { id: fill
                 width: parent.width * root.frac
                 height: parent.height; radius: height / 2
-                border.width: root.whiteFill && Theme.light ? 1 : 0
-                border.color: Qt.rgba(0, 0, 0, 0.22)
+                border.width: 0
                 color: root.whiteFill || !Theme.light ? "white" : Theme.accent
                 Behavior on width { enabled: !area.pressed
                     && !Theme.reduceMotion

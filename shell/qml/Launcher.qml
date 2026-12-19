@@ -102,7 +102,7 @@ Window {
         win.qaDir = dir
         if (dir === "") { win.qaCache = null; return null }
         var apps = [["About","apps/scalable/info.svg","System"],
-            ["Activity Monitor","apps/scalable/utilities-system-monitor.svg","System"],
+            ["Activity Monitor","apps/scalable/org.glassos.ActivityMonitor.svg","System"],
             ["Archive","apps/scalable/file-roller.svg","Utility"],
             ["Calculator","apps/scalable/accessories-calculator.svg","Utility"],
             ["Calendar","apps/scalable/calendar-blue-31.svg","Office;Calendar"],
@@ -116,7 +116,7 @@ Window {
             ["Reminders","apps/scalable/gnome-todo.svg","Office"],
             ["Screenshot","apps/scalable/accessories-screenshot.svg","Utility"],
             ["Settings","apps/scalable/preferences-system.svg","Settings"],
-            ["Store","apps/scalable/synaptic.svg","System"],
+            ["Store","apps/scalable/org.glassos.Store.svg","System"],
             ["Terminal","apps/scalable/utilities-terminal.svg","System"],
             ["Text Editor","apps/scalable/accessories-text-editor.svg","TextEditor"],
             ["Translate","apps/scalable/accessories-dictionary.svg","Utility"],

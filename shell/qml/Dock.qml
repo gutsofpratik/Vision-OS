@@ -483,8 +483,8 @@ Window {
         { name: "Text Editor", icon: "apps/scalable/accessories-text-editor.svg" },
         { name: "Calculator", icon: "apps/scalable/accessories-calculator.svg" },
         { name: "Photos", icon: "apps/scalable/org.gnome.Loupe.svg" },
-        { name: "Store", icon: "apps/scalable/synaptic.svg" },
-        { name: "Activity Monitor", icon: "apps/scalable/utilities-system-monitor.svg" } ]
+        { name: "Store", icon: "apps/scalable/org.glassos.Store.svg" },
+        { name: "Activity Monitor", icon: "apps/scalable/org.glassos.ActivityMonitor.svg" } ]
     // App-menu (Launchpad) entry, mac Dock order: right after
     // Finder/Files. Synthetic shell entry, not an installed app:
     // MacTahoe app icon (view-app-grid via org.glassos.Launchpad
@@ -515,9 +515,12 @@ Window {
             map["Files"] = true // QA fixture pinned set
         return map
     }
-    property var _entriesCache: []
+    property var entries: []
     property string _entriesSig: "\u0000"
-    readonly property var entries: {
+    // Imperative refresh (Apps.countChanged / prefs): writing
+    // the cache inside the entries binding was a binding loop
+    // (render log Dec 19).
+    function refreshEntries() {
         var base = Apps.dock.length > 0 ? Apps.dock
             : (win.qaIconDir !== "" ? win.qaPinned.map(function(p) {
                    return { name: p.name, exec: "",
@@ -533,13 +536,18 @@ Window {
                 + (base[i].exec || "") + "\u0002"
                 + (base[i].icon || "") + "\u0002"
                 + (base[i].recent ? "1" : "0")
-        if (sig === win._entriesSig) return win._entriesCache
+        if (sig === win._entriesSig) return
         var out = base.slice()
         out.splice(Math.min(1, out.length), 0, win.launchpadEntry)
         win._entriesSig = sig
-        win._entriesCache = out
-        return out
+        win.entries = out
     }
+    Connections { target: Apps
+                  function onCountChanged() {
+                      win.refreshEntries() } }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() {
+                      win.refreshEntries() } }
     // Magnification constants, computed once per size/amount
     // change instead of per icon per pointer move (scaleFor +
     // shiftFor run for every cell on every mouse pixel).
@@ -849,7 +857,7 @@ Window {
                         x: win.vertical ? (parent.width - width) / 2 : -4
                         y: win.vertical ? -4
                                         : (parent.height - height) / 2
-                        color: Theme.hairline; opacity: 0.9
+                        color: Theme.chromeHairline; opacity: 1.0
                         visible: cell.modelData.recent === true
                             && (cell.index === 0
                                 || win.entries[cell.index - 1].recent
@@ -1593,6 +1601,7 @@ Window {
     Timer { interval: 15000; running: win.stackOpen
             onTriggered: win.closeStack() }
     Component.onCompleted: {
+        win.refreshEntries()
         win.refreshPrefs()
         win.trackRects()
         // QA only: screenshot the context menu enlarged.

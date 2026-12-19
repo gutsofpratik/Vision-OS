@@ -122,7 +122,7 @@ QtObject {
           // Round 2 (video 3:05): Clear glass does NOT darken
           // in Dark -- Dock plate stays near-white over the
           // wallpaper in both modes (wallpaper carries it).
-          ? Qt.rgba(1, 1, 1, 0.50 + _ga40)
+          ? Qt.rgba(1, 1, 1, 0.36 + _ga40)
         : iconWidgetStyle === "Tinted"
           ? Qt.tint(chrome, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
           : chrome
@@ -180,7 +180,7 @@ QtObject {
         // (round 2 A2: plate sampled near-white in Dark over
         // bright wallpaper). Only menus/Search/Launcher/
         // sheets/popovers (glassStrong/glass) darken charcoal.
-        : Qt.rgba(1, 1, 1, 0.52 + _ga40)
+        : Qt.rgba(1, 1, 1, 0.36 + _ga40)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.06))
@@ -225,7 +225,7 @@ QtObject {
         ? "white" : "#1d1d1f"
     readonly property color chromeHairline:
         iconWidgetStyle === "Dark" || (_solid && !light)
-        ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.18)
+        ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(0, 0, 0, 0.30)
     // Control Centre is panel-less over arbitrary wallpaper, so
     // it controls its own luminance: DARK veil + white ink in
     // BOTH modes (video 01:30/26:43; cross-A R2). On-state is
@@ -236,15 +236,15 @@ QtObject {
     // as in Light (2:33 vs 3:05) -- one veil, both modes.
     readonly property color ccGlass: _solid
         ? Qt.rgba(0.16, 0.16, 0.17, 0.97)
-        : Qt.rgba(0.13, 0.13, 0.15, 0.40 + _ga20)
+        : Qt.rgba(0.10, 0.11, 0.14, 0.34 + _ga20)
     readonly property color ccGlassHover: _solid
         ? Qt.rgba(0.20, 0.20, 0.21, 0.97)
-        : Qt.rgba(0.13, 0.13, 0.15, 0.48 + _ga20)
+        : Qt.rgba(0.10, 0.11, 0.14, 0.42 + _ga20)
     readonly property color ccInk: "white"
     readonly property color ccMuted: Qt.rgba(1, 1, 1, 0.72)
     readonly property color ccOffDisc: _solid
         ? Qt.rgba(0.22, 0.22, 0.23, 0.97)
-        : Qt.rgba(0.13, 0.13, 0.15, 0.32)
+        : Qt.rgba(0.10, 0.11, 0.14, 0.26)
     readonly property color ccOnDisc: "white"
     readonly property color ccOnInk: "#1c1c20"
     readonly property color ccSliderFill: "white"

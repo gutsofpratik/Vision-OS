@@ -13,6 +13,10 @@
 # alias rule for this one Dock/Files app icon; see README.md.
 # Other Apple-trademark glyphs (App Store "A", Photos flower,
 # Tue/1 calendar, Apple-logo drive) are still not aliased.
+# Store + ActivityMonitor rows below are the fallback targets;
+# install-theme.sh replaces both alias symlinks with Vision's
+# own original artwork from overrides/ (blue tool-"A" squircle,
+# graphite plate + vivid green pulse; Dec 19, 2026).
 org.glassos.About	apps/help-about
 org.glassos.Archive	apps/archive-manager
 org.glassos.Calculator	apps/accessories-calculator

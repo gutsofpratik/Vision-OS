@@ -46,6 +46,7 @@ cat > "$work/GlassShell/System.qml" <<'EOF'
 pragma Singleton
 import QtQuick
 QtObject {
+    signal changed()
     property int battery: 86
     property bool wifiOn: true
     property bool wifiAvailable: true
@@ -81,6 +82,8 @@ cat > "$work/GlassShell/Apps.qml" <<EOF
 pragma Singleton
 import QtQuick
 QtObject {
+    signal countChanged()
+    signal trashChanged()
     // QA pinned set (Dock.qml qaPinned names) with icon files from
     // the installed theme dir the runner resolved (ICON_DIR).
     property var dock: [
@@ -97,10 +100,10 @@ QtObject {
         { name: "Photos", exec: "", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/org.gnome.Loupe.svg" },
         { name: "Store", exec: "", running: false, recent: false,
-          icon: "$ICON_DIR/apps/scalable/synaptic.svg" },
+          icon: "$ICON_DIR/apps/scalable/org.glassos.Store.svg" },
         { name: "Activity Monitor", exec: "", running: false,
           recent: false,
-          icon: "$ICON_DIR/apps/scalable/utilities-system-monitor.svg" } ]
+          icon: "$ICON_DIR/apps/scalable/org.glassos.ActivityMonitor.svg" } ]
     property int trashCount: 0
     property bool trashEmpty: true
     function resolveIconName(n) {
@@ -125,6 +128,7 @@ cat > "$work/GlassShell/FocusedApp.qml" <<'EOF'
 pragma Singleton
 import QtQuick
 QtObject {
+    signal changed()
     property string appName: "Files"
     property bool isGlass: true
     property bool canBack: false
@@ -171,6 +175,7 @@ cat > "$work/GlassShell/Mpris.qml" <<'EOF'
 pragma Singleton
 import QtQuick
 QtObject {
+    signal changed()
     property bool available: false
     property string title: ""
     property string artist: ""
@@ -190,6 +195,8 @@ cat > "$work/GlassShell/Notifications.qml" <<'EOF'
 pragma Singleton
 import QtQuick
 QtObject {
+    signal changed()
+    property var items: []
     property int count: 0
     property int badgeCount: 0
     property bool hideBadges: false
@@ -265,7 +272,7 @@ for variant in dark light; do
     wall="$root/assets/wallpapers/glass-aurora-glass-$variant.jpg"
     HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" \
     XDG_DATA_HOME="$work/home/.local/share" \
-    QT_QPA_PLATFORM=offscreen QSG_RHI_BACKEND=software \
+    QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} QSG_RHI_BACKEND=software \
     QML_XHR_ALLOW_FILE_READ=1 \
     QT_FORCE_STDERR_LOGGING=1 \
         timeout 60 "$qml_bin" -I "$work" \

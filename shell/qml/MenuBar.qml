@@ -68,19 +68,24 @@ Window {
     // Signature-cached: a fresh array per focus change (every
     // alt-tab / dbusmenu update) recreated every title
     // delegate even when the strings were identical.
-    property var _titlesCache: []
+    property var titles: ["Vision"]
     property string _titlesSig: "\u0000"
-    readonly property var titles: {
+    // Refresh imperatively on FocusedApp.changed: writing the
+    // cache inside the titles binding was a binding loop
+    // (render log Dec 19) -- a binding must never write a
+    // property it reads.
+    function refreshTitles() {
         var t = ["Vision", FocusedApp.appName]
         var menus = FocusedApp.menus
         for (var i = 0; i < menus.length; ++i)
             if (t.indexOf(menus[i].title) < 0) t.push(menus[i].title)
         var sig = t.join("\u0001")
-        if (sig === win._titlesSig) return win._titlesCache
+        if (sig === win._titlesSig) return
         win._titlesSig = sig
-        win._titlesCache = t
-        return t
+        win.titles = t
     }
+    Connections { target: FocusedApp
+                  function onChanged() { win.refreshTitles() } }
     // Dropdown refraction rects (glass-rects-menubar.json). The
     // 28px strip publishes nothing and the effect renders no glass
     // for it: fully transparent bar, text on wallpaper.
@@ -129,9 +134,9 @@ Window {
     readonly property color barInk: win.solidBar ? Theme.text
                                                  : "white"
     readonly property color barInkDim: win.solidBar ? Theme.muted
-        : Qt.rgba(1, 1, 1, 0.55)
+        : Qt.rgba(1, 1, 1, 0.78)
     readonly property color barHalo: win.solidBar
-        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.45)
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, Theme.light ? 0.68 : 0.45)
     readonly property color barHover: win.solidBar ? Theme.off
         : Qt.rgba(0, 0, 0, 0.20)
     // Settings ▸ Menu Bar (shared customize/*, live via watcher).
@@ -477,7 +482,8 @@ Window {
     Connections { target: Theme
                   function onReduceFlashingChanged() {
                       win.refreshPrefs() } }
-    Component.onCompleted: win.refreshPrefs()
+    Component.onCompleted: { win.refreshTitles()
+                             win.refreshPrefs() }
     // Submenu (mac grammar: only where a real choice group exists --
     // Appearance, Panels). Hover/Right opens, Left/Esc closes first.
     property var submenu: []
@@ -1143,13 +1149,19 @@ Window {
     // falloff over pale wallpaper tops; fades out below the
     // bar so no edge/strip ever reads.
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
-                anchors.top: parent.top; height: 46
+                anchors.top: parent.top; height: 54
                 visible: !win.solidBar
                 gradient: Gradient {
+                    // Adaptive: pale light-mode wallpaper tops
+                    // wash white ink out (Dec 19 screenshot), so
+                    // light appearance gets a firmer falloff;
+                    // dark wallpaper needs only a whisper.
                     GradientStop { position: 0.0
-                        color: Qt.rgba(0, 0, 0, 0.20) }
-                    GradientStop { position: 0.62
-                        color: Qt.rgba(0, 0, 0, 0.08) }
+                        color: Qt.rgba(0, 0, 0,
+                                       Theme.light ? 0.28 : 0.16) }
+                    GradientStop { position: 0.55
+                        color: Qt.rgba(0, 0, 0,
+                                       Theme.light ? 0.10 : 0.05) }
                     GradientStop { position: 1.0
                         color: "transparent" } } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
