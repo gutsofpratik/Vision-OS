@@ -108,7 +108,26 @@ private:
     mutable QStringList m_dockRecentExecs;
     mutable QVariantList m_entriesCache;
     mutable QString m_entriesSort;
-    mutable QString m_entriesSortStamp;
+    // Pref stamp as a (size, mtime) pair: entries() runs on
+    // every Launcher/Search open and building a stamp QString
+    // (three number conversions + concats) per call was waste.
+    mutable qint64 m_entriesStampSize = -1;
+    mutable qint64 m_entriesStampMs = -1;
+    // searchFiles roots: standard locations are static, the
+    // encrypted-volumes pref + /proc/mounts change rarely.
+    // Rebuilding the root list (7 writableLocation calls, a
+    // pref read, and -- pref on -- a full mounts parse) on
+    // every Search keystroke was the file search's fixed cost.
+    mutable QStringList m_searchRoots;
+    mutable QString m_searchRootsKey;
+    // Incremental narrowing: typing extends the query, so the
+    // previous match set (all matches, not just the shown
+    // limit) is the candidate pool for the next keystroke
+    // instead of rescanning the whole 8,000-entry index.
+    mutable QString m_fileSearchQuery;
+    mutable QVector<int> m_fileSearchMatches;
+    mutable QString m_fileSearchRoots;
+    mutable qint64 m_fileSearchIndexMs = -1;
     QString m_appsFingerprint;
     int m_trashCount = 0;
     QFileSystemWatcher m_trashWatcher;

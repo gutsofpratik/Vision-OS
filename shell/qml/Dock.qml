@@ -673,6 +673,14 @@ Window {
                     // scale + shift bindings below.
                     readonly property real centre:
                         win.cellCentre(cell.index)
+                    // Cached once per delegate: the dwell bar's
+                    // visible/width bindings used to rebuild
+                    // "app:"+name and re-evaluate for EVERY cell
+                    // on every dwell-progress tick.
+                    readonly property string dwellKeyStr:
+                        "app:" + cell.modelData.name
+                    readonly property bool dwellTarget:
+                        win.dwellKey === cell.dwellKeyStr
                     z: Math.round(iconRect.scale * 100)
                     Rectangle { id: iconRect; anchors.centerIn: parent
                         width: win.iconSize; height: win.iconSize
@@ -829,22 +837,25 @@ Window {
                         visible: win.indicators
                                  && cell.modelData.running === true }
                     // Dwell pause filling under the icon.
-                    Rectangle { radius: 1.5
-                        color: Theme.focusRing
-                        width: win.vertical ? 3
-                               : win.iconSize * win.dwellProgress
-                        height: win.vertical
-                                ? win.iconSize * win.dwellProgress : 3
-                        x: win.vertical
-                           ? (win.dockLeft ? -5 : parent.width + 1)
-                           : (parent.width - width) / 2
-                        y: win.vertical
-                           ? (parent.height - height) / 2
-                           : parent.height + 2
-                        visible: win.dwellKey
-                                     === "app:" + cell.modelData.name
-                                 && win.dwellProgress > 0
-                                 && !win.dwellDone }
+                    // Loader-built only on the dwell target cell:
+                    // every other cell carried the rectangle and
+                    // its progress bindings for the whole session.
+                    Loader { anchors.fill: parent
+                        active: cell.dwellTarget
+                        sourceComponent: Rectangle { radius: 1.5
+                            color: Theme.focusRing
+                            width: win.vertical ? 3
+                                   : win.iconSize * win.dwellProgress
+                            height: win.vertical
+                                    ? win.iconSize * win.dwellProgress : 3
+                            x: win.vertical
+                               ? (win.dockLeft ? -5 : parent.width + 1)
+                               : (parent.width - width) / 2
+                            y: win.vertical
+                               ? (parent.height - height) / 2
+                               : parent.height + 2
+                            visible: win.dwellProgress > 0
+                                     && !win.dwellDone } }
                 }
             }
             Rectangle { width: win.vertical ? win.iconSize - 6 : 1
@@ -863,6 +874,10 @@ Window {
                         win.activateStack(stackCell.modelData)
                     readonly property real centre:
                         win.stackCentre(stackCell.index)
+                    readonly property string dwellKeyStr:
+                        "stack:" + stackCell.modelData
+                    readonly property bool dwellTarget:
+                        win.dwellKey === stackCell.dwellKeyStr
                     z: Math.round(stackRect.scale * 100)
                     Rectangle { id: stackRect; anchors.centerIn: parent
                         width: win.iconSize; height: win.iconSize
@@ -931,24 +946,28 @@ Window {
                             SpringAnimation {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
-                        // Dwell pause filling under the icon.
-                        Rectangle { radius: 1.5
-                            color: Theme.focusRing
-                            width: win.vertical ? 3
-                                   : win.iconSize * win.dwellProgress
-                            height: win.vertical
-                                ? win.iconSize * win.dwellProgress : 3
-                            x: win.vertical
-                               ? (win.dockLeft ? -5 : parent.width + 1)
-                               : (parent.width - width) / 2
-                            y: win.vertical
-                               ? (parent.height - height) / 2
-                               : parent.height + 2
-                            visible: win.dwellKey
-                                         === "stack:"
-                                             + stackCell.modelData
-                                     && win.dwellProgress > 0
-                                     && !win.dwellDone }
+                        // Dwell pause filling under the icon
+                        // (Loader-built on the target only, as
+                        // the app cells above).
+                        Loader { anchors.fill: parent
+                            active: stackCell.dwellTarget
+                            sourceComponent: Rectangle { radius: 1.5
+                                color: Theme.focusRing
+                                width: win.vertical ? 3
+                                       : win.iconSize
+                                         * win.dwellProgress
+                                height: win.vertical
+                                        ? win.iconSize
+                                          * win.dwellProgress : 3
+                                x: win.vertical
+                                   ? (win.dockLeft ? -5
+                                                   : parent.width + 1)
+                                   : (parent.width - width) / 2
+                                y: win.vertical
+                                   ? (parent.height - height) / 2
+                                   : parent.height + 2
+                                visible: win.dwellProgress > 0
+                                         && !win.dwellDone } }
                         MouseArea { id: stackMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton

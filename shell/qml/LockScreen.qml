@@ -228,26 +228,34 @@ Window {
         NumberAnimation { id: heroIn; target: hero; property: "entered"
             from: 0; to: 1; duration: win.reduceMotion ? 0 : 1100
             easing.type: Easing.OutQuint }
-        Canvas {
-            id: art
-            visible: win.saverStyle !== "Clock"
+        // Loader-built only while the ribbons actually show:
+        // the oversized Canvas FBO (and its 26 s drift
+        // animation, which ran whenever the lock was visible
+        // even with the art hidden behind a ready picture)
+        // now exist only in the styles that paint them.
+        Loader {
+            id: artLoader
+            active: win.saverStyle !== "Clock"
                      && (win.saverStyle === "Glass Drift"
                          || wpImage.status !== Image.Ready
                          || win.wpFill === "fit"
                          || win.wpFill === "centre")
             width: parent.width * 1.12; height: parent.height * 1.12
             x: -parent.width * 0.06; y: -parent.height * 0.06
-            property bool lightSnapshot: win.light
-            onLightSnapshotChanged: requestPaint()
-            onWidthChanged: requestPaint(); onHeightChanged: requestPaint()
             SequentialAnimation on x {
                 running: !win.reduceMotion && win.visible
+                         && artLoader.active
                 loops: Animation.Infinite
                 NumberAnimation { from: -hero.width * 0.06; to: -hero.width * 0.035
                     duration: 26000; easing.type: Easing.InOutSine }
                 NumberAnimation { from: -hero.width * 0.035; to: -hero.width * 0.06
                     duration: 26000; easing.type: Easing.InOutSine }
             }
+            sourceComponent: Canvas {
+            anchors.fill: parent
+            property bool lightSnapshot: win.light
+            onLightSnapshotChanged: requestPaint()
+            onWidthChanged: requestPaint(); onHeightChanged: requestPaint()
             onPaint: {
                 var ctx = getContext("2d"); ctx.reset()
                 var W = width, H = height, L = win.light
@@ -342,7 +350,7 @@ Window {
                     ctx.fillRect(gx, gy, 1.4, 1.4)
                 }
             }
-        }
+            } }
         // Chosen picture over the ribbons (see header comment).
         AnimatedImage { id: wpImage; anchors.fill: parent
             asynchronous: true; cache: false

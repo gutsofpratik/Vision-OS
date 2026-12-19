@@ -404,6 +404,20 @@ private:
     // toVariantMap of the selected place) on every widget tick.
     mutable QString m_weatherStamp;
     mutable QVariantMap m_weatherCache;
+    // calendarEvents() converted every event to a QVariantMap
+    // and rebuilt+lowercased its haystack on every Search
+    // keystroke; cache sorted rows + haystack per file stamp.
+    struct CachedEvent {
+        QString hay;
+        QString date;
+        QString time;
+        QVariantMap map;
+    };
+    mutable QVector<CachedEvent> m_calendarCache;
+    mutable QString m_calendarStamp;
+    // <GenericData>/GlassOS/ base, resolved once per instance
+    // instead of a writableLocation call per search keystroke.
+    mutable QString m_glassDataBase;
     // Screen-reader/zoom state streamed kaccessrc/kwinrc on
     // every Accessibility refresh (any shared-pref change);
     // stamp-cache like colour filters already were.

@@ -404,17 +404,17 @@ Window {
                 NumberAnimation {
                     duration: Theme.reduceMotion ? 0 : 380
                     easing.type: Easing.OutBack } }
-    Canvas { anchors.fill: parent
-        visible: art.status !== Image.Ready
-                 || win.fill === "fit" || win.fill === "centre"
+    // Loader-built only while the fallback actually shows:
+    // a full-screen Canvas FBO sat allocated behind every
+    // ready picture for the whole session.
+    Loader { anchors.fill: parent
+        active: art.status !== Image.Ready
+                || win.fill === "fit" || win.fill === "centre"
+        sourceComponent: Canvas { anchors.fill: parent
         property bool lightSnapshot: Theme.light
-        // Invisible (picture ready, fill covers) = do not repaint
-        // the full-screen gradient on every resize/light flip;
-        // becoming visible repaints once via onVisibleChanged.
-        onLightSnapshotChanged: if (visible) requestPaint()
-        onWidthChanged: if (visible) requestPaint()
-        onHeightChanged: if (visible) requestPaint()
-        onVisibleChanged: if (visible) requestPaint()
+        onLightSnapshotChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
         onPaint: {
             var ctx = getContext("2d"); ctx.reset()
             var pools = [
@@ -434,7 +434,7 @@ Window {
                 ctx.fillRect(0, 0, width, height)
             }
         }
-    }
+    } }
     // AnimatedImage so a GIF/WebP picture actually animates;
     // Accessibility > Auto-play animated images gates playback
     // (off = first frame, still shown).

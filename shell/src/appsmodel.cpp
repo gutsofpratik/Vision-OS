@@ -160,8 +160,10 @@ bool AppsModel::reloadIfChanged(){
 void AppsModel::reload(){
     beginResetModel(); m_apps.clear(); m_iconCache.clear(); m_byExec.clear();
     m_dockDirty = true; m_entriesCache.clear(); m_entriesSort.clear();
-    m_entriesSortStamp.clear();
+    m_entriesStampSize = -1; m_entriesStampMs = -1;
     m_fileIndex.clear(); m_fileIndexRoots.clear(); m_fileIndexBuiltMs = 0;
+    m_fileSearchQuery.clear(); m_fileSearchMatches.clear();
+    m_fileSearchRoots.clear(); m_fileSearchIndexMs = -1;
     QSet<QString> seen;
     const QStringList dirs=applicationDirs();
     for(const QString& d: dirs){
@@ -215,18 +217,18 @@ QVariantList AppsModel::entries() const {
     // every Launcher/Search open and a fresh QSettings parse of
     // the shared store per call was pure waste between changes.
     const QFileInfo prefInfo(GlassWallpaper::sharedConfigPath());
-    const QString prefStamp = prefInfo.exists()
-        ? QString::number(prefInfo.size()) + QLatin1Char('/')
-            + QString::number(
-                  prefInfo.lastModified().toMSecsSinceEpoch())
-        : QStringLiteral("missing");
+    const qint64 stampSize = prefInfo.exists() ? prefInfo.size() : -2;
+    const qint64 stampMs = prefInfo.exists()
+        ? prefInfo.lastModified().toMSecsSinceEpoch() : -2;
     if (!m_entriesCache.isEmpty()
-        && prefStamp == m_entriesSortStamp)
+        && stampSize == m_entriesStampSize
+        && stampMs == m_entriesStampMs)
         return m_entriesCache;
     const QString sortBy = GlassWallpaper::sharedGet(
         QStringLiteral("customize/apps-sort-by"),
         QStringLiteral("Name")).toString();
-    m_entriesSortStamp = prefStamp;
+    m_entriesStampSize = stampSize;
+    m_entriesStampMs = stampMs;
     if (!m_entriesCache.isEmpty() && m_entriesSort == sortBy)
         return m_entriesCache;
     QVector<int> order;
@@ -281,7 +283,31 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
     QVariantList out;
     const QString q=query.trimmed().toLower();
     if(q.isEmpty()||limit<=0) return out;
+    // Roots are cached: standard locations never move in a
+    // session, and the only inputs that can change the set --
+    // the encrypted-volumes pref (shared config) and the mount
+    // table -- are keyed by file stamp. Per keystroke this is
+    // two stats instead of seven writableLocation calls, a
+    // pref read and (pref on) a full /proc/mounts parse.
+    QString mountsPath = qEnvironmentVariable("GLASS_SHELL_MOUNTS");
+    if (mountsPath.isEmpty())
+        mountsPath = QStringLiteral("/proc/mounts");
+    const QFileInfo cfgInfo(GlassWallpaper::sharedConfigPath());
+    const QFileInfo mntInfo(mountsPath);
+    const QString rootsCacheKey =
+        QString::number(cfgInfo.exists() ? cfgInfo.size() : -2)
+        + QLatin1Char('/')
+        + QString::number(cfgInfo.exists()
+              ? cfgInfo.lastModified().toMSecsSinceEpoch() : -2)
+        + QLatin1Char('|') + mountsPath + QLatin1Char('/')
+        + QString::number(mntInfo.exists() ? mntInfo.size() : -2)
+        + QLatin1Char('/')
+        + QString::number(mntInfo.exists()
+              ? mntInfo.lastModified().toMSecsSinceEpoch() : -2);
     QStringList roots;
+    if (rootsCacheKey == m_searchRootsKey && !m_searchRoots.isEmpty()) {
+        roots = m_searchRoots;
+    } else {
     for(QStandardPaths::StandardLocation loc:{QStandardPaths::DocumentsLocation,
             QStandardPaths::DesktopLocation,QStandardPaths::DownloadLocation,
             QStandardPaths::PicturesLocation,QStandardPaths::MusicLocation,
@@ -303,10 +329,6 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
                 || pref.toString() == QLatin1String("true")
                 || pref.toString() == QLatin1String("1"));
         if (on) {
-            QString mountsPath = qEnvironmentVariable(
-                "GLASS_SHELL_MOUNTS");
-            if (mountsPath.isEmpty())
-                mountsPath = QStringLiteral("/proc/mounts");
             QFile mounts(mountsPath);
             if (mounts.open(QIODevice::ReadOnly | QIODevice::Text)) {
                 static const QStringList pseudo = {
@@ -334,6 +356,9 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
                 }
             }
         }
+    }
+    m_searchRoots = roots;
+    m_searchRootsKey = rootsCacheKey;
     }
     // Bounded filename index, cached for 15 s per root set.
     // The walk keeps the old contract exactly (depth <= 4,
@@ -376,8 +401,34 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
         m_fileIndexRoots=rootsKey;
         m_fileIndexBuiltMs=now;
     }
-    for(const FileIndexEntry& item:m_fileIndex){
-        if(!item.nameLower.contains(q)) continue;
+    // Incremental narrowing: an extended query can only match
+    // a subset of the previous query's matches (same index
+    // generation + root set), so filter that pool instead of
+    // rescanning all 8,000 entries per keystroke. The full
+    // match set is kept, not just the shown limit, so raising
+    // the limit or narrowing further stays exact.
+    QVector<int> matches;
+    const bool narrow = !m_fileSearchQuery.isEmpty()
+        && q.size() > m_fileSearchQuery.size()
+        && q.startsWith(m_fileSearchQuery)
+        && m_fileSearchRoots == rootsKey
+        && m_fileSearchIndexMs == m_fileIndexBuiltMs;
+    if (narrow) {
+        matches.reserve(m_fileSearchMatches.size());
+        for (int i : m_fileSearchMatches)
+            if (m_fileIndex[i].nameLower.contains(q))
+                matches.push_back(i);
+    } else {
+        for (int i = 0; i < m_fileIndex.size(); ++i)
+            if (m_fileIndex[i].nameLower.contains(q))
+                matches.push_back(i);
+    }
+    m_fileSearchQuery = q;
+    m_fileSearchMatches = matches;
+    m_fileSearchRoots = rootsKey;
+    m_fileSearchIndexMs = m_fileIndexBuiltMs;
+    for (int i : matches) {
+        const FileIndexEntry& item = m_fileIndex[i];
         out.push_back(QVariantMap{{QStringLiteral("name"),item.name},
             {QStringLiteral("path"),item.path},
             {QStringLiteral("detail"),item.detail},

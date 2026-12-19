@@ -1397,9 +1397,11 @@ QVariantList SystemController::glassAppList(const QString& app,
     // Read-only JSON list from a Glass app's data folder
     // (<GenericData>/GlassOS/<app>/<file>), [] when
     // absent/corrupt; parsed once per on-disk stamp.
-    const QString path = QStandardPaths::writableLocation(
-                             QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/GlassOS/") + app + QLatin1Char('/')
+    if (m_glassDataBase.isEmpty())
+        m_glassDataBase = QStandardPaths::writableLocation(
+                              QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/GlassOS/");
+    const QString path = m_glassDataBase + app + QLatin1Char('/')
         + file;
     const QString stamp=fileStamp(path);
     const auto it=m_listCache.constFind(path);
@@ -1418,39 +1420,56 @@ QVariantList SystemController::calendarEvents(const QString& term,
     if (needle.size() < 2 || limit <= 0) return out;
     // glass-calendar: org GlassOS, app glass-calendar, AppDataLocation
     // = <GenericData>/GlassOS/glass-calendar/events.json.
-    const QString path = QStandardPaths::writableLocation(
-                             QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/GlassOS/glass-calendar/events.json");
-    const QJsonDocument doc = cachedJson(path);
-    if (!doc.isArray()) return out;
-    struct Row { QString date, time; QVariantMap map; };
-    QList<Row> rows;
-    for (const QJsonValue& v : doc.array()) {
-        if (!v.isObject()) continue;
-        const QVariantMap m = v.toObject().toVariantMap();
-        const QString title = m.value(QStringLiteral("title")).toString();
-        if (title.isEmpty()) continue;
-        const QString hay = (title + QLatin1Char(' ')
-            + m.value(QStringLiteral("location")).toString()
-            + QLatin1Char(' ')
-            + m.value(QStringLiteral("notes")).toString()).toLower();
-        if (!hay.contains(needle)) continue;
-        rows.append({m.value(QStringLiteral("date")).toString(),
-                     m.value(QStringLiteral("time")).toString(),
-                     {{QStringLiteral("title"), title},
-                      {QStringLiteral("date"),
-                       m.value(QStringLiteral("date")).toString()},
-                      {QStringLiteral("time"),
-                       m.value(QStringLiteral("time")).toString()},
-                      {QStringLiteral("location"),
-                       m.value(QStringLiteral("location")).toString()}}});
+    if (m_glassDataBase.isEmpty())
+        m_glassDataBase = QStandardPaths::writableLocation(
+                              QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/GlassOS/");
+    const QString path = m_glassDataBase
+        + QStringLiteral("glass-calendar/events.json");
+    // Rows + lowercase haystacks are cached per file stamp and
+    // pre-sorted: a keystroke now substring-scans strings
+    // instead of deep-converting every event to a QVariantMap
+    // and rebuilding its haystack. Filtering the pre-sorted
+    // rows yields the same order the old match-then-sort did.
+    const QString stamp = fileStamp(path);
+    if (stamp != m_calendarStamp) {
+        m_calendarStamp = stamp;
+        m_calendarCache.clear();
+        const QJsonDocument doc = cachedJson(path);
+        if (doc.isArray()) {
+            for (const QJsonValue& v : doc.array()) {
+                if (!v.isObject()) continue;
+                const QVariantMap m = v.toObject().toVariantMap();
+                const QString title =
+                    m.value(QStringLiteral("title")).toString();
+                if (title.isEmpty()) continue;
+                CachedEvent row;
+                row.hay = (title + QLatin1Char(' ')
+                    + m.value(QStringLiteral("location")).toString()
+                    + QLatin1Char(' ')
+                    + m.value(QStringLiteral("notes")).toString())
+                    .toLower();
+                row.date = m.value(QStringLiteral("date")).toString();
+                row.time = m.value(QStringLiteral("time")).toString();
+                row.map = {{QStringLiteral("title"), title},
+                           {QStringLiteral("date"), row.date},
+                           {QStringLiteral("time"), row.time},
+                           {QStringLiteral("location"),
+                            m.value(QStringLiteral("location"))
+                                .toString()}};
+                m_calendarCache.append(row);
+            }
+            std::sort(m_calendarCache.begin(), m_calendarCache.end(),
+                      [](const CachedEvent& a, const CachedEvent& b) {
+                          return a.date != b.date ? a.date < b.date
+                                                  : a.time < b.time;
+                      });
+        }
     }
-    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
-        return a.date != b.date ? a.date < b.date : a.time < b.time;
-    });
-    for (const Row& r : rows) {
+    for (const CachedEvent& row : m_calendarCache) {
+        if (!row.hay.contains(needle)) continue;
+        out.append(row.map);
         if (out.size() >= limit) break;
-        out.append(r.map);
     }
     return out;
 }
@@ -1518,7 +1537,8 @@ namespace {
 bool termIn(const QVariantMap& m, const QStringList& keys,
             const QString& needle) {
     for (const QString& k : keys)
-        if (m.value(k).toString().toLower().contains(needle))
+        if (m.value(k).toString().contains(needle,
+                                           Qt::CaseInsensitive))
             return true;
     return false;
 }
@@ -1566,7 +1586,7 @@ QVariantList SystemController::dictionaryResults(const QString& term,
         const QVariantMap m = v.toMap();
         const QString word = m.value(QStringLiteral("word")).toString();
         if (word.isEmpty()
-                || !word.toLower().startsWith(needle))
+                || !word.startsWith(needle, Qt::CaseInsensitive))
             continue;
         out.append(QVariantMap{
             {QStringLiteral("word"), word},
@@ -1624,10 +1644,11 @@ QVariantList SystemController::mailMessageResults(const QString& term,
              m.value(QStringLiteral("messages")).toList()) {
             const QString text = mv.toMap()
                 .value(QStringLiteral("text")).toString();
-            if (text.toLower().contains(needle)) { hit = text; break; }
+            if (text.contains(needle, Qt::CaseInsensitive)) {
+                hit = text; break; }
         }
         if (hit.isEmpty()
-                && !name.toLower().contains(needle))
+                && !name.contains(needle, Qt::CaseInsensitive))
             continue;
         out.append(QVariantMap{
             {QStringLiteral("label"),

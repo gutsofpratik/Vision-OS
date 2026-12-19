@@ -134,6 +134,28 @@ int main(int argc, char** argv) {
     expect(mm.size() == 1
            && mm[0].toMap().value("app").toString()
                   == "glass-messages", "message hit");
+    // Calendar rows are stamp-cached + pre-sorted; a changed
+    // file must still re-read (new stamp), order by date.
+    writeFile(data + "/GlassOS/glass-calendar/events.json",
+        "[{\"title\":\"Disco night\",\"date\":\"2026-12-21\","
+        "\"time\":\"09:00\",\"location\":\"Clinic\"},"
+        "{\"title\":\"Dinner with Mum\",\"date\":\"2026-12-20\","
+        "\"time\":\"19:00\",\"location\":\"Home\"}]");
+    auto ev = sys.calendarEvents("d", 5);
+    expect(ev.isEmpty(), "calendar short term");
+    ev = sys.calendarEvents("di", 5);
+    expect(ev.size() == 2
+           && ev[0].toMap().value("title").toString()
+                  == "Dinner with Mum",
+           "calendar cached rows sorted by date");
+    writeFile(data + "/GlassOS/glass-calendar/events.json",
+        "[{\"title\":\"Diwali party\",\"date\":\"2026-12-25\","
+        "\"time\":\"18:00\",\"location\":\"Hall\"}]");
+    ev = sys.calendarEvents("di", 5);
+    expect(ev.size() == 1
+           && ev[0].toMap().value("title").toString()
+                  == "Diwali party",
+           "calendar cache re-reads changed file");
 
     // Apps sort-by + recent Dock.
     writeFile(data + "/applications/aaa.desktop",
@@ -190,6 +212,16 @@ int main(int argc, char** argv) {
     writeFile(QDir::homePath() + "/Documents/needle-beta.txt", "x");
     expect(apps.searchFiles("needle-beta", 8).isEmpty(),
            "file search reuses index inside TTL");
+    // Incremental narrowing: extending the query filters the
+    // previous match pool; shortening rescans the index.
+    expect(!apps.searchFiles("needle", 8).isEmpty(),
+           "file search broad query");
+    expect(!apps.searchFiles("needle-alpha", 8).isEmpty(),
+           "file search narrowed query still hits");
+    expect(apps.searchFiles("needle-alpha-zzz", 8).isEmpty(),
+           "file search narrowed past the match misses");
+    expect(!apps.searchFiles("needle-alpha", 8).isEmpty(),
+           "file search shortened query rescans and hits");
     expect(apps.launchExec("/bin/false"), "launch records recent");
     spin(100);
     bool recentInDock = false;

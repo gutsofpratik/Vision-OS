@@ -249,16 +249,21 @@ Window {
                 tint: circ.glyphColor } }
         // Hold-progress ring: fills over the 550ms hold so the
         // hold-for-details grammar is discoverable, never a surprise.
-        Canvas { id: holdRing; anchors.fill: parent; antialiasing: true
-            visible: circ.holdP > 0.01
-            property real p: circ.holdP
-            onPChanged: requestPaint()
-            onPaint: { var ctx = getContext("2d"); ctx.reset()
-                ctx.strokeStyle = Theme.accent; ctx.lineWidth = 3
-                ctx.lineCap = "round"; ctx.beginPath()
-                ctx.arc(width / 2, height / 2, width / 2 - 2,
-                        -Math.PI / 2, -Math.PI / 2 + circ.holdP * Math.PI * 2)
-                ctx.stroke() } }
+        // Loader-built while holding only: every circle carried
+        // a Canvas (FBO) for the whole session to show a ring
+        // for 550 ms.
+        Loader { anchors.fill: parent; active: circ.holdP > 0.01
+            sourceComponent: Canvas { anchors.fill: parent
+                antialiasing: true
+                property real p: circ.holdP
+                onPChanged: requestPaint()
+                onPaint: { var ctx = getContext("2d"); ctx.reset()
+                    ctx.strokeStyle = Theme.accent; ctx.lineWidth = 3
+                    ctx.lineCap = "round"; ctx.beginPath()
+                    ctx.arc(width / 2, height / 2, width / 2 - 2,
+                            -Math.PI / 2,
+                            -Math.PI / 2 + circ.holdP * Math.PI * 2)
+                    ctx.stroke() } } }
         // Dwell pause bar along the circle's lower chord (white
         // on the blue ON fill, like the Search chip).
         Rectangle { height: 2; radius: 1
@@ -378,17 +383,19 @@ Window {
                    Accessible.ignored: true
                    color: Theme.muted; elide: Text.ElideRight; width: parent.width
                    font.family: Theme.font; font.pixelSize: Theme.callout } }
-        Canvas { id: tileHoldRing; width: 50; height: 50
+        Loader { width: 50; height: 50
             x: 6; anchors.verticalCenter: parent.verticalCenter
-            antialiasing: true; visible: tile.holdP > 0.01
-            property real p: tile.holdP
-            onPChanged: requestPaint()
-            onPaint: { var ctx = getContext("2d"); ctx.reset()
-                ctx.strokeStyle = Theme.accent; ctx.lineWidth = 3
-                ctx.lineCap = "round"; ctx.beginPath()
-                ctx.arc(25, 25, 23, -Math.PI / 2,
-                        -Math.PI / 2 + tile.holdP * Math.PI * 2)
-                ctx.stroke() } }
+            active: tile.holdP > 0.01
+            sourceComponent: Canvas { anchors.fill: parent
+                antialiasing: true
+                property real p: tile.holdP
+                onPChanged: requestPaint()
+                onPaint: { var ctx = getContext("2d"); ctx.reset()
+                    ctx.strokeStyle = Theme.accent; ctx.lineWidth = 3
+                    ctx.lineCap = "round"; ctx.beginPath()
+                    ctx.arc(25, 25, 23, -Math.PI / 2,
+                            -Math.PI / 2 + tile.holdP * Math.PI * 2)
+                    ctx.stroke() } } }
         // Dwell pause filling along the capsule foot.
         Rectangle { height: 2; radius: 1; color: Theme.accent
             anchors.left: parent.left; anchors.leftMargin: 18
