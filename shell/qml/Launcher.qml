@@ -160,6 +160,7 @@ Window {
                 // One selection plate glides between cells (arrow
                 // keys + hover) instead of per-cell colour swaps.
                 Rectangle { id: selPlate; radius: 20; color: Theme.off
+                    GlassEdge { anchors.fill: parent; radius: 20 }
                     border.color: Theme.hairline; border.width: 1
                     width: 112; height: 114
                     readonly property int cols: Math.max(1,
