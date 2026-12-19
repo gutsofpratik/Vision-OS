@@ -114,6 +114,9 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
         shell: bash
         run: |
+          # Base archlinux container has no python3 yet (deps step is
+          # later); without this the early check dies exit 127.
+          command -v python3 >/dev/null || pacman -Sy --noconfirm python
           cat > /tmp/check_existing_iso.py <<'PYEOF'
           import json, os, sys, time, urllib.request, urllib.error
           repo, tag = os.environ['GITHUB_REPOSITORY'], os.environ['TAG']
