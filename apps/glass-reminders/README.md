@@ -76,5 +76,23 @@ Smart-list defaults (Today/Flagged) fill only what the text did not
 say. QA state: `GLASS_REM_STATE=quick` seeds the field + preview.
 Verified: tests/run-nl-test.sh 52/52 PASS (deterministic clock via
 parseQuickAddAt, addQuickItem persistence/defaults/refusal).
-Still missing: notification daemon, sync, smart-list rules, drag
+Still missing: notification daemon, sync, drag
 reorder, NL in the inspector title field, location phrases.
+
+Custom smart lists (Dec 19, 2026, app-depth pass): the
+"smart-list rules" gap is closed. A smart list is a named rule set
+in reminder-smartlists.json -- flagged-only, priority-at-least,
+tag (whole-token, `#work` never matches `#workshop`), due
+(any/overdue/today-or-overdue/within 7/within 30/no date), list,
+include-completed -- at least one rule required, names unique and
+unable to shadow a built-in. Sidebar Smart Lists section with live
+counts; the editor panel picks rules with Tab-focusable chips;
+matching is ALL rules, live, and open subtasks surface their
+parent for flag/due rules like the built-ins. Composing from a
+smart list that pins a list lands in that list. Deleting a list
+clears that rule (a rule-less smart list is removed); deleting a
+smart list never touches reminders. Hand-edited invalid/duplicate
+entries are dropped on load. QA states: GLASS_REM_STATE=smart|
+smart-edit. Verified: tests/run-smartlist-test.sh 27/27. Still
+missing: notification daemon, sync, drag reorder, NL in the
+inspector title field, location phrases.
