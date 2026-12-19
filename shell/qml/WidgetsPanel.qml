@@ -447,29 +447,63 @@ Window {
                                          + ". Open Weather"
                                        : "Weather. Open Weather to add a place")
                                     : card.modelData.title
+                                Accessible.description:
+                                    card.modelData.id === "clock"
+                                    ? win.clockText + ", "
+                                      + win.dateText
+                                    : card.modelData.id === "calendar"
+                                    ? win.monthText + ". Today is "
+                                      + win.dateText
+                                    : card.modelData.id === "battery"
+                                    ? (System.battery >= 0
+                                       ? System.battery
+                                         + " percent"
+                                       : "Mains power, plugged in")
+                                    : card.modelData.id === "weather"
+                                      && win.weather.available
+                                    ? ("High "
+                                       + win.weatherTemp(
+                                           win.weather.hi)
+                                       + ", low "
+                                       + win.weatherTemp(
+                                           win.weather.lo)
+                                       + (win.weather.updated
+                                          ? ", as of "
+                                            + win.weather.updated
+                                          : ""))
+                                    : ""
                                 Column { anchors.fill: parent; anchors.margins: 14
                                          spacing: 4
                                     Text { text: card.modelData.title; color: Theme.muted
+                                           Accessible.ignored: true
                                            font.family: Theme.font; font.pixelSize: Theme.subhead
                                            font.bold: true }
                                     // Clock
                                     Text { visible: card.modelData.id === "clock"
-                                           text: win.clockText; color: Theme.text
+                                           text: win.clockText;
+                                           Accessible.ignored: true
+                                           color: Theme.text
                                            font.family: Theme.font; font.weight: Font.Medium
                                            font.pixelSize: card.modelData.large ? 52 : 38 }
                                     Text { visible: card.modelData.id === "clock"
-                                           text: win.dateText; color: Theme.muted
+                                           text: win.dateText;
+                                           Accessible.ignored: true
+                                           color: Theme.muted
                                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                     // Calendar
                                     Text { visible: card.modelData.id === "calendar"
-                                           text: win.monthText; color: Theme.text
+                                           text: win.monthText;
+                                           Accessible.ignored: true
+                                           color: Theme.text
                                            font.family: Theme.font; font.pixelSize: 14
                                            font.bold: true }
                                     Grid { visible: card.modelData.id === "calendar"
                                            columns: 7; spacing: 2
                                            Repeater { model: ["S","M","T","W","T","F","S"]
                                                Text { required property string modelData
-                                                   width: 38; horizontalAlignment: Text.AlignHCenter
+                                                   width: 38;
+                                           Accessible.ignored: true
+                                                   horizontalAlignment: Text.AlignHCenter
                                                    text: modelData; color: Theme.muted
                                                    font.family: Theme.font; font.pixelSize: Theme.subhead } }
                                            Repeater { model: win.calendarCells
@@ -479,6 +513,7 @@ Window {
                                                    color: cell.modelData.today ? Theme.accent
                                                                           : "transparent"
                                                    Text { anchors.centerIn: parent
+                                                       Accessible.ignored: true
                                                        text: cell.modelData.day > 0
                                                              ? cell.modelData.day : ""
                                                        color: cell.modelData.today ? "white"
@@ -492,7 +527,8 @@ Window {
                                     Row { visible: card.modelData.id === "weather"
                                                    && win.weather.available
                                           spacing: 10
-                                        Text { text: win.weatherTemp(
+                                        Text { Accessible.ignored: true
+                                               text: win.weatherTemp(
                                                          win.weather.temp)
                                                color: Theme.text
                                                font.family: Theme.font
@@ -502,14 +538,16 @@ Window {
                                         Column { anchors.verticalCenter:
                                                      parent.verticalCenter
                                                  spacing: 1
-                                            Text { text: win.weather.name || ""
+                                            Text { Accessible.ignored: true
+                                                   text: win.weather.name || ""
                                                    color: Theme.text
                                                    font.family: Theme.font
                                                    font.bold: true
                                                    font.pixelSize: Theme.fontSize
                                                    elide: Text.ElideRight
                                                    width: 180 }
-                                            Text { text: win.weather.condition || ""
+                                            Text { Accessible.ignored: true
+                                                   text: win.weather.condition || ""
                                                    color: Theme.muted
                                                    font.family: Theme.font
                                                    font.pixelSize: Theme.callout
@@ -518,6 +556,7 @@ Window {
                                     Text { visible: card.modelData.id === "weather"
                                                    && win.weather.available
                                                    && card.modelData.large
+                                           Accessible.ignored: true
                                            width: parent.width
                                            elide: Text.ElideRight
                                            text: "H:" + win.weatherTemp(win.weather.hi)
@@ -535,6 +574,7 @@ Window {
                                            color: Theme.muted }
                                     Text { visible: card.modelData.id === "weather"
                                                    && !win.weather.available
+                                           Accessible.ignored: true
                                            width: parent.width; wrapMode: Text.Wrap
                                            text: win.weather.hasPlace
                                                ? "No forecast saved yet — open Weather to fetch one."
@@ -543,6 +583,7 @@ Window {
                                            font.pixelSize: Theme.callout }
                                     // Battery: only real readings.
                                     Text { visible: card.modelData.id === "battery"
+                                           Accessible.ignored: true
                                            text: System.battery >= 0
                                                  ? System.battery + "%" : "Mains power"
                                            color: Theme.text; font.family: Theme.font
@@ -567,6 +608,7 @@ Window {
                                                             epsilon: 0.1 } } } }
                                     Text { visible: card.modelData.id === "battery"
                                                    && System.battery < 0
+                                           Accessible.ignored: true
                                            width: parent.width; wrapMode: Text.Wrap
                                            text: "Plugged in."
                                            color: Theme.muted; font.family: Theme.font
@@ -574,15 +616,27 @@ Window {
                                     // Edit controls
                                     Row { visible: win.editing; spacing: 6; topPadding: 4
                                         PillButton { label: "Remove"
+                                            accessibleName: "Remove "
+                                                + card.modelData.title
                                             onClicked: win.mutate(card.modelData.id,
                                                 function(w) { w.visible = false }) }
                                         PillButton { label: card.modelData.large
                                                             ? "Small" : "Large"
+                                            accessibleName: "Make "
+                                                + card.modelData.title
+                                                + (card.modelData.large
+                                                   ? " small" : " large")
                                             onClicked: win.mutate(card.modelData.id,
                                                 function(w) { w.large = !w.large }) }
                                         PillButton { label: "Up"
+                                            accessibleName: "Move "
+                                                + card.modelData.title
+                                                + " up"
                                             onClicked: win.move(card.modelData.id, -1) }
                                         PillButton { label: "Down"
+                                            accessibleName: "Move "
+                                                + card.modelData.title
+                                                + " down"
                                             onClicked: win.move(card.modelData.id, 1) } }
                                 }
                                 // Remove badge (edit mode): removes the
@@ -710,6 +764,8 @@ Window {
                                         onCanceled: win.endDrag(false) } }
                             } } }
                         Text { visible: win.editing && win.hidden().length > 0
+                               Accessible.role: Accessible.StaticText
+                               Accessible.name: text
                                text: "Removed widgets"; color: Theme.muted
                                font.family: Theme.font; font.pixelSize: Theme.callout
                                font.bold: true }
@@ -720,9 +776,13 @@ Window {
                                        width: parent.width - 70
                                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 PillButton { label: "Add"
+                                    accessibleName: "Add "
+                                        + hiddenRow.modelData.title
                                     onClicked: win.mutate(hiddenRow.modelData.id,
                                         function(w) { w.visible = true }) } } }
                         Text { visible: win.shown().length === 0 && !win.editing
+                               Accessible.role: Accessible.StaticText
+                               Accessible.name: text
                                text: "All widgets are removed. Tap Edit to add them back."
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout; wrapMode: Text.Wrap
