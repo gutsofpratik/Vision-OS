@@ -2,13 +2,15 @@
 # Build on Arch:  cd packaging/glass-screenshot && makepkg -f   (glass-ui first)
 pkgname=glass-screenshot
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Vision OS Screenshot: Capture full screen, window or region"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'spectacle'
          'xdg-utils')  # openUrl: reveal in folder / open save folder
+optdepends=('xdg-desktop-portal: native file chooser for file dialogs'
+            'xdg-desktop-portal-kde: KDE file-chooser portal backend')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
