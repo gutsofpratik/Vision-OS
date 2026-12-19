@@ -501,14 +501,32 @@ Window {
                         height: stageAppCol.implicitHeight
                         Column { id: stageAppCol
                             anchors.fill: parent; spacing: 2
-                            Image { anchors.horizontalCenter:
-                                        parent.horizontalCenter
-                                width: 40; height: 40
-                                source: stageApp.modelData.icon
-                                    ? "file://"
-                                      + stageApp.modelData.icon : ""
-                                sourceSize.width: 80
-                                sourceSize.height: 80 }
+                            Item { width: 40; height: 40
+                                anchors.horizontalCenter:
+                                    parent.horizontalCenter
+                                // Broken/missing icon: initial
+                                // plate, never an empty slot
+                                // (Launcher/Dock parity).
+                                Rectangle { anchors.fill: parent
+                                    radius: Theme.radiusMedia
+                                    color: Theme.off
+                                    visible: stageIcon.status
+                                             !== Image.Ready
+                                    Text { anchors.centerIn: parent
+                                        text: stageApp.modelData.name
+                                              .charAt(0).toUpperCase()
+                                        color: Theme.text
+                                        font.family: Theme.font
+                                        font.pixelSize: Theme.title3
+                                        font.bold: true } }
+                                Image { id: stageIcon
+                                    anchors.fill: parent
+                                    source: stageApp.modelData.icon
+                                        ? "file://"
+                                          + stageApp.modelData.icon : ""
+                                    sourceSize.width: 80
+                                    sourceSize.height: 80
+                                    visible: status === Image.Ready } }
                             Text { width: parent.width
                                    Accessible.ignored: true
                                    text: stageApp.modelData.name
