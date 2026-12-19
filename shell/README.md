@@ -185,3 +185,40 @@ action exists. Banners take no Tab focus, as before. The pill
 keys inside a card do not double-fire the card (guarded on the
 card's own activeFocus, since PillButton does not accept the
 key event).
+
+Lock/Dock/Widgets/MenuBar keyboard+a11y (Dec 19, 2026): the lock
+screen's bottom-right cluster was mouse-only — the accessibility/
+power circles, Sleep/Restart/Shut Down/Accessibility pills and
+the Reduce Motion/Transparency toggles now Tab from the password
+field (always tabbable at the lock, not gated on Keyboard
+navigation), take Space/Return/keypad-Enter and Accessible press
+through one activate() per control (confirm step and shared-pref
+writes unchanged), show a focus ring, and Escape hands focus back
+to the auth field instead of stranding it on a destroyed pill.
+The no-PAM prototype Unlock is likewise keyboard/Accessible
+reachable (its password field is hidden), and the show-password
+eye / log-in button gain Accessible press (no extra Tab stops
+inside the capsule). The confirm pill's width spring was the one
+spring the Reduce Motion sweep missed — audit is now 84 springs,
+0 ungated. The Dock context menu gains menu-bar type-ahead
+(decaying buffer, repeated letter cycles, disabled rows skip,
+buffer resets on open/close). In Widgets, the weather card
+(click-to-open, Accessible.Button but mouse-only) is now
+Tab-focusable under Keyboard navigation outside edit mode with
+Space/Return/keypad-Enter + Accessible press and a focus ring;
+the edit-mode remove badge and drag grip get the same treatment
+(grip press moves one slot down and refocuses its recreated
+delegate; the Up/Down pills remain the either-way route; badge
+activation lands focus on Edit/Done). Menu-bar titles and status
+items (back/undo/redo, Wi-Fi/Bluetooth/sound/battery with state,
+Search, Control Centre, Widgets, Display, Now Playing,
+Accessibility, Nearby/Stage/Mirroring/Backup, input source, fast
+user, Focus, clock with its shown date/time) gain Accessible
+Button names + press actions — the bar takes no keyboard while
+idle, so press is the screen-reader route; dictation had a role/
+name but no press action. Title/Display/Vision-menu toggles are
+shared helpers so mouse and press cannot drift.
+Also `SliderLike` used `Keys.onPageUp/PageDown/Home/EndPressed`,
+which QtQuick does not provide — the shell failed to load at
+all in the Ubuntu Qt 6.4 offscreen smoke; those four keys are
+now handled via a generic `Keys.onPressed` guard.
