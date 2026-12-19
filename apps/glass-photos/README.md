@@ -77,7 +77,7 @@ Files without readable EXIF say so honestly. Capture-date grouping
 now uses the same parser, so PNG/WebP capture dates count too.
 Verified: tests/run-exif-test.sh 39/39 (crafted LE JPEG + GPS, BE
 PNG, WebP S/W GPS, no-EXIF, corrupt blocks), targeted compile +
-qmllint 0. Still missing: faces/people, map view, video playback,
+qmllint 0. Still missing: faces/people, video playback,
 multi-select, sync, maker-note/XMP fields.
 Live Text (2026-12-19, app-depth chunk): Settings > Language &
 Region > Live Text (shared pref customize/language-live-text in
@@ -172,3 +172,19 @@ deliberately not claimed), faces/people, map view, video
 playback, sync; reclaimable space overstates hardlinked
 copies, a merge keeps only one album membership, and the
 scan inherits the 5,000-photo library cap.
+
+Map places (Dec 19, 2026, app-depth pass): the Map section is no
+longer an honest-empty placeholder. Photos carrying real GPS EXIF
+(JPEG/PNG/WebP, signed latitude/longitude now exposed by
+src/exif.*) are grouped into ~1 km places by the pure core in
+src/places.* -- centroid-coordinate label, count and cover card;
+opening a place shows its photos in the normal grid (multi-select
+included) with a Places back button. No map tiles are downloaded
+and no place names are invented; photos without a usable fix
+(including the 0,0 "no fix" sentinel) have no place, and the
+empty state says so. GPS header reads are cached per file by
+mtime+size across refreshes; the scan inherits the 5,000-photo
+library cap. Place cards are Tab-focusable (Return/Space opens).
+Verified: tests/run-places-test.sh 17/17, tests/run-exif-test.sh
+42/42. Still missing: map tiles/place names (deliberately not
+faked), faces/people, video playback, sync.
