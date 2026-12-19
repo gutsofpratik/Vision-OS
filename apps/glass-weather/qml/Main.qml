@@ -237,6 +237,11 @@ GlassWindow {
             if (args[i] === "--qa-remove-place"
                     && Weather.places.length > 0)
                 win.requestRemovePlace(Weather.selectedIndex)
+            else if (args[i].indexOf("--qa-detail=") === 0
+                     && win.hasData) {
+                var k = args[i].substring(12)
+                win.openDetail(k, k.toUpperCase(),
+                               win.temp(win.place.temp), win.place.condition) }
     }
 
     readonly property var place: Weather.places.length > 0
@@ -245,6 +250,13 @@ GlassWindow {
     readonly property bool hasData: win.place !== null && win.place.hasData === true
     property int _lastSel: 0
     property bool searchOpen: false
+    property bool sidebarOpen: true
+    // Tile detail popover state (video 12:03-12:31).
+    property string popKey: ""; property string popTitle: ""
+    property string popValue: ""; property string popSub: ""
+    function openDetail(key, title, value, sub) {
+        win.popKey = key; win.popTitle = title
+        win.popValue = value; win.popSub = sub }
     property int clockTick: 0 // bumps each minute for place-local times
     function addSearchRow(index) {
         Weather.addSearchResult(index)
@@ -401,7 +413,7 @@ GlassWindow {
         // The sky gradient is opaque content, not glass: it stays
         // saturated under Reduce Transparency, or the white hero
         // text lands on light grey and vanishes.
-        if (!win.hasData) return Theme.dark ? "#2a2f3d" : "#7d8aa5"
+        if (!win.hasData) return Theme.dark ? "#1b6fa8" : "#1f8fd0"
         if (!win.place.isDay) return "#1d2440"
         switch (win.place.kind) {
         case "clear": return "#1f8fd0"
@@ -413,7 +425,7 @@ GlassWindow {
         }
     }
     function heroBottom() {
-        if (!win.hasData) return Theme.dark ? "#1b1e28" : "#5d6a84"
+        if (!win.hasData) return Theme.dark ? "#3d96c9" : "#57b6e8"
         if (!win.place.isDay) return "#11162a"
         switch (win.place.kind) {
         case "clear": return "#57b6e8"
@@ -540,6 +552,7 @@ GlassWindow {
         property string label: ""
         property string value: "—"
         property string sub: ""
+        property string detailKey: ""
         height: 104; radius: Theme.radiusCard
         // Static card: no hover brighten -- it implied a click
         // target the card does not have (pressure/sun cards
@@ -547,11 +560,21 @@ GlassWindow {
         color: Theme.reduceTransparency ? Theme.glass
                : Qt.rgba(1, 1, 1, 0.16)
         border.width: 1
-        border.color: Theme.reduceTransparency ? Theme.hairline
-                                               : Qt.rgba(1, 1, 1, 0.22)
-        Accessible.role: Accessible.StaticText
+        activeFocusOnTab: true
+        border.color: card.activeFocus ? "white"
+                      : Theme.reduceTransparency ? Theme.hairline
+                      : Qt.rgba(1, 1, 1, 0.22)
+        Keys.onSpacePressed: card.open()
+        Keys.onReturnPressed: card.open()
+        function open() {
+            win.openDetail(card.detailKey, card.label,
+                           card.value, card.sub) }
+        Accessible.role: Accessible.Button
         Accessible.name: card.label + ": " + card.value
                          + (card.sub.length > 0 ? ". " + card.sub : "")
+        Accessible.onPressAction: card.open()
+        MouseArea { id: cardHover; anchors.fill: parent
+                    hoverEnabled: true; onClicked: card.open() }
         Column { anchors.left: parent.left; anchors.leftMargin: 16
                  anchors.right: parent.right; anchors.rightMargin: 16
                  anchors.verticalCenter: parent.verticalCenter; spacing: 4
@@ -607,8 +630,23 @@ GlassWindow {
     // ---- Toolbar: transparent, grouped icon capsules ----------------
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
-        anchors.leftMargin: Theme.sidebarWidth + 16
+        anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 0
+        Behavior on anchors.leftMargin { NumberAnimation {
+            duration: Theme.springMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 20
+        Row { anchors.left: parent.left; anchors.leftMargin: 14
+              anchors.verticalCenter: parent.verticalCenter; spacing: 10
+            TrafficLights { visible: !win.sidebarOpen
+                anchors.verticalCenter: parent.verticalCenter
+                onCloseClicked: win.close()
+                onMinimiseClicked: win.showMinimized()
+                onZoomClicked: win.toggleMaximised() }
+            GlassGroup {
+                GlassIconButton { icon: "sidebar"
+                    label: win.sidebarOpen ? qsTr("Hide sidebar")
+                                           : qsTr("Show sidebar")
+                    selected: win.sidebarOpen
+                    onClicked: win.sidebarOpen = !win.sidebarOpen } } }
         Row { anchors.right: parent.right; anchors.rightMargin: 20
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassTextField { id: searchField; width: 0; visible: false
@@ -628,12 +666,6 @@ GlassWindow {
                              } }
             Timer { id: searchTimer; interval: 320
                     onTriggered: Weather.searchPlaces(searchField.text) }
-            GlassSegmented {
-                equalWidths: false
-                options: [ { label: "°C", value: "c" },
-                           { label: "°F", value: "f" } ]
-                value: Weather.fahrenheit ? "f" : "c"
-                onChanged: function(v) { Weather.fahrenheit = v === "f" } }
             GlassGroup {
                 GlassIconButton { icon: "globe"
                     label: Weather.locating ? qsTr("Locating…")
@@ -642,11 +674,6 @@ GlassWindow {
                               && win.place.isCurrentLocation === true
                     enabled: !Weather.locating
                     onClicked: Weather.useCurrentLocation() } }
-            GlassGroup {
-                GlassIconButton { icon: "copy"
-                    label: qsTr("Copy Weather Summary")
-                    enabled: win.hasData
-                    onClicked: win.copySummary() } }
             GlassGroup {
                 GlassIconButton { icon: "refresh"
                     label: Weather.busy ? qsTr("Updating") : qsTr("Refresh")
@@ -843,14 +870,17 @@ GlassWindow {
 
     Row { anchors.fill: parent
         // ---- Floating places sidebar ----------------------------------
-        Item { width: Theme.sidebarWidth + 16; height: parent.height
-            Rectangle { anchors.fill: parent; anchors.margins: 6
-                        anchors.topMargin: 12; anchors.bottomMargin: 0
-                        radius: Theme.radiusCard + 2
-                        color: Theme.shadowSoft
-                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
+        Item { width: win.sidebarOpen ? Theme.sidebarWidth + 16 : 0
+               height: parent.height; clip: true
+               Behavior on width { NumberAnimation {
+                   duration: Theme.springMs; easing.type: Easing.OutCubic } }
+            // Translucent dark-teal glass over the sky ground
+            // (Clear, not a hardcoded navy slab): sky colour
+            // carries the sidebar in both themes.
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
-                color: "#0a2233"; border.color: Qt.rgba(1,1,1,0.14)
+                visible: win.sidebarOpen
+                color: Qt.rgba(0.03, 0.22, 0.32, 0.45)
+                border.color: Qt.rgba(1,1,1,0.22)
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.height + 24
                             boundsBehavior: Flickable.DragAndOvershootBounds
@@ -865,11 +895,19 @@ GlassWindow {
                                             onCloseClicked: win.close()
                                             onMinimiseClicked: win.showMinimized()
                                             onZoomClicked: win.toggleMaximised() } }
-                        GlassTextField { id: sideSearchField
-                            width: parent.width; height: Theme.searchHeight
-                            placeholder: qsTr("Search")
-                            onTextChanged: { searchField.text = text }
-                            onAccepted: searchField.accepted() }
+                        Item { width: parent.width; height: Theme.searchHeight
+                            GlassTextField { id: sideSearchField
+                                anchors.fill: parent
+                                color: Qt.rgba(0, 0, 0, 0.28)
+                                border.color: Qt.rgba(1, 1, 1, 0.25)
+                                placeholder: qsTr("Search")
+                                onTextChanged: { searchField.text = text }
+                                onAccepted: searchField.accepted() }
+                            GlassIcon { name: "search"; width: 14; height: 14
+                                color: Qt.rgba(1, 1, 1, 0.85)
+                                anchors.right: parent.right
+                                anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter } }
                         Rectangle { id: locRow
                                     width: parent.width; height: 36
                                     radius: Theme.radiusRow
@@ -942,12 +980,6 @@ GlassWindow {
                                    text: Weather.places.length
                                    color: Qt.rgba(1,1,1,0.72); font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
-                        Text { visible: Weather.places.length === 0
-                               width: parent.width; wrapMode: Text.Wrap
-                               color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                               font.pixelSize: Theme.fontSize; lineHeight: Theme.lineHeightBody
-                               leftPadding: 4
-                               text: qsTr("No places yet. Search to add one.") }
                         Repeater { id: placeRepeater
                                    model: Weather.places
                             Rectangle { id: placeCard
@@ -1372,7 +1404,7 @@ GlassWindow {
 
         // ---- Detail ---------------------------------------------------
         Flickable { id: detailFlick
-                    width: parent.width - Theme.sidebarWidth - 16; height: parent.height
+                    width: parent.width - (win.sidebarOpen ? Theme.sidebarWidth + 16 : 0); height: parent.height
                     clip: true; contentHeight: mainCol.height + 24
                     boundsBehavior: Flickable.DragAndOvershootBounds
                     flickDeceleration: 2200; maximumFlickVelocity: 4200
@@ -1588,20 +1620,30 @@ GlassWindow {
                                         ? qsTr(" · checked ")
                                           + win.place.alertsChecked : "") } }
 
-                // Empty state
-                Rectangle { width: parent.width; height: 420; radius: Theme.radiusPanel
-                       visible: win.place === null; clip: true
-                       gradient: Gradient {
-                           GradientStop { position: 0
-                               color: Theme.dark ? win.heroTop() : "#d7e1ee" }
-                           GradientStop { position: 1
-                               color: Theme.dark ? win.heroBottom()
-                                                 : "#aebfd4" } }
-                    Column { anchors.centerIn: parent; spacing: 16
-                        EmptyState { width: 360
-                                     icon: "weather"
-                                     title: qsTr("No places yet")
-                                     detail: qsTr("Search for a city and add it to see its forecast.") }
+                // Empty state: full-height sky canvas (the sky
+                // ground is already behind), one message, one
+                // primary action — no grey office card.
+                Item { width: parent.width
+                       height: Math.max(420, detailFlick.height
+                                        - Theme.toolbarHeight - 60)
+                       visible: win.place === null
+                    Column { anchors.centerIn: parent; spacing: 14
+                             width: Math.min(420, parent.width - 40)
+                        WeatherGlyph { anchors.horizontalCenter: parent.horizontalCenter
+                                       kind: "clear"; isDay: true
+                                       width: 84; height: 84 }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               text: qsTr("No places yet"); color: "white"
+                               font.family: Theme.font
+                               font.pixelSize: Theme.largeTitle
+                               font.weight: Font.DemiBold }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               horizontalAlignment: Text.AlignHCenter
+                               text: qsTr("Search for a city in the sidebar and add it to see its forecast here.")
+                               color: Qt.rgba(1, 1, 1, 0.88)
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               lineHeight: Theme.lineHeightBody }
                         GlassButton { anchors.horizontalCenter: parent.horizontalCenter
                                       label: Weather.locating
                                           ? qsTr("Locating…")
@@ -2543,7 +2585,7 @@ GlassWindow {
                        readonly property real cardW:
                            (width - (columns - 1) * spacing) / columns
                     DetailCard { width: parent.cardW
-                        label: qsTr("FEELS LIKE")
+                        label: qsTr("FEELS LIKE"); detailKey: "feels"
                         value: win.hasData ? win.temp(win.place.feels)
                                            + win.tempUnit().charAt(1) : "—"
                         sub: win.hasData
@@ -2560,7 +2602,7 @@ GlassWindow {
                                         + ")" : "") : "")
                             : "" }
                     DetailCard { width: parent.cardW
-                        label: qsTr("WIND")
+                        label: qsTr("WIND"); detailKey: "wind"
                         value: win.hasData ? win.wind(win.place.wind) : "—"
                         sub: win.hasData
                             ? qsTr("From ") + win.place.windCompass + " ("
@@ -2574,7 +2616,7 @@ GlassWindow {
                                  ? " · " + win.place.gustiness : "")
                             : "" }
                     DetailCard { width: parent.cardW
-                        label: qsTr("UV INDEX (TODAY MAX)")
+                        label: qsTr("UV INDEX (TODAY MAX)"); detailKey: "uv"
                         value: win.hasData && win.place.uvMax !== undefined
                             ? Number(win.place.uvMax).toFixed(1) : "—"
                         sub: win.hasData
@@ -2588,7 +2630,7 @@ GlassWindow {
                                    ? qsTr(" · ") + win.place.uvAdvice : "")
                             : "" }
                     DetailCard { width: parent.cardW
-                        label: qsTr("HUMIDITY")
+                        label: qsTr("HUMIDITY"); detailKey: "humidity"
                         value: win.hasData ? win.place.humidity + "%" : "—"
                         sub: win.hasData
                             ? qsTr("Dew point ") + win.temp(win.place.dewPoint)
@@ -2604,7 +2646,7 @@ GlassWindow {
                                    + qsTr(" kPa") : "")
                             : "" }
                     DetailCard { width: parent.cardW
-                        label: qsTr("PRECIPITATION")
+                        label: qsTr("PRECIPITATION"); detailKey: "precip"
                         value: win.hasData
                             ? win.precip(win.place.precip) : "—"
                         sub: win.hasData && win.place.daily
@@ -2635,6 +2677,26 @@ GlassWindow {
                         color: Theme.reduceTransparency ? Theme.glass
                                                        : Qt.rgba(1,1,1,0.16)
                         border.color: Qt.rgba(1,1,1,0.22)
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: win.openDetail("pressure",
+                            qsTr("PRESSURE"),
+                            win.hasData ? win.pressure(win.place.pressure) : "—",
+                            qsTr("Mean sea-level pressure"))
+                        Keys.onReturnPressed: win.openDetail("pressure",
+                            qsTr("PRESSURE"),
+                            win.hasData ? win.pressure(win.place.pressure) : "—",
+                            qsTr("Mean sea-level pressure"))
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Pressure")
+                        Accessible.onPressAction: win.openDetail("pressure",
+                            qsTr("PRESSURE"),
+                            win.hasData ? win.pressure(win.place.pressure) : "—",
+                            qsTr("Mean sea-level pressure"))
+                        MouseArea { anchors.fill: parent; hoverEnabled: true
+                            onClicked: win.openDetail("pressure",
+                                qsTr("PRESSURE"),
+                                win.hasData ? win.pressure(win.place.pressure) : "—",
+                                qsTr("Mean sea-level pressure")) }
                         Column { x: 14; y: 10; width: parent.width - 28; spacing: 2
                             Text { text: qsTr("PRESSURE")
                                    color: Theme.reduceTransparency
@@ -2722,7 +2784,7 @@ GlassWindow {
                                             : "")
                                        : "" } } }
                     DetailCard { width: parent.cardW
-                        label: qsTr("CLOUD COVER")
+                        label: qsTr("CLOUD COVER"); detailKey: "cloud"
                         value: win.hasData ? win.place.cloudCover + "%" : "—"
                         sub: win.hasData
                             ? (win.place.cloudWord || win.place.condition)
@@ -2738,7 +2800,7 @@ GlassWindow {
                                       : "") : "")
                             : "" }
                     DetailCard { width: parent.cardW
-                        label: qsTr("VISIBILITY")
+                        label: qsTr("VISIBILITY"); detailKey: "visibility"
                         value: win.hasData && win.place.visibility >= 0
                             ? win.visibility(win.place.visibility)
                             : "—"
@@ -2759,6 +2821,19 @@ GlassWindow {
                         color: Qt.rgba(1, 1, 1, 0.16)
                         border.width: 1
                         border.color: Qt.rgba(1, 1, 1, 0.22)
+                        activeFocusOnTab: true
+                        function openSun() { win.openDetail("sun",
+                            qsTr("SUNRISE / SUNSET"),
+                            win.hasData ? win.place.sunrise + " / "
+                                          + win.place.sunset : "—",
+                            qsTr("Place local time")) }
+                        Keys.onSpacePressed: openSun()
+                        Keys.onReturnPressed: openSun()
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Sunrise / Sunset")
+                        Accessible.onPressAction: openSun()
+                        MouseArea { anchors.fill: parent; hoverEnabled: true
+                                    onClicked: parent.openSun() }
                         Column { anchors.left: parent.left
                                  anchors.leftMargin: 16
                                  anchors.right: parent.right
@@ -2875,7 +2950,7 @@ GlassWindow {
                                                   + win.place.nightKind : "")
                                            : qsTr("Place local time") } } }
                     DetailCard { width: parent.cardW
-                        label: qsTr("MOON")
+                        label: qsTr("MOON"); detailKey: "moon"
                         value: win.hasData && win.place.moonName
                             ? win.place.moonName : win.moonPhase().name
                         sub: win.hasData && win.place.moonName
@@ -2926,7 +3001,7 @@ GlassWindow {
                               + qsTr(" · computed, approx")
                             : "" }
                     DetailCard { width: parent.cardW
-                        label: qsTr("GOLDEN / BLUE HOUR")
+                        label: qsTr("GOLDEN / BLUE HOUR"); detailKey: "sun"
                         value: win.hasData && win.place.goldenEvening
                             ? win.place.goldenEvening
                             : win.hasData && win.place.goldenMorning
@@ -2962,7 +3037,7 @@ GlassWindow {
                               + qsTr(" · CAMS via Open-Meteo")
                             : qsTr("Not reported here (CAMS covers Europe)") }
                     DetailCard { width: parent.cardW
-                        label: qsTr("NEXT 24 HOURS")
+                        label: qsTr("NEXT 24 HOURS"); detailKey: "feels"
                         value: win.hasData
                                && win.place.tempMin24 !== undefined
                             ? win.temp(win.place.tempMin24) + " / "
@@ -2990,7 +3065,7 @@ GlassWindow {
                                    + "%" : "")
                             : "" }
                     DetailCard { width: parent.cardW
-                        label: qsTr("AVERAGES")
+                        label: qsTr("AVERAGES"); detailKey: "averages"
                         value: win.avgHiDiff() !== null
                             ? Weather.tempDelta(win.avgHiDiff()) : "—"
                         sub: qsTr("Today's high vs the 10-day average high")
@@ -3015,7 +3090,7 @@ GlassWindow {
                                     ? " (" + win.place.diurnalRangeWord
                                       + ")" : "") : "") }
                     DetailCard { width: parent.cardW
-                        label: qsTr("WIND GUSTS")
+                        label: qsTr("WIND GUSTS"); detailKey: "gusts"
                         value: win.hasData ? win.wind(win.place.gusts) : "—"
                         sub: win.hasData
                             ? qsTr("Sustained ") + win.wind(win.place.wind)
@@ -3460,5 +3535,117 @@ GlassWindow {
                             onClicked: win.requestRemovePlace(
                                            Weather.selectedIndex) } } }
                 Item { width: 1; height: 8 } } }
-    }
+    // ---- Tile detail popover (dark teal glass, video grammar) ----
+    // Chart bars are the real 7-day forecast already on the place;
+    // moon/sun draw from the same computed values as their tiles.
+    Item { anchors.fill: parent; z: 80; visible: win.popKey.length > 0
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.28)
+            MouseArea { anchors.fill: parent
+                        onClicked: win.popKey = "" } }
+        Rectangle { id: popCard
+            anchors.centerIn: parent
+            width: Math.min(430, parent.width - 48)
+            height: popCol.implicitHeight + 36; radius: 18
+            color: Qt.rgba(0.04, 0.20, 0.30, 0.94)
+            border.width: 1; border.color: Qt.rgba(1, 1, 1, 0.25)
+            scale: visible && !Theme.reduceMotion ? 1 : 1
+            Column { id: popCol; x: 20; y: 18; spacing: 8
+                     width: parent.width - 40
+                Row { width: parent.width
+                    Text { text: win.popTitle; color: Qt.rgba(1,1,1,0.75)
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold
+                           width: parent.width - 36; elide: Text.ElideRight
+                           anchors.verticalCenter: parent.verticalCenter }
+                    Rectangle { width: 28; height: 28; radius: 14
+                        color: Qt.rgba(1, 1, 1, 0.16)
+                        anchors.verticalCenter: parent.verticalCenter
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: win.popKey = ""
+                        Keys.onReturnPressed: win.popKey = ""
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Close")
+                        Accessible.onPressAction: win.popKey = ""
+                        GlassIcon { anchors.centerIn: parent; name: "x"
+                                    width: 12; height: 12; color: "white" }
+                        MouseArea { anchors.fill: parent
+                                    onClicked: win.popKey = "" } } }
+                Text { text: win.popValue; color: "white"
+                       width: parent.width; elide: Text.ElideRight
+                       font.family: Theme.font; font.pixelSize: 34
+                       font.weight: Font.Light }
+                Text { visible: win.popSub.length > 0
+                       text: win.popSub; color: Qt.rgba(1,1,1,0.88)
+                       width: parent.width; wrapMode: Text.Wrap
+                       font.family: Theme.font
+                       font.pixelSize: Theme.fontSize
+                       lineHeight: Theme.lineHeightBody }
+                Canvas { id: popChart; width: parent.width; height: 130
+                    property string key: win.popKey
+                    onKeyChanged: requestPaint()
+                    onWidthChanged: requestPaint()
+                    onPaint: {
+                        var ctx = getContext("2d"); ctx.reset()
+                        var daily = win.hasData && win.place.daily
+                                    ? win.place.daily : []
+                        ctx.font = "11px Inter"; ctx.textAlign = "center"
+                        if (key === "moon") {
+                            var illum = win.moonPhase().illum / 100
+                            var cx = width / 2, cy = 62, r = 46
+                            ctx.fillStyle = "rgba(255,255,255,0.18)"
+                            ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill()
+                            ctx.save()
+                            ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip()
+                            ctx.fillStyle = "#eef1ff"
+                            ctx.fillRect(cx - r + 2 * r * (1 - illum), cy - r,
+                                         2 * r * illum, 2 * r)
+                            ctx.restore()
+                            ctx.fillStyle = "rgba(255,255,255,0.8)"
+                            ctx.fillText(win.moonPhase().illum + "%", cx, cy + r + 18)
+                            return }
+                        if (key === "sun" && win.hasData) {
+                            ctx.strokeStyle = "rgba(255,255,255,0.35)"
+                            ctx.lineWidth = 2
+                            ctx.beginPath()
+                            ctx.arc(width / 2, 108, Math.min(150, width / 2 - 16),
+                                    Math.PI, 2 * Math.PI); ctx.stroke()
+                            ctx.fillStyle = "#f7c65c"
+                            ctx.beginPath()
+                            ctx.arc(width / 2, 108 - Math.min(150, width / 2 - 16),
+                                    10, 0, Math.PI * 2); ctx.fill()
+                            ctx.fillStyle = "rgba(255,255,255,0.85)"
+                            ctx.fillText(win.place.sunrise, 44, 126)
+                            ctx.fillText(win.place.sunset, width - 44, 126)
+                            return }
+                        if (daily.length === 0) return
+                        var vals = [], max = 0.0001
+                        for (var i = 0; i < daily.length; i++) {
+                            var v = key === "precip" ? daily[i].precipSum
+                                  : key === "uv" ? daily[i].uvMax
+                                  : key === "wind" || key === "gusts"
+                                    ? daily[i].windMax
+                                  : daily[i].hi
+                            vals.push(v); max = Math.max(max, Math.abs(v)) }
+                        var bw = width / daily.length
+                        for (var j = 0; j < daily.length; j++) {
+                            var h = Math.max(3, Math.abs(vals[j]) / max * 88)
+                            ctx.fillStyle = j === 0 ? "#ffffff"
+                                                    : "rgba(255,255,255,0.55)"
+                            ctx.fillRect(j * bw + bw * 0.22, 104 - h,
+                                         bw * 0.56, h)
+                            ctx.fillStyle = "rgba(255,255,255,0.85)"
+                            ctx.fillText(daily[j].day, j * bw + bw / 2, 122) }
+                    } }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       color: Qt.rgba(1,1,1,0.65); font.family: Theme.font
+                       font.pixelSize: Theme.subhead
+                       text: win.popKey === "moon"
+                           ? qsTr("Phase computed from the date.")
+                           : win.popKey === "sun"
+                           ? qsTr("Sunrise and sunset in place local time.")
+                           : qsTr("Bars: the next %1 days from the same forecast.").arg(win.hasData && win.place.daily ? win.place.daily.length : 0) } } }
+        Shortcut { sequence: "Escape"; enabled: win.popKey.length > 0
+                   onActivated: win.popKey = "" } }
+}
 }

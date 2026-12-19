@@ -763,20 +763,17 @@ GlassWindow {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.leftMargin: Theme.sidebarWidth + 16
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
-        Column { anchors.left: parent.left; anchors.leftMargin: Theme.margin
-                 anchors.verticalCenter: parent.verticalCenter; spacing: 0
-            Text { text: qsTr("Reminders"); color: Theme.text
-                   font.family: Theme.font; font.pixelSize: Theme.title3
-                   font.weight: Font.DemiBold }
-            Text { text: Reminders.overdueCount > 0
-                       ? qsTr("%1 overdue").arg(Reminders.overdueCount)
-                       : qsTr("%1 open").arg(Reminders.allCount)
-                   color: Reminders.overdueCount > 0 ? win.dangerText
-                                                     : Theme.muted
-                   font.family: Theme.font; font.pixelSize: Theme.subhead } }
+        // No app-title header (mac grammar: the list title below
+        // is the title); overdue count only, quiet, when nonzero.
+        Text { anchors.left: parent.left; anchors.leftMargin: Theme.margin
+               anchors.verticalCenter: parent.verticalCenter
+               visible: Reminders.overdueCount > 0
+               text: qsTr("%1 overdue").arg(Reminders.overdueCount)
+               color: win.dangerText; font.family: Theme.font
+               font.pixelSize: Theme.callout; font.weight: Font.DemiBold }
         Row { anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
-            GlassTextField { id: searchField; width: 210
+            GlassTextField { id: searchField; width: 180
                              placeholder: qsTr("Search")
                              onTextChanged: win.searchQuery = text }
             GlassGroup {
@@ -1098,12 +1095,6 @@ GlassWindow {
                                     label: qsTr("New smart list")
                                     implicitWidth: 28; implicitHeight: 24
                                     onClicked: win.openSmartEditor(null) } } }
-                        Text { visible: Reminders.smartLists.length === 0
-                               width: parent.width; leftPadding: 8
-                               wrapMode: Text.Wrap
-                               text: qsTr("Saved rule sets — flagged, priority, tag, due date, list — that gather reminders automatically.")
-                               color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: Theme.subhead; lineHeight: 1.3 }
                         Column { width: parent.width; spacing: 2
                             Repeater { model: Reminders.smartLists
                                 Rectangle {
@@ -1420,6 +1411,7 @@ GlassWindow {
                             // vanished on the light body.
                             border.color: win.titleColor(); border.width: 2 }
                 GlassTextField { id: quickField
+                                 color: "transparent"; border.color: "transparent"
                                  width: parent.width - 84
                                  anchors.verticalCenter: parent.verticalCenter
                                  placeholder: win.mode === "today"
@@ -1611,10 +1603,9 @@ GlassWindow {
                                             Row { spacing: 6; width: parent.width
                                                 Text { visible: remRow.modelData.priority > 0
                                                        text: ["", "!", "!!", "!!!"][remRow.modelData.priority]
-                                                       color: remRow.modelData.priority >= 3
-                                                           ? win.dangerText : win.warningText
+                                                       color: Theme.muted
                                                        font.family: Theme.font
-                                                       font.pixelSize: Theme.fontSize
+                                                       font.pixelSize: Theme.subhead
                                                        font.weight: Font.DemiBold }
                                                 Text { text: remRow.modelData.title
                                                        font.family: Theme.font

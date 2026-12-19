@@ -64,15 +64,39 @@ GlassSidebar {
         signal clicked()
         width: parent ? parent.width : 200
         height: Theme.sidebarRow
-        SidebarItem { anchors.fill: parent
-            height: Theme.sidebarRow
-            label: dropRow.label; icon: dropRow.icon
-            selected: dropRow.selected
-            onClicked: dropRow.clicked() }
+        // Finder selection grammar (video 03:51): pale pill +
+        // blue glyph + blue semibold label. Local row because the
+        // shared SidebarItem greys the selected label.
+        Rectangle { anchors.fill: parent; radius: Theme.sidebarRowRadius
+            color: dropRow.selected ? Theme.sidebarSelection
+                 : rowArea.pressed ? Theme.sidebarSelection
+                 : rowArea.containsMouse ? Theme.hover : "transparent"
+            Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+            GlassIcon { anchors.left: parent.left
+                anchors.leftMargin: Theme.sidebarPad
+                anchors.verticalCenter: parent.verticalCenter
+                name: dropRow.icon; width: Theme.sidebarGlyph
+                height: Theme.sidebarGlyph
+                color: dropRow.selected ? Theme.accent : Theme.muted }
+            Text { anchors.left: parent.left
+                anchors.leftMargin: Theme.sidebarLabelX
+                anchors.right: parent.right; anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight; text: dropRow.label
+                color: dropRow.selected ? Theme.accent : Theme.text
+                font.family: Theme.font; font.pixelSize: Theme.fontSize
+                font.weight: dropRow.selected ? Font.DemiBold
+                                              : Font.Normal }
+            MouseArea { id: rowArea; anchors.fill: parent
+                hoverEnabled: true; onClicked: dropRow.clicked() }
+            Accessible.role: Accessible.ListItem
+            Accessible.name: dropRow.label
+            Accessible.selected: dropRow.selected
+            Accessible.onPressAction: dropRow.clicked() }
         Rectangle { anchors.fill: parent; radius: Theme.sidebarRowRadius
             color: "transparent"
             visible: rowDrop.containsDrag
-            border.width: 2; border.color: Theme.accentText }
+            border.width: 2; border.color: Theme.accent }
         SpringProgress {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.leftMargin: 8; anchors.rightMargin: 8
@@ -112,20 +136,18 @@ GlassSidebar {
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
             anchors.leftMargin: 8; anchors.rightMargin: 8
             y: 44; spacing: 1
-            Section { text: qsTr("Favourites"); topPadding: 2 }
-            DropRow { label: qsTr("Recents"); icon: "clock"
+            // Recents sits unheaded at the top (Finder grammar);
+            // Favourites stays short so Tags fit at default height.
+            DropRow { label: qsTr("Recents"); icon: "recents"
                 selected: root.model.specialMode === "recents"
                 onClicked: root.model.showRecents() }
+            Section { text: qsTr("Favourites") }
             Repeater {
                 model: [
-                    { kind: "home", label: qsTr("Home"), icon: "home" },
                     { kind: "applications", label: qsTr("Applications"), icon: "grid" },
                     { kind: "desktop", label: qsTr("Desktop"), icon: "display" },
                     { kind: "documents", label: qsTr("Documents"), icon: "file" },
-                    { kind: "downloads", label: qsTr("Downloads"), icon: "download" },
-                    { kind: "pictures", label: qsTr("Pictures"), icon: "gallery" },
-                    { kind: "music", label: qsTr("Music"), icon: "music" },
-                    { kind: "movies", label: qsTr("Movies"), icon: "film" } ]
+                    { kind: "downloads", label: qsTr("Downloads"), icon: "download" } ]
                 delegate: DropRow { required property var modelData
                     label: modelData.label; icon: modelData.icon
                     dest: root.model.standardPath(modelData.kind)
@@ -135,24 +157,46 @@ GlassSidebar {
                               && root.model.path === dest
                     onClicked: root.model.navigateStandard(modelData.kind) } }
             Section { text: qsTr("Locations") }
+            DropRow { label: qsTr("Home"); icon: "home"
+                dest: root.model.standardPath("home")
+                destModel: root.model; handler: root.dropHandler
+                selected: root.model.tagFilter.length === 0
+                          && root.model.specialMode.length === 0
+                          && root.model.path === dest
+                onClicked: root.model.navigateStandard("home") }
             DropRow { label: qsTr("Computer"); icon: "disk"
                 dest: "/"; destModel: root.model; handler: root.dropHandler
                 selected: root.model.tagFilter.length === 0
                           && root.model.specialMode.length === 0
                           && root.model.path === "/"
                 onClicked: root.model.navigateStandard("computer") }
-            DropRow { label: qsTr("Trash"); icon: "trash"
-                dest: root.model.standardPath("trash")
-                destModel: root.model; handler: root.dropHandler
-                selected: root.model.tagFilter.length === 0
-                          && root.model.specialMode.length === 0
-                          && root.model.path === dest
-                onClicked: root.model.navigateStandard("trash") }
             Repeater { model: (root.model.path, root.model.volumes())
                 delegate: Rectangle { id: volItem
                     required property var modelData
+                    // Human names only: never a raw mount path in
+                    // the sidebar ("/mnt/repo" -> "Repo", "/" is
+                    // already the Computer row above). Pseudo
+                    // mounts (tmpfs & friends) are not places.
+                    readonly property bool pseudo:
+                        ["/tmp", "/dev", "/proc", "/sys", "/run"]
+                            .indexOf(modelData.mount) >= 0
+                        || (modelData.mount.startsWith("/run/")
+                            && !modelData.mount.startsWith("/run/media/"))
+                        || modelData.mount === "/"
+                    readonly property string humanName: {
+                        const n = modelData.name || ""
+                        if (n.length > 0 && !n.startsWith("/")) return n
+                        const base = modelData.mount.split("/")
+                            .filter(s => s.length > 0).pop() || ""
+                        return base.length > 0
+                            ? base.charAt(0).toUpperCase() + base.slice(1)
+                            : qsTr("Volume") }
+                    readonly property bool removable:
+                        modelData.mount.startsWith("/media/")
+                        || modelData.mount.startsWith("/run/media/")
+                    visible: !pseudo
                     width: parent ? parent.width : 200
-                    height: Theme.sidebarRow
+                    height: pseudo ? 0 : Theme.sidebarRow
                     radius: Theme.sidebarRowRadius
                     activeFocusOnTab: true
                     Keys.onSpacePressed:
@@ -177,18 +221,20 @@ GlassSidebar {
                         name: "disk"; width: Theme.sidebarGlyph
                         height: Theme.sidebarGlyph
                         color: root.model.path === volItem.modelData.mount
-                               ? Theme.text : Theme.muted }
+                               ? Theme.accent : Theme.muted }
                     Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                         anchors.right: freeText.left; anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
-                        text: volItem.modelData.name
-                        color: Theme.text; font.family: Theme.font
+                        text: volItem.humanName
+                        color: root.model.path === volItem.modelData.mount
+                               ? Theme.accent : Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize
                         font.weight: root.model.path
                                      === volItem.modelData.mount
                                      ? Font.DemiBold : Font.Normal }
                     Text { id: freeText
+                        visible: volArea.containsMouse
                         anchors.right: ejectBtn.visible
                                        ? ejectBtn.left : parent.right
                         anchors.rightMargin: ejectBtn.visible ? 4 : 10
@@ -197,7 +243,7 @@ GlassSidebar {
                         color: Theme.muted; font.family: Theme.font
                         font.pixelSize: Theme.subhead }
                     GlassIcon { id: ejectBtn
-                        visible: volItem.modelData.ejectable
+                        visible: volItem.modelData.ejectable && volItem.removable
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         name: "eject"; width: 14; height: 14
@@ -211,7 +257,7 @@ GlassSidebar {
                             root.model.ejectVolume(volItem.modelData.device)
                         Keys.onEnterPressed:
                             root.model.ejectVolume(volItem.modelData.device)
-                        color: ejectBtn.activeFocus ? Theme.accentText
+                        color: ejectBtn.activeFocus ? Theme.accent
                              : ejectArea.containsMouse
                                ? Theme.text : Theme.muted
                         MouseArea { id: ejectArea; anchors.fill: parent
@@ -220,7 +266,7 @@ GlassSidebar {
                         Accessible.role: Accessible.Button
                         Accessible.focusable: ejectBtn.visible
                         Accessible.name: qsTr("Eject %1")
-                            .arg(volItem.modelData.name)
+                            .arg(volItem.humanName)
                         Accessible.onPressAction:
                             root.model.ejectVolume(
                                 volItem.modelData.device) }
@@ -272,85 +318,18 @@ GlassSidebar {
                                                           : Qt.CopyAction)
                             else drop.accepted = false } }
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: volItem.modelData.name
+                    Accessible.name: volItem.humanName
                     Accessible.selected:
                         root.model.path === volItem.modelData.mount
                     Accessible.onPressAction:
                         root.model.navigate(volItem.modelData.mount) } }
-            Section { text: qsTr("Saved Searches") }
-            Repeater { model: root.model.savedSearches
-                delegate: Rectangle { id: savedItem
-                    required property var modelData
-                    readonly property bool isActive:
-                        root.model.specialMode === "saved"
-                        && root.model.activeSavedSearch
-                           === savedItem.modelData.name
-                    width: parent ? parent.width : 200
-                    height: Theme.sidebarRow
-                    radius: Theme.sidebarRowRadius
-                    activeFocusOnTab: true
-                    Keys.onSpacePressed:
-                        root.model.showSavedSearch(savedItem.modelData.name)
-                    Keys.onReturnPressed:
-                        root.model.showSavedSearch(savedItem.modelData.name)
-                    Keys.onEnterPressed:
-                        root.model.showSavedSearch(savedItem.modelData.name)
-                    border.color: savedItem.activeFocus
-                                  ? Theme.focusRing : "transparent"
-                    border.width: savedItem.activeFocus ? 1 : 0
-                    color: savedItem.isActive
-                           ? (savedArea.containsMouse || savedArea.pressed
-                              ? Theme.sidebarSelectionHover
-                              : Theme.sidebarSelection)
-                           : savedArea.pressed ? Theme.sidebarSelection
-                           : (savedArea.containsMouse ? Theme.hover
-                                                      : "transparent")
-                    Behavior on color { ColorAnimation {
-                        duration: Theme.hoverMs } }
-                    GlassIcon { anchors.left: parent.left
-                        anchors.leftMargin: Theme.sidebarPad
-                        anchors.verticalCenter: parent.verticalCenter
-                        name: "search"; width: Theme.sidebarGlyph
-                        height: Theme.sidebarGlyph
-                        color: savedItem.isActive ? Theme.text
-                                                  : Theme.muted }
-                    Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
-                        anchors.right: parent.right; anchors.rightMargin: 8
-                        anchors.verticalCenter: parent.verticalCenter
-                        elide: Text.ElideRight
-                        text: savedItem.modelData.name
-                        color: Theme.text
-                        font.family: Theme.font
-                        font.pixelSize: Theme.fontSize
-                        font.weight: savedItem.isActive
-                                     ? Font.DemiBold : Font.Normal }
-                    MouseArea { id: savedArea; anchors.fill: parent
-                        hoverEnabled: true
-                        acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: mouse => {
-                            if (mouse.button === Qt.RightButton) {
-                                savedMenu.pendingName =
-                                    savedItem.modelData.name
-                                const pt = savedItem.mapToItem(
-                                    null, mouse.x, mouse.y)
-                                savedMenu.openAt(pt.x, pt.y)
-                            } else {
-                                root.model.showSavedSearch(
-                                    savedItem.modelData.name)
-                            } } }
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: savedItem.modelData.name
-                    Accessible.description: savedItem.modelData.summary
-                    Accessible.selected: savedItem.isActive
-                    Accessible.onPressAction: root.model.showSavedSearch(
-                                                  savedItem.modelData.name)
-                    } }
-            Text { visible: root.model.savedSearches.length === 0
-                text: qsTr("No saved searches yet. Open a folder and choose Save Search in the More menu.")
-                color: Theme.muted; font.family: Theme.font
-                font.pixelSize: Theme.subhead
-                wrapMode: Text.WordWrap; width: parent.width - 8
-                leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
+            DropRow { label: qsTr("Trash"); icon: "trash"
+                dest: root.model.standardPath("trash")
+                destModel: root.model; handler: root.dropHandler
+                selected: root.model.tagFilter.length === 0
+                          && root.model.specialMode.length === 0
+                          && root.model.path === dest
+                onClicked: root.model.navigateStandard("trash") }
             Section { text: qsTr("Tags") }
             Repeater { model: root.model.allTags
                 delegate: Rectangle { id: tagItem
@@ -384,7 +363,8 @@ GlassSidebar {
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: tagItem.modelData
-                        color: Theme.text
+                        color: root.model.tagFilter === tagItem.modelData
+                               ? Theme.accent : Theme.text
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         font.weight: root.model.tagFilter === tagItem.modelData
                                      ? Font.DemiBold : Font.Normal }
@@ -440,13 +420,97 @@ GlassSidebar {
                 leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
             Text { visible: root.model.allTags.length === 0
                             && !root.model.tagScanRunning
-                text: qsTr("No tags yet. Select a file and add one in the inspector, or choose Find Tags on This Computer in the More menu.")
+                text: qsTr("No tags yet.")
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.subhead
+                wrapMode: Text.WordWrap; width: parent.width - 8
+                leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
+            Section { text: qsTr("Saved Searches") }
+            Repeater { model: root.model.savedSearches
+                delegate: Rectangle { id: savedItem
+                    required property var modelData
+                    readonly property bool isActive:
+                        root.model.specialMode === "saved"
+                        && root.model.activeSavedSearch
+                           === savedItem.modelData.name
+                    width: parent ? parent.width : 200
+                    height: Theme.sidebarRow
+                    radius: Theme.sidebarRowRadius
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed:
+                        root.model.showSavedSearch(savedItem.modelData.name)
+                    Keys.onReturnPressed:
+                        root.model.showSavedSearch(savedItem.modelData.name)
+                    border.color: savedItem.activeFocus
+                                  ? Theme.accent : "transparent"
+                    border.width: savedItem.activeFocus ? 2 : 0
+                    color: savedItem.isActive
+                           ? (savedArea.containsMouse || savedArea.pressed
+                              ? Theme.sidebarSelectionHover
+                              : Theme.sidebarSelection)
+                           : savedArea.pressed ? Theme.sidebarSelection
+                           : (savedArea.containsMouse ? Theme.hover
+                                                      : "transparent")
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.hoverMs } }
+                    GlassIcon { anchors.left: parent.left
+                        anchors.leftMargin: Theme.sidebarPad
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "search"; width: Theme.sidebarGlyph
+                        height: Theme.sidebarGlyph
+                        color: savedItem.isActive ? Theme.accent
+                                                  : Theme.muted }
+                    Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
+                        anchors.right: parent.right; anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
+                        text: savedItem.modelData.name
+                        color: savedItem.isActive ? Theme.accent
+                                                  : Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        font.weight: savedItem.isActive
+                                     ? Font.DemiBold : Font.Normal }
+                    MouseArea { id: savedArea; anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                savedMenu.pendingName =
+                                    savedItem.modelData.name
+                                const pt = savedItem.mapToItem(
+                                    null, mouse.x, mouse.y)
+                                savedMenu.openAt(pt.x, pt.y)
+                            } else {
+                                root.model.showSavedSearch(
+                                    savedItem.modelData.name)
+                            } } }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: savedItem.modelData.name
+                    Accessible.description: savedItem.modelData.summary
+                    Accessible.selected: savedItem.isActive
+                    Accessible.onPressAction: root.model.showSavedSearch(
+                                                  savedItem.modelData.name)
+                    } }
+            Text { visible: root.model.savedSearches.length === 0
+                text: qsTr("None yet — save one from the More menu.")
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.subhead
                 wrapMode: Text.WordWrap; width: parent.width - 8
                 leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
         }
     }
+    // Finder-style overlay scrollbar: thick pill thumb at the
+    // sidebar's right inset edge, only when content overflows.
+    Rectangle { anchors.right: parent.right; anchors.rightMargin: 3
+        width: 6; radius: 3; color: Theme.muted; opacity: 0.55
+        visible: sideFlick.contentHeight > sideFlick.height + 4
+        height: Math.max(36, sideFlick.height
+                         * sideFlick.visibleArea.heightRatio)
+        y: 6 + (sideFlick.height - height - 12)
+           * (sideFlick.contentHeight > sideFlick.height
+              ? sideFlick.contentY
+                / (sideFlick.contentHeight - sideFlick.height) : 0) }
     GlassContextMenu { id: savedMenu
         property string pendingName: ""
         model: [

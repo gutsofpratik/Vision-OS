@@ -50,7 +50,7 @@ GlassWindow {
         if (!item) return
         var flicks = [personPickFlick, mergePickFlick, panelFlick,
                       stripFlick, gridFlick, collFlick, dupFlick,
-                      placeFlick, peopleFlick, sideFlick]
+                      peopleFlick, sideFlick]
         for (var f = 0; f < flicks.length; f++) {
             var flick = flicks[f], inside = false
             for (var n = item; n; n = n.parent)
@@ -108,6 +108,10 @@ GlassWindow {
             win.setSection("duplicates", "")
         if (Photos.qaState === "people")
             win.setSection("people", "")
+        if (Photos.qaState === "collections")
+            win.setSection("collections", "")
+        if (Photos.qaState === "map")
+            win.setSection("map", "")
         if (Photos.qaState === "person" && Photos.people.length > 0) {
             win.setSection("people", "")
             win.openPerson(Photos.people[0])
@@ -154,6 +158,8 @@ GlassWindow {
     property string section: "library" // library|collections|favourites|recent|map|videos|screenshots|people|deleted|album|imports|duplicates
     property string placeKey: ""     // Map: open place ("" = place list)
     property string placeLabel: ""
+    property real mapZoom: 1          // Map canvas zoom (fit = 1)
+    property string mapStyle: "map"   // map | grid (satellite: no data)
     property string personId: ""     // People: open person ("" = list)
     property string personName: ""
     property var pendingTagPaths: [] // photos a New Person sheet tags
@@ -232,7 +238,7 @@ GlassWindow {
         && !(win.section === "map" && win.placeKey.length === 0)
         && !(win.section === "people" && win.personId.length === 0)
     readonly property bool honestSection: win.section === "videos"
-        || win.section === "deleted"
+        || win.section === "deleted" || win.section === "projects"
     function setSection(sec, album) {
         // Entering any section (Map/People included) starts at its
         // list; opening a place/person does not go through here.
@@ -732,7 +738,7 @@ GlassWindow {
                stroke: !btn.btnEnabled ? Theme.disabledText
                      : btn.active && btn.kind === "heart"
                        ? (Theme.dark ? "#ff5a6e" : "#d7002e")
-                     : btn.active ? Theme.accentText
+                     : btn.active ? Theme.accent
                      : (btn.danger ? Theme.dangerText : Theme.text)
                filled: btn.active && btn.kind === "heart" }
         // Tooltip matches GlassIconButton: 450ms settle (was
@@ -801,13 +807,13 @@ GlassWindow {
                     source: sideRow.cover ? "file://" + sideRow.cover : "" }
             Icon { anchors.centerIn: parent; kind: sideRow.iconKind
                    visible: !sideRow.cover
-                   stroke: sideRow.active ? Theme.accentText : Theme.text }
+                   stroke: sideRow.active ? Theme.accent : Theme.text }
         }
         Text { anchors.left: coverBox.right; anchors.leftMargin: 9
                anchors.right: countText.left; anchors.rightMargin: 6
                anchors.verticalCenter: parent.verticalCenter
                text: sideRow.label; elide: Text.ElideRight
-               color: Theme.text
+               color: sideRow.active ? Theme.accent : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: sideRow.active ? Font.DemiBold : Font.Normal }
         Text { id: countText
@@ -962,18 +968,19 @@ GlassWindow {
         Row { id: toolbarActions
               anchors.right: parent.right; anchors.rightMargin: 14
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
-            GlassSegmented { visible: !win.current; equalWidths: false
+            GlassSegmented { visible: !win.current
+                                     && win.section === "library"
+                equalWidths: false
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ label: qsTr("Years"), value: "years" },
                           { label: qsTr("Months"), value: "months" },
-                          { label: qsTr("Days"), value: "days" },
                           { label: qsTr("All Photos"), value: "all" }]
                 value: win.browseMode
                 onChanged: v => win.browseMode = v }
             // Shrinks at minimum window width: segmented + search +
             // actions otherwise overflow the toolbar's left edge.
             SearchPill { id: searchPill; visible: !win.current
-                width: Math.min(250, Math.max(140, toolbar.width - 470))
+                width: Math.min(200, Math.max(140, toolbar.width - 470))
                 anchors.verticalCenter: parent.verticalCenter
                 onTextChanged: win.query = text }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
@@ -1005,8 +1012,14 @@ GlassWindow {
                 IconBtn { kind: "folder"; label: qsTr("Show in Folder")
                           visible: !!win.current
                           onClicked: Photos.revealInFolder(win.current) }
-                IconBtn { kind: "refresh"; label: qsTr("Refresh")
-                          onClicked: Photos.refresh() } } }
+                IconBtn { kind: "minus"; label: qsTr("Smaller thumbnails")
+                          visible: !win.current
+                          onClicked: win.rowTarget =
+                              Math.max(110, win.rowTarget - 30) }
+                IconBtn { kind: "plus"; label: qsTr("Larger thumbnails")
+                          visible: !win.current
+                          onClicked: win.rowTarget =
+                              Math.min(320, win.rowTarget + 30) } } }
     }
 
     // ---- sidebar content (ref: Library/Collections/Pinned/Albums) ----
@@ -1031,7 +1044,6 @@ GlassWindow {
                            font.weight: Font.DemiBold
                            leftPadding: 10; bottomPadding: 4 }
                     SideRow { label: qsTr("Favourites"); iconKind: "heart"
-                              count: Photos.favourites.length
                               active: win.section === "favourites"
                               onClicked: win.setSection("favourites", "favourites") }
                     SideRow { label: qsTr("Recently Saved"); iconKind: "clock"
@@ -1047,7 +1059,6 @@ GlassWindow {
                               active: win.section === "screenshots"
                               onClicked: win.setSection("screenshots", "") }
                     SideRow { label: qsTr("People & Pets"); iconKind: "people"
-                              count: Photos.people.length
                               active: win.section === "people"
                               onClicked: win.setSection("people", "") }
                     SideRow { label: qsTr("Recently Deleted"); iconKind: "trash"
@@ -1083,7 +1094,6 @@ GlassWindow {
                             label: albumRow.modelData.name
                             cover: albumRow.modelData.cover
                             iconKind: "folder"
-                            count: albumRow.modelData.count
                             active: win.section === "album"
                                     && Photos.album === albumRow.modelData.path
                             onClicked: win.setSection("album", albumRow.modelData.path)
@@ -1099,8 +1109,6 @@ GlassWindow {
                               onClicked: win.setSection("imports", "recents") }
                     SideRow { label: qsTr("Duplicates")
                               iconKind: "duplicates"
-                              count: Photos.duplicateExtraCount > 0
-                                     ? Photos.duplicateExtraCount : -1
                               active: win.section === "duplicates"
                               onClicked: win.setSection("duplicates", "") }
                     Item { width: 1; height: 14 }
@@ -1108,16 +1116,9 @@ GlassWindow {
                            font.family: Theme.font; font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold
                            leftPadding: 10; bottomPadding: 4 }
-                    Text { width: parent.width - 16; leftPadding: 10
-                           wrapMode: Text.Wrap
-                           text: qsTr("No projects yet.")
-                           color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.subhead; lineHeight: 1.3 }
-                    Item { width: 1; height: 18 }
-                    Text { width: parent.width - 16; leftPadding: 10
-                           wrapMode: Text.Wrap; text: Photos.status
-                           color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.subhead; lineHeight: 1.3 }
+                    SideRow { label: qsTr("All Projects"); iconKind: "folder"
+                              active: win.section === "projects"
+                              onClicked: win.setSection("projects", "") }
                 }
             }
     }
@@ -1147,7 +1148,7 @@ GlassWindow {
                         visible: parent.containsDrag
                         color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                        Theme.accent.b, 0.14)
-                        border.color: Theme.accentText; border.width: 2
+                        border.color: Theme.accent; border.width: 2
                         Text { anchors.centerIn: parent
                                width: parent.width - 40
                                horizontalAlignment: Text.AlignHCenter
@@ -1163,6 +1164,8 @@ GlassWindow {
                 Item {
                     id: gridHeader
                     visible: !win.current && Photos.totalCount > 0
+                             && !(win.section === "map"
+                                  && win.placeKey.length === 0)
                     anchors.top: parent.top; anchors.left: parent.left
                     anchors.right: parent.right; height: 70
                     GlassTitle {
@@ -1186,6 +1189,7 @@ GlassWindow {
                                ? (win.personId.length > 0 ? win.personName
                                                           : qsTr("People & Pets"))
                              : win.section === "deleted" ? qsTr("Recently Deleted")
+                             : win.section === "projects" ? qsTr("All Projects")
                              : win.section === "duplicates" ? qsTr("Duplicates")
                              : win.albumName
                         subtitle: win.section === "map"
@@ -1350,19 +1354,20 @@ GlassWindow {
                         onClicked: Photos.refresh() } }
                 // Honest pinned sections with no backend yet
                 EmptyState { anchors.centerIn: parent
-                    visible: !win.current && (win.honestSection
-                        || (win.section === "map"
-                            && win.placeKey.length === 0
-                            && Photos.places.length === 0))
+                    visible: !win.current && win.honestSection
                     icon: win.section === "map" ? "map"
-                        : win.section === "videos" ? "video" : "trash"
+                        : win.section === "videos" ? "video"
+                        : win.section === "projects" ? "folder" : "trash"
                     title: win.section === "map" ? qsTr("No places yet")
                          : win.section === "videos" ? qsTr("No videos")
+                         : win.section === "projects" ? qsTr("My Projects")
                          : qsTr("Recently Deleted")
                     detail: win.section === "map"
                         ? qsTr("None of your photos carry GPS location data, so there are no places to show. Nothing is placed by guesswork.")
                         : win.section === "videos"
                         ? qsTr("Videos in Pictures aren't shown in Photos yet.")
+                        : win.section === "projects"
+                        ? qsTr("Photo projects aren't available yet. Albums in Collections are the way to group photos today.")
                         : qsTr("Deleted photos go to the system trash. Restore them from Files.") }
                 // People & Pets, nobody named yet: manual tagging,
                 // honestly labelled (no recognition is claimed).
@@ -1376,21 +1381,105 @@ GlassWindow {
                     GlassButton { anchors.horizontalCenter: parent.horizontalCenter
                         label: qsTr("Add Person"); primary: true
                         onClicked: win.openNewPerson([]) } }
-                Column { anchors.centerIn: parent; spacing: Theme.space12
-                    visible: !win.current && win.section === "collections"
-                             && !win.hasAlbums
-                    EmptyState { icon: "gallery"; title: qsTr("No albums yet")
-                        detail: qsTr("Albums are folders in Pictures. Create one with + beside Albums.") }
-                    GlassButton { anchors.horizontalCenter: parent.horizontalCenter
-                        label: qsTr("New Album"); primary: true
-                        onClicked: newAlbumSheet.open() } }
-                // Collections: real album cards
+                // Collections: stacked sections (video 10:21) —
+                // Memories, Pinned tiles, Albums, People & Pets.
                 Flickable { id: collFlick
                     visible: !win.current && win.section === "collections"
                     anchors.fill: parent
                     anchors.topMargin: gridHeader.visible ? 70 : 10; clip: true
-                    contentHeight: collGrid.implicitHeight + 40
-                    Grid { id: collGrid; x: 20; y: 8; spacing: 20
+                    contentHeight: collCol.implicitHeight + 48
+                    Column { id: collCol; x: 20; y: 8; spacing: 22
+                        width: gridArea.width - 40
+                        Row { width: parent.width
+                            Text { text: qsTr("Memories"); color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.title2
+                                   font.weight: Font.DemiBold }
+                            GlassIcon { name: "chevron-down"; width: 14
+                                        height: 14; color: Theme.muted
+                                        anchors.verticalCenter: parent.verticalCenter } }
+                        Rectangle { width: parent.width; height: 120
+                            radius: 14; clip: true
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: "#5b7fa6" }
+                                GradientStop { position: 1; color: "#31435c" } }
+                            Column { anchors.left: parent.left
+                                     anchors.leftMargin: 18
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     spacing: 4; width: parent.width - 36
+                                Text { text: qsTr("Memories"); color: "white"
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.title1
+                                       font.weight: Font.DemiBold }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: qsTr("Memory films aren't created yet — your albums below are the real collections.")
+                                       color: Qt.rgba(1,1,1,0.85)
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout } } }
+                        Row { width: parent.width
+                            Text { text: qsTr("Pinned"); color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.title2
+                                   font.weight: Font.DemiBold }
+                            GlassIcon { name: "chevron-down"; width: 14
+                                        height: 14; color: Theme.muted
+                                        anchors.verticalCenter: parent.verticalCenter } }
+                        Row { width: parent.width; spacing: 12
+                            Repeater { model: [
+                                { label: qsTr("Favourites"), icon: "heart", sec: "favourites", alb: "favourites", c1: "#c94f6d", c2: "#7c2d44" },
+                                { label: qsTr("Recently Saved"), icon: "clock", sec: "recent", alb: "recents", c1: "#5b8dd9", c2: "#2f4f7f" },
+                                { label: qsTr("Map"), icon: "map", sec: "map", alb: "", c1: "#3f9e8f", c2: "#1f5c52" },
+                                { label: qsTr("Videos"), icon: "video", sec: "videos", alb: "", c1: "#7a6fd0", c2: "#443b85" },
+                                { label: qsTr("Screenshots"), icon: "screenshot", sec: "screenshots", alb: "", c1: "#8a94a6", c2: "#4c5566" },
+                                { label: qsTr("People & Pets"), icon: "people", sec: "people", alb: "", c1: "#d09a4e", c2: "#8a5f24" } ]
+                                delegate: Rectangle { id: pinTile
+                                    required property var modelData
+                                    width: (collCol.width - 60) / 6
+                                    height: width * 0.82; radius: 12; clip: true
+                                    gradient: Gradient {
+                                        GradientStop { position: 0; color: pinTile.modelData.c1 }
+                                        GradientStop { position: 1; color: pinTile.modelData.c2 } }
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed: win.setSection(pinTile.modelData.sec, pinTile.modelData.alb)
+                                    Keys.onReturnPressed: win.setSection(pinTile.modelData.sec, pinTile.modelData.alb)
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: pinTile.modelData.label
+                                    Accessible.onPressAction: win.setSection(pinTile.modelData.sec, pinTile.modelData.alb)
+                                    Icon { anchors.centerIn: parent
+                                           kind: pinTile.modelData.icon
+                                           width: 26; height: 26; stroke: "white" }
+                                    Text { anchors.left: parent.left
+                                           anchors.leftMargin: 10
+                                           anchors.bottom: parent.bottom
+                                           anchors.bottomMargin: 8
+                                           width: parent.width - 16
+                                           elide: Text.ElideRight
+                                           text: pinTile.modelData.label
+                                           color: "white"; font.family: Theme.font
+                                           font.pixelSize: Theme.callout
+                                           font.weight: Font.DemiBold }
+                                    MouseArea { anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: win.setSection(pinTile.modelData.sec, pinTile.modelData.alb) } } } }
+                        Row { width: parent.width; spacing: 10
+                            Text { text: qsTr("Albums"); color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.title2
+                                   font.weight: Font.DemiBold
+                                   anchors.verticalCenter: parent.verticalCenter }
+                            GlassIcon { name: "chevron-down"; width: 14
+                                        height: 14; color: Theme.muted
+                                        anchors.verticalCenter: parent.verticalCenter }
+                            Item { width: parent.width - 190; height: 1 }
+                            GlassButton { label: qsTr("Create")
+                                          anchors.verticalCenter: parent.verticalCenter
+                                          onClicked: newAlbumSheet.open() } }
+                        Text { visible: !win.hasAlbums; width: parent.width
+                               wrapMode: Text.Wrap; color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               text: qsTr("No albums yet. Albums are folders in Pictures — Create makes one.") }
+                    Grid { id: collGrid; width: parent.width; spacing: 20
                         columns: Math.max(1, Math.floor((gridArea.width - 40) / 208))
                         readonly property real cellW:
                             (gridArea.width - 40
@@ -1468,7 +1557,41 @@ GlassWindow {
                                 Text { width: parent.width
                                     text: win.photoCountLabel(collCard.modelData.count)
                                     color: Theme.muted; font.family: Theme.font
-                                    font.pixelSize: Theme.callout } } } } }
+                                    font.pixelSize: Theme.callout } } } }
+                        Row { width: parent.width
+                            Text { text: qsTr("People & Pets"); color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.title2
+                                   font.weight: Font.DemiBold }
+                            GlassIcon { name: "chevron-down"; width: 14
+                                        height: 14; color: Theme.muted
+                                        anchors.verticalCenter: parent.verticalCenter } }
+                        Rectangle { width: parent.width; height: 84
+                            radius: 14; color: Theme.capsule
+                            border.width: 1; border.color: Theme.hairline
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: win.setSection("people", "")
+                            Keys.onReturnPressed: win.setSection("people", "")
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("People & Pets")
+                            Accessible.onPressAction: win.setSection("people", "")
+                            Column { anchors.left: parent.left
+                                     anchors.leftMargin: 18
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     spacing: 3; width: parent.width - 36
+                                Text { text: Photos.people.length > 0
+                                           ? qsTr("%1 named").arg(Photos.people.length)
+                                           : qsTr("Finding People…")
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: Theme.title3
+                                       font.weight: Font.DemiBold }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: qsTr("Name people and pets yourself — Photos doesn't recognise faces yet.")
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout } }
+                            MouseArea { anchors.fill: parent; hoverEnabled: true
+                                onClicked: win.setSection("people", "") } }
+                    } }
                 Column { anchors.centerIn: parent; spacing: Theme.space12
                     visible: !win.current && Photos.items.length === 0
                              && Photos.totalCount > 0 && !win.honestSection
@@ -1658,105 +1781,210 @@ GlassWindow {
                                                 trashDialog.open() } } } } } } }
                 }
 
-                // Map place list: real GPS places (centroid label,
-                // count, cover). No tiles, no invented names.
-                Flickable { id: placeFlick
+                // Map: original graticule canvas (no tiles are
+                // downloaded, no place names invented) with pins at
+                // the real GPS centroids. Satellite has no data
+                // source, so it is honestly disabled, not faked.
+                Item { id: mapArea
                     visible: !win.current && win.section === "map"
                              && win.placeKey.length === 0
-                             && Photos.places.length > 0
-                    anchors.fill: parent
-                    anchors.topMargin: gridHeader.visible ? 70 : 10
-                    clip: true
-                    contentHeight: placeGrid.implicitHeight + 64
-                    Column { x: 20; y: 8; width: gridArea.width - 40
-                             spacing: 14
-                        Text { width: parent.width; wrapMode: Text.Wrap
-                               color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: Theme.callout
-                               text: qsTr("Places are grouped from the GPS location in your photos (about 1 km each). Photos without location data aren't shown here, and no map tiles are downloaded.") }
-                        Grid { id: placeGrid; spacing: 20
-                            columns: Math.max(1, Math.floor((gridArea.width - 40) / 208))
-                            readonly property real cellW:
-                                (gridArea.width - 40
-                                 - (columns - 1) * spacing) / columns
-                            Repeater { model: Photos.places
-                                delegate: Column { id: placeCard
+                    anchors.fill: parent; clip: true
+                    // Fit bounds over places (world when empty).
+                    readonly property var bounds: {
+                        var ps = Photos.places
+                        if (!ps || ps.length === 0)
+                            return { lon0: -170, lon1: 190,
+                                     lat0: -60, lat1: 80 }
+                        var lo = 180, hi = -180, la = 90, lb = -90
+                        for (var i = 0; i < ps.length; i++) {
+                            lo = Math.min(lo, ps[i].longitude)
+                            hi = Math.max(hi, ps[i].longitude)
+                            la = Math.min(la, ps[i].latitude)
+                            lb = Math.max(lb, ps[i].latitude) }
+                        var padLon = Math.max(4, (hi - lo) * 0.35)
+                        var padLat = Math.max(3, (lb - la) * 0.35)
+                        return { lon0: lo - padLon, lon1: hi + padLon,
+                                 lat0: la - padLat, lat1: lb + padLat } }
+                    function projX(lon) {
+                        var b = bounds, c = (b.lon0 + b.lon1) / 2
+                        var span = (b.lon1 - b.lon0) / win.mapZoom
+                        return (lon - (c - span / 2)) / span * width }
+                    function projY(lat) {
+                        var b = bounds, c = (b.lat0 + b.lat1) / 2
+                        var span = (b.lat1 - b.lat0) / win.mapZoom
+                        return (1 - (lat - (c - span / 2)) / span) * height }
+                    Rectangle { anchors.fill: parent
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: "#17384a" }
+                            GradientStop { position: 1; color: "#0d2233" } } }
+                    Canvas { id: grat; anchors.fill: parent
+                        property string style: win.mapStyle
+                        property real zoom: win.mapZoom
+                        property var bnd: mapArea.bounds
+                        onStyleChanged: requestPaint()
+                        onZoomChanged: requestPaint()
+                        onBndChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+                        onHeightChanged: requestPaint()
+                        onPaint: {
+                            var ctx = getContext("2d"); ctx.reset()
+                            var span = mapArea.bounds.lon1 - mapArea.bounds.lon0
+                            var step = style === "grid"
+                                ? (span > 60 ? 5 : span > 20 ? 2 : 0.5)
+                                : (span > 60 ? 15 : span > 20 ? 5
+                                   : span > 8 ? 2 : 1)
+                            ctx.strokeStyle = "rgba(160,210,235,0.20)"
+                            ctx.lineWidth = 1
+                            for (var lon = -180; lon <= 180; lon += step) {
+                                var x = mapArea.projX(lon)
+                                if (x < -40 || x > width + 40) continue
+                                ctx.beginPath(); ctx.moveTo(x, 0)
+                                ctx.lineTo(x, height); ctx.stroke() }
+                            for (var lat = -75; lat <= 90; lat += step) {
+                                var y = mapArea.projY(lat)
+                                if (y < -40 || y > height + 40) continue
+                                ctx.strokeStyle = lat === 0
+                                    ? "rgba(160,210,235,0.45)"
+                                    : "rgba(160,210,235,0.20)"
+                                ctx.beginPath(); ctx.moveTo(0, y)
+                                ctx.lineTo(width, y); ctx.stroke() }
+                        } }
+                    Repeater { model: Photos.places
+                        delegate: Item { id: pin
+                            required property var modelData
+                            x: mapArea.projX(modelData.longitude) - 15
+                            y: mapArea.projY(modelData.latitude) - 15
+                            width: 30; height: 44
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: pin.open()
+                            Keys.onReturnPressed: pin.open()
+                            function open() {
+                                win.placeKey = pin.modelData.key
+                                win.placeLabel = pin.modelData.label
+                                win.clearSelection()
+                                Photos.setAlbum("place:" + pin.modelData.key)
+                                win.rebuildRows() }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: pin.modelData.label + ", "
+                                + qsTr("%1 photos").arg(pin.modelData.count)
+                            Accessible.onPressAction: pin.open()
+                            Rectangle { width: 30; height: 30; radius: 15
+                                color: Theme.accent
+                                border.width: 2; border.color: "white"
+                                scale: pinArea.pressed && !Theme.reduceMotion
+                                       ? Theme.pressScale : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion ? 0
+                                              : Theme.pressMs
+                                    easing.type: Easing.OutCubic } }
+                                Text { anchors.centerIn: parent
+                                       text: pin.modelData.count
+                                       color: "white"; font.family: Theme.font
+                                       font.pixelSize: Theme.callout
+                                       font.weight: Font.Bold } }
+                            Text { anchors.top: parent.top
+                                   anchors.topMargin: 32
+                                   anchors.horizontalCenter: parent.horizontalCenter
+                                   width: 150; horizontalAlignment: Text.AlignHCenter
+                                   elide: Text.ElideRight
+                                   text: pin.modelData.label
+                                   color: "white"; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead
+                                   font.weight: Font.DemiBold }
+                            MouseArea { id: pinArea; anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: pin.open() } } }
+                    // Dark-glass Map | Satellite | Grid segmented.
+                    Rectangle { anchors.top: parent.top
+                        anchors.topMargin: 14
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: segRow.implicitWidth + 8; height: 36
+                        radius: 18; color: Qt.rgba(0.05, 0.12, 0.18, 0.72)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
+                        Row { id: segRow; anchors.centerIn: parent; spacing: 2
+                            Repeater { model: [
+                                { label: qsTr("Map"), value: "map", on: true },
+                                { label: qsTr("Satellite"), value: "satellite", on: false },
+                                { label: qsTr("Grid"), value: "grid", on: true } ]
+                                delegate: Rectangle { id: segCell
                                     required property var modelData
-                                    width: placeGrid.cellW; spacing: 8
-                                    Rectangle { id: placeCover
-                                                width: parent.width
-                                                height: parent.width * 0.745
-                                                radius: 12; clip: true
-                                                color: Theme.capsule
-                                                border.width: placeCover.activeFocus ? 1 : 1
-                                                border.color: placeCover.activeFocus
-                                                              ? Theme.focusRing
-                                                              : placeArea.containsMouse
-                                                              ? Theme.muted
-                                                              : Theme.hairline
-                                                Behavior on border.color {
-                                                    ColorAnimation {
-                                                        duration: Theme.fadeMs } }
-                                                scale: placeArea.pressed
-                                                       && !Theme.reduceMotion
-                                                       ? Theme.pressScale : 1
-                                                Behavior on scale {
-                                                    NumberAnimation {
-                                                        duration: Theme.reduceMotion
-                                                                  ? 0 : Theme.pressMs
-                                                        easing.type: Easing.OutCubic } }
-                                                activeFocusOnTab: true
-                                                Accessible.role: Accessible.Button
-                                                Accessible.name: placeCard.modelData.label
-                                                Accessible.onPressAction:
-                                                    placeArea.clicked(null)
-                                                Keys.onReturnPressed: placeArea.clicked(null)
-                                                Keys.onEnterPressed: placeArea.clicked(null)
-                                                Keys.onSpacePressed: placeArea.clicked(null)
-                                        Image { id: placeImg
-                                            anchors.fill: parent
-                                            fillMode: Image.PreserveAspectCrop
-                                            asynchronous: true
-                                            source: placeCard.modelData.cover
-                                                ? "file://" + placeCard.modelData.cover : "" }
-                                        Icon { anchors.centerIn: parent
-                                            kind: "map"
-                                            visible: !placeCard.modelData.cover
-                                                || placeImg.status === Image.Error
-                                            width: 34; height: 34
-                                            stroke: Theme.muted }
-                                        Rectangle { anchors.fill: parent
-                                            radius: 12; color: "transparent"
-                                            border.width: placeCover.activeFocus ? 1 : 1
-                                            border.color: placeCover.activeFocus
-                                                          ? Theme.focusRing
-                                                          : placeArea.containsMouse
-                                                          ? Theme.muted
-                                                          : Theme.hairline
-                                            Behavior on border.color {
-                                                ColorAnimation {
-                                                    duration: Theme.fadeMs } } }
-                                        MouseArea { id: placeArea
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            onClicked: {
-                                                win.placeKey = placeCard.modelData.key
-                                                win.placeLabel = placeCard.modelData.label
-                                                win.clearSelection()
-                                                Photos.setAlbum("place:" + placeCard.modelData.key)
-                                                win.rebuildRows() } } }
-                                    Text { width: parent.width
-                                           elide: Text.ElideRight
-                                           text: placeCard.modelData.label
-                                           color: Theme.text
+                                    width: segText.implicitWidth + 26
+                                    height: 28; radius: 14
+                                    opacity: modelData.on ? 1 : 0.45
+                                    color: win.mapStyle === modelData.value
+                                           ? Qt.rgba(1, 1, 1, 0.28)
+                                           : "transparent"
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: modelData.on
+                                        ? modelData.label
+                                        : modelData.label + qsTr(" (not available)")
+                                    Accessible.onPressAction:
+                                        if (modelData.on)
+                                            win.mapStyle = modelData.value
+                                    Text { id: segText; anchors.centerIn: parent
+                                           text: segCell.modelData.label
+                                           color: "white"
                                            font.family: Theme.font
-                                           font.pixelSize: Theme.fontSize
+                                           font.pixelSize: Theme.callout
                                            font.weight: Font.DemiBold }
-                                    Text { width: parent.width
-                                           text: win.photoCountLabel(placeCard.modelData.count)
-                                           color: Theme.muted
-                                           font.family: Theme.font
-                                           font.pixelSize: Theme.callout } } } } } }
+                                    MouseArea { anchors.fill: parent
+                                        enabled: segCell.modelData.on
+                                        onClicked: win.mapStyle =
+                                                       segCell.modelData.value } } } } }
+                    // Zoom + compass (reset) dark-glass pills.
+                    Column { anchors.right: parent.right
+                             anchors.rightMargin: 14
+                             anchors.bottom: parent.bottom
+                             anchors.bottomMargin: 54; spacing: 8
+                        Repeater { model: [
+                            { icon: "plus", label: qsTr("Zoom in") },
+                            { icon: "minus", label: qsTr("Zoom out") },
+                            { icon: "globe", label: qsTr("Reset map") } ]
+                            delegate: Rectangle { id: zoomBtn
+                                required property var modelData
+                                required property int index
+                                width: 36; height: 36; radius: 18
+                                color: Qt.rgba(0.05, 0.12, 0.18, 0.72)
+                                border.width: 1
+                                border.color: Qt.rgba(1, 1, 1, 0.22)
+                                activeFocusOnTab: true
+                                function act() {
+                                    if (index === 0)
+                                        win.mapZoom = Math.min(8, win.mapZoom * 1.5)
+                                    else if (index === 1)
+                                        win.mapZoom = Math.max(1, win.mapZoom / 1.5)
+                                    else win.mapZoom = 1 }
+                                Keys.onSpacePressed: act()
+                                Keys.onReturnPressed: act()
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData.label
+                                Accessible.onPressAction: act()
+                                GlassIcon { anchors.centerIn: parent
+                                    name: zoomBtn.modelData.icon
+                                    width: 16; height: 16; color: "white" }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: zoomBtn.act() } } } }
+                    Rectangle { anchors.left: parent.left
+                        anchors.leftMargin: 14; anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 14
+                        width: Math.min(parent.width - 90,
+                                        mapNote.implicitWidth + 28)
+                        height: 36; radius: 18
+                        color: Qt.rgba(0.05, 0.12, 0.18, 0.72)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
+                        Text { id: mapNote; anchors.centerIn: parent
+                               width: parent.width - 24
+                               elide: Text.ElideRight
+                               text: Photos.places.length === 0
+                                   ? qsTr("No places yet — photos with GPS location will be pinned here.")
+                                   : qsTr("%1 places · %2 photos with location · pins are GPS centroids, no tiles downloaded")
+                                         .arg(Photos.places.length)
+                                         .arg(Photos.locatedCount)
+                               color: "white"; font.family: Theme.font
+                               font.pixelSize: Theme.callout } }
+                }
                 // People list: user-named people/pets with real
                 // tagged-photo counts and covers. No recognition:
                 // a person exists only because the user made them.

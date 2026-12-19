@@ -45,8 +45,8 @@ GlassWindow {
     // ---- state -------------------------------------------------------
     Timer { id: segSync; interval: 0
             onTriggered: { viewSeg._syncCells(); viewSeg._retargetPill(true) } }
-    property string viewMode: "month"          // day | week | month | year
-    property string sidebarMode: "hidden"      // hidden | calendars | invitations
+    property string viewMode: "day"          // day | week | month | year
+    property string sidebarMode: "calendars"      // hidden | calendars | invitations
     property string inviteTab: "new"
     readonly property int newInviteCount: Calendar.invitations.filter(
         function(inv) { return !inv.selfPartstat
@@ -311,7 +311,8 @@ GlassWindow {
     }
     function compactTime(t) {
         if (!t) return ""
-        return t.substring(3, 5) === "00" ? t.substring(0, 2) : t
+        var h = parseInt(t.substring(0, 2)) % 12; if (h === 0) h = 12
+        return h + ":" + t.substring(3, 5)
     }
     function timeRange(ev) {
         var base = !ev.time ? qsTr("All day")
@@ -917,9 +918,7 @@ GlassWindow {
             GlassGroup { visible: !win.searchOpen
                 GlassIconButton { id: searchBtn; icon: "search"; label: qsTr("Search")
                     onClicked: { win.searchOpen = true; searchField.forceFocus() } } }
-            GlassGroup {
-                GlassIconButton { icon: "gear"; label: qsTr("Calendar Accounts")
-                    onClicked: win.openAccount() } } }
+            }
     }
 
     // Search results popover
@@ -1797,7 +1796,7 @@ GlassWindow {
                                                 Qt.color(win.colorFor(pill.modelData.color)).r,
                                                 Qt.color(win.colorFor(pill.modelData.color)).g,
                                                 Qt.color(win.colorFor(pill.modelData.color)).b,
-                                                Theme.dark ? 0.32 : 0.22)
+                                                Theme.dark ? 0.82 : 0.88)
                                             Rectangle { width: 3; height: parent.height - 6
                                                 radius: 1.5; x: 3
                                                 anchors.verticalCenter: parent.verticalCenter
@@ -1820,7 +1819,8 @@ GlassWindow {
                                                           : pill.modelData.time
                                                           ? win.compactTime(pill.modelData.time) + " " : "")
                                                          + pill.modelData.title
-                                                   color: Theme.text; font.family: Theme.font
+                                                   color: "white"; font.family: Theme.font
+                                                   font.weight: Font.DemiBold
                                                    font.pixelSize: Theme.subhead
                                                    elide: Text.ElideRight }
                                             MouseArea { id: pillArea; anchors.fill: parent
@@ -2030,7 +2030,7 @@ GlassWindow {
                                                 Qt.color(win.colorFor(adPill.modelData.color)).r,
                                                 Qt.color(win.colorFor(adPill.modelData.color)).g,
                                                 Qt.color(win.colorFor(adPill.modelData.color)).b,
-                                                Theme.dark ? 0.32 : 0.22)
+                                                Theme.dark ? 0.82 : 0.88)
                                             Text { anchors.fill: parent; anchors.leftMargin: 7
                                                    verticalAlignment: Text.AlignVCenter
                                                    text: (adPill.modelData.isMultiDay
@@ -2044,7 +2044,7 @@ GlassWindow {
                                                             && adPill.modelData.isSpanEnd
                                                             && adPill.modelData.endTime
                                                           ? " –" + win.compactTime(adPill.modelData.endTime) : "")
-                                                   color: Theme.text; font.family: Theme.font
+                                                   color: "white"; font.family: Theme.font
                                                    font.pixelSize: Theme.subhead; elide: Text.ElideRight }
                                             MouseArea { id: adArea; anchors.fill: parent
                                                 hoverEnabled: true
@@ -2180,7 +2180,7 @@ GlassWindow {
                                         Qt.color(win.colorFor(blk.modelData.ev.color)).r,
                                         Qt.color(win.colorFor(blk.modelData.ev.color)).g,
                                         Qt.color(win.colorFor(blk.modelData.ev.color)).b,
-                                        Theme.dark ? 0.38 : 0.26)
+                                        Theme.dark ? 0.80 : 0.86)
                                     objectName: "eventFocus"
                                     activeFocusOnTab: win.selected
                                         === timeline.dates[blk.modelData.col]
@@ -2225,13 +2225,13 @@ GlassWindow {
                                              anchors.topMargin: blk.height < 36 ? 0 : 6
                                              spacing: 1; clip: true
                                         Text { text: blk.modelData.ev.title
-                                               color: Theme.text; font.family: Theme.font
+                                               color: "white"; font.family: Theme.font
                                                font.pixelSize: Theme.callout
                                                font.weight: Font.DemiBold
                                                elide: Text.ElideRight; width: parent.width }
                                         Text { visible: blk.height >= 36
                                                text: win.timeRange(blk.modelData.ev)
-                                               color: Theme.muted; font.family: Theme.font
+                                               color: Qt.rgba(1,1,1,0.88); font.family: Theme.font
                                                font.pixelSize: Theme.subhead; elide: Text.ElideRight
                                                width: parent.width }
                                         Text { visible: blk.height >= 52

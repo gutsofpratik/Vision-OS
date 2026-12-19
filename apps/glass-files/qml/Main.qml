@@ -69,7 +69,6 @@ GlassWindow {
             return
         }
     }
-    width: 1080; height: 680; minimumWidth: 1020; minimumHeight: 560
     visible: true; title: qsTr("Files")
     color: "transparent" // Liquid Glass body from GlassWindow
     property bool dualPane: Files.dualPane
@@ -315,8 +314,8 @@ GlassWindow {
                     enabled: win.activeModel.canGoBack; onClicked: win.activeModel.goBack() }
                 GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
                     enabled: win.activeModel.canGoForward; onClicked: win.activeModel.goForward() } }
-            Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                Text { text: win.folderTitle(); color: Theme.text
+            Text { anchors.verticalCenter: parent.verticalCenter
+                text: win.folderTitle(); color: Theme.text
                     // Toolbar fixed groups + search leave this much
                     // for the title (search widens at 1100).
                     width: Math.min(implicitWidth,
@@ -324,10 +323,7 @@ GlassWindow {
                                         - (win.width < 1100 ? 916 : 936)))
                     elide: Text.ElideRight
                     font.family: Theme.font; font.pixelSize: Theme.title3
-                    font.weight: Font.DemiBold }
-                Text { text: qsTr("%1 items").arg(win.activeModel.count)
-                    color: Theme.muted; font.family: Theme.font
-                    font.pixelSize: Theme.subhead } } }
+                    font.weight: Font.DemiBold } }
         Row { anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassGroup {
@@ -343,10 +339,14 @@ GlassWindow {
                 GlassIconButton { icon: "gallery"; label: qsTr("Gallery")
                     selected: win.activeModel.viewMode === "gallery"
                     onClicked: win.activeModel.viewMode = "gallery" } }
+            // Group/sort pill: glyph + chevron (Finder grammar).
+            // New Folder lives in the More menu, not the toolbar.
             GlassGroup {
-                GlassIconButton { icon: "plus"; label: qsTr("New Folder")
-                    onClicked: newFolderSheet.open() }
                 GlassIconButton { id: sortBtn; icon: "sort"; label: qsTr("Sort")
+                    onClicked: { const p = sortBtn.mapToItem(null, 0, sortBtn.height)
+                                 sortMenu.openAt(p.x, p.y + 6) } }
+                GlassIconButton { icon: "chevron-down"; label: qsTr("Sort options")
+                    implicitWidth: 22
                     onClicked: { const p = sortBtn.mapToItem(null, 0, sortBtn.height)
                                  sortMenu.openAt(p.x, p.y + 6) } } }
             GlassGroup {
@@ -364,7 +364,10 @@ GlassWindow {
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("More")
                     onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
                                  bgMenu.openAt(p.x, p.y + 6) } } }
-            SearchPill { id: searchField; width: win.width < 1100 ? 150 : 170
+            SearchPill { id: searchField
+                width: win.width < 900 && text.length === 0
+                       && !inputFocus ? 36
+                     : win.width < 1100 ? 150 : 170
                 Behavior on width { NumberAnimation {
                     duration: Theme.springMs; easing.type: Easing.OutCubic } }
                 onTextChanged: win.activeModel.filter = text } }
@@ -454,10 +457,12 @@ GlassWindow {
         onTrashed: win.refreshOtherPane() }
     // ---- Path bar: breadcrumbs + status ----
     GlassPanel { id: pathBar; anchors.bottom: parent.bottom
-        anchors.bottomMargin: 8
+        visible: win.height >= 500
+        height: visible ? 32 : 0
+        anchors.bottomMargin: visible ? 8 : 0
         anchors.left: sidebar.right; anchors.leftMargin: 8
         anchors.right: parent.right; anchors.rightMargin: 8
-        height: 32; radius: height / 2; color: Theme.capsule
+        radius: 16; color: Theme.capsule
         // Deep paths scroll so the current folder (rightmost
         // crumb) is always the one in view, never clipped away.
         Flickable { id: crumbFlick
