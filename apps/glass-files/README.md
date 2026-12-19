@@ -313,3 +313,24 @@ drag-leave), the delay is fixed (no Settings slider yet), and
 real pointer-drag springing on a compositor is not yet proven
 — the state machine is harness-proven, the drag is not.
 Still missing: sharing, group headers in Icons/Gallery, ACLs.
+
+ACLs + Kind coverage (Dec 19, 2026, depth chunk): Get Info's
+Sharing & Permissions now lists the real POSIX ACL beyond the
+mode classes — named users/groups (uid/gid resolved to names),
+the mask with effective permissions where it caps an entry, and
+folder default ACLs — parsed from `system.posix_acl_access` /
+`_default` in `src/permissions.*` (malformed xattrs are refused,
+never guessed; filesystems without ACLs say so exactly; a base
+ACL adds no rows because it is just the mode bits). Entries are
+read-only and labelled so; editing named-user access is not yet
+offered. Harness: `tests/run-permissions-test.sh` (46 checks).
+Kind words moved to pure `src/filekind.*` with broader coverage
+(HEIC/TIFF images, Design, Font, Book, Disk Image, opus/m4b,
+tgz, tsx/yaml, Makefile/Dockerfile/CMakeLists.txt/.gitignore as
+Code, LICENSE/README as Text; `.dmg` is now Disk Image, not
+Application) and matching drawn-icon bands/glyphs in
+`qml/FileIcon.qml` (Font shows "Aa"). Harness:
+`tests/run-filekind-test.sh` (38 checks). Still missing:
+sharing, ACL editing, icon-theme mimetype artwork (drawn bands
+until the shell resolver covers mimes), grouped-grid
+virtualisation.

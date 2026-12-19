@@ -157,6 +157,32 @@ GlassPanel {
                    text: root.info.permEditWhy || ""
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.caption }
+            // POSIX ACL beyond the mode classes: named users/
+            // groups, mask (with effective perms), folder
+            // defaults. Read-only for now, and labelled so.
+            Text { visible: root.info.hasAcl === true
+                   text: qsTr("Access control list")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold }
+            Repeater { model: root.info.aclRows || []
+                delegate: Text { required property string modelData
+                    width: col.width; wrapMode: Text.Wrap
+                    text: modelData; color: Theme.text
+                    font.family: Theme.font
+                    font.pixelSize: Theme.subhead } }
+            Text { visible: root.info.hasAcl === true
+                   width: parent.width; wrapMode: Text.Wrap
+                   text: qsTr("ACL entries are shown read-only; "
+                              + "editing named-user access is "
+                              + "not yet available.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption }
+            Text { visible: (root.info.aclNote || "").length > 0
+                   width: parent.width; wrapMode: Text.Wrap
+                   text: root.info.aclNote || ""
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption }
             Rectangle { width: parent.width; height: 1; color: Theme.separator }
             Text { text: qsTr("Tags"); color: Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead

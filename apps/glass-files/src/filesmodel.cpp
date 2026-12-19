@@ -1,4 +1,5 @@
 #include "filesmodel.h"
+#include "filekind.h"
 #include "grouping.h"
 #include "openwith.h"
 #include "permissions.h"
@@ -47,20 +48,8 @@ static bool isImageSuffix(const QString& suffix) {
     return exts.contains(suffix.toLower());
 }
 static QString kindOf(const QFileInfo& fi) {
-    if (fi.isDir()) return QStringLiteral("Folder");
-    const QString e = fi.suffix().toLower();
-    if (isImageSuffix(e)) return QStringLiteral("Image");
-    if (e == "pdf") return QStringLiteral("PDF Document");
-    if (QStringList{"mp3","wav","flac","ogg","m4a","aac"}.contains(e)) return QStringLiteral("Audio");
-    if (QStringList{"mp4","mkv","mov","webm","avi"}.contains(e)) return QStringLiteral("Video");
-    if (QStringList{"zip","tar","gz","xz","7z","rar","bz2","zst"}.contains(e)) return QStringLiteral("Archive");
-    if (QStringList{"txt","md","rtf","log"}.contains(e)) return QStringLiteral("Text");
-    if (QStringList{"cpp","h","qml","py","js","ts","rs","go","java","c","sh","html","css","json"}.contains(e)) return QStringLiteral("Code");
-    if (QStringList{"doc","docx","odt","pages"}.contains(e)) return QStringLiteral("Document");
-    if (QStringList{"xls","xlsx","ods","csv"}.contains(e)) return QStringLiteral("Spreadsheet");
-    if (QStringList{"ppt","pptx","odp"}.contains(e)) return QStringLiteral("Presentation");
-    if (QStringList{"apk","exe","msi","dmg","appimage","deb","rpm","flatpak"}.contains(e)) return QStringLiteral("Application");
-    return e.isEmpty() ? QStringLiteral("File") : e.toUpper() + QStringLiteral(" File");
+    return FileKind::kindFor(fi.fileName(), fi.suffix(),
+                             fi.isDir());
 }
 static QString humanSize(const QFileInfo& fi) {
     if (fi.isDir()) return QStringLiteral("—");
@@ -1153,6 +1142,69 @@ bool FilesModel::pasteHere() {
                      emitClipboardChangedAll(); }
     return ok;
 }
+// POSIX ACL rows for Get Info: real system.posix_acl_* xattrs,
+// parsed by FilePermissions. Only extended access ACLs and
+// default ACLs (folders) produce rows — a base ACL is just the
+// mode bits already shown. Returns false with `note` set when
+// the filesystem cannot report ACLs; no ACL is not an error.
+static bool aclRows(const QString& path, const char* xattrName,
+                    bool isDefault, QStringList& rows,
+                    QString& note) {
+    const QByteArray raw = QFile::encodeName(path);
+    ssize_t size = ::getxattr(raw.constData(), xattrName,
+                              nullptr, 0);
+    if (size < 0) {
+        if (errno == ENODATA) return true; // no ACL set
+        note = (errno == EOPNOTSUPP || errno == ENOTSUP)
+            ? QStringLiteral(
+                  "ACLs are not supported on this filesystem.")
+            : QStringLiteral("Could not read the ACL: %1")
+                  .arg(QString::fromLocal8Bit(
+                      std::strerror(errno)));
+        return false;
+    }
+    QByteArray buf(int(size), Qt::Uninitialized);
+    const ssize_t got = ::getxattr(raw.constData(), xattrName,
+                                   buf.data(), size_t(buf.size()));
+    if (got < 0) {
+        if (errno == ENODATA) return true; // removed meanwhile
+        note = QStringLiteral("Could not read the ACL: %1")
+                   .arg(QString::fromLocal8Bit(
+                       std::strerror(errno)));
+        return false;
+    }
+    buf.resize(int(got));
+    const FilePermissions::Acl acl =
+        FilePermissions::parsePosixAcl(buf);
+    if (!acl.valid) {
+        note = QStringLiteral(
+            "This item's ACL could not be understood.");
+        return false;
+    }
+    if (!isDefault && !acl.extended) return true; // mode bits only
+    for (const FilePermissions::AclEntry& e : acl.entries) {
+        QString name;
+        if (e.hasId) {
+            if (e.tag == QStringLiteral("named-user")) {
+                if (passwd* pw = ::getpwuid(uid_t(e.id)))
+                    name = QString::fromLocal8Bit(pw->pw_name);
+            } else if (struct group* gr = ::getgrgid(gid_t(e.id))) {
+                name = QString::fromLocal8Bit(gr->gr_name);
+            }
+            if (name.isEmpty()) name = QString::number(e.id);
+        }
+        QString row = (isDefault ? QStringLiteral("Default ")
+                                 : QString())
+            + FilePermissions::aclEntryLabel(e, name)
+            + QStringLiteral(" — ")
+            + FilePermissions::aclPerms(e.perms);
+        if (e.hasEffective && e.effective != e.perms)
+            row += QStringLiteral(" (effective %1)")
+                       .arg(FilePermissions::aclPerms(e.effective));
+        rows.append(row);
+    }
+    return true;
+}
 QVariantMap FilesModel::infoMap(int row) const {
     QVariantMap m;
     if (row < 0 || row >= m_entries.size()) return m;
@@ -1217,6 +1269,24 @@ QVariantMap FilesModel::infoMap(int row) const {
             m[QStringLiteral("perm") + cap + QStringLiteral("Label")] =
                 FilePermissions::accessLabel(mode, who);
         }
+    }
+    // ACLs beyond the mode classes (named users/groups, mask,
+    // folder defaults). A symlink's ACL belongs to its target,
+    // like its permissions, so it is not read here.
+    {
+        QStringList rows;
+        QString note;
+        if (!fi.isSymLink()) {
+            aclRows(fi.absoluteFilePath(),
+                    "system.posix_acl_access", false, rows, note);
+            if (fi.isDir() && note.isEmpty())
+                aclRows(fi.absoluteFilePath(),
+                        "system.posix_acl_default", true, rows,
+                        note);
+        }
+        m[QStringLiteral("aclRows")] = rows;
+        m[QStringLiteral("hasAcl")] = !rows.isEmpty();
+        m[QStringLiteral("aclNote")] = note;
     }
     m[QStringLiteral("hidden")] = fi.fileName().startsWith(QLatin1Char('.'));
     if (fi.isDir()) {

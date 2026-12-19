@@ -64,4 +64,78 @@ QString octal(int mode) {
         : QStringLiteral("%1").arg(mode, 3, 8, QLatin1Char('0'));
 }
 
+Acl parsePosixAcl(const QByteArray& xattr) {
+    Acl acl;
+    // struct posix_acl_xattr_header { __le32 a_version; } then
+    // entries { __le16 e_tag; __le16 e_perm; __le32 e_id; }.
+    if (xattr.size() < 4 || (xattr.size() - 4) % 8 != 0)
+        return acl;
+    const auto* p =
+        reinterpret_cast<const unsigned char*>(xattr.constData());
+    auto le16 = [&](int off) {
+        return int(p[off]) | (int(p[off + 1]) << 8);
+    };
+    auto le32 = [&](int off) {
+        return quint32(p[off]) | (quint32(p[off + 1]) << 8)
+            | (quint32(p[off + 2]) << 16)
+            | (quint32(p[off + 3]) << 24);
+    };
+    if (le32(0) != 2) return acl; // POSIX_ACL_XATTR_VERSION
+    int mask = -1;
+    for (int off = 4; off < xattr.size(); off += 8) {
+        AclEntry e;
+        e.perms = le16(off + 2);
+        e.id = le32(off + 4);
+        if (e.perms & ~7) return Acl();
+        switch (le16(off)) {
+        case 0x01: e.tag = QStringLiteral("owner"); break;
+        case 0x02:
+            e.tag = QStringLiteral("named-user");
+            e.hasId = true; acl.extended = true; break;
+        case 0x04: e.tag = QStringLiteral("group"); break;
+        case 0x08:
+            e.tag = QStringLiteral("named-group");
+            e.hasId = true; acl.extended = true; break;
+        case 0x10:
+            e.tag = QStringLiteral("mask");
+            mask = e.perms; acl.extended = true; break;
+        case 0x20: e.tag = QStringLiteral("everyone"); break;
+        default: return Acl(); // unknown tag: do not guess
+        }
+        acl.entries.append(e);
+    }
+    if (mask >= 0)
+        for (AclEntry& e : acl.entries)
+            if (e.tag == QStringLiteral("named-user")
+                || e.tag == QStringLiteral("named-group")
+                || e.tag == QStringLiteral("group")) {
+                e.effective = e.perms & mask;
+                e.hasEffective = true;
+            }
+    acl.valid = true;
+    return acl;
+}
+
+QString aclPerms(int perms) {
+    QString out;
+    out += (perms & 4) ? QLatin1Char('r') : QLatin1Char('-');
+    out += (perms & 2) ? QLatin1Char('w') : QLatin1Char('-');
+    out += (perms & 1) ? QLatin1Char('x') : QLatin1Char('-');
+    return out;
+}
+
+QString aclEntryLabel(const AclEntry& entry, const QString& name) {
+    if (entry.tag == QStringLiteral("owner"))
+        return QStringLiteral("Owner");
+    if (entry.tag == QStringLiteral("named-user"))
+        return QStringLiteral("Named user %1").arg(name);
+    if (entry.tag == QStringLiteral("group"))
+        return QStringLiteral("Group");
+    if (entry.tag == QStringLiteral("named-group"))
+        return QStringLiteral("Named group %1").arg(name);
+    if (entry.tag == QStringLiteral("mask"))
+        return QStringLiteral("Mask");
+    return QStringLiteral("Everyone");
+}
+
 } // namespace FilePermissions

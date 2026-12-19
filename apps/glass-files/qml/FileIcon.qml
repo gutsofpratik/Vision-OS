@@ -22,6 +22,12 @@ Item {
         if (kind === "Spreadsheet") return "#34a853"
         if (kind === "Presentation") return "#f2994a"
         if (kind === "Application") return "#0a84ff"
+        if (kind === "Design") return "#af52de"
+        if (kind === "Font") return "#3a3a3c"
+        if (kind === "Book") return "#b5651d"
+        if (kind === "Disk Image") return "#636366"
+        if (kind === "Document") return "#0a84ff"
+        if (kind === "Text") return "#8e8e93"
         return "#8e8e93"
     }
     readonly property string kindIcon: {
@@ -34,6 +40,7 @@ Item {
     }
     readonly property string glyph: {
         if (kind === "Code") return "</>"
+        if (kind === "Font") return "Aa"
         return ext.length > 0 && ext.length <= 4 ? ext.toUpperCase() : ""
     }
     // Folder: back tab + front face with top highlight
