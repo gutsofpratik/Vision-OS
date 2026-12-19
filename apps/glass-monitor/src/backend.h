@@ -119,6 +119,12 @@ public:
     Q_PROPERTY(int ownUid READ ownUid CONSTANT)
     int ownUid() const;
     Q_INVOKABLE QVariantMap processInfo(int pid) const;
+    // Sample Process: per-thread state/CPU/processor/wchan/syscall
+    // from /proc/<pid>/task (src/sample.* parsers). No stack frames
+    // are claimed — Linux needs root/perf or ptrace unwinding for
+    // those, and the returned note says so. Capped at 256 threads
+    // with `truncated` set when the cap bites.
+    Q_INVOKABLE QVariantMap sampleProcess(int pid) const;
     Q_INVOKABLE void signalProcess(int pid, const QString& verb); // stop|continue
     Q_INVOKABLE QString exportCsv(); // ~/Documents, returns path or "" 
 signals:
