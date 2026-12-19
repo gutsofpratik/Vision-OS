@@ -38,9 +38,9 @@ aborts that note. Locked notes sync as ciphertext only (lock map
 even while unlocked here); unlocked notes are readable files in
 the folder, stated in the UI. Purge propagates via tombstones;
 an edit made after a purge elsewhere wins and is reported as a
-conflict. Honest gaps: folder deletion/rename is not propagated
-(union merge resurrects the empty folder; notes are never at
-risk), deleting a note file by hand in the folder does not delete
+conflict. Folder renames/deletions propagate too (records in
+`folders.json`, see the Dec 19 chunk below). Honest gaps:
+deleting a note file by hand in the folder does not delete
 the note (it is re-created — delete in the app), sync is
 synchronous (large attachments can pause the UI), tombstones are
 kept indefinitely, a missing `.enc` file for a locked-and-shut
@@ -243,4 +243,53 @@ kept indefinitely (same as note purges), an older client that
 does not know tombstones can still resurrect a deleted smart
 folder by re-pushing its live copy (the newer tombstone then
 deletes it again on the next sync from an updated client),
-and folder deletion/rename still does not propagate.
+and folder deletion/rename did not propagate (landed below).
+
+Folder rename/deletion sync (Dec 19, 2026, app-depth pass):
+closing the last folder-sync gap. Renaming or deleting a folder
+records it even with sync off (like a note purge), in
+`sync-state.json` (`folderRenames`, `folderTombstones`,
+`folderUpdated` -- the last create/rename-into/revival time a
+tombstone is judged against), and folder sync merges the records
+through the synced `folders.json`: live names stay plain strings
+(older builds still read the list), with `{name, updated}`
+metadata, `{name, deleted:true, updated}` tombstones and
+`{from, to, renamed:true, updated}` rename records alongside.
+Newer wins, like smart folders: a rename moves the folder, its
+notes and smart-folder criteria on the other device (rename vs
+rename keeps the newer name and renames the losing target on to
+it when untouched since); a deletion removes the folder there
+and moves its notes to Notes -- content is never deleted with a
+folder, locked notes move still locked, and a note created in
+the folder before the deletion arrived lands in Notes instead of
+resurrecting it. A deletion newer than a rename deletes the
+renamed folder too; recreating or renaming into a deleted name
+after the deletion revives it and clears the tombstone (notes
+already moved home by the deletion stay home -- nothing is
+silently moved back). Invalid markers (bad name/time, the home
+folder) delete and rename nothing; a corrupt remote
+`folders.json` is reported and left byte-for-byte untouched, as
+is one that changes mid-sync; local records push on a later
+sync. The delete dialog and rename toast say the change syncs,
+and a view pointing at a folder renamed/deleted elsewhere falls
+back to All Notes. Verified: smart harness 116/116 PASS (46 new folder checks:
+local/remote rename + delete, revival both ways,
+rename-vs-rename and delete-vs-rename newer-wins, smart
+criteria, locked note, invalid markers, corrupt file), tag
+harness ALL PASS, backend+main compile clean with
+-Wall -Wextra, qmllint warnings identical to HEAD (71, same
+classes; sandbox Qt 6.4 from the apt archive cache -- system Qt
+was wiped by a reboot and the full CMake app build could not
+configure against the extracted prefix, so that build is still
+owed on a restored toolchain). Still
+missing: tombstones/rename records are kept indefinitely (same
+as note purges); an older client that does not know the records
+can still resurrect a deleted/renamed folder by rewriting
+`folders.json` as plain strings (the records then re-apply on
+the next sync from an updated client); a folder that predates
+the records has no `folderUpdated`, so any tombstone deletes it
+even if it was in active use on that device (its notes move to
+Notes, content intact); and a folder rename/delete racing a
+body edit of a note inside it is still a both-changed note, so
+the edited version is preserved as a conflict copy rather than
+field-merged.
