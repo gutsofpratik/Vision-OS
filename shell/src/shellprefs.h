@@ -92,6 +92,35 @@ public:
             rad = qBound(0.0, rad, qMin(w, h) / 2.0);
             arr.append(QJsonArray{x, y, w, h, rad});
         }
+        // Top-right overlays (CC/widgets/NC/accessibility/banners)
+        // share geometry the effect cannot tell apart, and KWin does
+        // not expose the layer-shell scope -- so the shell also
+        // publishes WHICH overlay is open. Non-empty rects claim the
+        // marker; empty rects (close) release it only if we own it,
+        // so closing CC cannot erase a banner's identity. Runs even
+        // when the rect JSON is unchanged (surface switch).
+        static const QStringList overlays{
+            QStringLiteral("controlcentre"), QStringLiteral("widgets"),
+            QStringLiteral("notifications"),
+            QStringLiteral("accessibility"),
+            QStringLiteral("banners")};
+        if (overlays.contains(name)) {
+            const QString marker = dir
+                + QStringLiteral("/glass-active-overlay.txt");
+            QString current;
+            QFile mf(marker);
+            if (mf.open(QIODevice::ReadOnly | QIODevice::Text))
+                current = QString::fromUtf8(mf.readAll()).trimmed();
+            const QString want = arr.isEmpty()
+                ? (current == name ? QString() : current) : name;
+            if (want != current) {
+                QSaveFile out(marker);
+                if (out.open(QIODevice::WriteOnly)) {
+                    out.write(want.toUtf8());
+                    out.commit();
+                }
+            }
+        }
         const QByteArray json =
             QJsonDocument(arr).toJson(QJsonDocument::Compact);
         // Write-on-change: timers re-publish identical rects, and

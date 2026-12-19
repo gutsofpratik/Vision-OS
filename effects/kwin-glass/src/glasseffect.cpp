@@ -419,9 +419,57 @@ SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
         && geo.y() > 320.0) {
         return SurfaceKind::Dock; // no screen geometry fallback
     }
+    // Top-right overlays: CC (356w), widgets, NC (392w),
+    // accessibility and banners (384w) are all right-anchored at
+    // y=0 with near-identical widths -- geometry cannot tell them
+    // apart, so each used to fall through to Search/Generic and
+    // refract at the window edge with the wrong rect file. The
+    // shell publishes which one is open (publishGlassRects claims
+    // glass-active-overlay.txt); trust it only for this geometry.
+    const bool rightAnchored = out.width() > 0.0
+        && geo.x() + geo.width() >= out.x() + out.width() - 2.0;
+    if (rightAnchored && geo.y() <= out.y() + 2.0
+        && geo.width() >= 320.0 && geo.width() <= 440.0
+        && geo.height() >= 48.0) {
+        const SurfaceKind overlay = activeOverlayKind();
+        if (overlay != SurfaceKind::GenericWindow) {
+            return overlay;
+        }
+    }
     if (geo.width() >= 480.0 && geo.height() >= 320.0) {
         return SurfaceKind::Search; // search / launcher / control centre
     }
+    return SurfaceKind::GenericWindow;
+}
+
+SurfaceKind GlassEffect::activeOverlayKind() const
+{
+    const QString path = QStandardPaths::writableLocation(
+        QStandardPaths::ConfigLocation)
+        + QStringLiteral("/GlassOS/glass-active-overlay.txt");
+    const QFileInfo info(path);
+    if (!info.exists()) {
+        m_activeOverlay.clear();
+        m_activeOverlayMtime = QDateTime();
+        return SurfaceKind::GenericWindow;
+    }
+    if (info.lastModified() != m_activeOverlayMtime) {
+        m_activeOverlayMtime = info.lastModified();
+        QFile f(path);
+        m_activeOverlay = f.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+    }
+    // Whitelist: a stale/foreign marker must never invent a kind.
+    if (m_activeOverlay == QStringLiteral("controlcentre"))
+        return SurfaceKind::ControlCentre;
+    if (m_activeOverlay == QStringLiteral("widgets"))
+        return SurfaceKind::Widgets;
+    if (m_activeOverlay == QStringLiteral("notifications"))
+        return SurfaceKind::Notifications;
+    if (m_activeOverlay == QStringLiteral("accessibility"))
+        return SurfaceKind::Accessibility;
+    if (m_activeOverlay == QStringLiteral("banners"))
+        return SurfaceKind::Banners;
     return SurfaceKind::GenericWindow;
 }
 

@@ -153,6 +153,13 @@ private:
     QDateTime m_pillRectsMtime;
     QString m_pillRectsName; // cache key: name + mtime (see cpp)
     void refreshPillRects(SurfaceKind kind);
+    // Which top-right overlay is open, published by the shell
+    // (glass-active-overlay.txt): CC/widgets/NC/accessibility/
+    // banners share geometry, so identity comes from the marker,
+    // mtime-cached like the rects. Mutable: kindForWindow is const.
+    mutable QString m_activeOverlay;
+    mutable QDateTime m_activeOverlayMtime;
+    SurfaceKind activeOverlayKind() const;
     bool m_loggedRender = false;   // one-shot diagnostics (VM evidence)
     bool m_loggedCoverageFail = false;
 

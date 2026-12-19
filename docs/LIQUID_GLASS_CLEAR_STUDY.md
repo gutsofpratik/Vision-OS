@@ -113,3 +113,12 @@ Effect rect cache key is (surface, mtime) -- mtime alone let one
 overlay's rects apply to another sharing a timestamp -- empty
 sets cache too, and the effect re-validates before the shader.
 VM/video verdict owed.
+Batch Dec 19 (next): top-right overlay identity. CC/widgets/NC/
+accessibility/banners are all right-anchored ~356-392px surfaces
+geometry cannot tell apart, so they fell through to Search/Generic
+and refracted at the window edge with the wrong rect file. The
+shell now claims glass-active-overlay.txt in publishGlassRects
+(non-empty rects claim, empty releases only if owned) and the
+effect trusts the whitelisted marker only for right-anchored
+320-440px top geometry, mtime-cached. Each overlay now gets its
+own Clear preset + per-card rects. VM/video verdict owed.
