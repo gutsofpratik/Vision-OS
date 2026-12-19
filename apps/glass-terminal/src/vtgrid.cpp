@@ -16,15 +16,20 @@ static int color256(int n) {
 
 // Cell width of one code point: 0 = joins the previous cell
 // (combining/spacing marks, variation selectors, ZWJ/ZWNJ, emoji
-// skin tones, Hangul medial vowels/final jamo), 2 = East Asian
-// Wide/Fullwidth and default-emoji-presentation symbols, else 1.
-// Ambiguous-width ranges stay 1 (non-CJK locale). This is a
-// wcwidth-style table, not full grapheme clustering: Indic
-// conjuncts and similar still advance per base character.
+// skin tones, Hangul medial vowels/final jamo, tag characters),
+// 2 = East Asian Wide/Fullwidth and default-emoji-presentation
+// symbols, else 1. Ambiguous-width ranges stay 1 (non-CJK
+// locale). Grapheme clustering beyond the width table lives in
+// putChar: Indic conjuncts (linker below), ZWJ sequences, flag
+// and keycap sequences form one cell.
 static int charWidth(uint cp) {
     if (cp == 0x200c || cp == 0x200d) return 0; // ZWNJ / ZWJ
+    if (cp == 0x2060) return 0; // word joiner
     if (cp >= 0xfe00 && cp <= 0xfe0f) return 0; // variation selectors
     if (cp >= 0xe0100 && cp <= 0xe01ef) return 0;
+    // Tag characters: subdivision flags (England/Scotland/Wales)
+    // are a black flag plus tag letters and a cancel tag.
+    if (cp == 0xe0001 || (cp >= 0xe0020 && cp <= 0xe007f)) return 0;
     if (cp >= 0x1f3fb && cp <= 0x1f3ff) return 0; // skin tones
     if (cp >= 0x1160 && cp <= 0x11ff) return 0; // Hangul jamo vowels/finals
     const QChar::Category cat = QChar::category(cp);
@@ -70,6 +75,43 @@ static uint codePointOf(const QString& ch) {
 static bool isRegionalIndicator(uint cp) {
     return cp >= 0x1f1e6 && cp <= 0x1f1ff;
 }
+// Indic virama/linker characters: a consonant after one of these
+// forms a conjunct cluster with the consonant before it (क्ष,
+// ক্ষ, ക്ഷ) and belongs in the same cell, chained for longer
+// clusters (consonant + linker + consonant + linker + …). The
+// linker itself is a non-spacing mark, so it already joins; this
+// list is what pulls the following consonant in too. A ZWNJ
+// after the linker cancels the join (explicit halant form).
+static bool isLinker(uint cp) {
+    switch (cp) {
+    case 0x094d: // Devanagari virama
+    case 0x09cd: // Bengali
+    case 0x0a4d: // Gurmukhi
+    case 0x0acd: // Gujarati
+    case 0x0b4d: // Oriya
+    case 0x0bcd: // Tamil pulli
+    case 0x0c4d: // Telugu
+    case 0x0ccd: // Kannada
+    case 0x0d4d: // Malayalam chillu/virama
+    case 0x0dca: // Sinhala al-lakuna
+    case 0x1039: // Myanmar stacker
+    case 0x17d2: // Khmer coeng
+    case 0x1b45: // Balinese adeg adeg
+    case 0xa98b: // Javanese pangkon
+    case 0x0e3a: // Thai phinthu
+        return true;
+    default:
+        return false;
+    }
+}
+static bool isLetter(uint cp) {
+    const QChar::Category cat = QChar::category(cp);
+    return cat == QChar::Letter_Uppercase
+        || cat == QChar::Letter_Lowercase
+        || cat == QChar::Letter_Titlecase
+        || cat == QChar::Letter_Modifier
+        || cat == QChar::Letter_Other;
+}
 
 VtGrid::VtGrid(int cols, int rows)
     : m_cols(qBound(20, cols, 500)), m_rows(qBound(5, rows, 200)) {
@@ -97,6 +139,7 @@ VtGrid& VtGrid::operator=(const VtGrid& o) {
     m_events = o.m_events; m_marks = o.m_marks;
     m_lastX = o.m_lastX; m_lastY = o.m_lastY;
     m_lastValid = o.m_lastValid; m_joinNext = o.m_joinNext;
+    m_linkerJoin = o.m_linkerJoin;
     m_scrolledTotal = o.m_scrolledTotal;
     m_trimmedTotal = o.m_trimmedTotal;
     m_decoder = QStringDecoder(QStringDecoder::Utf8);
@@ -373,23 +416,44 @@ void VtGrid::putChar(const QString& chIn) {
     int w = charWidth(cp);
     // ZWJ sequence: the character after a ZWJ joins the same cell
     // (family/profession emoji render as one glyph, two cells).
-    if (m_joinNext && m_lastValid) {
+    // A space is not part of the sequence and keeps its own cell.
+    if (m_joinNext && m_lastValid && ch != QStringLiteral(" ")) {
         m_screen[m_lastY][m_lastX].ch += ch;
         m_joinNext = false;
         return;
     }
+    m_joinNext = false;
+    // Indic conjunct: a letter after a virama/linker joins the
+    // cluster cell instead of advancing (क्ष is one cell). A
+    // non-letter (space, digit, punctuation) ends the cluster
+    // and takes its own cell as usual.
+    if (m_linkerJoin && m_lastValid && isLetter(cp)) {
+        m_screen[m_lastY][m_lastX].ch += ch;
+        m_linkerJoin = false;
+        return;
+    }
+    m_linkerJoin = false;
     if (w == 0) {
         if (m_lastValid) {
             Cell& last = m_screen[m_lastY][m_lastX];
             last.ch += ch;
             if (cp == 0x200d) m_joinNext = true;
+            else if (isLinker(cp)) m_linkerJoin = true;
+            else if (cp == 0x200c) m_linkerJoin = false; // ZWNJ
             // VS16 asks for emoji presentation: a one-cell symbol
             // (❤ ⚠ ☀ …) widens to two when the next cell is free.
-            // Keycap bases (digit/#/*) stay one cell until U+20E3.
-            if (cp == 0xfe0f && last.width == 1
-                && (codePointOf(last.ch) >= 0x2000
-                    || codePointOf(last.ch) == 0x00a9
-                    || codePointOf(last.ch) == 0x00ae)
+            // A keycap sequence (digit/#/*, optional VS16, then
+            // U+20E3) is an emoji too and widens the same way;
+            // VS16 alone does not widen the digit.
+            const uint base = codePointOf(last.ch);
+            const bool keycap = cp == 0x20e3
+                && ((base >= '0' && base <= '9') || base == '#'
+                    || base == '*');
+            if (((cp == 0xfe0f
+                  && (base >= 0x2000 || base == 0x00a9
+                      || base == 0x00ae))
+                 || keycap)
+                && last.width == 1
                 && m_lastX + 1 < m_cols && !m_wrapPending
                 && m_screen[m_lastY][m_lastX + 1].ch
                        == QStringLiteral(" ")
@@ -443,7 +507,7 @@ void VtGrid::putChar(const QString& chIn) {
         m_screen[m_cy][m_cx + 1] = spacer;
     }
     m_lastX = m_cx; m_lastY = m_cy; m_lastValid = true;
-    m_joinNext = false;
+    m_joinNext = false; m_linkerJoin = false;
     m_cx += w;
     if (m_cx >= m_cols) {
         m_cx = m_cols - 1;
