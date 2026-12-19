@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQml
 import QtQuick.Window
+import QtQuick.Dialogs
 import GlassUI
 import GlassTextEditor
 // Text Editor — floating documents sidebar, quiet editor with generous
@@ -56,6 +57,8 @@ GlassWindow {
         var args = Qt.application.arguments
         for (var i = 1; i < args.length; i++) {
             if (args[i] === "--find") win.findOpen = true
+            else if (args[i] === "--open") win.openDialogFor()
+            else if (args[i] === "--save-as") win.saveAsDialogFor()
             else if (args[i] === "--goto") win.openGoTo()
             else if (args[i] === "--prefs") prefsSheet.open()
             else win.openPath(args[i])
@@ -127,9 +130,12 @@ GlassWindow {
         if (!Theme.reduceMotion) {
             editor.opacity = 0.3; editorFade.restart()
         } }
-    function openPath(path) { // sidebar/recents: switch if already open
+    function openPath(path) { // sidebar/recents/dialog: switch if already open
         for (var i = 0; i < win.docs.length; i++)
-            if (win.docs[i].path === path) { win.switchTo(i); return }
+            // samePath, not string equality: "~/a.txt", "/home/u/a.txt"
+            // and a symlink to it are one file, one tab.
+            if (Doc.samePath(win.docs[i].path, path)) {
+                win.switchTo(i); return }
         win.stash()
         var r = Doc.loadFile(path)
         if (r.ok) { win.newTab(r.path, r.text, r.format); Doc.noteRecent(r.path)
@@ -172,6 +178,44 @@ GlassWindow {
                     Doc.noteRecent(pathField.text) }
         else copy[win.current].status = qsTr("could not save: %1").arg(r.error)
         win.docs = copy; win.syncEditor() }
+    // Open / Save As: platform file dialog (portal chooser where
+    // the session provides one), seeded from the current tab.
+    // The typed path field still works (Enter opens it).
+    function openDialogFor() {
+        var seed = Doc.dialogSeed(win.doc ? win.doc.path : "")
+        if (seed.folderUrl) openDialog.currentFolder = seed.folderUrl
+        openDialog.open() }
+    function saveAsDialogFor() {
+        if (!win.doc) return
+        win.stash()
+        var seed = Doc.dialogSeed(pathField.text)
+        if (seed.folderUrl) saveDialog.currentFolder = seed.folderUrl
+        if (seed.fileUrl) saveDialog.currentFile = seed.fileUrl
+        saveDialog.open() }
+    function openUrls(urls) {
+        for (var i = 0; i < urls.length; i++) {
+            var path = Doc.localPathFromUrl(String(urls[i]))
+            if (path) win.openPath(path)
+            else if (win.current >= 0)
+                win.setStatus(win.current,
+                    qsTr("could not open: not a local file")) } }
+    function saveAsUrl(url) {
+        var path = Doc.localPathFromUrl(String(url))
+        if (!path) {
+            if (win.current >= 0)
+                win.setStatus(win.current,
+                    qsTr("could not save: not a local file"))
+            return }
+        // Never Save-As over a file another tab is editing: that
+        // tab's next save would silently clobber this one back.
+        for (var i = 0; i < win.docs.length; i++)
+            if (i !== win.current && Doc.samePath(win.docs[i].path, path)) {
+                win.setStatus(win.current, qsTr(
+                    "%1 is open in another tab — not overwriting it")
+                    .arg(win.baseName(path)))
+                return }
+        pathField.text = path
+        win.saveCurrent() }
     function closeTab(idx) {
         if (idx < 0 || idx >= win.docs.length) return
         if (idx === win.current) win.stash()
@@ -539,8 +583,8 @@ GlassWindow {
                                      anchors.verticalCenter: parent.verticalCenter
                                      onAccepted: win.openCurrent() }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                        GlassIconButton { icon: "folder"; label: qsTr("Open")
-                            onClicked: win.openCurrent() }
+                        GlassIconButton { icon: "folder"; label: qsTr("Open…")
+                            onClicked: win.openDialogFor() }
                         GlassIconButton { icon: "check"; label: qsTr("Save")
                             onClicked: win.saveCurrent() } } }
                 TextAreaLike { id: editor; width: parent.width
@@ -731,7 +775,10 @@ GlassWindow {
                            anchors.verticalCenter: parent.verticalCenter } } }
         }
     }
+    Shortcut { sequence: "Ctrl+O"; onActivated: win.openDialogFor() }
     Shortcut { sequence: "Ctrl+S"; onActivated: win.saveCurrent() }
+    Shortcut { sequence: "Ctrl+Shift+S"
+               onActivated: win.saveAsDialogFor() }
     Shortcut { sequence: "Ctrl+Z"; onActivated: win.undoEdit() }
     Shortcut { sequence: "Ctrl+Shift+Z"; onActivated: win.redoEdit() }
     Shortcut { sequence: "Ctrl+Y"; onActivated: win.redoEdit() }
@@ -748,6 +795,21 @@ GlassWindow {
                               editor.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+,"
                onActivated: prefsSheet.open() }
+
+    // Platform file dialogs (portal chooser where the session
+    // provides one; Qt's own dialog otherwise — never a typed
+    // path as the only route). Open takes several files, one
+    // tab each; Save As seeds the current name and defaults a
+    // missing extension to .txt.
+    FileDialog { id: openDialog; title: qsTr("Open")
+                 fileMode: FileDialog.OpenFiles
+                 nameFilters: Doc.dialogNameFilters()
+        onAccepted: win.openUrls(selectedFiles) }
+    FileDialog { id: saveDialog; title: qsTr("Save As")
+                 fileMode: FileDialog.SaveFile
+                 defaultSuffix: "txt"
+                 nameFilters: Doc.dialogNameFilters()
+        onAccepted: win.saveAsUrl(selectedFile) }
 
     // Preferences — a sheet is the mac grammar here (TextEdit
     // Settings); every control writes the same saved settings the
