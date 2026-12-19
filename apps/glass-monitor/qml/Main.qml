@@ -1051,7 +1051,7 @@ GlassWindow {
                                font.pixelSize: Theme.callout
                                elide: Text.ElideRight } }
                     Canvas { id: graph; width: parent.width; height: 64
-                        Accessible.role: Accessible.Image
+                        Accessible.role: Accessible.StaticText // Accessible.Image is Qt 6.5+; undefined on 6.4
                         Accessible.name: win.graphCaption()
                         Accessible.description: win.graphValue()
                             + qsTr(", last 2 minutes")
@@ -1349,7 +1349,7 @@ GlassWindow {
                        font.pixelSize: Theme.callout } }
             Canvas { id: cpuHistGraph; width: parent.width
                      height: parent.height - 52
-                Accessible.role: Accessible.Image
+                Accessible.role: Accessible.StaticText // Accessible.Image is Qt 6.5+; undefined on 6.4
                 Accessible.name: qsTr("CPU History")
                 onWidthChanged: requestPaint()
                 Connections { target: Mon; function onChanged() { cpuHistGraph.requestPaint() } }

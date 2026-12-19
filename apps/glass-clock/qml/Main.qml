@@ -577,7 +577,7 @@ GlassWindow {
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
             Canvas { id: worldMap; width: parent.width
                      height: Math.round(parent.height * 0.62)
-                     Accessible.role: Accessible.Image
+                     Accessible.role: Accessible.StaticText // Accessible.Image is Qt 6.5+; undefined on 6.4
                      Accessible.name: qsTr("World map with day and night terminator")
                      Accessible.description: qsTr("City times are listed below the map.")
                 property int t: win.minTick
@@ -667,8 +667,10 @@ GlassWindow {
                                anchors.verticalCenter: parent.verticalCenter
                                text: { win.minTick; return Clock.localTime().substring(0, 5) }
                                color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 30; font.weight: Font.Light
-                               font.features: { "tnum": 1 } }
+                               // No font.features tnum: Qt 6.7+ only,
+                               // and on Qt 6.4 it fails the whole
+                               // component load (Clock never opens).
+                               font.pixelSize: 30; font.weight: Font.Light }
                         Rectangle { anchors.bottom: parent.bottom
                                     anchors.left: parent.left; anchors.leftMargin: 20
                                     anchors.right: parent.right
@@ -702,8 +704,7 @@ GlassWindow {
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: cityRow.modelData.time
                                    color: Theme.text; font.family: Theme.font
-                                   font.pixelSize: 30; font.weight: Font.Light
-                                   font.features: { "tnum": 1 } }
+                                   font.pixelSize: 30; font.weight: Font.Light }
                             GlassIconButton { id: removeBtn
                                 toolTipAbove: cityRow.index
                                     === Clock.zones.length - 1
@@ -929,8 +930,7 @@ GlassWindow {
                                                color: Theme.text
                                                font.family: Theme.font
                                                font.pixelSize: 20
-                                               font.weight: Font.Light
-                                               font.features: { "tnum": 1 } }
+                                               font.weight: Font.Light }
                                         Accessible.role: Accessible.ListItem
                                         Accessible.name: qsTr("%1, %2, %3, %4")
                                             .arg(meetingRow.modelData.city)
@@ -1550,8 +1550,7 @@ GlassWindow {
                                        color: alarmRow.modelData.enabled
                                               ? Theme.text : Theme.muted
                                        font.family: Theme.font; font.pixelSize: 32
-                                       font.weight: Font.Light
-                                       font.features: { "tnum": 1 } }
+                                       font.weight: Font.Light }
                                 Column { anchors.left: parent.left
                                          anchors.leftMargin: 148
                                          anchors.verticalCenter: parent.verticalCenter
@@ -1707,8 +1706,7 @@ GlassWindow {
                 Text { anchors.centerIn: parent
                        text: win.fmtSw(win.swElapsed); color: Theme.text
                        font.family: Theme.font; font.pixelSize: 72
-                       font.weight: Font.Light
-                       font.features: { "tnum": 1 } } }
+                       font.weight: Font.Light } }
             Item { width: parent.width; height: 26
                 Row { anchors.horizontalCenter: parent.horizontalCenter
                       width: Math.min(620, parent.width - 80)
@@ -1886,7 +1884,6 @@ GlassWindow {
                     selectedTextColor: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 64; font.weight: Font.Light; clip: true
-                    font.features: { "tnum": 1 }
                     text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 3600))
                     enabled: !win.timerRunning
                     onEditingFinished: win.applyTimerFields()
@@ -1916,7 +1913,6 @@ GlassWindow {
                     selectedTextColor: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 64; font.weight: Font.Light; clip: true
-                    font.features: { "tnum": 1 }
                     text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 60) % 60)
                     enabled: !win.timerRunning
                     onEditingFinished: win.applyTimerFields()
@@ -1946,7 +1942,6 @@ GlassWindow {
                     selectedTextColor: Theme.text
                     font.family: Theme.font
                     font.pixelSize: 64; font.weight: Font.Light; clip: true
-                    font.features: { "tnum": 1 }
                     text: win.pad2(Math.ceil(win.timerRemainingMs / 1000) % 60)
                     enabled: !win.timerRunning
                     onEditingFinished: win.applyTimerFields()
@@ -1968,6 +1963,10 @@ GlassWindow {
                                                / (win.timerTotal * 1000)))
                         : 0
                     onFracChanged: requestPaint()
+                    // Track colour is appearance-dependent; repaint
+                    // on a live light/dark flip like worldMap does.
+                    property bool darkNow: Theme.dark
+                    onDarkNowChanged: requestPaint()
                     Component.onCompleted: requestPaint()
                     onPaint: {
                         var ctx = getContext("2d")
@@ -1975,7 +1974,10 @@ GlassWindow {
                         var cx = width / 2, cy = height / 2
                         var r = Math.min(width, height) / 2 - 8
                         ctx.lineWidth = 9; ctx.lineCap = "round"
-                        ctx.strokeStyle = "rgba(255,255,255,0.16)"
+                        // White track vanished on the light body.
+                        ctx.strokeStyle = Theme.dark
+                            ? "rgba(255,255,255,0.16)"
+                            : "rgba(0,0,0,0.14)"
                         ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2)
                         ctx.stroke()
                         if (timerRing.frac > 0) {
@@ -1994,8 +1996,7 @@ GlassWindow {
                     Text { anchors.horizontalCenter: parent.horizontalCenter
                            text: win.fmtTimer(win.timerRemainingMs)
                            color: Theme.text; font.family: Theme.font
-                           font.pixelSize: 52; font.weight: Font.Light
-                           font.features: { "tnum": 1 } }
+                           font.pixelSize: 52; font.weight: Font.Light }
                     Text { anchors.horizontalCenter: parent.horizontalCenter
                            text: win.timerFinished ? qsTr("Finished")
                                : qsTr("Ends %1").arg(Qt.formatTime(

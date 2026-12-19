@@ -313,7 +313,13 @@ GlassWindow {
                                       : Qt.rgba(0, 0, 0, 0.035)
                     border.width: 1; border.color: Theme.hairline
                     // Dashed inset = drop zone, not a plain card.
-                    Canvas { anchors.fill: parent; anchors.margins: 10
+                    Canvas { id: dropDash
+                             anchors.fill: parent; anchors.margins: 10
+                             // Stroke reads Theme.muted at paint
+                             // time; repaint on a live appearance
+                             // flip or the dash keeps the old ink.
+                             property bool darkNow: Theme.dark
+                             onDarkNowChanged: requestPaint()
                              onPaint: { var ctx = getContext("2d")
                                  ctx.clearRect(0, 0, width, height)
                                  ctx.strokeStyle = Theme.muted
