@@ -92,5 +92,22 @@ check("M2 logind Lock + PrepareForSleep watched",
 check("M2 auth backoff", "m_authCooldownUntilMs" in system)
 check("M2 LockedHint mirrored", "SetLockedHint" in system)
 
+# --- C1 signing ---------------------------------------------------------
+for rel in ("profile/pacman.conf", "profile/airootfs/etc/pacman.conf",
+            "apps/glass-installer/src/safety.h", "README.md"):
+    src = read(rel)
+    visionos = src.split("[visionos]")[-1]
+    check(f"C1 {rel} [visionos] never TrustAll",
+          "SigLevel = Optional TrustAll" not in visionos.split("[")[0])
+pkgs_yml = read(".github/workflows/packages.yml")
+check("C1 sign job isolated (no checkout in sign job)",
+      "VISIONOS_SIGNING_KEY" in pkgs_yml
+      and pkgs_yml.split("  sign:")[1].split("  publish:")[0]
+          .count("actions/checkout") == 0)
+check("C1 glass-keyring shipped + trusted fingerprint",
+      "glass-keyring" in pkgs_yml
+      and "756C1E5EE276672E7F7893DCB25CA2FA0C531761"
+          in read("packaging/glass-keyring/visionos-trusted"))
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

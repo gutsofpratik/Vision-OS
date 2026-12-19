@@ -12,7 +12,7 @@ Before=sddm.service
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/pacman-key --init
-ExecStart=/usr/bin/pacman-key --populate archlinux
+ExecStart=/usr/bin/pacman-key --populate archlinux visionos
 RemainAfterExit=yes
 
 [Install]

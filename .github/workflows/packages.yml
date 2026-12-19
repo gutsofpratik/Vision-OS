@@ -4,7 +4,7 @@ on:
     branches: [main]
     # Docs/screenshots/markdown cannot change built packages or the
     # Pages landing (site/index.html is not ignored); skip the full
-    # 26-package build + asset prune for those pushes.
+    # 27-package build + asset prune for those pushes.
     paths-ignore:
       - 'docs/**'
       - 'screenshots/**'
@@ -17,7 +17,7 @@ on:
       # Profile inputs packages.yml never reads (only
       # profile/packages.x86_64 feeds the shipped-set guard):
       # airootfs/bootloader/profiledef edits are validate+ISO work,
-      # not a 26-package rebuild.
+      # not a 27-package rebuild.
       - 'profile/airootfs/**'
       - 'profile/efiboot/**'
       - 'profile/syslinux/**'
@@ -48,7 +48,7 @@ jobs:
       # published). Build loop and prune script both read this; the
       # guard step below fails on drift vs the ISO profile list.
       # Keep in sync with iso-release.yml's SHIPPED.
-      SHIPPED: "glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+      SHIPPED: "glass-keyring glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -59,7 +59,7 @@ jobs:
       - name: Guard shipped set matches ISO profile
         # Drift here ships an ISO whose profile names a package this
         # workflow never publishes (or publishes one the ISO omits).
-        # Fail in seconds, not after the 26-package build.
+        # Fail in seconds, not after the 27-package build.
         shell: bash
         run: |
           dupes=$(echo $SHIPPED | tr ' ' '\n' | sort | uniq -d)
@@ -173,7 +173,7 @@ jobs:
           done
           # Exactly the shipped set: a stray/duplicate artifact would
           # corrupt the prune guard's version calculation below.
-          count=$(ls repo/x86_64/*.pkg.tar.* | wc -l)
+          count=$(ls repo/x86_64/*.pkg.tar.zst | wc -l)
           [ "$count" -eq "$expected" ] || { echo "::error::repo has $count packages, expected $expected"; exit 1; }
           ls -la repo/x86_64/
       - name: Prune stale pacman cache before cache save
@@ -181,23 +181,75 @@ jobs:
         run: |
           pacman -Sc --noconfirm || true
           rm -f /var/cache/pacman/pkg/*.part
-      - name: Create pacman repo database
+      - name: Add landing page
+        shell: bash
+        run: cp site/index.html repo/index.html
+      - name: Upload unsigned repo for sign job
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: visionos-repo-unsigned
+          path: repo
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  sign:
+    # C1: signing key isolation. This job holds the private key
+    # (secret VISIONOS_SIGNING_KEY) and runs NO repo code: no
+    # checkout, only the built artifact + inline shell. The build
+    # job runs PKGBUILD code, so the key must never enter it.
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    container: archlinux:latest
+    steps:
+      - name: Download unsigned repo
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: visionos-repo-unsigned
+          path: repo
+      - name: Sign packages and create signed repo database
+        env:
+          VISIONOS_SIGNING_KEY: ${{ secrets.VISIONOS_SIGNING_KEY }}
         shell: bash
         run: |
           cd repo/x86_64
-          repo-add visionos.db.tar.gz *.pkg.tar.*
+          if [ -n "$VISIONOS_SIGNING_KEY" ]; then
+            export GNUPGHOME="$(mktemp -d)"; chmod 700 "$GNUPGHOME"
+            printf '%s' "$VISIONOS_SIGNING_KEY" | gpg --batch --import
+            KEY=756C1E5EE276672E7F7893DCB25CA2FA0C531761
+            gpg --list-secret-keys "$KEY" >/dev/null
+            for pkg in *.pkg.tar.*; do
+              case "$pkg" in *.sig) continue;; esac
+              gpg --batch --yes --pinentry-mode loopback --passphrase '' \
+                --detach-sign --no-armor -u "$KEY" "$pkg"
+              test -s "$pkg.sig"
+            done
+            repo-add --sign --key "$KEY" visionos.db.tar.gz *.pkg.tar.zst
+            cp visionos.db.tar.gz.sig visionos.db.sig
+            cp visionos.files.tar.gz.sig visionos.files.sig 2>/dev/null || true
+            rm -rf "$GNUPGHOME"
+            echo "signed $(ls *.pkg.tar.zst.sig | wc -l) packages + database"
+          else
+            # Transition only (docs/SECURITY_SIGNING.md): until the
+            # secret is set, publish unsigned with a loud warning.
+            # Clients use SigLevel=Optional (never TrustAll), so
+            # signed generations verify; flip to Required
+            # TrustedOnly + fail here once the secret exists.
+            echo "::warning::VISIONOS_SIGNING_KEY secret not set; publishing UNSIGNED repo (C1 transition)"
+            repo-add visionos.db.tar.gz *.pkg.tar.zst
+          fi
           ln -sf visionos.db.tar.gz visionos.db
           ln -sf visionos.files.tar.gz visionos.files
-          # ln -sf succeeds even when its target is missing; a dangling
-          # visionos.db/.files symlink would publish a broken repo.
           test -s visionos.db.tar.gz && test -e visionos.db && test -e visionos.files \
             || { echo "::error::repo database incomplete"; ls -la; exit 1; }
-          cp ../../site/index.html ../index.html
       - name: Publish repo to GitHub Pages
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: repo
-      - name: Upload repo for publish job
+      - name: Upload signed repo for publish job
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: visionos-repo
@@ -210,14 +262,14 @@ jobs:
     # no code from the repo — it downloads the built repo artifact and
     # attaches it to packages-latest. A compromised build step in the
     # read-only build job cannot reach this token.
-    needs: build
+    needs: [build, sign]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: write
     env:
-      SHIPPED: "glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+      SHIPPED: "glass-keyring glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
     steps:
       # No checkout: this job runs no repo code and reads no repo
       # files, only the built artifact. Skipping it also keeps any
@@ -237,7 +289,7 @@ jobs:
               || { echo "::error::artifact missing $name-$VERSION-1"; exit 1; }
           done
           set -- $SHIPPED
-          count=$(ls repo/x86_64/*.pkg.tar.* | wc -l)
+          count=$(ls repo/x86_64/*.pkg.tar.zst | wc -l)
           [ "$count" -eq "$#" ] || { echo "::error::artifact has $count packages, expected $#"; exit 1; }
           test -s repo/x86_64/visionos.db.tar.gz \
             || { echo "::error::artifact missing visionos.db.tar.gz"; exit 1; }
@@ -279,7 +331,9 @@ jobs:
               # Only assets this workflow itself publishes; a manually
               # uploaded .pkg.tar.* must never be pruned.
               if name in ("visionos.db", "visionos.db.tar.gz",
-                          "visionos.files", "visionos.files.tar.gz"):
+                          "visionos.files", "visionos.files.tar.gz",
+                          "visionos.db.sig", "visionos.db.tar.gz.sig",
+                          "visionos.files.sig", "visionos.files.tar.gz.sig"):
                   return True
               return any(re.match(re.escape(p) + r"-\d", name) for p in SHIPPED_NAMES) \
                   and ".pkg.tar." in name
@@ -379,6 +433,12 @@ jobs:
             repo/x86_64/visionos.files
             repo/x86_64/visionos.files.tar.gz
           fail_on_unmatched_files: true
+      - name: Attach database signatures (signed generations)
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: packages-latest
+          files: repo/x86_64/visionos.*.sig
+          fail_on_unmatched_files: false
       - name: Prune previous generation
         # Cleanup only: the fresh generation is already attached. If this
         # fails, the next run's pre-prune still bounds the release to two

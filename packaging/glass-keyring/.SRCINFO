@@ -1,0 +1,19 @@
+pkgbase = glass-keyring
+	pkgdesc = Vision OS package signing keyring
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://openhorizonlab.org
+	arch = any
+	options = !strip
+	license = GPL-3.0-or-later
+	depends = pacman
+	source = visionos.gpg
+	source = visionos-trusted
+	source = visionos-revoked
+	source = glass-keyring.hook
+	sha256sums = SKIP
+	sha256sums = SKIP
+	sha256sums = SKIP
+	sha256sums = SKIP
+
+pkgname = glass-keyring

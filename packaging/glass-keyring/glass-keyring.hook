@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Path
+Target = usr/share/pacman/keyrings/visionos*
+
+[Action]
+Description = Populating Vision OS keyring...
+When = PostTransaction
+Exec = /usr/bin/pacman-key --populate visionos

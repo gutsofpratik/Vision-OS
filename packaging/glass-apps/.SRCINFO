@@ -1,11 +1,12 @@
 pkgbase = glass-apps
 	pkgdesc = Vision OS first-party apps (metapackage)
 	pkgver = 0.1.0
-	pkgrel = 10
+	pkgrel = 11
 	url = https://openhorizonlab.org
 	arch = any
 	options = !strip
 	license = GPL-3.0-or-later
+	depends = glass-keyring
 	depends = glass-shell
 	depends = glass-ui
 	depends = kwin-effect-glass

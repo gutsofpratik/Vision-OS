@@ -4,12 +4,12 @@
 # 17 eliminated apps removed from depends (source archived, not shipped).
 pkgname=glass-apps
 pkgver=0.1.0
-pkgrel=10
+pkgrel=11
 pkgdesc="Vision OS first-party apps (metapackage)"
 arch=('any')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
-depends=('glass-shell' 'glass-ui' 'kwin-effect-glass' 'glass-icon-theme'
+depends=('glass-keyring' 'glass-shell' 'glass-ui' 'kwin-effect-glass' 'glass-icon-theme'
   'glass-files' 'glass-settings' 'glass-terminal' 'glass-text'
   'glass-calculator' 'glass-screenshot' 'glass-monitor' 'glass-store'
   'glass-photos' 'glass-archive'

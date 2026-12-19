@@ -308,7 +308,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "snapper", "snap-pac", "reflector", "archlinux-keyring",
          "intel-ucode", "amd-ucode", "fwupd", "flatpak", "firewalld",
          "bluez", "cups", "power-profiles-daemon", "avahi", "udisks2",
-         "glass-shell", "glass-ui", "glass-apps", "qt6-base",
+         "glass-shell", "glass-ui", "glass-apps", "glass-keyring", "qt6-base",
          "qt6-declarative", "kwin", "layer-shell-qt", "mesa"},
         {}, 62);
     {
