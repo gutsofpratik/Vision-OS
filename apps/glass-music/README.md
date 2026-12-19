@@ -25,9 +25,11 @@ Playback is real and in-app via QtMultimedia (`QMediaPlayer` +
 plays before the view the track was started from, end-of-track
 advances (stopping at the end of the context; manual Next wraps),
 Previous restarts after 3 s then walks play history, and embedded
-tags override the filename guess for the playing track (library rows
-still use "Artist - Title" filenames + folder album; the Time column
-shows the real duration for the playing track, —:— elsewhere). The
+title/artist/album tags are read at scan time for every library row
+(filename/folder fallback per field; see the tail entry), with the
+player-reported tags still winning for the playing track when
+present (the Time column shows the real duration for the playing
+track, —:— elsewhere). The
 backend publishes MPRIS (`org.mpris.MediaPlayer2.glassmusic`, root +
 Player interfaces, PropertiesChanged/Seeked), so the shell's Control
 Centre Now Playing sees and drives it; no session bus simply leaves
@@ -176,3 +178,41 @@ Harness: tests/run-playbackrate-test.sh (26 checks). Still
 missing: tag editing, title/artist/album tags for library rows,
 FLAC-in-Ogg/Speex comments; mini player is same-window (no
 always-on-top claim on Wayland).
+
+Library title/artist/album tags (Dec 19, 2026, app-depth chunk):
+the labelled "title/artist/album still filename/folder except the
+playing track" gap is closed. The existing scan-time parser
+(src/tracktags.*, already walking every file for genre/composer)
+now also reads identity in the same single seek-based pass — no
+second file pass, audio/cover art still never read: ID3v2
+TIT2/TPE1/TPE2/TALB (v2.2 TT2/TP1/TP2/TAL, all encodings,
+multi-artist NUL values joined, first title/album wins), ID3v1
+trailer title/artist/album filling fields v2 left empty, Vorbis
+TITLE/ARTIST/ALBUMARTIST (incl. "ALBUM ARTIST")/ALBUM in FLAC and
+Ogg Vorbis/Opus comments, MP4 ©nam/©ART/aART/©alb, WAV ID3 chunk
+with LIST INFO INAM/IART/IPRD (IALB only when IPRD absent) filling
+gaps. Each field falls back on its own (TrackTags::resolveDisplay):
+a title-only tag keeps the filename artist and folder album,
+whitespace-only/corrupt/compressed values count as absent, and
+artist is the tagged artist(s), else the album artist(s) (real tag
+data on compilations carrying only TPE2/ALBUMARTIST/aART), else the
+filename/folder guess with honest "Unknown Artist". Rows, Albums,
+Artists, search, sort, queue, now-playing fallback and MPRIS
+metadata all consume the same row facts, so they pick the tags up
+with no QML behaviour change (header comment only). Large
+libraries: the first scan is still the existing synchronous capped
+(5,000) pass, now with tags cached by path+size+mtime and pruned
+to the scanned set, so rescans and favourite toggles re-open only
+changed files instead of re-reading every tag. Harness:
+tests/run-tracktags-test.sh 164/164 (was 73; identity per format,
+precedence, partial/blank/corrupt fallback); lyrics 91/91 and
+playback-rate 26/26 unchanged; backend+tracktags syntax-compile
+against stub QtMultimedia headers (still no qt6-multimedia in this
+sandbox, qmllint not on PATH — QML change is comment-only). Still
+needs the Arch build + a real tagged library to verify live.
+Honest gaps: first scan remains synchronous (no async scan yet),
+FLAC-in-Ogg/Speex comments unread (those rows keep filename/folder
+identity), no tag editing, no album-artist grouping (Albums still
+group by album name, "Various Artists" when artists differ), and
+values are whitespace-collapsed/capped at 200 chars like
+genre/composer.
