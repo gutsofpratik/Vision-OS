@@ -203,3 +203,40 @@ deleted). Still needs a session with a real microphone,
 pw-record, whisper-cli and a multilingual model to verify
 live recognition quality for Hindi/Marathi. Still missing:
 sentence MT, live camera capture.
+
+Dictionary browser + icon/layout audit (Dec 19, 2026): the
+354 entries were only reachable by typing into the source pane
+or the 10 phrasebook chips. A Dictionary section now searches
+every stored field — English, Hindi, Marathi and both
+romanisations (`searchDictionary()` in the backend) — ranked
+exact, then prefix, then word-prefix inside a phrase, then
+substring, capped at 24, empty query showing a hint instead of
+dumping the dictionary; tapping a result (keyboard and
+Accessible press via the shared Chip) loads it as an English
+source, and a no-match query says so instead of inventing an
+entry. Broken-icon audit fixes within this app: Paste was the
+copy glyph (the opposite action; GlassIcon has no clipboard
+glyph) and is now a labelled button, Listen-stop was the mute
+glyph and is now pause, the swap disc wore the translate globe
+and now wears shuffle (crossing arrows) with a soft shadow,
+hover wash and an accent focus ring outside the disc instead
+of a white border, Favourite's label now states remove when
+already favourited, and the error line carries a warning
+glyph. Layout: the two language segmented pickers (284px
+minimum each) overlapped the swap disc at the 820px minimum
+window and are now capped to half the bar; the panes were a
+fixed 258px and clipped wrapped action buttons at narrow
+widths, so pane height now follows content. Chip and swap
+press scale respect Reduce Motion. Metainfo/desktop no longer
+claim English–Hindi-only or skeleton, and metainfo carries the
+stock icon the audit asked for. Still missing: sentence MT,
+live camera capture; the hicolor tile/PNG deletion and the
+MacTahoe alias category are icon-team/systemic, not done here.
+Harness: tests/run-translate-test.sh now 127 checks (10 new
+dictionary-search checks: empty/no-match, exact English,
+romanised Hindi/Marathi, Devanagari Hindi/Marathi, exact over
+word-prefix, 24 cap, gloss fields) — PASS 127/127 here;
+qmllint shows no syntax errors, only the unresolved-GlassUI
+class present at HEAD when the module is not built locally.
+Live keyboard traversal and narrow-window layout in a real
+session still owed.

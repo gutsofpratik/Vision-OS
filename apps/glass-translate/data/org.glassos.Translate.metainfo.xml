@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
 <component type="desktop-application">
   <id>org.glassos.Translate</id>
   <name>Translate</name>
-  <summary>Offline English–Hindi word dictionary</summary>
+  <summary>Offline English–Hindi–Marathi dictionary</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <description><p>Vision Translate (skeleton, not yet released).</p></description>
+  <description><p>Vision Translate: offline word-and-phrase dictionary for English, Hindi and Marathi, with romanisation, history, favourites, a searchable dictionary browser, spoken output, image OCR and on-device dictation through system tools. No network is used.</p></description>
   <launchable type="desktop-id">org.glassos.Translate.desktop</launchable>
   <icon type="stock">org.glassos.Translate</icon>
 </component>

@@ -89,6 +89,19 @@ public:
     // attaches this list as "suggestions" on each unknown word.
     Q_INVOKABLE QVariant corrections(const QString& word,
                                      const QString& lang) const;
+    // Dictionary browser search: substring match across every
+    // field the dictionary actually stores (English, Hindi,
+    // Marathi, and both romanisations), so an entry can be found
+    // by meaning in any of the three languages — not only by
+    // typing it into the source pane. Ranked exact, then prefix,
+    // then word-prefix inside a phrase, then substring; ties by
+    // shorter English form, then dictionary order. Returns
+    // [{en, hi, mr, roman, mrRoman, matched}] (max 24), where
+    // matched names the field that matched ("en"/"hi"/"mr"/
+    // "roman"/"mrRoman"). Empty query returns nothing (the UI
+    // shows a hint instead of dumping all entries); no match
+    // returns nothing — entries are never invented.
+    Q_INVOKABLE QVariant searchDictionary(const QString& query) const;
     Q_INVOKABLE QStringList phrasebook() const;
     Q_INVOKABLE void recordHistory(const QString& source, const QString& target,
                                    const QString& from, const QString& to);

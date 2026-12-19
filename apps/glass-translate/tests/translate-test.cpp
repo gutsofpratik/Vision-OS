@@ -857,6 +857,68 @@ int main(int argc, char** argv) {
           "recorder failure reported, emits no text");
     qputenv("GLASS_DICT_REC_EXIT", "");
 
+    // Dictionary browser search: findable by any stored field,
+    // ranked exact > prefix > word-prefix > substring, capped,
+    // and never inventing an entry.
+    auto search = [&b](const char* q) {
+        return b.searchDictionary(QString::fromUtf8(q)).toList();
+    };
+    check(search("").isEmpty() && search("   ").isEmpty(),
+          "dictionary search: empty query dumps nothing");
+    check(search("xyzqq").isEmpty(),
+          "dictionary search: no match invents nothing");
+    auto hits = search("FRIEND");
+    check(!hits.isEmpty()
+              && hits.first().toMap().value("en").toString()
+                     == QStringLiteral("friend")
+              && hits.first().toMap().value("matched").toString()
+                     == QStringLiteral("en"),
+          "dictionary search: exact English first, case-insensitive");
+    hits = search("dost");
+    check(!hits.isEmpty()
+              && hits.first().toMap().value("en").toString()
+                     == QStringLiteral("friend")
+              && hits.first().toMap().value("matched").toString()
+                     == QStringLiteral("roman"),
+          "dictionary search: romanised Hindi finds friend");
+    hits = search("mitra");
+    check(!hits.isEmpty()
+              && hits.first().toMap().value("en").toString()
+                     == QStringLiteral("friend")
+              && hits.first().toMap().value("matched").toString()
+                     == QStringLiteral("mrRoman"),
+          "dictionary search: romanised Marathi finds friend");
+    hits = search("दोस्त");
+    check(!hits.isEmpty()
+              && hits.first().toMap().value("en").toString()
+                     == QStringLiteral("friend")
+              && hits.first().toMap().value("matched").toString()
+                     == QStringLiteral("hi"),
+          "dictionary search: Devanagari Hindi finds friend");
+    hits = search("मित्र");
+    check(!hits.isEmpty()
+              && hits.first().toMap().value("en").toString()
+                     == QStringLiteral("friend")
+              && hits.first().toMap().value("matched").toString()
+                     == QStringLiteral("mr"),
+          "dictionary search: Devanagari Marathi finds friend");
+    hits = search("morning");
+    check(hits.size() >= 2
+              && hits.first().toMap().value("en").toString()
+                     == QStringLiteral("morning")
+              && hits.at(1).toMap().value("en").toString()
+                     == QStringLiteral("good morning"),
+          "dictionary search: exact beats word-prefix in a phrase");
+    hits = search("a");
+    check(hits.size() == 24,
+          "dictionary search: broad query capped at 24");
+    hits = search("friend");
+    check(hits.first().toMap().value("hi").toString()
+                  == QString::fromUtf8("दोस्त")
+              && hits.first().toMap().value("mr").toString()
+                     == QString::fromUtf8("मित्र"),
+          "dictionary search: row carries hi and mr glosses");
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;

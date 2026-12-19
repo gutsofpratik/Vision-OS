@@ -795,6 +795,52 @@ QVariant TranslateBackend::corrections(const QString& word,
     core.remove(QRegularExpression(QStringLiteral("[.,!?;:\"']+$")));
     return QVariant(correctionsFor(core, lang));
 }
+QVariant TranslateBackend::searchDictionary(const QString& query) const {
+    const QString q = query.trimmed().toLower();
+    QVariantList out;
+    if (q.isEmpty()) return QVariant(out);
+    struct Hit { int rank, len, order; QVariantMap row; };
+    QVector<Hit> hits;
+    const auto& list = entries();
+    for (int i = 0; i < list.size(); ++i) {
+        const Entry& e = list[i];
+        // Field order is the matched-field tie-break: a query that
+        // hits English and a romanisation equally reports English.
+        const QVector<QPair<QString, QString>> fields = {
+            {QStringLiteral("en"), e.en}, {QStringLiteral("hi"), e.hi},
+            {QStringLiteral("mr"), e.mr}, {QStringLiteral("roman"), e.roman},
+            {QStringLiteral("mrRoman"), e.mrRoman}};
+        int bestRank = 4;
+        QString matched;
+        for (const auto& [name, value] : fields) {
+            const QString v = value.toLower();
+            int rank = 4;
+            if (v == q) rank = 0;
+            else if (v.startsWith(q)) rank = 1;
+            else if (v.contains(QLatin1Char(' ') + q)) rank = 2;
+            else if (v.contains(q)) rank = 3;
+            if (rank < bestRank) { bestRank = rank; matched = name; }
+            if (bestRank == 0) break;
+        }
+        if (bestRank > 3) continue;
+        hits << Hit{bestRank, int(e.en.size()), i,
+            QVariantMap{{QStringLiteral("en"), e.en},
+                {QStringLiteral("hi"), e.hi}, {QStringLiteral("mr"), e.mr},
+                {QStringLiteral("roman"), e.roman},
+                {QStringLiteral("mrRoman"), e.mrRoman},
+                {QStringLiteral("matched"), matched}}};
+    }
+    std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) {
+        if (a.rank != b.rank) return a.rank < b.rank;
+        if (a.len != b.len) return a.len < b.len;
+        return a.order < b.order;
+    });
+    for (const Hit& h : hits) {
+        out << h.row;
+        if (out.size() >= 24) break;
+    }
+    return QVariant(out);
+}
 QStringList TranslateBackend::phrasebook() const {
     return {QStringLiteral("Hello"), QStringLiteral("Thank you"),
             QStringLiteral("Good morning"), QStringLiteral("How are you"),
