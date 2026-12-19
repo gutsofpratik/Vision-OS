@@ -1,5 +1,10 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+// Self-import (GlassIcon/GlassWindow precedent): without it the
+// same-module Theme singleton is unresolved to the linter -- every
+// Theme.* read warns and Connections{target: Theme} reads as the
+// type, flagging the QObject binding. With it: 28 warnings -> 2.
+import GlassUI
 // GlassSegmented: canonical control (formerly Team8Segmented, polish8).
 // No-bounce spring, interruptible, RM0/RM1, keyboard+focus.
 // Mac grammar: grey-white selected pill on a translucent track,

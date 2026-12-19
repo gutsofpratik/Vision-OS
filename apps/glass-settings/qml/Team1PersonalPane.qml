@@ -1517,47 +1517,47 @@ Flickable {
         width: parent ? parent.width : 520; spacing: 14
         Repeater { model: { var rev = root.prefRev
                             return Backend.wallpaperBuiltins() }
-            delegate: Column { id: tile
+            delegate: Column { id: wpTile
                 required property var modelData
                 spacing: 5
                 readonly property bool selected:
                     String(root.wpGet(wpk.which + "Id", "first-light"))
-                    === tile.modelData.id
+                    === wpTile.modelData.id
                 Rectangle { id: tileRect
                     width: 152; height: 95; radius: 12; clip: true
                     color: Theme.capsule
                     // Focus ring is wider than the selected ring,
                     // so the two states never read as one.
                     border.color: tileRect.activeFocus
-                                  || tile.selected ? Theme.accentText
+                                  || wpTile.selected ? Theme.accentText
                                                 : Theme.hairline
                     border.width: tileRect.activeFocus ? 3
-                                  : tile.selected ? 2 : 1
+                                  : wpTile.selected ? 2 : 1
                     activeFocusOnTab: true
                     Keys.onSpacePressed: tileRect.pick()
                     Keys.onReturnPressed: tileRect.pick()
                     Keys.onEnterPressed: tileRect.pick()
                     function pick() { root.wpSet(wpk.which + "Id",
-                                                  tile.modelData.id) }
+                                                  wpTile.modelData.id) }
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: qsTr("%1 wallpaper for %2")
-                        .arg(tile.modelData.name)
+                        .arg(wpTile.modelData.name)
                         .arg(wpk.which === "lock"
                              ? qsTr("lock screen") : qsTr("desktop"))
-                    Accessible.selected: tile.selected
+                    Accessible.selected: wpTile.selected
                     Accessible.checkable: true
-                    Accessible.checked: tile.selected
+                    Accessible.checked: wpTile.selected
                     Accessible.onPressAction: tileRect.pick()
                     Image { anchors.fill: parent; asynchronous: true
                         fillMode: Image.PreserveAspectCrop
-                        source: root.wpDark() ? tile.modelData.darkUrl
-                                              : tile.modelData.lightUrl }
+                        source: root.wpDark() ? wpTile.modelData.darkUrl
+                                              : wpTile.modelData.lightUrl }
                     Text { anchors.centerIn: parent
-                        visible: !tile.modelData.exists
+                        visible: !wpTile.modelData.exists
                         width: parent.width - 16
                         elide: Text.ElideRight
                         horizontalAlignment: Text.AlignHCenter
-                        text: tile.modelData.name; color: Theme.muted
+                        text: wpTile.modelData.name; color: Theme.muted
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
                     // Ring above the image (tile border is
@@ -1565,9 +1565,9 @@ Flickable {
                     Rectangle { anchors.fill: parent; radius: 12
                         color: "transparent"
                         border.width: tileRect.activeFocus ? 3
-                                      : tile.selected ? 2 : 1
+                                      : wpTile.selected ? 2 : 1
                         border.color: tileRect.activeFocus
-                                      || tile.selected
+                                      || wpTile.selected
                                       ? Theme.focusRing
                                       : tileArea.containsMouse
                                       ? Theme.muted : Theme.hairline
@@ -1580,9 +1580,9 @@ Flickable {
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                     width: 152; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
-                    text: tile.modelData.name; color: Theme.text
+                    text: wpTile.modelData.name; color: Theme.text
                     font.family: Theme.font; font.pixelSize: Theme.fontSize
-                    font.weight: tile.selected ? Font.DemiBold
+                    font.weight: wpTile.selected ? Font.DemiBold
                                                : Font.Normal } } }
         // Your picture (once chosen) + choose tile.
         Column { spacing: 5

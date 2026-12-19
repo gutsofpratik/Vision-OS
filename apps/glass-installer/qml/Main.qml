@@ -953,7 +953,8 @@ GlassWindow {
             }
 
             // 6 Installing
-            property real spinAngle: 0
+            property real spinAngle // 0 by default; an initialiser
+            // binding + NumberAnimation value source cannot combine
             NumberAnimation on spinAngle {
                 running: win.step === 6 && Installer.running
                          && !Theme.reduceMotion
