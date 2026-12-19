@@ -308,3 +308,35 @@ the built GlassShell module shows only the pre-existing line-79
 join warning, consumer harness 126 checks, shell build + 6 s
 offscreen smoke clean (pre-existing Dock icon warnings). Not
 compositor-proven: real screen-reader traversal on Arch owed.
+
+Contextual Accessible names + duplicate suppression (Dec 19, 2026):
+repeated pills announced only their label, so tabbing Notification
+Centre / Widgets edit mode / a notification card gave a screen
+reader "Clear, Clear, Dismiss, Remove, Up" with no row context.
+PillButton gains accessibleName/accessibleDescription (empty keeps
+the label); NotificationCard action/Snooze/Dismiss pills name the
+notification summary, NotificationCentre Clear names the app group
+(and Clear all the count, Focus its held-banner state), Widgets
+edit pills name the widget (Remove/Make small/Move up/Add). The
+other half was duplication: inner label/subtitle/summary/body
+texts announced again after the control's own name/description —
+PillButton, ToggleTile, Control Centre Capsule, NotificationCard
+and Widgets card inner texts are now Accessible.ignored, with the
+card description carrying the actual reading (clock time+date,
+calendar month+today, battery percent/mains, weather high/low/
+as-of; the 49 calendar grid cells no longer announce singly).
+Lock screen: name/password fields gain Accessible names (they had
+none — only placeholder text), date/time/lock-message/display
+name/error/hint/Caps Lock/lock-notification cards are explicit
+StaticText, and the refraction-ghost/shadow date-time copies,
+placeholders and avatar initial are ignored so nothing announces
+twice. Lock still carries zero Vision text; menu bar still
+"Vision" only. Notification Centre/Control Centre/Accessibility
+panel titles, status/failure lines, group headers, empty and
+snoozed lines, detail info rows (combined "key: value") are
+explicit StaticText. Verified: structural lint 22 files 0 errors,
+qmllint on touched files 1 pre-existing warning (WidgetsPanel
+indexOf), full shell CMake build clean, 6 s offscreen smoke with
+no QML errors in touched files (pre-existing Dock icon warnings).
+Not compositor-proven: real screen-reader traversal on Arch owed,
+as for the rest of the shell.
