@@ -65,6 +65,8 @@ sof-firmware
 
 # --- Wayland session: KWin compositor + SDDM greeter -----------------------
 kwin
+breeze
+plasma-integration
 # kscreen-doctor: Settings display outputs (resolution/refresh/scale).
 kscreen
 sddm
