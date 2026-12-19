@@ -183,6 +183,16 @@ GlassWindow {
     property string timerSound: "glass-dawn"
     property bool addCityOpen: false
     function pad2(n) { return (n < 10 ? "0" : "") + n }
+    // One save path for every timer transition (start, pause,
+    // cancel, finish, preset, field edit, new timer), so the
+    // persisted state can never drift from what is on screen.
+    function saveTimer() {
+        Clock.saveTimer(win.timerRunning, win.timerFinished,
+                        win.timerTotal, win.timerRemainingMs,
+                        win.timerRunning || win.timerFinished
+                            ? win.timerEndAt : 0,
+                        win.timerLabel)
+    }
     function applyTimerFields() {
         if (win.timerRunning) return
         var secs = (parseInt(timerH.text) || 0) * 3600
@@ -191,6 +201,8 @@ GlassWindow {
         if (secs > 0 && secs !== Math.ceil(win.timerRemainingMs / 1000)) {
             win.timerTotal = secs
             win.timerRemainingMs = secs * 1000
+            win.timerFinished = false
+            win.saveTimer()
         }
     }
 
@@ -200,14 +212,18 @@ GlassWindow {
         if (win.timerRunning) {
             win.timerRemainingMs = Math.max(0, win.timerEndAt - Date.now())
             win.timerRunning = false
+            win.timerFinished = win.timerRemainingMs <= 0
+            win.saveTimer()
             return
         }
         win.applyTimerFields()
         if (win.timerRemainingMs <= 0)
             win.timerRemainingMs = win.timerTotal * 1000
+        win.timerFinished = false
         win.timerEndAt = Date.now() + win.timerRemainingMs
         win.timerRunning = true
         Clock.recordTimerUse(win.timerTotal, win.timerLabel)
+        win.saveTimer()
     }
     function startRecentTimer(recent) {
         if (win.timerRunning) return
@@ -308,6 +324,8 @@ GlassWindow {
                 win.timerRemainingMs = Math.max(0, win.timerEndAt - Date.now())
                 if (win.timerRemainingMs <= 0) {
                     win.timerRunning = false
+                    win.timerFinished = true
+                    win.saveTimer()
                     win.banner = win.timerLabel.length > 0
                         ? qsTr("Timer finished · %1").arg(win.timerLabel)
                         : qsTr("Timer finished")
@@ -363,10 +381,13 @@ GlassWindow {
                         win.addCityOpen = !win.addCityOpen
                         if (win.addCityOpen) zoneSearch.forceActiveFocus() }
                     else { win.timerRunning = false
+                           win.timerFinished = false
                            Clock.stopTimerSound()
                            win.timerTotal = 900
                            win.timerRemainingMs = 900000
-                           win.timerLabel = "" } } } }
+                           win.timerLabel = ""
+                           timerLabelField.text = ""
+                           win.saveTimer() } } } }
     }
 
     // ---- Fired alarm / timer banner --------------------------------------
@@ -1205,9 +1226,10 @@ GlassWindow {
                 GlassTextField { id: timerLabelField; width: 190
                     anchors.horizontalCenter: parent.horizontalCenter
                     placeholder: qsTr("Label (optional)")
-                    onTextChanged: win.timerLabel = text.trim() }
+                    onTextChanged: win.timerLabel = text.trim()
+                    onAccepted: win.saveTimer() }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
-                       text: qsTr("Rings with this tone while Clock is open. Closing Clock stops the timer — background timers are not built yet.")
+                       text: qsTr("Rings with this tone while Clock is open. A running timer keeps counting while Clock is closed and is reported on relaunch — background ringing is not built yet.")
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.caption
                        width: Math.min(implicitWidth, 420)
@@ -1233,7 +1255,9 @@ GlassWindow {
                             enabled: !win.timerRunning
                             onClicked: {
                                 win.timerTotal = presetChip.modelData * 60
-                                win.timerRemainingMs = win.timerTotal * 1000 } } } } }
+                                win.timerRemainingMs = win.timerTotal * 1000
+                                win.timerFinished = false
+                                win.saveTimer() } } } } }
             // Recents: timers actually started before, newest first.
             // Tap restarts that exact duration + label; the x removes
             // one, Clear removes all. Nothing is seeded — a fresh
@@ -1334,8 +1358,10 @@ GlassWindow {
                         enabled: win.timerRemainingMs < win.timerTotal * 1000
                                  || win.timerRunning
                         onClicked: { win.timerRunning = false
+                                     win.timerFinished = false
                                      Clock.stopTimerSound()
-                                     win.timerRemainingMs = win.timerTotal * 1000 } }
+                                     win.timerRemainingMs = win.timerTotal * 1000
+                                     win.saveTimer() } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Cancel") }
                 Rectangle { width: 150; height: 40; radius: 20
