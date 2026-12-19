@@ -197,6 +197,39 @@ static QByteArray oggOpus(const QList<QByteArray>& comments) {
         + oggPacketPages(7, seq, tags, 1)
         + oggPacketPages(7, seq, QByteArray("audio-packet"));
 }
+
+static QByteArray flacBlock(quint8 type, const QByteArray& body,
+                            bool last = false) {
+    QByteArray b;
+    b += char((last ? 0x80 : 0) | type);
+    b += char((body.size() >> 16) & 0xFF);
+    b += char((body.size() >> 8) & 0xFF);
+    b += char(body.size() & 0xFF);
+    return b + body;
+}
+// FLAC-in-Ogg: id packet carries STREAMINFO, later header packets
+// carry one metadata block each (padding, then the comment).
+static QByteArray oggFlac(const QList<QByteArray>& comments,
+                          int declaredHeaders = 3) {
+    quint32 seq = 0;
+    QByteArray id = QByteArray("\x7f""FLAC", 5);
+    id += char(1); id += char(0); // version 1.0
+    id += char((declaredHeaders >> 8) & 0xFF);
+    id += char(declaredHeaders & 0xFF);
+    id += "fLaC" + flacBlock(0, QByteArray(34, '\0'));
+    return oggPacketPages(9, seq, id)
+        + oggPacketPages(9, seq, flacBlock(1, QByteArray(300, '\0')))
+        + oggPacketPages(9, seq,
+                         flacBlock(4, vorbisBody(comments), true), 1)
+        + oggPacketPages(9, seq, QByteArray("audio-packet"));
+}
+static QByteArray oggSpeex(const QList<QByteArray>& comments) {
+    quint32 seq = 0;
+    QByteArray head = QByteArray("Speex   ") + QByteArray(72, '\0');
+    return oggPacketPages(11, seq, head)
+        + oggPacketPages(11, seq, vorbisBody(comments), 1)
+        + oggPacketPages(11, seq, QByteArray("audio-packet"));
+}
 // WAV chunk (pad byte for odd sizes), RIFF/RIFX/RF64 wrapper, INFO list.
 static QByteArray wavChunk(const QByteArray& type,
                            const QByteArray& body, bool be = false) {
@@ -489,7 +522,7 @@ int main(int argc, char** argv) {
            "still here");
 
 
-    // ---- Ogg Vorbis / Opus --------------------------------------------
+    // ---- Ogg Vorbis / Opus / Speex / FLAC-in-Ogg --------------------------------------------
     // Comment packet padded past 255 bytes and split one segment per
     // page: reassembly must join it before parsing.
     path = writeFile(dir, "song.ogg", oggVorbis({
@@ -505,13 +538,23 @@ int main(int argc, char** argv) {
     expect("opus lyrics", d.lines.value(0).text, "Opus line one");
     path = writeFile(dir, "bare.ogg", oggVorbis({"TITLE=Only"}));
     expectTrue("ogg no lyrics", Lyrics::fromEmbedded(path).isEmpty());
-    // Speex identification: unread, honestly empty.
+    // FLAC-in-Ogg + Speex comments (formerly the labelled gap).
+    path = writeFile(dir, "song.oga", oggFlac({
+        "TITLE=Song", "LYRICS=[00:02.00]Flac ogg line\n[00:04.00]Next"}));
+    d = Lyrics::fromEmbedded(path);
+    expectTrue("flac-in-ogg synced", d.synced);
+    expect("flac-in-ogg text", d.lines.value(0).text, "Flac ogg line");
+    path = writeFile(dir, "song.spx", oggSpeex({
+        "UNSYNCEDLYRICS=Speex line one\nSpeex line two"}));
+    d = Lyrics::fromEmbedded(path);
+    expect("speex lyrics", d.lines.value(0).text, "Speex line one");
+    // Speex header with no comment packet: honestly empty.
     {
         quint32 seq = 0;
         const QByteArray speex = oggPacketPages(
             9, seq, QByteArray("Speex   ") + QByteArray(72, '\0'));
-        path = writeFile(dir, "song.spx", speex);
-        expectTrue("speex unread", Lyrics::fromEmbedded(path).isEmpty());
+        path = writeFile(dir, "bare.spx", speex);
+        expectTrue("speex no comment", Lyrics::fromEmbedded(path).isEmpty());
     }
     // Corrupt page: segment table claims more than the file holds.
     path = writeFile(dir, "corrupt.ogg",
