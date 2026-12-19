@@ -151,6 +151,10 @@ public:
     // geocoded name/region stay stored and shown as the subtitle,
     // and fetches (keyed by coordinates) are unaffected.
     Q_INVOKABLE bool renamePlace(int index, const QString& nickname);
+    // User note for a place ("pack layers for the coast"); empty
+    // clears. Persisted in places.json (trimmed, 200-char cap),
+    // shown in the UI and labelled "Your note" in copied summaries.
+    Q_INVOKABLE bool setPlaceNote(int index, const QString& note);
     // Pin/unpin a saved place: pinned places float to the top of
     // the sidebar (stable order, selection follows its place;
     // src/placeorder.*). Persisted in places.json.
@@ -197,6 +201,12 @@ public:
     // chat apps; empty / false when there is no forecast to copy.
     Q_INVOKABLE QString summaryMarkdown(int index) const;
     Q_INVOKABLE bool copySummaryMarkdown(int index);
+    // Hourly forecast table export (src/summary.*): CSV / Markdown
+    // table of the next-24 h list; empty/false with no forecast.
+    Q_INVOKABLE QString hourlyCsv(int index) const;
+    Q_INVOKABLE bool copyHourlyCsv(int index);
+    Q_INVOKABLE QString hourlyMarkdownTable(int index) const;
+    Q_INVOKABLE bool copyHourlyMarkdownTable(int index);
     // "Sunset in 2 h 14 min" from place-local minutes (derived.*);
     // empty when sunrise/sunset are unusable (e.g. polar day).
     Q_INVOKABLE QString sunCountdown(int nowMinutes,

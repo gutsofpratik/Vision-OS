@@ -627,6 +627,54 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                 + QStringLiteral(" days (by high)");
     }
 
+
+    // Depth batch 4 (derived/heuristic, labelled; stamped keys only).
+    {
+        QStringList bits;
+        if (!str(place,"feelsExplain").isEmpty()) {
+            QString b=str(place,"feelsExplain").toLower();
+            if (hasNum(place,"feelsDelta"))
+                b+=QStringLiteral(" (")+weatherderived::formatTempDelta(num(place,"feelsDelta"),fahrenheit)+QStringLiteral(" vs actual)");
+            bits<<b;
+        }
+        if (!str(place,"umbrellaAdvice").isEmpty()) bits<<str(place,"umbrellaAdvice").toLower();
+        if (!str(place,"clothingLayers").isEmpty()) bits<<QStringLiteral("layers: ")+str(place,"clothingLayers").toLower();
+        if (!bits.isEmpty()) lines<<QStringLiteral("Feels & clothing (derived): ")+bits.join(QStringLiteral(" · "));
+        bits.clear();
+        if (!str(place,"windDistText").isEmpty()) bits<<QStringLiteral("wind mostly ")+str(place,"windDistText");
+        if (!str(place,"precipTimeline").isEmpty()) bits<<QStringLiteral("precip timeline: ")+str(place,"precipTimeline");
+        if (!str(place,"stormWord").isEmpty()) bits<<str(place,"stormWord").toLower();
+        if (!str(place,"snowIceWord").isEmpty()) bits<<str(place,"snowIceWord").toLower();
+        if (hasNum(place,"snowDepthMaxCm") && num(place,"snowDepthMaxCm")>0)
+            bits<<QStringLiteral("snow depth up to ")+QString::number(num(place,"snowDepthMaxCm"),'f',1)+QStringLiteral(" cm");
+        if (!str(place,"fogAdvice").isEmpty()) bits<<str(place,"fogAdvice").toLower();
+        if (!bits.isEmpty()) lines<<QStringLiteral("Next 24 h detail (derived): ")+bits.join(QStringLiteral(" · "));
+        bits.clear();
+        if (hasNum(place,"aqi")) {
+            QString adv=weatherderived::aqiHealthAdvice(num(place,"aqi"));
+            if (!adv.isEmpty()) bits<<QStringLiteral("air: ")+adv.toLower();
+        }
+        if (!str(place,"uvAdviceRefined").isEmpty()) bits<<str(place,"uvAdviceRefined").toLower();
+        if (!bits.isEmpty()) lines<<QStringLiteral("Health advice (derived): ")+bits.join(QStringLiteral(" · "));
+        bits.clear();
+        if (!str(place,"tempAnomalyWord").isEmpty() && hasNum(place,"tempAnomaly"))
+            bits<<str(place,"tempAnomalyWord").toLower()+QStringLiteral(" (")+weatherderived::formatTempDelta(num(place,"tempAnomaly"),fahrenheit)+QStringLiteral(" vs forecast mean high)");
+        if (!str(place,"forecastExtremes").isEmpty()) bits<<str(place,"forecastExtremes");
+        if (!bits.isEmpty()) lines<<QStringLiteral("Forecast context (derived): ")+bits.join(QStringLiteral(" · "));
+        bits.clear();
+        if (!str(place,"commuteMorning").isEmpty()) bits<<QStringLiteral("morning commute (07–09): ")+str(place,"commuteMorning");
+        if (!str(place,"commuteEvening").isEmpty()) bits<<QStringLiteral("evening commute (17–19): ")+str(place,"commuteEvening");
+        if (!bits.isEmpty()) lines<<QStringLiteral("Commute (derived): ")+bits.join(QStringLiteral(" · "));
+        bits.clear();
+        if (!str(place,"petHint").isEmpty()) bits<<str(place,"petHint");
+        if (!str(place,"plantHint").isEmpty()) bits<<str(place,"plantHint");
+        if (hasNum(place,"solarKwhPerKwp"))
+            bits<<QStringLiteral("solar estimate ~")+QString::number(num(place,"solarKwhPerKwp"),'f',2)+QStringLiteral(" kWh per kWp next 24 h (rough, derived)");
+        if (!bits.isEmpty()) lines<<QStringLiteral("Home & pets (derived heuristic): ")+bits.join(QStringLiteral(" · "));
+        QString note=str(place,"note");
+        if (!note.isEmpty()) lines<<QStringLiteral("Your note: ")+note;
+    }
+
     // Alerts keep severity, timing and official/derived labelling.
     QVariantList alerts = place.value(QStringLiteral("alerts")).toList();
     bool anyOfficial = false;
@@ -692,6 +740,66 @@ QString summaryMarkdown(const QVariantMap& place, bool fahrenheit,
             out << QStringLiteral("- ") + line;
     }
     return out.join(QLatin1Char('\n'));
+}
+
+
+namespace {
+// Columns: label,temp,feels,precipProb,precipMm,windKmh,gustKmh,uv,humidity,condition
+QString cellNum(const QVariantMap& h, const char* key, int prec=1) {
+    if (!hasNum(h,key)) return QString();
+    return QString::number(num(h,key),'f',prec);
+}
+QString csvEscape(QString v) {
+    if (v.contains(QLatin1Char(','))||v.contains(QLatin1Char('"'))||v.contains(QLatin1Char('\n')))
+        return QLatin1Char('"')+v.replace(QLatin1Char('"'),QStringLiteral("\"\""))+QLatin1Char('"');
+    return v;
+}
+QStringList hourlyRow(const QVariantMap& h, bool fahrenheit) {
+    auto t=[&](const char* k)->QString{
+        if (!hasNum(h,k)) return QString();
+        double v=num(h,k); if (fahrenheit) v=v*9.0/5.0+32.0;
+        return QString::number(v,'f',1);
+    };
+    QString prob = hasNum(h,"precipProb") && num(h,"precipProb")>=0
+        ? QString::number(qRound(num(h,"precipProb"))) : QString();
+    QString uv = hasNum(h,"uv") && num(h,"uv")>=0 ? cellNum(h,"uv") : QString();
+    return {str(h,"label"), t("temp"), t("feels"), prob,
+            cellNum(h,"precip",2), cellNum(h,"wind",0), cellNum(h,"gust",0),
+            uv, cellNum(h,"humidity",0), str(h,"condition")};
+}
+QStringList hourlyHeader(bool fahrenheit) {
+    QString u=fahrenheit?QStringLiteral("temp_f"):QStringLiteral("temp_c");
+    QString f=fahrenheit?QStringLiteral("feels_f"):QStringLiteral("feels_c");
+    return {QStringLiteral("hour"),u,f,QStringLiteral("precip_prob_pct"),
+            QStringLiteral("precip_mm"),QStringLiteral("wind_kmh"),
+            QStringLiteral("gust_kmh"),QStringLiteral("uv"),
+            QStringLiteral("humidity_pct"),QStringLiteral("condition")};
+}
+} // namespace
+QString hourlyCsv(const QVariantMap& place, bool fahrenheit) {
+    QVariantList hours=place.value(QStringLiteral("hourly")).toList();
+    if (!place.value(QStringLiteral("hasData")).toBool()||hours.isEmpty()) return QString();
+    QStringList lines;
+    QStringList hdr; for (const QString& c: hourlyHeader(fahrenheit)) hdr<<csvEscape(c);
+    lines<<hdr.join(QLatin1Char(','));
+    for (const QVariant& v: hours) {
+        QStringList cells; for (const QString& c: hourlyRow(v.toMap(),fahrenheit)) cells<<csvEscape(c);
+        lines<<cells.join(QLatin1Char(','));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+QString hourlyMarkdownTable(const QVariantMap& place, bool fahrenheit) {
+    QVariantList hours=place.value(QStringLiteral("hourly")).toList();
+    if (!place.value(QStringLiteral("hasData")).toBool()||hours.isEmpty()) return QString();
+    QStringList lines;
+    lines<<QStringLiteral("| ")+hourlyHeader(fahrenheit).join(QStringLiteral(" | "))+QStringLiteral(" |");
+    lines<<QStringLiteral("|---|---|---|---|---|---|---|---|---|---|");
+    for (const QVariant& v: hours) {
+        QStringList cells=hourlyRow(v.toMap(),fahrenheit);
+        for (QString& c: cells) c.replace(QLatin1Char('|'),QStringLiteral("\\|"));
+        lines<<QStringLiteral("| ")+cells.join(QStringLiteral(" | "))+QStringLiteral(" |");
+    }
+    return lines.join(QLatin1Char('\n'));
 }
 
 } // namespace weathersummary

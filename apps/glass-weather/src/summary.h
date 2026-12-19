@@ -41,4 +41,13 @@ QString summaryMarkdown(const QVariantMap& place, bool fahrenheit,
                         weatherunits::DistanceUnit distanceUnit,
                         qint64 nowEpoch = 0);
 
+
+// Hourly forecast table export (next-24 h list as stored): CSV with
+// header, or a Markdown table. Only fields present in an hour are
+// written (empty cell otherwise, never zero-filled); empty string
+// when the place has no hourly forecast. Metric columns are named
+// as such; temperature columns follow the °C/°F toggle.
+QString hourlyCsv(const QVariantMap& place, bool fahrenheit);
+QString hourlyMarkdownTable(const QVariantMap& place, bool fahrenheit);
+
 } // namespace weathersummary

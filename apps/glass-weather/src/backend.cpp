@@ -109,6 +109,14 @@
 //     From/Until, morningMinTemp/Label/Word, weekendLabel/
 //     AvgHi/AvgLo/PrecipMm/MaxProb/Word, daylightChangeMinutes,
 //     warmRank/warmRankTotal, moonTrend.
+//   Fourth depth batch: hourly snow_depth (m -> snowDepthCm per
+//     hour) + hour-of-day; stamped feelsDelta/feelsExplain,
+//     windDist*, precipTimeline, snowDepthMaxCm, snowIceWord,
+//     stormRisk/Word, fogAdvice/lowVisHours, uvHours3/6/8 +
+//     uvAdviceRefined, tempAnomaly(+Word), forecastExtremes,
+//     commuteMorning/Evening, petHint, plantHint, solarKwhPerKwp,
+//     clothingLayers, umbrellaAdvice; AQ stamps aqiAdvice; user
+//     note (setPlaceNote) persists beside nickname.
 namespace {
 // WMO weather codes as returned by Open-Meteo.
 QString conditionFor(int code) {
@@ -864,6 +872,33 @@ QString WeatherBackend::summaryMarkdown(int index) const {
 bool WeatherBackend::copySummaryMarkdown(int index) {
     return copyText(summaryMarkdown(index));
 }
+bool WeatherBackend::setPlaceNote(int index, const QString& note) {
+    if (index < 0 || index >= m_places.size()) return false;
+    QVariantMap p = m_places.at(index).toMap();
+    QString trimmed = note.trimmed().left(200);
+    if (trimmed.isEmpty()) p.remove(QStringLiteral("note"));
+    else p[QStringLiteral("note")] = trimmed;
+    m_places[index] = p;
+    save();
+    emit changed();
+    return true;
+}
+QString WeatherBackend::hourlyCsv(int index) const {
+    if (index < 0 || index >= m_places.size()) return QString();
+    return weathersummary::hourlyCsv(m_places.at(index).toMap(),
+                                     m_fahrenheit);
+}
+bool WeatherBackend::copyHourlyCsv(int index) {
+    return copyText(hourlyCsv(index));
+}
+QString WeatherBackend::hourlyMarkdownTable(int index) const {
+    if (index < 0 || index >= m_places.size()) return QString();
+    return weathersummary::hourlyMarkdownTable(
+        m_places.at(index).toMap(), m_fahrenheit);
+}
+bool WeatherBackend::copyHourlyMarkdownTable(int index) {
+    return copyText(hourlyMarkdownTable(index));
+}
 
 void WeatherBackend::refreshAll() {
     for (int i = 0; i < m_places.size(); ++i) fetchForecast(i);
@@ -931,7 +966,7 @@ void WeatherBackend::fetchForecastNow(int index) {
                                   "showers,snowfall,cloud_cover_low,"
                                   "cloud_cover_mid,cloud_cover_high,"
                                   "freezing_level_height,cape,"
-                                  "shortwave_radiation"));
+                                  "shortwave_radiation,snow_depth"));
     q.addQueryItem(QStringLiteral("daily"),
                    QStringLiteral("weather_code,temperature_2m_max,"
                                   "temperature_2m_min,sunrise,sunset,"
@@ -1058,6 +1093,7 @@ void WeatherBackend::fetchForecastNow(int index) {
         QJsonArray hFreezing = hourly.value(QStringLiteral("freezing_level_height")).toArray();
         QJsonArray hCape = hourly.value(QStringLiteral("cape")).toArray();
         QJsonArray hRadiation = hourly.value(QStringLiteral("shortwave_radiation")).toArray();
+        QJsonArray hSnowDepth = hourly.value(QStringLiteral("snow_depth")).toArray();
         QString hourKey = nowIso.left(13); // "yyyy-MM-ddTHH"
         int start = 0;
         for (int i = 0; i < hTime.size(); ++i)
@@ -1086,7 +1122,9 @@ void WeatherBackend::fetchForecastNow(int index) {
                 {QStringLiteral("visibilityKm"),
                  i < hVis.size() && !hVis.at(i).isNull()
                      ? hVis.at(i).toDouble() / 1000.0 : -1.0},
-                {QStringLiteral("isDay"), at(hDay, i, 1) > 0.5}};
+                {QStringLiteral("isDay"), at(hDay, i, 1) > 0.5},
+                {QStringLiteral("hour"),
+                 timeOf(hTime.at(i).toString()).left(2).toInt()}};
             // Optional hourly fields: key present only when the
             // API reported a value for this hour.
             auto putOpt = [&hour](const char* key,
@@ -1106,6 +1144,9 @@ void WeatherBackend::fetchForecastNow(int index) {
             putOpt("freezingLevel", hFreezing, i);
             putOpt("cape", hCape, i);
             putOpt("radiation", hRadiation, i);
+            if (i < hSnowDepth.size() && !hSnowDepth.at(i).isNull())
+                hour[QStringLiteral("snowDepthCm")] =
+                    hSnowDepth.at(i).toDouble() * 100.0; // m -> cm
             hours << hour;
         }
         p[QStringLiteral("hourly")] = hours;
@@ -1604,6 +1645,56 @@ void WeatherBackend::fetchForecastNow(int index) {
                     p.value(QStringLiteral("moonAge")).toDouble()));
             else
                 p.remove(QStringLiteral("moonTrend"));
+            // Fourth depth batch (src/derived.*).
+            FeelsBreakdown fb = feelsLikeBreakdown(tempC, feelsC, rh, windKmh);
+            setOpt("feelsDelta", fb.deltaC);
+            setStr("feelsExplain", fb.explain);
+            WindDistribution wd = windDirectionDistribution(hours);
+            setStr("windDistDominant", wd.dominant);
+            if (wd.sharePct >= 0) p[QStringLiteral("windDistShare")] = wd.sharePct;
+            else p.remove(QStringLiteral("windDistShare"));
+            setStr("windDistText", wd.text);
+            setStr("precipTimeline", precipTypeTimeline(hours));
+            SnowIceOutlook si = snowIceOutlook(hours);
+            setOpt("snowDepthMaxCm", si.depthCm);
+            setStr("snowIceWord", si.word);
+            StormOutlook storm = thunderstormOutlook(hours);
+            setStr("stormRisk", storm.risk);
+            setStr("stormWord", storm.word);
+            FogRefined fogR = fogRefinedOutlook(hours);
+            setStr("fogAdvice", fogR.advice);
+            if (!fogR.advice.isEmpty())
+                p[QStringLiteral("lowVisHours")] = fogR.lowVisHours;
+            else p.remove(QStringLiteral("lowVisHours"));
+            UvRefined uvR = uvRefinedOutlook(hours);
+            setStr("uvAdviceRefined", uvR.advice);
+            if (!uvR.advice.isEmpty()) {
+                p[QStringLiteral("uvHours3")] = uvR.hours3;
+                p[QStringLiteral("uvHours6")] = uvR.hours6;
+                p[QStringLiteral("uvHours8")] = uvR.hours8;
+            } else {
+                for (const char* k : {"uvHours3","uvHours6","uvHours8"})
+                    p.remove(QString::fromLatin1(k));
+            }
+            TempAnomaly anom = temperatureAnomaly(days);
+            setOpt("tempAnomaly", anom.deltaC);
+            setStr("tempAnomalyWord", anom.word);
+            setStr("forecastExtremes", forecastExtremesText(days));
+            CommuteOutlook commute = commuteOutlook(hours);
+            setStr("commuteMorning", commute.morning);
+            setStr("commuteEvening", commute.evening);
+            setStr("petHint", petCareHint(feelsC, rh, probPeak, uvPeakVal));
+            setStr("plantHint", plantCareHint(days));
+            if (p.contains(QStringLiteral("radiationTotalWh")))
+                setOpt("solarKwhPerKwp", solarKwhPerKwp(
+                    p.value(QStringLiteral("radiationTotalWh")).toDouble()));
+            else p.remove(QStringLiteral("solarKwhPerKwp"));
+            setStr("clothingLayers", clothingLayers(feelsC, windKmh, probPeak));
+            setStr("umbrellaAdvice", umbrellaAdvice(
+                probPeak,
+                p.contains(QStringLiteral("precipNext24Mm"))
+                    ? p.value(QStringLiteral("precipNext24Mm")).toDouble() : -1.0,
+                p.value(QStringLiteral("gusts"), -1).toDouble()));
         }
         QVariantList merged =
             derivedAlerts(p, hourly, daily, start, m_windUnit,
@@ -1712,6 +1803,13 @@ void WeatherBackend::fetchForecastNow(int index) {
                             pp.remove(QStringLiteral(
                                 "dominantPollutantRatio"));
                         }
+                        QString aqAdvice = weatherderived::
+                            aqiHealthAdvice(pp.value(
+                                QStringLiteral("aqi")).toDouble());
+                        if (aqAdvice.isEmpty())
+                            pp.remove(QStringLiteral("aqiAdvice"));
+                        else
+                            pp[QStringLiteral("aqiAdvice")] = aqAdvice;
                         QString eaCat = weatherderived::
                             europeanAqiCategory(
                                 pp.value(QStringLiteral("aqiEu"))

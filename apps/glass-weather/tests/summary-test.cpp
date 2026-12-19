@@ -623,6 +623,49 @@ int main(int argc, char** argv) {
               "markdown empty without forecast");
     }
 
+
+    // Depth batch 4 summary + hourly export.
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("feelsExplain")] = QStringLiteral("Humidity makes it feel warmer");
+        p[QStringLiteral("feelsDelta")] = 3.0;
+        p[QStringLiteral("umbrellaAdvice")] = QStringLiteral("Take an umbrella — rain likely");
+        p[QStringLiteral("windDistText")] = QStringLiteral("W 75% · N 25%");
+        p[QStringLiteral("precipTimeline")] = QStringLiteral("14:00 rain");
+        p[QStringLiteral("stormWord")] = QStringLiteral("High thunderstorm risk (derived from CAPE 3000 J/kg)");
+        p[QStringLiteral("commuteMorning")] = QStringLiteral("28°C avg, 80% precip chance — wet commute likely");
+        p[QStringLiteral("petHint")] = QStringLiteral("Pets: warm (heuristic)");
+        p[QStringLiteral("solarKwhPerKwp")] = 4.2;
+        p[QStringLiteral("note")] = QStringLiteral("Water the plants");
+        p[QStringLiteral("aqi")] = 160;
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral("humidity makes it feel warmer"), "feels explain line");
+        checkHas(s, QStringLiteral("take an umbrella"), "umbrella line");
+        checkHas(s, QStringLiteral("wind mostly W 75%"), "wind dist line");
+        checkHas(s, QStringLiteral("high thunderstorm risk"), "storm line");
+        checkHas(s, QStringLiteral("morning commute"), "commute line");
+        checkHas(s, QStringLiteral("solar estimate ~4.20 kWh per kWp"), "solar line");
+        checkHas(s, QStringLiteral("Your note: Water the plants"), "note line");
+        checkHas(s, QStringLiteral("reduce prolonged outdoor exertion"), "aqi advice line");
+        QString bare = summaryText(pune(), false);
+        checkLacks(bare, QStringLiteral("Your note"), "no invented note");
+        checkLacks(bare, QStringLiteral("Commute (derived)"), "no invented commute");
+        // Hourly CSV / Markdown table.
+        QVariantMap hp = pune();
+        hp[QStringLiteral("hourly")] = QVariantList{
+            QVariantMap{{QStringLiteral("label"),QStringLiteral("Now")},{QStringLiteral("temp"),30.0},{QStringLiteral("feels"),32.0},{QStringLiteral("precipProb"),80},{QStringLiteral("precip"),1.5},{QStringLiteral("wind"),12.0},{QStringLiteral("gust"),30.0},{QStringLiteral("uv"),5.0},{QStringLiteral("humidity"),70},{QStringLiteral("condition"),QStringLiteral("Rain, heavy")}},
+            QVariantMap{{QStringLiteral("label"),QStringLiteral("15:00")},{QStringLiteral("temp"),29.0}}};
+        QString csv = hourlyCsv(hp, false);
+        check(csv.startsWith(QStringLiteral("hour,temp_c,feels_c")), "csv header");
+        checkHas(csv, QStringLiteral("\"Rain, heavy\""), "csv escapes comma");
+        checkHas(csv, QStringLiteral("15:00,29.0,,,,,,,,"), "csv missing cells empty");
+        check(hourlyCsv(hp, true).contains(QStringLiteral("temp_f")), "csv fahrenheit header");
+        check(hourlyCsv(QVariantMap{}, false).isEmpty(), "csv empty no forecast");
+        QString table = hourlyMarkdownTable(hp, false);
+        check(table.startsWith(QStringLiteral("| hour | temp_c")), "md table header");
+        checkHas(table, QStringLiteral("| Now | 30.0 |"), "md table row");
+        check(hourlyMarkdownTable(QVariantMap{}, false).isEmpty(), "md table empty");
+    }
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;

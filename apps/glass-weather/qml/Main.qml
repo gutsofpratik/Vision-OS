@@ -26,6 +26,9 @@ GlassWindow {
             { label: qsTr("Pin / Unpin Place"), action: "app:toggle-pin" },
             { label: qsTr("Copy Weather Summary"), action: "app:copy-summary" },
             { label: qsTr("Copy Summary as Markdown"), action: "app:copy-summary-markdown" },
+            { label: qsTr("Copy Hourly Table as CSV"), action: "app:copy-hourly-csv" },
+            { label: qsTr("Copy Hourly Table as Markdown"), action: "app:copy-hourly-markdown" },
+            { label: qsTr("Edit Place Note…"), action: "app:edit-note" },
             { label: qsTr("Remove Place…"), action: "app:remove-place" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
@@ -75,6 +78,12 @@ GlassWindow {
             win.copySummary()
         else if (actionId === "copy-summary-markdown")
             win.copySummaryMarkdown()
+        else if (actionId === "copy-hourly-csv")
+            win.copyHourlyCsv()
+        else if (actionId === "copy-hourly-markdown")
+            win.copyHourlyMarkdown()
+        else if (actionId === "edit-note" && win.place)
+            win.requestEditNote(Weather.selectedIndex)
         else if (actionId === "remove-place" && win.place)
             win.requestRemovePlace(Weather.selectedIndex)
         else if (actionId === "celsius") Weather.fahrenheit = false
@@ -134,6 +143,21 @@ GlassWindow {
             : qsTr("No forecast to copy yet for this place")
         copyNoteTimer.restart()
     }
+    function copyHourlyCsv() {
+        win.copyNote = Weather.copyHourlyCsv(Weather.selectedIndex)
+            ? qsTr("Hourly CSV copied for %1")
+                  .arg(win.place ? win.displayName(win.place) : "")
+            : qsTr("No hourly forecast to copy yet for this place")
+        copyNoteTimer.restart()
+    }
+    function copyHourlyMarkdown() {
+        win.copyNote = Weather.copyHourlyMarkdownTable(
+                Weather.selectedIndex)
+            ? qsTr("Hourly Markdown table copied for %1")
+                  .arg(win.place ? win.displayName(win.place) : "")
+            : qsTr("No hourly forecast to copy yet for this place")
+        copyNoteTimer.restart()
+    }
     Timer { id: copyNoteTimer; interval: 2600
             onTriggered: win.copyNote = "" }
     property int pendingRename: -1
@@ -170,6 +194,36 @@ GlassWindow {
                                           renameField.text)
                                   win.pendingRename = -1
                                   renameSheet.close() } } } } }
+    property int pendingNote: -1
+    function requestEditNote(index) {
+        if (index < 0 || index >= Weather.places.length) return
+        win.pendingNote = index
+        noteField.text = Weather.places[index].note || ""
+        noteSheet.open()
+        noteField.forceActiveFocus()
+    }
+    GlassSheet { id: noteSheet; title: qsTr("Place Note")
+        sheetWidth: 420; sheetHeight: 260
+        Column { anchors.fill: parent; spacing: 16
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: qsTr("Your own note for this place. It is saved on this device, shown with the forecast and labelled as your note in copied summaries; leave empty to clear.") }
+            GlassTextField { id: noteField; width: parent.width
+                             placeholder: qsTr("Pack layers, water the plants, …")
+                             onAccepted: noteSave.clicked() }
+            Row { anchors.right: parent.right; spacing: 10
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: noteSheet.close() }
+                GlassButton { id: noteSave; label: qsTr("Save")
+                              primary: true
+                              onClicked: {
+                                  if (win.pendingNote >= 0)
+                                      Weather.setPlaceNote(
+                                          win.pendingNote,
+                                          noteField.text)
+                                  win.pendingNote = -1
+                                  noteSheet.close() } } } } }
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -620,6 +674,12 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+Shift+M"
                enabled: win.hasData
                onActivated: win.copySummaryMarkdown() }
+    Shortcut { sequence: "Ctrl+Shift+E"
+               enabled: win.hasData
+               onActivated: win.copyHourlyCsv() }
+    Shortcut { sequence: "Ctrl+Shift+T"
+               enabled: win.hasData
+               onActivated: win.copyHourlyMarkdown() }
     // Ctrl+1..9 select a saved place by sidebar position
     // (out-of-range digits are ignored by the backend setter).
     Shortcut { sequence: "Ctrl+1"
@@ -2468,6 +2528,10 @@ GlassWindow {
                                              ? Weather.tempDelta(
                                                    compRow.modelData.deltaC)
                                                + qsTr(" vs selected")
+                                               + (compRow.modelData.feelsDeltaC !== undefined
+                                                  ? qsTr(" · feels ")
+                                                    + Weather.tempDelta(compRow.modelData.feelsDeltaC)
+                                                  : "")
                                              : ""
                                        color: Qt.rgba(1,1,1,0.90)
                                        font.family: Theme.font
@@ -3238,6 +3302,133 @@ GlassWindow {
                                    + win.place.warmRankTotal
                                  : "")
                             : qsTr("No weekend in the forecast") } }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("WHY IT FEELS LIKE THAT")
+                        value: win.hasData && win.place.feelsDelta !== undefined
+                            ? Weather.tempDelta(win.place.feelsDelta) : "—"
+                        sub: win.hasData && win.place.feelsExplain
+                            ? win.place.feelsExplain + qsTr(" (derived)")
+                            : qsTr("Not enough data") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("WIND DIRECTION (24 H)")
+                        value: win.hasData && win.place.windDistDominant
+                            ? win.place.windDistDominant + qsTr(" · ")
+                              + win.place.windDistShare + "%" : "—"
+                        sub: win.hasData && win.place.windDistText
+                            ? win.place.windDistText
+                              + qsTr(" of hours (derived from forecast)")
+                            : qsTr("Not reported here") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("PRECIPITATION TIMELINE")
+                        value: win.hasData && win.place.precipTimeline
+                            ? win.place.precipTimeline.split(" · ")[0] : "—"
+                        sub: win.hasData && win.place.precipTimeline
+                            ? win.place.precipTimeline + qsTr(" (forecast)")
+                            : qsTr("Not reported here") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("SNOW & ICE")
+                        value: win.hasData
+                               && win.place.snowDepthMaxCm !== undefined
+                               && win.place.snowDepthMaxCm > 0
+                            ? Number(win.place.snowDepthMaxCm).toFixed(1)
+                              + qsTr(" cm depth")
+                            : win.hasData && win.place.snowIceWord
+                              ? win.place.snowIceWord.split(":")[0] : "—"
+                        sub: win.hasData && win.place.snowIceWord
+                            ? win.place.snowIceWord
+                            : qsTr("Not reported here") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("THUNDERSTORM RISK")
+                        value: win.hasData && win.place.stormRisk
+                            ? win.place.stormRisk : "—"
+                        sub: win.hasData && win.place.stormWord
+                            ? win.place.stormWord
+                            : qsTr("Needs CAPE in the forecast") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("FOG & VISIBILITY (24 H)")
+                        value: win.hasData
+                               && win.place.lowVisHours !== undefined
+                            ? win.place.lowVisHours + qsTr(" low-vis h")
+                            : "—"
+                        sub: win.hasData && win.place.fogAdvice
+                            ? win.place.fogAdvice
+                            : qsTr("Not reported here") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("AIR & UV ADVICE")
+                        value: win.hasData
+                               && win.place.uvHours3 !== undefined
+                            ? win.place.uvHours3 + qsTr(" h UV 3+")
+                            : "—"
+                        sub: win.hasData
+                            ? ((win.place.aqiAdvice || "")
+                               + (win.place.uvAdviceRefined
+                                  ? (win.place.aqiAdvice ? " · " : "")
+                                    + win.place.uvAdviceRefined : "")
+                               || qsTr("Not reported here"))
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("FORECAST CONTEXT")
+                        value: win.hasData
+                               && win.place.tempAnomaly !== undefined
+                            ? Weather.tempDelta(win.place.tempAnomaly)
+                            : "—"
+                        sub: win.hasData
+                            ? ((win.place.tempAnomalyWord || "")
+                               + (win.place.forecastExtremes
+                                  ? " · " + win.place.forecastExtremes : "")
+                               || qsTr("Not enough forecast days"))
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("COMMUTE")
+                        value: win.hasData && win.place.commuteMorning
+                            ? qsTr("AM ") + win.place.commuteMorning.split(",")[0]
+                            : win.hasData && win.place.commuteEvening
+                              ? qsTr("PM ") + win.place.commuteEvening.split(",")[0]
+                              : "—"
+                        sub: win.hasData
+                            ? (win.place.commuteMorning
+                               || win.place.commuteEvening
+                               ? ((win.place.commuteMorning
+                                   ? qsTr("07–09: ") + win.place.commuteMorning : "")
+                                  + (win.place.commuteEvening
+                                     ? (win.place.commuteMorning ? " · " : "")
+                                       + qsTr("17–19: ") + win.place.commuteEvening : "")
+                                  + qsTr(" (derived)"))
+                               : qsTr("Commute hours not in this forecast"))
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("PETS & PLANTS")
+                        value: win.hasData && win.place.petHint
+                            ? win.place.petHint.split(":")[0] : "—"
+                        sub: win.hasData
+                            ? ((win.place.petHint || "")
+                               + (win.place.plantHint
+                                  ? " · " + win.place.plantHint : "")
+                               || qsTr("Not enough data"))
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("SOLAR ESTIMATE")
+                        value: win.hasData
+                               && win.place.solarKwhPerKwp !== undefined
+                            ? "~" + Number(win.place.solarKwhPerKwp).toFixed(2)
+                              + qsTr(" kWh/kWp") : "—"
+                        sub: qsTr("Rough next-24 h yield per kWp from forecast radiation (derived estimate)") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("LAYERS & UMBRELLA")
+                        value: win.hasData && win.place.clothingLayers
+                            ? win.place.clothingLayers.split(" (")[0] : "—"
+                        sub: win.hasData
+                            ? ((win.place.clothingLayers || "")
+                               + (win.place.umbrellaAdvice
+                                  ? " · " + win.place.umbrellaAdvice : "")
+                               || qsTr("Not enough data"))
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        visible: win.hasData && !!win.place.note
+                        label: qsTr("YOUR NOTE")
+                        value: win.hasData && win.place.note
+                            ? win.place.note : "—"
+                        sub: qsTr("Your note for this place (File ▸ Edit Place Note…)") }
 
                 // Footer
                 Row { id: footerRow; width: parent.width

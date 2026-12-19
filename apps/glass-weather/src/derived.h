@@ -448,6 +448,37 @@ struct WarmRank {
 };
 WarmRank todayWarmRank(const QVariantList& daily);
 
+
+// --- Depth batch 4 ---------------------------------------------------
+// Same honesty rule: absent inputs -> empty/nullopt, heuristics
+// labelled derived in UI/summary, forecast extremes are within the
+// forecast window only (never records/climatology).
+struct FeelsBreakdown { std::optional<double> deltaC; QString explain; };
+FeelsBreakdown feelsLikeBreakdown(double tempC, double feelsC,
+                                  double humidityPct, double windKmh);
+struct WindDistribution { QString dominant; int sharePct=-1; int hours=0; QString text; };
+WindDistribution windDirectionDistribution(const QVariantList& hourly);
+QString precipTypeTimeline(const QVariantList& hourly);
+struct SnowIceOutlook { std::optional<double> snowCm, depthCm; int icyHours=0; QString word; };
+SnowIceOutlook snowIceOutlook(const QVariantList& hourly);
+struct StormOutlook { QString risk; QString word; };
+StormOutlook thunderstormOutlook(const QVariantList& hourly);
+struct FogRefined { int lowVisHours=0; int denseHours=0; QString advice; };
+FogRefined fogRefinedOutlook(const QVariantList& hourly);
+QString aqiHealthAdvice(double usAqi);
+struct UvRefined { int hours3=0, hours6=0, hours8=0, longestStretch3=0; QString advice; };
+UvRefined uvRefinedOutlook(const QVariantList& hourly);
+struct TempAnomaly { std::optional<double> deltaC; QString word; };
+TempAnomaly temperatureAnomaly(const QVariantList& daily);
+QString forecastExtremesText(const QVariantList& daily);
+struct CommuteOutlook { QString morning, evening; };
+CommuteOutlook commuteOutlook(const QVariantList& hourly);
+QString petCareHint(double feelsC, double humidityPct, double precipProbPeak, double uvPeak);
+QString plantCareHint(const QVariantList& daily);
+std::optional<double> solarKwhPerKwp(double radiationTotalWhM2);
+QString clothingLayers(double feelsC, double windKmh, double precipProbPeak);
+QString umbrellaAdvice(double peakProb, double totalMm, double gustKmh);
+
 // --- Cache staleness -------------------------------------------------
 // Age of a persisted snapshot from its real fetch time (epoch
 // seconds, stamped by the backend on a successful fetch — distinct

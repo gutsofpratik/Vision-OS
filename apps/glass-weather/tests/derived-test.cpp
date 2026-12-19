@@ -909,6 +909,86 @@ int main(int argc, char** argv) {
     check(todayWarmRank(QVariantList{}).rank == 0,
           "warm rank empty absent");
 
+
+    // --- Depth batch 4 ---
+    auto fb = feelsLikeBreakdown(30, 34, 80, 5);
+    checkNear(fb.deltaC, 4.0, 1e-9, "feels delta");
+    check(fb.explain.contains(QStringLiteral("Humidity")), "feels humidity explain");
+    check(feelsLikeBreakdown(5, 0, 50, 40).explain.contains(QStringLiteral("Wind")), "feels wind explain");
+    check(!feelsLikeBreakdown(nan, 0, 50, 10).deltaC, "feels NaN absent");
+    QVariantList windHours;
+    for (int i=0;i<6;i++) windHours<<QVariantMap{{QStringLiteral("windDir"),270.0}};
+    for (int i=0;i<2;i++) windHours<<QVariantMap{{QStringLiteral("windDir"),0.0}};
+    auto wd = windDirectionDistribution(windHours);
+    checkEq(wd.dominant, QStringLiteral("W"), "wind dist dominant");
+    check(wd.sharePct==75, "wind dist share");
+    check(windDirectionDistribution(QVariantList{}).dominant.isEmpty(), "wind dist absent");
+    QVariantList precipHours{
+        QVariantMap{{QStringLiteral("label"),QStringLiteral("14:00")},{QStringLiteral("rain"),1.0},{QStringLiteral("showers"),0.0},{QStringLiteral("snowfall"),0.0}},
+        QVariantMap{{QStringLiteral("label"),QStringLiteral("15:00")},{QStringLiteral("rain"),2.0}},
+        QVariantMap{{QStringLiteral("label"),QStringLiteral("18:00")},{QStringLiteral("snowfall"),1.0}}};
+    checkEq(precipTypeTimeline(precipHours), QStringLiteral("14:00 rain · 18:00 snow"), "precip timeline");
+    check(precipTypeTimeline(QVariantList{QVariantMap{{QStringLiteral("rain"),0.0}}}).contains(QStringLiteral("Dry")), "precip timeline dry");
+    check(precipTypeTimeline(QVariantList{QVariantMap{}}).isEmpty(), "precip timeline absent");
+    auto si = snowIceOutlook(QVariantList{
+        QVariantMap{{QStringLiteral("temp"),0.0},{QStringLiteral("precip"),1.0},{QStringLiteral("snowfall"),2.0},{QStringLiteral("snowDepthCm"),8.0},{QStringLiteral("code"),66}}});
+    check(si.icyHours==1 && si.word.contains(QStringLiteral("Ice risk")), "snow ice risk");
+    checkNear(si.depthCm, 8.0, 1e-9, "snow depth");
+    check(snowIceOutlook(QVariantList{}).word.isEmpty(), "snow ice absent");
+    auto storm = thunderstormOutlook(QVariantList{
+        QVariantMap{{QStringLiteral("cape"),3000.0},{QStringLiteral("code"),95},{QStringLiteral("precipProb"),80},{QStringLiteral("precip"),6.0}}});
+    checkEq(storm.risk, QStringLiteral("High"), "storm high");
+    check(thunderstormOutlook(QVariantList{QVariantMap{}}).risk.isEmpty(), "storm absent");
+    checkEq(thunderstormOutlook(QVariantList{QVariantMap{{QStringLiteral("cape"),100.0}}}).risk,
+            QStringLiteral("Minimal"), "storm minimal");
+    auto fogR = fogRefinedOutlook(QVariantList{
+        QVariantMap{{QStringLiteral("visibilityKm"),0.5}},
+        QVariantMap{{QStringLiteral("visibilityKm"),3.0}},
+        QVariantMap{{QStringLiteral("visibilityKm"),10.0}}});
+    check(fogR.denseHours==1 && fogR.lowVisHours==2, "fog refined hours");
+    check(fogRefinedOutlook(QVariantList{}).advice.isEmpty(), "fog refined absent");
+    check(aqiHealthAdvice(40).contains(QStringLiteral("good")), "aqi advice good");
+    check(aqiHealthAdvice(180).contains(QStringLiteral("Unhealthy")), "aqi advice unhealthy");
+    check(aqiHealthAdvice(-1).isEmpty(), "aqi advice absent");
+    auto uvR = uvRefinedOutlook(QVariantList{
+        QVariantMap{{QStringLiteral("uv"),4.0}}, QVariantMap{{QStringLiteral("uv"),7.0}},
+        QVariantMap{{QStringLiteral("uv"),9.0}}, QVariantMap{{QStringLiteral("uv"),1.0}}});
+    check(uvR.hours3==3 && uvR.hours6==2 && uvR.hours8==1 && uvR.longestStretch3==3, "uv refined counts");
+    check(uvRefinedOutlook(QVariantList{}).advice.isEmpty(), "uv refined absent");
+    QVariantList anomDays;
+    for (double hi : {35.0,30.0,30.0,30.0}) anomDays<<QVariantMap{{QStringLiteral("hi"),hi},{QStringLiteral("lo"),20.0},{QStringLiteral("day"),QStringLiteral("D")},{QStringLiteral("precipSum"),0.0}};
+    auto anom = temperatureAnomaly(anomDays);
+    checkNear(anom.deltaC, 5.0, 1e-9, "temp anomaly delta");
+    check(!temperatureAnomaly(QVariantList{anomDays.first()}).deltaC, "anomaly absent");
+    check(forecastExtremesText(anomDays).contains(QStringLiteral("not records")), "extremes labelled");
+    check(forecastExtremesText(QVariantList{}).isEmpty(), "extremes absent");
+    auto commute = commuteOutlook(QVariantList{
+        QVariantMap{{QStringLiteral("hour"),8},{QStringLiteral("temp"),20.0},{QStringLiteral("precipProb"),80},{QStringLiteral("gust"),30.0}},
+        QVariantMap{{QStringLiteral("hour"),18},{QStringLiteral("temp"),25.0},{QStringLiteral("precipProb"),10},{QStringLiteral("gust"),20.0}}});
+    check(commute.morning.contains(QStringLiteral("wet commute")), "commute morning wet");
+    check(commute.evening.contains(QStringLiteral("mostly dry")), "commute evening dry");
+    check(commuteOutlook(QVariantList{}).morning.isEmpty(), "commute absent");
+    check(petCareHint(34,50,0,5).contains(QStringLiteral("heat risk")), "pet heat");
+    check(petCareHint(nan,50,0,5).isEmpty(), "pet absent");
+    check(plantCareHint(QVariantList{QVariantMap{{QStringLiteral("lo"),0.0},{QStringLiteral("hi"),10.0}}}).contains(QStringLiteral("frost")), "plant frost");
+    check(plantCareHint(QVariantList{}).isEmpty(), "plant absent");
+    checkNear(solarKwhPerKwp(5000), 4.0, 1e-9, "solar estimate");
+    check(!solarKwhPerKwp(0), "solar absent zero");
+    check(clothingLayers(2,40,80).contains(QStringLiteral("waterproof")), "layers cold wet");
+    check(clothingLayers(nan,0,0).isEmpty(), "layers absent");
+    check(umbrellaAdvice(80,6,50).contains(QStringLiteral("sturdy")), "umbrella gusty");
+    check(umbrellaAdvice(10,0,10).contains(QStringLiteral("Leave")), "umbrella leave");
+    check(umbrellaAdvice(-1,0,10).isEmpty(), "umbrella absent");
+    // comparison deltas
+    QVariantList cmpPlaces{
+        QVariantMap{{QStringLiteral("name"),QStringLiteral("A")},{QStringLiteral("hasData"),true},{QStringLiteral("temp"),30.0},{QStringLiteral("feels"),32.0},{QStringLiteral("humidity"),60},{QStringLiteral("wind"),10.0},{QStringLiteral("aqi"),50},{QStringLiteral("precipPeakProb"),20}},
+        QVariantMap{{QStringLiteral("name"),QStringLiteral("B")},{QStringLiteral("hasData"),true},{QStringLiteral("temp"),25.0},{QStringLiteral("feels"),24.0},{QStringLiteral("humidity"),40},{QStringLiteral("wind"),20.0},{QStringLiteral("aqi"),80},{QStringLiteral("precipPeakProb"),60}}};
+    QVariantList cmp4 = placeComparison(cmpPlaces, 0);
+    QVariantMap rowB = cmp4.at(1).toMap();
+    checkNear(rowB.value(QStringLiteral("feelsDeltaC")).toDouble(), -8.0, 1e-9, "comparison feels delta");
+    check(rowB.value(QStringLiteral("aqiDelta")).toDouble()==30.0, "comparison aqi delta");
+    check(!cmp4.at(0).toMap().contains(QStringLiteral("feelsDeltaC")), "comparison selected no delta");
+
     std::printf("derived: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

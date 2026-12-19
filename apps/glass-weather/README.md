@@ -396,3 +396,44 @@ backend.cpp syntax vs Qt 6 headers, qmllint parse. Still
 missing: official alerts outside the US (no source); full app
 build, offscreen smoke and live-session checks of the new
 cards/shortcuts still owed.
+
+Depth batch 4 (Dec 19, 2026): fourth derived layer in
+`src/derived.*` (same honesty rule: absent inputs stay absent,
+heuristics labelled derived, forecast extremes are within this
+forecast only, never records/climatology): feels-like breakdown
+(delta vs actual + humidity/wind explanation), 24 h wind-direction
+distribution (dominant sector + share), precipitation-type
+timeline (rain/showers/snow segments from reported hourly fields),
+snow & ice outlook (new hourly `snow_depth` fetch, m→cm; icy/
+freezing hours from WMO codes + wet sub-zero hours), thunderstorm
+risk (CAPE peak + thunder codes + precip, labelled derived; CAPE
+named only when reported), refined fog outlook (low-visibility /
+dense-fog hours from forecast visibility), US-AQI health advice
+bands, refined UV outlook (hours at UV 3+/6+/8+ + longest 3+
+stretch), today-vs-rest-of-forecast temperature anomaly,
+forecast extremes (warmest/coldest/wettest day in-window),
+morning/evening commute windows (07–09 / 17–19 place-local:
+mean temp, peak precip chance, gusts), pet-care and plant-care
+hints (labelled heuristic; plant from hi/lo, ET0, precip), rough
+solar yield estimate (~0.80 × forecast radiation, kWh per kWp),
+clothing-layers heuristic and umbrella advice (gust-aware).
+Comparison rows gain a feels-like delta vs the selected place.
+UI: twelve new cards (WHY IT FEELS LIKE THAT, WIND DIRECTION
+(24 H), PRECIPITATION TIMELINE, SNOW & ICE, THUNDERSTORM RISK,
+FOG & VISIBILITY (24 H), AIR & UV ADVICE, FORECAST CONTEXT,
+COMMUTE, PETS & PLANTS, SOLAR ESTIMATE, LAYERS & UMBRELLA) plus
+a YOUR NOTE card when a note exists. Place notes: File ▸ Edit
+Place Note… saves a user note per place (trimmed, 200-char cap,
+persisted in places.json beside the nickname, empty clears),
+shown in the UI and labelled "Your note" in copied summaries —
+never presented as weather data. Export: File ▸ Copy Hourly
+Table as CSV (Ctrl+Shift+E) / as Markdown (Ctrl+Shift+T) copy
+the next-24 h table (`hourlyCsv`/`hourlyMarkdownTable` in
+`src/summary.*`; only reported fields written, empty cells
+otherwise, temperature columns follow the °C/°F toggle).
+Copied summary gains feels/clothing, next-24 h detail, health,
+forecast-context, commute, home & pets and note lines.
+Packaging pkgrel 14 (.SRCINFO resynced). Still missing:
+official alerts outside the US (no source); full app build,
+offscreen smoke and live-session checks of the new
+cards/fields (real Open-Meteo `snow_depth` responses) still owed.
