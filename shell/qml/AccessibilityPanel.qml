@@ -20,6 +20,11 @@ import GlassShell
 // control (ToggleTile/PillButton already handle those keys). The
 // scan is this panel's, stated in the Settings row -- it does not
 // claim system-wide switch access.
+// Voice control (Settings > Accessibility + its Shortcut
+// check, shared a11y/*): the tile writes the same key the
+// Settings row writes; while on, Listen records one command
+// and System runs it (lock, desktop, Spaces, volume, open a
+// named app) -- on-device whisper, transcript never typed.
 Window {
     id: win
     objectName: "accessibility"
@@ -35,6 +40,8 @@ Window {
     property bool showZoom: true
     property bool showColourFilters: false
     property bool showReduceMotion: false
+    property bool showVoiceControl: false
+    property bool voiceControlOn: false
     property bool typeToSpeak: false
     property bool switchControl: false
     property int scanIndex: -1
@@ -44,7 +51,7 @@ Window {
     property string status: ""
     readonly property bool anyShortcut: win.showScreenReader
         || win.showZoom || win.showColourFilters
-        || win.showReduceMotion
+        || win.showReduceMotion || win.showVoiceControl
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
         return v === true || v === "true" || v === 1 || v === "1"
@@ -61,6 +68,10 @@ Window {
             "a11y-shortcut-colour-filters", false)
         win.showReduceMotion = win.pref(
             "a11y-shortcut-reduce-motion", false)
+        win.showVoiceControl = win.pref(
+            "a11y-shortcut-voice-control", false)
+        win.voiceControlOn = win.pref(
+            "accessibility-voice-control", false)
         win.typeToSpeak = win.pref("accessibility-type-to-speak",
                                    false)
         win.switchControl = win.pref(
@@ -81,7 +92,7 @@ Window {
     // controls take part.
     function scanTargets() {
         var all = [screenReaderTile, zoomTile, colourTile,
-                   reduceMotionTile, settingsButton]
+                   reduceMotionTile, voiceTile, settingsButton]
         var out = []
         for (var i = 0; i < all.length; ++i)
             if (all[i].visible) out.push(all[i])
@@ -184,6 +195,29 @@ Window {
                     ShellPrefs.setString("a11y/reduce-motion",
                                          value ? "1" : "0")
                     Theme.reduceMotion = value } }
+            ToggleTile { id: voiceTile; width: parent.width
+                visible: win.showVoiceControl
+                label: "Voice control"
+                subtitle: "Say lock, show desktop, mute, open…"
+                icon: "sound"; on: win.voiceControlOn
+                onToggled: value => {
+                    ShellPrefs.sharedSet(
+                        "a11y/accessibility-voice-control", value)
+                    win.refreshPrefs() } }
+            Row { width: parent.width; spacing: 8
+                visible: win.showVoiceControl
+                    && win.voiceControlOn
+                PillButton { id: listenPill
+                    label: System.dictationState === "recording"
+                        ? "Stop & run" : "Listen for a command"
+                    primary: true
+                    onClicked: System.voiceControlToggle() }
+                Text { anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - listenPill.width - 8
+                    wrapMode: Text.WordWrap
+                    text: System.dictationStatus
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: Theme.callout } }
             Text { width: parent.width; wrapMode: Text.WordWrap
                    visible: !win.anyShortcut && !win.typeToSpeak
                    text: "Choose shortcut features in Settings "
