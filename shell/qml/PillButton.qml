@@ -54,18 +54,22 @@ Rectangle {
     }
     GlassEdge { anchors.fill: parent; radius: root.radius }
     // Pressed shade: colour feedback, not scale alone.
-    Rectangle { anchors.fill: parent; radius: root.radius
-        color: Theme.pressedShade; visible: area.pressed }
+    // Loader-built: every pill carried the invisible rect.
+    Loader { anchors.fill: parent; active: area.pressed
+        sourceComponent: Rectangle { anchors.fill: parent
+            radius: root.radius; color: Theme.pressedShade } }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
            Accessible.ignored: true // name lives on the pill
            color: root.primary ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead
            font.bold: root.primary }
-    Rectangle { height: 2; radius: 1
-        color: root.primary ? "white" : Theme.accent
-        anchors.left: parent.left; anchors.leftMargin: 10
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 2
-        width: (parent.width - 20) * root.dwellProgress
-        visible: root.dwellProgress > 0 && !root.dwellDone }
+    // Dwell bar Loader-built on the resting pill only: its
+    // width binding re-evaluated on every pill resize.
+    Loader { anchors.fill: parent
+        active: root.dwellProgress > 0 && !root.dwellDone
+        sourceComponent: Rectangle { height: 2; radius: 1
+            color: root.primary ? "white" : Theme.accent
+            x: 10; y: parent.height - 4
+            width: (parent.width - 20) * root.dwellProgress } }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 onEntered: root.dwellStart(mouseX, mouseY)
                 onExited: root.dwellCancel()

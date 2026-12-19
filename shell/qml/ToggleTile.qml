@@ -83,19 +83,22 @@ GlassEdge { anchors.fill: parent; radius: parent.radius }
                Accessible.ignored: true // name/description on tile
                width: parent.width
                font.family: Theme.font; font.pixelSize: Theme.fontSize; font.bold: true }
-        Text { text: root.subtitle; visible: root.subtitle !== ""
+        Text { text: root.subtitle !== "" ? root.subtitle : ""
+               visible: root.subtitle !== ""
                Accessible.ignored: true
                color: Theme.muted; elide: Text.ElideRight; width: parent.width
                font.family: Theme.font; font.pixelSize: Theme.subhead } }
-    GlassUI.GlassIcon { id: chevron; visible: root.actionMode; name: "chevron-right"
+    GlassUI.GlassIcon { id: chevron; visible: root.actionMode
+        name: root.actionMode ? "chevron-right" : ""
         width: 16; height: 16; color: Theme.muted
         anchors.right: parent.right; anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter }
-    Rectangle { height: 3; radius: 1.5; color: Theme.focusRing
-        anchors.left: parent.left; anchors.leftMargin: 24
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 5
-        width: (parent.width - 48) * root.dwellProgress
-        visible: root.dwellProgress > 0 && !root.dwellDone }
+    Loader { anchors.fill: parent
+        active: root.dwellProgress > 0 && !root.dwellDone
+        sourceComponent: Rectangle { height: 3; radius: 1.5
+            color: Theme.focusRing
+            x: 24; y: parent.height - 8
+            width: (parent.width - 48) * root.dwellProgress } }
     MouseArea { id: area; anchors.fill: parent; enabled: root.enabled
                 hoverEnabled: true
                 onEntered: root.dwellStart(mouseX, mouseY)

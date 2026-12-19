@@ -17,6 +17,19 @@ QtObject {
     // alone carried meaning, reduceFlashing stops flashing/clock
     // blink and banner slide-ins.
     property bool increaseContrast: false
+    // Shared solid gate: RT||IC was re-evaluated inside a dozen
+    // tokens on every appearance/a11y flip.
+    readonly property bool _solid:
+        reduceTransparency || increaseContrast
+    // glassAlpha products shared by the veil tokens: the
+    // Clear<->Tinted slider drag re-multiplied the same factors
+    // in every token per tick.
+    readonly property real _ga18: glassAlpha * 0.18
+    readonly property real _ga20: glassAlpha * 0.20
+    readonly property real _ga22: glassAlpha * 0.22
+    readonly property real _ga26: glassAlpha * 0.26
+    readonly property real _ga30: glassAlpha * 0.30
+    readonly property real _ga40: glassAlpha * 0.40
     property bool differentiateWithoutColour: false
     property bool reduceFlashing: false
     // Settings > Appearance (shared customize/*): icon/widget
@@ -89,12 +102,11 @@ QtObject {
     property bool tintWithWallpaper: false
     property color tintColour: "transparent"
     readonly property color stylePlate:
-        reduceTransparency || increaseContrast
+        _solid
           ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
         : iconWidgetStyle === "Dark" ? Qt.rgba(0.09, 0.09, 0.09, 0.92)
         : iconWidgetStyle === "Clear"
-          ? Qt.rgba(1, 1, 1, light ? 0.24 + glassAlpha * 0.30
-                                   : 0.10 + glassAlpha * 0.20)
+          ? Qt.rgba(1, 1, 1, light ? 0.24 + _ga30 : 0.10 + _ga20)
         : iconWidgetStyle === "Tinted"
           ? Qt.tint(chrome, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
           : chrome
@@ -113,24 +125,21 @@ QtObject {
     // art), saturated by the compositor effect. glassAlpha slider
     // moves Clear (low) -> Tinted (high, firmer white veil).
     readonly property color glassBase:
-        reduceTransparency || increaseContrast
+        _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.11, 0.11, 0.11, 0.97))
-        : Qt.rgba(1, 1, 1, light ? 0.16 + glassAlpha * 0.22
-                                  : 0.06 + glassAlpha * 0.20)
+        : Qt.rgba(1, 1, 1, light ? 0.16 + _ga22 : 0.06 + _ga20)
     readonly property color glass: tintWithWallpaper
         ? Qt.tint(glassBase, Qt.rgba(tintColour.r, tintColour.g,
                                      tintColour.b, 0.15))
         : glassBase
     readonly property color glassStrong:
-        reduceTransparency || increaseContrast
+        _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.11, 0.11, 0.11, 0.99))
-        : Qt.rgba(1, 1, 1, light ? 0.26 + glassAlpha * 0.30
-                                  : 0.10 + glassAlpha * 0.26)
+        : Qt.rgba(1, 1, 1, light ? 0.26 + _ga30 : 0.10 + _ga26)
     readonly property color chromeBase:
-        reduceTransparency || increaseContrast
+        _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
-        : Qt.rgba(1, 1, 1, light ? 0.14 + glassAlpha * 0.20
-                                  : 0.05 + glassAlpha * 0.18)
+        : Qt.rgba(1, 1, 1, light ? 0.14 + _ga20 : 0.05 + _ga18)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.15))
@@ -143,17 +152,13 @@ QtObject {
     // glass goes solid under it, so a translucent white card would
     // vanish on the solid light panel (was RT-only).
     readonly property color card: light
-        ? (reduceTransparency || increaseContrast
-                              ? Qt.rgba(0, 0, 0, 0.05)
-                              : Qt.rgba(1, 1, 1, 0.18 + glassAlpha * 0.20))
-        : Qt.rgba(1, 1, 1, reduceTransparency || increaseContrast ? 0.10
-                                              : 0.08 + glassAlpha * 0.20)
+        ? (_solid ? Qt.rgba(0, 0, 0, 0.05)
+                  : Qt.rgba(1, 1, 1, 0.18 + _ga20))
+        : Qt.rgba(1, 1, 1, _solid ? 0.10 : 0.08 + _ga20)
     readonly property color cardHover: light
-        ? (reduceTransparency || increaseContrast
-                              ? Qt.rgba(0, 0, 0, 0.09)
-                              : Qt.rgba(1, 1, 1, 0.40 + glassAlpha * 0.40))
-        : Qt.rgba(1, 1, 1, reduceTransparency || increaseContrast ? 0.16
-                                              : 0.14 + glassAlpha * 0.30)
+        ? (_solid ? Qt.rgba(0, 0, 0, 0.09)
+                  : Qt.rgba(1, 1, 1, 0.40 + _ga40))
+        : Qt.rgba(1, 1, 1, _solid ? 0.16 : 0.14 + _ga30)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))
         : light ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(1, 1, 1, 0.38)
@@ -305,14 +310,14 @@ QtObject {
     // directly on wallpaper. Only Reduce Transparency /
     // Increase Contrast restore a solid bar for legibility.
     readonly property color menuBarGlassBase:
-        reduceTransparency || increaseContrast
+        _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97)
                  : Qt.rgba(0.09, 0.09, 0.09, 0.97))
         : "transparent"
     // Wallpaper tint must never resurrect a strip over the
     // transparent bar; it only applies to the solid a11y bar.
     readonly property color menuBarGlass:
-        tintWithWallpaper && (reduceTransparency || increaseContrast)
+        tintWithWallpaper && _solid
         ? Qt.tint(menuBarGlassBase, Qt.rgba(tintColour.r, tintColour.g,
                                             tintColour.b, 0.15))
         : menuBarGlassBase
@@ -379,4 +384,37 @@ QtObject {
     readonly property int rectTrackTicks: reduceMotion ? 2 : 16
     readonly property int gutter: 10
     readonly property int panelMargin: 14
+    // Per-pill refraction rects under `root`: every glassPill
+    // item's transform-true geometry (opposite corners carry
+    // the entrance scale/translate; unscaled width put the
+    // mask offset for the whole spring). One iterative walk
+    // shared by CC/NC/Widgets/Banners -- each surface carried
+    // its own recursive closure, re-created per 33 ms tracking
+    // tick, re-reading item.children (a fresh list) per node,
+    // and descending into invisible subtrees whose pills it
+    // then published anyway. Invisible subtrees cannot show,
+    // so prune them; cap at the effect's 24 rects.
+    function glassRects(rootItem, radiusFallback) {
+        var out = []
+        var stack = [rootItem]
+        while (stack.length > 0) {
+            var item = stack.pop()
+            var kids = item.children
+            for (var i = kids.length - 1; i >= 0; --i) {
+                var c = kids[i]
+                if (!c.visible) continue
+                if (c.glassPill && c.width > 4) {
+                    var p = c.mapToItem(null, 0, 0)
+                    var q = c.mapToItem(null, c.width, c.height)
+                    out.push([p.x, p.y, q.x - p.x, q.y - p.y,
+                              (c.radius !== undefined
+                                   ? c.radius : radiusFallback)
+                              * (q.x - p.x) / c.width])
+                    if (out.length >= 24) return out
+                }
+                stack.push(c)
+            }
+        }
+        return out
+    }
 }

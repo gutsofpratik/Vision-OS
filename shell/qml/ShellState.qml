@@ -49,14 +49,13 @@ QtObject {
         var dir = swipeAccum > 0 ? 1 : -1
         swipeAccum = 0
         swipeCooldownUntil = now + 600
-        var open = [searchOpen, launcherOpen, controlCentreOpen,
-                    notificationsOpen, widgetsOpen,
-                    accessibilityOpen]
-        var at = -1
-        for (var i = 0; i < open.length; ++i)
-            if (open[i]) at = i
+        // No array alloc per wheel tick (trackpad momentum
+        // fires these in bursts).
+        var at = searchOpen ? 0 : launcherOpen ? 1
+            : controlCentreOpen ? 2 : notificationsOpen ? 3
+            : widgetsOpen ? 4 : accessibilityOpen ? 5 : -1
         if (at < 0) return
-        var next = (at + dir + open.length) % open.length
+        var next = (at + dir + 6) % 6
         closeOverlays()
         if (next === 0) searchOpen = true
         else if (next === 1) launcherOpen = true

@@ -53,27 +53,7 @@ Window {
     // (effect reads glass-rects-notifications.json, Clear study).
     function publishRects() {
         if (!win.open && !win.visible) return
-        var out = []
-        function walk(item) {
-            for (var i = 0; i < item.children.length; ++i) {
-                var c = item.children[i]
-                if (c.glassPill && c.visible && c.width > 4
-                        && out.length < 24) {
-                    // Opposite corner too: mapToItem carries the
-                    // entrance scale/translate, c.width does not
-                    // -- unscaled size put the mask 4% too large
-                    // and offset for the whole spring.
-                    var p = c.mapToItem(null, 0, 0)
-                    var q = c.mapToItem(null, c.width, c.height)
-                    out.push([p.x, p.y, q.x - p.x, q.y - p.y,
-                              (c.radius !== undefined ? c.radius
-                                                      : 22)
-                              * (q.x - p.x) / c.width])
-                }
-                walk(c)
-            }
-        }
-        walk(panel)
+        var out = Theme.glassRects(panel, 22)
         ShellPrefs.publishGlassRects("notifications", out, win.open)
     }
     property int rectTrackTicks: 0

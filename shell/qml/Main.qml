@@ -18,6 +18,14 @@ Item {
     // Shared personalisation (Settings writes ~/.config/GlassOS/
     // glass-ui.conf; ShellPrefs watches it): appearance, accent, glass
     // strength and a11y comfort apply to the shell live, no restart.
+    // Option whitelists as constants: applyShared rebuilt four
+    // array literals on every shared-store change.
+    readonly property var _iconStyles: ["Dark", "Clear", "Tinted"]
+    readonly property var _filterTypes:
+        ["Red/Green", "Green/Red", "Blue/Yellow"]
+    readonly property var _pointerColours: ["White", "Black"]
+    readonly property var _captionStyles:
+        ["Large text", "Classic", "Transparent background"]
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
         return v === true || v === "true" || v === 1 || v === "1"
@@ -25,9 +33,16 @@ Item {
     function applyShared() {
         Theme.light = ShellPrefs.appearanceLight()
         var accent = String(ShellPrefs.sharedGet("appearance/accent", ""))
-        if (accent !== "") Theme.accentBase = accent
+        // A corrupt/hand-edited accent assigned straight to the
+        // color property becomes black shell-wide; only accept
+        // a hex colour (what Settings writes).
+        if (/^#[0-9a-fA-F]{3,8}$/.test(accent))
+            Theme.accentBase = accent
         var alpha = Number(ShellPrefs.sharedGet("appearance/glassAlpha", 0.2))
-        if (alpha > 0) Theme.glassAlpha = Math.min(0.95, Math.max(0.1, alpha))
+        // NaN alpha: alpha > 0 is false, so the old value stuck
+        // forever; fall back to the Clear preset instead.
+        Theme.glassAlpha = isFinite(alpha) && alpha > 0
+            ? Math.min(0.95, Math.max(0.1, alpha)) : 0.2
         Theme.reduceMotion = asBool(
             ShellPrefs.sharedGet("a11y/reduceMotion", ""),
             ShellPrefs.getString("a11y/reduce-motion", "0") === "1")
@@ -46,8 +61,8 @@ Item {
             "a11y/a11y-display-reduce-flashing-lights", ""), false)
         var style = String(ShellPrefs.sharedGet(
             "customize/appearance-icon-widget-style", "Default"))
-        Theme.iconWidgetStyle = ["Dark", "Clear", "Tinted"]
-                .indexOf(style) >= 0 ? style : "Default"
+        Theme.iconWidgetStyle = root._iconStyles.indexOf(style) >= 0
+            ? style : "Default"
         Theme.tintWithWallpaper = asBool(ShellPrefs.sharedGet(
             "customize/appearance-tint-windows-with-wallpaper-colour",
             ""), true)
@@ -78,8 +93,8 @@ Item {
         // shell behind the feature toggle's back.
         var filterType = String(ShellPrefs.sharedGet(
             "a11y/a11y-display-filter-type", "Greyscale"))
-        Theme.colourFilterType = ["Red/Green", "Green/Red",
-                "Blue/Yellow"].indexOf(filterType) >= 0
+        Theme.colourFilterType =
+            root._filterTypes.indexOf(filterType) >= 0
             ? filterType : "Greyscale"
         colourFiltersOn = System.colourFiltersEnabled()
         var intensity = Number(ShellPrefs.sharedGet(
@@ -91,14 +106,15 @@ Item {
         // ring + dwell bar. Absent = Accent, the pre-row look.
         var pointer = String(ShellPrefs.sharedGet(
             "a11y/a11y-display-pointer-colour", "Accent"))
-        Theme.pointerColour = ["White", "Black"].indexOf(pointer) >= 0
+        Theme.pointerColour =
+            root._pointerColours.indexOf(pointer) >= 0
             ? pointer : "Accent"
         // Caption style (Accessibility > Captions): restyles the
         // banners that caption spoken announcements.
         var caption = String(ShellPrefs.sharedGet(
             "a11y/a11y-captions-caption-style", "Default"))
-        Theme.captionStyle = ["Large text", "Classic",
-                "Transparent background"].indexOf(caption) >= 0
+        Theme.captionStyle =
+            root._captionStyles.indexOf(caption) >= 0
             ? caption : "Default"
         // Swipe between pages (Mouse + Trackpad): horizontal
         // scrolling in an open shell panel switches panels

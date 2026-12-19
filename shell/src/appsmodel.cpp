@@ -3,6 +3,7 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
@@ -13,6 +14,11 @@
 #include <QUrl>
 #include <algorithm>
 #include <functional>
+#include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <cstring>
+#include <cstdio>
 #include <QDateTime>
 AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     reload();
@@ -159,7 +165,9 @@ bool AppsModel::reloadIfChanged(){
 }
 void AppsModel::reload(){
     beginResetModel(); m_apps.clear(); m_iconCache.clear(); m_byExec.clear();
-    m_dockDirty = true; m_entriesCache.clear(); m_entriesSort.clear();
+    m_dockDirty = true; m_dockPicksKey.clear();
+    m_dockRunning.clear(); m_dockCache.clear();
+    m_entriesCache.clear(); m_entriesSort.clear();
     m_entriesStampSize = -1; m_entriesStampMs = -1;
     m_fileIndex.clear(); m_fileIndexRoots.clear(); m_fileIndexBuiltMs = 0;
     m_fileSearchQuery.clear(); m_fileSearchMatches.clear();
@@ -181,6 +189,8 @@ void AppsModel::reload(){
                         +s.value(QStringLiteral("GenericName")).toString()).trimmed();
             a.categories=listValue(s.value(QStringLiteral("Categories")));
             a.terminal=s.value(QStringLiteral("Terminal")).toBool();
+            a.bin=a.exec.split(QLatin1Char(' ')).first()
+                        .section(QLatin1Char('/'), -1);
             a.desktopPath=QDir(d).filePath(f);
             a.addedMs=QFileInfo(a.desktopPath).lastModified()
                           .toMSecsSinceEpoch();
@@ -200,8 +210,7 @@ void AppsModel::reload(){
         QStringLiteral("glass-store"),QStringLiteral("glass-monitor")};
     for (const QString& bin : pinned)
         for (int i = 0; i < m_apps.size(); ++i)
-            if (m_apps[i].exec.split(QLatin1Char(' ')).first()
-                    .endsWith(bin)) {
+            if (m_apps[i].bin == bin) {
                 m_pinnedIndices.push_back(i);
                 break;
             }
@@ -294,18 +303,19 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
         mountsPath = QStringLiteral("/proc/mounts");
     const QFileInfo cfgInfo(GlassWallpaper::sharedConfigPath());
     const QFileInfo mntInfo(mountsPath);
-    const QString rootsCacheKey =
-        QString::number(cfgInfo.exists() ? cfgInfo.size() : -2)
-        + QLatin1Char('/')
-        + QString::number(cfgInfo.exists()
-              ? cfgInfo.lastModified().toMSecsSinceEpoch() : -2)
-        + QLatin1Char('|') + mountsPath + QLatin1Char('/')
-        + QString::number(mntInfo.exists() ? mntInfo.size() : -2)
-        + QLatin1Char('/')
-        + QString::number(mntInfo.exists()
-              ? mntInfo.lastModified().toMSecsSinceEpoch() : -2);
+    // Stamp fields compared directly: the joined QString key
+    // (four number conversions) was rebuilt per keystroke.
+    const qint64 cfgSize = cfgInfo.exists() ? cfgInfo.size() : -2;
+    const qint64 cfgMs = cfgInfo.exists()
+        ? cfgInfo.lastModified().toMSecsSinceEpoch() : -2;
+    const qint64 mntSize = mntInfo.exists() ? mntInfo.size() : -2;
+    const qint64 mntMs = mntInfo.exists()
+        ? mntInfo.lastModified().toMSecsSinceEpoch() : -2;
     QStringList roots;
-    if (rootsCacheKey == m_searchRootsKey && !m_searchRoots.isEmpty()) {
+    if (cfgSize == m_searchCfgSize && cfgMs == m_searchCfgMs
+            && mntSize == m_searchMntSize && mntMs == m_searchMntMs
+            && mountsPath == m_searchMountsPath
+            && !m_searchRoots.isEmpty()) {
         roots = m_searchRoots;
     } else {
     for(QStandardPaths::StandardLocation loc:{QStandardPaths::DocumentsLocation,
@@ -358,7 +368,10 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
         }
     }
     m_searchRoots = roots;
-    m_searchRootsKey = rootsCacheKey;
+    m_searchRootsJoined = roots.join(QLatin1Char('\n'));
+    m_searchCfgSize = cfgSize; m_searchCfgMs = cfgMs;
+    m_searchMntSize = mntSize; m_searchMntMs = mntMs;
+    m_searchMountsPath = mountsPath;
     }
     // Bounded filename index, cached for 15 s per root set.
     // The walk keeps the old contract exactly (depth <= 4,
@@ -368,7 +381,7 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
     // re-lowercasing every filename on every keystroke. A file
     // created mid-session appears within the TTL; filename
     // match only, no content indexing is claimed anywhere.
-    const QString rootsKey=roots.join(QLatin1Char('\n'));
+    const QString& rootsKey=m_searchRootsJoined;
     const qint64 now=QDateTime::currentMSecsSinceEpoch();
     if(m_fileIndexRoots!=rootsKey
             || now-m_fileIndexBuiltMs>=15000){
@@ -455,7 +468,9 @@ bool AppsModel::launchProgram(const QString& program,const QStringList& args) co
 bool AppsModel::launchExec(const QString& exec,bool terminal) {
     QString cmd=exec;
     // Strip freedesktop field codes (%f %F %u %U %i %c %k ...).
-    cmd.remove(QRegularExpression(QStringLiteral("%[fFuUdDnNickvm]")));
+    static const QRegularExpression fieldCodes(
+        QStringLiteral("%[fFuUdDnNickvm]"));
+    cmd.remove(fieldCodes);
     QStringList parts=QProcess::splitCommand(cmd.trimmed());
     if(parts.isEmpty()) return false;
     if(terminal){ parts.prepend(QStringLiteral("-e")); parts.prepend(QStringLiteral("konsole")); }
@@ -494,9 +509,12 @@ void AppsModel::refreshTrash(){
         if(QFileInfo(dir).isDir() && !m_trashWatcher.directories().contains(dir))
             m_trashWatcher.addPath(dir);
     int count=0;
-    if(QFileInfo(files).isDir())
-        count=int(QDir(files).entryList(QDir::AllEntries|QDir::Hidden
-                                        |QDir::NoDotAndDotDot).size());
+    if(QFileInfo(files).isDir()) {
+        // Count without materialising the name list.
+        QDirIterator it(files, QDir::AllEntries|QDir::Hidden
+                                   |QDir::NoDotAndDotDot);
+        while(it.hasNext()) { it.next(); ++count; }
+    }
     if(count!=m_trashCount){ m_trashCount=count; emit trashChanged(); }
 }
 bool AppsModel::openTrash() const {
@@ -562,32 +580,53 @@ static QSet<QString> runningComms(const QSet<QString>& wanted){
     // never match verbatim: every 3 s Dock tick scanned all of
     // /proc and still showed no running dot for long-named apps.
     // Match on the truncated form, report the full bin name.
-    QHash<QString,QString> byComm;
+    // POSIX readdir/open/read: the QDir entryList + QFile +
+    // QString per pid allocated for every process on the box
+    // on every tick, wanted or not.
+    QHash<QByteArray,QString> byComm;
     for (const QString& bin : wanted)
-        byComm.insert(bin.left(15), bin);
-    for(const QString& d: QDir(QStringLiteral("/proc")).entryList(
-            QDir::Dirs|QDir::NoDotAndDotDot,QDir::NoSort)){
-        bool ok=false; d.toInt(&ok); if(!ok) continue;
-        QFile f(QStringLiteral("/proc/")+d+QStringLiteral("/comm"));
-        if(f.open(QIODevice::ReadOnly)){
-            const QString comm=QString::fromUtf8(f.readLine()).trimmed();
-            const auto it=byComm.constFind(comm);
-            if (it!=byComm.constEnd()) {
-                out.insert(it.value());
-                if (out.size() == wanted.size()) break;
-            }
+        byComm.insert(bin.left(15).toUtf8(), bin);
+    DIR* proc = ::opendir("/proc");
+    if (!proc) return out;
+    char path[64];
+    char buf[32];
+    while (const dirent* e = ::readdir(proc)) {
+        const char* name = e->d_name;
+        if (name[0] < '0' || name[0] > '9') continue;
+        bool numeric = true;
+        for (const char* c = name + 1; *c; ++c)
+            if (*c < '0' || *c > '9') { numeric = false; break; }
+        if (!numeric) continue;
+        const int len = std::snprintf(path, sizeof(path),
+                                      "/proc/%s/comm", name);
+        if (len < 0 || len >= int(sizeof(path))) continue;
+        const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) continue;
+        const ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+        ::close(fd);
+        if (n <= 0) continue;
+        ssize_t end = n;
+        while (end > 0 && (buf[end - 1] == '\n'
+                           || buf[end - 1] == ' '
+                           || buf[end - 1] == '\t'
+                           || buf[end - 1] == '\r'))
+            --end;
+        const auto it = byComm.constFind(
+            QByteArray(buf, int(end)));
+        if (it != byComm.constEnd()) {
+            out.insert(it.value());
+            if (out.size() == wanted.size()) break;
         }
     }
+    ::closedir(proc);
     return out;
 }
 namespace {
-QString dockFileStamp(const QString& path){
+DockFileStamp dockFileStamp(const QString& path){
     const QFileInfo fi(path);
-    if(!fi.exists()) return QStringLiteral("missing");
-    return QString::number(fi.size())+QLatin1Char('/')
-        +QString::number(fi.lastModified().toMSecsSinceEpoch())
-        +QLatin1Char('/')
-        +QString::number(fi.birthTime().toMSecsSinceEpoch());
+    if(!fi.exists()) return {};
+    return {fi.size(), fi.lastModified().toMSecsSinceEpoch(),
+            fi.birthTime().toMSecsSinceEpoch()};
 }
 } // namespace
 void AppsModel::refreshRunning(){
@@ -599,11 +638,13 @@ QVariantList AppsModel::dock() const {
     // Pref/recent changes invalidate the cache by file stamp,
     // so a Settings toggle applies without a timer forcing a
     // full rebuild (and dock() stays honest when called direct).
-    const QString prefStamp=dockFileStamp(
+    const DockFileStamp prefStamp=dockFileStamp(
         GlassWallpaper::sharedConfigPath());
-    const QString recentStamp=dockFileStamp(QSettings().fileName());
-    if(prefStamp!=m_dockPrefStamp
-            || recentStamp!=m_dockRecentStamp)
+    if(m_dockSettingsFile.isEmpty())
+        m_dockSettingsFile=QSettings().fileName();
+    const DockFileStamp recentStamp=dockFileStamp(m_dockSettingsFile);
+    if(!(prefStamp==m_dockPrefStamp)
+            || !(recentStamp==m_dockRecentStamp))
         m_dockDirty=true;
     if (!m_dockDirty) return m_dockCache;
     // Pinned Dock: first-party Glass apps in macOS-like order,
@@ -612,12 +653,11 @@ QVariantList AppsModel::dock() const {
     QVector<Pick> picks; QSet<QString> wanted; QSet<QString> pinnedExecs;
     for (int i : m_pinnedIndices) {
         const AppEntry& a = m_apps[i];
-        const QString bin = a.exec.split(QLatin1Char(' ')).first()
-                                .section(QLatin1Char('/'), -1);
+        const QString& bin = a.bin;
         pinnedExecs.insert(a.exec);
         picks.push_back({&a, bin, false}); wanted.insert(bin);
     }
-    if(prefStamp!=m_dockPrefStamp){
+    if(!(prefStamp==m_dockPrefStamp)){
         m_dockPrefStamp=prefStamp;
         const QVariant pref = GlassWallpaper::sharedGet(
             QStringLiteral(
@@ -627,7 +667,7 @@ QVariantList AppsModel::dock() const {
             || pref.toString() == QLatin1String("true")
             || pref.toString() == QLatin1String("1");
     }
-    if(recentStamp!=m_dockRecentStamp){
+    if(!(recentStamp==m_dockRecentStamp)){
         m_dockRecentStamp=recentStamp;
         m_dockRecentExecs=QSettings().value(
             QStringLiteral("dock/recentExecs")).toStringList();
@@ -640,13 +680,29 @@ QVariantList AppsModel::dock() const {
             const auto it = m_byExec.constFind(exec);
             if (it == m_byExec.constEnd()) continue;
             const AppEntry& a = m_apps[it.value()];
-            const QString bin = a.exec.split(QLatin1Char(' '))
-                                    .first().section(QLatin1Char('/'), -1);
-            picks.push_back({&a, bin, true}); wanted.insert(bin);
+            picks.push_back({&a, a.bin, true});
+            wanted.insert(a.bin);
             ++added;
         }
     }
     const QSet<QString> running = runningComms(wanted);
+    // The 3 s tick rebuilds this list even when nothing
+    // changed: same picks (exec + recent flag, in order) and
+    // same running set = the cached list is already exact,
+    // so skip the QVariantMap allocations entirely.
+    QStringList picksKey;
+    picksKey.reserve(picks.size());
+    for (const Pick& p : picks)
+        picksKey << p.app->exec
+                     + (p.recent ? QStringLiteral("\x01r")
+                                 : QString());
+    if (picksKey == m_dockPicksKey && running == m_dockRunning
+            && !m_dockCache.isEmpty()) {
+        m_dockDirty = false;
+        return m_dockCache;
+    }
+    m_dockPicksKey = picksKey;
+    m_dockRunning = running;
     QVariantList out; out.reserve(picks.size());
     for (const Pick& p : picks)
         out.push_back(QVariantMap{{QStringLiteral("name"),p.app->name},

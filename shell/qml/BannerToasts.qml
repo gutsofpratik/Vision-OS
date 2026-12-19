@@ -54,9 +54,10 @@ Window {
                 bannerModel.remove(i)
         for (i = 0; i < incoming.length; ++i) {
             var json = JSON.stringify(incoming[i])
-            if (i < bannerModel.count
-                    && bannerModel.get(i).bannerId === incoming[i].id) {
-                if (bannerModel.get(i).bannerJson !== json)
+            var existing = i < bannerModel.count
+                ? bannerModel.get(i) : null
+            if (existing && existing.bannerId === incoming[i].id) {
+                if (existing.bannerJson !== json)
                     bannerModel.setProperty(i, "bannerJson", json)
             } else {
                 // Moved within the stack or brand new: insert here;
@@ -90,22 +91,7 @@ Window {
     // (effect reads glass-rects-banners.json, Clear study).
     function publishRects() {
         if (!toastList) return // signal can precede delegate creation
-        var out = []
-        function walk(item) {
-            for (var i = 0; i < item.children.length; ++i) {
-                var c = item.children[i]
-                if (c.glassPill && c.visible && c.width > 4
-                        && out.length < 24) {
-                    var p = c.mapToItem(null, 0, 0)
-                    var q = c.mapToItem(null, c.width, c.height)
-                    out.push([p.x, p.y, q.x - p.x, q.y - p.y,
-                              (c.radius !== undefined ? c.radius : 22)
-                              * (q.x - p.x) / c.width])
-                }
-                walk(c)
-            }
-        }
-        walk(toastList)
+        var out = Theme.glassRects(toastList, 22)
         ShellPrefs.publishGlassRects("banners", out,
                                      Notifications.banners.length > 0)
     }

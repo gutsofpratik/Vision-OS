@@ -70,21 +70,7 @@ Window {
     // glass-rects-controlcentre.json). Walk visible glassPill items.
     function publishPills() {
         if (!win.open && !win.visible) return
-        var out = []
-        function walk(item) {
-            for (var i = 0; i < item.children.length; ++i) {
-                var c = item.children[i]
-                if (c.glassPill && c.visible && c.width > 4) {
-                    var p = c.mapToItem(null, 0, 0)
-                    var q = c.mapToItem(null, c.width, c.height)
-                    out.push([p.x, p.y, q.x - p.x, q.y - p.y,
-                              (c.radius !== undefined ? c.radius : 20)
-                              * (q.x - p.x) / c.width])
-                }
-                walk(c)
-            }
-        }
-        walk(panel)
+        var out = Theme.glassRects(panel, 20)
         ShellPrefs.publishGlassRects("controlcentre", out, win.open)
     }
     property int rectTrackTicks: 0

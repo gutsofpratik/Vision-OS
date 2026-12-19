@@ -41,6 +41,12 @@ Item {
         : 0
     readonly property int percent: bar.maxY > 0
         ? Math.round(100 * bar.target.contentY / bar.maxY) : 0
+    // Thumb travel + inverse range cached: thumb y divided by
+    // maxY on every scroll frame.
+    readonly property real travel: Math.max(0, bar.height
+        - (bar.target ? Math.max(36, bar.height * bar.target.height
+            / Math.max(1, bar.target.contentHeight)) : 36))
+    readonly property real invMaxY: bar.maxY > 0 ? 1 / bar.maxY : 0
     Accessible.description: bar.scrollable
         ? qsTr("%1 percent scrolled").arg(bar.percent) : ""
     Accessible.onIncreaseAction: if (bar.target)
@@ -64,9 +70,8 @@ Item {
         height: bar.target
             ? Math.max(36, bar.height * bar.target.height
                        / Math.max(1, bar.target.contentHeight)) : 36
-        y: bar.maxY > 0
-            ? (bar.height - height) * bar.target.contentY
-              / bar.maxY : 0
+        y: bar.target ? bar.travel * bar.target.contentY
+                        * bar.invMaxY : 0
     }
     MouseArea {
         id: barArea

@@ -60,6 +60,7 @@ Window {
     // field, clock is the hero.
     property string saverStyle: "Photos"
     property bool showSaverClock: true
+    property bool clock24: true
     function lockPref(key, fallback) {
         var v = ShellPrefs.sharedGet("customize/" + key, "")
         return v === undefined || v === null || v === "" ? fallback : v
@@ -69,16 +70,13 @@ Window {
             "lock-screen-clock-appearance", "Glass"))
         win.showNamePhoto = String(win.lockPref(
             "lock-screen-show-user-name-and-photo", "Name and photo"))
-        win.showLockMessage = win.lockPref(
-            "lock-screen-show-a-message-when-locked", false) === true
-            || win.lockPref("lock-screen-show-a-message-when-locked",
-                            false) === "true"
+        var slm = win.lockPref(
+            "lock-screen-show-a-message-when-locked", false)
+        win.showLockMessage = slm === true || slm === "true"
         win.lockMessage = String(win.lockPref(
             "lock-screen-lock-message", "")).trim()
-        win.showHints = win.lockPref(
-            "lock-screen-show-password-hints", false) === true
-            || win.lockPref("lock-screen-show-password-hints",
-                            false) === "true"
+        var sh = win.lockPref("lock-screen-show-password-hints", false)
+        win.showHints = sh === true || sh === "true"
         var pw = win.lockPref(
             "lock-screen-show-the-sleep-restart-and-shut-down-buttons",
             true)
@@ -91,6 +89,10 @@ Window {
         var sc = win.lockPref(
             "screensaver-show-clock-on-screen-saver", true)
         win.showSaverClock = sc === true || sc === "true"
+        // Cached for the minute tick: it re-read the shared
+        // store every minute all night for one boolean.
+        var c24 = win.lockPref("datetime-24-hour-time", true)
+        win.clock24 = !(c24 === false || c24 === "false")
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
@@ -502,10 +504,8 @@ Window {
                font.pixelSize: Theme.callout; font.weight: Font.Medium }
         function tick() { var n = new Date()
             date.text = Qt.formatDateTime(n, "ddd, MMM d")
-            var pref24 = win.lockPref("datetime-24-hour-time", true)
             time.text = Qt.formatDateTime(n,
-                (pref24 === false || pref24 === "false")
-                    ? "h:mm" : "HH:mm") }
+                win.clock24 ? "HH:mm" : "h:mm") }
         Component.onCompleted: { tick(); clockIn.restart() }
         // Minute-aligned: the lock clock shows HH:mm, so wake on
         // the boundary instead of polling every 10 s all night.

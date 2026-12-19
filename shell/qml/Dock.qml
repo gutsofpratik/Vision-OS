@@ -125,14 +125,20 @@ Window {
         if (v === undefined || v === null || v === "") return fallback
         return v === true || v === "true" || v === 1 || v === "1"
     }
+    // Finite clamp: Math.min/max pass NaN through, and a
+    // corrupt size/magnification/pressure pref poisoned
+    // iconSize (whole Dock geometry NaN) until fixed by hand.
+    function clamp01(v, fallback) {
+        var n = Number(v)
+        return isFinite(n) ? Math.min(1, Math.max(0, n)) : fallback
+    }
     function refreshPrefs() {
-        var size = Number(ShellPrefs.sharedGet(
-            "customize/desktop-dock-size", 0.5))
-        win.iconSize = 36 + 20 * Math.min(1, Math.max(0, size))
+        win.iconSize = 36 + 20 * win.clamp01(ShellPrefs.sharedGet(
+            "customize/desktop-dock-size", 0.5), 0.5)
         win.magnify = win.asBool(ShellPrefs.sharedGet(
             "customize/desktop-dock-magnification", ""), true)
-        win.magAmount = Math.min(1, Math.max(0, Number(ShellPrefs.sharedGet(
-            "customize/desktop-dock-magnification-amount", 0.5))))
+        win.magAmount = win.clamp01(ShellPrefs.sharedGet(
+            "customize/desktop-dock-magnification-amount", 0.5), 0.5)
         win.autoHide = win.asBool(ShellPrefs.sharedGet(
             "customize/desktop-dock-automatically-hide-and-show-the-dock",
             ""), false)
@@ -161,9 +167,8 @@ Window {
         win.forceClick = win.asBool(ShellPrefs.sharedGet(
             "customize/trackpad-force-click-and-haptic-feedback",
             ""), true)
-        win.clickPressure = Math.min(1, Math.max(0, Number(
-            ShellPrefs.sharedGet(
-                "customize/trackpad-click-pressure", 0.5))))
+        win.clickPressure = win.clamp01(ShellPrefs.sharedGet(
+            "customize/trackpad-click-pressure", 0.5), 0.5)
         // Recent-apps membership is read in Apps.dock(); re-read it
         // when the shared store changes (toggle flips live).
         Apps.refreshRunning()
@@ -289,7 +294,7 @@ Window {
             var i = (start + step + items.length) % items.length
             var it = items[i]
             if (it.enabled === false || !it.label) continue
-            if (it.label.toLowerCase().indexOf(needle) === 0) {
+            if ((it.labelLower || "").indexOf(needle) === 0) {
                 win.contextHighlight = i
                 return
             }
@@ -300,6 +305,14 @@ Window {
             : Apps.trashCount + (Apps.trashCount === 1 ? " item" : " items")
     }
     function rebuildContext() {
+        win.rebuildContextItems()
+        // Cache lowercase labels once per rebuild: type-ahead
+        // lowercased every row label on every keystroke.
+        for (var i = 0; i < win.contextItems.length; ++i)
+            win.contextItems[i].labelLower =
+                (win.contextItems[i].label || "").toLowerCase()
+    }
+    function rebuildContextItems() {
         if (win.contextKind === "trash") {
             win.contextItems = [
                 { label: "Open", action: "open" },
@@ -386,9 +399,13 @@ Window {
     // Finder/Files. Synthetic shell entry, not an installed app:
     // MacTahoe app icon (view-app-grid via org.glassos.Launchpad
     // alias), click/dwell/Accessible toggles the Launcher.
+    // running is NOT baked in: it flipped with the Launcher,
+    // recreating this object, the entries array and therefore
+    // every Dock delegate (icons re-decoded) on each toggle.
+    // The delegate derives it live from ShellState instead.
     readonly property var launchpadEntry: ({
         name: "Apps", exec: "glass-launcher",
-        running: ShellState.launcherOpen, recent: false,
+        running: false, recent: false,
         icon: win.qaIconDir !== "" && Apps.dock.length === 0
             ? win.qaIconDir + "/apps/scalable/view-app-grid.svg"
             : Apps.resolveIconName("org.glassos.Launchpad") })
@@ -624,9 +641,13 @@ Window {
             // Plate coords along the plate, same space as
             // cellCentre()/stackCentre(): adding the plate offset
             // shifted the magnification peak 4px along.
-            onPointChanged: win.pointerX = win.vertical
-                                           ? point.position.y
-                                           : point.position.x
+            onPointChanged: {
+                // Quantise to half px: sub-pixel pointer jitter
+                // re-ran scaleFor/shiftFor for every cell.
+                var v = Math.round((win.vertical
+                    ? point.position.y : point.position.x) * 2) / 2
+                if (v !== win.pointerX) win.pointerX = v
+            }
             onHoveredChanged: { if (hovered) win.revealed = true
                                 else { win.pointerX = -9999
                                        win.hoverLabel = ""
@@ -650,12 +671,16 @@ Window {
                     Accessible.name: cell.modelData.name
                         + (cell.modelData.recent === true
                            ? qsTr(", recent") : "")
-                    Accessible.description: cell.modelData.running === true
+                    readonly property bool runningNow:
+                        cell.modelData.exec === "glass-launcher"
+                            ? ShellState.launcherOpen
+                            : cell.modelData.running === true
+                    Accessible.description: cell.runningNow
                         ? qsTr("Running. Press to open.")
                         : qsTr("Not running. Press to open.")
                     Accessible.onPressAction: win.activateEntry(
                         cell.modelData.name, cell.modelData.exec,
-                        cell.modelData.running === true)
+                        cell.runningNow)
                     // Separator before the recent-apps group,
                     // across the plate at the group's first cell.
                     Rectangle {
@@ -721,25 +746,27 @@ Window {
                         readonly property bool bouncing:
                             win.animateOpening
                             && win.launchingName === cell.modelData.name
-                            && cell.modelData.running !== true
+                            && !cell.runningNow
                             && !Theme.reduceMotion
                         onBouncingChanged: if (!bouncing) bounce.y = 0
-                        SequentialAnimation {
-                            running: cell.bouncing
+                        Loader { active: cell.bouncing
+                            sourceComponent: SequentialAnimation {
+                            running: true
                             loops: Animation.Infinite
                             NumberAnimation { target: bounce; property: "y"
                                 to: -win.iconSize * 0.55; duration: Theme.dockBounceUpMs
                                 easing.type: Easing.OutQuad }
                             NumberAnimation { target: bounce; property: "y"
                                 to: 0; duration: Theme.dockBounceDownMs
-                                easing.type: Easing.OutBounce } }
+                                easing.type: Easing.OutBounce } } }
                         Behavior on scale { enabled: !Theme.reduceMotion
                             SpringAnimation {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         Text { anchors.centerIn: parent
-                               text: cell.modelData.name.charAt(0)
                                visible: iconImg.status === Image.Error || !cell.modelData.icon
+                               text: visible
+                                   ? cell.modelData.name.charAt(0) : ""
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.dockLetterSize; font.bold: true }
                         Image { id: iconImg; anchors.centerIn: parent
@@ -763,7 +790,7 @@ Window {
                                 win.forceClicked = true
                                 win.openContext(cell.modelData.name,
                                     cell.modelData.exec || "",
-                                    cell.modelData.running === true,
+                                    cell.runningNow,
                                     win.cellCentre(cell.index)
                                     + (win.vertical ? plate.y
                                                     : plate.x),
@@ -780,8 +807,7 @@ Window {
                                     + (win.vertical ? plate.y : plate.x)
                                 var dwellName = cell.modelData.name
                                 var dwellExec = cell.modelData.exec
-                                var dwellRunning =
-                                    cell.modelData.running === true
+                                var dwellRunning = cell.runningNow
                                 win.dwellStart(
                                     "app:" + dwellName,
                                     mouseX, mouseY, function() {
@@ -806,7 +832,7 @@ Window {
                                 if (mouse.button === Qt.RightButton)
                                     win.openContext(cell.modelData.name,
                                         cell.modelData.exec || "",
-                                        cell.modelData.running === true,
+                                        cell.runningNow,
                                         win.cellCentre(cell.index)
                                         + (win.vertical ? plate.y
                                                         : plate.x),
@@ -814,7 +840,7 @@ Window {
                                 else win.activateEntry(
                                     cell.modelData.name,
                                     cell.modelData.exec,
-                                    cell.modelData.running === true) } }
+                                    cell.runningNow) } }
                     }
                     // Running dot: fixed size/place, never magnified.
                     Rectangle {
@@ -834,8 +860,7 @@ Window {
                         y: win.vertical
                            ? (parent.height - height) / 2
                            : parent.height + 1
-                        visible: win.indicators
-                                 && cell.modelData.running === true }
+                        visible: win.indicators && cell.runningNow }
                     // Dwell pause filling under the icon.
                     // Loader-built only on the dwell target cell:
                     // every other cell carried the rectangle and

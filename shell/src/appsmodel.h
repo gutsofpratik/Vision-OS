@@ -3,9 +3,15 @@
 #include <QtQml/qqmlregistration.h>
 #include <QFileSystemWatcher>
 #include <QHash>
+#include <QSet>
 #include <QVector>
 #include <QVariantList>
+// Integer file stamp (size/mtime/birth), compared field-wise
+// instead of building a stamp QString per dock() call.
+struct DockFileStamp { qint64 size=-1, mtime=-1, birth=-1;
+    bool operator==(const DockFileStamp&) const = default; };
 struct AppEntry { QString name, exec, icon, comment, keywords, categories;
+                  QString bin; // exec basename, resolved at scan
                   QString desktopPath; qint64 addedMs = 0;
                   bool terminal=false; };
 // Scans XDG .desktop files; real installed apps only, nothing seeded.
@@ -102,10 +108,13 @@ private:
     QVector<int> m_pinnedIndices;     // resolved once per scan
     mutable QVariantList m_dockCache;
     mutable bool m_dockDirty = true;
-    mutable QString m_dockPrefStamp;
+    mutable DockFileStamp m_dockPrefStamp;
     mutable bool m_dockShowRecent = true;
-    mutable QString m_dockRecentStamp;
+    mutable DockFileStamp m_dockRecentStamp;
+    mutable QString m_dockSettingsFile;
     mutable QStringList m_dockRecentExecs;
+    mutable QStringList m_dockPicksKey;
+    mutable QSet<QString> m_dockRunning;
     mutable QVariantList m_entriesCache;
     mutable QString m_entriesSort;
     // Pref stamp as a (size, mtime) pair: entries() runs on
@@ -119,7 +128,10 @@ private:
     // pref read, and -- pref on -- a full mounts parse) on
     // every Search keystroke was the file search's fixed cost.
     mutable QStringList m_searchRoots;
-    mutable QString m_searchRootsKey;
+    mutable QString m_searchRootsJoined;
+    mutable qint64 m_searchCfgSize = -1, m_searchCfgMs = -1;
+    mutable qint64 m_searchMntSize = -1, m_searchMntMs = -1;
+    mutable QString m_searchMountsPath;
     // Incremental narrowing: typing extends the query, so the
     // previous match set (all matches, not just the shown
     // limit) is the candidate pool for the next keystroke

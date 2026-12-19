@@ -60,7 +60,7 @@ public:
             m_markerKnown = true;       // cleared: known-empty
             m_centreMarkerKnown = true;
         }
-        const QString path = GlassWallpaper::sharedConfigPath();
+        const QString& path = sharedPath();
         // Watch the directory too: QSettings may replace the file
         // (temp + rename), which drops a file-only watch, and the file
         // may not exist until Settings first writes it.
@@ -80,7 +80,7 @@ public:
             // decode). Only a real glass-ui.conf change is a
             // prefs change; duplicate watcher events for one write
             // collapse the same way.
-            const QString stamp = fileStamp(path);
+            const FileStamp stamp = fileStamp(path);
             if (stamp == m_sharedStamp) return;
             m_sharedStamp = stamp;
             emit sharedPrefsChanged();
@@ -89,33 +89,50 @@ public:
         connect(&m_watcher, &QFileSystemWatcher::directoryChanged,
                 this, poke);
     }
-    // size/mtime/metadata-change fingerprint; "missing" when absent.
-    static QString fileStamp(const QString& path) {
+    // size/mtime/metadata-change fingerprint as plain integers:
+    // the QString form (three number conversions + concats) was
+    // rebuilt on every sharedGet/getString -- dozens per
+    // applyShared -- just to compare against the last one.
+    struct FileStamp {
+        qint64 size = -1, mtime = -1, ctime = -1;
+        bool operator==(const FileStamp&) const = default;
+    };
+    static FileStamp fileStamp(const QString& path) {
         const QFileInfo fi(path);
-        if (!fi.exists()) return QStringLiteral("missing");
-        return QString::number(fi.size()) + QLatin1Char('/')
-            + QString::number(fi.lastModified().toMSecsSinceEpoch())
-            + QLatin1Char('/')
-            + QString::number(
-                  fi.metadataChangeTime().toMSecsSinceEpoch());
+        if (!fi.exists()) return {};
+        return {fi.size(), fi.lastModified().toMSecsSinceEpoch(),
+                fi.metadataChangeTime().toMSecsSinceEpoch()};
+    }
+    // Shared-store path is process-constant; resolving it
+    // allocated on every sharedGet.
+    static const QString& sharedPath() {
+        static const QString path =
+            GlassWallpaper::sharedConfigPath();
+        return path;
     }
     Q_INVOKABLE QString getString(const QString& key, const QString& fallback) const {
         // One cached QSettings, re-synced only when the file stamp
         // moves: a fresh QSettings per call re-parses the whole
         // store, and refreshPrefs paths call this in bunches.
-        if (!m_localSettings) m_localSettings = new QSettings();
-        const QString stamp = fileStamp(m_localSettings->fileName());
-        if (stamp != m_localStamp) {
+        if (!m_localSettings) {
+            m_localSettings = new QSettings();
+            m_localFile = m_localSettings->fileName();
+        }
+        const FileStamp stamp = fileStamp(m_localFile);
+        if (!(stamp == m_localStamp)) {
             m_localSettings->sync();
             m_localStamp = stamp;
         }
         return m_localSettings->value(key, fallback).toString();
     }
     Q_INVOKABLE void setString(const QString& key, const QString& value) {
-        if (!m_localSettings) m_localSettings = new QSettings();
+        if (!m_localSettings) {
+            m_localSettings = new QSettings();
+            m_localFile = m_localSettings->fileName();
+        }
         m_localSettings->setValue(key, value);
         m_localSettings->sync();
-        m_localStamp = fileStamp(m_localSettings->fileName());
+        m_localStamp = fileStamp(m_localFile);
     }
     // Per-pill refraction rects for the KWin glass effect: CC/Search
     // publish their pill/card rects (window-local logical px
@@ -130,12 +147,24 @@ public:
     Q_INVOKABLE void publishGlassRects(const QString& surface,
                                        const QVariantList& rects,
                                        bool claimIdentity = true) {
-        QString name;
+        // Fast path: every real caller passes a clean literal;
+        // only rebuild (allocating) when a character actually
+        // needs stripping. Tracking publishes run every 33 ms.
+        QString name = surface;
         for (QChar c : surface)
-            if (c.isLetterOrNumber() || c == QLatin1Char('-')) name += c;
+            if (!c.isLetterOrNumber() && c != QLatin1Char('-')) {
+                name.clear();
+                for (QChar d : surface)
+                    if (d.isLetterOrNumber()
+                        || d == QLatin1Char('-')) name += d;
+                break;
+            }
         if (name.isEmpty()) return;
-        const QString dir = QStandardPaths::writableLocation(
-            QStandardPaths::ConfigLocation) + QStringLiteral("/GlassOS");
+        if (m_rectDir.isEmpty())
+            m_rectDir = QStandardPaths::writableLocation(
+                QStandardPaths::ConfigLocation)
+                + QStringLiteral("/GlassOS");
+        const QString& dir = m_rectDir;
         // Rect publishes happen on every overlay open/close/resize;
         // mkpath stats every path component each time. Ensure once.
         if (!m_rectDirReady) { QDir().mkpath(dir); m_rectDirReady = true; }
@@ -179,8 +208,10 @@ public:
             QStringLiteral("accessibility"),
             QStringLiteral("banners")};
         if (overlays.contains(name)) {
-            const QString marker = dir
-                + QStringLiteral("/glass-active-overlay.txt");
+            if (m_overlayMarker.isEmpty())
+                m_overlayMarker = dir
+                    + QStringLiteral("/glass-active-overlay.txt");
+            const QString& marker = m_overlayMarker;
             // The shell is the marker's only writer (the effect
             // only reads it), so cache the current value instead
             // of opening+reading the file on every publish. First
@@ -214,8 +245,10 @@ public:
         static const QStringList centred{
             QStringLiteral("search"), QStringLiteral("launcher")};
         if (centred.contains(name)) {
-            const QString marker = dir
-                + QStringLiteral("/glass-active-centre.txt");
+            if (m_centreMarker.isEmpty())
+                m_centreMarker = dir
+                    + QStringLiteral("/glass-active-centre.txt");
+            const QString& marker = m_centreMarker;
             // Same only-writer cache as the overlay marker: this
             // used to open+read the file on every publish while
             // the overlay path beside it was already cached.
@@ -276,10 +309,28 @@ public:
                                       : qMin(2.0, 1.0 + (a - 0.2) * 2.4);
         const QString root = qEnvironmentVariable(
             "GLASS_SHELL_CONFIG_ROOT");
-        const QString path = (root.isEmpty()
-            ? QStandardPaths::writableLocation(
-                  QStandardPaths::ConfigLocation) : root)
-            + QStringLiteral("/kwinrc");
+        if (root != m_glassRoot || m_glassPath.isEmpty()) {
+            m_glassRoot = root;
+            m_glassPath = (root.isEmpty()
+                ? QStandardPaths::writableLocation(
+                      QStandardPaths::ConfigLocation) : root)
+                + QStringLiteral("/kwinrc");
+            m_lastGlassStamp = {};
+            m_lastGlassAlpha = -1;
+        }
+        const QString& path = m_glassPath;
+        // applyShared calls this on every prefs change, most of
+        // which do not touch glass at all. Same inputs + kwinrc
+        // untouched since we last verified it = nothing to
+        // build, read, parse or write. (Compared as fields:
+        // building the want-map + scale string just to compare
+        // was the fixed cost of every prefs change.)
+        if (a == m_lastGlassAlpha
+            && reduceTransparency == m_lastGlassRt
+            && increaseContrast == m_lastGlassIc
+            && darkAppearance == m_lastGlassDark
+            && fileStamp(path) == m_lastGlassStamp)
+            return;
         const QMap<QString, QString> want{
             {QStringLiteral("TintScale"),
              QString::number(scale, 'f', 3)},
@@ -297,14 +348,6 @@ public:
             {QStringLiteral("DarkAppearance"),
              darkAppearance ? QStringLiteral("true")
                             : QStringLiteral("false")}};
-        // applyShared calls this on every prefs change, most of
-        // which do not touch glass at all. Same want + kwinrc
-        // untouched since we last verified it = nothing to read,
-        // parse or write. An external kwinrc edit moves the
-        // stamp and falls through to the full check below.
-        if (want == m_lastGlassWant
-            && fileStamp(path) == m_lastGlassStamp)
-            return;
         QStringList lines;
         QFile in(path);
         if (in.open(QIODevice::ReadOnly | QIODevice::Text))
@@ -329,7 +372,10 @@ public:
         for (auto it = want.cbegin(); it != want.cend(); ++it)
             if (have.value(it.key()) != it.value()) same = false;
         if (same) {
-            m_lastGlassWant = want;
+            m_lastGlassAlpha = a;
+            m_lastGlassRt = reduceTransparency;
+            m_lastGlassIc = increaseContrast;
+            m_lastGlassDark = darkAppearance;
             m_lastGlassStamp = fileStamp(path);
             return;
         }
@@ -377,7 +423,10 @@ public:
         if (!lines.isEmpty() && !lines.last().isEmpty())
             out.write("\n");
         if (!out.commit()) return;
-        m_lastGlassWant = want;
+        m_lastGlassAlpha = a;
+        m_lastGlassRt = reduceTransparency;
+        m_lastGlassIc = increaseContrast;
+        m_lastGlassDark = darkAppearance;
         m_lastGlassStamp = fileStamp(path);
         QProcess proc;
         proc.setProgram(QStringLiteral("busctl"));
@@ -400,9 +449,8 @@ public:
         if (!m_sharedSettings)
             m_sharedSettings = new QSettings(
                 QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
-        const QString stamp = fileStamp(
-            GlassWallpaper::sharedConfigPath());
-        if (stamp != m_sharedReadStamp) {
+        const FileStamp stamp = fileStamp(sharedPath());
+        if (!(stamp == m_sharedReadStamp)) {
             m_sharedSettings->sync();
             m_sharedReadStamp = stamp;
         }
@@ -413,7 +461,7 @@ public:
         // Force the next sharedGet to re-sync even before the
         // watcher poke lands. m_sharedStamp is left alone so the
         // poke still emits sharedPrefsChanged as before.
-        m_sharedReadStamp.clear();
+        m_sharedReadStamp = {-2, -2, -2};
     }
     // Configured keyboard layouts for the menu-bar input menu
     // (Settings > Keyboard > Show input menu in menu bar):
@@ -421,12 +469,14 @@ public:
     // with the KCM-written [Layout] section as fallback. Empty =
     // system default only; the live KWin layout is not claimed.
     Q_INVOKABLE QString inputLayouts() const {
-        const QString path = QStandardPaths::writableLocation(
-            QStandardPaths::ConfigLocation)
-            + QStringLiteral("/kcminputrc");
+        if (m_layoutsPath.isEmpty())
+            m_layoutsPath = QStandardPaths::writableLocation(
+                QStandardPaths::ConfigLocation)
+                + QStringLiteral("/kcminputrc");
+        const QString& path = m_layoutsPath;
         // Menu-bar refreshPrefs asks on every prefs change; the
         // file changes only when layouts are reconfigured.
-        const QString stamp = fileStamp(path);
+        const FileStamp stamp = fileStamp(path);
         if (stamp == m_layoutsStamp) return m_layoutsCache;
         m_layoutsStamp = stamp;
         m_layoutsCache.clear();
@@ -465,11 +515,20 @@ public:
     // active" (Settings > Menu Bar): one file per session under
     // /run/systemd/sessions; 1 when logind is not reporting.
     Q_INVOKABLE int sessionCount() const {
+        // Menu-bar refreshPrefs asks on every prefs change;
+        // session files appear/vanish rarely. Dir mtime moves
+        // on create/remove, so cache the count behind it
+        // instead of listing (allocating) every time.
+        const FileStamp stamp =
+            fileStamp(QStringLiteral("/run/systemd/sessions"));
+        if (stamp == m_sessionStamp) return m_sessionCache;
+        m_sessionStamp = stamp;
         const QStringList entries = QDir(QStringLiteral(
             "/run/systemd/sessions"))
             .entryList(QDir::Files | QDir::NoDotAndDotDot,
                        QDir::NoSort);
-        return entries.isEmpty() ? 1 : entries.size();
+        m_sessionCache = entries.isEmpty() ? 1 : entries.size();
+        return m_sessionCache;
     }
     // GECOS full name of the current user from /etc/passwd (the
     // fast-user menu's "Full name" style); empty when unset, in
@@ -479,9 +538,11 @@ public:
         // $USER do not change under a running session. Stamp-keyed
         // so an account rename still lands without a restart.
         const QString user = qEnvironmentVariable("USER");
-        const QString stamp = user + QLatin1Char('/')
-            + fileStamp(QStringLiteral("/etc/passwd"));
-        if (stamp == m_fullNameStamp) return m_fullNameCache;
+        const FileStamp stamp =
+            fileStamp(QStringLiteral("/etc/passwd"));
+        if (user == m_fullNameUser && stamp == m_fullNameStamp)
+            return m_fullNameCache;
+        m_fullNameUser = user;
         m_fullNameStamp = stamp;
         m_fullNameCache.clear();
         QFile f(QStringLiteral("/etc/passwd"));
@@ -525,10 +586,12 @@ public:
         // file stamp, and decode scaled (JPEG DCT scaling makes
         // the 8x8 read near-free; other formats still decode
         // once per wallpaper change, not per prefs change).
-        const QString stamp = file + QLatin1Char('/')
-            + fileStamp(file) + (light ? QStringLiteral("/l")
-                                       : QStringLiteral("/d"));
-        if (stamp == m_avgColourStamp) return m_avgColourCache;
+        const FileStamp stamp = fileStamp(file);
+        if (file == m_avgColourFile && light == m_avgColourLight
+            && stamp == m_avgColourStamp)
+            return m_avgColourCache;
+        m_avgColourFile = file;
+        m_avgColourLight = light;
         QImageReader reader(file);
         reader.setScaledSize(QSize(8, 8));
         QImage img = reader.read();
@@ -540,11 +603,16 @@ public:
         img = img.convertToFormat(QImage::Format_ARGB32);
         qint64 r = 0, g = 0, b = 0;
         const int n = img.width() * img.height();
-        for (int y = 0; y < img.height(); ++y)
+        // scanLine QRgb reads: pixelColor built a QColor per
+        // pixel (64 allocs to average an 8x8).
+        for (int y = 0; y < img.height(); ++y) {
+            const QRgb* row = reinterpret_cast<const QRgb*>(
+                img.constScanLine(y));
             for (int x = 0; x < img.width(); ++x) {
-                const QColor c = img.pixelColor(x, y);
-                r += c.red(); g += c.green(); b += c.blue();
+                r += qRed(row[x]); g += qGreen(row[x]);
+                b += qBlue(row[x]);
             }
+        }
         m_avgColourStamp = stamp;
         m_avgColourCache = n > 0
             ? QColor(int(r / n), int(g / n), int(b / n))
@@ -573,22 +641,36 @@ signals:
 private:
     QFileSystemWatcher m_watcher;
     QMap<QString, QByteArray> m_lastRectJson;
-    QString m_sharedStamp;              // watcher emit gate
+    FileStamp m_sharedStamp;            // watcher emit gate
     mutable QSettings* m_sharedSettings = nullptr;
-    mutable QString m_sharedReadStamp;  // sharedGet sync gate
+    mutable FileStamp m_sharedReadStamp; // sharedGet sync gate
     mutable QSettings* m_localSettings = nullptr;
-    mutable QString m_localStamp;       // getString sync gate
+    mutable QString m_localFile;
+    mutable FileStamp m_localStamp;     // getString sync gate
     bool m_rectDirReady = false;
+    QString m_rectDir;
+    QString m_overlayMarker;
+    QString m_centreMarker;
     bool m_markerKnown = false;
     QString m_markerCurrent;
     bool m_centreMarkerKnown = false;
     QString m_centreMarkerCurrent;
-    QMap<QString, QString> m_lastGlassWant;
-    QString m_lastGlassStamp;
-    mutable QString m_layoutsStamp;
+    QString m_glassRoot;
+    QString m_glassPath;
+    double m_lastGlassAlpha = -1;
+    bool m_lastGlassRt = false, m_lastGlassIc = false;
+    bool m_lastGlassDark = false;
+    FileStamp m_lastGlassStamp;
+    mutable QString m_layoutsPath;
+    mutable FileStamp m_layoutsStamp;
     mutable QString m_layoutsCache;
-    mutable QString m_fullNameStamp;
+    mutable FileStamp m_sessionStamp;
+    mutable int m_sessionCache = 1;
+    mutable QString m_fullNameUser;
+    mutable FileStamp m_fullNameStamp;
     mutable QString m_fullNameCache;
-    mutable QString m_avgColourStamp;
+    mutable QString m_avgColourFile;
+    mutable bool m_avgColourLight = false;
+    mutable FileStamp m_avgColourStamp;
     mutable QColor m_avgColourCache = QColor(Qt::transparent);
 };

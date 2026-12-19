@@ -27,7 +27,10 @@ Item {
     opacity: root.enabled ? 1.0 : 0.45
     onValueChanged: if (!area.pressed) root.shown = root.clamp(root.value)
     Component.onCompleted: root.shown = root.clamp(root.value)
-    function clamp(v) { return Math.max(0, Math.min(100, v)) }
+    // NaN guard: a corrupt backend value poisoned shown/frac
+    // (Math.min/max pass NaN through) and the knob vanished.
+    function clamp(v) {
+        return isFinite(v) ? Math.max(0, Math.min(100, v)) : 0 }
     // Fill width and knob x both derived this per drag tick.
     readonly property real frac: root.enabled ? root.shown / 100 : 0
     Accessible.role: Accessible.Slider
@@ -128,12 +131,14 @@ Item {
     }
     onEnabledChanged: if (!root.enabled) root.dwellCancel()
     onVisibleChanged: if (!root.visible) root.dwellCancel()
-    GlassUI.GlassIcon { id: smallIcon; visible: root.icon !== ""; name: root.icon
+    GlassUI.GlassIcon { id: smallIcon; visible: root.icon !== ""
+        name: root.icon
         width: 15; height: 15
         anchors.left: parent.left
         anchors.verticalCenter: parent.verticalCenter
         color: Theme.text }
-    GlassUI.GlassIcon { visible: root.iconRight !== ""; name: root.iconRight
+    GlassUI.GlassIcon { visible: root.iconRight !== ""
+        name: root.iconRight
         width: 21; height: 21
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
@@ -186,19 +191,27 @@ Item {
                 damping: Theme.springDamping; epsilon: 0.1 } } }
         // Dwell pause filling along the track foot (pointer
         // colour, like ToggleTile/Dock).
-        Rectangle { height: 2; radius: 1; color: Theme.focusRing
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 1
-            width: parent.width * root.dwellProgress
-            visible: root.dwellProgress > 0 && !root.dwellDone }
+        Loader { anchors.fill: parent
+            active: root.dwellProgress > 0 && !root.dwellDone
+            sourceComponent: Rectangle { height: 2; radius: 1
+                color: Theme.focusRing
+                y: parent.height - 3
+                width: parent.width * root.dwellProgress } }
     }
     MouseArea { id: area; anchors.fill: parent; enabled: root.enabled
         hoverEnabled: true
         property real pressX: 0
         function apply(x) {
             var t = (x - track.x) / track.width
-            root.shown = root.clamp(100 * t)
-            root.moved(Math.round(root.shown))
+            var next = root.clamp(100 * t)
+            // Drag ticks fire per pointer pixel; moved() only
+            // when the rounded value actually changes, so the
+            // caller's debounce timer/backend is not restarted
+            // dozens of times inside one percent step.
+            var rounded = Math.round(next)
+            var changed = rounded !== Math.round(root.shown)
+            root.shown = next
+            if (changed) root.moved(rounded)
         }
         // A fresh entry (not a drag back inside) re-arms dwell;
         // leaving cancels it, except mid-drag, where the press
