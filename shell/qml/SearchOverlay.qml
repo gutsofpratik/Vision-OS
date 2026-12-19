@@ -376,7 +376,9 @@ Window {
         return out
     }
     // --- calculator: + - * / % ^ ( ) unary, pi/e, sqrt/abs/round/floor/
-    // ceil/sin/cos/tan/log/ln/exp, implicit multiplication, postfix %.
+    // ceil/sin/cos/tan/log/ln/exp, implicit multiplication, postfix %
+    // with macOS percent context (200 + 10% = 220, like Calculator;
+    // a parenthesised or multiplied percent stays a plain /100).
     function calculate(expr) {
         var tokens = [], i = 0, m
         var s = expr.replace(/,/g, "")
@@ -403,7 +405,20 @@ Window {
         function parseExpr() {
             var v = parseTerm()
             while (peek() && peek().t === "op" && (peek().v === "+" || peek().v === "-")) {
-                var op = tokens[pos++].v, rhs = parseTerm()
+                var op = tokens[pos++].v
+                var start = pos, rhs = parseTerm()
+                // Percent context: the whole right-hand term is one
+                // postfix-% factor (10%, sqrt(16)%, -10%) with no
+                // multiplication/division/power inside it, so it means
+                // that percent OF the running total. "(10%)" ends in
+                // ")" and "2*10%" contains "*", so both stay plain.
+                var pct = pos - start >= 2
+                    && tokens[pos - 1].t === "op" && tokens[pos - 1].v === "%"
+                    && !(tokens[pos - 2].t === "op" && tokens[pos - 2].v === "%")
+                for (var k = start; pct && k < pos - 1; ++k)
+                    if (tokens[k].t === "op" && "*/%^".indexOf(tokens[k].v) >= 0)
+                        pct = false
+                if (pct) rhs = v * rhs
                 v = op === "+" ? v + rhs : v - rhs
             }
             return v
