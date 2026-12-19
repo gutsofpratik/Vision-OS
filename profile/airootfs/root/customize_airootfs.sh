@@ -6,11 +6,11 @@ set -euo pipefail
 # This is a live session only — the future installer creates the real user.
 # render: /dev/dri/renderD* for VAAPI/Vulkan compute (Camera/Music
 # ffmpeg backend, Store/Wine lanes) without relying on seat ACLs.
-for g in wheel audio video render storage network bluetooth lp scanner input; do
+for g in wheel audio video render storage network bluetooth lp lpadmin scanner input; do
   getent group "$g" >/dev/null || groupadd "$g"
 done
 if ! id glass >/dev/null 2>&1; then
-  useradd -m -G wheel,audio,video,render,storage,network,bluetooth,lp,scanner,input -s /bin/bash glass
+  useradd -m -G wheel,audio,video,render,storage,network,bluetooth,lp,lpadmin,scanner,input -s /bin/bash glass
 fi
 passwd -d glass
 # Lock root: empty root password = passwordless TTY root login.
@@ -39,6 +39,10 @@ systemctl enable sddm.service
 # Settings firewall rows drive firewalld; enable it so they work live
 # and on the installed system (inherits this enablement).
 systemctl enable firewalld.service
+# KDE Connect pairing + mDNS/AirPrint discovery are first-party
+# features; the public zone would otherwise block both silently.
+firewall-offline-cmd --zone=public --add-service=kdeconnect >/dev/null
+firewall-offline-cmd --zone=public --add-service=mdns >/dev/null
 # Printers pane expects cups.service running; power profiles pane
 # expects power-profiles-daemon (both socket/dbus activated otherwise
 # only on first use, which the panes report as not running).
