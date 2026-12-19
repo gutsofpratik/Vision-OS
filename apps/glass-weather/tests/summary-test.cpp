@@ -52,6 +52,7 @@ static QVariantMap pune() {
         {QStringLiteral("gusts"), 29.0},
         {QStringLiteral("windCompass"), QStringLiteral("NW")},
         {QStringLiteral("humidity"), 41},
+        {QStringLiteral("pressure"), 1013.25},
         {QStringLiteral("precip"), 0.0},
         {QStringLiteral("uvMax"), 7.3},
         {QStringLiteral("aqi"), 86},
@@ -111,6 +112,8 @@ int main(int argc, char** argv) {
                         "Wind 14 km/h from NW, gusts 29 km/h"),
                  "wind line metric");
         checkHas(s, QStringLiteral("Humidity 41%"), "humidity shown");
+        checkHas(s, QStringLiteral("Pressure 1013 hPa"),
+                 "pressure shown in hPa by default");
         checkHas(s, QStringLiteral("Precipitation 0.0 mm last hour"),
                  "reported zero precip is shown, not dropped");
         checkHas(s, QStringLiteral("UV max 7.3"), "UV shown");
@@ -143,6 +146,30 @@ int main(int argc, char** argv) {
                  "wind in mph");
         checkLacks(s, QStringLiteral("°C"), "no Celsius left behind");
         checkLacks(s, QStringLiteral("km/h"), "no km/h left behind");
+    }
+
+    // Wind/pressure units are independent of the temperature
+    // toggle, in both directions.
+    {
+        QString s = summaryText(pune(), false,
+                                weatherunits::WindUnit::Knots,
+                                weatherunits::PressureUnit::InHg);
+        checkHas(s, QStringLiteral("Wind 8 kn from NW, gusts 16 kn"),
+                 "knots with Celsius");
+        checkHas(s, QStringLiteral("Pressure 29.92 inHg"),
+                 "inHg with Celsius");
+        checkHas(s, QStringLiteral("31°C"), "still Celsius");
+        s = summaryText(pune(), true, weatherunits::WindUnit::Kmh,
+                        weatherunits::PressureUnit::MmHg);
+        checkHas(s, QStringLiteral("Wind 14 km/h from NW"),
+                 "km/h kept with Fahrenheit");
+        checkHas(s, QStringLiteral("Pressure 760 mmHg"),
+                 "mmHg with Fahrenheit");
+        checkLacks(s, QStringLiteral("mph"), "no mph forced by °F");
+        s = summaryText(pune(), false, weatherunits::WindUnit::Ms,
+                        weatherunits::PressureUnit::Hpa);
+        checkHas(s, QStringLiteral("Wind 3.9 m/s from NW, gusts 8.1 m/s"),
+                 "m/s one decimal");
     }
 
     // Nickname leads, geocoded name + region stay; current-location
@@ -182,6 +209,8 @@ int main(int argc, char** argv) {
         checkHas(s, QStringLiteral("Oslo\nSnow, -2°C"),
                  "minimal summary");
         checkLacks(s, QStringLiteral("Wind"), "no invented wind");
+        checkLacks(s, QStringLiteral("Pressure"),
+                   "no invented pressure");
         checkLacks(s, QStringLiteral("Humidity"),
                    "no invented humidity");
         checkLacks(s, QStringLiteral("feels like"),
