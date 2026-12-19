@@ -111,6 +111,14 @@ public:
     // a pane remap its index selection across an in-place reorder
     // (tag edit while grouped by tags) instead of losing it.
     Q_INVOKABLE int rowForPath(const QString& path) const;
+    // Group sections for the Icons/Gallery headers (GridView has
+    // no section delegates): [{label, start, count}] in row
+    // order, one "" section when ungrouped, [] when empty.
+    // entryForRow is the lightweight per-row map grouped grid
+    // cells bind to (name/path/isDir/isImage/suffix/kind/tags);
+    // infoMap stays the inspector's heavier stat map.
+    Q_INVOKABLE QVariantList groupSections() const;
+    Q_INVOKABLE QVariantMap entryForRow(int row) const;
     Q_INVOKABLE QStringList tagsForRow(int row) const;
     Q_INVOKABLE bool setTagsForRow(int row, const QStringList& tags);
     Q_INVOKABLE void showTag(const QString& tag); // model = tagged files
