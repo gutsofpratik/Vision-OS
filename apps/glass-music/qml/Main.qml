@@ -22,6 +22,10 @@ import GlassMusic
 // Genres / Composers group the embedded genre/composer tags the
 // backend reads at scan time (ID3/FLAC/Ogg/Opus/MP4/WAV);
 // untagged tracks stay out of those views and the empty state says where tags come from.
+// The library scan runs off the UI thread: the sidebar shows a
+// running count (no invented percentage -- the total is unknown
+// until the walk ends) with a cancel button; cancelling keeps the
+// previous library, and results publish all at once on completion.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -710,7 +714,9 @@ GlassWindow {
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassGroup {
-                IconBtn { kind: "refresh"; label: qsTr("Rescan")
+                IconBtn { kind: "refresh"
+                    label: Music.scanning ? qsTr("Restart Scan")
+                                          : qsTr("Rescan")
                     onClicked: Music.rescan() }
                 IconBtn { kind: "mini"; label: qsTr("Mini Player")
                     onClicked: win.toggleMini() } }
@@ -728,7 +734,9 @@ GlassWindow {
     // ---- sidebar content (ref order) ------------------------------------
     Item { anchors.fill: sidebar; z: 5; visible: !win.mini
             Flickable {
-                anchors.fill: parent; anchors.bottomMargin: 64; clip: true
+                anchors.fill: parent
+                anchors.bottomMargin: scanStatus.visible ? 98 : 64
+                clip: true
                 contentHeight: sideCol.implicitHeight + 68
                 Column {
                     id: sideCol
@@ -828,6 +836,42 @@ GlassWindow {
                     }
                 }
             }
+            // Scan status, above the account row: running count and
+            // a cancel button while the worker thread walks the
+            // Music folder. The library on screen stays usable.
+            Item { id: scanStatus; visible: Music.scanning
+                anchors.left: parent.left; anchors.leftMargin: 16
+                anchors.right: parent.right; anchors.rightMargin: 8
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 52
+                height: 28
+                Icon { id: scanIcon; kind: "refresh"
+                    width: 15; height: 15; stroke: Theme.muted
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    NumberAnimation on rotation {
+                        from: 0; to: 360; duration: 1400
+                        loops: Animation.Infinite
+                        running: scanStatus.visible
+                                 && !Theme.reduceMotion
+                        onRunningChanged: if (!running)
+                                              scanIcon.rotation = 0 } }
+                Text { anchors.left: scanIcon.right
+                    anchors.leftMargin: 8
+                    anchors.right: scanCancel.left
+                    anchors.rightMargin: 4
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight
+                    text: qsTr("Scanning… %1 songs")
+                              .arg(Music.scanCount)
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: Theme.subhead
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text }
+                IconBtn { id: scanCancel; kind: "x"
+                    label: qsTr("Cancel Scan"); tipBelow: false
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: Music.cancelScan() } }
             // Account, bottom of sidebar (ref)
             Row { anchors.left: parent.left; anchors.leftMargin: 16
                   anchors.bottom: parent.bottom; anchors.bottomMargin: 14
@@ -916,11 +960,16 @@ GlassWindow {
                                            font.weight: Font.Bold
                                            anchors.verticalCenter: parent.verticalCenter } }
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
-                                    text: Music.tracks.length > 0
+                                    text: Music.scanning
+                                        ? qsTr("Scanning your Music folder… %1 songs found")
+                                              .arg(Music.scanCount)
+                                        : Music.tracks.length > 0
                                         ? qsTr("%1 songs · %2 albums · on this device")
                                               .arg(Music.tracks.length)
                                               .arg(win.albumsCache.length)
-                                        : qsTr("Add audio to your Music folder to begin.")
+                                        : Music.libraryLoaded
+                                        ? qsTr("Add audio to your Music folder to begin.")
+                                        : qsTr("Your library hasn't been scanned yet.")
                                     color: Qt.rgba(1,1,1,0.72); font.family: Theme.font
                                     font.pixelSize: Theme.callout } } }
                         Text { visible: Music.tracks.length > 0
@@ -1022,11 +1071,24 @@ GlassWindow {
                     visible: Music.tracks.length === 0 && win.view !== "home"
                              && win.view !== "radio" && win.view !== "store"
                              && win.view !== "allplaylists"
-                    EmptyState { icon: "music"; title: qsTr("No music found")
-                        detail: qsTr("Put audio files in your Music folder, then rescan.") }
+                    EmptyState { icon: "music"
+                        title: Music.scanning
+                            ? qsTr("Scanning your Music folder")
+                            : Music.libraryLoaded
+                            ? qsTr("No music found")
+                            : qsTr("Library not scanned yet")
+                        detail: Music.scanning
+                            ? qsTr("%1 songs found so far. You can keep using Music while it finishes.")
+                                  .arg(Music.scanCount)
+                            : Music.libraryLoaded
+                            ? qsTr("Put audio files in your Music folder, then rescan.")
+                            : qsTr("The scan was cancelled, so Music doesn't know what's in your Music folder yet.") }
                     GlassButton { anchors.horizontalCenter: parent.horizontalCenter
-                        label: qsTr("Rescan"); primary: true
-                        onClicked: Music.rescan() } }
+                        label: Music.scanning ? qsTr("Cancel Scan")
+                                              : qsTr("Rescan")
+                        primary: true
+                        onClicked: Music.scanning ? Music.cancelScan()
+                                                  : Music.rescan() } }
                 EmptyState {
                     anchors.centerIn: parent
                     visible: Music.tracks.length > 0
