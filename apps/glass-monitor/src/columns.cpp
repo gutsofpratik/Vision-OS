@@ -10,7 +10,8 @@ QStringList tabs() {
 }
 
 // Process tabs share one catalog (every key is a real field the
-// sampler already collects per process); only the defaults differ,
+// sampler collects per process; the GPU keys are collected only
+// while visible, see backend.cpp); only the defaults differ,
 // matching what each tab emphasises. Network rows are interfaces,
 // so they get their own catalog.
 static QStringList processCatalog(const QString& tab) {
@@ -24,7 +25,8 @@ static QStringList processCatalog(const QString& tab) {
             QStringLiteral("rssKb"),
             QStringLiteral("memPercent"), QStringLiteral("threads"),
             QStringLiteral("ioReadKb"),   QStringLiteral("ioWriteKb"),
-            QStringLiteral("ioRate"),     QStringLiteral("state"),
+            QStringLiteral("ioRate"),     QStringLiteral("gpuPercent"),
+            QStringLiteral("gpuMemKb"),   QStringLiteral("state"),
             QStringLiteral("user"),       QStringLiteral("pid"),
             QStringLiteral("ppid")};
 }
