@@ -13,7 +13,7 @@ if pkg-config --exists Qt6Core 2>/dev/null; then
     # shellcheck disable=SC2046
     g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
         "$here/summary-test.cpp" "$app/src/summary.cpp" \
-        "$app/src/placeorder.cpp" \
+        "$app/src/placeorder.cpp" "$app/src/units.cpp" \
         $(pkg-config --cflags --libs Qt6Core) \
         -o "$work/summary-test"
 else
@@ -21,7 +21,7 @@ else
     g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
         -I"$qtinc" -I"$qtinc/QtCore" \
         "$here/summary-test.cpp" "$app/src/summary.cpp" \
-        "$app/src/placeorder.cpp" \
+        "$app/src/placeorder.cpp" "$app/src/units.cpp" \
         -lQt6Core -o "$work/summary-test"
 fi
 "$work/summary-test"
