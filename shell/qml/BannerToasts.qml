@@ -137,15 +137,19 @@ Window {
                               easing.type: Easing.OutQuint }
         }
         displaced: Transition {
-            SpringAnimation { property: "y"; spring: Theme.springPanel
-                              damping: Theme.springDamping; epsilon: 0.1 }
+            // Transitions have no enabled switch: a zero-duration
+            // move is the Reduce Motion form of the spring.
+            NumberAnimation { property: "y"
+                              duration: Theme.reduceMotion ? 0 : 300
+                              easing.type: Easing.OutQuint }
         }
         delegate: Item { id: slot
             required property int bannerId
             required property string bannerJson
             readonly property var item: JSON.parse(slot.bannerJson)
             width: toastList.width; height: card.implicitHeight
-            Behavior on height { SpringAnimation {
+            Behavior on height { enabled: !Theme.reduceMotion
+                SpringAnimation {
                 spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } }
             NotificationCard { id: card; width: slot.width
