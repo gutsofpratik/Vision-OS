@@ -1918,7 +1918,21 @@ GlassWindow {
                                       win.requestActivate() }
         function onCurrentPathChanged() {
             win.lyricsFollow = true
-            if (Music.currentPath) win.selected = Music.currentPath } }
+            if (Music.currentPath) win.selected = Music.currentPath }
+        // Settings > Accessibility > Captions > Prefer closed
+        // captions: a track with lyrics opens the panel by itself.
+        // Closing it by hand sticks for this track; the next track
+        // (or turning the row on mid-track) opens it again.
+        function onLyricsChanged() { win.maybeOpenLyrics() }
+        function onCaptionsPreferredChanged() {
+            win.maybeOpenLyrics() } }
+    function maybeOpenLyrics() {
+        if (Music.captionsPreferred && Music.currentPath
+                && Music.lyricsLines.length > 0 && !win.showLyrics) {
+            win.showQueue = false
+            win.showLyrics = true
+        }
+    }
     Shortcut { sequence: "Ctrl+R"; onActivated: Music.rescan() }
     Shortcut { sequence: "Ctrl+L"
                enabled: !!win.nowPath
