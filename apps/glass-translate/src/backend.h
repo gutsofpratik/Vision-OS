@@ -6,6 +6,7 @@
 #include <QVariantMap>
 
 class QProcess;
+class QTimer;
 
 // Bundled offline English / Hindi / Marathi word-and-phrase dictionary.
 // This is dictionary lookup with longest-phrase matching, NOT sentence
@@ -20,7 +21,13 @@ class QProcess;
 // Image OCR reads text from a still image through the system
 // tesseract (src/ocr.*) into the source pane; a missing tool,
 // missing language data, or a text-free image is stated, and the
-// typed text is never wiped by a failed read. No network anywhere.
+// typed text is never wiped by a failed read. Dictation records
+// the microphone with pw-record and transcribes on-device with
+// whisper-cli + a ggml model (src/dictation.*), the same tools
+// shell dictation uses; a missing recorder, recogniser or model
+// (or an English-only model for Hindi/Marathi) is named, the
+// temp audio is deleted after transcription, and a silent
+// recording inserts nothing. No network anywhere.
 class TranslateBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Translator) // not "Translate": QtQuick already has a Translate transform type
@@ -38,6 +45,15 @@ class TranslateBackend : public QObject {
     // True when the system OCR tool (tesseract) is installed.
     Q_PROPERTY(bool ocrAvailable READ ocrAvailable NOTIFY ocrChanged)
     Q_PROPERTY(bool ocrBusy READ ocrBusy NOTIFY ocrChanged)
+    // True when pw-record, whisper-cli and a ggml model are all
+    // present (any language; per-language model fit is checked
+    // when dictation starts and named if it fails).
+    Q_PROPERTY(bool dictationAvailable READ dictationAvailable
+               NOTIFY dictationChanged)
+    // "idle", "recording" or "transcribing" — the real process
+    // state, never a pretend listening indicator.
+    Q_PROPERTY(QString dictationState READ dictationState
+               NOTIFY dictationChanged)
 public:
     explicit TranslateBackend(QObject* parent = nullptr);
     ~TranslateBackend() override;
@@ -106,6 +122,24 @@ public:
     Q_INVOKABLE bool recognizeImage(const QString& pathOrUrl,
                                     const QString& lang);
     Q_INVOKABLE void cancelOcr();
+    bool dictationAvailable() const;
+    QString dictationState() const { return m_dictationState; }
+    // Start recording the microphone for dictation in `lang`
+    // ("en"/"hi"/"mr"). Recording stops on stopDictation()
+    // (which transcribes), cancelDictation() (which discards),
+    // or automatically after GlassDictation::kMaxRecordingMs.
+    // Asynchronous: dictationFinished(text, lang) fires with
+    // the cleaned transcript on success; every failure sets
+    // error and fires nothing, leaving the source pane
+    // untouched. Returns false when recording cannot even
+    // start (already dictating, or a missing piece, named).
+    Q_INVOKABLE bool startDictation(const QString& lang);
+    // Stop recording and transcribe what was captured. No-op
+    // unless recording.
+    Q_INVOKABLE void stopDictation();
+    // Discard the recording, or abandon a transcription in
+    // flight. No text is inserted either way.
+    Q_INVOKABLE void cancelDictation();
     // Dev-only: true when GLASS_DEMO_SEED is set, so screenshot QA
     // seeds a representative example instead of an empty window.
     Q_INVOKABLE bool screenshotDemo() const { return !qgetenv("GLASS_DEMO_SEED").isEmpty(); }
@@ -114,8 +148,11 @@ signals:
     void changed();
     void speechChanged();
     void ocrChanged();
+    void dictationChanged();
     // Image text read successfully, in `lang` ("en"/"hi"/"mr").
     void ocrFinished(const QString& text, const QString& lang);
+    // Speech transcribed successfully, in `lang` ("en"/"hi"/"mr").
+    void dictationFinished(const QString& text, const QString& lang);
 private:
     void save() const;
     // Kill the current speech process, if any. `tellTool` also
@@ -131,4 +168,15 @@ private:
     QString m_speakingSide;
     bool m_speechStopping = false; // our kill, not a tool failure
     QProcess* m_ocr = nullptr;
+    // Dictation: one process at a time (recorder, then
+    // recogniser), one temp wav, deleted on every exit path.
+    QProcess* m_dictation = nullptr;
+    QTimer* m_dictationCap = nullptr;
+    QString m_dictationState = QStringLiteral("idle");
+    QString m_dictationLang;
+    QString m_dictationWav;
+    bool m_dictationStopping = false; // our stop, then transcribe
+    void setDictationState(const QString& state);
+    void endDictation(const QString& error); // idle + cleanup
+    void transcribeDictation();
 };
