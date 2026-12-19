@@ -10,6 +10,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QVariantList>
+#include <QVariantMap>
 #include <cstdio>
 
 static int checks = 0, failures = 0;
@@ -279,6 +281,228 @@ static void backendTests() {
     }
 }
 
+
+static void perDayPureTests() {
+    // Weekday base + Saturday lie-in (custom day outside base days).
+    SleepSchedule s = sched("23:00", "07:00", "1,2,3,4,5");
+    s.perDay.insert(6, {false, QTime(0, 30), QTime(9, 0)});
+    expect(GlassAlarm::validSleepSchedule(s), "per-day: Sat custom valid");
+    // Fri 2026-12-18 08:00 -> Saturday's custom wake, not Monday's.
+    expectEq(iso(GlassAlarm::nextSleepWake(s, dt("2026-12-18T08:00"))),
+             QStringLiteral("2026-12-19 09:00"),
+             "per-day: Saturday custom wake");
+    expectEq(iso(GlassAlarm::nextSleepBedtime(s, dt("2026-12-18T08:00"))),
+             QStringLiteral("2026-12-19 00:30"),
+             "per-day: Saturday after-midnight bedtime");
+    expect(GlassAlarm::inSleepWindow(s, dt("2026-12-19T01:00")),
+           "per-day: Saturday 01:00 in custom window");
+    expect(!GlassAlarm::inSleepWindow(s, dt("2026-12-20T01:00")),
+           "per-day: Sunday 01:00 has no window");
+    expectEq(iso(GlassAlarm::previousSleepBedtime(
+                     s, dt("2026-12-19T01:00"))),
+             QStringLiteral("2026-12-19 00:30"),
+             "per-day: previous bedtime is the custom one");
+    expectEq(iso(GlassAlarm::bedtimeReminderDue(
+                     s, dt("2026-12-19T00:10"))),
+             QStringLiteral("2026-12-19 00:30"),
+             "per-day: reminder follows custom bedtime");
+
+    // Off override inside base days removes that wake.
+    SleepSchedule noMon = sched("23:00", "07:00", "1,2,3,4,5");
+    noMon.perDay.insert(1, {true, QTime(), QTime()});
+    expectEq(iso(GlassAlarm::nextSleepWake(noMon, dt("2026-12-18T08:00"))),
+             QStringLiteral("2026-12-22 07:00"),
+             "per-day: Monday off skips to Tuesday");
+
+    // Validation: bad custom pair, and every day off.
+    SleepSchedule bad = s;
+    bad.perDay.insert(7, {false, QTime(23, 0), QTime(23, 30)});
+    expect(!GlassAlarm::validSleepSchedule(bad),
+           "per-day: 30min custom pair rejected");
+    SleepSchedule allOff = sched("23:00", "07:00", "");
+    for (int d = 1; d <= 7; ++d)
+        allOff.perDay.insert(d, {true, QTime(), QTime()});
+    QString err;
+    expect(!GlassAlarm::validSleepSchedule(allOff, &err)
+               && err.contains(QStringLiteral("Every day is off")),
+           "per-day: all days off rejected with reason");
+
+    // Wake records group by wake time; primary keeps historic id.
+    SleepSchedule grouped = s;
+    grouped.perDay.insert(7, {false, QTime(0, 30), QTime(9, 0)});
+    const auto groups = GlassAlarm::sleepWakeAlarms(grouped);
+    expect(groups.size() == 2
+               && groups[0].id == QStringLiteral("sleep-wake")
+               && groups[0].time == QTime(7, 0)
+               && groups[0].days == QStringLiteral("1,2,3,4,5")
+               && groups[1].id == QStringLiteral("sleep-wake-6")
+               && groups[1].time == QTime(9, 0)
+               && groups[1].days == QStringLiteral("6,7"),
+           "per-day: wake records grouped by time");
+    const auto daily = GlassAlarm::sleepWakeAlarms(
+        sched("23:00", "07:00", ""));
+    expect(daily.size() == 1 && daily[0].days.isEmpty()
+               && daily[0].id == QStringLiteral("sleep-wake"),
+           "per-day: plain daily schedule is one record as before");
+
+    // Settings JSON round-trip; malformed entries dropped, not armed.
+    const QJsonObject json = GlassAlarm::sleepPerDayToJson(grouped);
+    const auto back = GlassAlarm::sleepPerDayFromJson(json);
+    expect(back == grouped.perDay, "per-day: JSON round-trip");
+    const QJsonObject junk{
+        {QStringLiteral("6"),
+         QJsonObject{{QStringLiteral("off"), true}}},
+        {QStringLiteral("9"),
+         QJsonObject{{QStringLiteral("off"), true}}},
+        {QStringLiteral("3"),
+         QJsonObject{{QStringLiteral("bedtime"), QStringLiteral("x")},
+                     {QStringLiteral("wakeTime"),
+                      QStringLiteral("07:00")}}}};
+    const auto cleaned = GlassAlarm::sleepPerDayFromJson(junk);
+    expect(cleaned.size() == 1 && cleaned.value(6).off,
+           "per-day: malformed JSON entries dropped");
+}
+
+static QVariantMap managedRow(const ClockBackend& backend,
+                              const QString& id) {
+    for (const QVariant& v : backend.alarms())
+        if (v.toMap().value(QStringLiteral("id")).toString() == id)
+            return v.toMap();
+    return {};
+}
+static int managedCount(const ClockBackend& backend) {
+    int n = 0;
+    for (const QVariant& v : backend.alarms())
+        if (GlassAlarm::isSleepWakeAlarmId(
+                v.toMap().value(QStringLiteral("id")).toString()))
+            ++n;
+    return n;
+}
+
+static void perDayBackendTests() {
+    {
+        ClockBackend backend;
+        backend.saveSleepSchedule(true, QStringLiteral("23:00"),
+                                  QStringLiteral("07:00"),
+                                  QStringLiteral("1,2,3,4,5"));
+        backend.saveSleepDay(6, QStringLiteral("custom"),
+                             QStringLiteral("00:30"),
+                             QStringLiteral("09:00"));
+        backend.saveSleepDay(7, QStringLiteral("custom"),
+                             QStringLiteral("00:30"),
+                             QStringLiteral("09:00"));
+        expect(backend.error().isEmpty() && managedCount(backend) == 2,
+               "per-day backend: weekend group row created");
+        const QVariantMap weekend =
+            managedRow(backend, QStringLiteral("sleep-wake-6"));
+        expect(weekend.value(QStringLiteral("time")).toString()
+                   == QStringLiteral("09:00")
+               && weekend.value(QStringLiteral("days")).toString()
+                      == QStringLiteral("6,7")
+               && weekend.value(QStringLiteral("enabled")).toBool(),
+               "per-day backend: weekend row armed 09:00 Sat+Sun");
+        const QVariantList perDay = backend.sleepPerDay();
+        expect(perDay.size() == 7
+               && perDay[5].toMap().value(QStringLiteral("mode"))
+                      .toString() == QStringLiteral("custom")
+               && perDay[5].toMap().value(QStringLiteral("on")).toBool()
+               && perDay[0].toMap().value(QStringLiteral("mode"))
+                      .toString() == QStringLiteral("default"),
+               "per-day backend: sleepPerDay modes reported");
+        expect(backend.sleepSummary().contains(
+                   QStringLiteral("Per-day times")),
+               "per-day backend: summary says per-day");
+        // Persisted + daemon loader sees the same overrides.
+        expect(readSettings().value(QStringLiteral("sleepPerDay"))
+                   .toObject().size() == 2,
+               "per-day backend: persisted in settings.json");
+        const SleepSchedule daemon = GlassAlarm::loadSleepSchedule();
+        expect(daemon.perDay.size() == 2
+               && iso(GlassAlarm::nextSleepWake(
+                      daemon, dt("2026-12-18T08:00")))
+                      == QStringLiteral("2026-12-19 09:00"),
+               "per-day backend: daemon loader reads overrides");
+
+        // Editing the weekend row retimes only the weekend days.
+        backend.editAlarm(QStringLiteral("sleep-wake-6"),
+                          QStringLiteral("08:30"), QStringLiteral("Ignored"),
+                          QStringLiteral("6,7"));
+        expect(backend.error().isEmpty()
+               && backend.wakeTime() == QStringLiteral("07:00")
+               && backend.sleepPerDay()[5].toMap()
+                      .value(QStringLiteral("wakeTime")).toString()
+                      == QStringLiteral("08:30"),
+               "per-day backend: group row edit retimes its days only");
+        backend.editAlarm(QStringLiteral("sleep-wake-6"),
+                          QStringLiteral("08:30"), QString(),
+                          QStringLiteral("6"));
+        expect(!backend.error().isEmpty(),
+               "per-day backend: group repeat edit refused to card");
+
+        // Invalid custom pair changes nothing.
+        backend.saveSleepDay(6, QStringLiteral("custom"),
+                             QStringLiteral("23:00"),
+                             QStringLiteral("23:30"));
+        expect(!backend.error().isEmpty()
+               && backend.sleepPerDay()[5].toMap()
+                      .value(QStringLiteral("wakeTime")).toString()
+                      == QStringLiteral("08:30"),
+               "per-day backend: invalid custom rejected, kept old");
+
+        // Toggling any group row toggles the whole schedule.
+        backend.toggleAlarm(QStringLiteral("sleep-wake-6"));
+        expect(!backend.sleepEnabled()
+               && !managedRow(backend, QStringLiteral("sleep-wake"))
+                       .value(QStringLiteral("enabled")).toBool()
+               && !managedRow(backend, QStringLiteral("sleep-wake-6"))
+                       .value(QStringLiteral("enabled")).toBool(),
+               "per-day backend: group toggle off disables all rows");
+        backend.toggleAlarm(GlassAlarm::sleepWakeAlarmId());
+        expect(backend.sleepEnabled(), "per-day backend: toggle back on");
+
+        // Saturday off, Sunday default: weekend group disappears.
+        backend.saveSleepDay(6, QStringLiteral("off"), QString(),
+                             QString());
+        expect(managedRow(backend, QStringLiteral("sleep-wake-7"))
+                   .value(QStringLiteral("days")).toString()
+               == QStringLiteral("7"),
+               "per-day backend: Sat off leaves Sunday group");
+        backend.saveSleepDay(7, QStringLiteral("default"), QString(),
+                             QString());
+        expect(managedCount(backend) == 1,
+               "per-day backend: cleared overrides remove group row");
+    }
+    {
+        // Reload: overrides + rows survive, no duplicates. (Saturday
+        // off is still stored from the block above.)
+        ClockBackend backend;
+        expect(backend.sleepEnabled() && managedCount(backend) == 1
+               && backend.sleepPerDay()[5].toMap()
+                      .value(QStringLiteral("mode")).toString()
+                      == QStringLiteral("off"),
+               "per-day backend: reload keeps Saturday off");
+        // Last wake day cannot be switched off.
+        backend.saveSleepSchedule(true, QStringLiteral("23:00"),
+                                  QStringLiteral("07:00"),
+                                  QStringLiteral("1"));
+        backend.saveSleepDay(1, QStringLiteral("off"), QString(),
+                             QString());
+        expect(!backend.error().isEmpty()
+               && backend.sleepPerDay()[0].toMap()
+                      .value(QStringLiteral("on")).toBool(),
+               "per-day backend: last wake day off refused");
+        // Deleting a group row removes every managed row.
+        backend.saveSleepDay(6, QStringLiteral("custom"),
+                             QStringLiteral("00:30"),
+                             QStringLiteral("09:00"));
+        expect(managedCount(backend) == 2,
+               "per-day backend: group row back for delete check");
+        backend.removeAlarm(QStringLiteral("sleep-wake-6"));
+        expect(!backend.sleepEnabled() && managedCount(backend) == 0,
+               "per-day backend: group delete clears schedule rows");
+    }
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     if (qgetenv("GLASS_CLOCK_DATA_DIR").isEmpty()) {
@@ -286,7 +510,9 @@ int main(int argc, char** argv) {
         return 2;
     }
     pureTests();
+    perDayPureTests();
     backendTests();
+    perDayBackendTests();
     {
         // Bedtime reminder toggle persists and the daemon's own
         // loader reads the same settings file.
