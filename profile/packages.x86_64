@@ -76,6 +76,9 @@ sof-firmware
 # --- Wayland session: KWin compositor + SDDM greeter -----------------------
 kwin
 breeze
+# aurorae: engine for the VisionGlass foreign-window decoration
+# (kwinrc org.kde.kwin.aurorae; Breeze above stays as fallback).
+aurorae
 plasma-integration
 # kscreen-doctor: Settings display outputs (resolution/refresh/scale).
 kscreen

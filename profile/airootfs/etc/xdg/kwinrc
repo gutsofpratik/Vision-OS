@@ -20,15 +20,23 @@ glass-focus-reporterEnabled=true
 # Window chrome, macOS-first. First-party org.glassos.* apps get NO
 # server-side decoration at all (frameless GlassWindow + the force rule
 # in /etc/xdg/kwinrulesrc); their own toolbar is the titlebar. This
-# section only governs everything else (third-party / placeholder KDE
-# apps): Breeze decoration, but window controls on the LEFT in
-# close/minimise/maximise order (X/I/A) and nothing on the right --
-# never the Windows/KDE min/max/close top-right arrangement.
+# section only governs everything else (foreign / third-party apps):
+# the first-party VisionGlass Aurorae theme (translucent glass
+# titlebar, exactly three traffic-light discs on the LEFT in
+# close/minimise/maximise order X/I/A, nothing on the right -- never
+# the Windows/KDE min/max/close top-right arrangement). Theme files
+# ship in glass-shell (/usr/share/aurorae/themes/VisionGlass); the
+# engine is the Arch `aurorae` package. Aurorae SVG themes are
+# addressed as __aurorae__svg__<FolderName> in this key -- the bare
+# folder name does not resolve.
+# FALLBACK if Aurorae ever fails to load on a KWin build: revert to
+# library=org.kde.breeze / theme=Breeze (same XIA buttons; Breeze
+# stays in the ISO package list for exactly this).
 # Keys/group per archroot kwindecorationsettings.kcfg (KWin 6.8.4);
 # defaults there are ButtonsOnLeft=MSE, ButtonsOnRight=HIAX.
 [org.kde.kdecoration2]
-library=org.kde.breeze
-theme=Breeze
+library=org.kde.kwin.aurorae
+theme=__aurorae__svg__VisionGlass
 ButtonsOnLeft=XIA
 ButtonsOnRight=
 

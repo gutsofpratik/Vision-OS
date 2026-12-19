@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=VisionGlass
+Comment=Vision OS foreign-window decoration: translucent glass titlebar, three traffic-light discs on the left
+X-KDE-PluginInfo-Name=VisionGlass
+X-KDE-PluginInfo-Author=Open Horizon Lab
+X-KDE-PluginInfo-Website=https://openhorizonlab.org
+X-KDE-PluginInfo-Version=0.1
+X-KDE-PluginInfo-License=GPL-3.0-or-later

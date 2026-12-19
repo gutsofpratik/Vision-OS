@@ -1,0 +1,54 @@
+# VisionGlass Aurorae layout. Geometry must stay in sync with
+# decoration.svg (see README.md in this folder):
+#   shadow Padding L/R 20, T 14, B 28; titlebar 32
+#   (TitleEdgeTop 6 + TitleHeight 20 + TitleEdgeBottom 6);
+#   button cell 20x20 with a 12px disc, so ButtonSpacing=0 gives
+#   the mac 8px gap between discs; TitleEdgeLeft=9 puts the first
+#   disc edge 13px from the window edge (9 + 4 cell inset).
+[General]
+ActiveTextColor=245,245,247,255
+InactiveTextColor=174,174,178,255
+TitleAlignment=Center
+TitleVerticalAlignment=Center
+Animation=120
+UseTextShadow=true
+ActiveTextShadowColor=0,0,0,160
+InactiveTextShadowColor=0,0,0,120
+TextShadowOffsetX=0
+TextShadowOffsetY=1
+HaloActive=false
+HaloInactive=false
+# Exactly three discs, left, close/minimise/maximise. kwinrc
+# ButtonsOnLeft=XIA / ButtonsOnRight= says the same; these are the
+# theme defaults if a user config drops the kwinrc keys.
+LeftButtons=XIA
+RightButtons=
+# Decoration draws its own soft shadow in the Padding area below.
+Shadow=true
+DecorationPosition=0
+
+[Layout]
+BorderLeft=1
+BorderRight=1
+BorderBottom=1
+BorderTop=1
+TitleEdgeTop=6
+TitleEdgeBottom=6
+TitleEdgeLeft=9
+TitleEdgeRight=12
+TitleEdgeTopMaximized=6
+TitleEdgeBottomMaximized=6
+TitleEdgeLeftMaximized=9
+TitleEdgeRightMaximized=12
+TitleBorderLeft=8
+TitleBorderRight=8
+TitleHeight=20
+ButtonWidth=20
+ButtonHeight=20
+ButtonSpacing=0
+ButtonMarginTop=0
+ExplicitButtonSpacer=8
+PaddingTop=14
+PaddingBottom=28
+PaddingLeft=20
+PaddingRight=20

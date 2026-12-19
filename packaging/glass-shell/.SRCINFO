@@ -16,6 +16,7 @@ pkgbase = glass-shell
 	depends = qt6-declarative
 	depends = layer-shell-qt
 	depends = kwin
+	depends = aurorae
 	depends = pam
 	depends = networkmanager
 	depends = bluez-utils

@@ -1,0 +1,326 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- VisionGlass Aurorae decoration: original SVG art for Vision OS.
+     Translucent dark glass titlebar, 12px rounded corners, soft shadow
+     in the rc Padding area. Geometry + uncertainties: README.md.
+     GPL-3.0-or-later. No Apple/Microsoft assets. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="731" viewBox="0 0 140 731">
+  <defs>
+    <linearGradient id="decoration-sh-t" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.42"/>
+    </linearGradient>
+    <linearGradient id="decoration-sh-b" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="decoration-sh-l" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.42"/>
+    </linearGradient>
+    <linearGradient id="decoration-sh-r" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="decoration-sh-tl" cx="1" cy="1" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-sh-tr" cx="0" cy="1" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-sh-bl" cx="1" cy="0" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-sh-br" cx="0" cy="0" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="decoration-topleft">
+    <rect x="0" y="0" width="40" height="46" fill="url(#decoration-sh-tl)"/>
+    <path d="M 20 46 L 20 26 Q 20 14 32 14 L 40 14 L 40 46 Z" fill="#1e1e22" fill-opacity="0.62"/>
+    <path d="M 20.5 46 L 20.5 26 Q 20.5 14.5 32 14.5 L 40 14.5" fill="none" stroke="#ffffff" stroke-opacity="0.2"/>
+    <rect x="20" y="45" width="20" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-top">
+    <rect x="44" y="0" width="48" height="14" fill="url(#decoration-sh-t)"/>
+    <rect x="44" y="14" width="48" height="32" fill="#1e1e22" fill-opacity="0.62"/>
+    <rect x="44" y="14" width="48" height="1" fill="#ffffff" fill-opacity="0.2"/>
+    <rect x="44" y="45" width="48" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-topright">
+    <rect x="96" y="0" width="40" height="46" fill="url(#decoration-sh-tr)"/>
+    <path d="M 96 46 L 96 14 L 104 14 Q 116 14 116 26 L 116 46 Z" fill="#1e1e22" fill-opacity="0.62"/>
+    <path d="M 96 14.5 L 104 14.5 Q 115.5 14.5 115.5 26 L 115.5 46" fill="none" stroke="#ffffff" stroke-opacity="0.2"/>
+    <rect x="96" y="45" width="20" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-left">
+    <rect x="0" y="50" width="20" height="48" fill="url(#decoration-sh-l)"/>
+    <rect x="20" y="50" width="1" height="48" fill="#ffffff" fill-opacity="0.2"/>
+  </g>
+  <g id="decoration-center">
+    <rect x="44" y="50" width="48" height="48" fill="#000000" fill-opacity="0"/>
+  </g>
+  <g id="decoration-right">
+    <rect x="116" y="50" width="1" height="48" fill="#ffffff" fill-opacity="0.2"/>
+    <rect x="117" y="50" width="19" height="48" fill="url(#decoration-sh-r)"/>
+  </g>
+  <g id="decoration-bottomleft">
+    <rect x="0" y="102" width="40" height="29" fill="url(#decoration-sh-bl)"/>
+    <path d="M 20.5 102 L 20.5 103 Q 20.5 114 32 103.5 L 40 103.5" fill="none" stroke="#ffffff" stroke-opacity="0.2"/>
+  </g>
+  <g id="decoration-bottom">
+    <rect x="44" y="102" width="48" height="1" fill="#ffffff" fill-opacity="0.2"/>
+    <rect x="44" y="103" width="48" height="28" fill="url(#decoration-sh-b)"/>
+  </g>
+  <g id="decoration-bottomright">
+    <rect x="96" y="102" width="40" height="29" fill="url(#decoration-sh-br)"/>
+    <path d="M 96 103.5 L 104 103.5 Q 115.5 103.5 115.5 103 L 115.5 102" fill="none" stroke="#ffffff" stroke-opacity="0.2"/>
+  </g>
+  <defs>
+    <linearGradient id="decoration-inactive-sh-t" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="decoration-inactive-sh-b" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="decoration-inactive-sh-l" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="decoration-inactive-sh-r" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="decoration-inactive-sh-tl" cx="1" cy="1" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-inactive-sh-tr" cx="0" cy="1" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-inactive-sh-bl" cx="1" cy="0" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-inactive-sh-br" cx="0" cy="0" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="decoration-inactive-topleft">
+    <rect x="0" y="139" width="40" height="46" fill="url(#decoration-inactive-sh-tl)"/>
+    <path d="M 20 185 L 20 165 Q 20 153 32 153 L 40 153 L 40 185 Z" fill="#232327" fill-opacity="0.46"/>
+    <path d="M 20.5 185 L 20.5 165 Q 20.5 153.5 32 153.5 L 40 153.5" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+    <rect x="20" y="184" width="20" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-inactive-top">
+    <rect x="44" y="139" width="48" height="14" fill="url(#decoration-inactive-sh-t)"/>
+    <rect x="44" y="153" width="48" height="32" fill="#232327" fill-opacity="0.46"/>
+    <rect x="44" y="153" width="48" height="1" fill="#ffffff" fill-opacity="0.12"/>
+    <rect x="44" y="184" width="48" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-inactive-topright">
+    <rect x="96" y="139" width="40" height="46" fill="url(#decoration-inactive-sh-tr)"/>
+    <path d="M 96 185 L 96 153 L 104 153 Q 116 153 116 165 L 116 185 Z" fill="#232327" fill-opacity="0.46"/>
+    <path d="M 96 153.5 L 104 153.5 Q 115.5 153.5 115.5 165 L 115.5 185" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+    <rect x="96" y="184" width="20" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-inactive-left">
+    <rect x="0" y="189" width="20" height="48" fill="url(#decoration-inactive-sh-l)"/>
+    <rect x="20" y="189" width="1" height="48" fill="#ffffff" fill-opacity="0.12"/>
+  </g>
+  <g id="decoration-inactive-center">
+    <rect x="44" y="189" width="48" height="48" fill="#000000" fill-opacity="0"/>
+  </g>
+  <g id="decoration-inactive-right">
+    <rect x="116" y="189" width="1" height="48" fill="#ffffff" fill-opacity="0.12"/>
+    <rect x="117" y="189" width="19" height="48" fill="url(#decoration-inactive-sh-r)"/>
+  </g>
+  <g id="decoration-inactive-bottomleft">
+    <rect x="0" y="241" width="40" height="29" fill="url(#decoration-inactive-sh-bl)"/>
+    <path d="M 20.5 241 L 20.5 242 Q 20.5 253 32 242.5 L 40 242.5" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+  </g>
+  <g id="decoration-inactive-bottom">
+    <rect x="44" y="241" width="48" height="1" fill="#ffffff" fill-opacity="0.12"/>
+    <rect x="44" y="242" width="48" height="28" fill="url(#decoration-inactive-sh-b)"/>
+  </g>
+  <g id="decoration-inactive-bottomright">
+    <rect x="96" y="241" width="40" height="29" fill="url(#decoration-inactive-sh-br)"/>
+    <path d="M 96 242.5 L 104 242.5 Q 115.5 242.5 115.5 242 L 115.5 241" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+  </g>
+  <defs>
+    <linearGradient id="decoration-opaque-sh-t" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.42"/>
+    </linearGradient>
+    <linearGradient id="decoration-opaque-sh-b" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="decoration-opaque-sh-l" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.42"/>
+    </linearGradient>
+    <linearGradient id="decoration-opaque-sh-r" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="decoration-opaque-sh-tl" cx="1" cy="1" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-opaque-sh-tr" cx="0" cy="1" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-opaque-sh-bl" cx="1" cy="0" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-opaque-sh-br" cx="0" cy="0" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="decoration-opaque-topleft">
+    <rect x="0" y="278" width="40" height="46" fill="url(#decoration-opaque-sh-tl)"/>
+    <path d="M 20 324 L 20 304 Q 20 292 32 292 L 40 292 L 40 324 Z" fill="#26262b" fill-opacity="1.0"/>
+    <path d="M 20.5 324 L 20.5 304 Q 20.5 292.5 32 292.5 L 40 292.5" fill="none" stroke="#ffffff" stroke-opacity="0.2"/>
+    <rect x="20" y="323" width="20" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-opaque-top">
+    <rect x="44" y="278" width="48" height="14" fill="url(#decoration-opaque-sh-t)"/>
+    <rect x="44" y="292" width="48" height="32" fill="#26262b" fill-opacity="1.0"/>
+    <rect x="44" y="292" width="48" height="1" fill="#ffffff" fill-opacity="0.2"/>
+    <rect x="44" y="323" width="48" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-opaque-topright">
+    <rect x="96" y="278" width="40" height="46" fill="url(#decoration-opaque-sh-tr)"/>
+    <path d="M 96 324 L 96 292 L 104 292 Q 116 292 116 304 L 116 324 Z" fill="#26262b" fill-opacity="1.0"/>
+    <path d="M 96 292.5 L 104 292.5 Q 115.5 292.5 115.5 304 L 115.5 324" fill="none" stroke="#ffffff" stroke-opacity="0.2"/>
+    <rect x="96" y="323" width="20" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-opaque-left">
+    <rect x="0" y="328" width="20" height="48" fill="url(#decoration-opaque-sh-l)"/>
+    <rect x="20" y="328" width="1" height="48" fill="#ffffff" fill-opacity="0.2"/>
+  </g>
+  <g id="decoration-opaque-center">
+    <rect x="44" y="328" width="48" height="48" fill="#000000" fill-opacity="0"/>
+  </g>
+  <g id="decoration-opaque-right">
+    <rect x="116" y="328" width="1" height="48" fill="#ffffff" fill-opacity="0.2"/>
+    <rect x="117" y="328" width="19" height="48" fill="url(#decoration-opaque-sh-r)"/>
+  </g>
+  <g id="decoration-opaque-bottomleft">
+    <rect x="0" y="380" width="40" height="29" fill="url(#decoration-opaque-sh-bl)"/>
+    <path d="M 20.5 380 L 20.5 381 Q 20.5 392 32 381.5 L 40 381.5" fill="none" stroke="#ffffff" stroke-opacity="0.2"/>
+  </g>
+  <g id="decoration-opaque-bottom">
+    <rect x="44" y="380" width="48" height="1" fill="#ffffff" fill-opacity="0.2"/>
+    <rect x="44" y="381" width="48" height="28" fill="url(#decoration-opaque-sh-b)"/>
+  </g>
+  <g id="decoration-opaque-bottomright">
+    <rect x="96" y="380" width="40" height="29" fill="url(#decoration-opaque-sh-br)"/>
+    <path d="M 96 381.5 L 104 381.5 Q 115.5 381.5 115.5 381 L 115.5 380" fill="none" stroke="#ffffff" stroke-opacity="0.2"/>
+  </g>
+  <defs>
+    <linearGradient id="decoration-opaque-inactive-sh-t" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="decoration-opaque-inactive-sh-b" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="decoration-opaque-inactive-sh-l" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.24"/>
+    </linearGradient>
+    <linearGradient id="decoration-opaque-inactive-sh-r" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="decoration-opaque-inactive-sh-tl" cx="1" cy="1" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-opaque-inactive-sh-tr" cx="0" cy="1" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-opaque-inactive-sh-bl" cx="1" cy="0" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="decoration-opaque-inactive-sh-br" cx="0" cy="0" r="1">
+      <stop offset="0" stop-color="#000000" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g id="decoration-opaque-inactive-topleft">
+    <rect x="0" y="417" width="40" height="46" fill="url(#decoration-opaque-inactive-sh-tl)"/>
+    <path d="M 20 463 L 20 443 Q 20 431 32 431 L 40 431 L 40 463 Z" fill="#2b2b30" fill-opacity="1.0"/>
+    <path d="M 20.5 463 L 20.5 443 Q 20.5 431.5 32 431.5 L 40 431.5" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+    <rect x="20" y="462" width="20" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-opaque-inactive-top">
+    <rect x="44" y="417" width="48" height="14" fill="url(#decoration-opaque-inactive-sh-t)"/>
+    <rect x="44" y="431" width="48" height="32" fill="#2b2b30" fill-opacity="1.0"/>
+    <rect x="44" y="431" width="48" height="1" fill="#ffffff" fill-opacity="0.12"/>
+    <rect x="44" y="462" width="48" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-opaque-inactive-topright">
+    <rect x="96" y="417" width="40" height="46" fill="url(#decoration-opaque-inactive-sh-tr)"/>
+    <path d="M 96 463 L 96 431 L 104 431 Q 116 431 116 443 L 116 463 Z" fill="#2b2b30" fill-opacity="1.0"/>
+    <path d="M 96 431.5 L 104 431.5 Q 115.5 431.5 115.5 443 L 115.5 463" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+    <rect x="96" y="462" width="20" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-opaque-inactive-left">
+    <rect x="0" y="467" width="20" height="48" fill="url(#decoration-opaque-inactive-sh-l)"/>
+    <rect x="20" y="467" width="1" height="48" fill="#ffffff" fill-opacity="0.12"/>
+  </g>
+  <g id="decoration-opaque-inactive-center">
+    <rect x="44" y="467" width="48" height="48" fill="#000000" fill-opacity="0"/>
+  </g>
+  <g id="decoration-opaque-inactive-right">
+    <rect x="116" y="467" width="1" height="48" fill="#ffffff" fill-opacity="0.12"/>
+    <rect x="117" y="467" width="19" height="48" fill="url(#decoration-opaque-inactive-sh-r)"/>
+  </g>
+  <g id="decoration-opaque-inactive-bottomleft">
+    <rect x="0" y="519" width="40" height="29" fill="url(#decoration-opaque-inactive-sh-bl)"/>
+    <path d="M 20.5 519 L 20.5 520 Q 20.5 531 32 520.5 L 40 520.5" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+  </g>
+  <g id="decoration-opaque-inactive-bottom">
+    <rect x="44" y="519" width="48" height="1" fill="#ffffff" fill-opacity="0.12"/>
+    <rect x="44" y="520" width="48" height="28" fill="url(#decoration-opaque-inactive-sh-b)"/>
+  </g>
+  <g id="decoration-opaque-inactive-bottomright">
+    <rect x="96" y="519" width="40" height="29" fill="url(#decoration-opaque-inactive-sh-br)"/>
+    <path d="M 96 520.5 L 104 520.5 Q 115.5 520.5 115.5 520 L 115.5 519" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+  </g>
+  <g id="mask">
+    <g id="mask-topleft"><path d="M 20 602 L 20 582 Q 20 570 32 570 L 40 570 L 40 602 Z" fill="#ffffff"/></g>
+    <g id="mask-top"><rect x="44" y="570" width="48" height="32" fill="#ffffff"/></g>
+    <g id="mask-topright"><path d="M 96 602 L 96 570 L 104 570 Q 116 570 116 582 L 116 602 Z" fill="#ffffff"/></g>
+    <g id="mask-left"><rect x="0" y="606" width="1" height="48" fill="#ffffff" fill-opacity="0"/></g>
+    <g id="mask-center"><rect x="44" y="606" width="48" height="48" fill="#ffffff" fill-opacity="0"/></g>
+    <g id="mask-right"><rect x="96" y="606" width="1" height="48" fill="#ffffff" fill-opacity="0"/></g>
+    <g id="mask-bottomleft"><rect x="0" y="658" width="1" height="1" fill="#ffffff" fill-opacity="0"/></g>
+    <g id="mask-bottom"><rect x="44" y="658" width="48" height="1" fill="#ffffff" fill-opacity="0"/></g>
+    <g id="mask-bottomright"><rect x="96" y="658" width="1" height="1" fill="#ffffff" fill-opacity="0"/></g>
+  </g>
+  <g id="decoration-maximized-center">
+    <rect x="0" y="695" width="48" height="32" fill="#1e1e22" fill-opacity="0.62"/>
+    <rect x="0" y="726" width="48" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+  <g id="decoration-maximized-inactive-center">
+    <rect x="52" y="695" width="48" height="32" fill="#232327" fill-opacity="0.46"/>
+    <rect x="52" y="726" width="48" height="1" fill="#000000" fill-opacity="0.35"/>
+  </g>
+</svg>
