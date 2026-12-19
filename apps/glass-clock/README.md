@@ -115,3 +115,20 @@ keyboard-focusable with accessible names and inert while a timer
 runs. Harness: tests/run-timer-recents-test.sh (17 checks). Still
 missing: per-day sleep schedules, Sleep Focus integration,
 stopwatch/timer in menu bar, background timer daemon.
+
+Stopwatch persistence (Dec 19, 2026, app-depth pass): the
+stopwatch was session-only QML state — closing Clock lost a
+running stopwatch and its laps. State now persists in
+settings.json `stopwatch` (src/stopwatchstate.* owns the rules):
+a running stopwatch is anchored to wall-clock epoch ms and keeps
+counting while Clock is closed, paused elapsed/laps restore
+exactly, Reset clears the stored state, junk laps (beyond elapsed,
+non-positive, out of order) are dropped and renumbered, a clock
+moved backwards re-anchors at the stored elapsed instead of
+inventing time, and a run over 30 days freezes paused at the cap.
+Button, Space and Lap/Reset share one save path. Harness:
+tests/run-stopwatch-state-test.sh (8 checks); backend compile
+clean, qmllint parses (GlassUI/GlassClock import warnings only,
+no import path in this checkout). Still missing: per-day sleep
+schedules, Sleep Focus integration, stopwatch/timer in menu bar,
+background timer daemon (a running timer still stops on close).
