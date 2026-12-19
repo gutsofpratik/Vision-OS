@@ -193,6 +193,9 @@ imagemagick
 # Settings default-apps (xdg-mime/xdg-settings) + printers (lpstat/lpoptions).
 xdg-utils
 cups
+# balooctl6: Settings Search indexing rows; ping: shell connectivity
+baloo
+iputils
 
 # --- Accessibility ----------------------------------------------------------
 # Settings > Accessibility screen reader launches Orca (autostart +
