@@ -78,22 +78,21 @@ Overrides for tests/debugging: `GLASS_CALENDARD_MISSED_MINUTES`
   failures; single-instance cannot be enforced then (state dedupe
   still prevents refires).
 
-## Packaging (for the packaging team — not wired here)
+## Packaging
 
-Already installed by this directory's CMakeLists: the daemon
-binary, `glass-calendard.service` (systemd user unit, `Type=dbus`,
-`WantedBy=graphical-session.target`), the D-Bus activation file,
-and this README as `share/doc/glass-calendar/daemon-README.md`.
+Installed by this directory's CMakeLists (so the glass-calendar
+package ships them together): the daemon binary,
+`glass-calendard.service` (systemd user unit, `Type=dbus`,
+`WantedBy=default.target` — deliberately not
+`graphical-session.target`, which the Glass session never starts),
+`90-glass-calendar.preset` in `lib/systemd/user-preset/` enabling
+the unit by default in every user session, the D-Bus activation
+file, and this README as `share/doc/glass-calendar/daemon-README.md`.
+Per-user opt-out: `systemctl --user disable glass-calendard.service`
+(alerts then honestly report "service isn't running" in the UI).
 
-Still needed from packaging/ISO work:
-
-1. **Enable** `glass-calendard.service` in the user session
-   (preset or metapackage `WantedBy`). Until then, D-Bus
-   activation only starts it if something calls
-   `org.glassos.CalendarDaemon` — Calendar deliberately does not,
-   so alerts honestly report "service isn't running" in the UI.
-2. A notification server in the session (the shell's own, or any
-   `org.freedesktop.Notifications` provider).
+Still needed from the session: a notification server (the shell's
+own, or any `org.freedesktop.Notifications` provider).
 
 ## Tests
 
