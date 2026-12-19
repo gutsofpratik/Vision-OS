@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "ocr.h"
 #include "speech.h"
 #include <QClipboard>
 #include <QFileInfo>
@@ -11,6 +12,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QUrl>
 #include <algorithm>
 
 namespace {
@@ -611,6 +613,10 @@ TranslateBackend::~TranslateBackend() {
         m_speech->kill();
         m_speech->waitForFinished(500);
     }
+    if (m_ocr && m_ocr->state() != QProcess::NotRunning) {
+        m_ocr->kill();
+        m_ocr->waitForFinished(500);
+    }
 }
 void TranslateBackend::save() const {
     QSettings st;
@@ -931,5 +937,122 @@ bool TranslateBackend::speak(const QString& text, const QString& lang,
             });
     proc->start(cmd.program, cmd.arguments);
     emit speechChanged();
+    return true;
+}
+
+// --- Image OCR ---------------------------------------------------
+// The OCR process is owned like the speech one: ocrBusy is the
+// real process state, a second image replaces the first read,
+// and Cancel kills it. Success hands the cleaned text to the
+// UI via ocrFinished; failure lands in error and emits no text,
+// so a bad read can never wipe what the user already typed.
+namespace {
+QString findOcrTool() {
+    for (const QString& tool : GlassOcr::toolCandidates()) {
+        const QString exe = QStandardPaths::findExecutable(tool);
+        if (!exe.isEmpty()) return exe;
+    }
+    return QString();
+}
+} // namespace
+bool TranslateBackend::ocrAvailable() const {
+    return !findOcrTool().isEmpty();
+}
+bool TranslateBackend::ocrBusy() const {
+    return m_ocr && m_ocr->state() != QProcess::NotRunning;
+}
+void TranslateBackend::cancelOcr() {
+    if (!m_ocr) return;
+    QProcess* proc = m_ocr;
+    m_ocr = nullptr; // its finished handler now sees itself stale
+    if (proc->state() != QProcess::NotRunning) proc->kill();
+    emit ocrChanged();
+}
+bool TranslateBackend::recognizeImage(const QString& pathOrUrl,
+                                      const QString& lang) {
+    QString path = pathOrUrl.trimmed();
+    if (path.startsWith(QStringLiteral("file:")))
+        path = QUrl(path).toLocalFile();
+    auto refuse = [this](const QString& message) {
+        m_error = message;
+        emit changed();
+        emit ocrChanged(); // ocrAvailable re-reads honestly
+        return false;
+    };
+    if (path.isEmpty() || !QFileInfo::exists(path))
+        return refuse(tr("That image could not be found, so no "
+                         "text was read from it."));
+    if (!GlassOcr::isSupportedImage(path))
+        return refuse(tr("“%1” is not an image format that can be "
+                         "read (PNG, JPEG, WebP, BMP or TIFF).")
+                          .arg(QFileInfo(path).fileName()));
+    const QString tool = findOcrTool();
+    if (tool.isEmpty())
+        return refuse(tr("No OCR tool is installed, so image text "
+                         "cannot be read. Install tesseract with "
+                         "eng, hin and mar language data, then try "
+                         "again."));
+    const GlassOcr::Command cmd =
+        GlassOcr::commandFor(tool, path, lang);
+    if (!cmd.isValid()) return false;
+    // Unknown language reads with the tool default (English
+    // data); report the language the text was actually read as.
+    const QString effectiveLang =
+        GlassOcr::languageCode(lang).isEmpty()
+            ? QStringLiteral("en")
+            : lang.trimmed().toLower();
+    cancelOcr(); // replace any read already running
+    m_error.clear();
+    emit changed();
+    QProcess* proc = new QProcess(this);
+    m_ocr = proc;
+    connect(proc, &QProcess::finished, this,
+            [this, proc, effectiveLang](int exitCode,
+                                        QProcess::ExitStatus status) {
+                const bool current = (m_ocr == proc);
+                const QString out = QString::fromUtf8(
+                    proc->readAllStandardOutput());
+                const QString err = QString::fromUtf8(
+                    proc->readAllStandardError());
+                proc->deleteLater();
+                if (!current) return; // replaced or cancelled
+                m_ocr = nullptr;
+                if (status != QProcess::NormalExit || exitCode != 0) {
+                    const QString missing =
+                        GlassOcr::missingLanguage(err);
+                    m_error = !missing.isEmpty()
+                        ? tr("tesseract has no “%1” language data "
+                             "installed, so this image could not "
+                             "be read. Install the %1 data, then "
+                             "try again.").arg(missing)
+                        : tr("tesseract exited with an error "
+                             "(code %1), so no text was read "
+                             "from that image.").arg(exitCode);
+                    emit changed();
+                } else if (GlassOcr::cleanText(out).isEmpty()) {
+                    m_error = tr("No text was found in that image. "
+                                 "Try a sharper, upright image "
+                                 "with the text filling more of "
+                                 "the frame.");
+                    emit changed();
+                } else {
+                    emit ocrFinished(GlassOcr::cleanText(out),
+                                     effectiveLang);
+                }
+                emit ocrChanged();
+            });
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, proc](QProcess::ProcessError error) {
+                if (error != QProcess::FailedToStart || m_ocr != proc)
+                    return;
+                m_ocr = nullptr;
+                proc->deleteLater();
+                m_error = tr("tesseract could not be started, so "
+                             "no text was read from that image.");
+                emit changed();
+                emit ocrChanged();
+            });
+    proc->start(cmd.program, cmd.arguments);
+    emit ocrChanged();
     return true;
 }
