@@ -1,8 +1,12 @@
 [Unit]
 Description=Glass Calendar alert daemon
 Documentation=file:///usr/share/doc/glass-calendar/daemon-README.md
+# WantedBy=default.target (below), not graphical-session.target: the
+# Glass session (profile glass-session) never starts
+# graphical-session.target, so a unit wanted only by it would never
+# run. default.target is reached by every user manager at login.
+# After= only orders us when both are in the same transaction.
 After=graphical-session.target
-PartOf=graphical-session.target
 
 [Service]
 Type=dbus
@@ -12,4 +16,4 @@ Restart=on-failure
 RestartSec=5
 
 [Install]
-WantedBy=graphical-session.target
+WantedBy=default.target
