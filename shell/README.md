@@ -147,3 +147,19 @@ ends, Accessible increase/decrease + a percent description
 end no longer re-fires moved/released, so holding an arrow
 at 100% stops re-running the backend CLI/earcon. Press and
 knob springs in these controls now honour Reduce Motion.
+
+Reduce Motion spring sweep (Dec 19, 2026): magnification, bounce
+and panel entrances already honoured Reduce Motion, but 17
+springs still ran under it — Dock window-resize, auto-hide plate
+slide, icon/stack shift and press-dip scale; Launcher cell and
+Search chip press scale; Widgets slot height, card reflow/drag
+scale and battery-bar width; banner displaced/height; lock
+reveal and press scale. Every SpringAnimation in shell/qml is
+now gated (audit: 0 ungated; banner displaced uses a
+zero-duration move, Transitions have no enabled switch). The
+search field also gains an Accessible name/description (ghost
+suggestion announced with its Tab route), theme selection
+colours (new Theme.selection token, glass-ui recipe), and a
+Reduce Motion focus ring. Structural lint 0 errors; qmllint
+parses with only pre-existing missing-import warnings in this
+checkout.
