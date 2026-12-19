@@ -1,9 +1,11 @@
 // Standalone harness for src/tracktags.cpp: ID3v2.2/2.3/2.4
-// TCON/TCOM (encodings, numeric refs, refinements, multi-value,
-// unsynchronisation, big cover-art frame skipped), ID3v1 trailer
-// fallback, FLAC Vorbis GENRE/COMPOSER (repeated entries), MP4
-// ©gen/gnre/©wrt (precedence, moov after mdat), Ogg Vorbis/Opus
-// comments (multi-page packets), WAV id3/INFO/RF64, dedupe/casing, and
+// TIT2/TPE1/TPE2/TALB/TCON/TCOM (encodings, numeric refs,
+// refinements, multi-value, unsynchronisation, big cover-art frame
+// skipped), ID3v1 trailer gap-fill, FLAC Vorbis comments (repeated
+// entries), MP4 ©nam/©ART/aART/©alb/©gen/gnre/©wrt (precedence,
+// moov after mdat), Ogg Vorbis/Opus comments (multi-page packets),
+// WAV id3/INFO/RF64, resolveDisplay per-field filename/folder
+// fallback (partial/empty/corrupt tags), dedupe/casing, and
 // corrupt/truncated fixtures. Temp dir only; no real library touched.
 #include "tracktags.h"
 #include <QCoreApplication>
@@ -27,6 +29,20 @@ static void expectTags(const QString& what, const TrackTags::Tags& got,
     expect(what + " genres", got.genres.join(QStringLiteral("|")), genres);
     expect(what + " composers",
            got.composers.join(QStringLiteral("|")), composers);
+}
+// Library-row identity: tagged fields win, absent ones keep the
+// filename/folder fallback passed here, field by field.
+static void expectIdentity(const QString& what,
+                           const TrackTags::Tags& got,
+                           const QString& title, const QString& artist,
+                           const QString& album) {
+    const TrackTags::Display d = TrackTags::resolveDisplay(
+        got, QStringLiteral("Fallback Title"),
+        QStringLiteral("Fallback Artist"),
+        QStringLiteral("Fallback Album"));
+    expect(what + " title", d.title, title);
+    expect(what + " artist", d.artist, artist);
+    expect(what + " album", d.album, album);
 }
 
 static QString writeFile(const QDir& dir, const QString& name,
@@ -308,27 +324,42 @@ int main(int argc, char** argv) {
         const QString p2 = writeFile(dir, "badsync.mp3", bad + "audio");
         expectTags("non-syncsafe", TrackTags::fromEmbedded(p2), "", "");
     }
-    // ID3v1 trailer only (genre byte), and 255 = none.
+    // ID3v1 trailer only: title/artist/album (space-padded) + genre
+    // byte, and 255 = no genre.
     {
         QByteArray audio(500, 'a');
-        QByteArray trailer(128, '\0');
+        QByteArray trailer(128, ' ');
         trailer.replace(0, 3, "TAG");
+        trailer.replace(3, 13, "Blue in Green");
+        trailer.replace(33, 11, "Miles Davis");
+        trailer.replace(63, 12, "Kind of Blue");
         trailer[127] = char(8); // Jazz
         const QString p = writeFile(dir, "v1.mp3", audio + trailer);
-        expectTags("id3v1 genre", TrackTags::fromEmbedded(p), "Jazz", "");
+        const TrackTags::Tags v1 = TrackTags::fromEmbedded(p);
+        expectTags("id3v1 genre", v1, "Jazz", "");
+        expectIdentity("id3v1", v1, "Blue in Green", "Miles Davis",
+                       "Kind of Blue");
         trailer[127] = char(255);
         const QString p2 = writeFile(dir, "v1none.mp3", audio + trailer);
         expectTags("id3v1 none", TrackTags::fromEmbedded(p2), "", "");
     }
-    // ID3v2 genre wins over the ID3v1 trailer.
+    // ID3v2 wins its own fields; the ID3v1 trailer fills the rest.
     {
         QByteArray trailer(128, '\0');
         trailer.replace(0, 3, "TAG");
+        trailer.replace(3, 8, "V1 Title");
+        trailer.replace(33, 9, "V1 Artist");
+        trailer.replace(63, 8, "V1 Album");
         trailer[127] = char(8);
         const QString p = writeFile(
             dir, "both.mp3",
-            id3Tag(textFrame("TCON", "Metal", 3), 3) + "audio" + trailer);
-        expectTags("v2 beats v1", TrackTags::fromEmbedded(p), "Metal", "");
+            id3Tag(textFrame("TCON", "Metal", 3)
+                       + textFrame("TIT2", "V2 Title", 3), 3)
+                + "audio" + trailer);
+        const TrackTags::Tags both = TrackTags::fromEmbedded(p);
+        expectTags("v2 beats v1", both, "Metal", "");
+        expectIdentity("v2 title, v1 rest", both, "V2 Title",
+                       "V1 Artist", "V1 Album");
     }
 
     // ---- FLAC Vorbis comments -------------------------------------------
@@ -336,11 +367,15 @@ int main(int argc, char** argv) {
         auto entry = [](const QByteArray& s) {
             return le32(quint32(s.size())) + s;
         };
-        QByteArray comment = le32(6) + "vendor" + le32(5);
+        QByteArray comment = le32(6) + "vendor" + le32(9);
         comment += entry("GENRE=Electronic");
         comment += entry("genre=IDM");       // keys case-insensitive
         comment += entry("COMPOSER=Aphex Twin");
-        comment += entry("TITLE=Ignored");
+        comment += entry("TITLE=Windowlicker");
+        comment += entry("ARTIST=Aphex Twin");
+        comment += entry("artist=aphex twin"); // deduped
+        comment += entry("ALBUM=Windowlicker EP");
+        comment += entry("ALBUMARTIST=Not The Artist");
         comment += entry("COMPOSER=Aphex Twin"); // deduped
         QByteArray flac = "fLaC";
         // STREAMINFO block (type 0, 34 bytes), not last.
@@ -353,13 +388,21 @@ int main(int argc, char** argv) {
             + QByteArray(1, char(comment.size() & 0xFF))
             + comment + "audio";
         const QString p = writeFile(dir, "song.flac", flac);
-        expectTags("flac", TrackTags::fromEmbedded(p), "Electronic|IDM",
-                   "Aphex Twin");
+        const TrackTags::Tags flacTags = TrackTags::fromEmbedded(p);
+        expectTags("flac", flacTags, "Electronic|IDM", "Aphex Twin");
+        // ARTIST wins over ALBUMARTIST at display time.
+        expectIdentity("flac", flacTags, "Windowlicker", "Aphex Twin",
+                       "Windowlicker EP");
     }
 
     // ---- MP4 ©gen / ©wrt, moov after mdat --------------------------------
     {
-        QByteArray ilst = box(QByteArray("\xA9gen", 4),
+        QByteArray ilst = box(QByteArray("\xA9nam", 4),
+                              dataBox("Time: The Donut of the Heart"))
+            + box("aART", dataBox("Album Artist Only"))
+            + box(QByteArray("\xA9" "ART", 4), dataBox("J Dilla"))
+            + box(QByteArray("\xA9" "alb", 4), dataBox("Donuts"))
+            + box(QByteArray("\xA9gen", 4),
                               dataBox("Hip-Hop"))
             + box(QByteArray("\xA9wrt", 4),
                   dataBox(utf16("J Dilla", true, false), 2));
@@ -368,8 +411,11 @@ int main(int argc, char** argv) {
         QByteArray mp4 = box("ftyp", "M4A \x00\x00\x00\x00")
             + box("mdat", QByteArray(1000, 'a')) + moov;
         const QString p = writeFile(dir, "song.m4a", mp4);
-        expectTags("mp4 text", TrackTags::fromEmbedded(p), "Hip-Hop",
-                   "J Dilla");
+        const TrackTags::Tags mp4Tags = TrackTags::fromEmbedded(p);
+        expectTags("mp4 text", mp4Tags, "Hip-Hop", "J Dilla");
+        // ©ART wins over aART even though aART came first.
+        expectIdentity("mp4", mp4Tags, "Time: The Donut of the Heart",
+                       "J Dilla", "Donuts");
     }
     // MP4 gnre index (ID3v1 + 1), and ©gen precedence over gnre.
     {
@@ -424,23 +470,36 @@ int main(int argc, char** argv) {
     // and split one segment per page (reassembly before parsing).
     {
         const QString p = writeFile(dir, "song.ogg", oggVorbis({
-            "TITLE=Song",
+            "TITLE=Journey in Satchidananda",
+            "ARTIST=Alice Coltrane",
+            "ALBUM=Journey in Satchidananda",
             QByteArray("DESCRIPTION=") + QByteArray(300, 'x'),
             "GENRE=Jazz", "genre=Fusion", "COMPOSER=Alice Coltrane"},
             true));
-        expectTags("ogg vorbis", TrackTags::fromEmbedded(p),
-                   "Jazz|Fusion", "Alice Coltrane");
+        const TrackTags::Tags oggTags = TrackTags::fromEmbedded(p);
+        expectTags("ogg vorbis", oggTags, "Jazz|Fusion",
+                   "Alice Coltrane");
+        expectIdentity("ogg vorbis", oggTags,
+                       "Journey in Satchidananda", "Alice Coltrane",
+                       "Journey in Satchidananda");
     }
     {
         const QString p = writeFile(dir, "song.opus", oggOpus({
-            "GENRE=Ambient", "COMPOSER=Brian Eno"}));
-        expectTags("opus tags", TrackTags::fromEmbedded(p),
-                   "Ambient", "Brian Eno");
+            "TITLE=An Ending (Ascent)", "ARTIST=Brian Eno",
+            "ALBUM=Apollo", "GENRE=Ambient", "COMPOSER=Brian Eno"}));
+        const TrackTags::Tags opusTags = TrackTags::fromEmbedded(p);
+        expectTags("opus tags", opusTags, "Ambient", "Brian Eno");
+        expectIdentity("opus", opusTags, "An Ending (Ascent)",
+                       "Brian Eno", "Apollo");
     }
     {
         const QString p = writeFile(dir, "bare.ogg",
                                     oggVorbis({"TITLE=Only"}));
-        expectTags("ogg untagged", TrackTags::fromEmbedded(p), "", "");
+        const TrackTags::Tags bare = TrackTags::fromEmbedded(p);
+        expectTags("ogg untagged", bare, "", "");
+        // Title-only tag: artist/album keep the fallback, per field.
+        expectIdentity("ogg title only", bare, "Only",
+                       "Fallback Artist", "Fallback Album");
         const QString p2 = writeFile(
             dir, "corrupt2.ogg", oggPage(1, 0, 0, {255, 255}, "short"));
         expectTags("corrupt ogg page", TrackTags::fromEmbedded(p2),
@@ -452,18 +511,32 @@ int main(int argc, char** argv) {
     {
         const QString p = writeFile(dir, "info.wav", wavFile(
             wavChunk("data", QByteArray(101, '\x55'))
-            + wavInfo({{"IGNR", "Soul"}, {"ICOM", "Curtis Mayfield"}})));
-        expectTags("wav info", TrackTags::fromEmbedded(p), "Soul",
-                   "Curtis Mayfield");
+            + wavInfo({{"INAM", "Move On Up"},
+                       {"IART", "Curtis Mayfield"},
+                       {"IPRD", "Curtis"},
+                       {"IGNR", "Soul"}, {"ICOM", "Curtis Mayfield"}})));
+        const TrackTags::Tags infoTags = TrackTags::fromEmbedded(p);
+        expectTags("wav info", infoTags, "Soul", "Curtis Mayfield");
+        expectIdentity("wav info", infoTags, "Move On Up",
+                       "Curtis Mayfield", "Curtis");
     }
-    // ID3 chunk wins the genre; INFO fills the missing composer.
+    // ID3 chunk wins its fields; INFO fills the missing ones.
     {
-        const QByteArray tag = id3Tag(textFrame("TCON", "Funk", 3), 3);
+        const QByteArray tag = id3Tag(
+            textFrame("TCON", "Funk", 3)
+                + textFrame("TIT2", "ID3 Title", 3), 3);
         const QString p = writeFile(dir, "both.wav", wavFile(
             wavChunk("id3 ", tag)
-            + wavInfo({{"IGNR", "Soul"}, {"IMUS", "George Clinton"}})));
-        expectTags("wav id3 over info", TrackTags::fromEmbedded(p),
-                   "Funk", "George Clinton");
+            + wavInfo({{"INAM", "INFO Title"},
+                       {"IART", "Parliament"},
+                       {"IPRD", "Mothership Connection"},
+                       {"IGNR", "Soul"}, {"IMUS", "George Clinton"}})));
+        const TrackTags::Tags bothTags = TrackTags::fromEmbedded(p);
+        expectTags("wav id3 over info", bothTags, "Funk",
+                   "George Clinton");
+        expectIdentity("wav id3 title, info rest", bothTags,
+                       "ID3 Title", "Parliament",
+                       "Mothership Connection");
     }
     // RF64: ds64 carries the real data size; INFO sits after data.
     {
@@ -489,6 +562,212 @@ int main(int argc, char** argv) {
             wavFile(QByteArray("LIST") + le32(0x7FFFFFFF) + "INFO"));
         expectTags("truncated wav", TrackTags::fromEmbedded(p2),
                    "", "");
+    }
+
+    // ---- title/artist/album identity -----------------------------------
+    // resolveDisplay alone: empty, partial and album-artist-only.
+    {
+        expectIdentity("resolve empty", TrackTags::Tags{},
+                       "Fallback Title", "Fallback Artist",
+                       "Fallback Album");
+        TrackTags::Tags titleOnly;
+        titleOnly.title = QStringLiteral("Tagged Title");
+        expectIdentity("resolve title only", titleOnly, "Tagged Title",
+                       "Fallback Artist", "Fallback Album");
+        TrackTags::Tags albumArtistOnly;
+        albumArtistOnly.albumArtists = {QStringLiteral("The Band")};
+        expectIdentity("resolve album artist", albumArtistOnly,
+                       "Fallback Title", "The Band", "Fallback Album");
+        TrackTags::Tags both;
+        both.artists = {QStringLiteral("Singer")};
+        both.albumArtists = {QStringLiteral("The Band")};
+        expectIdentity("resolve artist wins", both, "Fallback Title",
+                       "Singer", "Fallback Album");
+    }
+    // ID3v2.3 full identity, UTF-16 title; TPE1 wins over TPE2.
+    {
+        QByteArray frames = frame(
+            "TIT2",
+            QByteArray(1, char(1))
+                + utf16("So What", false, true), 3);
+        frames += textFrame("TPE2", "Album Artist", 3);
+        frames += textFrame("TPE1", "Miles Davis", 3);
+        frames += textFrame("TALB", "Kind of Blue", 3);
+        const QString p = writeFile(dir, "identity.mp3",
+                                    id3Tag(frames, 3) + "audio");
+        const TrackTags::Tags tags = TrackTags::fromEmbedded(p);
+        expectIdentity("id3v2.3 identity", tags, "So What",
+                       "Miles Davis", "Kind of Blue");
+        expect("id3v2.3 albumArtists kept",
+               tags.albumArtists.join("|"), "Album Artist");
+    }
+    // Album-artist-only ID3 (compilation style): shown as artist.
+    {
+        const QString p = writeFile(
+            dir, "compilation.mp3",
+            id3Tag(textFrame("TIT2", "Track One", 3)
+                       + textFrame("TPE2", "Various Artists", 3)
+                       + textFrame("TALB", "Now Compilation", 3), 3)
+                + "audio");
+        expectIdentity("id3 album artist only",
+                       TrackTags::fromEmbedded(p), "Track One",
+                       "Various Artists", "Now Compilation");
+    }
+    // ID3v2.4: NUL-separated artists join, deduped; a second title
+    // value in the same frame does not extend the first.
+    {
+        QByteArray artist = QByteArray(1, char(3))
+            + QByteArray("Alice\0Bob\0alice", 15);
+        QByteArray title = QByteArray(1, char(3))
+            + QByteArray("First Title\0Second Title", 24);
+        const QString p = writeFile(
+            dir, "multi.mp3",
+            id3Tag(frame("TPE1", artist, 4) + frame("TIT2", title, 4),
+                   4)
+                + "audio");
+        expectIdentity("id3v2.4 multi artist",
+                       TrackTags::fromEmbedded(p), "First Title",
+                       "Alice, Bob", "Fallback Album");
+    }
+    // ID3v2.2 short ids TT2/TP1/TP2/TAL.
+    {
+        auto frame22 = [](const QByteArray& id, const QByteArray& body) {
+            return id + QByteArray(1, char(0)) + QByteArray(1, char(0))
+                + char(body.size()) + body;
+        };
+        auto text22 = [&frame22](const QByteArray& id,
+                                 const QByteArray& value) {
+            return frame22(id, QByteArray(1, char(0)) + value);
+        };
+        QByteArray frames = text22("TT2", "Old Song")
+            + text22("TP1", "Old Artist")
+            + text22("TP2", "Old Album Artist")
+            + text22("TAL", "Old Album");
+        const QString p = writeFile(dir, "identity22.mp3",
+                                    id3Tag(frames, 2) + "audio");
+        expectIdentity("id3v2.2 identity", TrackTags::fromEmbedded(p),
+                       "Old Song", "Old Artist", "Old Album");
+    }
+    // Whitespace-only identity tags count as absent: full fallback.
+    // A messy real title collapses like other values.
+    {
+        QByteArray frames = textFrame("TIT2", "   ", 3)
+            + textFrame("TPE1", "\t \n", 3)
+            + textFrame("TALB", "", 3);
+        const QString p = writeFile(dir, "blank.mp3",
+                                    id3Tag(frames, 3) + "audio");
+        expectIdentity("blank tags fallback",
+                       TrackTags::fromEmbedded(p), "Fallback Title",
+                       "Fallback Artist", "Fallback Album");
+        const QString p2 = writeFile(
+            dir, "messy-title.mp3",
+            id3Tag(textFrame("TIT2", "  A\n  Song\t Title  ", 3), 3)
+                + "audio");
+        expectIdentity("messy title", TrackTags::fromEmbedded(p2),
+                       "A Song Title", "Fallback Artist",
+                       "Fallback Album");
+    }
+    // Compressed identity frame is unreadable, not misread; the
+    // following artist frame still lands and title falls back.
+    {
+        QByteArray frames = frame("TIT2",
+                                  QByteArray(1, char(3)) + "Garbage",
+                                  3, 0x80);
+        frames += textFrame("TPE1", "Real Artist", 3);
+        const QString p = writeFile(dir, "compressed-title.mp3",
+                                    id3Tag(frames, 3) + "audio");
+        expectIdentity("compressed title skipped",
+                       TrackTags::fromEmbedded(p), "Fallback Title",
+                       "Real Artist", "Fallback Album");
+    }
+    // Truncated identity frame: nothing invented, full fallback.
+    {
+        QByteArray tag = id3Tag(textFrame("TIT2", "Cut Off", 3), 3);
+        tag.chop(4);
+        const QString p = writeFile(dir, "trunc-title.mp3", tag);
+        expectIdentity("truncated title fallback",
+                       TrackTags::fromEmbedded(p), "Fallback Title",
+                       "Fallback Artist", "Fallback Album");
+    }
+    // ID3 sniffed by magic, not extension: tagged AAC identity.
+    {
+        const QString p = writeFile(
+            dir, "tagged.aac",
+            id3Tag(textFrame("TIT2", "AAC Song", 3)
+                       + textFrame("TPE1", "AAC Artist", 3), 3)
+                + "audio");
+        expectIdentity("tagged aac", TrackTags::fromEmbedded(p),
+                       "AAC Song", "AAC Artist", "Fallback Album");
+    }
+    // MP4: aART-only artist, several ©ART data boxes join, first
+    // ©nam data box wins.
+    {
+        QByteArray ilst = box("aART", dataBox("Only Album Artist"))
+            + box(QByteArray("\xA9nam", 4),
+                  dataBox("First") + dataBox("Second"));
+        QByteArray mp4 = box("ftyp", "M4A \x00\x00\x00\x00")
+            + box("moov", box("udta", box("meta",
+                QByteArray(4, '\0') + box("ilst", ilst))));
+        const QString p = writeFile(dir, "aart.m4a", mp4);
+        expectIdentity("mp4 aart only", TrackTags::fromEmbedded(p),
+                       "First", "Only Album Artist",
+                       "Fallback Album");
+
+        ilst = box(QByteArray("\xA9" "ART", 4),
+                   dataBox("Alice") + dataBox("Bob")
+                       + dataBox("Alice"));
+        mp4 = box("ftyp", "M4A \x00\x00\x00\x00")
+            + box("moov", box("udta", box("meta",
+                QByteArray(4, '\0') + box("ilst", ilst))));
+        const QString p2 = writeFile(dir, "duo.m4a", mp4);
+        expectIdentity("mp4 multi artist", TrackTags::fromEmbedded(p2),
+                       "Fallback Title", "Alice, Bob",
+                       "Fallback Album");
+    }
+    // Vorbis "ALBUM ARTIST" spelling, album-artist-only.
+    {
+        const QString p = writeFile(dir, "albumartist.ogg",
+                                    oggVorbis({
+                                        "TITLE=Song",
+                                        "ALBUM ARTIST=The Band",
+                                        "ALBUM=The Album"}));
+        expectIdentity("vorbis album artist",
+                       TrackTags::fromEmbedded(p), "Song", "The Band",
+                       "The Album");
+    }
+    // WAV INFO album: IALB alone is used; IPRD beats IALB in
+    // either order.
+    {
+        const QString p = writeFile(dir, "ialb.wav", wavFile(
+            wavInfo({{"IALB", "IALB Album"}})));
+        expectIdentity("wav ialb", TrackTags::fromEmbedded(p),
+                       "Fallback Title", "Fallback Artist",
+                       "IALB Album");
+        const QString p2 = writeFile(dir, "ialb-iprd.wav", wavFile(
+            wavInfo({{"IALB", "IALB Album"}, {"IPRD", "IPRD Album"}})));
+        expectIdentity("wav iprd after ialb",
+                       TrackTags::fromEmbedded(p2), "Fallback Title",
+                       "Fallback Artist", "IPRD Album");
+        const QString p3 = writeFile(dir, "iprd-ialb.wav", wavFile(
+            wavInfo({{"IPRD", "IPRD Album"}, {"IALB", "IALB Album"}})));
+        expectIdentity("wav iprd before ialb",
+                       TrackTags::fromEmbedded(p3), "Fallback Title",
+                       "Fallback Artist", "IPRD Album");
+    }
+    // Corrupt containers: identity falls back wholesale.
+    {
+        const QString p = writeFile(dir, "corrupt-id.m4a",
+                                    box("ftyp", "M4A \x00\x00\x00\x00")
+                                        + be32(0xFFFFFFF0) + "moov"
+                                        + "junk");
+        expectIdentity("corrupt mp4 fallback",
+                       TrackTags::fromEmbedded(p), "Fallback Title",
+                       "Fallback Artist", "Fallback Album");
+        expectIdentity("missing file fallback",
+                       TrackTags::fromEmbedded(
+                           dir.filePath("nope.mp3")),
+                       "Fallback Title", "Fallback Artist",
+                       "Fallback Album");
     }
 
     std::printf("%s: %d/%d checks passed\n",
