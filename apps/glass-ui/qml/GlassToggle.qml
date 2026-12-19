@@ -82,6 +82,7 @@ Rectangle {
         ? Math.max(1, toggle.width - 6 - Theme.toggleKnob) : 1
     readonly property real _knobHalf: knob.width / 2
     readonly property bool _focused: toggle.activeFocus && toggle.enabled
+                                     && Theme.keyboardFocus
     readonly property real _knobY: (toggle.height - Theme.toggleKnob) / 2
 
     onOnChanged: {
@@ -112,11 +113,12 @@ Rectangle {
     // on focus added a frame of latency (SidebarItem precedent).
     Rectangle {
         visible: toggle._focused
-        x: -3; y: -3
-        width: toggle.width + 6; height: toggle.height + 6
-        radius: Math.max(0, toggle.height + 6) / 2
+        x: -Theme.focusRingOffset; y: -Theme.focusRingOffset
+        width: toggle.width + Theme.focusRingOffset * 2
+        height: toggle.height + Theme.focusRingOffset * 2
+        radius: height / 2
         color: "transparent"
-        border.width: 1
+        border.width: Theme.focusRingWidth
         border.color: Theme.focusRing
     }
 
@@ -135,6 +137,7 @@ Rectangle {
         width: toggle.width; height: toggle.height
         enabled: toggle.enabled
         onPressed: mouse => {
+            Theme.keyboardFocus = false
             if (!toggle.activeFocus) toggle.forceActiveFocus()
             toggle._pressX = mouse.x
             toggle._lastX = mouse.x
@@ -192,6 +195,7 @@ Rectangle {
     }
     // One key handler (was two).
     Keys.onPressed: event => {
+        Theme.keyboardFocus = true
         if (!toggle.enabled || event.isAutoRepeat) return
         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                 || event.key === Qt.Key_Enter) {

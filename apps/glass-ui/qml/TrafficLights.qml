@@ -149,7 +149,8 @@ Row {
             readonly property bool _live: root.windowActive
                                           && dot.dotEnabled
             readonly property bool _glyphOn: (root.clusterHover
-                        || dot.activeFocus) && dot._live
+                        || (dot.activeFocus && Theme.keyboardFocus))
+                        && dot._live
             width: 12; height: 12; radius: 6
             color: dot._live ? dot._c : Theme.off
             // No ring: video discs are saturated and clean-edged.
@@ -165,10 +166,11 @@ Row {
                 onHoveredChanged: hovered
                     ? root._showTip(dot._name, dot.x + 6)
                     : root._hideTip(dot._name) }
-            onActiveFocusChanged: dot.activeFocus
+            onActiveFocusChanged: dot.activeFocus && Theme.keyboardFocus
                 ? root._showTip(dot._name, dot.x + 6)
                 : root._hideTip(dot._name)
             Keys.onPressed: event => {
+                Theme.keyboardFocus = true
                 if (!dot.dotEnabled || event.isAutoRepeat) return
                 if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                         || event.key === Qt.Key_Enter) {
@@ -178,10 +180,15 @@ Row {
             // Focus ring + glyph direct, visible gated: the
             // Loaders destroyed/recreated both on every cluster
             // hover enter/leave and focus flip, per disc.
-            Rectangle { x: -3; y: -3; width: 18; height: 18
+            Rectangle { x: -Theme.focusRingOffset
+                        y: -Theme.focusRingOffset
+                        width: 12 + Theme.focusRingOffset * 2
+                        height: width
                         visible: dot.activeFocus && dot.dotEnabled
-                        radius: 9; color: "transparent"
-                        border.width: 1; border.color: Theme.focusRing }
+                                 && Theme.keyboardFocus
+                        radius: width / 2; color: "transparent"
+                        border.width: Theme.focusRingWidth
+                        border.color: Theme.focusRing }
             GlassIcon { x: 2; y: 2; width: 8; height: 8
                    visible: dot._glyphOn
                    name: dot._glyphOn ? dot._g : ""
@@ -189,7 +196,7 @@ Row {
             MouseArea { id: area; x: -4; y: -8; width: 20; height: 28 // 20x28 hit cell around the 12px disc; gaps are not dead
                 enabled: dot.dotEnabled
                 property bool menuOpened: false
-                onPressed: menuOpened = false
+                onPressed: { Theme.keyboardFocus = false; menuOpened = false }
                 onPressAndHold: if (dot.index === 2) {
                                     menuOpened = true; root.openZoomMenu() }
                 onClicked: mouse => {
@@ -223,7 +230,8 @@ Row {
         readonly property bool _live: root.windowActive
                                       && root.fullScreenEnabled
         readonly property bool _glyphOn: (root.clusterHover
-                    || fsDot.activeFocus) && fsDot._live
+                    || (fsDot.activeFocus && Theme.keyboardFocus))
+                    && fsDot._live
         width: 12; height: 12; radius: 6
         color: fsDot._live ? "#0a84ff" : Theme.off // blue if ever re-enabled, never the app accent
         border.width: 0
@@ -237,10 +245,11 @@ Row {
             onHoveredChanged: hovered
                 ? root._showTip(qsTr("Full Screen"), fsLoader.x + 6)
                 : root._hideTip(qsTr("Full Screen")) }
-        onActiveFocusChanged: fsDot.activeFocus
+        onActiveFocusChanged: fsDot.activeFocus && Theme.keyboardFocus
             ? root._showTip(qsTr("Full Screen"), fsLoader.x + 6)
             : root._hideTip(qsTr("Full Screen"))
         Keys.onPressed: event => {
+            Theme.keyboardFocus = true
             if (!root.fullScreenEnabled || event.isAutoRepeat) return
             if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                     || event.key === Qt.Key_Enter) {
@@ -248,10 +257,15 @@ Row {
                 event.accepted = true
             }
         }
-        Rectangle { x: -3; y: -3; width: 18; height: 18
+        Rectangle { x: -Theme.focusRingOffset
+                    y: -Theme.focusRingOffset
+                    width: 12 + Theme.focusRingOffset * 2
+                    height: width
                     visible: fsDot.activeFocus && root.fullScreenEnabled
-                    radius: 9; color: "transparent"
-                    border.width: 1; border.color: Theme.focusRing }
+                             && Theme.keyboardFocus
+                    radius: width / 2; color: "transparent"
+                    border.width: Theme.focusRingWidth
+                    border.color: Theme.focusRing }
         // Expand glyph: shared cached SVG (white = shader-free),
         // direct + name gated -- the Loader rebuilt the icon tree
         // on every cluster hover enter/leave.
@@ -263,6 +277,7 @@ Row {
             color: Theme.accentInk }
         MouseArea { id: fsArea; x: -4; y: -8; width: 20; height: 28 // 20x28 hit cell, same as the other discs
             enabled: root.fullScreenEnabled
+            onPressed: Theme.keyboardFocus = false
             onClicked: root.activateFullScreen() }
         Accessible.role: Accessible.Button
         Accessible.focusable: root.fullScreenEnabled
@@ -276,7 +291,8 @@ Row {
         opacity: root._tipShown ? 1 : 0
         Behavior on opacity { NumberAnimation {
             duration: Theme.fadeMs } }
-        width: tipText.implicitWidth + 20; height: 24; radius: 12
+        width: tipText.implicitWidth + 20
+        height: Theme.tooltipH; radius: Theme.tooltipH / 2
         // Clamp both ends: a cluster near the right edge (or a
         // long localised name) pushed the pill off-window.
         x: root.x + Math.max(-2, Math.min(

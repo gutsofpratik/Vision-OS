@@ -78,6 +78,7 @@ Rectangle {
     }
     // One key handler (was five).
     Keys.onPressed: event => {
+        Theme.keyboardFocus = true
         if (!root.enabled) return // focus can outlive enabled
         // Boundary arrows stay unaccepted so a parent scroller /
         // row-nav can still use them (Up on the first row used
@@ -101,8 +102,10 @@ Rectangle {
     // frame of latency to keyboard navigation for one rectangle.
     Rectangle { width: root.width; height: root.height
                 visible: root.activeFocus && root.enabled
+                         && Theme.keyboardFocus
                 radius: root.radius; color: "transparent"
-                border.width: 1; border.color: Theme.focusRing }
+                border.width: Theme.focusRingWidth
+                border.color: Theme.focusRing }
     // Icon direct, visible+name gated: most rows HAVE an icon, so
     // the Loader was an extra object per row; icon-less rows gate
     // the name to "" so no SVG resolves/decodes for them.
@@ -142,6 +145,7 @@ Rectangle {
     MouseArea { id: area; width: root.width; height: root.height
         hoverEnabled: root.enabled; enabled: root.enabled
         acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: Theme.keyboardFocus = false
         onClicked: mouse => {
             if (!root.activeFocus) root.forceActiveFocus()
             if (mouse.button === Qt.RightButton) {

@@ -66,6 +66,7 @@ Item {
         if (!root._shown)
             root._returnFocus = anchor
         root._shown = true
+        Theme.keyboardFocus = false // focus-visible: no ring on open
         // Focus first focusable content (a field/button in
         // the popover), not the inert root: typing went
         // nowhere until the user clicked inside.
@@ -153,7 +154,8 @@ Item {
 
     Rectangle { // shadow (direct rect; Loader was a second object)
         visible: root._alive
-        x: panel.x; y: panel.y + 5; width: panel.width
+        x: panel.x; y: panel.y + Theme.shadowAnchoredY
+        width: panel.width
         height: panel.height; radius: Theme.radiusPopover
         color: Theme.shadowSoft; opacity: panel.opacity }
     Rectangle {

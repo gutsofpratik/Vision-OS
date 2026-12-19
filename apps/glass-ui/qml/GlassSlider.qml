@@ -310,12 +310,14 @@ Item {
     // Focus ring direct (SidebarItem precedent): Loader creation
     // on focus added a frame of latency to keyboard navigation.
     Rectangle {
-        x: -3; y: -3
-        width: slider.width + 6; height: slider.height + 6
+        x: -Theme.focusRingOffset; y: -Theme.focusRingOffset
+        width: slider.width + Theme.focusRingOffset * 2
+        height: slider.height + Theme.focusRingOffset * 2
         visible: slider.activeFocus && slider.enabled
-        radius: Math.max(0, slider.height + 6) / 2
+                 && Theme.keyboardFocus
+        radius: height / 2
         color: "transparent"
-        border.width: 1
+        border.width: Theme.focusRingWidth
         border.color: Theme.focusRing
     }
 
@@ -323,6 +325,7 @@ Item {
         width: parent.width; height: parent.height
         enabled: slider.enabled
         onPressed: mouse => {
+            Theme.keyboardFocus = false
             if (!slider.activeFocus) slider.forceActiveFocus()
             slider._dragging = true
             slider._thumbScale.setTarget(1.08)
@@ -404,6 +407,7 @@ Item {
     }
     // One key handler (was three).
     Keys.onPressed: event => {
+        Theme.keyboardFocus = true
         if (!slider.enabled) return // focus can outlive enabled
         // At the bound, Up/Down stay unaccepted so SettingsRow
         // row-nav (or a scroller) still gets the key.

@@ -13,6 +13,9 @@ Rectangle {
     property string label: ""
     property bool primary: false
     property bool danger: false
+    // Small pill for sheet footers (24px, callout label);
+    // regular 30px elsewhere (alerts, forms).
+    property bool small: false
     // enabled is Item.enabled (no shadow property): a
     // disabled ancestor greys + deactivates this control
     // too; the shadow stayed true inside disabled
@@ -21,9 +24,11 @@ Rectangle {
     // Shared gates: prominent/focused each fed three bindings.
     readonly property bool _prominent: root.primary || root.danger
     readonly property bool _focused: root.activeFocus && root.enabled
+                                     && Theme.keyboardFocus
     readonly property bool _pressed: root.enabled && area.pressed
-    implicitWidth: text.implicitWidth + 30; implicitHeight: Theme.buttonH
-    radius: Theme.radiusButton
+    implicitWidth: text.implicitWidth + (root.small ? 24 : 30)
+    implicitHeight: root.small ? Theme.buttonHSmall : Theme.buttonH
+    radius: implicitHeight / 2
     opacity: root._pressed ? 0.82 : 1
     scale: root._pressed && !Theme.reduceMotion ? Theme.pressScale : 1
     color: !root.enabled ? (root._prominent ? Theme.disabledFill
@@ -32,7 +37,7 @@ Rectangle {
          : root.primary ? Theme.accentFill
          : (area.containsMouse ? Theme.capsuleHover : Theme.capsule)
     border.color: root._focused ? Theme.focusRing : Theme.hairline
-    border.width: root._focused ? 1 : 1
+    border.width: Theme.hairlineWidth
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs
@@ -40,6 +45,7 @@ Rectangle {
     activeFocusOnTab: root.enabled
     // One key handler for Space/Return/Enter (was three).
     Keys.onPressed: event => {
+        Theme.keyboardFocus = true
         if (!root.enabled || event.isAutoRepeat) return
         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                 || event.key === Qt.Key_Enter) {
@@ -76,11 +82,13 @@ Rectangle {
            color: !root.enabled ? Theme.disabledText
                 : root.danger ? "white"
                 : root.primary ? Theme.accentInk : Theme.text
-           font.family: Theme.font; font.pixelSize: Theme.fontSize
+           font.family: Theme.font
+           font.pixelSize: root.small ? Theme.callout : Theme.fontSize
            font.weight: Font.DemiBold }
     MouseArea { id: area; width: root.width; height: root.height
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
+                onPressed: Theme.keyboardFocus = false
                 onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button
     Accessible.name: root.label.length > 0 ? root.label : qsTr("Button")

@@ -20,6 +20,7 @@ Rectangle {
     // subtrees and Tab+Space still fired.
     signal clicked()
     readonly property bool _focused: root.activeFocus && root.enabled
+                                     && Theme.keyboardFocus
     readonly property bool _pressed: root.enabled && area.pressed
     implicitWidth: Theme.iconButtonW; implicitHeight: Theme.iconButtonH
     radius: Theme.radiusCard
@@ -32,13 +33,14 @@ Rectangle {
          : (area.containsMouse ? Theme.hover : "transparent")
     // Subtle neutral focus edge (no blue outline).
     border.color: root._focused ? Theme.focusRing : "transparent"
-    border.width: root._focused ? 1 : 0
+    border.width: root._focused ? Theme.focusRingWidth : 0
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs
                                           easing.type: Easing.OutCubic } }
     activeFocusOnTab: root.enabled
     Keys.onPressed: event => {
+        Theme.keyboardFocus = true
         if (!root.enabled || event.isAutoRepeat) return
         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                 || event.key === Qt.Key_Enter) {
@@ -54,6 +56,7 @@ Rectangle {
     MouseArea { id: area; width: root.width; height: root.height
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
+                onPressed: Theme.keyboardFocus = false
                 onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button
     Accessible.name: root.label !== "" ? root.label : root.icon
@@ -73,7 +76,8 @@ Rectangle {
     // panelColor pill: glassStrong ghosted over busy content.
     readonly property bool _tipWanted: root.enabled
         && root.toolTip.length > 0
-        && (area.containsMouse || root.activeFocus)
+        && (area.containsMouse
+            || (root.activeFocus && Theme.keyboardFocus))
     property bool _tipShown: false
     // Tooltip x clamped inside the window: centred on a
     // first/last toolbar button it used to fall off-window
@@ -118,7 +122,7 @@ Rectangle {
         Behavior on opacity { NumberAnimation {
             duration: Theme.fadeMs } }
         width: Math.min(tipText.implicitWidth + 20, 280)
-        height: 24; radius: 12
+        height: Theme.tooltipH; radius: Theme.tooltipH / 2
         x: root._tipX
         y: root._tipY
         color: Theme.panelColor

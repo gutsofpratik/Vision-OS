@@ -39,14 +39,17 @@ Rectangle {
     implicitWidth: 220; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
     // 1px subtle neutral focus border (no blue outline).
     color: root.enabled ? Theme.capsule : Theme.disabledCapsule
+    // Field exception to focus-visible: the border IS the focus
+    // affordance (mac shows it on click), so no keyboardFocus gate.
     border.color: input.activeFocus && root.enabled ? Theme.focusRing : Theme.hairline
-    border.width: input.activeFocus && root.enabled ? 1 : 1
+    border.width: Theme.hairlineWidth
     // Padding click focuses too: only the inner input strip
     // was clickable, so clicking the capsule edge did nothing.
     // Under the input (declared first), so text clicks and
     // selection still land on the TextInput itself.
     MouseArea { width: root.width; height: root.height
                 enabled: root.enabled
+                onPressed: Theme.keyboardFocus = false
                 onClicked: input.forceActiveFocus() }
     TextInput { id: input; x: Theme.space10; height: root.height
                 enabled: root.enabled
@@ -60,11 +63,25 @@ Rectangle {
                 // cursor follows text (default black vanished on
                 // the dark capsule).
                 color: root.enabled ? Theme.text : Theme.disabledText
-                cursorColor: root.enabled ? Theme.text
-                                          : Theme.disabledText
+                // No cursorColor on QtQuick TextInput (that is a
+                // Controls TextField property): assigning it made
+                // the whole type unavailable on Qt 6.4, so every
+                // field in every app failed to load. The caret is
+                // a delegate: 1px, Theme.text so it survives the
+                // dark capsule (default black vanished there).
+                cursorDelegate: Rectangle {
+                    width: 1
+                    color: root.enabled ? Theme.text
+                                        : Theme.disabledText
+                }
                 font.family: Theme.font; font.pixelSize: Theme.fontSize
                 selectionColor: Theme.selection
                 selectedTextColor: Theme.text
+                // Typing is keyboard modality: Tabbing out of the
+                // field must ring the next control. (Tab itself is
+                // consumed by the focus chain before Keys sees it
+                // on a TextInput, so any key press counts.)
+                Keys.onPressed: Theme.keyboardFocus = true
                 onAccepted: root.accepted() }
     // Placeholder is a plain Text toggled by visible: the Loader
     // version destroyed/recreated it on every empty<->typed flip

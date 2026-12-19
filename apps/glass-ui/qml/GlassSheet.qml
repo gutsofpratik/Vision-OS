@@ -47,6 +47,7 @@ Item {
         if (!root._shown && Window.window)
             root._returnFocus = Window.window.activeFocusItem
         root._shown = true
+        Theme.keyboardFocus = false // focus-visible: no ring on open
         // Focus first focusable content, not the inert root:
         // a rename sheet's field needed a click before typing.
         const first = root._firstFocusable(contentHolder)
@@ -103,7 +104,8 @@ Item {
                                     onClicked: {} } }
             Rectangle { // shadow under sheet
                 x: panel.x
-                y: panel.y + 6; width: panel.width; height: panel.height
+                y: panel.y + Theme.shadowCentredY
+                width: panel.width; height: panel.height
                 radius: Theme.radiusSheet; color: Theme.shadowSoft; opacity: panel.opacity }
         }
     }

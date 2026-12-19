@@ -661,6 +661,7 @@ Window {
                     // settle, Dock pattern) above the capsule.
                     activeFocusOnTab: on
                     Keys.onPressed: event => {
+                        Theme.keyboardFocus = true
                         if (!on || event.isAutoRepeat) return
                         if (event.key === Qt.Key_Space
                                 || event.key === Qt.Key_Return
@@ -669,7 +670,8 @@ Window {
                         }
                     }
                     readonly property bool _tipWanted: on
-                        && (ctlArea.containsMouse || activeFocus)
+                        && (ctlArea.containsMouse
+                            || (activeFocus && Theme.keyboardFocus))
                     property bool _tipShown: false
                     on_TipWantedChanged: {
                         if (_tipWanted) ctlTipTimer.restart()
@@ -680,8 +682,9 @@ Window {
                                              _tipShown = true }
                     Rectangle { anchors.fill: parent; anchors.margins: -1
                                 visible: parent.activeFocus && on
-                                radius: 9; color: "transparent"
-                                border.width: 1
+                                         && Theme.keyboardFocus
+                                radius: Theme.radiusRow; color: "transparent"
+                                border.width: Theme.focusRingWidth
                                 border.color: Theme.focusRing }
                     GlassIcon { x: (28 - 17) / 2; y: (24 - 17) / 2
                                 width: 17; height: 17
@@ -689,6 +692,7 @@ Window {
                                 color: on ? Theme.text : Theme.muted }
                     MouseArea { id: ctlArea; width: 28; height: 24
                                 enabled: on; hoverEnabled: on
+                                onPressed: Theme.keyboardFocus = false
                                 onClicked: parent.activate() }
                     Rectangle { id: ctlTip; z: 999
                         visible: opacity > 0.01
@@ -696,7 +700,8 @@ Window {
                         Behavior on opacity { NumberAnimation {
                             duration: Theme.fadeMs } }
                         width: ctlTipText.implicitWidth + 20
-                        height: 24; radius: 12
+                        height: Theme.tooltipH
+                        radius: Theme.tooltipH / 2
                         // Clamp at the window's right edge: the
                         // capsule sits 14px from it, so a wide
                         // tooltip centred on Redo spilled past.

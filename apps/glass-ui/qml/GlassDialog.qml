@@ -58,6 +58,10 @@ Item {
         if (!wasShown && Window.window)
             root._returnFocus = Window.window.activeFocusItem
         root._shown = true
+        // Default button takes focus without a ring (focus-
+        // visible): clear any stale keyboard modality first.
+        if (!wasShown)
+            Theme.keyboardFocus = false
         if (wasShown)
             return
         // Loader activation is synchronous; focus confirm now, with a
@@ -131,8 +135,10 @@ Item {
                         MouseArea { width: parent.width
                                     height: parent.height
                                     enabled: root._shown
+                                    onPressed: Theme.keyboardFocus = false
                                     onClicked: confirmBtn.forceActiveFocus() } }
-            Rectangle { x: panel.x; y: panel.y + 6; width: panel.width
+            Rectangle { x: panel.x; y: panel.y + Theme.shadowCentredY
+                        width: panel.width
                         height: panel.height; radius: Theme.radiusDialog
                         color: Theme.shadowSoft; opacity: panel.opacity }
             Rectangle {
@@ -203,7 +209,8 @@ Item {
                            maximumLineCount: 8; elide: Text.ElideRight
                            text: root._hasMessage ? root.message : ""
                            color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.fontSize; lineHeight: 1.25
+                           font.pixelSize: Theme.fontSize
+                           lineHeight: Theme.lineHeightBody
                            horizontalAlignment: Text.AlignHCenter }
                     Item { width: 1; height: 4 }
                     // Equal-width buttons, centred as one group (mac alert grammar).

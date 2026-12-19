@@ -213,6 +213,7 @@ Item {
     // One key handler (was six): Space must be claimed here before
     // the type-select branch below sees its " " text.
     Keys.onPressed: event => {
+        Theme.keyboardFocus = true
         if (!root._shown) return // focus can outlive the menu
         if (event.key === Qt.Key_Escape) {
             root.close(); event.accepted = true
@@ -279,12 +280,15 @@ Item {
             // Soft shadow: two offset translucent rounded rects
             // under the panel (compositor shadow is KWin's job
             // for windows; menus draw their own).
-            Rectangle { x: panel.x; y: panel.y + 5; width: panel.width
+            Rectangle { x: panel.x; y: panel.y + Theme.shadowAnchoredY
+                        width: panel.width
                         height: panel.height; radius: Theme.radiusMenu
                         color: Theme.shadowSoft; opacity: panel.opacity }
-            Rectangle { x: panel.x; y: panel.y + 2; width: panel.width
+            Rectangle { x: panel.x; y: panel.y + Theme.shadowContactY
+                        width: panel.width
                         height: panel.height; radius: Theme.radiusMenu
-                        color: Theme.shadowSoft; opacity: panel.opacity * 0.7 }
+                        color: Theme.shadowSoft
+                        opacity: panel.opacity * Theme.shadowContactOpacity }
             Rectangle {
                 id: panel
                 x: root._panelX; y: root._panelY

@@ -370,12 +370,13 @@ Rectangle {
     // Focus ring direct (SidebarItem precedent): Loader creation
     // on focus added a frame of latency to keyboard navigation.
     Rectangle {
-        x: -3; y: -3
-        width: seg.width + 6; height: seg.height + 6
-        visible: seg.activeFocus && seg.enabled
-        radius: Theme.radiusCapsule + 3
+        x: -Theme.focusRingOffset; y: -Theme.focusRingOffset
+        width: seg.width + Theme.focusRingOffset * 2
+        height: seg.height + Theme.focusRingOffset * 2
+        visible: seg.activeFocus && seg.enabled && Theme.keyboardFocus
+        radius: Theme.radiusCapsule + Theme.focusRingOffset
         color: "transparent"
-        border.width: 1
+        border.width: Theme.focusRingWidth
         border.color: Theme.focusRing
     }
 
@@ -394,6 +395,7 @@ Rectangle {
             seg._syncHover()
         }
         onPressed: mouse => {
+            Theme.keyboardFocus = false
             if (!seg.activeFocus) seg.forceActiveFocus()
             pressX = mouse.x
             seg._dragging = false
@@ -518,6 +520,7 @@ Rectangle {
     }
     // One key handler (was five).
     Keys.onPressed: event => {
+        Theme.keyboardFocus = true
         if (!seg.enabled) return // focus can outlive enabled;
         // swallowing arrows while disabled trapped keyboard nav
         // Boundary steps stay unaccepted: Up/Down at the first/

@@ -151,6 +151,25 @@ QtObject {
     readonly property color focusRing: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.75) : Qt.rgba(0, 0, 0, 0.65))
         : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.30)
+    // Focus-visible modality (mac grammar, video 24-C22/29): the
+    // neutral ring shows only when focus is being driven by the
+    // keyboard. A mouse click still moves activeFocus (Space /
+    // arrows keep working after a click) but must not leave a
+    // ring stuck on the clicked control -- macOS never paints
+    // one there. Every glass control sets this true in its
+    // Keys.onPressed (Tab reaches the previously focused item's
+    // handler before focus moves, verified Qt 6.4) and false on
+    // mouse press; dialog/sheet/popover/menu open() clears it
+    // before focusing the default control, so a stale keyboard
+    // modality never rings the default button. Text fields are
+    // the one exception: the field border is the focus
+    // affordance itself and shows on click too.
+    property bool keyboardFocus: false
+    readonly property int focusRingWidth: 1
+    // Ring stands this far outside the control bounds (toggle /
+    // segmented / slider / traffic discs); inset rows and
+    // buttons paint it on their own edge instead.
+    readonly property int focusRingOffset: 3
     readonly property color text: dark ? "white" : "#1c1c20"
     readonly property color muted: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
@@ -318,6 +337,17 @@ QtObject {
     readonly property int windowRadius: 24
     readonly property color shadowSoft: dark ? Qt.rgba(0, 0, 0, 0.45)
                                               : Qt.rgba(0, 0, 0, 0.28)
+    // Floating-surface shadow grammar (one recipe, was four
+    // hand-rolled copies): a single offset copy of the panel
+    // silhouette in shadowSoft, no blur (the compositor owns
+    // real blur for windows; in-window surfaces fake depth with
+    // offset + hairline). Anchored surfaces (menu/popover) sit
+    // closer to their anchor than centred ones (dialog/sheet);
+    // menus add a tighter contact shadow at reduced opacity.
+    readonly property int shadowAnchoredY: 5   // menu, popover
+    readonly property int shadowCentredY: 6    // dialog, sheet
+    readonly property int shadowContactY: 2    // menu contact layer
+    readonly property real shadowContactOpacity: 0.7
     // Layered soft shadow (shell mirror): plate stack +
     // per-piece stack for panel-less glass (CC/banner/widget
     // pieces, popovers). Effective alpha raised ~3x (08-C7).
@@ -378,6 +408,10 @@ QtObject {
     readonly property int segmentedH: 32
     readonly property int segmentedPillH: 24
     readonly property int buttonH: 30
+    // Small button (sheet footers, video 24-C21: ~24-26px pill;
+    // alert/dialog buttons stay regular 30).
+    readonly property int buttonHSmall: 24
+    readonly property int tooltipH: 24
     readonly property int iconButtonW: 34
     readonly property int iconButtonH: 28
     readonly property int iconGlyph: 17

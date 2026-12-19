@@ -79,3 +79,20 @@ GroupedSection cards skip GlassPanel edge overlays, segmented
 hit-testing is O(1) arithmetic for equal widths, slider a11y
 text is cached, and the F11 shortcut exists only where
 fullscreen is possible.
+
+Design-system grammar (Dec 19, 2026): focus is focus-visible —
+`Theme.keyboardFocus` tracks input modality (every control sets it
+in `Keys.onPressed`, clears it on mouse press; dialog/sheet/popover
+`open()` clears it before focusing the default control), and the
+neutral 1px `Theme.focusRing` (never blue/accent) paints only under
+keyboard modality. Mouse clicks still move `activeFocus` so Space /
+arrows keep working, but leave no ring stuck on the clicked control,
+and keyboard-only tooltips no longer pop after a click. Text fields
+are the exception: the field border is the focus affordance and
+shows on click too. Floating-surface shadows are one recipe from
+Theme tokens (`shadowSoft` silhouette offset `shadowAnchoredY` for
+menu/popover, `shadowCentredY` for dialog/sheet, plus a menu contact
+layer) — no per-surface literals. `GlassButton.small` is the 24px
+sheet-footer pill; regular 30px stays for alerts/forms. Springs
+stay critically damped (`GlassSpring`, damping clamped >= 1 on
+chrome, Reduce Motion jumps to target).
