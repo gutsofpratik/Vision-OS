@@ -15,6 +15,9 @@ struct Options {
     QString saveLocation = QStringLiteral("pictures"); // catalog key
     bool includePointer = false;
     bool copyAfter = false;
+    // User-chosen folder for saveLocation == "custom" (macOS
+    // Options > Other Location…). Absolute, cleaned; "" = none.
+    QString customDir;
 };
 
 // Save-location catalog in menu order (macOS Options lists Desktop
@@ -22,15 +25,24 @@ struct Options {
 // default and where existing captures already live).
 QStringList locationKeys();                 // pictures desktop documents downloads
 QString locationLabel(const QString& key);  // "Pictures" … ("" if unknown)
-bool isKnownLocation(const QString& key);
+bool isKnownLocation(const QString& key);   // catalog keys + "custom"
 // Unknown/corrupt stored keys fall back to the default, never to a
-// made-up folder.
-QString sanitizeLocation(const QString& key);
-// Absolute folder for a key under `home` (sanitizes first).
-QString locationDir(const QString& key, const QString& home);
+// made-up folder. "custom" survives only with a usable customDir.
+QString sanitizeLocation(const QString& key,
+                         const QString& customDir = QString());
+// Validate a user-chosen folder: "~/…" expands against `home`, the
+// result must be an absolute, cleaned path that is not the root
+// itself; anything else (relative, empty, file:// junk) is "".
+QString sanitizeCustomDir(const QString& path, const QString& home);
+// Absolute folder for a key under `home` (sanitizes first; the
+// custom folder wins for key "custom").
+QString locationDir(const QString& key, const QString& home,
+                    const QString& customDir = QString());
 
 // QSettings keys: capture/saveLocation, capture/includePointer,
-// capture/copyAfter. load() sanitizes; save() writes all three.
+// capture/copyAfter, capture/customDir. load() sanitizes (a stored
+// "custom" whose folder no longer validates heals to Pictures);
+// save() writes all four, sanitized.
 Options load(QSettings& settings);
 void save(QSettings& settings, const Options& options);
 
