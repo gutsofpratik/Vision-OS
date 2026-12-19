@@ -659,6 +659,126 @@ static QString warrantyScriptPath() {
     return dir + QStringLiteral("/glass-warranty-remind.sh");
 }
 
+// --- Pending-reduction pass helpers (see header) ------------------
+// User-unit paths + script paths for the rows wired in this pass.
+// Scripts live beside the other vision-os helper scripts; unit
+// files are the read-back store (enabled state from systemd).
+static QString userUnit(const QString& name, const QString& ext) {
+    return configDir() + QStringLiteral("/systemd/user/") + name
+        + QLatin1Char('.') + ext;
+}
+static QString visionScriptPath(const QString& name) {
+    QString data = qEnvironmentVariable("XDG_DATA_HOME");
+    if (data.isEmpty())
+        data = QDir::homePath() + QStringLiteral("/.local/share");
+    const QString dir = data + QStringLiteral("/vision-os");
+    QDir().mkpath(dir);
+    return dir + QLatin1Char('/') + name;
+}
+static bool userUnitEnabled(const QString& unitFile,
+                            const QString& unitName) {
+    if (!QFile::exists(unitFile)) return false;
+    QString out, err;
+    return runCapture(QStringLiteral("systemctl"),
+                      {QStringLiteral("--user"),
+                       QStringLiteral("is-enabled"), unitName},
+                      out, err, 3000)
+        && out == QStringLiteral("enabled");
+}
+static QString devRoot() {
+    const QString env = qEnvironmentVariable("GLASS_SETTINGS_DEV_ROOT");
+    return env.isEmpty() ? QStringLiteral("/dev") : env;
+}
+static QString varRoot() {
+    const QString env = qEnvironmentVariable("GLASS_SETTINGS_VAR_ROOT");
+    return env.isEmpty() ? QStringLiteral("/var") : env;
+}
+// ggml model for whisper-cli, same places the shell dictation
+// looks (read-only here; nothing is downloaded).
+static QString whisperModel() {
+    const QStringList dirs{
+        QDir::homePath() + QStringLiteral("/.local/share/whisper"),
+        QStringLiteral("/usr/share/whisper.cpp"),
+        QStringLiteral("/usr/share/whisper")};
+    for (const QString& dir : dirs) {
+        const QStringList models = QDir(dir).entryList(
+            {QStringLiteral("ggml-*.bin")}, QDir::Files, QDir::Name);
+        if (!models.isEmpty()) return dir + QLatin1Char('/') + models.first();
+    }
+    return QString();
+}
+static QString headPointerAutostart() {
+    return configDir()
+        + QStringLiteral("/autostart/org.glassos.head-pointer.desktop");
+}
+// Browser profiles carrying a credit-card AutoFill switch:
+// Firefox profile dirs (user.js wins over prefs.js) and
+// Chromium/Chrome Preferences files. Absent pref = the
+// browser's own default (on in both).
+struct CardProfile {
+    QString path; // user.js (Firefox) or Preferences (Chromium)
+    bool firefox = false;
+    bool on = true;
+};
+static QVector<CardProfile> cardProfiles() {
+    QVector<CardProfile> out;
+    const QDir ff(QDir::homePath() + QStringLiteral("/.mozilla/firefox"));
+    for (const QString& name :
+         ff.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        const QString dir = ff.filePath(name);
+        if (!QFile::exists(dir + QStringLiteral("/prefs.js"))
+            && !QFile::exists(dir + QStringLiteral("/user.js")))
+            continue;
+        bool on = true;
+        static const QRegularExpression prefRe(QStringLiteral(
+            "extensions\\.formautofill\\.creditCards\\.enabled"
+            "\"\\s*,\\s*(true|false)"));
+        for (const QString& file :
+             {QStringLiteral("/prefs.js"), QStringLiteral("/user.js")}) {
+            QFile f(dir + file);
+            if (!f.open(QIODevice::ReadOnly)) continue;
+            const auto m = prefRe.match(QString::fromUtf8(f.readAll()));
+            if (m.hasMatch())
+                on = m.captured(1) == QStringLiteral("true");
+        }
+        out.append({dir + QStringLiteral("/user.js"), true, on});
+    }
+    for (const QString& rel :
+         {QStringLiteral("/.config/chromium/Default/Preferences"),
+          QStringLiteral("/.config/google-chrome/Default/Preferences")}) {
+        const QString path = QDir::homePath() + rel;
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+        if (!doc.isObject()) continue;
+        const QJsonValue v = doc.object()
+                                 .value(QStringLiteral("autofill"))
+                                 .toObject()
+                                 .value(QStringLiteral("credit_card_enabled"));
+        out.append({path, false, !v.isBool() || v.toBool()});
+    }
+    return out;
+}
+static QString familyLocationDir() {
+    QString user = qEnvironmentVariable("USER");
+    if (user.isEmpty()) user = QStringLiteral("user");
+    user.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]")),
+                 QStringLiteral("-"));
+    return varRoot() + QStringLiteral("/lib/vision/family/") + user;
+}
+static QString geoclueWhereAmI() {
+    QString exe = QStandardPaths::findExecutable(
+        QStringLiteral("geoclue-where-am-i"));
+    if (exe.isEmpty()
+        && QFile::exists(QStringLiteral(
+               "/usr/lib/geoclue-2.0/demos/where-am-i")))
+        exe = QStringLiteral("/usr/lib/geoclue-2.0/demos/where-am-i");
+    return exe;
+}
+static QString vdirsyncerConfigPath() {
+    return configDir() + QStringLiteral("/vdirsyncer/config");
+}
+
 void PersonalInputBackend::readAll() {
     const QString kwin = kwinPath();
     const bool lamp = asBool(iniGet(kwin, QStringLiteral("Plugins"),
@@ -1573,6 +1693,14 @@ void PersonalInputBackend::readAll() {
             cal.value(QStringLiteral("user")).toString();
         if (!calUser.isEmpty())
             parts << tr("Calendar: %1").arg(calUser);
+        QFile davConfig(vdirsyncerConfigPath());
+        if (davConfig.open(QIODevice::ReadOnly)) {
+            const QString dav = QString::fromUtf8(davConfig.readAll());
+            if (dav.contains(QStringLiteral("[pair vision_contacts]")))
+                parts << tr("Contacts sync (vdirsyncer)");
+            if (dav.contains(QStringLiteral("[pair vision_notes]")))
+                parts << tr("Notes sync (vdirsyncer)");
+        }
         m_accountSummary = parts.isEmpty()
             ? tr("No accounts yet")
             : parts.join(QStringLiteral(" · "));
@@ -1716,12 +1844,16 @@ void PersonalInputBackend::readAll() {
                   .arg(controllers.join(QStringLiteral(", ")));
     }
 
-    // Set up AutoFill: summary of the choices above it, read
-    // back from the shared store (defaults are the rows' own:
-    // passkeys on, cards/contact off, codes deleted after use,
-    // Glass Passwords manager). Passwords itself is the real
-    // kwalletrc toggle read earlier.
+    // Set up AutoFill: summary of the choices above it.
+    // Passkeys/contact/codes read the shared store (defaults
+    // are the rows' own); passwords is the real kwalletrc
+    // toggle and credit cards the browser profiles, both read
+    // from their real stores.
     {
+        const QVector<CardProfile> profiles = cardProfiles();
+        m_autofillCards = !profiles.isEmpty();
+        for (const CardProfile& profile : profiles)
+            m_autofillCards = m_autofillCards && profile.on;
         auto onOff = [](bool on) {
             return on ? QObject::tr("on") : QObject::tr("off");
         };
@@ -1733,9 +1865,7 @@ void PersonalInputBackend::readAll() {
                      onOff(sharedCustomize(
                                QStringLiteral("autofill-passkeys"),
                                true).toBool()),
-                     onOff(sharedCustomize(
-                               QStringLiteral("autofill-cards"),
-                               false).toBool()),
+                     onOff(m_autofillCards),
                      onOff(sharedCustomize(
                                QStringLiteral("autofill-contact"),
                                false).toBool()),
@@ -1795,6 +1925,54 @@ void PersonalInputBackend::readAll() {
                  "Open Accessibility Shortcuts")
             : tr("Search › Open Accessibility Shortcuts · "
                  "menu-bar icon is off (Menu Bar settings)");
+    }
+
+    // Pending-reduction pass read-backs (see header). Toggles
+    // read their real store: user-unit enabled state, autostart
+    // file, browser profiles. Exclude-folders is detection
+    // only: subvolume mountpoints from /proc/mounts.
+    m_liveCaptions = userUnitEnabled(
+        userUnit(QStringLiteral("glass-live-captions"),
+                 QStringLiteral("service")),
+        QStringLiteral("glass-live-captions.service"));
+    m_headPointer = QFile::exists(headPointerAutostart());
+    m_diagnosticsReport = userUnitEnabled(
+        userUnit(QStringLiteral("glass-diagnostics"),
+                 QStringLiteral("timer")),
+        QStringLiteral("glass-diagnostics.timer"));
+    m_familyLocationSharing = userUnitEnabled(
+        userUnit(QStringLiteral("glass-family-location"),
+                 QStringLiteral("timer")),
+        QStringLiteral("glass-family-location.timer"));
+    {
+        QString proc = qEnvironmentVariable("GLASS_SETTINGS_PROC_ROOT");
+        if (proc.isEmpty()) proc = QStringLiteral("/proc");
+        QFile mounts(proc + QStringLiteral("/mounts"));
+        QStringList subvolumes;
+        if (mounts.open(QIODevice::ReadOnly)) {
+            for (const QString& line :
+                 QString::fromUtf8(mounts.readAll())
+                     .split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                // dev mountpoint fstype options dump pass;
+                // spaces in paths are \040-escaped by the kernel.
+                const QStringList f = line.split(QLatin1Char(' '));
+                if (f.size() < 4 || f.at(2) != QStringLiteral("btrfs"))
+                    continue;
+                if (!f.at(3).contains(QStringLiteral("subvol=")))
+                    continue;
+                QString point = f.at(1);
+                point.replace(QStringLiteral("\\040"),
+                              QStringLiteral(" "));
+                if (point != QStringLiteral("/"))
+                    subvolumes << point;
+            }
+        }
+        subvolumes.removeDuplicates();
+        m_backupExcludeFolders = subvolumes.isEmpty()
+            ? tr("No separate Btrfs subvolumes found — the whole "
+                 "root volume is snapshotted")
+            : tr("Left out (own subvolume): %1")
+                  .arg(subvolumes.join(QStringLiteral(", ")));
     }
 }
 
@@ -4583,7 +4761,8 @@ void PersonalInputBackend::restoreSnapshot(const QString& label) {
 
 void PersonalInputBackend::addInternetAccount(
         const QString& provider, const QString& emailIn,
-        const QString& serverIn, bool mail, bool calendars) {
+        const QString& serverIn, bool mail, bool calendars,
+        bool contacts, bool reminders, bool notes) {
     m_error.clear(); m_status.clear();
     const QString email = emailIn.trimmed();
     QString server = serverIn.trimmed();
@@ -4596,24 +4775,28 @@ void PersonalInputBackend::addInternetAccount(
         return;
     }
     const bool wantMail = provider == QStringLiteral("Mail (IMAP)");
-    const bool wantCal = provider == QStringLiteral("Calendar (CalDAV)");
-    if (!wantMail && !wantCal) {
+    const bool wantDav = provider == QStringLiteral("Calendar (CalDAV)");
+    if (!wantMail && !wantDav) {
         fail(tr("Choose a provider first."));
         return;
     }
+    // Validate every checked service before writing anything,
+    // so a refused combination leaves no half-added account.
     if (mail && !wantMail) {
         fail(tr("Mail is set up with the Mail (IMAP) provider; "
                 "choose it, or uncheck Mail."));
         return;
     }
-    if (calendars && !wantCal) {
-        fail(tr("Calendars are set up with the Calendar (CalDAV) "
-                "provider; choose it, or uncheck Calendars."));
+    if ((calendars || contacts || reminders || notes) && !wantDav) {
+        fail(tr("Calendars, Contacts, Reminders and Notes are "
+                "set up with the Calendar (CalDAV) provider "
+                "and its DAV server address; choose it, or "
+                "uncheck them."));
         return;
     }
-    if (!mail && !calendars) {
-        fail(tr("Check Mail or Calendars so there is a service "
-                "to set up."));
+    if (!mail && !calendars && !contacts && !reminders && !notes) {
+        fail(tr("Check a service so there is something to "
+                "set up."));
         return;
     }
     static const QRegularExpression emailRe(QStringLiteral(
@@ -4628,8 +4811,25 @@ void PersonalInputBackend::addInternetAccount(
             : tr("Enter the CalDAV server address."));
         return;
     }
+    // Contacts/Notes sync through vdirsyncer; both tools must
+    // exist before anything is written (see header).
+    QString vdirsyncer;
+    if (contacts || notes) {
+        vdirsyncer = QStandardPaths::findExecutable(
+            QStringLiteral("vdirsyncer"));
+        const QString secretTool = QStandardPaths::findExecutable(
+            QStringLiteral("secret-tool"));
+        if (vdirsyncer.isEmpty() || secretTool.isEmpty()) {
+            fail(tr("Contacts/Notes sync needs vdirsyncer and "
+                    "secret-tool (libsecret), which are not "
+                    "installed on this computer. Nothing was "
+                    "added."));
+            return;
+        }
+    }
+    QStringList done;
     QString error;
-    if (wantMail) {
+    if (mail) {
         // Preserve name/SMTP already on file for the same
         // account; a different account starts clean rather than
         // inheriting another account's sending host.
@@ -4655,7 +4855,6 @@ void PersonalInputBackend::addInternetAccount(
                 error)) {
             fail(error); return;
         }
-        readAll();
         const QVariantMap now = mailAccount();
         if (now.value(QStringLiteral("email")).toString() != email
             || now.value(QStringLiteral("imap")).toString()
@@ -4663,16 +4862,20 @@ void PersonalInputBackend::addInternetAccount(
             fail(tr("The Mail account did not re-read as written."));
             return;
         }
-        m_status = tr("Mail account saved for %1. Glass Mail "
-                      "shows it in its account settings; it has "
-                      "no IMAP transport yet, so no mail syncs "
-                      "until that lands.").arg(email);
+        done << tr("Mail account saved for %1. Glass Mail "
+                   "shows it in its account settings; it has "
+                   "no IMAP transport yet, so no mail syncs "
+                   "until that lands.").arg(email);
+    }
+    if (!wantDav) {
+        readAll();
+        m_status = done.join(QStringLiteral(" "));
         emit changed();
         return;
     }
-    // Calendar (CalDAV): mirror Glass Calendar's own validation
-    // (https URL, no credentials embedded) so the file we write
-    // is one it would have written itself.
+    // DAV services: mirror Glass Calendar's own validation
+    // (https URL, no credentials embedded) so every file we
+    // write is one the consumers would accept themselves.
     if (!server.contains(QStringLiteral("://")))
         server = QStringLiteral("https://") + server;
     const QUrl parsed(server);
@@ -4689,13 +4892,13 @@ void PersonalInputBackend::addInternetAccount(
     if (!parsed.userName().isEmpty()
         || !parsed.password().isEmpty()) {
         fail(tr("Remove the username/password from the server "
-                "address; the password is entered in Calendar, "
-                "never stored here."));
+                "address; the password is entered in Calendar "
+                "or the system keyring, never stored here."));
         return;
     }
     if (parsed.scheme() == QStringLiteral("http") && !loopback) {
         fail(tr("That address uses plain http, which would send "
-                "your password and events unencrypted. Use the "
+                "your password and data unencrypted. Use the "
                 "https address."));
         return;
     }
@@ -4706,60 +4909,242 @@ void PersonalInputBackend::addInternetAccount(
     while (server.size() > 1 && server.endsWith(QLatin1Char('/'))
            && clean.path() == QStringLiteral("/"))
         server.chop(1);
-    const QString path = appDataFile(
-        QStringLiteral("glass-calendar"),
-        QStringLiteral("caldav.json"));
-    bool exists = false;
-    QJsonDocument doc = readJsonFile(path, exists);
-    QJsonObject root = doc.isObject() ? doc.object() : QJsonObject{};
-    if (exists && !doc.isObject()) {
-        fail(tr("Calendar's account file is unreadable; open "
-                "Calendar Accounts there so it can recover it "
-                "before adding an account here."));
-        return;
+
+    if (calendars || reminders) {
+        // Calendars and Reminders share the Glass Calendar
+        // account: it syncs VEVENT and VTODO, so reminders
+        // sync there even though Glass Reminders does not
+        // read them yet.
+        const QString path = appDataFile(
+            QStringLiteral("glass-calendar"),
+            QStringLiteral("caldav.json"));
+        bool exists = false;
+        QJsonDocument doc = readJsonFile(path, exists);
+        QJsonObject root = doc.isObject() ? doc.object() : QJsonObject{};
+        if (exists && !doc.isObject()) {
+            fail(tr("Calendar's account file is unreadable; open "
+                    "Calendar Accounts there so it can recover it "
+                    "before adding an account here."));
+            return;
+        }
+        const QVariantMap old = calendarAccount();
+        const QString oldServer =
+            old.value(QStringLiteral("server")).toString();
+        const QString oldUser =
+            old.value(QStringLiteral("user")).toString();
+        if (!oldServer.isEmpty()
+            && (oldServer != server || oldUser != email)) {
+            // Calendar detaches synced events/tombstones when the
+            // identity changes; writing past it could push local
+            // copies to the new server. Refuse, honestly.
+            fail(tr("Calendar already has an account (%1). Change it "
+                    "in Calendar Accounts, where synced events are "
+                    "detached safely.").arg(oldUser));
+            return;
+        }
+        root.insert(QStringLiteral("account"),
+            QJsonObject::fromVariantMap(QVariantMap{
+                {QStringLiteral("server"), server},
+                {QStringLiteral("user"), email},
+                {QStringLiteral("email"), email.toLower()}}));
+        if (!root.contains(QStringLiteral("calendars")))
+            root.insert(QStringLiteral("calendars"), QJsonArray{});
+        if (!root.contains(QStringLiteral("tombstones")))
+            root.insert(QStringLiteral("tombstones"), QJsonArray{});
+        if (!root.contains(QStringLiteral("lastSync")))
+            root.insert(QStringLiteral("lastSync"), QString());
+        if (!writeJsonFile(path, QJsonDocument(root), error)) {
+            fail(error); return;
+        }
+        const QVariantMap now = calendarAccount();
+        if (now.value(QStringLiteral("server")).toString() != server
+            || now.value(QStringLiteral("user")).toString() != email) {
+            fail(tr("The Calendar account did not re-read as written."));
+            return;
+        }
+        if (calendars)
+            done << tr("Calendar account saved for %1. Open "
+                       "Calendar Accounts and enter the password "
+                       "there; calendars then sync both ways.")
+                        .arg(email);
+        if (reminders)
+            done << tr("Reminders sync with that account as "
+                       "VTODO in Glass Calendar (enter the "
+                       "password in Calendar Accounts); Glass "
+                       "Reminders does not read them yet.")
+                        .arg(email);
     }
-    const QVariantMap old = calendarAccount();
-    const QString oldServer =
-        old.value(QStringLiteral("server")).toString();
-    const QString oldUser =
-        old.value(QStringLiteral("user")).toString();
-    if (!oldServer.isEmpty()
-        && (oldServer != server || oldUser != email)) {
-        // Calendar detaches synced events/tombstones when the
-        // identity changes; writing past it could push local
-        // copies to the new server. Refuse, honestly.
-        fail(tr("Calendar already has an account (%1). Change it "
-                "in Calendar Accounts, where synced events are "
-                "detached safely.").arg(oldUser));
-        return;
-    }
-    root.insert(QStringLiteral("account"),
-        QJsonObject::fromVariantMap(QVariantMap{
-            {QStringLiteral("server"), server},
-            {QStringLiteral("user"), email},
-            {QStringLiteral("email"), email.toLower()}}));
-    if (!root.contains(QStringLiteral("calendars")))
-        root.insert(QStringLiteral("calendars"), QJsonArray{});
-    if (!root.contains(QStringLiteral("tombstones")))
-        root.insert(QStringLiteral("tombstones"), QJsonArray{});
-    if (!root.contains(QStringLiteral("lastSync")))
-        root.insert(QStringLiteral("lastSync"), QString());
-    if (!writeJsonFile(path, QJsonDocument(root), error)) {
-        fail(error); return;
+
+    if (contacts || notes) {
+        // vdirsyncer pairs (see header). Existing config is
+        // preserved except our own sections, which are
+        // replaced so re-adding an account updates it.
+        const QString configPath = vdirsyncerConfigPath();
+        QStringList kept;
+        QFile in(configPath);
+        if (in.open(QIODevice::ReadOnly)) {
+            bool ours = false;
+            for (const QString& line :
+                 QString::fromUtf8(in.readAll())
+                     .split(QLatin1Char('\n'))) {
+                const QString t = line.trimmed();
+                if (t.startsWith(QLatin1Char('['))) {
+                    ours = t.startsWith(QStringLiteral(
+                               "[pair vision_"))
+                        || t.startsWith(QStringLiteral(
+                               "[storage vision_"));
+                    if (ours) continue;
+                } else if (ours) {
+                    continue;
+                }
+                kept << line;
+            }
+        }
+        while (!kept.isEmpty() && kept.last().trimmed().isEmpty())
+            kept.removeLast();
+        const QString joined = kept.join(QLatin1Char('\n'));
+        if (!joined.contains(QStringLiteral("[general]"))) {
+            kept << QString() << QStringLiteral("[general]")
+                 << QStringLiteral(
+                        "status_path = "
+                        "\"~/.local/share/vdirsyncer/status/\"");
+        }
+        auto addPair = [&](const QString& pair,
+                           const QString& type,
+                           const QString& folder,
+                           const QString& fileext,
+                           const QString& itemTypes) {
+            kept << QString()
+                 << QStringLiteral("[pair %1]").arg(pair)
+                 << QStringLiteral("a = \"%1_local\"").arg(pair)
+                 << QStringLiteral("b = \"%1_remote\"").arg(pair)
+                 << QStringLiteral(
+                        "collections = [\"from a\", \"from b\"]")
+                 << QStringLiteral(
+                        "conflict_resolution = \"b wins\"")
+                 << QString()
+                 << QStringLiteral("[storage %1_local]").arg(pair)
+                 << QStringLiteral("type = \"filesystem\"")
+                 << QStringLiteral(
+                        "path = \"~/.local/share/vdirsyncer/%1/\"")
+                        .arg(folder)
+                 << QStringLiteral("fileext = \"%1\"").arg(fileext)
+                 << QString()
+                 << QStringLiteral("[storage %1_remote]").arg(pair)
+                 << QStringLiteral("type = \"%1\"").arg(type)
+                 << QStringLiteral("url = \"%1\"").arg(server)
+                 << QStringLiteral("username = \"%1\"").arg(email)
+                 << QStringLiteral(
+                        "password.fetch = [\"command\", "
+                        "\"secret-tool\", \"lookup\", "
+                        "\"vision-dav\", \"%1\"]").arg(email);
+            if (!itemTypes.isEmpty())
+                kept << QStringLiteral("item_types = [%1]")
+                            .arg(itemTypes);
+        };
+        QStringList pairs;
+        if (contacts) {
+            addPair(QStringLiteral("vision_contacts"),
+                    QStringLiteral("carddav"),
+                    QStringLiteral("contacts"),
+                    QStringLiteral(".vcf"), QString());
+            pairs << QStringLiteral("vision_contacts");
+        }
+        if (notes) {
+            addPair(QStringLiteral("vision_notes"),
+                    QStringLiteral("caldav"),
+                    QStringLiteral("notes"),
+                    QStringLiteral(".ics"),
+                    QStringLiteral("\"VJOURNAL\""));
+            pairs << QStringLiteral("vision_notes");
+        }
+        if (!writeText(configPath,
+                       kept.join(QLatin1Char('\n'))
+                           + QLatin1Char('\n'),
+                       error)) {
+            fail(error); return;
+        }
+        // Re-read: every pair we claim must be in the file.
+        QFile check(configPath);
+        const QString written = check.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(check.readAll()) : QString();
+        for (const QString& pair : pairs)
+            if (!written.contains(
+                    QStringLiteral("[pair %1]").arg(pair))) {
+                fail(tr("The vdirsyncer config did not re-read "
+                        "as written (%1 missing).").arg(pair));
+                return;
+            }
+        // Hourly sync timer over every pair now configured.
+        QStringList allPairs;
+        if (written.contains(QStringLiteral("[pair vision_contacts]")))
+            allPairs << QStringLiteral("vision_contacts");
+        if (written.contains(QStringLiteral("[pair vision_notes]")))
+            allPairs << QStringLiteral("vision_notes");
+        const QString service = userUnit(
+            QStringLiteral("glass-dav-sync"),
+            QStringLiteral("service"));
+        const QString timer = userUnit(
+            QStringLiteral("glass-dav-sync"),
+            QStringLiteral("timer"));
+        QString out;
+        if (!writeText(service,
+                       QStringLiteral(
+                           "[Unit]\nDescription=Vision DAV sync "
+                           "(vdirsyncer)\n\n[Service]\n"
+                           "Type=oneshot\nExecStart=%1 sync %2\n")
+                           .arg(vdirsyncer,
+                                allPairs.join(QLatin1Char(' '))),
+                       error)
+            || !writeText(timer,
+                          QStringLiteral(
+                              "[Unit]\nDescription=Vision DAV "
+                              "sync hourly\n\n[Timer]\n"
+                              "OnCalendar=hourly\n"
+                              "Persistent=true\n\n[Install]\n"
+                              "WantedBy=timers.target\n"),
+                          error)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral("glass-dav-sync.timer")},
+                        out)) {
+            fail(tr("systemd could not enable the DAV sync "
+                    "timer: %1").arg(error.isEmpty() ? out : error));
+            return;
+        }
+        if (contacts)
+            done << tr("Contacts sync configured in "
+                       "vdirsyncer (CardDAV to "
+                       "~/.local/share/vdirsyncer/contacts). "
+                       "Store the password with: secret-tool "
+                       "store --label='Vision DAV' vision-dav "
+                       "%1, then run vdirsyncer discover "
+                       "vision_contacts once; the hourly timer "
+                       "syncs after that. Glass Contacts does "
+                       "not read the synced folder yet.")
+                        .arg(email);
+        if (notes)
+            done << tr("Notes sync configured in vdirsyncer "
+                       "(CalDAV VJOURNAL to "
+                       "~/.local/share/vdirsyncer/notes). "
+                       "Store the password with: secret-tool "
+                       "store --label='Vision DAV' vision-dav "
+                       "%1, then run vdirsyncer discover "
+                       "vision_notes once; the hourly timer "
+                       "syncs after that. Glass Notes syncs "
+                       "through its own folder and does not "
+                       "read this yet.")
+                        .arg(email);
     }
     readAll();
-    const QVariantMap now = calendarAccount();
-    if (now.value(QStringLiteral("server")).toString() != server
-        || now.value(QStringLiteral("user")).toString() != email) {
-        fail(tr("The Calendar account did not re-read as written."));
-        return;
-    }
-    m_status = tr("Calendar account saved for %1. Open Calendar "
-                  "Accounts and enter the password there; "
-                  "calendars then sync both ways.").arg(email);
+    m_status = done.join(QStringLiteral(" "));
     emit changed();
 }
-
 void PersonalInputBackend::addProofOfPurchase(const QString& path) {
     m_error.clear(); m_status.clear();
     const QFileInfo src(path);
@@ -5212,6 +5597,523 @@ void PersonalInputBackend::setScreenTimeShare(bool on) {
             ? tr("A weekly Screen Time summary will be sent to "
                  "your paired phone when it is reachable.")
             : tr("Screen Time sharing off.");
+        emit changed();
+    }
+}
+
+// --- Pending-reduction pass setters (see header) ------------------
+// Same honesty rules as the rest of this backend: a missing tool
+// or profile fails with its name, writes settle on a re-read, and
+// no row claims an effect its backend does not have.
+
+void PersonalInputBackend::setLiveCaptions(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error, out;
+    const QString service = userUnit(
+        QStringLiteral("glass-live-captions"),
+        QStringLiteral("service"));
+    if (on) {
+        QStringList missing;
+        const QString whisper = QStandardPaths::findExecutable(
+            QStringLiteral("whisper-cli"));
+        if (whisper.isEmpty())
+            missing << tr("whisper-cli (whisper.cpp)");
+        const QString model = whisperModel();
+        if (model.isEmpty())
+            missing << tr("a ggml model in ~/.local/share/whisper");
+        const QString parec = QStandardPaths::findExecutable(
+            QStringLiteral("parec"));
+        if (parec.isEmpty()) missing << tr("parec (libpulse)");
+        const QString pactl = QStandardPaths::findExecutable(
+            QStringLiteral("pactl"));
+        if (pactl.isEmpty()) missing << tr("pactl (libpulse)");
+        const QString notify = QStandardPaths::findExecutable(
+            QStringLiteral("notify-send"));
+        if (notify.isEmpty()) missing << tr("notify-send");
+        if (!missing.isEmpty()) {
+            fail(tr("Live captions need %1, which is not "
+                    "installed on this computer. Nothing was "
+                    "turned on.")
+                     .arg(missing.join(QStringLiteral(", "))));
+            return;
+        }
+        // Chunked monitor capture -> whisper -> replacing
+        // notification. Captions lag by roughly one chunk;
+        // silence transcribes to nothing and shows nothing.
+        const QString script = QStringLiteral(
+            "#!/bin/sh\n"
+            "# Vision live captions (installed by Settings).\n"
+            "# Records the default sink's monitor in ~6s chunks,\n"
+            "# transcribes on-device with whisper.cpp and shows\n"
+            "# each chunk as a replacing notification.\n"
+            "whisper=\"%1\"\nmodel=\"%2\"\nparec=\"%3\"\n"
+            "pactl=\"%4\"\nnotify=\"%5\"\n"
+            "while true; do\n"
+            "  sink=$(\"$pactl\" get-default-sink 2>/dev/null)\n"
+            "  if [ -z \"$sink\" ]; then sleep 5; continue; fi\n"
+            "  tmp=$(mktemp -d) || exit 1\n"
+            "  timeout 6 \"$parec\" --device=\"$sink.monitor\" \\\n"
+            "    --format=s16le --rate=16000 --channels=1 \\\n"
+            "    --file-format=wav \"$tmp/chunk.wav\" 2>/dev/null\n"
+            "  text=$(\"$whisper\" -m \"$model\" \\\n"
+            "    -f \"$tmp/chunk.wav\" -nt -np 2>/dev/null \\\n"
+            "    | sed 's/\\[[^]]*\\]//g;s/^ *//;s/ *$//' \\\n"
+            "    | grep -v '^$' | head -n 3)\n"
+            "  rm -rf \"$tmp\"\n"
+            "  case \"$text\" in\n"
+            "    ''|'[BLANK_AUDIO]'|'(silence)') ;;\n"
+            "    *) \"$notify\" -a 'Live captions' -r 4711 \\\n"
+            "         -t 8000 'Live captions' \"$text\" ;;\n"
+            "  esac\n"
+            "done\n")
+            .arg(whisper, model, parec, pactl, notify);
+        const QString scriptPath = visionScriptPath(
+            QStringLiteral("glass-live-captions.sh"));
+        if (!writeText(scriptPath, script, error)
+            || !QFile::setPermissions(scriptPath,
+                    QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                        | QFileDevice::ExeOwner)) {
+            fail(error.isEmpty()
+                ? tr("Could not make %1 executable.").arg(scriptPath)
+                : error);
+            return;
+        }
+        const QString unit = QStringLiteral(
+            "[Unit]\nDescription=Vision live captions\n\n"
+            "[Service]\nType=simple\nExecStart=%1\n"
+            "Restart=on-failure\nRestartSec=5\n\n"
+            "[Install]\nWantedBy=default.target\n").arg(scriptPath);
+        if (!writeText(service, unit, error)) {
+            fail(error); return;
+        }
+        if (!runTool(QStringLiteral("systemctl"),
+                     {QStringLiteral("--user"),
+                      QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral("glass-live-captions.service")},
+                        out)) {
+            QFile::remove(service);
+            fail(tr("systemd could not enable the live-captions "
+                    "service: %1").arg(out));
+            return;
+        }
+    } else {
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("disable"), QStringLiteral("--now"),
+                 QStringLiteral("glass-live-captions.service")}, out);
+        QFile::remove(service);
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out);
+    }
+    readAll();
+    if (m_liveCaptions != on)
+        fail(tr("The live-captions service did not re-read as "
+                "written."));
+    else {
+        m_status = on
+            ? tr("Live captions on: system audio is captioned "
+                 "in ~6-second chunks as notifications.")
+            : tr("Live captions off.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setHeadPointer(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    if (on) {
+        const QString eviacam = QStandardPaths::findExecutable(
+            QStringLiteral("eviacam"));
+        if (eviacam.isEmpty()) {
+            fail(tr("eviacam (the head-tracking pointer) is not "
+                    "installed, so there is nothing to turn on. "
+                    "Install eviacam, then turn this on."));
+            return;
+        }
+        const QStringList cameras = QDir(devRoot()).entryList(
+            {QStringLiteral("video[0-9]*")}, QDir::System,
+            QDir::Name);
+        if (cameras.isEmpty()) {
+            fail(tr("No camera was found (%1/video*), so head "
+                    "movement cannot be tracked on this "
+                    "computer.").arg(devRoot()));
+            return;
+        }
+        if (!writeText(headPointerAutostart(),
+                       QStringLiteral(
+                           "[Desktop Entry]\nType=Application\n"
+                           "Name=Head Pointer (eviacam)\nExec=")
+                           + eviacam
+                           + QStringLiteral(
+                                 "\nX-GNOME-Autostart-enabled=true\n"),
+                       error)) {
+            fail(error); return;
+        }
+        QProcess::startDetached(eviacam, {});
+    } else {
+        QFile::remove(headPointerAutostart());
+        QString ignored;
+        runTool(QStringLiteral("pkill"),
+                {QStringLiteral("-x"), QStringLiteral("eviacam")},
+                ignored, 3000);
+    }
+    readAll();
+    if (m_headPointer != on)
+        fail(tr("Head pointer did not re-read as written in "
+                "the autostart entry."));
+    else {
+        m_status = on
+            ? tr("Head pointer on: eviacam tracks your head "
+                 "with the camera and starts at sign-in.")
+            : tr("Head pointer off.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setAutofillCards(bool on) {
+    m_error.clear(); m_status.clear();
+    const QVector<CardProfile> profiles = cardProfiles();
+    if (profiles.isEmpty()) {
+        fail(tr("No Firefox or Chromium profile was found on "
+                "this computer, so there is no browser "
+                "credit-card AutoFill switch to set."));
+        return;
+    }
+    QString error;
+    for (const CardProfile& profile : profiles) {
+        if (profile.firefox) {
+            // user.js is applied at every Firefox start and
+            // wins over prefs.js; keep every other line.
+            QStringList kept;
+            QFile in(profile.path);
+            if (in.open(QIODevice::ReadOnly))
+                for (const QString& line :
+                     QString::fromUtf8(in.readAll())
+                         .split(QLatin1Char('\n')))
+                    if (!line.contains(QStringLiteral(
+                            "extensions.formautofill."
+                            "creditCards.enabled")))
+                        kept << line;
+            while (!kept.isEmpty() && kept.last().trimmed().isEmpty())
+                kept.removeLast();
+            kept << QStringLiteral(
+                        "user_pref(\"extensions.formautofill."
+                        "creditCards.enabled\", %1);")
+                        .arg(on ? QStringLiteral("true")
+                                : QStringLiteral("false"));
+            if (!writeText(profile.path,
+                           kept.join(QLatin1Char('\n'))
+                               + QLatin1Char('\n'),
+                           error)) {
+                fail(error); return;
+            }
+        } else {
+            bool exists = false;
+            QJsonDocument doc = readJsonFile(profile.path, exists);
+            QJsonObject root = doc.object();
+            QJsonObject autofill = root.value(
+                QStringLiteral("autofill")).toObject();
+            autofill.insert(QStringLiteral("credit_card_enabled"),
+                            on);
+            root.insert(QStringLiteral("autofill"), autofill);
+            if (!writeJsonFile(profile.path, QJsonDocument(root),
+                               error)) {
+                fail(error); return;
+            }
+        }
+    }
+    // Keep the shared choice in step for the AutoFill summary
+    // readers that still consult it.
+    sharedCustomizeSet(QStringLiteral("autofill-cards"), on);
+    readAll();
+    if (m_autofillCards != on)
+        fail(tr("Credit-card AutoFill did not re-read as "
+                "written in the browser profile(s)."));
+    else {
+        m_status = on
+            ? tr("Credit-card AutoFill on in your browser "
+                 "profile(s); it applies at the next browser "
+                 "start.")
+            : tr("Credit-card AutoFill off in your browser "
+                 "profile(s); it applies at the next browser "
+                 "start.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setDiagnosticsReport(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error, out;
+    const QString service = userUnit(
+        QStringLiteral("glass-diagnostics"),
+        QStringLiteral("service"));
+    const QString timer = userUnit(
+        QStringLiteral("glass-diagnostics"),
+        QStringLiteral("timer"));
+    if (on) {
+        QString docs = QStandardPaths::writableLocation(
+            QStandardPaths::DocumentsLocation);
+        if (docs.isEmpty())
+            docs = QDir::homePath() + QStringLiteral("/Documents");
+        const QString reportDir = docs
+            + QStringLiteral("/Vision Diagnostics");
+        // Local report only: system identity, failed units,
+        // recent journal errors, disk/memory. Nothing is
+        // uploaded anywhere; the user shares it by hand.
+        const QString script = QStringLiteral(
+            "#!/bin/sh\n"
+            "# Vision diagnostics report (installed by Settings).\n"
+            "# Writes a local report for the user to review or\n"
+            "# share by hand. Nothing is uploaded.\n"
+            "dir=\"%1\"\nmkdir -p \"$dir\" || exit 1\n"
+            "out=\"$dir/diagnostics-$(date +%Y%m%d-%H%M%S).txt\"\n"
+            "{\n"
+            "  echo \"Vision diagnostics report\"\n"
+            "  date -Is; hostname; uname -a\n"
+            "  cat /etc/os-release 2>/dev/null\n"
+            "  echo; echo '== Failed units =='\n"
+            "  systemctl --failed --no-pager 2>&1\n"
+            "  systemctl --user --failed --no-pager 2>&1\n"
+            "  echo; echo '== Journal errors (7 days) =='\n"
+            "  journalctl -p err --since '-7 days' -n 200 \\\n"
+            "    --no-pager 2>&1 || echo 'journal not readable'\n"
+            "  echo; echo '== Disk =='; df -h 2>&1\n"
+            "  echo; echo '== Memory =='; free -h 2>&1\n"
+            "} > \"$out\"\n"
+            "echo \"$out\"\n").arg(reportDir);
+        const QString scriptPath = visionScriptPath(
+            QStringLiteral("glass-diagnostics.sh"));
+        if (!writeText(scriptPath, script, error)
+            || !QFile::setPermissions(scriptPath,
+                    QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                        | QFileDevice::ExeOwner)) {
+            fail(error.isEmpty()
+                ? tr("Could not make %1 executable.").arg(scriptPath)
+                : error);
+            return;
+        }
+        if (!writeText(service,
+                       QStringLiteral(
+                           "[Unit]\nDescription=Vision diagnostics "
+                           "report\n\n[Service]\nType=oneshot\n"
+                           "ExecStart=%1\n").arg(scriptPath),
+                       error)
+            || !writeText(timer,
+                          QStringLiteral(
+                              "[Unit]\nDescription=Vision "
+                              "diagnostics report weekly\n\n"
+                              "[Timer]\nOnCalendar=weekly\n"
+                              "Persistent=true\n\n[Install]\n"
+                              "WantedBy=timers.target\n"),
+                          error)) {
+            fail(error); return;
+        }
+        if (!runTool(QStringLiteral("systemctl"),
+                     {QStringLiteral("--user"),
+                      QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral("glass-diagnostics.timer")},
+                        out)) {
+            QFile::remove(service);
+            QFile::remove(timer);
+            fail(tr("systemd could not enable the diagnostics "
+                    "timer: %1").arg(out));
+            return;
+        }
+        // First report now, so the folder is never empty
+        // while the row claims reports exist.
+        QString reportOut, reportErr;
+        if (!runCapture(QStringLiteral("/bin/sh"), {scriptPath},
+                        reportOut, reportErr, 60000)) {
+            fail(tr("The first diagnostics report could not "
+                    "be written: %1")
+                     .arg(reportErr.isEmpty() ? reportOut
+                                              : reportErr));
+            return;
+        }
+    } else {
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("disable"), QStringLiteral("--now"),
+                 QStringLiteral("glass-diagnostics.timer")}, out);
+        QFile::remove(service);
+        QFile::remove(timer);
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out);
+    }
+    sharedCustomizeSet(
+        QStringLiteral("advanced-diagnostics-usage-data"), on);
+    readAll();
+    if (m_diagnosticsReport != on)
+        fail(tr("The diagnostics timer did not re-read as "
+                "written."));
+    else {
+        m_status = on
+            ? tr("A diagnostics report is written weekly to "
+                 "Documents/Vision Diagnostics. Nothing is "
+                 "uploaded.")
+            : tr("Diagnostics reports off; existing reports "
+                 "were kept.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setFamilyLocationSharing(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error, out;
+    const QString service = userUnit(
+        QStringLiteral("glass-family-location"),
+        QStringLiteral("service"));
+    const QString timer = userUnit(
+        QStringLiteral("glass-family-location"),
+        QStringLiteral("timer"));
+    const QString dir = familyLocationDir();
+    const QString sharedFile = dir + QStringLiteral("/location.json");
+    if (on) {
+        const QString whereAmI = geoclueWhereAmI();
+        if (whereAmI.isEmpty()) {
+            fail(tr("GeoClue (geoclue-where-am-i) is not "
+                    "installed, so this computer has no "
+                    "location to share."));
+            return;
+        }
+        if (QStandardPaths::findExecutable(
+                QStringLiteral("pkexec")).isEmpty()) {
+            fail(tr("pkexec is not installed, so administrator "
+                    "approval cannot be asked to create the "
+                    "shared family folder."));
+            return;
+        }
+        // Shared folder other local accounts can traverse;
+        // owned by this user so the timer can write the file.
+        QString pkOut, pkErr;
+        if (!runCapture(
+                QStringLiteral("pkexec"),
+                {QStringLiteral("sh"), QStringLiteral("-c"),
+                 QStringLiteral(
+                     "install -d -m 0755 \"$1\" && "
+                     "chown \"$2\" \"$1\""),
+                 QStringLiteral("sh"), dir,
+                 QString::number(static_cast<uint>(::getuid()))},
+                pkOut, pkErr, 120000)) {
+            fail(tr("Creating the shared family folder failed: "
+                    "%1").arg(pkErr.isEmpty() ? pkOut : pkErr));
+            return;
+        }
+        if (!QFileInfo(dir).isDir()) {
+            fail(tr("The shared family folder %1 was not "
+                    "created.").arg(dir));
+            return;
+        }
+        const QString script = QStringLiteral(
+            "#!/bin/sh\n"
+            "# Vision family location (installed by Settings).\n"
+            "# Asks GeoClue for a fix and writes it where other\n"
+            "# local accounts on this computer can read it.\n"
+            "out=\"%1\"\n"
+            "fix=$(\"%2\" -t 15 2>/dev/null)\n"
+            "lat=$(printf %s \"$fix\" | sed -n "
+            "'s/^Latitude: *//p' | head -n 1)\n"
+            "lon=$(printf %s \"$fix\" | sed -n "
+            "'s/^Longitude: *//p' | head -n 1)\n"
+            "acc=$(printf %s \"$fix\" | sed -n "
+            "'s/^Accuracy: *//p' | head -n 1)\n"
+            "now=$(date -Is)\n"
+            "if [ -n \"$lat\" ] && [ -n \"$lon\" ]; then\n"
+            "  printf '{\"latitude\": %s, \"longitude\": %s, "
+            "\"accuracy\": \"%s\", \"updated\": \"%s\"}\\n' \\\n"
+            "    \"$lat\" \"$lon\" \"$acc\" \"$now\" > \"$out.tmp\"\n"
+            "else\n"
+            "  printf '{\"error\": \"no location fix\", "
+            "\"updated\": \"%s\"}\\n' \"$now\" > \"$out.tmp\"\n"
+            "fi\n"
+            "chmod 0644 \"$out.tmp\" && mv \"$out.tmp\" \"$out\"\n")
+            .arg(sharedFile, whereAmI);
+        const QString scriptPath = visionScriptPath(
+            QStringLiteral("glass-family-location.sh"));
+        if (!writeText(scriptPath, script, error)
+            || !QFile::setPermissions(scriptPath,
+                    QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                        | QFileDevice::ExeOwner)) {
+            fail(error.isEmpty()
+                ? tr("Could not make %1 executable.").arg(scriptPath)
+                : error);
+            return;
+        }
+        if (!writeText(service,
+                       QStringLiteral(
+                           "[Unit]\nDescription=Vision family "
+                           "location\n\n[Service]\nType=oneshot\n"
+                           "ExecStart=%1\n").arg(scriptPath),
+                       error)
+            || !writeText(timer,
+                          QStringLiteral(
+                              "[Unit]\nDescription=Vision family "
+                              "location every 15 minutes\n\n"
+                              "[Timer]\nOnBootSec=2min\n"
+                              "OnUnitActiveSec=15min\n"
+                              "Persistent=true\n\n[Install]\n"
+                              "WantedBy=timers.target\n"),
+                          error)) {
+            fail(error); return;
+        }
+        if (!runTool(QStringLiteral("systemctl"),
+                     {QStringLiteral("--user"),
+                      QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral(
+                             "glass-family-location.timer")},
+                        out)) {
+            QFile::remove(service);
+            QFile::remove(timer);
+            fail(tr("systemd could not enable the family "
+                    "location timer: %1").arg(out));
+            return;
+        }
+        // First fix now (best effort: no fix writes an honest
+        // error file, it does not fail the toggle).
+        QString ignored;
+        runTool(QStringLiteral("/bin/sh"), {scriptPath}, ignored,
+                30000);
+    } else {
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("disable"), QStringLiteral("--now"),
+                 QStringLiteral("glass-family-location.timer")},
+                out);
+        QFile::remove(service);
+        QFile::remove(timer);
+        // Stop sharing means the shared file goes away too.
+        QFile::remove(sharedFile);
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out);
+    }
+    sharedCustomizeSet(QStringLiteral("family-location-sharing"),
+                       on);
+    readAll();
+    if (m_familyLocationSharing != on)
+        fail(tr("The family location timer did not re-read as "
+                "written."));
+    else {
+        m_status = on
+            ? tr("Location sharing on for other accounts on "
+                 "this computer: %1, updated every 15 minutes.")
+                  .arg(sharedFile)
+            : tr("Location sharing off; the shared location "
+                 "file was removed.");
         emit changed();
     }
 }
