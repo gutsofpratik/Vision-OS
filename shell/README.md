@@ -114,3 +114,15 @@ open and every 10 s while open. Consumer harness: 126 checks
 (5 weather, 12 surface-keyboard policy). Shell build +
 offscreen smoke verified; qmllint
 7 pre-existing warnings, none in the weather card.
+
+Keyboard/lock polish (Dec 19, 2026): locking is a ShellState
+invariant — it closes every panel, menu-bar menu and Dock
+context menu (cancelling dwell/tooltip), and panel toggles
+refuse to open while locked, so nothing reappears focused
+after unlock. Menus gain Home/End and type-ahead (decaying
+buffer, repeated letter cycles); Dock context menu gains
+Home/End; Launcher PageUp/PageDown jumps a screenful;
+Notification Centre and Widgets scroll with arrows/Page/
+Home/End (Widgets: not while editing); the notification
+date refreshes while open; partial panel-swipe travel
+decays after 800 ms instead of summing stray ticks.
