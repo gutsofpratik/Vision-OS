@@ -241,4 +241,44 @@ a foreign-zone series crossing that zone's DST change can drift
 an hour from the origin zone's wall clock; VTIMEZONE definitions
 for unknown zones are preserved verbatim but not interpreted;
 there is no zone picker for new events (they are local, as
-before).
+before). (Picker landed in the pass below.)
+
+Time-zone picker (Dec 19, 2026, app-depth chunk): the editor
+sheet, Day inspector and reminder card gain a searchable Time
+Zone picker (IANA zones from Qt tzdata, tzdata plumbing hidden,
+UTC kept; "Local (…)" is the default for new events). The
+date/time fields are wall time in the picked zone; the backend
+(`add/updateEventEx` trailing `tzid`) converts to the existing
+local-wall storage with the zone kept, so CalDAV/.ics export
+emits the picked zone's wall time and picking the local city
+explicitly stores that IANA name instead of floating. Changing
+the zone on an existing event converts the fields and keeps the
+same moment; on a new event the typed wall time is reinterpreted
+in the picked zone. An imported Windows/unknown zone name stays
+selectable verbatim (unknown = wall time kept as-is, labelled).
+All-day events store no zone. DST honesty: a start/end inside a
+spring-forward gap is refused by name (never silently shifted),
+a fall-back repeat is labelled in the editor and stored as its
+second occurrence, and a default end is a real hour across the
+jump. The editor shows the local equivalent of a foreign-zone
+time. Honest limits unchanged: recurrence expansion steps in
+local wall time (a foreign-zone series can drift an hour in
+local display after that zone's clock change; the exported
+RRULE + TZID DTSTART expands correctly on a server), EXDATE /
+override anchors and RRULE UNTIL dates are local occurrence
+dates, and VTIMEZONE definitions for unknown zones are preserved
+but not interpreted. Verified: tests/run-timezone-test.sh 27/27
+PASS (picker list/labels, foreign/UTC/local/explicit-zone
+storage, export wall times, gap refusal, ambiguous second
+occurrence, default end across DST, conversion round-trip,
+zone edit keeping the instant, legacy updateEvent preserving
+the zone, all-day/unknown/Windows names, multi-day + recurring
+occurrence/following scopes, reload persistence), also under
+TZ=America/New_York; ics (TZ=America/New_York), multiday and
+alert regressions ALL PASS; qmllint parse clean (missing-module
+warnings only); full CMake build of app + daemon against a
+locally built glass-ui; offscreen Day-inspector and reminder
+screenshots show the Time Zone row ("Local (Asia/Kolkata)")
+with no QML errors. The editor sheet row and the search
+popover itself were not screenshot-verified (no QA state opens
+them).
