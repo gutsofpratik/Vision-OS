@@ -126,3 +126,20 @@ Still missing: 7z symlink targets not verified from the listing,
 creating encrypted archives, tar extract ownership restore can
 fail (exit 2, files written) when run as root on foreign-owned
 entries.
+
+Encrypted create (Dec 19, 2026, app-depth pass): Create gains a
+Password-protect toggle with password + confirm fields (mismatch,
+empty, and tar destinations disable Create with the reason named).
+Zip encrypts contents with AES-256 via 7z (entry names stay
+visible, as zip requires — the note under the form says so); 7z
+also encrypts its headers, so even names need the password. The
+password reaches 7z on stdin only ("-p" prompt), never argv,
+logged or persisted; it is remembered for the session so the new
+archive lists/extracts without re-asking, and forgotten if the
+create fails or is cancelled. Tar + password and newline
+passwords are refused by name, writing nothing. Verified:
+tests/run-encrypt-create-test.sh 11/11 PASS over real 7z (create,
+in-session list/extract, fresh-backend pause for both formats,
+refusals, plain create unchanged).
+Still missing: 7z symlink targets not verified from the listing,
+tar extract ownership restore can fail as root (above).
