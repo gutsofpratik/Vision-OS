@@ -14,6 +14,9 @@ Item {
     property int radius: Theme.radius
     property color borderColor: Theme.hairline
     property bool shadow: true
+    // false = layout container only (CC pills float on wallpaper):
+    // no fill sheen, glow ring or rims behind the content.
+    property bool material: true
     property alias border: body.border
     // Soft shadow: four layered rounds offset downward + inset at
     // the sides, widest faintest, so the falloff reads below the
@@ -46,7 +49,7 @@ Item {
         // the bottom. Reduce Transparency = flat opaque panel
         // (mac grammar): no sheen, no rims, firmer border.
         Rectangle { anchors.fill: parent; anchors.margins: 1
-            visible: !Theme.reduceTransparency
+            visible: root.material && !Theme.reduceTransparency
             radius: Math.max(0, root.radius - 1)
             gradient: Gradient {
                 GradientStop { position: 0.0
@@ -57,7 +60,7 @@ Item {
             } }
         // Diagonal sheen: light entering from the top-left.
         Rectangle { anchors.fill: parent; anchors.margins: 1
-            visible: !Theme.reduceTransparency
+            visible: root.material && !Theme.reduceTransparency
             radius: Math.max(0, root.radius - 1)
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -72,7 +75,7 @@ Item {
         // Inner glow ring: the glass thickness catching light just
         // inside the hairline, all four edges.
         Rectangle { anchors.fill: parent; anchors.margins: 1
-            visible: !Theme.reduceTransparency
+            visible: root.material && !Theme.reduceTransparency
             radius: Math.max(0, root.radius - 1)
             color: "transparent"
             border.width: 1; border.color: Theme.innerGlow }
@@ -83,7 +86,7 @@ Item {
             anchors.leftMargin: Math.max(8, root.radius)
             anchors.right: parent.right
             anchors.rightMargin: Math.max(8, root.radius)
-            height: 1; visible: !Theme.reduceTransparency
+            height: 1; visible: root.material && !Theme.reduceTransparency
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: "transparent" }
@@ -100,7 +103,7 @@ Item {
             anchors.leftMargin: Math.max(8, root.radius)
             anchors.right: parent.right
             anchors.rightMargin: Math.max(8, root.radius)
-            height: 1; visible: !Theme.reduceTransparency
+            height: 1; visible: root.material && !Theme.reduceTransparency
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0; color: "transparent" }

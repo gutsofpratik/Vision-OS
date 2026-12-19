@@ -347,7 +347,7 @@ QtObject {
     // Text/glyphs sitting ON accent or classic-caption fills stay
     // white in both modes (was "#ffffff" literals in MenuBar /
     // NotificationCard).
-    readonly property color onAccent: "#ffffff"
+    readonly property color accentInk: "#ffffff"
     // GlassPanel soft-shadow stack: four layers, faintest widest.
     // Tune the falloff here, never per panel.
     readonly property var shadowOpacities: [0.08, 0.13, 0.19, 0.26]

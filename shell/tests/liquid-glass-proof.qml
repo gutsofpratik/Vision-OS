@@ -65,9 +65,7 @@ Window {
         id: grabTimer
         interval: 700 // bindings, Canvas icons and layout settle
         onTriggered: {
-            var result = root.contentItem.grabToImage(
-                        Qt.size(root.width, root.height))
-            result.ready.connect(function() {
+            root.contentItem.grabToImage(function(result) {
                 if (result.saveToFile(root.outPath)) {
                     console.log("liquid-glass-proof: saved "
                                 + root.variant + " -> " + root.outPath)
@@ -77,7 +75,7 @@ Window {
                                   + root.outPath)
                     Qt.exit(2)
                 }
-            })
+            }, Qt.size(root.width, root.height))
         }
     }
 

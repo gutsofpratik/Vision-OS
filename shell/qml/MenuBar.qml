@@ -74,7 +74,6 @@ Window {
     }
     Timer { id: rectTimer; interval: 120
             onTriggered: win.publishRects() }
-    onOpenMenuChanged: rectTimer.restart()
     onHeightChanged: rectTimer.restart()
     property string confirmAction: ""
     // Settings ▸ Menu Bar (shared customize/*, live via watcher).
@@ -243,7 +242,8 @@ Window {
     onSubHighlightChanged: if (win.subHighlight >= 0)
                                win.subHighlightRow = win.subHighlight
     property real submenuY: 32
-    onOpenMenuChanged: { if (win.openMenu !== "")
+    onOpenMenuChanged: { rectTimer.restart()
+                         if (win.openMenu !== "")
                              win.lastMenu = win.openMenu
                          win.submenu = []; win.submenuFor = ""
                          win.subHighlight = -1; win.typeBuffer = "" }
@@ -1045,12 +1045,12 @@ Window {
                         height: Theme.sidebarIconSize
                         anchors.verticalCenter: parent.verticalCenter
                         color: System.dictationState === "recording"
-                            ? Theme.onAccent : Theme.text }
+                            ? Theme.accentInk : Theme.text }
                     Text { anchors.verticalCenter: parent.verticalCenter
                         visible: System.dictationState !== "idle"
                         text: System.dictationStatus
                         color: System.dictationState === "recording"
-                            ? Theme.onAccent : Theme.muted
+                            ? Theme.accentInk : Theme.muted
                         font.family: Theme.font
                         font.pixelSize: Theme.caption } }
                 HoverHandler { id: hoverDictation }
