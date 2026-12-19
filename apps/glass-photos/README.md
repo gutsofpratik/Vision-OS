@@ -134,3 +134,11 @@ favourite/copy/trash incl. missing-file and bad-album counts.
 Still missing: faces/people, map view, video playback, sync,
 rubber-band drag selection, and the shift range follows
 visible (reading) order rather than 2-D tile geometry.
+
+Audio descriptions (Dec 19, 2026): Settings > Accessibility >
+Audio descriptions is enforced here -- with the row on, opening
+a photo speaks its embedded EXIF description, or its name,
+capture/modified date, dimensions and camera/lens when it has
+none (src/audiodescription.h; spd-say/espeak; GPS coordinates
+are never spoken and no scene recognition is claimed). Harness:
+tests/run-audiodescription-test.sh, 13 checks.
