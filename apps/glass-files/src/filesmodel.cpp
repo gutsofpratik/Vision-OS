@@ -205,7 +205,7 @@ QHash<int, QByteArray> FilesModel::roleNames() const {
             {SizeRole, "size"}, {ModifiedRole, "modified"},
             {SuffixRole, "suffix"}, {IsImageRole, "isImage"},
             {TagsRole, "tags"}, {KindRole, "kind"}, {SizeBytesRole, "sizeBytes"},
-            {GroupRole, "groupLabel"}};
+            {GroupRole, "groupLabel"}, {GroupStartRole, "groupStart"}};
 }
 QVariant FilesModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() >= m_entries.size()) return {};
@@ -225,6 +225,20 @@ QVariant FilesModel::data(const QModelIndex& index, int role) const {
         return grouping::labelFor(m_groupBy, fi.fileName(), kindOf(fi),
                                   fi.isDir(), fi.size(), fi.lastModified(),
                                   QDateTime::currentDateTime());
+    case GroupStartRole: {
+        // First row of a group: the list view draws the header
+        // inside that row (Qt 6.4 section delegates do not
+        // instantiate under ComponentBehavior: Bound).
+        if (m_groupBy == QStringLiteral("none")) return false;
+        if (index.row() == 0) return true;
+        const QDateTime now = QDateTime::currentDateTime();
+        auto label = [&](const QFileInfo& f) {
+            return grouping::labelFor(m_groupBy, f.fileName(), kindOf(f),
+                                      f.isDir(), f.size(),
+                                      f.lastModified(), now);
+        };
+        return label(fi) != label(m_entries.at(index.row() - 1));
+    }
     default: return {};
     }
 }
