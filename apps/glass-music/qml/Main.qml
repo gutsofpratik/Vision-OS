@@ -50,6 +50,10 @@ GlassWindow {
     property string view: "home"    // home|radio|store|allplaylists|songs|albums|artists|genres|composers|favourites|recent|playlist
     property string playlistName: ""
     property string albumFilter: ""
+    // Albums are name + album artist (backend albumGroupKey): the
+    // filter carries both, so opening one "Greatest Hits" never
+    // mixes in another artist's.
+    property string albumArtistFilter: ""
     property string artistFilter: ""
     property string genreFilter: ""
     property string composerFilter: ""
@@ -138,13 +142,19 @@ GlassWindow {
                 if (out[i].title.toLowerCase().indexOf(q) >= 0
                         || out[i].artist.toLowerCase().indexOf(q) >= 0
                         || out[i].album.toLowerCase().indexOf(q) >= 0
+                        || (out[i].albumArtist || "")
+                               .toLowerCase().indexOf(q) >= 0
                         || (out[i].genre || "").toLowerCase().indexOf(q) >= 0
                         || (out[i].composer || "").toLowerCase().indexOf(q) >= 0)
                     kept.push(out[i])
             out = kept
         }
         if (win.albumFilter)
-            out = out.filter(function(t) { return t.album === win.albumFilter })
+            out = out.filter(function(t) {
+                return t.album === win.albumFilter
+                    && (!win.albumArtistFilter
+                        || (t.albumArtist || t.artist)
+                               === win.albumArtistFilter) })
         if (win.artistFilter)
             out = out.filter(function(t) { return t.artist === win.artistFilter })
         // Case-insensitive: facetsList merges casing variants onto
@@ -182,21 +192,33 @@ GlassWindow {
             if (list[i].toLowerCase() === w) return true
         return false
     }
+    // Albums group by name + album artist (Music.albumGroupKey,
+    // src/albumgroup.h): same-named albums by different artists
+    // are separate cards; a compilation under one album artist
+    // ("Various Artists") is one card naming that artist, never
+    // a guessed "Various Artists" from differing track artists.
     function albumsList() {
         var dep = Music.tracks.length
         var map = {}, order = []
         var t = Music.search(win.query, false)
         for (var i = 0; i < t.length; i++) {
-            if (!map[t[i].album]) {
-                map[t[i].album] = { name: t[i].album, artist: t[i].artist,
-                                    count: 0, hue: win.hueFor(t[i].album) }
-                order.push(t[i].album)
+            var aa = t[i].albumArtist || t[i].artist
+            var key = Music.albumGroupKey(t[i].album, aa)
+            if (!map[key]) {
+                map[key] = { name: t[i].album, artist: aa,
+                             albumArtist: aa, count: 0,
+                             hue: win.hueFor(t[i].album + aa) }
+                order.push(key)
             }
-            map[t[i].album].count++
-            if (map[t[i].album].artist !== t[i].artist)
-                map[t[i].album].artist = qsTr("Various Artists")
+            map[key].count++
         }
-        order.sort()
+        order.sort(function(a, b) {
+            var an = map[a].name.toLowerCase()
+            var bn = map[b].name.toLowerCase()
+            if (an !== bn) return an < bn ? -1 : 1
+            var aa2 = map[a].artist.toLowerCase()
+            var ba = map[b].artist.toLowerCase()
+            return aa2 < ba ? -1 : (aa2 > ba ? 1 : 0) })
         return order.map(function(n) { return map[n] })
     }
     function recentAlbumsList() {
@@ -204,16 +226,16 @@ GlassWindow {
         var map = {}, order = []
         var t = Music.tracks
         for (var i = 0; i < t.length; i++) {
-            if (!map[t[i].album]) {
-                map[t[i].album] = { name: t[i].album, artist: t[i].artist,
-                                    count: 0, newest: 0 }
-                order.push(t[i].album)
+            var aa = t[i].albumArtist || t[i].artist
+            var key = Music.albumGroupKey(t[i].album, aa)
+            if (!map[key]) {
+                map[key] = { name: t[i].album, artist: aa,
+                             albumArtist: aa, count: 0, newest: 0 }
+                order.push(key)
             }
-            map[t[i].album].count++
-            if (t[i].modifiedEpoch > map[t[i].album].newest)
-                map[t[i].album].newest = t[i].modifiedEpoch
-            if (map[t[i].album].artist !== t[i].artist)
-                map[t[i].album].artist = qsTr("Various Artists")
+            map[key].count++
+            if (t[i].modifiedEpoch > map[key].newest)
+                map[key].newest = t[i].modifiedEpoch
         }
         var out = order.map(function(n) { return map[n] })
         out.sort(function(a, b) { return b.newest - a.newest })
@@ -229,7 +251,8 @@ GlassWindow {
                 order.push(t[i].artist)
             }
             map[t[i].artist].count++
-            map[t[i].artist].albums[t[i].album] = true
+            map[t[i].artist].albums[Music.albumGroupKey(
+                t[i].album, t[i].albumArtist || t[i].artist)] = true
         }
         order.sort()
         return order.map(function(n) {
@@ -254,7 +277,8 @@ GlassWindow {
                     order.push(key)
                 }
                 map[key].count++
-                map[key].albums[t[i].album] = true
+                map[key].albums[Music.albumGroupKey(
+                    t[i].album, t[i].albumArtist || t[i].artist)] = true
             }
         }
         order.sort(function(a, b) {
@@ -296,6 +320,7 @@ GlassWindow {
         if (win.view !== v) viewFade.restart()
         win.view = v
         win.albumFilter = ""
+        win.albumArtistFilter = ""
         win.artistFilter = ""
         win.genreFilter = ""
         win.composerFilter = ""
@@ -913,7 +938,7 @@ GlassWindow {
                                     width: homeGrid.cellW; spacing: 8
                                     Artwork { width: parent.width
                                               height: parent.width; corner: 12
-                                        seed: homeCard.modelData.name
+                                        seed: homeCard.modelData.name + homeCard.modelData.artist
                                         scale: homeArea.containsMouse ? 1.02 : 1
                                         Behavior on scale { NumberAnimation {
                                             duration: Theme.fadeMs
@@ -925,7 +950,8 @@ GlassWindow {
                                         MouseArea { id: homeArea
                                             anchors.fill: parent; hoverEnabled: true
                                             onClicked: { win.setView("songs")
-                                                win.albumFilter = homeCard.modelData.name } } }
+                                                win.albumFilter = homeCard.modelData.name
+                                                win.albumArtistFilter = homeCard.modelData.albumArtist } } }
                                     Text { width: parent.width; elide: Text.ElideRight
                                         text: homeCard.modelData.name; color: Theme.text
                                         font.family: Theme.font
@@ -1251,7 +1277,7 @@ GlassWindow {
                                 Artwork {
                                     width: parent.width
                                     height: parent.width; corner: 12
-                                    seed: albumCard.modelData.name
+                                    seed: albumCard.modelData.name + albumCard.modelData.artist
                                     scale: albumArea.containsMouse
                                            && !Theme.reduceMotion ? 1.02 : 1
                                     Behavior on scale { NumberAnimation {
@@ -1270,6 +1296,7 @@ GlassWindow {
                                         onClicked: {
                                             win.setView("songs")
                                             win.albumFilter = albumCard.modelData.name
+                                            win.albumArtistFilter = albumCard.modelData.albumArtist
                                         }
                                     }
                                 }
