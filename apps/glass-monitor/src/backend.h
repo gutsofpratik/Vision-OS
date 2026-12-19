@@ -15,6 +15,9 @@
 //          per-process /proc/<pid>/io (— when the kernel denies it)
 //  Network /proc/net/dev byte deltas per interface. Per-process network
 //          needs eBPF/root accounting: not claimed, interfaces shown.
+//  GPU     per-process DRM fdinfo (/proc/<pid>/fdinfo, src/gpu.*):
+//          engine busy time + resident memory, only scanned while a
+//          GPU column is visible; unreadable/unreported reads "—".
 // First sample has no delta: cpuReady=false, rates read "sampling…".
 class MonitorBackend : public QObject {
     Q_OBJECT
@@ -136,6 +139,7 @@ private:
     QHash<QString, CpuTimes> m_prevCpu;
     QHash<int, qint64> m_prevProcTicks;
     QHash<int, IoPrev> m_prevProcIo;
+    QHash<int, qint64> m_prevProcGpuNs; // pid -> summed engine ns
     QHash<QString, IoPrev> m_prevDisk, m_prevNet;
     qint64 m_prevTotalTicks = 0;
     QElapsedTimer m_clock;
