@@ -340,3 +340,26 @@ indexOf), full shell CMake build clean, 6 s offscreen smoke with
 no QML errors in touched files (pre-existing Dock icon warnings).
 Not compositor-proven: real screen-reader traversal on Arch owed,
 as for the rest of the shell.
+
+Dwell control completion (Dec 19, 2026): Dwell covered the Dock,
+PillButton, ToggleTile and Search prefix chips, but not the
+surfaces a dwell user actually opens things from. Launcher cells,
+Search result rows, Control Centre circles/capsules and the
+notification card body (centre + banner) now rest-to-click after
+the same 1.2 s pause (bar along the foot; white on accent/Classic
+plate), moving >8px restarts, leaving cancels, once per entry,
+through the same activate()/clicked()/cardClicked() as click,
+keys and Accessible press. Guards: a pause that outlives its
+surface cannot fire into it (Launcher/Search open, Control Centre
+open, centre-open for centre cards, never while locked); Launcher
+and Search rows arm on entry but start only on real pointer
+motion, so filtering/scrolling a fresh delegate under a stationary
+cursor cannot dwell-activate while typing/keyboarding. Verified:
+structural lint 22 files 0 errors, qmllint on touched files only
+the pre-existing SearchOverlay join warning, consumer harness
+126 checks 0 failures, full shell CMake build clean, 6 s offscreen
+smoke with no QML errors in touched files (pre-existing Dock icon
+warnings). Not compositor-proven: real pointer dwell on Arch still
+owed, as for the rest of the shell. Remaining dwell gaps: menu-bar
+titles/status items and menu rows, Widgets cards, Lock pills
+(PillButton already dwells), sliders.
