@@ -67,3 +67,15 @@ wrap), format suite 17/17, targeted compile, qmllint 0. Still
 missing: portal file dialogs; undo history does not survive a tab
 switch (one shared editor surface — switching reloads the text and
 resets the stack, labelled here, not hidden).
+
+Per-tab undo (Dec 19, 2026): undo history now survives tab
+switches. One editor surface serves every tab, so the native
+QTextDocument stack died on each switch; snapshots (text +
+cursor, typing bursts grouped over 900 ms, Replace/Replace All
+forced as single steps, 100-step cap) live in the backend keyed
+by tab id (src/history.h). Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y and
+the Edit menu publish real availability; undoing back to the
+saved text still clears the unsaved dot. Verified:
+tests/run-history-test.sh 20/20, format 17/17, replace 22/22,
+build + qmllint 0 + offscreen smoke. Still missing: portal
+file dialogs (path field).
