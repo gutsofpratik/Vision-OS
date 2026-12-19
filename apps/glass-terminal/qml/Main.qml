@@ -1040,7 +1040,7 @@ GlassWindow {
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: win.panelMuted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35
-                   text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place, and CJK/emoji take two cells. Mouse reporting (Shift-drag still selects), bracketed paste and a multi-line paste warning are built in; urxvt mouse encoding is not. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } }
+                   text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place, and CJK/emoji take two cells. Mouse reporting (SGR, urxvt and X10 encodings; Shift-drag still selects), bracketed paste and a multi-line paste warning are built in. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } }
     }
 
     // ---- Find: floating glass capsule under the hover capsule ----
