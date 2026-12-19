@@ -17,8 +17,14 @@
 // Unknown extra fields are preserved verbatim on every rewrite.
 //
 // Sibling files in the same directory:
-//   settings.json  [{lastTimerSeconds, timerSound, alarmSound?,
-//                    alarmSoundFile?, alarmVolume?, wakeFromSuspend?}]
+//   settings.json  [{lastTimerSeconds, timerSound, timer?,
+//                    alarmSound?, alarmSoundFile?, alarmVolume?,
+//                    wakeFromSuspend?}]
+//                    timer: {running, finished, totalSeconds,
+//                    remainingMs, endAtMs, label} -- the persisted
+//                    countdown (src/timerstate.* owns the rules);
+//                    the daemon rings a running timer at endAtMs
+//                    even while Clock is closed.
 //                    timerSound: bundled tone name or "none" (legacy
 //                    display strings from before timer playback existed
 //                    are normalised by timerSoundTone below)
@@ -125,6 +131,38 @@ inline AlarmSettings loadAlarmSettings() {
     if (o.contains(QStringLiteral("wakeFromSuspend")))
         s.wakeFromSuspend = o.value(QStringLiteral("wakeFromSuspend")).toBool(true);
     return s;
+}
+
+
+// The persisted countdown timer, as the daemon needs it. Stored
+// data is never trusted: only a running timer with a sane total
+// (1 s..1 week, matching TimerState) and a positive end counts.
+struct PersistedTimer {
+    bool running = false;
+    int totalSeconds = 0;
+    qint64 endAtMs = 0;   // epoch ms the countdown reaches zero
+    QString label;
+    QString soundName = defaultAlarmSound(); // timerSound, normalised
+};
+inline PersistedTimer loadPersistedTimer() {
+    PersistedTimer out;
+    QFile f(settingsPath());
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isArray() || doc.array().isEmpty()) return out;
+    const QJsonObject o = doc.array().first().toObject();
+    out.soundName = timerSoundTone(
+        o.value(QStringLiteral("timerSound")).toString());
+    const QJsonObject tm = o.value(QStringLiteral("timer")).toObject();
+    out.totalSeconds = tm.value(QStringLiteral("totalSeconds")).toInt();
+    out.endAtMs = qint64(tm.value(QStringLiteral("endAtMs")).toDouble());
+    out.label = tm.value(QStringLiteral("label")).toString()
+                    .trimmed().left(80);
+    out.running = tm.value(QStringLiteral("running")).toBool()
+        && !tm.value(QStringLiteral("finished")).toBool()
+        && out.totalSeconds >= 1 && out.totalSeconds <= 7 * 24 * 3600
+        && out.endAtMs > 0;
+    return out;
 }
 
 inline QStringList alarmSoundDirs() {
