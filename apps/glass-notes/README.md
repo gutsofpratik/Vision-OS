@@ -149,7 +149,7 @@ screenshots of the smart view + editor sheet with seeded data in
 a throwaway HOME (QA copy only: pre-existing `TextEdit.lineHeight`
 dropped for local Qt 6.4 and a stub QtQuick.Dialogs, neither in
 tree). Still missing: smart-folder
-deletion does not propagate through folder sync.
+deletion does not propagate through folder sync (landed below).
 
 Body hashtags (Dec 19, 2026): a `#name` typed in an unlocked
 note's body auto-tags the note. On save — and on load and
@@ -224,3 +224,23 @@ smartfolders.json folder sync like the other rules. Composing from
 such a view cannot apply a colour to a new note (it joins the view
 once tagged with a coloured tag). Verified:
 tests/run-smart-test.sh ALL PASS (61 checks, 9 new).
+
+Smart-folder deletion sync (Dec 19, 2026, app-depth pass):
+deleting a smart folder -- or a folder/tag deletion leaving it
+rule-less -- records a tombstone (`smartTombstones` in
+sync-state.json, recorded even with sync off like a note purge)
+and folder sync writes it into the synced `smartfolders.json`
+as a `{id, deleted:true, updated}` entry alongside the live
+rule sets. Another device removes its copy instead of
+resurrecting it in the union; an edit made after the deletion
+elsewhere wins and clears the tombstone, like a note edited
+after a purge; invalid markers (unsafe id, unparseable time)
+delete nothing; a corrupt remote file is still left untouched
+and the deletion pushes on a later sync. The delete dialog
+says the deletion syncs. Verified: tests/run-smart-test.sh
+ALL PASS (70 checks, 9 new). Still missing: tombstones are
+kept indefinitely (same as note purges), an older client that
+does not know tombstones can still resurrect a deleted smart
+folder by re-pushing its live copy (the newer tombstone then
+deletes it again on the next sync from an updated client),
+and folder deletion/rename still does not propagate.
