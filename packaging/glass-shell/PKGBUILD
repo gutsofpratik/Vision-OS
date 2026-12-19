@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=9
+pkgrel=10
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
 arch=('x86_64')
 url="https://trykrafto.xyz"
@@ -13,7 +13,8 @@ license=('GPL-3.0-or-later')
 depends=('qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'pam'
          'networkmanager' 'bluez-utils' 'libpulse' 'wireplumber'
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
-         'espeak-ng' 'orca' 'pipewire' 'wtype' 'iputils' 'procps-ng')
+         'espeak-ng' 'orca' 'pipewire' 'wtype' 'iputils' 'procps-ng'
+         'qt6-wayland' 'qt6-svg' 'kdeconnect')
 optdepends=('whisper.cpp: dictation speech-to-text (whisper-cli)')
 # layer-shell-qt/pam are QUIET finds: without them the shell builds
 # degraded (plain windows, prototype unlock) under the same pkgrel.
