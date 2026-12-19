@@ -41,6 +41,7 @@ Item {
             ctx.stroke()
         }
         renderStrategy: Canvas.Cooperative
+        renderTarget: Canvas.FramebufferObject
         property bool _queued: false
         property string _paintedSig: ""
         function _repaint() {

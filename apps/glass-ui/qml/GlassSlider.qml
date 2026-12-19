@@ -97,7 +97,14 @@ Item {
                 tick.x = slider._thumbX(slider.detents[i]) - 1
         }
     }
-    onWidthChanged: slider._syncDetents()
+    property bool _detentQueued: false
+    onWidthChanged: {
+        if (slider.detents.length === 0 || slider._detentQueued) return
+        slider._detentQueued = true
+        Qt.callLater(function() {
+            slider._detentQueued = false; slider._syncDetents()
+        })
+    }
     onDetentsChanged: slider._syncDetents()
     Component.onCompleted: {
         slider._syncDetents()

@@ -83,6 +83,17 @@ Rectangle {
             seg._pillW.setTarget(gw)
         }
     }
+    // Width/options/itemAdded fire in bursts (window resize, one
+    // onItemAdded per delegate): coalesce to one sync per frame.
+    property bool _syncQueued: false
+    function _queueSync() {
+        if (seg._syncQueued) return
+        seg._syncQueued = true
+        Qt.callLater(function() {
+            seg._syncQueued = false
+            seg._syncCells(); seg._retargetPill(true)
+        })
+    }
     function _syncCells() {
         var natural = 92
         for (var i = 0; i < seg.options.length; ++i) {
@@ -151,9 +162,9 @@ Rectangle {
     // Resize / option-set / mode changes are geometry swaps, not
     // selection moves: the pill stays glued (jump), never trails
     // behind the cells on its spring.
-    onWidthChanged: { seg._syncCells(); seg._retargetPill(true) }
-    onOptionsChanged: { seg._syncCells(); seg._retargetPill(true) }
-    onEqualWidthsChanged: { seg._syncCells(); seg._retargetPill(true) }
+    onWidthChanged: seg._queueSync()
+    onOptionsChanged: seg._queueSync()
+    onEqualWidthsChanged: seg._queueSync()
     onEnabledChanged: seg._syncCells()
     Component.onCompleted: { seg._syncCells(); seg._retargetPill(true) }
     // Disabled-label alphas differ per appearance; resync on flip.
@@ -192,7 +203,7 @@ Rectangle {
             // Delegates are recreated when options change; the
             // onOptionsChanged sync can run before they exist, so
             // resync as each delegate lands.
-            onItemAdded: { seg._syncCells(); seg._retargetPill(true) }
+            onItemAdded: seg._queueSync()
             delegate: Item {
                 id: cell
                 // NO bindings in this delegate: Qt 6.4 heap

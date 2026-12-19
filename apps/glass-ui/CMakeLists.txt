@@ -37,7 +37,8 @@ qt_add_qml_module(glass-ui
         qml/GlassToolbar.qml qml/GlassSidebar.qml qml/GlassCapsule.qml
         qml/GlassIcon.qml qml/GlassGroup.qml qml/GlassIconButton.qml
         qml/GlassSegmented.qml qml/GlassTitle.qml
-        qml/Team8Motion.qml qml/GlassSpring.qml qml/GlassChevron.qml)
+        qml/Team8Motion.qml qml/GlassSpring.qml qml/GlassChevron.qml
+        qml/IconMap.js)
 target_link_libraries(glass-ui PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
 # Phosphor system-icon subset (MIT, pinned; assets/system-icons/phosphor)
 # embedded as Qt resources: GlassIcon.qml loads
@@ -71,7 +72,7 @@ install(FILES ${CMAKE_CURRENT_BINARY_DIR}/GlassUI/qmldir
               ${CMAKE_CURRENT_BINARY_DIR}/GlassUI/glass-ui.qmltypes
     DESTINATION ${GLASSUI_QML_INSTALL_DIR})
 install(DIRECTORY qml/ DESTINATION ${GLASSUI_QML_INSTALL_DIR}/qml
-    FILES_MATCHING PATTERN "*.qml")
+    FILES_MATCHING PATTERN "*.qml" PATTERN "*.js")
 install(EXPORT GlassUITargets NAMESPACE GlassUI::
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GlassUI)
 configure_package_config_file(cmake/GlassUIConfig.cmake.in

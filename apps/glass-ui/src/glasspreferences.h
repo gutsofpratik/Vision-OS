@@ -30,10 +30,10 @@ public:
     void setReduceMotion(bool v);
 signals: void changed();
 private:
-    void save();          // coalesced: schedules writeNow()
+    void save(quint32 keyBit); // coalesced: schedules writeNow()
     void writeNow();
     QTimer* m_saveTimer = nullptr;
-    bool m_dirty = false;
+    quint32 m_dirtyKeys = 0; // bitmask: write only changed keys
     bool m_dark = true;
     QString m_accent = QStringLiteral("#0a84ff"); // blue ON (Pratik, Dec 16)
     double m_glassAlpha = 0.55; // Clear-side default, visibly glass

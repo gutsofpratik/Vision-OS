@@ -62,18 +62,23 @@ QtObject {
         var zeta = spring._zeta
         var steps = Math.max(1, Math.ceil(total / 0.004))
         var h = total / steps
+        // Integrate in locals: writing spring.value/velocity per
+        // substep fired every consumer binding up to 8x per frame.
+        var v = spring.value, vel = spring.velocity, tgt = spring.target
         for (var i = 0; i < steps; ++i) {
-            var accel = -2 * zeta * omega * spring.velocity
-                - omega * omega * (spring.value - spring.target)
-            spring.velocity += accel * h
-            spring.value += spring.velocity * h
+            var accel = -2 * zeta * omega * vel - omega * omega * (v - tgt)
+            vel += accel * h
+            v += vel * h
         }
-        if (Math.abs(spring.value - spring.target) <= spring.epsilon
-                && Math.abs(spring.velocity) <= spring.epsilon * 8) {
-            spring.value = spring.target   // land pixel-exact
+        if (Math.abs(v - tgt) <= spring.epsilon
+                && Math.abs(vel) <= spring.epsilon * 8) {
             spring.velocity = 0
+            spring.value = tgt   // land pixel-exact
             spring._running = false
             spring.settled()
+        } else {
+            spring.velocity = vel
+            spring.value = v
         }
     }
 

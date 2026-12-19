@@ -9,33 +9,36 @@ GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent) {
     m_reduceTransparency = s.value("a11y/reduceTransparency", false).toBool();
     m_reduceMotion = s.value("a11y/reduceMotion", false).toBool();
 }
-GlassPreferences::~GlassPreferences() { if (m_dirty) writeNow(); }
+GlassPreferences::~GlassPreferences() { if (m_dirtyKeys) writeNow(); }
 // Slider drags (glassAlpha) fire setters per tick; writing QSettings
 // to disk each tick stalls input. Coalesce to one write 250 ms after
 // the last change; changed() still emits immediately for live repaint.
-void GlassPreferences::save() {
-    m_dirty = true;
+void GlassPreferences::save(quint32 keyBit) {
+    m_dirtyKeys |= keyBit;
     emit changed();
     if (!m_saveTimer) {
         m_saveTimer = new QTimer(this);
         m_saveTimer->setSingleShot(true);
         m_saveTimer->setInterval(250);
         connect(m_saveTimer, &QTimer::timeout, this,
-                [this] { if (m_dirty) writeNow(); });
+                [this] { if (m_dirtyKeys) writeNow(); });
     }
     m_saveTimer->start();
 }
 void GlassPreferences::writeNow() {
-    m_dirty = false;
+    // Only keys that actually changed (a glassAlpha drag used to
+    // rewrite all five on every coalesced flush).
+    const quint32 dirty = m_dirtyKeys;
+    m_dirtyKeys = 0;
     QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
-    s.setValue("appearance/dark", m_dark);
-    s.setValue("appearance/accent", m_accent);
-    s.setValue("appearance/glassAlpha", m_glassAlpha);
-    s.setValue("a11y/reduceTransparency", m_reduceTransparency);
-    s.setValue("a11y/reduceMotion", m_reduceMotion);
+    if (dirty & 1) s.setValue("appearance/dark", m_dark);
+    if (dirty & 2) s.setValue("appearance/accent", m_accent);
+    if (dirty & 4) s.setValue("appearance/glassAlpha", m_glassAlpha);
+    if (dirty & 8) s.setValue("a11y/reduceTransparency", m_reduceTransparency);
+    if (dirty & 16) s.setValue("a11y/reduceMotion", m_reduceMotion);
 }
-void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(); } }
-void GlassPreferences::setAccent(const QString& v) { if (m_accent != v) { m_accent = v; save(); } }
-void GlassPreferences::setGlassAlpha(double v) { if (m_glassAlpha != v) { m_glassAlpha = v; save(); } }
-void GlassPreferences::setReduceTransparency(bool v) { if (m_reduceTransparency != v) { m_reduceTransparency = v; save(); } }
-void GlassPreferences::setReduceMotion(bool v) { if (m_reduceMotion != v) { m_reduceMotion = v; save(); } }
+void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
+void GlassPreferences::setAccent(const QString& v) { if (m_accent != v) { m_accent = v; save(2); } }
+void GlassPreferences::setGlassAlpha(double v) { if (m_glassAlpha != v) { m_glassAlpha = v; save(4); } }
+void GlassPreferences::setReduceTransparency(bool v) { if (m_reduceTransparency != v) { m_reduceTransparency = v; save(8); } }
+void GlassPreferences::setReduceMotion(bool v) { if (m_reduceMotion != v) { m_reduceMotion = v; save(16); } }

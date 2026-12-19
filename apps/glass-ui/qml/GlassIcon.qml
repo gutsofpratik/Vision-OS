@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import "IconMap.js" as IconMap
 // Glass system glyph: Phosphor Icons (MIT, pinned subset vendored in
 // assets/system-icons/phosphor/, embedded as Qt resources by
 // glass-ui CMake). One component for shell + apps; Vision names are
@@ -22,45 +23,6 @@ Item {
     // sites keep loading; Phosphor weights replace it.
     property real strokeWidth: 2.0
     width: size; height: size
-
-    readonly property var _map: ({
-        "accessibility": "person-arms-spread", "airplane": "airplane", "app-window": "app-window", "appearance": "circle-half",
-        "archive": "archive", "at": "at", "battery": "battery-full", "battery-charging": "battery-charging",
-        "battery-empty": "battery-empty", "battery-full": "battery-full", "battery-high": "battery-high", "battery-low": "battery-low",
-        "battery-medium": "battery-medium", "battery-warning": "battery-warning", "bell": "bell", "bell-off": "bell-slash",
-        "bluetooth": "bluetooth", "bluetooth-off": "bluetooth-slash", "brightness": "sun-dim", "calculator": "calculator",
-        "calendar": "calendar", "camera": "camera", "check": "check", "chevron-down": "caret-down",
-        "chevron-left": "caret-left", "chevron-right": "caret-right", "chevron-up": "caret-up", "clock": "clock",
-        "cloud": "cloud", "collections": "squares-four", "columns": "columns", "control-centre": "sliders-horizontal",
-        "copy": "copy", "copy-stack": "files", "cursor-click": "cursor-click", "devices": "devices",
-        "disc": "disc", "disk": "hard-drive", "display": "monitor", "download": "download-simple",
-        "downloads": "download-simple", "drag": "hand-grabbing", "duplicates": "files", "edit": "pencil-simple",
-        "eject": "eject", "expand": "arrows-out", "eye": "eye", "eye-off": "eye-slash",
-        "file": "file", "filter": "funnel", "first-aid": "first-aid", "flag": "flag",
-        "flashlight": "flashlight", "focus": "moon", "folder": "folder", "gallery": "images",
-        "gear": "gear", "gear-six": "gear-six", "globe": "globe", "grid": "squares-four",
-        "heart": "heart", "help": "question", "home": "house", "hourglass": "hourglass",
-        "image": "image", "import": "download-simple", "info": "info", "key": "key",
-        "keyboard": "keyboard", "library": "books", "lightning": "lightning", "list": "list",
-        "livetext": "scan", "lock": "lock", "lyrics": "list-dashes", "map": "map-trifold",
-        "mic": "microphone", "mini": "picture-in-picture", "minus": "minus", "mirror": "screencast",
-        "monitor": "pulse", "more": "dots-three", "mouse": "mouse", "music": "music-note",
-        "mute": "speaker-simple-slash", "nearby": "broadcast", "next": "skip-forward", "note": "note",
-        "paste": "clipboard-text", "pause": "pause", "pen": "pen", "people": "users",
-        "play": "play", "plus": "plus", "power": "power", "prev": "skip-back",
-        "printer": "printer", "privacy": "shield-check", "queue": "queue", "radio": "radio",
-        "recents": "clock-counter-clockwise", "redo": "arrow-clockwise", "refresh": "arrows-clockwise", "repeat": "repeat",
-        "save": "floppy-disk", "screenshot": "frame-corners", "search": "magnifying-glass", "share": "export",
-        "shield": "shield", "shuffle": "shuffle", "sidebar": "sidebar-simple", "sort": "sort-ascending",
-        "sort-ascending": "sort-ascending", "sort-descending": "sort-descending", "sound": "speaker-simple-high", "sound-low": "speaker-simple-low",
-        "sound-mute": "speaker-simple-slash", "split-below": "split-horizontal", "split-right": "split-vertical", "star": "star",
-        "stop": "stop", "store": "storefront", "sun": "sun", "tag": "tag",
-        "terminal": "terminal-window", "translate": "translate", "trash": "trash", "undo": "arrow-counter-clockwise",
-        "user": "user", "users": "users", "video": "video-camera", "vpn": "shield",
-        "warning": "warning", "weather": "cloud-sun", "widgets": "squares-four", "wifi": "wifi-high",
-        "wifi-high": "wifi-high", "wifi-low": "wifi-low", "wifi-medium": "wifi-medium", "wifi-none": "wifi-none",
-        "wifi-off": "wifi-slash", "wrench": "wrench", "x": "x"
-    })
     readonly property bool _visionOriginal:
         name === "stage" || name === "backup" || name === "capslock"
     readonly property string _effectiveName:
@@ -70,7 +32,7 @@ Item {
                : level <= 55 ? "battery-medium"
                : level <= 85 ? "battery-high" : "battery-full")
             : name
-    readonly property string _glyph: _map[_effectiveName] || ""
+    readonly property string _glyph: IconMap.map[_effectiveName] || ""
     readonly property bool known: _visionOriginal || _glyph.length > 0
     readonly property string _weight:
         weight === "bold" || weight === "fill" || weight === "regular"
@@ -93,29 +55,40 @@ Item {
         source: root._source
         fillMode: Image.PreserveAspectFit
         smooth: true
+        asynchronous: true
+        cache: true
         // Render the SVG at 2x the glyph box so HiDPI stays crisp.
         sourceSize.width: Math.max(32, root.width * 2)
         sourceSize.height: Math.max(32, root.height * 2)
-        visible: false
+        // Vendored SVGs are placeholder-white: a white icon needs no
+        // MultiEffect shader pass at all (common on blue ON chips).
+        visible: root.known && root._white
     }
+    readonly property bool _white:
+        color.r > 0.99 && color.g > 0.99 && color.b > 0.99
+        && color.a > 0.99
     MultiEffect {
         anchors.fill: parent
         source: glyph
-        visible: root.known
+        visible: root.known && !root._white
         colorization: 1.0
         colorizationColor: root.color
     }
     // Loud dev fallback: unknown names must never silently render as
     // a quiet ring/letter again (audit §2). Magenta ? = fix the name.
-    Rectangle {
+    // Loader: the fallback Rectangle+Text used to be instantiated
+    // for every known icon too.
+    Loader {
         anchors.fill: parent
-        visible: !root.known && root.name.length > 0
-        color: "transparent"
-        border.color: "#ff00ff"; border.width: 2
-        Text {
-            anchors.centerIn: parent; text: "?"
-            color: "#ff00ff"; font.bold: true
-            font.pixelSize: Math.max(10, parent.height * 0.8)
+        active: !root.known && root.name.length > 0
+        sourceComponent: Rectangle {
+            color: "transparent"
+            border.color: "#ff00ff"; border.width: 2
+            Text {
+                anchors.centerIn: parent; text: "?"
+                color: "#ff00ff"; font.bold: true
+                font.pixelSize: Math.max(10, parent.height * 0.8)
+            }
         }
     }
 }
