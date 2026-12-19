@@ -2,6 +2,7 @@
 #include "alarmstore.h"
 #include "timerrecents.h"
 #include "stopwatchstate.h"
+#include "timerstate.h"
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDateTime>
@@ -130,6 +131,11 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
                 && m_stopwatch.value(QStringLiteral("laps"))
                        .toList().isEmpty())
             m_stopwatch.clear();
+        m_timer = TimerState::sanitize(
+            s0.value(QStringLiteral("timer")).toMap(),
+            double(QDateTime::currentMSecsSinceEpoch()));
+        if (m_timer.value(QStringLiteral("totalSeconds")).toInt() <= 0)
+            m_timer.clear();
         // Migration: a pre-recents install only stored the last
         // duration. That timer really was started, so it becomes
         // the first (unlabelled) recent instead of vanishing.
@@ -186,6 +192,7 @@ void ClockBackend::persist() {
     settingsRecord[QStringLiteral("timerSound")] = m_timerSound;
     settingsRecord[QStringLiteral("timerRecents")] = m_timerRecents;
     settingsRecord[QStringLiteral("stopwatch")] = m_stopwatch;
+    settingsRecord[QStringLiteral("timer")] = m_timer;
     settingsRecord[QStringLiteral("alarmSound")] = m_alarmSound;
     settingsRecord[QStringLiteral("alarmVolume")] = m_alarmVolume;
     settingsRecord[QStringLiteral("wakeFromSuspend")] = m_wakeFromSuspend;
@@ -635,6 +642,18 @@ void ClockBackend::saveStopwatch(bool running, double elapsedMs,
         next.clear();
     if (next == m_stopwatch) return;
     m_stopwatch = next;
+    persist();
+}
+void ClockBackend::saveTimer(bool running, bool finished,
+                             int totalSeconds, double remainingMs,
+                             double endAtMs, const QString& label) {
+    QVariantMap next = TimerState::make(
+        running, finished, totalSeconds, remainingMs, endAtMs, label,
+        double(QDateTime::currentMSecsSinceEpoch()));
+    if (next.value(QStringLiteral("totalSeconds")).toInt() <= 0)
+        next.clear();
+    if (next == m_timer) return;
+    m_timer = next;
     persist();
 }
 void ClockBackend::saveTimerSound(const QString& sound) {
