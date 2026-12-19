@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     using namespace TimerRecents;
 
-    expect(cleanLabel(QStringLiteral("  Pasta\n  night ""))
+    expect(cleanLabel(QStringLiteral("  Pasta\n  night "))
                == QStringLiteral("Pasta night"),
            "label simplified to one line");
     expect(cleanLabel(QString(200, QLatin1Char('x'))).size() == kMaxLabel,
