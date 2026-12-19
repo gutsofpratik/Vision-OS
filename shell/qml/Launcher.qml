@@ -263,7 +263,7 @@ Window {
                         // Selection plate lives outside the grid
                         // (selPlate above) so it can glide.
                         Column { anchors.centerIn: parent; spacing: 8
-                            scale: cellMouse.pressed ? 0.92 : 1.0
+                            scale: cellMouse.pressed ? Theme.pressScaleIcon : 1.0
                             Behavior on scale { enabled: !Theme.reduceMotion
                                 SpringAnimation {
                                 spring: Theme.springSnap
