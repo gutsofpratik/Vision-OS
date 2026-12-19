@@ -82,7 +82,30 @@ Window {
         }
     }
     Connections { target: Notifications
-                  function onBannersChanged() { win.syncBanners() } }
+                  function onBannersChanged() { win.syncBanners();
+                                                rectTimer.restart() } }
+    // Per-card refraction: toast cards bend at their own edges
+    // (effect reads glass-rects-banners.json, Clear study).
+    function publishRects() {
+        var out = []
+        function walk(item) {
+            for (var i = 0; i < item.children.length; ++i) {
+                var c = item.children[i]
+                if (c.glassPill && c.visible && c.width > 4
+                        && out.length < 24) {
+                    var p = c.mapToItem(null, 0, 0)
+                    out.push([p.x, p.y, c.width, c.height,
+                              c.radius !== undefined ? c.radius : 22])
+                }
+                walk(c)
+            }
+        }
+        walk(toastList)
+        ShellPrefs.publishGlassRects("banners", out)
+    }
+    Timer { id: rectTimer; interval: 350
+            onTriggered: win.publishRects() }
+    onHeightChanged: rectTimer.restart()
     Component.onCompleted: { win.syncBanners(); win.bannersReady = true }
     // Keep the surface mapped for the last banner's exit transition.
     Timer { id: hideTimer; interval: 300
@@ -152,7 +175,8 @@ Window {
                 SpringAnimation {
                 spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } }
-            NotificationCard { id: card; width: slot.width
+            NotificationCard { id: card; property bool glassPill: true
+                width: slot.width
                 item: slot.item
                 bannerMode: true
                 onCardClicked: {

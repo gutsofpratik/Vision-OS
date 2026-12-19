@@ -75,7 +75,32 @@ Window {
         return Math.round(win.weather.fahrenheit
                           ? c * 9 / 5 + 32 : c) + "°"
     }
-    onOpenChanged: if (win.open) { win.refreshClock(); win.refreshWeather() }
+    onOpenChanged: if (win.open) { win.refreshClock(); win.refreshWeather();
+                                   rectTimer.restart() }
+
+    // Per-card refraction: publish floating card rects so the
+    // effect bends at each card edge, not the window edge
+    // (effect reads glass-rects-widgets.json, Clear study).
+    function publishRects() {
+        if (!win.open) return
+        var out = []
+        function walk(item) {
+            for (var i = 0; i < item.children.length; ++i) {
+                var c = item.children[i]
+                if (c.glassPill && c.visible && c.width > 4
+                        && out.length < 24) {
+                    var p = c.mapToItem(null, 0, 0)
+                    out.push([p.x, p.y, c.width, c.height,
+                              c.radius !== undefined ? c.radius : 22])
+                }
+                walk(c)
+            }
+        }
+        walk(panel)
+        ShellPrefs.publishGlassRects("widgets", out)
+    }
+    Timer { id: rectTimer; interval: 350
+            onTriggered: win.publishRects() }
 
     function defaults() {
         return [{ id: "clock", title: "Clock", visible: true, large: false },
@@ -332,7 +357,7 @@ Window {
                                     damping: Theme.springDamping
                                     epsilon: 0.1 } }
                                 z: win.dragId === slot.modelData.id ? 2 : 0
-                            Rectangle { id: card
+                            Rectangle { id: card; property bool glassPill: true
                                 readonly property var modelData: slot.modelData
                                 readonly property int index: slot.index
                                 anchors.left: parent.left

@@ -79,3 +79,11 @@ band under Clear pills), specular arc wider/softer (cap 0.75,
 host strength 0.8, fresnel 0.20); LowPower frost caps saturation
 1.25, Increase Contrast caps 1.15; lock clock light tint neutral
 grey (was blue). VM/video verdict owed.
+Batch Dec 19 (next): Overlay kind split into Widgets /
+Notifications / Accessibility / Banners (same Clear preset,
+own corner radii 22 card / 24 plate) so each surface gets its
+own rect file; Notification Centre cards, widget cards and
+banner toasts now publish per-card rects (glassPill walk, cap
+24) and Accessibility publishes its plate rect -- refraction
+bends at every floating card edge, no surface left refracting
+at the window edge. VM/video verdict owed.

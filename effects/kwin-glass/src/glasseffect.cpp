@@ -152,8 +152,12 @@ float cornerRadiusFor(SurfaceKind kind)
         return 14.0f;
     case SurfaceKind::Search:
     case SurfaceKind::Launcher:
-    case SurfaceKind::Overlay:
+    case SurfaceKind::Accessibility:
         return 24.0f; // Theme.radius panel plate
+    case SurfaceKind::Widgets:
+    case SurfaceKind::Notifications:
+    case SurfaceKind::Banners:
+        return 22.0f; // floating card corner (mac NC/widget card)
     case SurfaceKind::ControlCentre:
         return 26.0f; // Theme.radiusControlCard (panel-less pills)
     case SurfaceKind::MenuBar:
@@ -702,7 +706,11 @@ void GlassEffect::refreshPillRects(SurfaceKind kind)
         ? "controlcentre"
         : kind == SurfaceKind::Search ? "search"
         : kind == SurfaceKind::Launcher ? "launcher"
-        : kind == SurfaceKind::MenuBar ? "menubar" : nullptr;
+        : kind == SurfaceKind::MenuBar ? "menubar"
+        : kind == SurfaceKind::Widgets ? "widgets"
+        : kind == SurfaceKind::Notifications ? "notifications"
+        : kind == SurfaceKind::Accessibility ? "accessibility"
+        : kind == SurfaceKind::Banners ? "banners" : nullptr;
     if (!name) { m_pillRects.clear(); m_pillRadii.clear(); return; }
     const QString path = QStandardPaths::writableLocation(
         QStandardPaths::ConfigLocation)

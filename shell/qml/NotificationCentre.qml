@@ -39,7 +39,33 @@ Window {
         win.groups = out
     }
     Connections { target: Notifications
-                  function onItemsChanged() { win.rebuild() } }
+                  function onItemsChanged() { win.rebuild();
+                                              rectTimer.restart() } }
+
+    // Per-card refraction: publish floating card rects so the
+    // effect bends at each card edge, not the window edge
+    // (effect reads glass-rects-notifications.json, Clear study).
+    function publishRects() {
+        if (!win.open) return
+        var out = []
+        function walk(item) {
+            for (var i = 0; i < item.children.length; ++i) {
+                var c = item.children[i]
+                if (c.glassPill && c.visible && c.width > 4
+                        && out.length < 24) {
+                    var p = c.mapToItem(null, 0, 0)
+                    out.push([p.x, p.y, c.width, c.height,
+                              c.radius !== undefined ? c.radius : 22])
+                }
+                walk(c)
+            }
+        }
+        walk(panel)
+        ShellPrefs.publishGlassRects("notifications", out)
+    }
+    Timer { id: rectTimer; interval: 350
+            onTriggered: win.publishRects() }
+    onOpenChanged: if (win.open) rectTimer.restart()
     Component.onCompleted: win.rebuild()
 
     GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false
@@ -131,7 +157,8 @@ Window {
                                             : Notifications.dismissGroup(
                                                   group.modelData.items[0].app) } }
                                 Repeater { model: group.modelData.items
-                                    NotificationCard { required property var modelData
+                                    NotificationCard { property bool glassPill: true
+                                        required property var modelData
                                         required property int index
                                         staggerIndex: win.primed ? -1 : index
                                         width: group.width; item: modelData

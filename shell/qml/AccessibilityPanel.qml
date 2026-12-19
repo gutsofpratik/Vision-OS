@@ -135,7 +135,18 @@ Window {
             onTriggered: win.scanStep() }
     onSwitchControlChanged: if (!switchControl) {
         scanIndex = -1; scanHold = false }
-    onOpenChanged: if (!open) scanHold = false
+    onOpenChanged: { if (!open) scanHold = false
+                     else rectTimer.restart() }
+    // Per-rect refraction: the panel plate bends at its own edge
+    // (effect reads glass-rects-accessibility.json, Clear study).
+    function publishRects() {
+        if (!win.open) return
+        var p = panel.mapToItem(null, 0, 0)
+        ShellPrefs.publishGlassRects("accessibility",
+            [[p.x, p.y, panel.width, panel.height, panel.radius]])
+    }
+    Timer { id: rectTimer; interval: 350
+            onTriggered: win.publishRects() }
     function speak() {
         if (field.text.trim() === "") return
         win.status = System.speakTyped(field.text) ? ""

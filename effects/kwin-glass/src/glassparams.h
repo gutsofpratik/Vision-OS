@@ -23,7 +23,10 @@ enum class SurfaceKind {
     GenericWindow,  // third-party / unknown: plain blur, no displacement
     MenuBar,        // transparent strip; dropdowns refract per-rect
     Launcher,       // app launcher plate (Search recipe, own rects)
-    Overlay,        // widgets / notifications / accessibility / banners
+    Widgets,        // floating widget cards (own rects)
+    Notifications,  // panel-less centre, cards float (own rects)
+    Accessibility,  // panel plate (own rects)
+    Banners,        // toast cards (own rects)
 };
 
 struct GlassParams {
@@ -59,7 +62,10 @@ inline GlassParams presetFor(SurfaceKind kind)
         // the published menu rects only.
         return {8.0f, 7.0f, 4.0f, 1.32f, 0.10f, 0.5f, true};
     case SurfaceKind::Launcher:
-    case SurfaceKind::Overlay:
+    case SurfaceKind::Widgets:
+    case SurfaceKind::Notifications:
+    case SurfaceKind::Accessibility:
+    case SurfaceKind::Banners:
         return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true}; // Clear overlay
     case SurfaceKind::GenericWindow:
         // ext-background-effect-v1 carries only an integer region — no
@@ -133,9 +139,14 @@ inline SurfaceKind surfaceKindForRole(std::string_view role)
         return SurfaceKind::LockCapsule;
     if (role == "glass-capsule")
         return SurfaceKind::ToolbarCapsule;
-    if (role == "glass-widgets" || role == "glass-notifications"
-        || role == "glass-accessibility" || role == "glass-banners")
-        return SurfaceKind::Overlay;
+    if (role == "glass-widgets")
+        return SurfaceKind::Widgets;
+    if (role == "glass-notifications")
+        return SurfaceKind::Notifications;
+    if (role == "glass-accessibility")
+        return SurfaceKind::Accessibility;
+    if (role == "glass-banners")
+        return SurfaceKind::Banners;
     return SurfaceKind::GenericWindow;
 }
 
