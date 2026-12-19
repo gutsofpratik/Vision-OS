@@ -1,4 +1,5 @@
 #include "summary.h"
+#include "derived.h"
 #include "placeorder.h"
 #include <cmath>
 #include <QStringList>
@@ -58,7 +59,8 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                     weatherunits::WindUnit windUnit,
                     weatherunits::PressureUnit pressureUnit,
                     weatherunits::PrecipUnit precipUnit,
-                    weatherunits::DistanceUnit distanceUnit) {
+                    weatherunits::DistanceUnit distanceUnit,
+                    qint64 nowEpoch) {
     if (!place.value(QStringLiteral("hasData")).toBool()
         || !hasNum(place, "temp"))
         return QString();
@@ -104,12 +106,33 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
             w += QStringLiteral(", gusts ")
                 + weatherunits::formatWind(num(place, "gusts"),
                                            windUnit);
+        QString beaufort = str(place, "beaufortLabel");
+        if (!beaufort.isEmpty() && hasNum(place, "beaufort"))
+            w += QStringLiteral(" (Beaufort ")
+                + QString::number(qRound(num(place, "beaufort")))
+                + QStringLiteral(", ") + beaufort.toLower()
+                + QLatin1Char(')');
         detail << w;
     }
-    if (hasNum(place, "pressure") && num(place, "pressure") > 0)
-        detail << QStringLiteral("Pressure ")
+    if (hasNum(place, "heatIndex"))
+        detail << QStringLiteral("Heat index ")
+            + temp(num(place, "heatIndex"), fahrenheit);
+    if (hasNum(place, "windChill"))
+        detail << QStringLiteral("Wind chill ")
+            + temp(num(place, "windChill"), fahrenheit);
+    if (hasNum(place, "wetBulb"))
+        detail << QStringLiteral("Wet-bulb ")
+            + temp(num(place, "wetBulb"), fahrenheit);
+    if (hasNum(place, "pressure") && num(place, "pressure") > 0) {
+        QString pr = QStringLiteral("Pressure ")
             + weatherunits::formatPressure(num(place, "pressure"),
                                            pressureUnit);
+        QString trend = str(place, "pressureTrendWord");
+        if (!trend.isEmpty())
+            pr += QStringLiteral(" (") + trend.toLower()
+                + QStringLiteral(", 3 h)");
+        detail << pr;
+    }
     if (hasNum(place, "humidity"))
         detail << QStringLiteral("Humidity ")
             + QString::number(qRound(num(place, "humidity")))
@@ -123,18 +146,35 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         detail << QStringLiteral("Visibility ")
             + weatherunits::formatVisibility(
                   num(place, "visibility"), distanceUnit);
-    if (hasNum(place, "uvMax"))
-        detail << QStringLiteral("UV max ")
+    if (hasNum(place, "uvMax")) {
+        QString uv = QStringLiteral("UV max ")
             + QString::number(num(place, "uvMax"), 'f', 1);
-    if (hasNum(place, "aqi"))
-        detail << QStringLiteral("US AQI ")
+        QString cat = weatherderived::uvCategory(num(place, "uvMax"));
+        if (!cat.isEmpty()) uv += QStringLiteral(" (") + cat + QLatin1Char(')');
+        detail << uv;
+    }
+    if (hasNum(place, "aqi")) {
+        QString aqi = QStringLiteral("US AQI ")
             + QString::number(qRound(num(place, "aqi")));
+        QString cat = weatherderived::aqiCategory(num(place, "aqi"));
+        if (!cat.isEmpty()) aqi += QStringLiteral(" (") + cat + QLatin1Char(')');
+        detail << aqi;
+    }
     QString sunrise = str(place, "sunrise");
     QString sunset = str(place, "sunset");
-    if (!sunrise.isEmpty() && !sunset.isEmpty())
-        detail << QStringLiteral("Sunrise ") + sunrise
+    if (!sunrise.isEmpty() && !sunset.isEmpty()) {
+        QString sun = QStringLiteral("Sunrise ") + sunrise
             + QStringLiteral(", sunset ") + sunset
             + QStringLiteral(" (place local)");
+        if (hasNum(place, "daylightMinutes"))
+            sun += QStringLiteral(", daylight ")
+                + weatherderived::formatDurationMinutes(
+                      qRound(num(place, "daylightMinutes")));
+        QString noon = str(place, "solarNoon");
+        if (!noon.isEmpty())
+            sun += QStringLiteral(", solar noon ") + noon;
+        detail << sun;
+    }
     if (!detail.isEmpty())
         lines << detail.join(QStringLiteral(" · "));
 
@@ -181,6 +221,32 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
             lines << bits.join(QStringLiteral(" · "));
     }
 
+    // Next-24 h precipitation outlook (derived at fetch time;
+    // absent fields stay absent).
+    {
+        QStringList bits;
+        if (hasNum(place, "precipNext24Mm"))
+            bits << weatherunits::formatPrecip(
+                        num(place, "precipNext24Mm"), precipUnit)
+                    + QStringLiteral(" expected in 24 h");
+        if (hasNum(place, "precipPeakProb")
+            && num(place, "precipPeakProb") > 0) {
+            QString peak = QStringLiteral("peak chance ")
+                + QString::number(qRound(num(place, "precipPeakProb")))
+                + QLatin1Char('%');
+            QString peakLabel = str(place, "precipPeakLabel");
+            if (!peakLabel.isEmpty())
+                peak += QStringLiteral(" at ") + peakLabel;
+            bits << peak;
+        }
+        QString firstLikely = str(place, "precipFirstLikely");
+        if (!firstLikely.isEmpty())
+            bits << QStringLiteral("likely from ") + firstLikely;
+        if (!bits.isEmpty())
+            lines << QStringLiteral("Precipitation: ")
+                + bits.join(QStringLiteral(" · "));
+    }
+
     // Alerts keep severity, timing and official/derived labelling.
     QVariantList alerts = place.value(QStringLiteral("alerts")).toList();
     bool anyOfficial = false;
@@ -206,6 +272,13 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         ? QStringLiteral("Stale — last fetched")
         : QStringLiteral("Updated");
     if (!updated.isEmpty()) footer += QLatin1Char(' ') + updated;
+    if (nowEpoch > 0 && hasNum(place, "fetchedAt")) {
+        QString age = weatherderived::cacheAgeLabel(
+            qint64(num(place, "fetchedAt")), nowEpoch);
+        if (!age.isEmpty())
+            footer += QStringLiteral(" (fetched ") + age
+                + QLatin1Char(')');
+    }
     footer += QStringLiteral(" · Source: Open-Meteo");
     if (anyOfficial)
         footer += QStringLiteral(

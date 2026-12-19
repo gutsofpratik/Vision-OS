@@ -1,4 +1,5 @@
 #pragma once
+#include "derived.h"
 #include "units.h"
 #include <QDateTime>
 #include <QDBusObjectPath>
@@ -147,6 +148,36 @@ public:
     // geocoded name/region stay stored and shown as the subtitle,
     // and fetches (keyed by coordinates) are unaffected.
     Q_INVOKABLE bool renamePlace(int index, const QString& nickname);
+    // Pin/unpin a saved place: pinned places float to the top of
+    // the sidebar (stable order, selection follows its place;
+    // src/placeorder.*). Persisted in places.json.
+    Q_INVOKABLE bool togglePin(int index);
+    // Derived-metric helpers for QML (src/derived.*): snapshot age
+    // from the real fetch time, signed temperature differences in
+    // the chosen unit, daylight progress for the sun arc (-1 when
+    // sunrise/sunset are unusable), hourly precip bar fraction and
+    // the alert severity roll-up. Pure; no weather is invented.
+    Q_INVOKABLE QString cacheAgeLabel(qint64 fetchedAtEpoch) const {
+        return weatherderived::cacheAgeLabel(
+            fetchedAtEpoch, QDateTime::currentSecsSinceEpoch());
+    }
+    Q_INVOKABLE QString tempDelta(double deltaC) const {
+        return weatherderived::formatTempDelta(deltaC, m_fahrenheit);
+    }
+    Q_INVOKABLE double sunProgress(int nowMinutes,
+                                   const QString& sunrise,
+                                   const QString& sunset) const {
+        auto f = weatherderived::sunProgress(nowMinutes, sunrise,
+                                             sunset);
+        return f ? *f : -1.0;
+    }
+    Q_INVOKABLE double precipProbFraction(double probPct) const {
+        return weatherderived::precipProbFraction(probPct);
+    }
+    Q_INVOKABLE QString alertSummaryText(
+        const QVariantList& alerts) const {
+        return weatherderived::alertSummaryText(alerts);
+    }
     // Plain-text summary of a place (src/summary.*) in the current
     // units; empty when the place has no forecast yet. copySummary
     // puts it on the system clipboard, returning false (and leaving

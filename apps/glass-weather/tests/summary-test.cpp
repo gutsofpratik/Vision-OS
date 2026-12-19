@@ -330,6 +330,60 @@ int main(int argc, char** argv) {
         checkLacks(s, QStringLiteral("bad"), "malformed hour skipped");
     }
 
+    // Derived fields: comfort, Beaufort, trend, daylight, outlook,
+    // AQI/UV categories and cache age — only when present.
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("heatIndex")] = 38.2;
+        p[QStringLiteral("wetBulb")] = 24.1;
+        p[QStringLiteral("beaufort")] = 3;
+        p[QStringLiteral("beaufortLabel")] =
+            QStringLiteral("Gentle breeze");
+        p[QStringLiteral("pressure")] = 1008.0;
+        p[QStringLiteral("pressureTrendWord")] =
+            QStringLiteral("Falling");
+        p[QStringLiteral("daylightMinutes")] = 674;
+        p[QStringLiteral("solarNoon")] = QStringLiteral("12:35");
+        p[QStringLiteral("precipNext24Mm")] = 3.5;
+        p[QStringLiteral("precipPeakProb")] = 80;
+        p[QStringLiteral("precipPeakLabel")] = QStringLiteral("15:00");
+        p[QStringLiteral("precipFirstLikely")] =
+            QStringLiteral("15:00");
+        p[QStringLiteral("fetchedAt")] = double(1800000000 - 7200);
+        QString s = summaryText(p, false,
+                                weatherunits::WindUnit::Kmh,
+                                weatherunits::PressureUnit::Hpa,
+                                weatherunits::PrecipUnit::Mm,
+                                weatherunits::DistanceUnit::Km,
+                                1800000000);
+        checkHas(s, QStringLiteral("Heat index 38°C"), "heat index line");
+        checkHas(s, QStringLiteral("Wet-bulb 24°C"), "wet-bulb line");
+        checkHas(s, QStringLiteral("Beaufort 3, gentle breeze"),
+                 "beaufort line");
+        checkHas(s, QStringLiteral("(falling, 3 h)"), "pressure trend");
+        checkHas(s, QStringLiteral("daylight 11 h 14 min"),
+                 "daylight line");
+        checkHas(s, QStringLiteral("solar noon 12:35"), "solar noon");
+        checkHas(s, QStringLiteral("3.5 mm expected in 24 h"),
+                 "precip outlook total");
+        checkHas(s, QStringLiteral("peak chance 80% at 15:00"),
+                 "precip outlook peak");
+        checkHas(s, QStringLiteral("likely from 15:00"),
+                 "precip outlook first likely");
+        checkHas(s, QStringLiteral("(fetched 2 h ago)"), "cache age");
+        checkHas(s, QStringLiteral("US AQI 86 (Moderate)"),
+                 "aqi category");
+        checkHas(s, QStringLiteral("UV max 7.3 (High)"), "uv category");
+        // Without the derived fields none of it is invented.
+        QString bare = summaryText(pune(), false);
+        checkLacks(bare, QStringLiteral("Heat index"),
+                   "no invented heat index");
+        checkLacks(bare, QStringLiteral("Beaufort"),
+                   "no invented beaufort");
+        checkLacks(bare, QStringLiteral("fetched"),
+                   "no invented fetch age");
+    }
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;

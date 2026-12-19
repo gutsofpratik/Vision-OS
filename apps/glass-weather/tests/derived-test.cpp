@@ -1,0 +1,284 @@
+// Harness for src/derived.* — comfort formulas only inside their
+// published domains (heat index / wind chill / wet-bulb), sun math
+// from real sunrise/sunset strings, precip/alert/week roll-ups that
+// never zero-fill missing fields, and honest cache-age labels.
+#include "derived.h"
+#include <QCoreApplication>
+#include <QVariantList>
+#include <QVariantMap>
+#include <cmath>
+#include <cstdio>
+#include <limits>
+
+static int failures = 0, checks = 0;
+static void check(bool ok, const char* what) {
+    checks++;
+    if (!ok) { failures++; std::printf("FAIL: %s\n", what); }
+}
+static void checkEq(const QString& got, const QString& want,
+                    const char* what) {
+    checks++;
+    if (got != want) {
+        failures++;
+        std::printf("FAIL: %s\n  got:  %s\n  want: %s\n", what,
+                    qPrintable(got), qPrintable(want));
+    }
+}
+static void checkNear(std::optional<double> got, double want,
+                      double eps, const char* what) {
+    checks++;
+    if (!got || std::abs(*got - want) > eps) {
+        failures++;
+        std::printf("FAIL: %s\n  got:  %s\n  want: %f\n", what,
+                    got ? qPrintable(QString::number(*got))
+                        : "(none)",
+                    want);
+    }
+}
+
+using namespace weatherderived;
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+
+    // Heat index (Rothfusz): 90 °F / 70 % RH ≈ 105 °F ≈ 40.6 °C.
+    checkNear(heatIndexC(32.22, 70), 40.6, 0.6, "heat index 90F/70%");
+    check(!heatIndexC(25.0, 90), "heat index below 80F domain");
+    check(!heatIndexC(35.0, 0), "heat index zero humidity");
+    check(!heatIndexC(35.0, 101), "heat index humidity >100");
+    check(!heatIndexC(nan, 50), "heat index NaN temp");
+    // High-humidity adjustment branch stays finite and hotter.
+    check(heatIndexC(30.0, 95).value_or(0) > 30.0,
+          "heat index humid adjustment");
+
+    // Wind chill (Environment Canada): -10 °C, 30 km/h ≈ -19.5 °C.
+    checkNear(windChillC(-10.0, 30.0), -19.5, 0.3, "wind chill -10/30");
+    checkNear(windChillC(0.0, 20.0), -5.2, 0.3, "wind chill 0/20");
+    check(!windChillC(15.0, 60.0), "wind chill warm domain");
+    check(!windChillC(-10.0, 4.8), "wind chill calm domain");
+    check(!windChillC(-10.0, -5.0), "wind chill negative wind");
+
+    // Dew point (Magnus): 30 °C / 50 % ≈ 18.4 °C; saturated = temp.
+    checkNear(dewPointC(30.0, 50.0), 18.4, 0.3, "dew point 30/50");
+    checkNear(dewPointC(20.0, 100.0), 20.0, 0.01, "dew point saturated");
+    check(!dewPointC(20.0, 0.0), "dew point zero humidity");
+
+    // Wet-bulb (Stull): 30 °C / 50 % ≈ 22.3 °C, below air temp.
+    checkNear(wetBulbC(30.0, 50.0), 22.3, 0.6, "wet bulb 30/50");
+    check(!wetBulbC(30.0, 2.0), "wet bulb below RH validity");
+    check(!wetBulbC(60.0, 50.0), "wet bulb above temp validity");
+
+    // Absolute humidity: 25 °C / 50 % ≈ 11.5 g/m3.
+    checkNear(absoluteHumidityGm3(25.0, 50.0), 11.5, 0.4,
+              "absolute humidity 25/50");
+    check(!absoluteHumidityGm3(25.0, 0.0), "abs humidity zero RH");
+
+    // Feels-like driver picks the governing effect only.
+    checkEq(feelsLikeDriver(33.0, 75.0, 5.0),
+            QStringLiteral("heat index"), "driver heat");
+    checkEq(feelsLikeDriver(-5.0, 60.0, 40.0),
+            QStringLiteral("wind chill"), "driver chill");
+    checkEq(feelsLikeDriver(20.0, 50.0, 10.0), QString(),
+            "driver none mild");
+    checkEq(dewPointComfort(8.0), QStringLiteral("Dry"), "dew dry");
+    checkEq(dewPointComfort(19.0), QStringLiteral("Very humid"),
+            "dew very humid");
+    checkEq(dewPointComfort(nan), QString(), "dew comfort NaN");
+
+    // UV / AQI bands match WHO / EPA edges.
+    checkEq(uvCategory(2.9), QStringLiteral("Low"), "uv low edge");
+    checkEq(uvCategory(3.0), QStringLiteral("Moderate"), "uv mod edge");
+    checkEq(uvCategory(11.0), QStringLiteral("Extreme"), "uv extreme");
+    checkEq(uvCategory(-1.0), QString(), "uv negative");
+    check(!uvAdvice(9.0).isEmpty(), "uv advice present");
+    checkEq(aqiCategory(50), QStringLiteral("Good"), "aqi good edge");
+    checkEq(aqiCategory(51), QStringLiteral("Moderate"), "aqi mod");
+    checkEq(aqiCategory(301), QStringLiteral("Hazardous"), "aqi haz");
+    checkEq(aqiCategory(-3), QString(), "aqi negative");
+
+    // Beaufort + 16-point compass.
+    check(beaufort(0.5) == 0, "beaufort calm");
+    check(beaufort(14.0) == 3, "beaufort gentle");
+    check(beaufort(118.0) == 12, "beaufort hurricane");
+    check(beaufort(-1.0) == -1, "beaufort invalid");
+    checkEq(beaufortLabel(35.0), QStringLiteral("Fresh breeze"),
+            "beaufort label");
+    checkEq(compass16(0), QStringLiteral("N"), "compass N");
+    checkEq(compass16(22.5), QStringLiteral("NNE"), "compass NNE");
+    checkEq(compass16(359), QStringLiteral("N"), "compass wrap");
+    checkEq(compass16(-45), QStringLiteral("NW"), "compass negative");
+    checkEq(compass16(720 + 90), QStringLiteral("E"), "compass >360");
+    checkEq(compass16(nan), QString(), "compass NaN");
+
+    // Visibility / cloud words, sentinel-safe.
+    checkEq(visibilityCategory(0.1), QStringLiteral("Thick fog"),
+            "vis fog");
+    checkEq(visibilityCategory(-1.0), QString(), "vis sentinel");
+    checkEq(visibilityCategory(24.1), QStringLiteral("Very clear"),
+            "vis clear");
+    checkEq(cloudCoverWord(5), QStringLiteral("Clear"), "cloud clear");
+    checkEq(cloudCoverWord(95), QStringLiteral("Overcast"),
+            "cloud overcast");
+    checkEq(cloudCoverWord(101), QString(), "cloud invalid");
+
+    // Sun math from place-local strings.
+    check(parseClockMinutes(QStringLiteral("06:58")) == 418,
+          "parse clock");
+    check(!parseClockMinutes(QStringLiteral("6:58")), "parse short");
+    check(!parseClockMinutes(QStringLiteral("24:00")), "parse 24h");
+    check(!parseClockMinutes(QStringLiteral("ab:cd")), "parse junk");
+    check(daylightMinutes(QStringLiteral("06:58"),
+                          QStringLiteral("18:12")) == 674,
+          "daylight length");
+    check(!daylightMinutes(QStringLiteral("18:12"),
+                           QStringLiteral("06:58")),
+          "daylight inverted (polar, unsaid)");
+    checkEq(solarNoon(QStringLiteral("06:58"),
+                      QStringLiteral("18:12")),
+            QStringLiteral("12:35"), "solar noon");
+    checkEq(solarNoon(QStringLiteral("x"), QStringLiteral("18:12")),
+            QString(), "solar noon invalid");
+    checkNear(sunProgress(418, QStringLiteral("06:58"),
+                          QStringLiteral("18:12")),
+              0.0, 1e-9, "sun progress sunrise");
+    checkNear(sunProgress(755, QStringLiteral("06:58"),
+                          QStringLiteral("18:12")),
+              0.5, 0.01, "sun progress noon");
+    checkNear(sunProgress(0, QStringLiteral("06:58"),
+                          QStringLiteral("18:12")),
+              0.0, 1e-9, "sun progress clamped night");
+    check(!sunProgress(600, QString(), QString()), "sun progress junk");
+    checkEq(formatDurationMinutes(674), QStringLiteral("11 h 14 min"),
+            "duration h+min");
+    checkEq(formatDurationMinutes(45), QStringLiteral("45 min"),
+            "duration min");
+    checkEq(formatDurationMinutes(120), QStringLiteral("2 h"),
+            "duration h");
+    checkEq(formatDurationMinutes(-5), QString(), "duration negative");
+
+    // Temperature deltas convert as deltas (no +32).
+    checkEq(formatTempDelta(5.0, false), QStringLiteral("+5°C"),
+            "delta C");
+    checkEq(formatTempDelta(5.0, true), QStringLiteral("+9°F"),
+            "delta F");
+    checkEq(formatTempDelta(-2.0, true), QStringLiteral("-4°F"),
+            "delta F negative");
+    checkEq(formatTempDelta(0.1, false), QStringLiteral("0°C"),
+            "delta rounds to zero, no plus");
+    checkEq(formatTempDelta(nan, false), QStringLiteral("—"),
+            "delta NaN");
+
+    // Pressure tendency.
+    checkEq(pressureTrendWord(-2.5), QStringLiteral("Falling rapidly"),
+            "trend rapid fall");
+    checkEq(pressureTrendWord(-0.5), QStringLiteral("Steady"),
+            "trend steady edge");
+    checkEq(pressureTrendWord(1.0), QStringLiteral("Rising"),
+            "trend rising");
+    checkEq(pressureTrendWord(nan), QString(), "trend NaN");
+    QVariantList series{1010.0, 1011.0, 1012.0, 1015.0};
+    checkNear(seriesDelta(series, 3, 3), 5.0, 1e-9, "series delta");
+    check(!seriesDelta(series, 2, 3), "series delta out of range");
+    check(!seriesDelta(QVariantList{1010.0, QVariant(), 1012.0}, 2, 2)
+              .has_value() == false,
+          "series delta endpoints present");
+    check(!seriesDelta(QVariantList{QVariant(), 1011.0}, 1, 1),
+          "series delta missing endpoint");
+
+    // Precipitation outlook: missing fields stay absent.
+    QVariantList hourly{
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("Now")},
+                    {QStringLiteral("precipProb"), 10},
+                    {QStringLiteral("precip"), 0.0}},
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("15:00")},
+                    {QStringLiteral("precipProb"), 80},
+                    {QStringLiteral("precip"), 2.5}},
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("16:00")},
+                    {QStringLiteral("precipProb"), 60},
+                    {QStringLiteral("precip"), 1.0}}};
+    PrecipOutlook o = precipOutlook(hourly);
+    check(o.peakProb == 80, "outlook peak prob");
+    checkEq(o.peakLabel, QStringLiteral("15:00"), "outlook peak hour");
+    checkEq(o.firstLikelyLabel, QStringLiteral("15:00"),
+            "outlook first likely");
+    checkNear(o.totalMm, 3.5, 1e-9, "outlook total");
+    check(o.wetHours == 2, "outlook wet hours");
+    PrecipOutlook empty = precipOutlook(QVariantList{});
+    check(empty.peakProb == -1 && !empty.totalMm,
+          "outlook empty absent, not zero");
+    check(precipProbFraction(50) == 0.5, "prob fraction");
+    check(precipProbFraction(140) == 1.0, "prob fraction clamp");
+    check(precipProbFraction(nan) == 0.0, "prob fraction NaN");
+
+    // Alert roll-up: severity counts, official count, junk rows out.
+    QVariantList alerts{
+        QVariantMap{{QStringLiteral("title"), QStringLiteral("Heat")},
+                    {QStringLiteral("severity"), QStringLiteral("severe")},
+                    {QStringLiteral("official"), false}},
+        QVariantMap{{QStringLiteral("title"), QStringLiteral("Flood")},
+                    {QStringLiteral("severity"), QStringLiteral("warning")},
+                    {QStringLiteral("official"), true}},
+        QVariantMap{{QStringLiteral("title"), QString()},
+                    {QStringLiteral("severity"), QStringLiteral("extreme")},
+                    {QStringLiteral("official"), true}}};
+    AlertSummary s = alertSummary(alerts);
+    check(s.total == 2 && s.official == 1 && s.severe == 1
+              && s.warning == 1,
+          "alert summary counts");
+    checkEq(s.highest, QStringLiteral("severe"), "alert highest");
+    checkEq(alertSummaryText(alerts),
+            QStringLiteral("2 alerts · highest Severe · 1 official"),
+            "alert summary text");
+    checkEq(alertSummaryText(QVariantList{}), QString(),
+            "alert summary empty");
+
+    // Week insights skip days missing a field.
+    QVariantList daily{
+        QVariantMap{{QStringLiteral("day"), QStringLiteral("Today")},
+                    {QStringLiteral("hi"), 34.0},
+                    {QStringLiteral("lo"), 21.0},
+                    {QStringLiteral("precipSum"), 0.0}},
+        QVariantMap{{QStringLiteral("day"), QStringLiteral("Tue")},
+                    {QStringLiteral("hi"), 36.0},
+                    {QStringLiteral("lo"), 19.0},
+                    {QStringLiteral("precipSum"), 12.0}},
+        QVariantMap{{QStringLiteral("day"), QStringLiteral("Wed")},
+                    {QStringLiteral("hi"), 32.0}}};
+    WeekInsights w = weekInsights(daily);
+    checkEq(w.warmestDay, QStringLiteral("Tue"), "week warmest");
+    checkEq(w.coldestDay, QStringLiteral("Tue"), "week coldest");
+    checkEq(w.wettestDay, QStringLiteral("Tue"), "week wettest");
+    checkNear(w.avgHiC, 34.0, 1e-9, "week avg hi");
+    checkNear(w.avgLoC, 20.0, 1e-9, "week avg lo skips missing");
+    checkNear(w.totalPrecipMm, 12.0, 1e-9, "week precip total");
+    WeekInsights wEmpty = weekInsights(QVariantList{});
+    check(!wEmpty.avgHiC && wEmpty.warmestDay.isEmpty(),
+          "week empty absent");
+
+    // Cache staleness tiers + age labels (clock skew never negative).
+    const qint64 now = 1800000000;
+    check(stalenessTier(now - 60, now) == Staleness::Fresh, "tier fresh");
+    check(stalenessTier(now - 3600, now) == Staleness::Aging,
+          "tier aging");
+    check(stalenessTier(now - 5 * 3600, now) == Staleness::Stale,
+          "tier stale");
+    check(stalenessTier(now - 2 * 86400, now) == Staleness::VeryStale,
+          "tier very stale");
+    check(stalenessTier(0, now) == Staleness::VeryStale,
+          "tier unknown fetch");
+    checkEq(cacheAgeLabel(now - 30, now), QStringLiteral("just now"),
+            "age just now");
+    checkEq(cacheAgeLabel(now - 5 * 60, now),
+            QStringLiteral("5 min ago"), "age minutes");
+    checkEq(cacheAgeLabel(now - 2 * 3600, now),
+            QStringLiteral("2 h ago"), "age hours");
+    checkEq(cacheAgeLabel(now - 3 * 86400, now),
+            QStringLiteral("3 d ago"), "age days");
+    checkEq(cacheAgeLabel(now + 600, now), QStringLiteral("just now"),
+            "age clock skew");
+    checkEq(cacheAgeLabel(0, now), QString(), "age unknown");
+
+    std::printf("derived: %d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}

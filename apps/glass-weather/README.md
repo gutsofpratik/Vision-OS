@@ -222,3 +222,44 @@ from the noble .debs (VM apt state was wiped; system Qt absent),
 qmllint with only the pre-existing unqualified-Weather /
 Theme.lineHeightBody5 classes. Full app build, offscreen smoke and
 picking units in a real session still owed.
+
+Derived metrics + pinning (Dec 19, 2026): new pure module
+`src/derived.*` (harness `tests/run-derived-test.sh`, 111 checks)
+computes comfort metrics from the real fetched measurements, each
+only inside its formula's published domain — NWS Rothfusz heat
+index (>= 80 °F), Environment Canada wind chill (<= 10 °C and
+wind > 4.8 km/h), Magnus dew point, Stull wet-bulb, absolute
+humidity — plus Beaufort force, 16-point compass (was 8), WHO UV
+category/advice, EPA AQI category, visibility/cloud words, 3 h
+pressure tendency (hourly `pressure_msl` now fetched), daylight
+length/solar noon/sun-arc progress, next-24 h precipitation
+outlook (peak chance/hour, first likely hour, total mm, wet
+hours; hourly entries now also carry precip/feels/humidity),
+10-day insights (warmest/coldest/wettest, average high/low, total
+precip), alert severity roll-up, and cache-age tiers/labels from
+a new real `fetchedAt` epoch stamped on each successful fetch
+(distinct from the place-local forecast time; snapshots from
+before this show no age rather than a guessed one). Derived
+fields are stamped into the place map at fetch time and removed
+when a formula stops applying, never zero-filled. UI: sunrise/
+sunset arc card with sun dot at place-local progress + daylight/
+solar-noon (Accessible), hourly precipitation-probability bars +
+peak/24 h outlook header, COMFORT and 10-DAY OUTLOOK cards,
+feels-like driver, Beaufort/UV-advice/dew-comfort/pressure-trend/
+visibility/cloud words in their cards, alert roll-up line in the
+banner, hero "fetched <age>". Unit-consistency fixes: the
+Averages card showed the raw °C delta under °F (now a true delta
+conversion, +5 °C = +9 °F) and derived heat/cold alerts baked °C
+regardless of the toggle (now formatted in the chosen unit at
+fetch time, like wind/precip alert text). Copied summary gains
+heat index/wind chill/wet-bulb, Beaufort, pressure trend,
+daylight/solar noon, precipitation outlook, UV/AQI categories
+and fetched age. Pinning: File > Pin/Unpin Place, Ctrl+Shift+P,
+P on a focused card, or the hover star; pinned places float to
+the sidebar top in stable order (selection follows, reorder
+cannot cross the pin boundary, hand-edited stores are repaired
+on load), persisted in places.json — pure logic in
+`src/placeorder.*`, harness now 68 checks; summary harness 74.
+Still missing: official alerts outside the US, moonrise/moonset
+(no source), polar day/night daylight (sunrise/sunset strings
+cannot express it, so nothing is shown rather than invented).

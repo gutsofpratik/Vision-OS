@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "derived.h"
 #include "maptiles.h"
 #include "placeorder.h"
 #include "summary.h"
@@ -50,6 +51,20 @@
 //   alertsNote, alertsChecked (source status, shown under the banner)
 //   isCurrentLocation, locationAccuracy (m), locationUpdated,
 //   locationStale (true for a restored fix until GeoClue2 re-runs)
+//   pinned (optional; pinned places sort to the sidebar top)
+//   fetchedAt (epoch seconds of the last successful fetch; the
+//     honest cache age, distinct from the place-local "updated")
+//   Derived at fetch time (src/derived.*, present only when the
+//     formula's domain covers the measurements — removed, never
+//     zero-filled, when it does not): heatIndex, windChill,
+//     wetBulb, absHumidity (g/m3), feelsDriver, dewComfort,
+//     beaufort + beaufortLabel, uvCategory + uvAdvice,
+//     visibilityWord, cloudWord, pressureTrend3h (hPa) +
+//     pressureTrendWord, daylightMinutes, solarNoon,
+//     precipPeakProb/precipPeakLabel/precipFirstLikely/
+//     precipNext24Mm/precipWetHours, weekWarmestDay/weekColdestDay/
+//     weekWettestDay/weekAvgHi/weekAvgLo/weekPrecipMm.
+//   hourly entries also carry precip (mm), feels (°C), humidity (%).
 namespace {
 // WMO weather codes as returned by Open-Meteo.
 QString conditionFor(int code) {
@@ -96,11 +111,14 @@ QString kindFor(int code) {
     }
 }
 QString compassFor(double deg) {
-    static const char* pts[] = {"N", "NE", "E", "SE",
-                                "S", "SW", "W", "NW"};
-    int i = int((deg + 22.5) / 45.0) % 8;
-    if (i < 0) i += 8;
-    return QString::fromLatin1(pts[i]);
+    return weatherderived::compass16(deg);
+}
+// Temperature in the user's unit for baked alert text (alerts are
+// formatted at fetch time, like the wind/precip unit text).
+QString alertTemp(double celsius, bool fahrenheit) {
+    double v = fahrenheit ? celsius * 9.0 / 5.0 + 32.0 : celsius;
+    return QString::number(qRound(v))
+        + (fahrenheit ? QStringLiteral("°F") : QStringLiteral("°C"));
 }
 // "2026-12-18T06:58" -> "06:58"
 QString timeOf(const QString& iso) {
@@ -192,7 +210,8 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
                             const QJsonObject& daily, int start,
                             weatherunits::WindUnit windUnit,
                             weatherunits::PrecipUnit precipUnit,
-                            weatherunits::DistanceUnit distanceUnit) {
+                            weatherunits::DistanceUnit distanceUnit,
+                            bool fahrenheit) {
     const QString source = QStringLiteral(
         "Open-Meteo forecast · derived from thresholds, not an official warning");
     const QString day = p.value(QStringLiteral("updated")).toString().left(10);
@@ -304,9 +323,9 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
             maxFeels >= 43.0 ? QStringLiteral("severe")
                              : QStringLiteral("warning"),
             QStringLiteral("Extreme heat"),
-            QStringLiteral("It will feel like up to %1°C in the next "
+            QStringLiteral("It will feel like up to %1 in the next "
                            "24 hours. Stay hydrated and avoid midday sun.")
-                .arg(qRound(maxFeels)),
+                .arg(alertTemp(maxFeels, fahrenheit)),
             QStringLiteral("Next 24 hours"), source, false);
     }
     if (minFeels <= -18.0) {
@@ -315,9 +334,9 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
             minFeels <= -25.0 ? QStringLiteral("severe")
                               : QStringLiteral("warning"),
             QStringLiteral("Extreme cold"),
-            QStringLiteral("It will feel like down to %1°C in the next "
+            QStringLiteral("It will feel like down to %1 in the next "
                            "24 hours. Dress for frostbite risk outdoors.")
-                .arg(qRound(minFeels)),
+                .arg(alertTemp(minFeels, fahrenheit)),
             QStringLiteral("Next 24 hours"), source, false);
     }
     double visKm = p.value(QStringLiteral("visibility")).toDouble();
@@ -426,6 +445,9 @@ void WeatherBackend::load() {
             p[QStringLiteral("locationStale")] = true;
         m_places << p;
     }
+    // A hand-edited store may interleave pinned/unpinned places;
+    // pinned-first is the sidebar invariant (selection follows).
+    weatherplaces::applyPinOrder(m_places, m_selected);
     if (m_selected < 0 || m_selected >= m_places.size()) m_selected = 0;
 }
 
@@ -672,12 +694,23 @@ bool WeatherBackend::renamePlace(int index, const QString& nickname) {
     return true;
 }
 
+bool WeatherBackend::togglePin(int index) {
+    if (index < 0 || index >= m_places.size()) return false;
+    bool pinned = weatherplaces::isPinned(m_places.at(index).toMap());
+    if (!weatherplaces::setPinned(m_places, m_selected, index,
+                                  !pinned))
+        return false;
+    save(); // pin flag + new order + selection persist together
+    emit changed();
+    return true;
+}
+
 QString WeatherBackend::summaryText(int index) const {
     if (index < 0 || index >= m_places.size()) return QString();
-    return weathersummary::summaryText(m_places.at(index).toMap(),
-                                       m_fahrenheit, m_windUnit,
-                                       m_pressureUnit, m_precipUnit,
-                                       m_distanceUnit);
+    return weathersummary::summaryText(
+        m_places.at(index).toMap(), m_fahrenheit, m_windUnit,
+        m_pressureUnit, m_precipUnit, m_distanceUnit,
+        QDateTime::currentSecsSinceEpoch());
 }
 
 bool WeatherBackend::copySummary(int index) {
@@ -746,7 +779,8 @@ void WeatherBackend::fetchForecastNow(int index) {
                    QStringLiteral("temperature_2m,weather_code,is_day,"
                                   "precipitation_probability,dew_point_2m,"
                                   "visibility,apparent_temperature,"
-                                  "precipitation,wind_gusts_10m"));
+                                  "precipitation,wind_gusts_10m,"
+                                  "pressure_msl,relative_humidity_2m"));
     q.addQueryItem(QStringLiteral("daily"),
                    QStringLiteral("weather_code,temperature_2m_max,"
                                   "temperature_2m_min,sunrise,sunset,"
@@ -837,6 +871,10 @@ void WeatherBackend::fetchForecastNow(int index) {
         QJsonArray hProb = hourly.value(QStringLiteral("precipitation_probability")).toArray();
         QJsonArray hDew = hourly.value(QStringLiteral("dew_point_2m")).toArray();
         QJsonArray hVis = hourly.value(QStringLiteral("visibility")).toArray();
+        QJsonArray hPrecip = hourly.value(QStringLiteral("precipitation")).toArray();
+        QJsonArray hFeels = hourly.value(QStringLiteral("apparent_temperature")).toArray();
+        QJsonArray hHumidity = hourly.value(QStringLiteral("relative_humidity_2m")).toArray();
+        QJsonArray hPressure = hourly.value(QStringLiteral("pressure_msl")).toArray();
         QString hourKey = nowIso.left(13); // "yyyy-MM-ddTHH"
         int start = 0;
         for (int i = 0; i < hTime.size(); ++i)
@@ -852,6 +890,9 @@ void WeatherBackend::fetchForecastNow(int index) {
                 {QStringLiteral("kind"), kindFor(hc)},
                 {QStringLiteral("condition"), conditionFor(hc)},
                 {QStringLiteral("precipProb"), int(at(hProb, i))},
+                {QStringLiteral("precip"), at(hPrecip, i)},
+                {QStringLiteral("feels"), at(hFeels, i)},
+                {QStringLiteral("humidity"), int(at(hHumidity, i))},
                 {QStringLiteral("isDay"), at(hDay, i, 1) > 0.5}};
         }
         p[QStringLiteral("hourly")] = hours;
@@ -902,9 +943,88 @@ void WeatherBackend::fetchForecastNow(int index) {
             p[QStringLiteral("sunrise")] = today.value(QStringLiteral("sunrise"));
             p[QStringLiteral("sunset")] = today.value(QStringLiteral("sunset"));
         }
+        // Derived metrics (src/derived.*) from the measurements
+        // just fetched. A metric outside its formula's domain is
+        // removed, never zero-filled, so a place that cools down
+        // stops claiming a heat index. fetchedAt is the real fetch
+        // instant (epoch seconds) for the honest cache age.
+        p[QStringLiteral("fetchedAt")] =
+            double(QDateTime::currentSecsSinceEpoch());
+        {
+            using namespace weatherderived;
+            auto setOpt = [&p](const char* key,
+                               std::optional<double> v) {
+                if (v) p[QString::fromLatin1(key)] = *v;
+                else p.remove(QString::fromLatin1(key));
+            };
+            const double tempC = p.value(QStringLiteral("temp")).toDouble();
+            const double rh = p.value(QStringLiteral("humidity")).toDouble();
+            const double windKmh = p.value(QStringLiteral("wind")).toDouble();
+            setOpt("heatIndex", heatIndexC(tempC, rh));
+            setOpt("windChill", windChillC(tempC, windKmh));
+            setOpt("wetBulb", wetBulbC(tempC, rh));
+            setOpt("absHumidity", absoluteHumidityGm3(tempC, rh));
+            QString driver = feelsLikeDriver(tempC, rh, windKmh);
+            if (driver.isEmpty()) p.remove(QStringLiteral("feelsDriver"));
+            else p[QStringLiteral("feelsDriver")] = driver;
+            p[QStringLiteral("dewComfort")] = dewPointComfort(
+                p.value(QStringLiteral("dewPoint")).toDouble());
+            p[QStringLiteral("beaufort")] = beaufort(windKmh);
+            p[QStringLiteral("beaufortLabel")] = beaufortLabel(windKmh);
+            p[QStringLiteral("cloudWord")] = cloudCoverWord(
+                p.value(QStringLiteral("cloudCover")).toDouble());
+            p[QStringLiteral("visibilityWord")] = visibilityCategory(
+                p.value(QStringLiteral("visibility")).toDouble());
+            if (p.contains(QStringLiteral("uvMax"))) {
+                double uv = p.value(QStringLiteral("uvMax")).toDouble();
+                p[QStringLiteral("uvCategory")] = uvCategory(uv);
+                p[QStringLiteral("uvAdvice")] = uvAdvice(uv);
+            }
+            // 3 h pressure tendency from the hourly series.
+            QVariantList pressureSeries;
+            for (int i = 0; i < hPressure.size(); ++i)
+                pressureSeries << (hPressure.at(i).isNull()
+                                       ? QVariant()
+                                       : QVariant(hPressure.at(i).toDouble()));
+            auto trend = seriesDelta(pressureSeries, start, 3);
+            setOpt("pressureTrend3h", trend);
+            if (trend)
+                p[QStringLiteral("pressureTrendWord")] =
+                    pressureTrendWord(*trend);
+            else
+                p.remove(QStringLiteral("pressureTrendWord"));
+            // Daylight span from today's sun times.
+            auto daylight = daylightMinutes(
+                p.value(QStringLiteral("sunrise")).toString(),
+                p.value(QStringLiteral("sunset")).toString());
+            if (daylight)
+                p[QStringLiteral("daylightMinutes")] = *daylight;
+            else
+                p.remove(QStringLiteral("daylightMinutes"));
+            QString noon = solarNoon(
+                p.value(QStringLiteral("sunrise")).toString(),
+                p.value(QStringLiteral("sunset")).toString());
+            if (noon.isEmpty()) p.remove(QStringLiteral("solarNoon"));
+            else p[QStringLiteral("solarNoon")] = noon;
+            // Next-24 h precipitation outlook + week insights.
+            PrecipOutlook outlook = precipOutlook(hours);
+            p[QStringLiteral("precipPeakProb")] = outlook.peakProb;
+            p[QStringLiteral("precipPeakLabel")] = outlook.peakLabel;
+            p[QStringLiteral("precipFirstLikely")] =
+                outlook.firstLikelyLabel;
+            setOpt("precipNext24Mm", outlook.totalMm);
+            p[QStringLiteral("precipWetHours")] = outlook.wetHours;
+            WeekInsights week = weekInsights(days);
+            p[QStringLiteral("weekWarmestDay")] = week.warmestDay;
+            p[QStringLiteral("weekColdestDay")] = week.coldestDay;
+            p[QStringLiteral("weekWettestDay")] = week.wettestDay;
+            setOpt("weekAvgHi", week.avgHiC);
+            setOpt("weekAvgLo", week.avgLoC);
+            setOpt("weekPrecipMm", week.totalPrecipMm);
+        }
         QVariantList merged =
             derivedAlerts(p, hourly, daily, start, m_windUnit,
-                          m_precipUnit, m_distanceUnit);
+                          m_precipUnit, m_distanceUnit, m_fahrenheit);
         for (const QVariant& v :
              p.value(QStringLiteral("alerts")).toList())
             if (v.toMap().value(QStringLiteral("official")).toBool())

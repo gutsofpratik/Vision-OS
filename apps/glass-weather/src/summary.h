@@ -25,7 +25,8 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                     weatherunits::WindUnit windUnit,
                     weatherunits::PressureUnit pressureUnit,
                     weatherunits::PrecipUnit precipUnit,
-                    weatherunits::DistanceUnit distanceUnit);
+                    weatherunits::DistanceUnit distanceUnit,
+                    qint64 nowEpoch = 0);
 // Pre-units form: wind chained to °F (mph) / °C (km/h), pressure
 // hPa, precipitation mm, visibility km — kept for callers that
 // have no stored unit choice.

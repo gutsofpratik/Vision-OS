@@ -22,6 +22,7 @@ GlassWindow {
             { label: qsTr("Move Place Up"), action: "app:move-place-up" },
             { label: qsTr("Move Place Down"), action: "app:move-place-down" },
             { label: qsTr("Rename Place…"), action: "app:rename-place" },
+            { label: qsTr("Pin / Unpin Place"), action: "app:toggle-pin" },
             { label: qsTr("Copy Weather Summary"), action: "app:copy-summary" },
             { label: qsTr("Remove Place…"), action: "app:remove-place" },
             { sep: true },
@@ -62,6 +63,8 @@ GlassWindow {
             Weather.movePlaceBy(Weather.selectedIndex, -1)
         else if (actionId === "move-place-down")
             Weather.movePlaceBy(Weather.selectedIndex, 1)
+        else if (actionId === "toggle-pin" && win.place)
+            Weather.togglePin(Weather.selectedIndex)
         else if (actionId === "rename-place" && win.place)
             win.requestRenamePlace(Weather.selectedIndex)
         else if (actionId === "copy-summary")
@@ -194,6 +197,13 @@ GlassWindow {
         return h + ":" + (m < 10 ? "0" : "") + m + " " + ap
     }
 
+    // Place-local minutes since midnight (sun arc position);
+    // -1 when the offset is unknown (no forecast yet).
+    function placeLocalMinutes(p) {
+        if (!p || p.utcOffset === undefined) return -1
+        var d = new Date(Date.now() + p.utcOffset * 1000)
+        return d.getUTCHours() * 60 + d.getUTCMinutes()
+    }
     property var expandedAlerts: ({})
     function severityColor(sev) {
         return sev === "extreme" || sev === "severe" ? Theme.danger
@@ -550,6 +560,9 @@ GlassWindow {
                enabled: Weather.selectedIndex >= 0
                         && Weather.selectedIndex < Weather.places.length - 1
                onActivated: Weather.movePlaceBy(Weather.selectedIndex, 1) }
+    Shortcut { sequence: "Ctrl+Shift+P"
+               enabled: win.place !== null
+               onActivated: Weather.togglePin(Weather.selectedIndex) }
     Shortcut { sequence: "Ctrl+Shift+C"
                enabled: win.hasData
                onActivated: win.copySummary() }
@@ -833,6 +846,9 @@ GlassWindow {
                                     if (event.key === Qt.Key_F2) {
                                         win.requestRenamePlace(
                                             placeCard.index)
+                                        event.accepted = true }
+                                    else if (event.key === Qt.Key_P) {
+                                        Weather.togglePin(placeCard.index)
                                         event.accepted = true } }
                                 Behavior on border.color { ColorAnimation {
                                     duration: Theme.fadeMs } }
@@ -847,7 +863,9 @@ GlassWindow {
                                          + (placeCard.modelData.stale
                                             ? qsTr(", stale") : "")
                                        : qsTr("No forecast yet"))
-                                    + qsTr(". Press to select. Delete removes, F2 renames.")
+                                    + (placeCard.modelData.pinned
+                                       ? qsTr(", pinned") : "")
+                                    + qsTr(". Press to select. Delete removes, F2 renames, P pins or unpins.")
                                 Accessible.onPressAction:
                                     Weather.selectedIndex = placeCard.index
                                 gradient: Gradient {
@@ -876,9 +894,13 @@ GlassWindow {
                                                 NumberAnimation {
                                                     duration: Theme.hoverMs } } }
                                 Column { anchors.left: parent.left
-                                         anchors.leftMargin: 12
+                                         anchors.leftMargin:
+                                             placeCard.modelData.pinned
+                                             ? 28 : 12
                                          anchors.verticalCenter: parent.verticalCenter
-                                         width: 118; spacing: 2
+                                         width: placeCard.modelData.pinned
+                                                ? 102 : 118
+                                         spacing: 2
                                     Text { text: win.displayName(placeCard.modelData)
                                            width: parent.width
                                            elide: Text.ElideRight
@@ -929,11 +951,19 @@ GlassWindow {
                                            font.pixelSize: Theme.subhead
                                            text: qsTr("H:") + win.temp(placeCard.modelData.hi)
                                                + qsTr("  L:") + win.temp(placeCard.modelData.lo) } }
+                                // Pinned marker (star = pinned to top).
+                                GlassIcon { name: "star"; width: 13
+                                            height: 13; color: "white"
+                                            anchors.top: parent.top
+                                            anchors.topMargin: 7
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 8
+                                            visible: placeCard.modelData.pinned === true }
                                 // Severe-alert badge (count of alerts).
                                 Rectangle { anchors.top: parent.top
                                             anchors.topMargin: 6
                                             anchors.right: parent.right
-                                            anchors.rightMargin: 32
+                                            anchors.rightMargin: 56
                                             height: 18; radius: 9
                                             width: badgeRow.implicitWidth + 12
                                             color: Theme.danger
@@ -1003,6 +1033,39 @@ GlassWindow {
                                         anchors.fill: parent; hoverEnabled: true
                                         onClicked: win.requestRemovePlace(
                                                        placeCard.index) } }
+                                // Pin/unpin on hover or card focus
+                                // (File menu, Ctrl+Shift+P and P on a
+                                // focused card also work).
+                                Rectangle { anchors.top: parent.top
+                                            anchors.topMargin: 6
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 30
+                                            width: 20; height: 20; radius: 10
+                                            visible: opacity > 0.01
+                                            opacity: placeCard.hovered
+                                                     || placeCard.activeFocus
+                                                     ? 1 : 0
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: (placeCard.modelData.pinned
+                                                ? qsTr("Unpin %1")
+                                                : qsTr("Pin %1"))
+                                                .arg(win.displayName(
+                                                         placeCard.modelData))
+                                            Accessible.onPressAction:
+                                                Weather.togglePin(placeCard.index)
+                                            Behavior on opacity {
+                                                NumberAnimation {
+                                                    duration: Theme.fadeMs } }
+                                            color: Qt.rgba(0,0,0,0.35)
+                                    GlassIcon { anchors.centerIn: parent
+                                                name: "star"
+                                                width: 11; height: 11
+                                                color: placeCard.modelData.pinned
+                                                       ? "#f2d13d" : "white" }
+                                    MouseArea { anchors.fill: parent
+                                                hoverEnabled: true
+                                                onClicked: Weather.togglePin(
+                                                               placeCard.index) } }
                                 // Reorder on hover (File menu +
                                 // Ctrl+Shift+Up/Down also work); the
                                 // end buttons dim instead of vanishing
@@ -1173,6 +1236,12 @@ GlassWindow {
                                    color: Qt.rgba(1,1,1,0.75)
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    text: qsTr("· from last fetched forecast") } }
+                        Text { width: parent.width; elide: Text.ElideRight
+                               color: Qt.rgba(1,1,1,0.8)
+                               font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               text: Weather.alertSummaryText(
+                                         win.placeAlerts) }
                         Repeater { model: win.placeAlerts
                             Column { id: alertRow
                                      required property var modelData
@@ -1407,7 +1476,13 @@ GlassWindow {
                                text: win.hasData
                                    ? (win.place.stale ? qsTr("Stale — last fetched ")
                                                       : qsTr("Updated "))
-                                     + win.place.updated : "" }
+                                     + win.place.updated
+                                     + (win.place.fetchedAt !== undefined
+                                        ? qsTr(" · fetched ")
+                                          + Weather.cacheAgeLabel(
+                                                win.place.fetchedAt)
+                                          + (win.clockTick, "")
+                                        : "") : "" }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
                                width: Math.min(implicitWidth, mainCol.width - 40)
                                horizontalAlignment: Text.AlignHCenter
@@ -1760,13 +1835,31 @@ GlassWindow {
                 GlassPanel { width: parent.width; radius: 16
                              color: Qt.rgba(1,1,1,0.16)
                              border.color: Qt.rgba(1,1,1,0.22)
-                             visible: win.hasData; implicitHeight: 138
+                             visible: win.hasData; implicitHeight: 158
                     Column { x: 16; y: 12; width: parent.width - 32
                              spacing: 8
-                        Text { text: qsTr("Hourly Forecast")
-                               color: Qt.rgba(1,1,1,0.75); font.family: Theme.font
-                               font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
-                        Flickable { width: parent.width; height: 96
+                        Row { width: parent.width; spacing: 8
+                            Text { text: qsTr("Hourly Forecast")
+                                   color: Qt.rgba(1,1,1,0.75); font.family: Theme.font
+                                   font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
+                            Text { width: parent.width - 130
+                                   horizontalAlignment: Text.AlignRight
+                                   elide: Text.ElideRight
+                                   color: "#bfe0ff"; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead
+                                   text: win.hasData
+                                       && win.place.precipPeakProb !== undefined
+                                       && win.place.precipPeakProb > 0
+                                       ? qsTr("Peak %1% at %2")
+                                             .arg(win.place.precipPeakProb)
+                                             .arg(win.place.precipPeakLabel)
+                                         + (win.place.precipNext24Mm !== undefined
+                                            ? qsTr(" · %1 in 24 h")
+                                                  .arg(win.precip(
+                                                      win.place.precipNext24Mm))
+                                            : "")
+                                       : "" } }
+                        Flickable { width: parent.width; height: 116
                                     clip: true
                                     contentWidth: hourRow.width
                                     boundsBehavior: Flickable.StopAtBounds
@@ -1814,7 +1907,22 @@ GlassWindow {
                                                       ? "#9fd0ff"
                                                       : Qt.rgba(1,1,1,0.6)
                                                font.family: Theme.font
-                                               font.pixelSize: Theme.subhead } } } } } } }
+                                               font.pixelSize: Theme.subhead }
+                                        // Precipitation-probability bar
+                                        // (chart of the same % above it).
+                                        Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                                                    width: 34; height: 4; radius: 2
+                                                    color: Qt.rgba(0,0,0,0.25)
+                                            Rectangle { height: parent.height
+                                                        radius: 2
+                                                        width: parent.width
+                                                            * Weather.precipProbFraction(
+                                                                  parent.parent.modelData.precipProb)
+                                                        color: "#4da3ff"
+                                                        Behavior on width {
+                                                            NumberAnimation {
+                                                                duration: Theme.springMs
+                                                                easing.type: Easing.OutCubic } } } } } } } } } }
 
                 // 7-day
                 GlassPanel { width: parent.width; radius: 16
@@ -1936,6 +2044,9 @@ GlassWindow {
                         sub: win.hasData
                             ? qsTr("Actual ") + win.temp(win.place.temp)
                               + qsTr(" · humidity ") + win.place.humidity + "%"
+                              + (win.place.feelsDriver
+                                 ? qsTr(" · driven by ")
+                                   + win.place.feelsDriver : "")
                             : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("WIND")
@@ -1943,17 +2054,31 @@ GlassWindow {
                         sub: win.hasData
                             ? qsTr("From ") + win.place.windCompass + " ("
                               + Math.round(win.place.windDir) + "°) · gusts "
-                              + win.wind(win.place.gusts) : "" }
+                              + win.wind(win.place.gusts)
+                              + (win.place.beaufortLabel
+                                 ? qsTr(" · Beaufort ")
+                                   + win.place.beaufort + " "
+                                   + win.place.beaufortLabel : "") : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("UV INDEX (TODAY MAX)")
                         value: win.hasData && win.place.uvMax !== undefined
                             ? Number(win.place.uvMax).toFixed(1) : "—"
-                        sub: win.hasData ? win.uvWord(win.place.uvMax) : "" }
+                        sub: win.hasData
+                            ? (win.place.uvCategory || win.uvWord(win.place.uvMax))
+                              + (win.place.uvAdvice
+                                 ? qsTr(" · ") + win.place.uvAdvice : "")
+                            : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("HUMIDITY")
                         value: win.hasData ? win.place.humidity + "%" : "—"
                         sub: win.hasData
                             ? qsTr("Dew point ") + win.temp(win.place.dewPoint)
+                              + (win.place.dewComfort
+                                 ? qsTr(" · ") + win.place.dewComfort : "")
+                              + (win.place.absHumidity !== undefined
+                                 ? qsTr(" · ")
+                                   + Number(win.place.absHumidity).toFixed(1)
+                                   + qsTr(" g/m³") : "")
                             : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("PRECIPITATION")
@@ -1963,7 +2088,10 @@ GlassWindow {
                              && win.place.daily.length > 0
                             ? qsTr("Last hour · ")
                               + win.precip(win.place.daily[0].precipSum)
-                              + qsTr(" expected today") : "" }
+                              + qsTr(" expected today")
+                              + (win.place.precipFirstLikely
+                                 ? qsTr(" · likely from ")
+                                   + win.place.precipFirstLikely : "") : "" }
                     GlassPanel { width: parent.cardW; height: 104; radius: Theme.radiusCard
                         color: Theme.reduceTransparency ? Theme.glass
                                                        : Qt.rgba(1,1,1,0.16)
@@ -1983,6 +2111,11 @@ GlassWindow {
                                 Accessible.role: Accessible.StaticText
                                 Accessible.name: qsTr("Pressure %1")
                                     .arg(win.pressure(val))
+                                    + (win.hasData
+                                       && win.place.pressureTrendWord
+                                       ? qsTr(", %1 over 3 hours")
+                                             .arg(win.place.pressureTrendWord)
+                                       : "")
                                 onPaint: {
                                     var ctx = getContext("2d"); ctx.reset()
                                     var cx = width / 2, cy = 50, r = 42
@@ -2006,24 +2139,121 @@ GlassWindow {
                                 Text { width: parent.width / 2; text: qsTr("High")
                                        horizontalAlignment: Text.AlignRight
                                        color: Qt.rgba(1,1,1,0.65)
-                                       font.family: Theme.font; font.pixelSize: Theme.caption } } } }
+                                       font.family: Theme.font; font.pixelSize: Theme.caption } }
+                            Text { width: parent.width
+                                   horizontalAlignment: Text.AlignHCenter
+                                   elide: Text.ElideRight
+                                   color: Qt.rgba(1,1,1,0.85)
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.caption
+                                   text: win.hasData
+                                       && win.place.pressureTrendWord
+                                       ? win.place.pressureTrendWord
+                                         + qsTr(" (3 h)") : "" } } }
                     DetailCard { width: parent.cardW
                         label: qsTr("CLOUD COVER")
                         value: win.hasData ? win.place.cloudCover + "%" : "—"
-                        sub: win.hasData ? win.place.condition : "" }
+                        sub: win.hasData
+                            ? (win.place.cloudWord || win.place.condition)
+                            : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("VISIBILITY")
                         value: win.hasData && win.place.visibility >= 0
                             ? win.visibility(win.place.visibility)
                             : "—"
                         sub: win.hasData && win.place.visibility >= 0
-                            ? qsTr("Current hour") : qsTr("Not reported here") }
-                    DetailCard { width: parent.cardW
-                        label: qsTr("SUNRISE / SUNSET")
-                        value: win.hasData
-                            ? win.place.sunrise + " / " + win.place.sunset
-                            : "—"
-                        sub: qsTr("Place local time") }
+                            ? (win.place.visibilityWord
+                               || qsTr("Current hour"))
+                            : qsTr("Not reported here") }
+                    // Sunrise/sunset arc: sun dot at the place-local
+                    // progress through daylight (derived.sunProgress);
+                    // below-horizon (night) pins it to the nearer end.
+                    GlassPanel { width: parent.cardW; height: 104
+                        radius: Theme.radiusCard
+                        color: Qt.rgba(1, 1, 1, 0.16)
+                        border.width: 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
+                        Column { anchors.left: parent.left
+                                 anchors.leftMargin: 16
+                                 anchors.right: parent.right
+                                 anchors.rightMargin: 16
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 2
+                            Row { width: parent.width; spacing: 6
+                                GlassIcon { name: "sun"; width: 14
+                                            height: 14; color: "white"
+                                            anchors.verticalCenter: parent.verticalCenter }
+                                Text { text: qsTr("SUNRISE / SUNSET")
+                                       color: Qt.rgba(1,1,1,0.78)
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.subhead
+                                       font.weight: Font.DemiBold } }
+                            Canvas { id: sunArc; width: parent.width
+                                     height: 44
+                                property real progress: win.hasData
+                                    ? Weather.sunProgress(
+                                          win.placeLocalMinutes(win.place)
+                                              + (win.clockTick, 0),
+                                          win.place.sunrise,
+                                          win.place.sunset) : -1
+                                onProgressChanged: requestPaint()
+                                onWidthChanged: requestPaint()
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: win.hasData
+                                    ? qsTr("Sunrise %1, sunset %2, place local time")
+                                          .arg(win.place.sunrise)
+                                          .arg(win.place.sunset)
+                                      + (win.place.daylightMinutes !== undefined
+                                         ? qsTr(", daylight %1 hours %2 minutes")
+                                               .arg(Math.floor(
+                                                   win.place.daylightMinutes / 60))
+                                               .arg(win.place.daylightMinutes % 60)
+                                         : "")
+                                    : qsTr("Sunrise and sunset unavailable")
+                                onPaint: {
+                                    var ctx = getContext("2d"); ctx.reset()
+                                    var cx = width / 2, cy = 42
+                                    var r = Math.min(width / 2 - 8, 62)
+                                    ctx.strokeStyle = "rgba(255,255,255,0.35)"
+                                    ctx.lineWidth = 2.5; ctx.lineCap = "round"
+                                    ctx.beginPath()
+                                    ctx.arc(cx, cy, r, Math.PI, 2 * Math.PI)
+                                    ctx.stroke()
+                                    if (progress >= 0) {
+                                        var a = Math.PI + progress * Math.PI
+                                        ctx.strokeStyle = "#f2b13d"
+                                        ctx.beginPath()
+                                        ctx.arc(cx, cy, r, Math.PI, a)
+                                        ctx.stroke()
+                                        ctx.fillStyle = "#f7c65c"
+                                        ctx.beginPath()
+                                        ctx.arc(cx + Math.cos(a) * r,
+                                                cy + Math.sin(a) * r,
+                                                5, 0, Math.PI * 2)
+                                        ctx.fill()
+                                    }
+                                    ctx.fillStyle = "white"
+                                    ctx.font = "600 13px Inter"
+                                    ctx.textAlign = "center"
+                                    ctx.fillText(win.hasData
+                                        ? win.place.sunrise + " / "
+                                          + win.place.sunset : "—",
+                                        cx, cy - 6)
+                                } }
+                            Text { width: parent.width; elide: Text.ElideRight
+                                   color: Qt.rgba(1,1,1,0.8)
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead
+                                   text: win.hasData
+                                       && win.place.daylightMinutes !== undefined
+                                       ? qsTr("Daylight %1 h %2 min")
+                                             .arg(Math.floor(
+                                                 win.place.daylightMinutes / 60))
+                                             .arg(win.place.daylightMinutes % 60)
+                                         + (win.place.solarNoon
+                                            ? qsTr(" · solar noon ")
+                                              + win.place.solarNoon : "")
+                                       : qsTr("Place local time") } } }
                     DetailCard { width: parent.cardW
                         label: qsTr("MOON")
                         value: win.moonPhase().name
@@ -2032,15 +2262,60 @@ GlassWindow {
                     DetailCard { width: parent.cardW
                         label: qsTr("AVERAGES")
                         value: win.avgHiDiff() !== null
-                            ? (win.avgHiDiff() >= 0 ? "+" : "")
-                              + win.avgHiDiff().toFixed(0) + "°" : "—"
-                        sub: qsTr("Today's high vs the 10-day average high") }
+                            ? Weather.tempDelta(win.avgHiDiff()) : "—"
+                        sub: qsTr("Today's high vs the 10-day average high")
+                            + (win.hasData && win.place.weekWarmestDay
+                               ? qsTr(" · warmest ")
+                                 + win.place.weekWarmestDay
+                                 + qsTr(", coldest ")
+                                 + win.place.weekColdestDay : "") }
                     DetailCard { width: parent.cardW
                         label: qsTr("WIND GUSTS")
                         value: win.hasData ? win.wind(win.place.gusts) : "—"
                         sub: win.hasData
                             ? qsTr("Sustained ") + win.wind(win.place.wind)
-                              + qsTr(" from ") + win.place.windCompass : "" } }
+                              + qsTr(" from ") + win.place.windCompass : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("COMFORT")
+                        value: win.hasData
+                               && win.place.heatIndex !== undefined
+                            ? win.temp(win.place.heatIndex)
+                              + win.tempUnit().charAt(1)
+                            : win.hasData
+                              && win.place.windChill !== undefined
+                            ? win.temp(win.place.windChill)
+                              + win.tempUnit().charAt(1)
+                            : win.hasData
+                              && win.place.wetBulb !== undefined
+                            ? win.temp(win.place.wetBulb)
+                              + win.tempUnit().charAt(1) : "—"
+                        sub: win.hasData
+                            ? (win.place.heatIndex !== undefined
+                               ? qsTr("Heat index")
+                               : win.place.windChill !== undefined
+                               ? qsTr("Wind chill")
+                               : qsTr("Wet-bulb temperature"))
+                              + (win.place.wetBulb !== undefined
+                                 && win.place.heatIndex !== undefined
+                                 ? qsTr(" · wet-bulb ")
+                                   + win.temp(win.place.wetBulb) : "")
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("10-DAY OUTLOOK")
+                        value: win.hasData
+                               && win.place.weekAvgHi !== undefined
+                            ? win.temp(win.place.weekAvgHi) + " / "
+                              + win.temp(win.place.weekAvgLo) : "—"
+                        sub: win.hasData
+                            ? qsTr("Average high / low")
+                              + (win.place.weekPrecipMm !== undefined
+                                 ? qsTr(" · ")
+                                   + win.precip(win.place.weekPrecipMm)
+                                   + qsTr(" total precip") : "")
+                              + (win.place.weekWettestDay
+                                 ? qsTr(" · wettest ")
+                                   + win.place.weekWettestDay : "")
+                            : "" } }
 
                 // Footer
                 Row { id: footerRow; width: parent.width

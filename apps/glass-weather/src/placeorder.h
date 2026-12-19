@@ -30,4 +30,18 @@ bool renamePlace(QVariantList& places, int index,
 // What the UI shows: nickname when set, else the geocoded name.
 QString displayName(const QVariantMap& place);
 
+// Pinned places ("Home" first): a pinned flag stored beside the
+// name; pinned places float to the top of the sidebar in their
+// existing relative order (stable), unpinned keep theirs below.
+// Pinning/unpinning re-applies that order and the selection keeps
+// pointing at the same place. Unpinning does not send a place to
+// the bottom — it stays where it is among the unpinned. Returns
+// false for an out-of-range index or an unchanged pin state.
+bool isPinned(const QVariantMap& place);
+bool setPinned(QVariantList& places, int& selected, int index,
+               bool pinned);
+// Re-apply pinned-first order (e.g. after a hand-edited store);
+// selection follows its place. Returns true when order changed.
+bool applyPinOrder(QVariantList& places, int& selected);
+
 } // namespace weatherplaces

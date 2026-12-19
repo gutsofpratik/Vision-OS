@@ -178,6 +178,48 @@ int main(int argc, char** argv) {
               "clearing an absent nickname is a no-op");
     }
 
+    // Pinning: pinned places float to the top (stable), selection
+    // follows, reorder cannot cross the pin boundary.
+    {
+        QVariantList p = places({"Pune", "Mumbai", "Bengaluru"});
+        int sel = 2;               // Bengaluru selected
+        check(setPinned(p, sel, 2, true), "pin Bengaluru");
+        check(names(p) == QStringList{"Bengaluru", "Pune", "Mumbai"},
+              "pinned floats to top, rest keep order");
+        check(sel == 0, "selection follows pinned place");
+        check(isPinned(p.at(0).toMap()), "pinned flag stored");
+        check(!setPinned(p, sel, 0, true), "re-pin is a no-op");
+        check(!setPinned(p, sel, 9, true), "pin out of range");
+        check(!movePlace(p, sel, 0, 1),
+              "pinned cannot move below unpinned");
+        check(!movePlace(p, sel, 1, 0),
+              "unpinned cannot move above pinned");
+        check(movePlace(p, sel, 1, 2), "unpinned reorder still works");
+        check(names(p) == QStringList{"Bengaluru", "Mumbai", "Pune"},
+              "unpinned group reordered");
+        check(setPinned(p, sel, 2, true), "pin Pune too");
+        check(names(p) == QStringList{"Bengaluru", "Pune", "Mumbai"},
+              "second pin joins pinned group in order");
+        check(sel == 0, "selection still on Bengaluru");
+        check(setPinned(p, sel, 0, false), "unpin Bengaluru");
+        check(names(p) == QStringList{"Pune", "Bengaluru", "Mumbai"},
+              "unpinned stays put among unpinned");
+        check(sel == 1, "selection follows unpinned place");
+        check(!p.at(1).toMap().contains(QStringLiteral("pinned")),
+              "unpin removes the flag key");
+        // Hand-edited interleaved store is repaired on load.
+        QVariantList q = places({"Pune", "Mumbai", "Bengaluru"});
+        QVariantMap mid = q.at(1).toMap();
+        mid[QStringLiteral("pinned")] = true;
+        q[1] = mid;
+        int qsel = 0;
+        check(applyPinOrder(q, qsel), "applyPinOrder repairs order");
+        check(names(q) == QStringList{"Mumbai", "Pune", "Bengaluru"},
+              "pinned first after repair");
+        check(qsel == 1, "selection follows through repair");
+        check(!applyPinOrder(q, qsel), "applyPinOrder idempotent");
+    }
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;
