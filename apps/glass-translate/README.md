@@ -3,7 +3,7 @@
 macOS-first: unified toolbar + traffic lights, 13px chrome density,
 glass chrome via `glass-ui`, original icon (owned by icon team).
 
-- **Offline dictionary**: 332 hand-authored entries (words + phrases)
+- **Offline dictionary**: 354 hand-authored entries (words + phrases)
   across English / Hindi / Marathi. Longest-phrase matching first
   ("good morning", "how are you", "i do not understand"), then word by
   word. This is dictionary lookup, **not** sentence machine translation —
@@ -28,5 +28,20 @@ change, history/favourites list transitions, exact pane-header
 alignment (no magic spacer). Compile + qmllint 0; screenshots
 `apps8/team5/translate-{dark,light}.png` (GLASS_DEMO_SEED).
 Team 3 audit (2026-12-18): minimum window 820x540. Still missing:
-only English/Hindi/Marathi dictionary (332 entries), no sentence
+only English/Hindi/Marathi dictionary (354 entries), no sentence
 MT, no speech, no camera/OCR translation.
+
+Contractions + derived forms (Dec 19, 2026): English
+contractions expand before lookup (don't → do not, where's →
+where is), so "I don't understand" reaches its phrase; 22
+function words added (do/not/can/is/am/are/was/were/me/us/them/
+him/her/to/in/on/for/with/from/at/it/will). Derived forms
+(books, stories, reading, running, slowly, bigger) match via a
+root word the dictionary actually contains, are underlined in
+the result and counted separately in the coverage pill ("via
+root word") — the gloss is the root's, no Hindi/Marathi
+inflection is invented, and ss-endings are never stripped.
+English output capitalises every sentence start, and leading
+quotes/brackets are preserved. Harness:
+tests/run-translate-test.sh (17 checks). Still missing: sentence
+MT, speech, camera/OCR.
