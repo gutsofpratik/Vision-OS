@@ -1,12 +1,13 @@
-pkgbase = 
+pkgbase = glass-store
 	pkgdesc = Vision OS Store: Install apps with a pre-install dry run
 	pkgver = 0.1.0
-	pkgrel = 9
+	pkgrel = 10
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
 	makedepends = cmake
 	makedepends = ninja
+	makedepends = zlib
 	depends = glass-ui
 	depends = qt6-base
 	depends = qt6-declarative
@@ -14,5 +15,6 @@ pkgbase =
 	depends = zlib
 	depends = networkmanager
 	depends = snapper
+	depends = polkit
 
-pkgname = 
+pkgname = glass-store
