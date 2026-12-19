@@ -363,3 +363,17 @@ warnings). Not compositor-proven: real pointer dwell on Arch still
 owed, as for the rest of the shell. Remaining dwell gaps: menu-bar
 titles/status items and menu rows, Widgets cards, Lock pills
 (PillButton already dwells), sliders.
+
+Widgets/slider dwell (Dec 19, 2026): the weather card (the
+panel's one click-to-open card) and SliderLike were the last
+non-menu-bar dwell gaps. Resting 1.2 s on the weather card
+opens Weather through the same activate() as click/keys/
+Accessible press (open/editing/lock guards; other cards stay
+inert so resting to read the clock never enters edit mode).
+Resting on a slider sets it to the rested point through the
+same moved/released commit as a drag release, and resting on
+the small leading glyph runs its tap action (mute); a real
+press cancels dwell so drags own the pointer, and nothing
+arms unless Dwell control is on. Remaining dwell gap:
+menu-bar titles/status items and menu rows (hover already
+opens menus there, so dwell needs its own grammar decision).
