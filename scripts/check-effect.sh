@@ -63,7 +63,37 @@ int main() {
     auto tinted = applyTintScale(dock, 2.0f, none);
     assert(tinted.saturation <= 1.15f + 1e-6f && tinted.blurPx > dock.blurPx);
     auto clearer = applyTintScale(dock, 0.8f, none);
-    assert(clearer.blurPx < dock.blurPx && clearer.saturation == dock.saturation);
+    assert(clearer.blurPx < dock.blurPx
+           && clearer.saturation > dock.saturation
+           && clearer.saturation <= 1.40f);
+    // Tinted softens the rim arc; IC keeps its firmed rim.
+    assert(tinted.specular < dock.specular);
+    assert(applyTintScale(applyOverrides(dock, ic), 2.0f, ic).specular
+           >= dock.specular);
+    // Inner shade follows the edge-light budget (Menu gentler).
+    auto menu = presetFor(SurfaceKind::Menu);
+    assert(innerShadowFor(menu, true) < innerShadowFor(dock, true));
+    assert(innerShadowFor(menu, true) > 0.0f);
+    // Paint-data transform gate: identity + spring epsilon pass,
+    // animation scale/translation/rotation/NaN degrade to veil.
+    assert(paintTransformIsIdentity(1.0, 1.0, 0.0, 0.0, 0.0));
+    assert(paintTransformIsIdentity(1.0000001, 0.9999999, 0.1, -0.1, 0.0));
+    assert(!paintTransformIsIdentity(0.9, 0.9, 0.0, 0.0, 0.0));
+    assert(!paintTransformIsIdentity(1.0, 1.0, 40.0, 0.0, 0.0));
+    assert(!paintTransformIsIdentity(1.0, 1.0, 0.0, 0.0, 15.0));
+    assert(!paintTransformIsIdentity(NAN, 1.0, 0.0, 0.0, 0.0));
+    // Bezel floor mirrors the shader (0-bezel preset -> 1).
+    assert(bezelEffPx(0.0f, 100.0f) == 1.0f);
+    assert(bezelEffPx(NAN, NAN) == 1.0f);
+    assert(rimShiftEffPx(NAN, 12.0f, 100.0f) == 0.0f);
+    // Coverage sliver: thin dimension gets no border allowance.
+    assert(!coverageSufficient(0.0, 1.0, 600.0));
+    assert(coverageSufficient(600.0, 1.0, 600.0));
+    assert(!coverageSufficient(500.0, 2.0, 600.0));
+    // Downscale floor matches shader/Kawase band floors.
+    assert(captureDownscaleFor(33000000.0, 100000.0) == 0.1);
+    assert(!rectFitsSurface(0.0, 0.0, 100.0, 40.0, NAN, 600.0));
+    assert(!rectFitsSurface(0.0, 0.0, 100.0, 40.0, -10.0, 600.0));
     assert(applyTintScale(solid, 2.0f, rt).blurPx <= 2.0f);
     assert(applyTintScale(tierA, 0.8f, lp).blurPx >= 6.0f);
     assert(applyTintScale(applyOverrides(dock, ic), 2.0f, ic).saturation

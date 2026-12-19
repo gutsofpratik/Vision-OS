@@ -150,13 +150,56 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
 // own centre, inverting the bend mid-pill.
 inline float bezelEffPx(float bezelPx, float minHalfPx)
 {
-    return std::min(bezelPx, std::max(minHalfPx * 0.75f, 1.0f));
+    // Mirror the shader exactly: bezel is floored at 1 there
+    // (inset/bezelEff must never divide by zero), so a 0-bezel
+    // preset (GenericWindow) has effective bezel 1, not 0 --
+    // the pure rule used to disagree with the GLSL it claims
+    // to mirror. Non-finite inputs land on the same floor.
+    const float bezel = std::isfinite(bezelPx)
+        ? std::max(bezelPx, 1.0f) : 1.0f;
+    const float half = std::isfinite(minHalfPx)
+        ? std::max(minHalfPx, 0.0f) : 0.0f;
+    return std::max(std::min(bezel, std::max(half * 0.75f, 1.0f)),
+                    1.0f);
 }
 
 inline float rimShiftEffPx(float rimShiftPx, float bezelPx,
                            float minHalfPx)
 {
-    return std::min(rimShiftPx, bezelEffPx(bezelPx, minHalfPx));
+    const float rim = std::isfinite(rimShiftPx)
+        ? std::max(rimShiftPx, 0.0f) : 0.0f;
+    return std::min(rim, bezelEffPx(bezelPx, minHalfPx));
+}
+
+// WindowPaintData transform gate. drawWindow receives the paint
+// data AFTER earlier effects' paintWindow transforms (scale /
+// translation / rotation from minimize, present-windows, open
+// animations), but the composite quad, capture rect, pill rects
+// and scissor are all built from the untransformed frameGeometry.
+// Rendering anyway painted a full-size glass slab at the resting
+// position while the window content animated scaled/translated
+// away from it -- a detached ghost plate, worst exactly during
+// the hero animations. Until the transform is applied to every
+// quantity (origin semantics need VM proof), non-identity paint
+// data degrades to the QML veil for those frames: the surface
+// stays translucent glass, just without the compositor lens.
+// Epsilon, not equality: animation springs settle asymptotically
+// and a 1.0000001 scale must not lose the lens forever.
+inline bool paintTransformIsIdentity(double xScale, double yScale,
+                                     double xTranslation,
+                                     double yTranslation,
+                                     double rotationAngle)
+{
+    if (!std::isfinite(xScale) || !std::isfinite(yScale)
+        || !std::isfinite(xTranslation)
+        || !std::isfinite(yTranslation)
+        || !std::isfinite(rotationAngle))
+        return false;
+    return std::abs(xScale - 1.0) < 0.001
+        && std::abs(yScale - 1.0) < 0.001
+        && std::abs(xTranslation) < 0.5
+        && std::abs(yTranslation) < 0.5
+        && std::abs(rotationAngle) < 0.01;
 }
 
 // Dither exists to break up the tint gradient; a solid tint
@@ -186,9 +229,16 @@ inline bool coverageSufficient(double coveredAreaPx, double windowWidthPx,
         || !std::isfinite(windowHeightPx) || windowWidthPx <= 0.0
         || windowHeightPx <= 0.0)
         return false;
-    const double need = std::max(windowWidthPx - 2.0, 0.0)
-        * std::max(windowHeightPx - 2.0, 0.0);
-    return coveredAreaPx >= need;
+    // A sliver of a surface on this output (mostly offscreen /
+    // spanning outputs, 1-2px visible) made the trimmed need
+    // zero, so ZERO covered area passed and the capture sampled
+    // last frame's composite around the sliver. Thin dimensions
+    // get no border allowance: require them in full.
+    const double needW = windowWidthPx <= 2.0
+        ? windowWidthPx : windowWidthPx - 2.0;
+    const double needH = windowHeightPx <= 2.0
+        ? windowHeightPx : windowHeightPx - 2.0;
+    return coveredAreaPx >= needW * needH;
 }
 
 // Capture downscale for the pixel cap. Over-cap surfaces used to
@@ -203,7 +253,13 @@ inline double captureDownscaleFor(double areaPx, double capPx)
     if (!std::isfinite(areaPx) || !std::isfinite(capPx)
         || areaPx <= 0.0 || capPx <= 0.0 || areaPx <= capPx)
         return 1.0;
-    return std::sqrt(capPx / areaPx);
+    // Floor at 0.1: the shader's deviceScale band floor and the
+    // Kawase offset floor both stop there, so a deeper downscale
+    // (8K surface, minimum 100k cap config) made capture-space
+    // bands wider than the logical widths every other uniform
+    // assumed. The cap is a perf bound; past 0.1 correctness of
+    // the rim bands wins and the capture simply exceeds it.
+    return std::max(std::sqrt(capPx / areaPx), 0.1);
 }
 
 // One shell-published rect vs the surface it claims to belong to
@@ -327,7 +383,9 @@ inline bool rectFitsSurface(double x, double y, double w, double h,
 {
     if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w)
         || !std::isfinite(h) || w <= 4.0 || h <= 4.0
-        || w > 10000.0 || h > 10000.0)
+        || w > 10000.0 || h > 10000.0
+        || !std::isfinite(geoWidth) || !std::isfinite(geoHeight)
+        || geoWidth <= 0.0 || geoHeight <= 0.0)
         return false;
     const double slack = rectFitSlackPx(float(geoWidth), float(geoHeight));
     return x >= -slack && y >= -slack
@@ -385,8 +443,20 @@ inline GlassParams applyTintScale(GlassParams p, float tintScale,
         const float t = std::min(s - 1.0f, 1.0f);
         p.saturation = std::min(p.saturation, 1.38f - 0.23f * t);
         p.blurPx = std::min(p.blurPx * (1.0f + 0.5f * t), 12.0f);
+        // Milky material scatters the rim arc too: a full-
+        // strength specular over Tinted frost read as a hard
+        // white outline on a soft surface. Soften toward
+        // Tinted; Increase Contrast keeps its firmed rim (the
+        // a11y floor is not the slider's to spend).
+        if (!o.increaseContrast)
+            p.specular *= 1.0f - 0.25f * t;
     } else if (s < 1.0f) { // clearer than the Clear preset
         p.blurPx *= 0.7f + 0.3f * s;
+        // Clearer than Clear is thinner frost AND more vivid
+        // colour (the wallpaper is the material); blur alone
+        // thinning left the colour at the preset lift. Small
+        // step, still under the 1.40 study cap below.
+        p.saturation += 0.05f * (1.0f - s);
     }
     if (o.lowPower) { // Tier A caps are not slider-negotiable
         p.blurPx = std::clamp(p.blurPx, 6.0f, 10.0f);
@@ -464,7 +534,13 @@ inline float innerShadowFor(const GlassParams &p, bool darkAppearance)
     if (!p.displaced || !std::isfinite(p.specular)
         || p.specular <= 0.0f)
         return 0.0f; // Tier A / solid: no dark rim band
-    return darkAppearance ? 0.06f : 0.045f;
+    // Shade follows the surface's edge-light budget: Menu's
+    // gentler specular (0.55, legibility at 13px) carried the
+    // same inner shade as the Lock capsule (0.90), darkening
+    // menu rims past what their arc balances. Full shade at
+    // the CC/Dock specular level, proportionally less below.
+    const float budget = std::min(p.specular / 0.75f, 1.0f);
+    return (darkAppearance ? 0.06f : 0.045f) * budget;
 }
 
 // Config sanity: kwinrc values are user-editable, and a NaN /

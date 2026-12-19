@@ -1004,6 +1004,7 @@ bool GlassEffect::drawWindow(const KWin::RenderTarget &renderTarget,
         && (transformKind == KWin::OutputTransform::Normal
             || transformKind == KWin::OutputTransform::FlipY)
         && !window->isDeleted() && !window->isMinimized()
+        && window->isVisible()
         && !window->isLockScreen()
         && !isFullscreenShellSurface(window)) {
         // Kind is recomputed per frame: at windowAdded the layer-shell
@@ -1016,6 +1017,21 @@ bool GlassEffect::drawWindow(const KWin::RenderTarget &renderTarget,
         // iterator: operator[] would silently insert a default
         // state if the surface was ever untracked mid-frame.)
         it.value().kind = kind;
+        // Paint-data transform gate (glassparams): earlier
+        // effects may have scaled/translated/rotated this window
+        // for an animation, but every quantity the composite
+        // builds (quad, capture, pill rects, scissor) comes
+        // from the untransformed frameGeometry. Rendering would
+        // paint a resting-position glass slab while the content
+        // animates away from it. Veil-only for those frames.
+        if (!paintTransformIsIdentity(data.xScale(), data.yScale(),
+                                      data.xTranslation(),
+                                      data.yTranslation(),
+                                      data.rotationAngle())) {
+            return KWin::Effect::drawWindow(renderTarget, viewport,
+                                            window, mask,
+                                            deviceRegion, data);
+        }
         // Glass first (backdrop + composite), then the chain draws the
         // window's own content over it. Any failure inside falls through
         // to plain window painting — never a broken frame.

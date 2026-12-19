@@ -84,6 +84,14 @@ void main()
     // Safety caps in-shader (defence in depth: host presets are
     // not trusted blindly). Small capsules keep a neutral centre:
     // bezel/rim can never exceed the smaller half-dimension.
+    // A NaN surface/texture rect poisons centre, SDF and mask
+    // together (max(NaN, 1) is undefined, comparisons all
+    // false): bail to transparent instead of an unmasked or
+    // blanked surface. Host geometry is finite; last line.
+    if (any(isnan(textureSizePx)) || any(isnan(surfaceRectPx))) {
+        fragColor = vec4(0.0);
+        return;
+    }
     vec2 texSize = max(textureSizePx, vec2(1.0));
     vec2 surfSize = max(surfaceRectPx.zw, vec2(1.0));
     vec2 px = texcoord0 * texSize;
@@ -158,7 +166,12 @@ void main()
         // Notification Centre surface.
         vec2 bMin = pillBoundsPx.xy - dscale;
         vec2 bMax = pillBoundsPx.xy + pillBoundsPx.zw + dscale;
-        if (any(lessThan(px, bMin)) || any(greaterThan(px, bMax))) {
+        // NaN bounds make every comparison false and the exit
+        // silently never fires (correct but slow); say so
+        // explicitly rather than relying on that.
+        if (!any(isnan(pillBoundsPx))
+            && (any(lessThan(px, bMin))
+                || any(greaterThan(px, bMax)))) {
             fragColor = vec4(0.0);
             return;
         }
@@ -177,6 +190,12 @@ void main()
         int pills = clamp(pillCount, 0, 24);
         for (int i = 0; i < 24; ++i) {
             if (i >= pills) break;
+            // NaN/degenerate rect: max(NaN, 1) is undefined and
+            // a NaN SDF silently never wins -- skip explicitly
+            // so one bad slot cannot poison the winner search.
+            if (any(isnan(pillRects[i]))
+                || any(lessThanEqual(pillRects[i].zw, vec2(0.0))))
+                continue;
             vec2 hs = max(pillRects[i].zw * 0.5, vec2(1.0));
             vec2 pp = px - (pillRects[i].xy + hs);
             // Bbox lower bound: dd >= lower always. A pill with
@@ -189,7 +208,9 @@ void main()
             float lower = length(max(boxD, vec2(0.0)))
                         + min(max(boxD.x, boxD.y), 0.0);
             if (lower >= 0.0 && lower >= dOut) continue;
-            float rr = clamp(pillRadii[i], 0.0, min(hs.x, hs.y));
+            float rr = clamp(isnan(pillRadii[i]) ? 0.0
+                                                  : pillRadii[i],
+                             0.0, min(hs.x, hs.y));
             float dd = sdRoundRect(pp, hs, rr);
             if (dd < 0.0) {
                 if (dd > dIn) {

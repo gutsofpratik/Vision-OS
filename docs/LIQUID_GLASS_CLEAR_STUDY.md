@@ -368,3 +368,27 @@ scissor-disjoint frame counts no render/budget. Shell Theme
 glassAlpha clamped like glass-ui (corrupt value poisoned
 shell veils only) + NaN colour-filter intensity guard.
 VM/video verdict owed, capsule rim bend especially.
+Batch Dec 19 (next): paint-transform gate. drawWindow ignored
+WindowPaintData scale/translation/rotation, so during KWin
+animations (minimize, present-windows, open scale) the composite
+painted a resting-position glass slab while the window content
+animated away from it -- a detached ghost plate. Non-identity
+paint data (pure paintTransformIsIdentity, spring-epsilon
+tolerant) now degrades to the QML veil for those frames until
+transform origin semantics are VM-proven. Coverage gate: a 1-2px
+visible sliver (mostly-offscreen surface) made the trimmed need
+zero, so zero covered area passed and the capture sampled last
+frame's composite; thin dimensions now require full coverage.
+Capture downscale floors at 0.1, matching the shader deviceScale
+and Kawase offset floors (deeper downscale widened capture-space
+rim bands past their logical widths). Slider material: Tinted
+softens the specular arc (milky surface, hard outline before;
+IC rim exempt), clearer-than-Clear lifts saturation a step
+under the 1.40 cap instead of only thinning blur. Inner shadow
+scales with the surface specular budget (Menu 0.55 no longer
+carries Lock-capsule shade). Pure bezelEffPx now mirrors the
+shader's 1px floor + NaN guards (0-bezel preset disagreed).
+Shader: NaN surface/texture rect bails transparent, NaN pill
+rect/radius/bounds guarded explicitly (max/clamp of NaN is
+undefined). Host also skips invisible windows in drawWindow.
+VM/video verdict owed, animation frames especially.
