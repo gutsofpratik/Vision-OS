@@ -390,3 +390,26 @@ edges: dwell cannot close an open menu by its title (by design);
 confirm Restart/Shut Down needs leave + re-enter to dwell-confirm;
 a slider under a stationary cursor when its panel opens starts
 the pause (no motion-arm, same as Control Centre controls).
+
+Liquid Glass material (Dec 19, 2026, dedicated team): one shared
+material recipe now runs through every shell surface. Theme gains
+edge tokens (specular / rimTop / rimBottom / innerGlow /
+glassSheenTop / glassShadeBottom, mirrored in glass-ui Theme);
+shell GlassPanel (Dock plate, menus, Control Centre, Search,
+Launcher, Widgets, Notification Centre, Accessibility) renders
+vertical light falloff + diagonal sheen + inner glow ring +
+specular top rim and bottom rim shade fading before the corners
++ four-layer soft shadow. MenuBar bar, NotificationCard and lock
+capsules read the same tokens/recipe. Dark + light covered;
+Reduce Transparency flattens every edge (tokens transparent,
+opaque panel, firmer hairline), Increase Contrast strengthens
+rims, Reduce Motion untouched (material is static). KWin effect
+shader: reversed smoothstep fixed (GLSL undefined), in-shader
+safety caps (bezel/rim vs half-size, dispersion <=1px, specular
+capped, UV half-texel clamp, final clamp), glslangValidator
+clean. Screenshot proof harness:
+shell/tests/run-liquid-glass-proof.sh (dark / light /
+reduce-transparency, fresh filenames) -- needs a Qt6 qml tool;
+sandbox had none runnable, so proof images are owed on Arch/VM,
+as is real KWin refraction. Polishing-team handoff: judge rim
+strength on Pratik's VM wallpaper; tokens are the single knob.
