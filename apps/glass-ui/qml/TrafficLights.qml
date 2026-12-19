@@ -130,7 +130,7 @@ Row {
     }
 
     Repeater {
-        // Drawn Phosphor glyphs, not unicode text (×/−/+
+        // Drawn MacTahoe symbolic glyphs, not unicode text (×/−/+
         // rendered per-font, off-centre at 9px).
         model: [{ c: "#e5484d", g: "x", name: qsTr("Close") },
                 { c: "#e8b93e", g: "minus", name: qsTr("Minimise") },

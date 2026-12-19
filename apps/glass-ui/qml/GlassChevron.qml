@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 // GlassChevron: canonical control (formerly Team8Chevron, polish8).
 // No-bounce spring, interruptible, RM0/RM1, keyboard+focus.
-// Glyph is the shared Phosphor caret (GlassIcon, cached SVG) rotated
+// Glyph is the shared MacTahoe symbolic caret (GlassIcon, cached SVG) rotated
 // by the spring -- was a per-instance Canvas with its own FBO, so a
 // list of disclosure rows paid a framebuffer + repaint per chevron.
 Item {

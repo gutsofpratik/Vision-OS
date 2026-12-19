@@ -1,18 +1,19 @@
 import QtQuick
 import "IconMap.js" as IconMap
-// Glass system glyph: Phosphor Icons (MIT, pinned subset vendored in
-// assets/system-icons/phosphor/, embedded as Qt resources by
-// glass-ui CMake). One component for shell + apps; Vision names are
-// the API, glyphs are Phosphor (docs/LIQUID_GLASS_AND_ICONS_RESEARCH
-// §3). Vendored SVGs carry placeholder-white fill because Qt SVG
+// Glass system glyph: MacTahoe symbolic icons (GPL-3.0, vendored
+// subset assets/system-icons/mactahoe/, embedded as Qt resources by
+// glass-ui CMake). ONE family with the MacTahoe app icons — sidebar,
+// menu bar, Control Centre, Settings, toolbars, dialogs all draw
+// MacTahoe symbolic; no second icon set. Vision names are the API.
+// Vendored SVGs carry placeholder-white fill because Qt SVG
 // ignores currentColor; the tint swaps that white for the exact
 // `color` in the SVG text (IconMap.tintedSource, cached). NOT a
 // MultiEffect colorization: the shader renders nothing under the
 // software RHI backend, so every non-white glyph (muted Nearby /
 // Mirroring / chevrons, Now Playing music) vanished on VM/no-GPU
 // sessions -- proven in the Dec 19 desktop proof re-render.
-// Weight: "" = by size (bold <24px, regular >=24px); pass "fill" for
-// status/selected/ON and Settings chips, "bold"/"regular" to force.
+// Weight: accepted for API compatibility; MacTahoe symbolic ships
+// one weight, so it no longer selects a different glyph file.
 // Hit areas are the parent's job (glyph box != hit box).
 Item {
     id: root
@@ -26,8 +27,7 @@ Item {
     property real size: 16
     // Battery fill level 0-100 for name "battery"; -1 = full glyph.
     property int level: -1
-    // Deprecated: old Canvas stroke width. Kept so existing call
-    // sites keep loading; Phosphor weights replace it.
+    // Deprecated: old Canvas stroke width, kept for call sites.
     property real strokeWidth: 2.0
     // Finite size: size:NaN/negative poisoned width/height
     // (layout NaN in every parent row). Explicit width/
@@ -37,9 +37,6 @@ Item {
     // Names/weights are a lower-case API; a caller "Search" /
     // "Fill" used to miss the map and render the magenta ?.
     readonly property string _name: name.trim().toLowerCase()
-    readonly property string _weightIn: weight.trim().toLowerCase()
-    readonly property bool _visionOriginal:
-        _name === "stage" || _name === "backup" || _name === "capslock"
     // Level clamped: a caller 140 / -40 (percent math upstream)
     // picked full/empty by accident of the comparisons, not intent.
     readonly property int _level: isFinite(level)
@@ -52,22 +49,15 @@ Item {
                : _level <= 85 ? "battery-high" : "battery-full")
             : _name
     readonly property string _glyph: IconMap.map[_effectiveName] || ""
-    readonly property bool known: _visionOriginal || _glyph.length > 0
+    readonly property bool known: _glyph.length > 0
     readonly property bool _hasName: _name.length > 0
     readonly property bool _unknown: !known && _hasName
     // One box measure shared by weight choice + raster size (both
     // used to re-run Math.max(width, height) per resize tick).
     readonly property real _box: isFinite(width) && isFinite(height)
         ? Math.max(0, width, height) : 0
-    readonly property string _weight:
-        _weightIn === "bold" || _weightIn === "fill"
-                || _weightIn === "regular"
-            ? _weightIn
-            : (_box >= 24 ? "regular" : "bold")
     readonly property string _source: !known ? ""
-        : _visionOriginal
-            ? "qrc:/glass-ui/system-icons/vision/" + _name + ".svg"
-            : "qrc:/glass-ui/system-icons/" + _weight + "/" + _glyph + ".svg"
+        : "qrc:/glass-ui/system-icons/" + _effectiveName + ".svg"
 
     // Warn once per unknown name: list delegates rebind name on
     // recycle, and the old pair warned on every rebind.
@@ -76,7 +66,7 @@ Item {
         if (_hasName && !known && _warnedName !== name) {
             _warnedName = name
             console.warn("GlassIcon: unknown icon name", name,
-                         "- add it to assets/system-icons/phosphor/manifest.json")
+                         "- add it to assets/system-icons/manifest.json")
         }
     }
     // Guard inline: known icons (nearly all, hundreds at startup)

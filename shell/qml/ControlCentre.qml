@@ -158,7 +158,7 @@ Window {
 
     // Glyph kinds GlassIcon carries under Vision names
     // (nearby/stage/mirror/music/transport): thin wrapper keeping the
-    // kind/tint API; rendering is Phosphor via GlassUI.GlassIcon.
+    // kind/tint API; rendering is MacTahoe symbolic via GlassUI.GlassIcon.
     component Glyph: GlassUI.GlassIcon {
         property string kind: "music"
         property color tint: Theme.text

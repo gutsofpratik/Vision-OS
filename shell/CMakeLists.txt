@@ -15,7 +15,7 @@ if(NOT TARGET LayerShellQt::Interface)
         "This is NOT a layer-shell session; Arch packaging depends on "
         "layer-shell-qt and gets the real surfaces.")
 endif()
-# Shell QML imports GlassUI.GlassIcon (Phosphor system icons) at runtime:
+# Shell QML imports GlassUI.GlassIcon (MacTahoe symbolic system icons) at runtime:
 # the glass-ui package/module must be installed alongside glass-shell.
 qt_add_executable(glass-shell src/main.cpp src/appsmodel.cpp src/systemcontroller.cpp
     src/notificationserver.cpp src/focusedapp.cpp src/mpris.cpp)

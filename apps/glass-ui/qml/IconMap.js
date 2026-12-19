@@ -1,45 +1,11 @@
 .pragma library
-// Shared Vision-name -> Phosphor glyph map. Pragma library = ONE
-// instance for every GlassIcon in the process; as an inline object
-// literal each icon allocated its own 169-entry JS object.
+// Vision name -> MacTahoe symbolic glyph (GPL-3.0, vendored subset
+// assets/system-icons/mactahoe/<vision-name>.svg). ONE icon family:
+// MacTahoe app icons + MacTahoe symbolic system glyphs.
 var map = {
-        "accessibility": "person-arms-spread", "airplane": "airplane", "app-window": "app-window", "appearance": "circle-half",
-        "alarm": "alarm", "archive": "archive", "at": "at", "battery": "battery-full", "battery-charging": "battery-charging",
-        "battery-empty": "battery-empty", "battery-full": "battery-full", "battery-high": "battery-high", "battery-low": "battery-low",
-        "battery-medium": "battery-medium", "backspace": "backspace", "battery-warning": "battery-warning", "bell": "bell", "book": "book-open", "bell-off": "bell-slash",
-        "bluetooth": "bluetooth", "bluetooth-off": "bluetooth-slash", "brightness": "sun-dim", "calculator": "calculator",
-        "calendar": "calendar", "camera": "camera", "check": "check", "chevron-down": "caret-down",
-        "chevron-left": "caret-left", "chevron-right": "caret-right", "chevron-up": "caret-up", "clock": "clock",
-        "cloud": "cloud", "code": "code", "collections": "squares-four", "columns": "columns", "control-centre": "sliders-horizontal",
-        "copy": "copy", "copy-stack": "files", "cursor-click": "cursor-click", "devices": "devices",
-        "disc": "disc", "disk": "hard-drive", "display": "monitor", "document": "file-text", "download": "download-simple",
-        "downloads": "download-simple", "drag": "hand-grabbing", "duplicates": "files", "edit": "pencil-simple",
-        "eject": "eject", "expand": "arrows-out", "eye": "eye", "eye-off": "eye-slash",
-        "file": "file", "file-plus": "file-plus", "film": "film-strip", "filter": "funnel", "first-aid": "first-aid", "flag": "flag",
-        "flashlight": "flashlight", "focus": "moon", "fog": "cloud-fog", "folder": "folder", "folder-open": "folder-open", "font": "text-aa", "gallery": "images",
-        "gear": "gear", "gear-six": "gear-six", "globe": "globe", "grid": "squares-four",
-        "headphones": "headphones", "heart": "heart", "help": "question", "home": "house", "hourglass": "hourglass",
-        "image": "image", "import": "download-simple", "info": "info", "invitations": "tray", "key": "key",
-        "keyboard": "keyboard", "library": "books", "lightning": "lightning", "list": "list",
-        "livetext": "scan", "lock": "lock", "lyrics": "list-dashes", "mail": "envelope-simple", "map": "map-trifold",
-        "mic": "microphone", "mic-off": "microphone-slash", "mini": "picture-in-picture", "minus": "minus", "mirror": "screencast",
-        "monitor": "pulse", "more": "dots-three", "mouse": "mouse", "music": "music-note",
-        "mute": "speaker-simple-slash", "nearby": "broadcast", "next": "skip-forward", "night": "moon-stars", "note": "note",
-        "paste": "clipboard-text", "pause": "pause", "pen": "pen", "people": "users",
-        "play": "play", "plug": "plug", "plus": "plus", "power": "power", "presentation": "presentation-chart", "prev": "skip-back",
-        "printer": "printer", "privacy": "shield-check", "queue": "queue", "radio": "radio", "rain": "cloud-rain",
-        "recents": "clock-counter-clockwise", "record": "record", "redo": "arrow-clockwise", "refresh": "arrows-clockwise", "repeat": "repeat",
-        "save": "floppy-disk", "screenshot": "frame-corners", "search": "magnifying-glass", "share": "export",
-        "shield": "shield", "shuffle": "shuffle", "sidebar": "sidebar-simple", "snow": "cloud-snow", "snowflake": "snowflake", "sort": "sort-ascending",
-        "sort-ascending": "sort-ascending", "sort-descending": "sort-descending", "sound": "speaker-simple-high", "sound-low": "speaker-simple-low",
-        "sound-mute": "speaker-simple-slash", "split-below": "split-horizontal", "split-right": "split-vertical", "spreadsheet": "table", "star": "star", "storm": "cloud-lightning",
-        "stop": "stop", "store": "storefront", "sun": "sun", "tag": "tag",
-        "terminal": "terminal-window", "translate": "translate", "trash": "trash", "undo": "arrow-counter-clockwise", "unlock": "lock-open",
-        "usb": "usb", "user": "user", "users": "users", "video": "video-camera", "vpn": "shield",
-        "warning": "warning", "weather": "cloud-sun", "widgets": "squares-four", "wind": "wind", "wifi": "wifi-high",
-        "wifi-high": "wifi-high", "wifi-low": "wifi-low", "wifi-medium": "wifi-medium", "wifi-none": "wifi-none",
-        "wifi-off": "wifi-slash", "wrench": "wrench", "x": "x"
+        "accessibility": "preferences-desktop-accessibility-symbolic", "airplane": "airplane-mode-symbolic", "alarm": "alarm-symbolic", "app-window": "window-new-symbolic", "appearance": "dark-mode-symbolic", "archive": "package-x-generic-symbolic", "at": "mail-unread-symbolic", "backspace": "edit-clear-symbolic", "backup": "document-save-symbolic", "battery": "battery-full-symbolic", "battery-charging": "battery-full-charging-symbolic", "battery-empty": "battery-empty-symbolic", "battery-full": "battery-full-symbolic", "battery-high": "battery-good-symbolic", "battery-low": "battery-low-symbolic", "battery-medium": "battery-medium-symbolic", "battery-warning": "battery-caution-symbolic", "bell": "notifications-symbolic", "bell-off": "notifications-disabled-symbolic", "bluetooth": "bluetooth-active-symbolic", "bluetooth-off": "bluetooth-disabled-symbolic", "brightness": "display-brightness-symbolic", "calculator": "calculator-symbolic", "calendar": "calendar-symbolic", "camera": "camera-photo-symbolic", "capslock": "input-keyboard-capslock-symbolic", "check": "object-select-symbolic", "chevron-down": "pan-down-symbolic", "chevron-left": "pan-start-symbolic", "chevron-right": "pan-end-symbolic", "chevron-up": "pan-up-symbolic", "clock": "alarm-symbolic", "cloud": "weather-overcast-symbolic", "code": "text-x-script-symbolic", "collections": "view-grid-symbolic", "columns": "view-column-symbolic", "control-centre": "gnome-control-center-symbolic", "copy": "edit-copy-symbolic", "copy-stack": "edit-copy-symbolic", "cursor-click": "input-mouse-symbolic", "devices": "devices-symbolic", "disc": "media-optical-symbolic", "disk": "drive-harddisk-symbolic", "display": "video-display-symbolic", "document": "text-x-generic-symbolic", "download": "download-symbolic", "downloads": "folder-download-symbolic", "drag": "input-mouse-symbolic", "duplicates": "edit-copy-symbolic", "edit": "document-edit-symbolic", "eject": "media-eject-symbolic", "expand": "view-fullscreen-symbolic", "eye": "view-reveal-symbolic", "eye-off": "view-conceal-symbolic", "file": "text-x-generic-symbolic", "file-plus": "document-new-symbolic", "film": "video-x-generic-symbolic", "filter": "filter-symbolic", "first-aid": "dialog-information-symbolic", "flag": "flag-symbolic", "flashlight": "display-brightness-high-symbolic", "focus": "weather-clear-night-symbolic", "fog": "weather-fog-symbolic", "folder": "folder-symbolic", "folder-open": "folder-open-symbolic", "font": "preferences-desktop-font-symbolic", "gallery": "emblem-photos-symbolic", "gear": "preferences-system-symbolic", "gear-six": "preferences-system-symbolic", "globe": "web-browser-symbolic", "grid": "view-grid-symbolic", "headphones": "audio-headphones-symbolic", "heart": "emblem-favorite-symbolic", "help": "help-symbolic", "home": "go-home-symbolic", "hourglass": "workspacelistentryicon-hourglass-symbolic", "image": "image-x-generic-symbolic", "import": "document-import-symbolic", "info": "dialog-information-symbolic", "invitations": "mail-unread-symbolic", "key": "dialog-password-symbolic", "keyboard": "input-keyboard-symbolic", "library": "library-symbolic", "lightning": "battery-full-charging-symbolic", "list": "view-list-bullet-symbolic", "livetext": "edit-find-symbolic", "lock": "system-lock-screen-symbolic", "lyrics": "view-list-bullet-symbolic", "mail": "mail-unread-symbolic", "map": "map-symbolic", "mic": "audio-input-microphone-symbolic", "mic-off": "audio-input-microphone-muted-symbolic", "mini": "view-restore-symbolic", "minus": "list-remove-symbolic", "mirror": "video-display-symbolic", "monitor": "utilities-system-monitor-symbolic", "more": "open-menu-symbolic", "mouse": "input-mouse-symbolic", "music": "audio-x-generic-symbolic", "mute": "audio-volume-muted-symbolic", "nearby": "network-wireless-signal-excellent-symbolic", "next": "media-skip-forward-symbolic", "night": "weather-clear-night-symbolic", "note": "note-symbolic", "paste": "edit-paste-symbolic", "pause": "media-playback-pause-symbolic", "pen": "document-edit-symbolic", "people": "system-users-symbolic", "play": "media-playback-start-symbolic", "plug": "battery-full-charging-symbolic", "plus": "list-add-symbolic", "power": "system-shutdown-symbolic", "presentation": "x-office-presentation-symbolic", "prev": "media-skip-backward-symbolic", "printer": "printer-symbolic", "privacy": "security-high-symbolic", "queue": "media-playlist-consecutive-symbolic", "radio": "radio-symbolic", "rain": "weather-showers-symbolic", "recents": "folder-recent-symbolic", "record": "media-record-symbolic", "redo": "edit-redo-symbolic", "refresh": "view-refresh-symbolic", "repeat": "media-playlist-repeat-symbolic", "save": "document-save-symbolic", "screenshot": "camera-photo-symbolic", "search": "system-search-symbolic", "share": "share-symbolic", "shield": "security-high-symbolic", "shuffle": "media-playlist-shuffle-symbolic", "sidebar": "sidebar-show-symbolic", "snow": "weather-snow-symbolic", "snowflake": "weather-snow-symbolic", "sort": "view-sort-ascending-symbolic", "sort-ascending": "view-sort-ascending-symbolic", "sort-descending": "view-sort-descending-symbolic", "sound": "audio-volume-high-symbolic", "sound-low": "audio-volume-low-symbolic", "sound-mute": "audio-volume-muted-symbolic", "split-below": "view-dual-symbolic", "split-right": "view-dual-symbolic", "spreadsheet": "x-office-spreadsheet-symbolic", "stage": "view-grid-symbolic", "star": "starred-symbolic", "stop": "media-playback-stop-symbolic", "store": "software-store-symbolic", "sun": "weather-clear-symbolic", "tag": "tag-symbolic", "terminal": "terminal-symbolic", "translate": "accessories-dictionary-symbolic", "trash": "user-trash-symbolic", "undo": "edit-undo-symbolic", "unlock": "changes-allow-symbolic", "usb": "drive-removable-media-usb-symbolic", "user": "avatar-default-symbolic", "users": "system-users-symbolic", "video": "camera-video-symbolic", "vpn": "network-vpn-symbolic", "warning": "dialog-warning-symbolic", "weather": "weather-few-clouds-symbolic", "widgets": "view-grid-symbolic", "wifi": "network-wireless-signal-excellent-symbolic", "wifi-high": "network-wireless-signal-excellent-symbolic", "wifi-low": "network-wireless-signal-weak-symbolic", "wifi-medium": "network-wireless-signal-ok-symbolic", "wifi-none": "network-wireless-signal-none-symbolic", "wifi-off": "network-wireless-offline-symbolic", "wind": "weather-windy-symbolic", "wrench": "applications-utilities-symbolic", "x": "window-close-symbolic"
 };
+
 
 // Tinted-glyph cache: url+hex -> data URI with the placeholder
 // white (#ffffff fill/stroke in every vendored SVG) swapped for
@@ -96,7 +62,7 @@ function tintedSource(url, hex) {
     if (ok) {
         if (_tintCount >= 512) {
             // Evict the oldest quarter (insertion order), not
-            // the whole cache: glyphs x weights x tints can
+            // the whole cache: glyphs x tints can
             // exceed 512 in a long session, and a full clear
             // re-ran the synchronous XHR for every visible
             // glyph on the next frame.

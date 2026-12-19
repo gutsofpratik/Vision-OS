@@ -20,7 +20,7 @@ Item {
     property string title: ""
     property string message: ""
     property string glyph: ""
-    // Drawn Phosphor glyph for the disc (GlassIcon name);
+    // Drawn MacTahoe symbolic glyph for the disc (GlassIcon name);
     // wins over the text glyph when set. Alert/About used
     // unicode "!" / "◉" text, which renders per-font.
     property string icon: ""

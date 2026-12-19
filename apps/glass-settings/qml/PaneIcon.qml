@@ -1,6 +1,6 @@
 import QtQuick
 import GlassUI
-// Sidebar icon chip: white Phosphor glyph (fill weight) on a coloured
+// Sidebar icon chip: white MacTahoe symbolic glyph on a coloured
 // rounded square, same optical size for every pane (Theme sidebarChip
 // tokens; spec §3 Settings chips = fill white-on-colour). Every pane
 // maps to a real glyph, no generic-gear fallthrough.

@@ -689,12 +689,12 @@ GlassWindow {
     onSortModeChanged: rebuildRows()
     onRowTargetChanged: rebuildRows()
 
-    // ---- icons: Phosphor via GlassIcon (kind/stroke/filled API kept) --
+    // ---- icons: MacTahoe symbolic via GlassIcon (kind/stroke/filled API kept) --
     component Icon: GlassIcon {
         property string kind: ""
         property color stroke: Theme.text
         property bool filled: false
-        // Local kind aliases onto Vision names (Phosphor via GlassIcon);
+        // Local kind aliases onto Vision names (MacTahoe symbolic via GlassIcon);
         // "mic" here always drew a person (Artists), "note" a music note.
         name: kind === "mic" ? "people"
             : kind === "person" ? "user"

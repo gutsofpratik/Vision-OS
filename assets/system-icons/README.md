@@ -1,24 +1,22 @@
 # Vision OS system icons
 
-One vocabulary for every small glyph: menu bar, Control Centre,
-Settings sidebar, toolbars, dialogs, notifications, status.
-**System symbols are Phosphor Icons (MIT)** — pinned vendored subset
-in `phosphor/` (see `phosphor/README.md`, `phosphor/LICENSE`,
-`phosphor/manifest.json` for version/commit/hashes). App icons stay
-MacTahoe (GPL-3.0) only; the two sets never mix.
+ONE icon family: **MacTahoe everywhere** (Pratik, Dec 19, 2026 —
+"if we are using MacTahoe then only MacTahoe icons, no other icon,
+it will not suit").
 
-- `manifest.json` — Vision name → Phosphor glyph + freedesktop
-  symbolic name column, weight rule. (No longer maps to MacTahoe
-  symbolic.)
-- Runtime: one component, `apps/glass-ui/qml/GlassIcon.qml`
-  (`name`/`weight`/`color`/`size`, SVG from Qt resources, tinted via
-  MultiEffect over placeholder-white fills). Shell imports it as
-  `GlassUI.GlassIcon`; the old shell `SystemIcon.qml` Canvas set is
-  deleted. Unknown name = loud magenta `?` fallback + console
-  warning, never a quiet ring.
-- Weight rule: 16px bold resting / fill status+selected+chips;
-  20px bold, fill ON; 24px+ regular, fill emphasis.
-- `stage` / `backup` / `capslock` remain original in-house glyphs
-  (`phosphor/vision/`), per spec §3.
-- `svg/` + `generate_system_icons.py` are the retired in-house
-  outline set, kept only as history; nothing loads them.
+- App/Dock icons: MacTahoe full-colour (GPL-3.0), aliases in
+  `assets/icon-theme-src/aliases.tsv`.
+- System glyphs — sidebar, menu bar, Control Centre, Settings,
+  toolbars, dialogs, notifications, status: **MacTahoe symbolic**
+  subset vendored in `mactahoe/` (169 Vision names, one SVG each,
+  placeholder-white fill tinted at runtime by GlassIcon/IconTint).
+  `manifest.json` maps every Vision name to its MacTahoe symbolic
+  glyph. Unknown name = loud magenta `?`, never a quiet ring.
+- Foreign apps: MacTahoe theme symbolic dirs (status/actions/
+  devices/places) install with the theme; no second theme.
+- Phosphor set removed Dec 19, 2026. Do not reintroduce a second
+  icon family.
+- Honest style note: MacTahoe symbolic glyphs are 16px GNOME-register
+  outlines, thinner than Tahoe's solid system symbols. Coverage is
+  complete (169/169 mapped, zero missing); the register difference
+  is a known gap, not hidden.

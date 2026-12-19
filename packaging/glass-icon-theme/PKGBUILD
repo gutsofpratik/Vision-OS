@@ -6,16 +6,15 @@
 # install-theme.sh copies src/+links/ and adds org.glassos.* aliases
 # (assets/icon-theme-src/aliases.tsv, the single source of truth;
 # generic apps/* targets, Finder face for Files per Dec 19 decision).
-# Vision symbolic theme (Phosphor MIT subset, Inherits=MacTahoe) ships
-# alongside for system symbols. GPL-3.0: COPYING/AUTHORS ship in every
+# System symbols are MacTahoe symbolic (status/actions/... dirs). GPL-3.0: COPYING/AUTHORS ship in every
 # theme dir + /usr/share/licenses; source = upstream repo + aliases.
 pkgname=glass-icon-theme
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Vision OS icon theme (MacTahoe upstream, GPL-3.0, org.glassos aliases)"
 arch=('any')
 url="https://github.com/vinceliuice/MacTahoe-icon-theme"
-license=('GPL-3.0-only' 'MIT')
+license=('GPL-3.0-only')
 # breeze-icons: index.theme Inherits=MacTahoe,hicolor,breeze (load-bearing)
 depends=('hicolor-icon-theme' 'breeze-icons')
 optdepends=('gtk-update-icon-cache: icon cache updates')
@@ -31,8 +30,7 @@ package() {
   bash "$startdir/install-theme.sh" \
     "$srcdir/MacTahoe-icon-theme" \
     "$pkgdir/usr/share/icons" \
-    "$root/assets/icon-theme-src/aliases.tsv" \
-    "$root/assets/system-icons/phosphor"
+    "$root/assets/icon-theme-src/aliases.tsv"
   install -Dm644 "$srcdir/MacTahoe-icon-theme/COPYING" \
     "$pkgdir/usr/share/licenses/$pkgname/COPYING"
   install -Dm644 "$srcdir/MacTahoe-icon-theme/AUTHORS" \
@@ -41,6 +39,4 @@ package() {
     "$pkgdir/usr/share/doc/$pkgname/README.md"
   install -Dm644 "$root/assets/icon-theme-src/aliases.tsv" \
     "$pkgdir/usr/share/doc/$pkgname/aliases.tsv"
-  install -Dm644 "$root/assets/system-icons/phosphor/LICENSE" \
-    "$pkgdir/usr/share/licenses/$pkgname/LICENSE-phosphor"
 }

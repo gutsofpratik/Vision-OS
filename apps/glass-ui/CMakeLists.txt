@@ -43,23 +43,18 @@ qt_add_qml_module(glass-ui
         qml/GlassSpring.qml qml/GlassChevron.qml
         qml/IconMap.js)
 target_link_libraries(glass-ui PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
-# Phosphor system-icon subset (MIT, pinned; assets/system-icons/phosphor)
-# embedded as Qt resources: GlassIcon.qml loads
-# qrc:/glass-ui/system-icons/<weight>/<glyph>.svg (+ vision/ originals).
+# MacTahoe symbolic system-icon subset (GPL-3.0, vendored;
+# assets/system-icons/mactahoe) embedded as Qt resources:
+# GlassIcon.qml loads qrc:/glass-ui/system-icons/<vision-name>.svg.
 # Monorepo layout: assets/ sits beside apps/ (packaging builds in place).
-set(GLASSUI_ICON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/system-icons/phosphor")
-file(GLOB GLASSUI_ICON_FILES CONFIGURE_DEPENDS
-     "${GLASSUI_ICON_DIR}/bold/*.svg" "${GLASSUI_ICON_DIR}/fill/*.svg"
-     "${GLASSUI_ICON_DIR}/regular/*.svg" "${GLASSUI_ICON_DIR}/vision/*.svg")
+set(GLASSUI_ICON_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../assets/system-icons/mactahoe")
+file(GLOB GLASSUI_ICON_FILES CONFIGURE_DEPENDS "${GLASSUI_ICON_DIR}/*.svg")
 if(NOT GLASSUI_ICON_FILES)
-    message(FATAL_ERROR "Phosphor icon subset missing at ${GLASSUI_ICON_DIR}")
+    message(FATAL_ERROR "MacTahoe symbolic subset missing at ${GLASSUI_ICON_DIR}")
 endif()
 qt_add_resources(glass-ui "glass-system-icons"
     PREFIX "/glass-ui/system-icons" BASE "${GLASSUI_ICON_DIR}"
     FILES ${GLASSUI_ICON_FILES})
-install(FILES "${GLASSUI_ICON_DIR}/LICENSE"
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/glass-ui
-    RENAME phosphor-LICENSE)
 install(TARGETS glass-ui EXPORT GlassUITargets
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
