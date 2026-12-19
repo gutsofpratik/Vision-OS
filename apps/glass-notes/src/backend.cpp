@@ -130,6 +130,15 @@ QString safeFileStem(const QString& title) {
     return s.isEmpty() ? QStringLiteral("Untitled") : s;
 }
 QString htmlEscaped(const QString& s) { return s.toHtmlEscaped(); }
+// Plain-text view of a stored body (HTML from the editor; plain text
+// from older builds passes through). Free function so load and sync
+// import can use it before/without a backend instance method call.
+QString plainTextOf(const QString& body) {
+    if (!body.contains(QLatin1Char('<'))) return body;
+    QTextDocument doc;
+    doc.setHtml(body);
+    return doc.toPlainText();
+}
 // ---- tags ---------------------------------------------------------------
 // One canonical rule everywhere (UI entry, load, sync import): strip
 // leading '#', 1-40 chars of letters/digits/'-'/'_', at least one
@@ -173,6 +182,70 @@ bool hasTag(const QVariantMap& m, const QString& name) {
         if (t.compare(name, Qt::CaseInsensitive) == 0) return true;
     return false;
 }
+// Body hashtags auto-tag an unlocked note. A '#' counts only at the
+// start of the plain-text body or after whitespace/opening
+// punctuation, immediately followed by a run of tag characters
+// (letters -- Unicode included -- digits, '-' and '_'); the run is
+// then judged by cleanTag, so "#123" (digits only) and over-long
+// runs never tag, and trailing punctuation is simply not part of
+// the run ("#work," -> work). The boundary rule is what keeps a
+// markdown heading ("# Title": space after '#'), a URL fragment
+// ("example.com/#frag": '/' before '#') and "##double" ('#' before
+// the second '#', no tag char after the first) from tagging.
+// Returns the tags in body order, case-insensitively deduped,
+// first-seen casing kept.
+bool isTagChar(QChar c) {
+    return c.isLetter() || c.isDigit() || c == QLatin1Char('-')
+        || c == QLatin1Char('_');
+}
+bool isHashtagBoundary(QChar c) {
+    if (c.isSpace()) return true;
+    switch (c.unicode()) {
+    case '(': case '[': case '{': case '<': case '"': case '\'':
+    case '`': case '*': case '~':
+    case 0x2018: case 0x201C: case 0x00AB: case 0x2039: // ‘ “ « ‹
+        return true;
+    default:
+        return false;
+    }
+}
+QStringList bodyHashtags(const QString& plain) {
+    QStringList out;
+    for (int i = 0; i < plain.size(); ++i) {
+        if (plain[i] != QLatin1Char('#')) continue;
+        if (i > 0 && !isHashtagBoundary(plain[i - 1])) continue;
+        int j = i + 1;
+        while (j < plain.size() && isTagChar(plain[j])) ++j;
+        if (j == i + 1) continue; // '#' with no tag chars after it
+        const QString t = cleanTag(plain.mid(i + 1, j - i - 1));
+        if (!t.isEmpty()) {
+            bool dup = false;
+            for (const QString& e : out)
+                dup = dup || e.compare(t, Qt::CaseInsensitive) == 0;
+            if (!dup) out << t;
+        }
+        i = j - 1; // the run is consumed either way
+    }
+    return out;
+}
+// Merge body hashtags into a note's tags, existing (manual) tags
+// first and keeping their casing, up to the per-note cap. Additive
+// only: a hashtag later removed from the body does NOT remove the
+// tag -- removing the chip does, and a chip removed while its
+// hashtag is still in the body reappears at the next merge (save,
+// load or sync import). Callers must never pass a locked note's
+// body: tags are plaintext metadata, so extracting there would
+// leak decrypted body content into them (and into folder sync).
+QStringList mergeBodyTags(QStringList tags, const QString& plain) {
+    for (const QString& t : bodyHashtags(plain)) {
+        if (tags.size() >= kMaxTagsPerNote) break;
+        bool dup = false;
+        for (const QString& e : tags)
+            dup = dup || e.compare(t, Qt::CaseInsensitive) == 0;
+        if (!dup) tags << t;
+    }
+    return tags;
+}
 // "tag:<name>" pseudo-folder -> tag name, empty for anything else.
 QString tagFolderName(const QString& folder) {
     if (!folder.startsWith(QStringLiteral("tag:"))) return QString();
@@ -214,7 +287,18 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
         if (!m.contains(QStringLiteral("created")))
             m[QStringLiteral("created")] = m.value(QStringLiteral("updated"));
         // Hand-edited tags are normalised, never trusted as-is.
-        m[QStringLiteral("tags")] = tagsVariant(noteTags(m));
+        // An unlocked note's body hashtags merge in here too, so a
+        // pre-existing note (older build, hand-edited file) gains
+        // its auto-tags without waiting for the next edit; like the
+        // normalisation this is in-memory only -- `updated` is not
+        // bumped and the merged tags reach disk on the next save.
+        // A locked note has no plaintext body to read, and must
+        // never gain tags from one (see mergeBodyTags).
+        QStringList tags = noteTags(m);
+        if (!isLocked(m))
+            tags = mergeBodyTags(
+                tags, plainTextOf(m.value(QStringLiteral("body")).toString()));
+        m[QStringLiteral("tags")] = tagsVariant(tags);
         m_notes << m;
     }
     sortNotes(); // pinned first even before the first save
@@ -253,10 +337,7 @@ void NotesBackend::sortNotes() {
     });
 }
 QString NotesBackend::plainText(const QString& body) const {
-    if (!body.contains(QLatin1Char('<'))) return body;
-    QTextDocument doc;
-    doc.setHtml(body);
-    return doc.toPlainText();
+    return plainTextOf(body);
 }
 bool NotesBackend::isLocked(const QVariantMap& m) {
     return m.value(QStringLiteral("locked")).toBool()
@@ -401,6 +482,13 @@ void NotesBackend::updateNote(const QString& id, const QString& title, const QSt
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() != id) continue;
         if (isLocked(m)) {
+            // No body-hashtag extraction here, even session-unlocked:
+            // tags are plaintext metadata (visible locked-shut and
+            // synced as-is), so auto-tagging would leak decrypted
+            // body content into them. Tags already on the note stay
+            // visible, as with manual tags; new hashtags in a locked
+            // body tag only once the lock is removed and the note is
+            // next saved/loaded.
             auto sit = m_session.find(id);
             if (sit == m_session.end()) return; // locked: refuse edits
             if (m.value(QStringLiteral("title")).toString() == title
@@ -422,6 +510,12 @@ void NotesBackend::updateNote(const QString& id, const QString& title, const QSt
             return; // no-op: do not churn `updated` or re-sort under the typist
         m[QStringLiteral("title")] = title;
         m[QStringLiteral("body")] = body;
+        // Hashtags in the (unlocked) body auto-tag the note,
+        // additive only -- see mergeBodyTags. The no-op return
+        // above is safe: tags were merged when this body was set,
+        // and load merges for bodies that predate the feature.
+        m[QStringLiteral("tags")] = tagsVariant(
+            mergeBodyTags(noteTags(m), plainTextOf(body)));
         m[QStringLiteral("updated")] = nowIso();
         v = m;
         break;
@@ -1809,6 +1903,12 @@ QVariantMap storedMapFor(const QVariantMap& remote, QString& error) {
         return m;
     }
     m.remove(QStringLiteral("lock"));
+    // Unlocked import is a load: body hashtags merge into tags the
+    // same way (the merged tags push back on the next sync, like
+    // any local change; no conflict -- the remote hash is the
+    // merge base). Locked imports returned above, unextracted.
+    m[QStringLiteral("tags")] = tagsVariant(mergeBodyTags(
+        noteTags(m), plainTextOf(m.value(QStringLiteral("body")).toString())));
     QVariantList atts;
     for (const QVariant& av : m.value(QStringLiteral("attachments")).toList()) {
         QVariantMap a = av.toMap();
