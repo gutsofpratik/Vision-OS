@@ -451,7 +451,7 @@ Window {
     // with every section off the strip says so instead of
     // vanishing while Stage itself is on.
     Timer { interval: 20000; repeat: true
-            running: win.stageOn && win.stageWidgets
+            running: win.stageOn && win.stageWidgets && !ShellState.locked
             triggeredOnStart: true
             onTriggered: win.stageClock = Qt.formatDateTime(
                 new Date(), "hh:mm") }
@@ -526,6 +526,7 @@ Window {
                                           + stageApp.modelData.icon : ""
                                     sourceSize.width: 80
                                     sourceSize.height: 80
+                                    asynchronous: true
                                     visible: status === Image.Ready } }
                             Text { width: parent.width
                                    Accessible.ignored: true

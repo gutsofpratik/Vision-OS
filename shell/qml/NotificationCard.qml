@@ -196,6 +196,7 @@ Rectangle {
             Image { id: iconImg; anchors.centerIn: parent; width: 28; height: 28
                     source: root.iconPath !== "" ? "file://" + root.iconPath : ""
                     sourceSize.width: 56; sourceSize.height: 56
+                    asynchronous: true
                     visible: status === Image.Ready }
             SystemIcon { anchors.centerIn: parent; name: "bell"
                    width: 18; height: 18; color: root.ink

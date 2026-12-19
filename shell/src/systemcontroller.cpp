@@ -443,11 +443,13 @@ QString iniGet(const QString& path,const QString& section,
     QFile f(path);
     if(!f.open(QIODevice::ReadOnly|QIODevice::Text)) return QString();
     QString current;
-    for(const QString& raw:QString::fromUtf8(f.readAll())
-                               .split(QLatin1Char('\n'))){
-        const QString line=raw.trimmed();
+    // Streamed, not readAll+split: this backs the 4s colour-filters
+    // poll, and kwinrc can be large. Bail once our section ends.
+    while(!f.atEnd()){
+        const QString line=QString::fromUtf8(f.readLine()).trimmed();
         if(line.startsWith(QLatin1Char('['))
            && line.endsWith(QLatin1Char(']'))){
+            if(current==section) return QString();
             current=line.mid(1,line.size()-2); continue;
         }
         if(current!=section) continue;

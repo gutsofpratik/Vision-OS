@@ -51,49 +51,49 @@ QString AppsModel::resolveIcon(const QString& icon){
         QString base=icon;
         for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png"),QStringLiteral(".xpm")})
             if(base.endsWith(ext)) base.chop(ext.size());
-        const QString home=QDir::homePath();
-        // MacTahoe (app icons, locked) first, then hicolor/flatpak,
-        // then breeze inheritance for foreign-app names MacTahoe
-        // lacks. XDG data dirs honoured, not only /usr/share.
-        QStringList roots;
-        const QString xdgHome=qEnvironmentVariable("XDG_DATA_HOME",
-            home+QStringLiteral("/.local/share"));
-        const QStringList xdgDirs=qEnvironmentVariable("XDG_DATA_DIRS",
-            QStringLiteral("/usr/local/share:/usr/share"))
-            .split(QLatin1Char(':'), Qt::SkipEmptyParts);
-        const QStringList themes={QStringLiteral("MacTahoe-dark"),
-            QStringLiteral("MacTahoe"),QStringLiteral("MacTahoe-light"),
-            QStringLiteral("hicolor"),QStringLiteral("breeze-dark"),
-            QStringLiteral("breeze")};
-        for(const QString& theme:themes){
-            roots << xdgHome+QStringLiteral("/icons/")+theme;
-            for(const QString& d:xdgDirs)
-                roots << d+QStringLiteral("/icons/")+theme;
-        }
-        roots << QStringLiteral("/var/lib/flatpak/exports/share/icons/hicolor")
+        // Roots/sizes are process-constant: build once, not per icon
+        // (a full scan resolves hundreds of names at startup).
+        static const QStringList roots = [] {
+            const QString home=QDir::homePath();
+            const QString xdgHome=qEnvironmentVariable("XDG_DATA_HOME",
+                home+QStringLiteral("/.local/share"));
+            const QStringList xdgDirs=qEnvironmentVariable("XDG_DATA_DIRS",
+                QStringLiteral("/usr/local/share:/usr/share"))
+                .split(QLatin1Char(':'), Qt::SkipEmptyParts);
+            const QStringList themes={QStringLiteral("MacTahoe-dark"),
+                QStringLiteral("MacTahoe"),QStringLiteral("MacTahoe-light"),
+                QStringLiteral("hicolor"),QStringLiteral("breeze-dark"),
+                QStringLiteral("breeze")};
+            QStringList r;
+            for(const QString& theme:themes){
+                r << xdgHome+QStringLiteral("/icons/")+theme;
+                for(const QString& d:xdgDirs)
+                    r << d+QStringLiteral("/icons/")+theme;
+            }
+            r << QStringLiteral("/var/lib/flatpak/exports/share/icons/hicolor")
               << home+QStringLiteral("/.local/share/flatpak/exports/share/icons/hicolor");
-        roots.removeDuplicates();
-        // Every context, scalable before fixed sizes: a places/
-        // devices/mimes name must resolve, and a 32px recolour must
-        // never beat the full-colour scalable original.
-        const QStringList contexts={QStringLiteral("apps"),
-            QStringLiteral("places"),QStringLiteral("devices"),
-            QStringLiteral("mimes"),QStringLiteral("actions"),
-            QStringLiteral("categories"),QStringLiteral("status"),
-            QStringLiteral("preferences"),QStringLiteral("emblems")};
-        QStringList sizes;
-        for(const QString& c:contexts){
-            sizes << c+QStringLiteral("/scalable")
+            r.removeDuplicates();
+            return r;
+        }();
+        static const QStringList sizes = [] {
+            const QStringList contexts={QStringLiteral("apps"),
+                QStringLiteral("places"),QStringLiteral("devices"),
+                QStringLiteral("mimes"),QStringLiteral("actions"),
+                QStringLiteral("categories"),QStringLiteral("status"),
+                QStringLiteral("preferences"),QStringLiteral("emblems")};
+            QStringList s;
+            for(const QString& c:contexts){
+                s << c+QStringLiteral("/scalable")
                   << QStringLiteral("scalable/")+c;
-        }
-        for(const QString& px:{QStringLiteral("512x512"),QStringLiteral("256x256"),
-                QStringLiteral("128x128"),QStringLiteral("96x96"),
-                QStringLiteral("64x64"),QStringLiteral("48x48"),
-                QStringLiteral("32x32")})
-            for(const QString& c:contexts) sizes << px+QLatin1Char('/')+c;
-        for(const QString& c:contexts) sizes << c+QStringLiteral("/32");
-        // Size-major across roots: scalable anywhere beats fixed
-        // in the first root.
+            }
+            for(const QString& px:{QStringLiteral("512x512"),QStringLiteral("256x256"),
+                    QStringLiteral("128x128"),QStringLiteral("96x96"),
+                    QStringLiteral("64x64"),QStringLiteral("48x48"),
+                    QStringLiteral("32x32")})
+                for(const QString& c:contexts) s << px+QLatin1Char('/')+c;
+            for(const QString& c:contexts) s << c+QStringLiteral("/32");
+            return s;
+        }();
         for(const QString& size:sizes){
             for(const QString& root:roots){
                 for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png")}){
@@ -115,7 +115,9 @@ QString AppsModel::resolveIcon(const QString& icon){
     return found;
 }
 void AppsModel::reload(){
-    beginResetModel(); m_apps.clear(); m_iconCache.clear(); QSet<QString> seen;
+    beginResetModel(); m_apps.clear(); m_iconCache.clear(); m_byExec.clear();
+    m_dockDirty = true; m_entriesCache.clear(); m_entriesSort.clear();
+    QSet<QString> seen;
     QStringList dirs=QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
     dirs << QStringLiteral("/usr/share/applications") << QStringLiteral("/var/lib/flatpak/exports/share/applications");
     for(const QString& d: dirs){
@@ -140,6 +142,8 @@ void AppsModel::reload(){
         }
     }
     std::sort(m_apps.begin(),m_apps.end(),[](const AppEntry&x,const AppEntry&y){return x.name.localeAwareCompare(y.name)<0;});
+    for (int i = 0; i < m_apps.size(); ++i)
+        if (!m_byExec.contains(m_apps[i].exec)) m_byExec.insert(m_apps[i].exec, i);
     endResetModel();
     emit countChanged();
 }
@@ -151,6 +155,8 @@ QVariantList AppsModel::entries() const {
     const QString sortBy = GlassWallpaper::sharedGet(
         QStringLiteral("customize/apps-sort-by"),
         QStringLiteral("Name")).toString();
+    if (!m_entriesCache.isEmpty() && m_entriesSort == sortBy)
+        return m_entriesCache;
     QVector<int> order;
     for (int i = 0; i < m_apps.size(); ++i) order.append(i);
     if (sortBy == QLatin1String("Recently added")) {
@@ -174,7 +180,7 @@ QVariantList AppsModel::entries() const {
                 : m_apps[x].name.localeAwareCompare(m_apps[y].name) < 0;
         });
     }
-    QVariantList out;
+    QVariantList out; out.reserve(order.size());
     for(int i : order){
         const auto& a=m_apps[i];
         out.push_back(QVariantMap{{QStringLiteral("index"),i},{QStringLiteral("name"),a.name},
@@ -182,6 +188,7 @@ QVariantList AppsModel::entries() const {
             {QStringLiteral("comment"),a.comment},{QStringLiteral("keywords"),a.keywords},
             {QStringLiteral("categories"),a.categories},{QStringLiteral("terminal"),a.terminal}});
     }
+    m_entriesCache = out; m_entriesSort = sortBy;
     return out;
 }
 QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
@@ -284,7 +291,7 @@ bool AppsModel::launchProgram(const QString& program,const QStringList& args) co
     if(program.isEmpty()) return false;
     return QProcess::startDetached(program,args);
 }
-bool AppsModel::launchExec(const QString& exec,bool terminal) const {
+bool AppsModel::launchExec(const QString& exec,bool terminal) {
     QString cmd=exec;
     // Strip freedesktop field codes (%f %F %u %U %i %c %k ...).
     cmd.remove(QRegularExpression(QStringLiteral("%[fFuUdDnNickvm]")));
@@ -295,7 +302,7 @@ bool AppsModel::launchExec(const QString& exec,bool terminal) const {
     if (ok) recordRecent(exec);
     return ok;
 }
-void AppsModel::recordRecent(const QString& exec) const {
+void AppsModel::recordRecent(const QString& exec) {
     if (exec.trimmed().isEmpty()) return;
     QSettings store;
     QStringList recent = store.value(
@@ -305,6 +312,7 @@ void AppsModel::recordRecent(const QString& exec) const {
     store.setValue(QStringLiteral("dock/recentExecs"),
                    recent.mid(0, 8));
     store.sync();
+    m_dockDirty = true; emit countChanged();
 }
 // --- Trash / Downloads stacks -------------------------------------------
 // Freedesktop trash home: $XDG_DATA_HOME/Trash (usually
@@ -379,17 +387,75 @@ bool AppsModel::emptyTrash(){
     refreshTrash();
     return ok && m_trashCount==0;
 }
-bool AppsModel::launch(int row) const {
+bool AppsModel::launch(int row) {
     if(row<0||row>=m_apps.size()) return false;
     return launchExec(m_apps[row].exec,m_apps[row].terminal);
 }
-static QSet<QString> runningComms(){
+// Only the bins the Dock actually shows matter: stop scanning
+// /proc as soon as every wanted comm has been seen.
+static QSet<QString> runningComms(const QSet<QString>& wanted){
     QSet<QString> out;
+    if (wanted.isEmpty()) return out;
     for(const QString& d: QDir(QStringLiteral("/proc")).entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
         bool ok=false; d.toInt(&ok); if(!ok) continue;
         QFile f(QStringLiteral("/proc/")+d+QStringLiteral("/comm"));
-        if(f.open(QIODevice::ReadOnly)) out.insert(QString::fromUtf8(f.readAll()).trimmed());
+        if(f.open(QIODevice::ReadOnly)){
+            const QString comm=QString::fromUtf8(f.readLine()).trimmed();
+            if (wanted.contains(comm)) {
+                out.insert(comm);
+                if (out.size() == wanted.size()) break;
+            }
+        }
     }
+    return out;
+}
+QVariantList AppsModel::dock() const {
+    if (!m_dockDirty) return m_dockCache;
+    // Pinned Dock: first-party Glass apps in macOS-like order, only if installed.
+    static const QStringList pinned = {QStringLiteral("glass-files"),QStringLiteral("glass-settings"),
+        QStringLiteral("glass-terminal"),QStringLiteral("glass-text"),QStringLiteral("glass-calculator"),
+        QStringLiteral("glass-photos"),QStringLiteral("glass-store"),QStringLiteral("glass-monitor")};
+    // Resolve pinned + recent entries through the exec index first,
+    // so the /proc scan knows exactly which comms to look for.
+    struct Pick { const AppEntry* app; QString bin; bool recent; };
+    QVector<Pick> picks; QSet<QString> wanted; QSet<QString> pinnedExecs;
+    for (const QString& bin : pinned)
+        for (const auto& a : m_apps)
+            if (a.exec.split(QLatin1Char(' ')).first().endsWith(bin)) {
+                pinnedExecs.insert(a.exec);
+                picks.push_back({&a, bin, false}); wanted.insert(bin);
+                break;
+            }
+    const QVariant pref = GlassWallpaper::sharedGet(
+        QStringLiteral(
+            "customize/desktop-dock-show-suggested-and-recent-apps-in-dock"),
+        QVariant());
+    const bool showRecent = !pref.isValid() || pref.toBool()
+        || pref.toString() == QLatin1String("true")
+        || pref.toString() == QLatin1String("1");
+    if (showRecent) {
+        const QStringList recent = QSettings().value(
+            QStringLiteral("dock/recentExecs")).toStringList();
+        int added = 0;
+        for (const QString& exec : recent) {
+            if (added >= 3 || pinnedExecs.contains(exec)) continue;
+            const auto it = m_byExec.constFind(exec);
+            if (it == m_byExec.constEnd()) continue;
+            const AppEntry& a = m_apps[it.value()];
+            const QString bin = a.exec.split(QLatin1Char(' '))
+                                    .first().section(QLatin1Char('/'), -1);
+            picks.push_back({&a, bin, true}); wanted.insert(bin);
+            ++added;
+        }
+    }
+    const QSet<QString> running = runningComms(wanted);
+    QVariantList out; out.reserve(picks.size());
+    for (const Pick& p : picks)
+        out.push_back(QVariantMap{{QStringLiteral("name"),p.app->name},
+            {QStringLiteral("exec"),p.app->exec},{QStringLiteral("icon"),p.app->icon},
+            {QStringLiteral("running"),running.contains(p.bin)},
+            {QStringLiteral("recent"),p.recent}});
+    m_dockCache = out; m_dockDirty = false;
     return out;
 }
 QVariantList AppsModel::dock() const {

@@ -1060,6 +1060,7 @@ Window {
                                 source: row.modelData.icon
                                         ? "file://" + row.modelData.icon : ""
                                 sourceSize.width: 60; sourceSize.height: 60
+                                asynchronous: true
                                 visible: status === Image.Ready }
                             SystemIcon { anchors.centerIn: parent
                                 width: 18; height: 18

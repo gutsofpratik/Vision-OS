@@ -38,7 +38,10 @@ public:
     // "" when unresolved. Notification app_icon is a NAME, not a
     // path; QML must resolve it here instead of showing a bell.
     Q_INVOKABLE QString resolveIconName(const QString& icon) { return resolveIcon(icon); }
-    Q_INVOKABLE void refreshRunning() { emit countChanged(); }
+    // Invalidate the cached Dock list (running dots / recents) and
+    // tell QML to re-read it. dock() itself is cached: QML binds it
+    // from several places and each uncached call re-scanned /proc.
+    Q_INVOKABLE void refreshRunning() { m_dockDirty = true; emit countChanged(); }
     QVariantList dock() const;
     // Snapshot for search/launcher JS: [{index,name,exec,icon,comment,keywords,categories,terminal}]
     Q_INVOKABLE QVariantList entries() const;
@@ -50,8 +53,8 @@ public:
     // the term in the default browser. Nothing is sent anywhere
     // until the user chooses that Search row.
     Q_INVOKABLE bool openWebSearch(const QString& term) const;
-    Q_INVOKABLE bool launch(int row) const;
-    Q_INVOKABLE bool launchExec(const QString& exec, bool terminal=false) const;
+    Q_INVOKABLE bool launch(int row);
+    Q_INVOKABLE bool launchExec(const QString& exec, bool terminal=false);
     // Dock stacks: open the real location in Files (trash:// for Trash,
     // the Downloads folder path for Downloads), never bare Files home.
     // Falls back to the system handler for trash:/// only when the
@@ -73,8 +76,13 @@ private:
     bool launchProgram(const QString& program, const QStringList& args) const;
     // Settings > Desktop & Dock > Show suggested and recent apps:
     // execs this shell launched, newest first, shell-local store.
-    void recordRecent(const QString& exec) const;
+    void recordRecent(const QString& exec);
     QVector<AppEntry> m_apps;
+    QHash<QString,int> m_byExec;      // exec -> m_apps index
+    mutable QVariantList m_dockCache;
+    mutable bool m_dockDirty = true;
+    mutable QVariantList m_entriesCache;
+    mutable QString m_entriesSort;
     int m_trashCount = 0;
     QFileSystemWatcher m_trashWatcher;
     QHash<QString,QString> m_iconCache;

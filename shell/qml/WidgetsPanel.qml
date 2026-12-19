@@ -74,7 +74,7 @@ Window {
         return Math.round(win.weather.fahrenheit
                           ? c * 9 / 5 + 32 : c) + "°"
     }
-    onOpenChanged: if (win.open) win.refreshWeather()
+    onOpenChanged: if (win.open) { win.refreshClock(); win.refreshWeather() }
 
     function defaults() {
         return [{ id: "clock", title: "Clock", visible: true, large: false },
@@ -271,9 +271,8 @@ Window {
     }
     Component.onCompleted: { win.refreshPrefs(); win.loadLayout()
                              win.refreshClock(); win.refreshWeather() }
-    Timer { interval: 10000; running: true; repeat: true
-            onTriggered: { win.refreshClock()
-                           if (win.open) win.refreshWeather() } }
+    Timer { interval: 10000; running: win.open; repeat: true
+            onTriggered: { win.refreshClock(); win.refreshWeather() } }
 
     GlassPanel { id: panel
         // Settings > Mouse > Swipe between pages: horizontal

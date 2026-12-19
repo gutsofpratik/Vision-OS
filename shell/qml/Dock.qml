@@ -447,8 +447,11 @@ Window {
     function stackLabel(name) {
         return name === "Trash" ? "Trash — " + win.trashStatus() : name
     }
-    Timer { interval: 3000; running: true; repeat: true
-            onTriggered: { Apps.refreshRunning(); Apps.refreshTrash() } }
+    // Running dots only; Trash is QFileSystemWatcher-driven in
+    // AppsModel, and nobody sees the Dock while locked.
+    Timer { interval: 3000; repeat: true
+            running: !ShellState.locked
+            onTriggered: Apps.refreshRunning() }
     // Tooltip settle delay (mac grammar): sweeping across the Dock
     // must not flash a label per icon; once shown it glides between
     // icons instantly, and hiding re-arms the delay.
@@ -671,7 +674,8 @@ Window {
                                 width: win.iconSize; height: win.iconSize
                                 source: cell.modelData.icon
                                         ? "file://" + cell.modelData.icon : ""
-                                sourceSize.width: 184; sourceSize.height: 184 }
+                                sourceSize.width: 184; sourceSize.height: 184
+                                asynchronous: true }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -802,7 +806,8 @@ Window {
                         Image { id: stackIcon; anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIcon(stackCell.modelData)
-                                sourceSize.width: 184; sourceSize.height: 184 }
+                                sourceSize.width: 184; sourceSize.height: 184
+                                asynchronous: true }
                         // Folder colour: tint wash over the Downloads
                         // folder (Accent / Graphite; Automatic = none).
                         Rectangle { anchors.centerIn: parent
@@ -821,6 +826,7 @@ Window {
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIconFull(stackCell.modelData)
                                 sourceSize.width: 184; sourceSize.height: 184
+                                asynchronous: true
                                 visible: status === Image.Ready }
                         Rectangle { visible: stackCell.modelData === "Trash"
                                              && !Apps.trashEmpty

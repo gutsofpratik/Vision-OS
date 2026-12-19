@@ -481,7 +481,7 @@ Window {
                 || win.lockPref("datetime-24-hour-time", true)
                    === "false") ? "h:mm" : "HH:mm") }
         Component.onCompleted: { tick(); clockIn.restart() }
-        Timer { interval: 10000; running: true; repeat: true; onTriggered: parent.tick() }
+        Timer { interval: 10000; running: ShellState.locked; repeat: true; onTriggered: parent.tick() }
     }
     // ---- Login cluster, bottom-centre.
     Column { id: authBox

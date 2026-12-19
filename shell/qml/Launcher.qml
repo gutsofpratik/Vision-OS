@@ -281,6 +281,7 @@ Window {
                                             ? "file://" + cell.modelData.icon : ""
                                     sourceSize.width: 144
                                     sourceSize.height: 144
+                                    asynchronous: true
                                     visible: status === Image.Ready }
                                 Text { anchors.centerIn: parent
                                     color: Theme.text
