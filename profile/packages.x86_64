@@ -225,6 +225,8 @@ lib32-vulkan-intel
 intel-media-driver
 egl-wayland
 # darling-bin     # macOS experimental lane; CLI tools mainly, see docs
+# uxplay          # AUR-only; Settings AirPlay receiver runs it as a
+#                 # user service and fails honestly when absent
 # bottles         # prefer Flatpak route above
 
 # --- Official-repo additions: update/snapshot lanes -------------------------
