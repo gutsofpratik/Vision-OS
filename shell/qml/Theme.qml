@@ -139,15 +139,20 @@ QtObject {
     // same Clear<->Tinted slider (fixed alphas made Tinted panels
     // carry Clear cards). At Clear (0.2): dark 0.12 / light 0.22,
     // unchanged; hover stays one step firmer.
+    // Increase Contrast flattens cards like Reduce Transparency:
+    // glass goes solid under it, so a translucent white card would
+    // vanish on the solid light panel (was RT-only).
     readonly property color card: light
-        ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.05)
+        ? (reduceTransparency || increaseContrast
+                              ? Qt.rgba(0, 0, 0, 0.05)
                               : Qt.rgba(1, 1, 1, 0.18 + glassAlpha * 0.20))
-        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.10
+        : Qt.rgba(1, 1, 1, reduceTransparency || increaseContrast ? 0.10
                                               : 0.08 + glassAlpha * 0.20)
     readonly property color cardHover: light
-        ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.09)
+        ? (reduceTransparency || increaseContrast
+                              ? Qt.rgba(0, 0, 0, 0.09)
                               : Qt.rgba(1, 1, 1, 0.40 + glassAlpha * 0.40))
-        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.16
+        : Qt.rgba(1, 1, 1, reduceTransparency || increaseContrast ? 0.16
                                               : 0.14 + glassAlpha * 0.30)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))

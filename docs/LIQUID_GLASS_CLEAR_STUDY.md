@@ -122,3 +122,11 @@ shell now claims glass-active-overlay.txt in publishGlassRects
 effect trusts the whitelisted marker only for right-anchored
 320-440px top geometry, mtime-cached. Each overlay now gets its
 own Clear preset + per-card rects. VM/video verdict owed.
+Batch Dec 19 (next): Increase Contrast completeness. It solidified
+glass/glassStrong but shell cards and glass-ui body/sidebar/content/
+capsule/grouped/segmented tokens stayed translucent, so light-mode
+cards vanished on the solid panel and app bodies ghosted. Every
+RT-solid token is now IC-solid too, shell + glass-ui. Lock clock
+refraction ghost was fixed pink (light) / blue (dark) and the date
+ink blue-charcoal -- both neutral now; Dock graphite wash neutral.
+Material holds no colour anywhere. VM/video verdict owed.

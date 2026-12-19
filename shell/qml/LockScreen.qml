@@ -426,7 +426,7 @@ Window {
                    Accessible.name: text
                    horizontalAlignment: Text.AlignHCenter
                    color: win.reduceTransparency ? win.ink
-                        : win.light ? Qt.rgba(0.07,0.09,0.16,0.78)
+                        : win.light ? Qt.rgba(0.10,0.10,0.10,0.78) // neutral ink
                                     : Qt.rgba(1,1,1,0.88)
                    style: Text.Outline
                    styleColor: win.light ? Qt.rgba(1,1,1,0.65) : Qt.rgba(1,1,1,0.35)
@@ -441,8 +441,11 @@ Window {
                    Accessible.ignored: true // refraction ghost
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
-                   color: win.light ? Qt.rgba(0.85,0.45,0.55,0.22)
-                                    : Qt.rgba(0.35,0.65,1,0.28)
+                   // Neutral displaced copy: fixed pink/blue ghosts
+                   // tinted the glass its own colour; Clear material
+                   // takes colour only from the wallpaper behind it.
+                   color: win.light ? Qt.rgba(0,0,0,0.16)
+                                    : Qt.rgba(1,1,1,0.20)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Bold" ? Font.Bold
                         : win.clockAppearance === "Thin" ? Font.Light

@@ -849,7 +849,7 @@ Window {
                             color: win.folderColour === "Accent"
                                 ? Qt.rgba(Theme.accent.r, Theme.accent.g,
                                           Theme.accent.b, 0.35)
-                                : Qt.rgba(0.45, 0.45, 0.48, 0.45) }
+                                : Qt.rgba(0.46, 0.46, 0.46, 0.45) } // neutral graphite
                         // Full state: full-trash icon when the theme
                         // ships one (see stackIconFull), count badge
                         // always -- empty vs full is never ambiguous.
