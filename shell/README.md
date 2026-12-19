@@ -281,3 +281,18 @@ warnings (Dock 3 + Launcher accessibleName are pre-existing classes),
 consumer harness 126 checks, shell build + 6 s offscreen smoke
 clean. Not compositor-proven: real screen-reader traversal on Arch
 still owed, as for the rest of the shell.
+
+Menu-row Accessible (Dec 19, 2026): menu-bar titles and status
+items gained Accessible names/press in an earlier chunk, but
+the dropdown rows themselves — and submenu rows — were still
+mouse/keyboard only, so a screen-reader user could open a menu
+and not read or run anything in it. Rows are now Accessible
+MenuItems: name is the label, checkable/checked mirror the
+checkmark, the description carries Unavailable / Has submenu /
+the row detail / Highlighted, and Accessible press runs the
+same activate() as click (submenu opens, enabled row runs,
+disabled row inert); separators stay role-less. No Tab stops:
+the bar takes keyboard only while a menu is open and
+arrows/type-ahead own it then, as before. Not
+compositor-proven: real screen-reader traversal on Arch still
+owed, as for the rest of the shell.
