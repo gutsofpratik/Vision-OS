@@ -162,3 +162,17 @@ odd-size data pad, RF64/RIFX, corrupt page/chunk fixtures.
 Still missing: FLAC-in-Ogg and Speex comments, tag editing,
 title/artist/album still filename/folder except the playing track,
 mini player.
+
+Mini player + playback speed (Dec 19, 2026, app-depth chunk):
+Mini Player (toolbar / player-bar button / Ctrl+Shift+M, Esc or
+expand returns to the exact previous size) shrinks the same window
+to artwork + transport — library, queue and selection untouched,
+queue/lyrics panels close on entry and stay out. Playback speed
+gets a real control: a 1× button in the player bar opens a
+checkmarked ladder (0.5/0.75/1/1.25/1.5/2×, src/playbackrate.h);
+the backend snaps any value (stored settings, MPRIS Rate) onto the
+ladder, persists it, and reapplies it on every track start.
+Harness: tests/run-playbackrate-test.sh (26 checks). Still
+missing: tag editing, title/artist/album tags for library rows,
+FLAC-in-Ogg/Speex comments; mini player is same-window (no
+always-on-top claim on Wayland).
