@@ -2,12 +2,13 @@
 # Build on Arch:  cd packaging/glass-disks && makepkg -f   (glass-ui first)
 pkgname=glass-disks
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Vision OS Disks: Mounted filesystems and their real sizes"
 arch=('x86_64')
 url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
-depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+# udisksctl/gio mount+eject, lsblk/eject/umount (util-linux), smartctl health
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'udisks2' 'glib2' 'util-linux' 'smartmontools')
 makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
