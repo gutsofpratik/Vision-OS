@@ -135,6 +135,14 @@ public:
     Q_INVOKABLE void copyPaths(const QStringList& paths, bool cut);
     Q_INVOKABLE bool pasteHere();
     Q_INVOKABLE QVariantMap infoMap(int row) const;
+    // Sharing & Permissions: toggle one mode bit (who owner/group/
+    // everyone, kind read/write/execute) via chmod, preserving all
+    // other bits incl. setuid/setgid/sticky. Refused for symlinks
+    // (chmod would hit the target) and items the user does not own
+    // (unless root); the exact OS error is emitted otherwise.
+    // infoMap carries owner/group/mode/symbolic + per-class bits.
+    Q_INVOKABLE bool setPermissionForRow(int row, const QString& who,
+                                         const QString& kind, bool on);
     Q_INVOKABLE QString previewText(const QString& path) const;
     Q_INVOKABLE QString selectionSummary(const QVariantList& rows) const;
     Q_INVOKABLE QStringList pathParts() const; // alternating label,path
