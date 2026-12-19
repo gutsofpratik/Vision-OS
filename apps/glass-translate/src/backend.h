@@ -17,6 +17,10 @@ class QProcess;
 // Listen speaks the source or the translation through the system
 // speech tool (spd-say / espeak-ng / espeak, src/speech.*); with no
 // tool installed it says so instead of faking a speaking state.
+// Image OCR reads text from a still image through the system
+// tesseract (src/ocr.*) into the source pane; a missing tool,
+// missing language data, or a text-free image is stated, and the
+// typed text is never wiped by a failed read. No network anywhere.
 class TranslateBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Translator) // not "Translate": QtQuick already has a Translate transform type
@@ -31,6 +35,9 @@ class TranslateBackend : public QObject {
     Q_PROPERTY(bool speaking READ speaking NOTIFY speechChanged)
     // Which pane is speaking: "source", "target", or "".
     Q_PROPERTY(QString speakingSide READ speakingSide NOTIFY speechChanged)
+    // True when the system OCR tool (tesseract) is installed.
+    Q_PROPERTY(bool ocrAvailable READ ocrAvailable NOTIFY ocrChanged)
+    Q_PROPERTY(bool ocrBusy READ ocrBusy NOTIFY ocrChanged)
 public:
     explicit TranslateBackend(QObject* parent = nullptr);
     ~TranslateBackend() override;
@@ -86,6 +93,19 @@ public:
     Q_INVOKABLE bool speak(const QString& text, const QString& lang,
                            const QString& side);
     Q_INVOKABLE void stopSpeaking();
+    bool ocrAvailable() const;
+    bool ocrBusy() const;
+    // Read text from a still image (plain path or file:// URL,
+    // as the file dialog and drag-and-drop hand over) in `lang`
+    // ("en"/"hi"/"mr"), replacing any read already running.
+    // Asynchronous: ocrFinished(text, lang) fires with the
+    // cleaned text on success; every failure sets error and
+    // fires nothing, leaving the source pane untouched.
+    // Returns false when the read cannot even start (missing
+    // file, unsupported format, no OCR tool installed).
+    Q_INVOKABLE bool recognizeImage(const QString& pathOrUrl,
+                                    const QString& lang);
+    Q_INVOKABLE void cancelOcr();
     // Dev-only: true when GLASS_DEMO_SEED is set, so screenshot QA
     // seeds a representative example instead of an empty window.
     Q_INVOKABLE bool screenshotDemo() const { return !qgetenv("GLASS_DEMO_SEED").isEmpty(); }
@@ -93,6 +113,9 @@ public:
 signals:
     void changed();
     void speechChanged();
+    void ocrChanged();
+    // Image text read successfully, in `lang` ("en"/"hi"/"mr").
+    void ocrFinished(const QString& text, const QString& lang);
 private:
     void save() const;
     // Kill the current speech process, if any. `tellTool` also
@@ -107,4 +130,5 @@ private:
     QString m_speechTool;       // executable path of m_speech
     QString m_speakingSide;
     bool m_speechStopping = false; // our kill, not a tool failure
+    QProcess* m_ocr = nullptr;
 };
