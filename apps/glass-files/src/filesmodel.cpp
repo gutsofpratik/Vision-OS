@@ -1,6 +1,7 @@
 #include "filesmodel.h"
 #include "grouping.h"
 #include "openwith.h"
+#include "permissions.h"
 #include "savedsearch.h"
 #include <QClipboard>
 #include <QMimeDatabase>
@@ -28,6 +29,8 @@
 #include <cstring>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+#include <grp.h>
+#include <pwd.h>
 #include <unistd.h>
 
 static const char* kTagXattr = "user.glass.tags";
@@ -1079,6 +1082,54 @@ QVariantMap FilesModel::infoMap(int row) const {
     m[QStringLiteral("where")] = fi.absolutePath();
     m[QStringLiteral("readable")] = fi.isReadable();
     m[QStringLiteral("writable")] = fi.isWritable();
+    // Sharing & Permissions facts from a fresh stat (QFileInfo may
+    // cache): owner/group names, mode, per-class bits, editability.
+    {
+        struct stat st {};
+        const QByteArray raw = QFile::encodeName(fi.absoluteFilePath());
+        const bool ok = ::lstat(raw.constData(), &st) == 0;
+        const int mode = ok ? int(st.st_mode & 07777) : 0;
+        m[QStringLiteral("isSymlink")] = fi.isSymLink();
+        m[QStringLiteral("permMode")] =
+            ok ? FilePermissions::octal(mode) : QStringLiteral("—");
+        m[QStringLiteral("permSymbolic")] =
+            ok ? FilePermissions::symbolic(mode) : QStringLiteral("—");
+        QString owner = fi.owner(), group = fi.group();
+        if (ok && owner.isEmpty())
+            if (passwd* pw = ::getpwuid(st.st_uid))
+                owner = QString::fromLocal8Bit(pw->pw_name);
+        if (ok && group.isEmpty())
+            if (group* gr = ::getgrgid(st.st_gid))
+                group = QString::fromLocal8Bit(gr->gr_name);
+        if (ok && owner.isEmpty()) owner = QString::number(st.st_uid);
+        if (ok && group.isEmpty()) group = QString::number(st.st_gid);
+        m[QStringLiteral("owner")] = owner;
+        m[QStringLiteral("group")] = group;
+        const bool mine = ok && (st.st_uid == ::getuid()
+                                 || ::getuid() == 0);
+        m[QStringLiteral("canEditPermissions")] =
+            ok && mine && !fi.isSymLink();
+        m[QStringLiteral("permEditWhy")] =
+            !ok ? tr("Could not read this item's permissions.")
+            : fi.isSymLink()
+                ? tr("Permissions belong to the item this alias points to.")
+            : !mine ? tr("Only %1 can change these permissions.").arg(owner)
+                    : QString();
+        for (const QString& who : {QStringLiteral("owner"),
+                                   QStringLiteral("group"),
+                                   QStringLiteral("everyone")}) {
+            const QString cap = who.left(1).toUpper() + who.mid(1);
+            m[QStringLiteral("perm") + cap + QStringLiteral("Read")] =
+                FilePermissions::has(mode, who, QStringLiteral("read"));
+            m[QStringLiteral("perm") + cap + QStringLiteral("Write")] =
+                FilePermissions::has(mode, who, QStringLiteral("write"));
+            m[QStringLiteral("perm") + cap + QStringLiteral("Execute")] =
+                FilePermissions::has(mode, who,
+                                     QStringLiteral("execute"));
+            m[QStringLiteral("perm") + cap + QStringLiteral("Label")] =
+                FilePermissions::accessLabel(mode, who);
+        }
+    }
     m[QStringLiteral("hidden")] = fi.fileName().startsWith(QLatin1Char('.'));
     if (fi.isDir()) {
         const int n = int(QDir(fi.absoluteFilePath()).entryList(
@@ -1091,6 +1142,63 @@ QVariantMap FilesModel::infoMap(int row) const {
             defaultAppName(fi.absoluteFilePath());
     }
     return m;
+}
+bool FilesModel::setPermissionForRow(int row, const QString& who,
+                                     const QString& kind, bool on) {
+    if (row < 0 || row >= m_entries.size()) {
+        emit error(tr("That item is no longer in this folder."));
+        return false;
+    }
+    const QFileInfo fi = m_entries.at(row);
+    const QString path = fi.absoluteFilePath();
+    if (fi.isSymLink()) {
+        emit error(tr("“%1” is an alias — change permissions on the "
+                      "item it points to.").arg(fi.fileName()));
+        return false;
+    }
+    struct stat st {};
+    const QByteArray raw = QFile::encodeName(path);
+    if (::lstat(raw.constData(), &st) != 0) {
+        emit error(tr("Could not read permissions for %1: %2")
+                       .arg(fi.fileName(),
+                            QString::fromLocal8Bit(std::strerror(errno))));
+        return false;
+    }
+    if (st.st_uid != ::getuid() && ::getuid() != 0) {
+        emit error(tr("Only the owner can change permissions for %1.")
+                       .arg(fi.fileName()));
+        return false;
+    }
+    const int before = int(st.st_mode & 07777);
+    const int after = FilePermissions::withBit(before, who, kind, on);
+    if (after == before) {
+        emit error(tr("Unknown permission: %1 / %2.").arg(who, kind));
+        return false;
+    }
+    if (::chmod(raw.constData(), mode_t(after)) != 0) {
+        emit error(tr("Could not change permissions for %1: %2")
+                       .arg(fi.fileName(),
+                            QString::fromLocal8Bit(std::strerror(errno))));
+        return false;
+    }
+    // Verify, don't trust: re-stat and compare the bit that moved.
+    struct stat check {};
+    if (::lstat(raw.constData(), &check) != 0
+            || int(check.st_mode & 07777) != after) {
+        emit error(tr("Permissions for %1 did not change as asked "
+                      "(now %2).")
+                       .arg(fi.fileName(),
+                            FilePermissions::octal(
+                                int(check.st_mode & 07777))));
+        reload();
+        return false;
+    }
+    emit notice(tr("%1: %2 %3 %4 (%5).")
+                    .arg(fi.fileName(), who, kind,
+                         on ? tr("on") : tr("off"),
+                         FilePermissions::octal(after)));
+    reload();
+    return true;
 }
 QString FilesModel::previewText(const QString& path) const {
     QFile f(path);
