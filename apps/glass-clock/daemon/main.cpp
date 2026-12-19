@@ -176,6 +176,12 @@ public:
                           m_nextWhat);
         else
             s += QStringLiteral("; no upcoming alarm");
+        if (const QDateTime remindAt = nextBedtimeReminder(
+                m_sleep, QDateTime::currentDateTime());
+            remindAt.isValid())
+            s += QStringLiteral("; bedtime reminder %1")
+                     .arg(remindAt.toString(
+                         QStringLiteral("yyyy-MM-dd HH:mm")));
         if (m_rtcProgrammedFor.isValid())
             s += QStringLiteral("; wake-from-suspend programmed for %1 via %2")
                      .arg(m_rtcProgrammedFor.toString(
@@ -313,6 +319,7 @@ private:
         }
         m_snooze = loadJsonObject(snoozePath());
         m_settings = loadAlarmSettings();
+        m_sleep = loadSleepSchedule();
         watchPaths();
         logLine(QStringLiteral("reload (%1): %2 alarm(s), %3 enabled, file %4")
                     .arg(why).arg(m_alarms.size()).arg(enabledCount())
@@ -400,6 +407,20 @@ private:
                 if (a.days == QStringLiteral("never")) spentOneTime << a.id;
             }
         }
+        // --- bedtime reminder (Sleep Schedule) ---
+        // Once per night, lead minutes before bedtime, notification
+        // only. The fired-key ledger is the same one alarms use, so
+        // a daemon restart inside the window never repeats it.
+        if (const QDateTime bed = bedtimeReminderDue(m_sleep, now);
+            bed.isValid()) {
+            const QString key = occurrenceKey(
+                QStringLiteral("bedtime"), bed);
+            if (!m_fired.contains(key)) {
+                m_fired << key;
+                stateDirty = true;
+                notifyBedtime(bed);
+            }
+        }
         for (const QString& id : spentOneTime) disableAlarm(id);
         if (stateDirty || startup) saveState();
         m_firstRun = false;
@@ -425,8 +446,15 @@ private:
             m_nextWhat = QStringLiteral("snoozed alarm");
         }
         qint64 ms = 60000; // idle re-check
+        // The bedtime reminder arms the timer too, but never the
+        // RTC: waking the machine to say "go to bed" is backwards.
+        if (const QDateTime remindAt = nextBedtimeReminder(m_sleep, now);
+            remindAt.isValid())
+            ms = qMin(ms, qBound<qint64>(50, now.msecsTo(remindAt),
+                                         qint64(30000)));
         if (m_nextAt.isValid()) {
-            ms = qBound<qint64>(50, now.msecsTo(m_nextAt), qint64(30000));
+            ms = qMin(ms, qBound<qint64>(50, now.msecsTo(m_nextAt),
+                                         qint64(30000)));
             logLine(QStringLiteral("next alarm %1 (%2)")
                         .arg(m_nextAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
                              m_nextWhat));
@@ -491,8 +519,22 @@ private:
         notify(QString(), summary, body, false);
     }
 
+    // Bedtime reminder: normal urgency, expires at bedtime, no
+    // sound -- a nudge, not an alarm.
+    void notifyBedtime(const QDateTime& bedtime) {
+        const QString summary = QStringLiteral("Bedtime soon");
+        const QString body = QStringLiteral(
+            "Bedtime is %1. Wake Up %2.")
+            .arg(bedtime.toString(QStringLiteral("HH:mm")),
+                 m_sleep.wakeTime.toString(QStringLiteral("HH:mm")));
+        logLine(QStringLiteral("bedtime reminder notification: %1 (%2)")
+                    .arg(summary, body));
+        notify(QString(), summary, body, false, false);
+    }
+
     void notify(const QString& alarmId, const QString& summary,
-                const QString& body, bool snoozeAction) {
+                const QString& body, bool snoozeAction,
+                bool critical = true) {
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (!bus.isConnected()) {
             logLine(QStringLiteral(
@@ -506,7 +548,8 @@ private:
             QStringLiteral("org.freedesktop.Notifications"),
             QStringLiteral("Notify"));
         QVariantMap hints;
-        hints[QStringLiteral("urgency")] = QVariant::fromValue<uchar>(2); // critical
+        hints[QStringLiteral("urgency")] =
+            QVariant::fromValue<uchar>(critical ? 2 : 1);
         hints[QStringLiteral("category")] = QStringLiteral("alarm");
         hints[QStringLiteral("desktop-entry")] = QStringLiteral("org.glassos.Clock");
         QStringList actions{QStringLiteral("dismiss"), QStringLiteral("Dismiss")};
@@ -516,7 +559,10 @@ private:
         msg << QStringLiteral("Clock") << uint(0)
             << QStringLiteral("org.glassos.Clock") << summary << body
             << actions
-            << hints << int(0); // 0 = never expire; an alarm waits for the user
+            << hints
+            << int(critical ? 0 : bedtimeReminderLeadMinutes() * 60000);
+            // 0 = never expire; an alarm waits for the user. The
+            // bedtime nudge expires instead of lingering.
         auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this,
                 [this, watcher, alarmId, summary](QDBusPendingCallWatcher* w) {
@@ -828,6 +874,7 @@ private:
     QJsonArray m_missed;
     QStringList m_missedDismissed;
     AlarmSettings m_settings;
+    SleepSchedule m_sleep;
     QProcess* m_ringProc = nullptr;
     QDateTime m_ringUntil;
     SoundPlayerCommand m_ringCommand;
@@ -928,6 +975,22 @@ int main(int argc, char* argv[]) {
                                                  : qPrintable(soundFile));
         std::printf("wakeFromSuspend: %s\n",
                     settings.wakeFromSuspend ? "on" : "off");
+        const SleepSchedule sleep = loadSleepSchedule();
+        const QDateTime remindAt = nextBedtimeReminder(sleep, now);
+        std::printf("sleep: enabled=%d bedtime=%s wake=%s days=%s "
+                    "reminder=%d nextReminder=%s\n",
+                    int(sleep.enabled),
+                    qPrintable(sleep.bedtime.toString(
+                        QStringLiteral("HH:mm"))),
+                    qPrintable(sleep.wakeTime.toString(
+                        QStringLiteral("HH:mm"))),
+                    qPrintable(sleep.days.isEmpty()
+                                   ? QStringLiteral("daily")
+                                   : sleep.days),
+                    int(sleep.reminder),
+                    qPrintable(remindAt.isValid()
+                                   ? remindAt.toString(Qt::ISODate)
+                                   : QStringLiteral("-")));
         const QString wakePath = QString::fromLocal8Bit(
                                      qgetenv("GLASS_ALARMD_WAKEALARM"))
                                      .isEmpty()
