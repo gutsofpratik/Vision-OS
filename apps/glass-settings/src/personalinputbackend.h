@@ -197,8 +197,18 @@
 //     Accounts sheet and then syncs; Mail has no IMAP transport
 //     yet and the row says so. Changing an existing Calendar
 //     identity is refused here (Calendar detaches synced events
-//     safely when it does it). Contacts/Reminders/Notes have no
-//     sync backend in their apps and stay labelled pending.
+//     safely when it does it). Reminders writes that same
+//     Calendar account: Glass Calendar syncs VTODO with VEVENT,
+//     so reminders sync there (Glass Reminders does not read
+//     them yet and the row says so). Contacts/Notes write a
+//     vdirsyncer pair (CardDAV / CalDAV VJOURNAL) into
+//     ~/.config/vdirsyncer/config plus an hourly user timer;
+//     the password is fetched from the system keyring with
+//     secret-tool (never collected here), first-run collection
+//     discovery is the user's `vdirsyncer discover`, and the
+//     synced folder is not read by Glass Contacts/Notes yet --
+//     rows and status say all of that. Missing vdirsyncer or
+//     secret-tool fails honestly, nothing is written.
 //   Shared clipboard / phone     -> KDE Connect per-device plugin
 //     notifications / Handoff      switches in
 //     ~/.config/kdeconnect/<device>/config [Plugins]
@@ -267,6 +277,43 @@
 //     kdeconnect-cli --ping-msg. No kdeconnect-cli = enabling
 //     fails honestly; no reachable phone = the run sends
 //     nothing.
+//   Live captions                -> a user service
+//     (glass-live-captions) recording the default sink's
+//     monitor in ~6s chunks with parec, transcribing on-device
+//     with whisper-cli + a ggml model (the shell dictation
+//     convention) and showing each chunk as a replacing
+//     notification. Missing whisper-cli/model/parec/pactl/
+//     notify-send fails honestly; captions lag by a chunk and
+//     the row says so.
+//   Head pointer                 -> eviacam (head-tracking
+//     pointer) autostart entry + immediate launch; absent
+//     eviacam or no camera (/dev/video*) fails honestly.
+//   AutoFill credit cards        -> the browser's own switch:
+//     Firefox extensions.formautofill.creditCards.enabled in
+//     each profile's user.js and Chromium/Chrome
+//     autofill.credit_card_enabled in Preferences. No browser
+//     profile found fails honestly; applies at next browser
+//     start (Chromium rewrites Preferences on exit). Passkeys
+//     still have no consumer and stay labelled pending.
+//   Backup exclude folders       -> read-only detection: only
+//     folders on their own Btrfs subvolume are left out of a
+//     snapper root snapshot; the row lists the subvolume
+//     mountpoints /proc/mounts actually reports.
+//   Diagnostics & usage data     -> a weekly user timer
+//     (glass-diagnostics) writing a local report (system,
+//     failed units, recent journal errors, disk/memory) into
+//     Documents/Vision Diagnostics for the user to review or
+//     share by hand. Nothing is uploaded; no sender exists
+//     and the row says so.
+//   Family location sharing      -> a 15-minute user timer
+//     (glass-family-location) asking GeoClue
+//     (geoclue-where-am-i) for a fix and writing it to
+//     /var/lib/vision/family/<user>/location.json (directory
+//     created once via pkexec, file world-readable) so other
+//     local accounts on this computer can read it. No cloud
+//     family service exists and the row says so; turning it
+//     off deletes the shared file. Purchase/subscription
+//     sharing still have no backend and stay pending.
 //   Accessibility Shortcut       -> how the shell panel is
 //     actually opened (Search "Open Accessibility Shortcuts",
 //     plus the menu-bar icon when that Menu Bar row is on);
@@ -471,6 +518,21 @@ class PersonalInputBackend : public QObject {
                READ headphoneAccommodations NOTIFY changed)
     Q_PROPERTY(bool screenTimeShare READ screenTimeShare
                NOTIFY changed)
+    // Pending-reduction pass (see header): live captions
+    // service, eviacam head pointer, browser credit-card
+    // AutoFill, backup subvolume detection, local diagnostics
+    // report timer, family location file for local accounts.
+    Q_PROPERTY(bool liveCaptions READ liveCaptions
+               NOTIFY changed)
+    Q_PROPERTY(bool headPointer READ headPointer NOTIFY changed)
+    Q_PROPERTY(bool autofillCards READ autofillCards
+               NOTIFY changed)
+    Q_PROPERTY(QString backupExcludeFolders
+               READ backupExcludeFolders NOTIFY changed)
+    Q_PROPERTY(bool diagnosticsReport READ diagnosticsReport
+               NOTIFY changed)
+    Q_PROPERTY(bool familyLocationSharing
+               READ familyLocationSharing NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -593,6 +655,16 @@ public:
         return m_headphoneAccommodations;
     }
     bool screenTimeShare() const { return m_screenTimeShare; }
+    bool liveCaptions() const { return m_liveCaptions; }
+    bool headPointer() const { return m_headPointer; }
+    bool autofillCards() const { return m_autofillCards; }
+    QString backupExcludeFolders() const {
+        return m_backupExcludeFolders;
+    }
+    bool diagnosticsReport() const { return m_diagnosticsReport; }
+    bool familyLocationSharing() const {
+        return m_familyLocationSharing;
+    }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -727,7 +799,9 @@ public:
     Q_INVOKABLE void addInternetAccount(const QString& provider,
                                         const QString& email,
                                         const QString& server,
-                                        bool mail, bool calendars);
+                                        bool mail, bool calendars,
+                                        bool contacts, bool reminders,
+                                        bool notes);
     // Copy a proof-of-purchase file into ~/Documents/Vision
     // Care/, confirmed by re-reading the folder.
     Q_INVOKABLE void addProofOfPurchase(const QString& path);
@@ -741,6 +815,11 @@ public:
     Q_INVOKABLE void setAirplayRequirePin(bool on);
     Q_INVOKABLE void setHeadphoneAccommodations(bool on);
     Q_INVOKABLE void setScreenTimeShare(bool on);
+    Q_INVOKABLE void setLiveCaptions(bool on);
+    Q_INVOKABLE void setHeadPointer(bool on);
+    Q_INVOKABLE void setAutofillCards(bool on);
+    Q_INVOKABLE void setDiagnosticsReport(bool on);
+    Q_INVOKABLE void setFamilyLocationSharing(bool on);
 signals:
     void changed();
 private:
@@ -807,6 +886,10 @@ private:
     bool m_airplayRequirePin = false;
     bool m_headphoneAccommodations = false;
     bool m_screenTimeShare = false;
+    bool m_liveCaptions = false, m_headPointer = false;
+    bool m_autofillCards = false, m_diagnosticsReport = false;
+    bool m_familyLocationSharing = false;
+    QString m_backupExcludeFolders;
     // Rewrite the glass-airplay unit from the current
     // allow/PIN members; false + error text on write failure.
     bool writeAirplayUnit(QString& error);
