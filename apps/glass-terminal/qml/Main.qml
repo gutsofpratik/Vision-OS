@@ -99,7 +99,7 @@ GlassWindow {
         { id: "glass-light", name: qsTr("Glass Light"), bg: "#ffffff", fg: "#1c1c20",
           muted: "#6b6b73", accent: "#0a5cff", selection: "#bcd7ff" },
         { id: "paper", name: qsTr("Paper"), bg: "#f7f3ea", fg: "#3b3428",
-          muted: "#8a7f6a", accent: "#b45309", selection: "#eadfc6" },
+          muted: "#6f6350", accent: "#b45309", selection: "#eadfc6" },
         { id: "forest", name: qsTr("Forest"), bg: "#0e1a14", fg: "#d9f2e2",
           muted: "#7fae90", accent: "#46b96a", selection: "#1f4630" } ]
     // Reference default: dark navy content under either titlebar.
@@ -806,16 +806,18 @@ GlassWindow {
                    text: win.statusText
                    color: win.profileLight ? "#0a5cff" : "#bcd2ff"
                    font.family: Theme.font; font.pixelSize: Theme.subhead
-                   elide: Text.ElideMiddle; width: Math.min(implicitWidth, 260)
+                   elide: Text.ElideMiddle
+                   width: Math.min(implicitWidth, win.width < 780 ? 140 : 260)
                    anchors.verticalCenter: parent.verticalCenter }
             Text { visible: win.statusText.length === 0
                             && (win.revision, win.lastExit() >= 0)
                    text: (win.revision, qsTr("exit %1").arg(win.lastExit()))
                    color: (win.revision, win.lastExit() === 0)
-                       ? "#46b96a" : "#ff7a72"
+                       ? (win.profileLight ? "#1a7f37" : "#46b96a")
+                       : (win.profileLight ? "#c92a2a" : "#ff7a72")
                    font.family: Theme.monoFont; font.pixelSize: Theme.subhead
                    anchors.verticalCenter: parent.verticalCenter }
-            Text { visible: win.statusText.length === 0
+            Text { visible: win.statusText.length === 0 && win.width >= 780
                             && (win.revision, win.tab && win.tab.cwd.length > 0)
                    text: (win.revision, win.tab) ? win.tab.cwd : ""
                    color: win.capsuleMuted
@@ -869,7 +871,10 @@ GlassWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: (win.revision,
                                             tabPill.modelData.panes[0].alive)
-                                           ? "#46b96a" : Qt.rgba(1, 1, 1, 0.4) }
+                                           ? "#46b96a"
+                                           : (win.profileLight
+                                              ? Qt.rgba(0, 0, 0, 0.35)
+                                              : Qt.rgba(1, 1, 1, 0.4)) }
                         Text { id: tabLabel; anchors.left: parent.left
                                anchors.leftMargin: 20
                                anchors.verticalCenter: parent.verticalCenter
@@ -883,7 +888,8 @@ GlassWindow {
                                font.weight: tabPill.index === win.current
                                    ? Font.DemiBold : Font.Normal
                                elide: Text.ElideRight
-                               width: Math.min(implicitWidth, 130) }
+                               width: Math.min(implicitWidth,
+                                                win.width < 780 ? 76 : 130) }
                         Rectangle { anchors.right: parent.right
                                     anchors.rightMargin: 3
                                     anchors.verticalCenter: parent.verticalCenter
@@ -988,18 +994,21 @@ GlassWindow {
                 border.color: win.panelHairline; border.width: 1
         Keys.onEscapePressed: { win.profileOpen = false
                                 win.focusActive() }
+        Flickable { anchors.fill: parent; anchors.margins: 16
+                    clip: true; contentWidth: width
+                    contentHeight: profileCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
         Column { id: profileCol
-                 anchors.top: parent.top; anchors.topMargin: 16
-                 anchors.left: parent.left; anchors.leftMargin: 16
-                 anchors.right: parent.right; anchors.rightMargin: 16
+                 width: parent.width
                  spacing: 12
             Row { width: parent.width
-                Text { text: qsTr("Profiles"); color: win.panelText
+                Text { id: profTitle; text: qsTr("Profiles"); color: win.panelText
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
-                Item { width: parent.width - 150; height: 1 }
-                GlassButton { label: qsTr("Done"); primary: true
+                Item { width: Math.max(0, parent.width
+                        - profTitle.implicitWidth - doneBtn.width); height: 1 }
+                GlassButton { id: doneBtn; label: qsTr("Done"); primary: true
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: { win.profileOpen = false
                                  win.focusActive() } } }
@@ -1191,7 +1200,7 @@ GlassWindow {
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: win.panelMuted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35
-                   text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place, and CJK/emoji take two cells. Mouse reporting (SGR, urxvt and X10 encodings; Shift-drag still selects), bracketed paste and a multi-line paste warning are built in. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } }
+                   text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place, and CJK/emoji take two cells. Mouse reporting (SGR, urxvt and X10 encodings; Shift-drag still selects), bracketed paste and a multi-line paste warning are built in. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } } }
     }
 
     // ---- Find: floating glass capsule under the hover capsule ----

@@ -875,7 +875,10 @@ GlassWindow {
                           { label: qsTr("All Photos"), value: "all" }]
                 value: win.browseMode
                 onChanged: v => win.browseMode = v }
-            SearchPill { id: searchPill; visible: !win.current; width: 250
+            // Shrinks at minimum window width: segmented + search +
+            // actions otherwise overflow the toolbar's left edge.
+            SearchPill { id: searchPill; visible: !win.current
+                width: Math.min(250, Math.max(140, toolbar.width - 470))
                 anchors.verticalCenter: parent.verticalCenter
                 onTextChanged: win.query = text }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
@@ -904,7 +907,7 @@ GlassWindow {
                           visible: !!win.current
                           active: win.panel === "edit"
                           onClicked: win.panel = win.panel === "edit" ? "" : "edit" }
-                IconBtn { kind: "share"; label: qsTr("Show in Folder")
+                IconBtn { kind: "folder"; label: qsTr("Show in Folder")
                           visible: !!win.current
                           onClicked: Photos.revealInFolder(win.current) }
                 IconBtn { kind: "refresh"; label: qsTr("Refresh")
@@ -932,7 +935,7 @@ GlassWindow {
                            font.family: Theme.font; font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold
                            leftPadding: 10; bottomPadding: 4 }
-                    SideRow { label: qsTr("Favorites"); iconKind: "heart"
+                    SideRow { label: qsTr("Favourites"); iconKind: "heart"
                               count: Photos.favourites.length
                               active: win.section === "favourites"
                               onClicked: win.setSection("favourites", "favourites") }
@@ -1076,7 +1079,7 @@ GlassWindow {
                         clip: true
                         title: win.section === "library" ? qsTr("Library")
                              : win.section === "collections" ? qsTr("Collections")
-                             : win.section === "favourites" ? qsTr("Favorites")
+                             : win.section === "favourites" ? qsTr("Favourites")
                              : win.section === "recent" ? qsTr("Recently Saved")
                              : win.section === "imports" ? qsTr("Imports")
                              : win.section === "screenshots" ? qsTr("Screenshots")
@@ -1232,8 +1235,8 @@ GlassWindow {
                         || (win.section === "map"
                             && win.placeKey.length === 0
                             && Photos.places.length === 0))
-                    icon: win.section === "map" ? "globe"
-                        : win.section === "videos" ? "play" : "trash"
+                    icon: win.section === "map" ? "map"
+                        : win.section === "videos" ? "video" : "trash"
                     title: win.section === "map" ? qsTr("No places yet")
                          : win.section === "videos" ? qsTr("No videos")
                          : qsTr("Recently Deleted")
@@ -1339,7 +1342,7 @@ GlassWindow {
                              && !(win.section === "people"
                                   && win.personId.length === 0)
                     EmptyState {
-                        icon: Photos.album === "favourites" ? "star"
+                        icon: Photos.album === "favourites" ? "heart"
                               : win.section === "people" ? "users"
                               : "gallery"
                         title: Photos.album === "favourites"
@@ -1410,7 +1413,7 @@ GlassWindow {
                         Column { width: parent.width; spacing: 14
                             visible: Photos.duplicatesState !== "scanning"
                                      && Photos.duplicateGroups.length === 0
-                            EmptyState { icon: "copy"
+                            EmptyState { icon: "duplicates"
                                 title: Photos.duplicatesState === "done"
                                        ? qsTr("No exact duplicates")
                                        : qsTr("Find exact duplicates")
@@ -1575,11 +1578,18 @@ GlassWindow {
                                                 Keys.onReturnPressed: placeArea.clicked(null)
                                                 Keys.onEnterPressed: placeArea.clicked(null)
                                                 Keys.onSpacePressed: placeArea.clicked(null)
-                                        Image { anchors.fill: parent
+                                        Image { id: placeImg
+                                            anchors.fill: parent
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                             source: placeCard.modelData.cover
                                                 ? "file://" + placeCard.modelData.cover : "" }
+                                        Icon { anchors.centerIn: parent
+                                            kind: "map"
+                                            visible: !placeCard.modelData.cover
+                                                || placeImg.status === Image.Error
+                                            width: 34; height: 34
+                                            stroke: Theme.muted }
                                         MouseArea { id: placeArea
                                             anchors.fill: parent
                                             hoverEnabled: true
@@ -1767,6 +1777,10 @@ GlassWindow {
                                 anchors.fill: parent
                                 Text { id: groupTitle
                                        anchors.left: parent.left
+                                       width: Math.min(implicitWidth,
+                                           parent.width
+                                           - groupCount.implicitWidth - 10)
+                                       elide: Text.ElideRight
                                        anchors.bottom: parent.bottom
                                        anchors.bottomMargin: 10
                                        text: rowItem.modelData.header
@@ -1774,7 +1788,8 @@ GlassWindow {
                                        font.pixelSize: win.browseMode === "years"
                                                        ? Theme.title1 : Theme.title2
                                        font.weight: Font.DemiBold }
-                                Text { anchors.left: groupTitle.right
+                                Text { id: groupCount
+                                       anchors.left: groupTitle.right
                                        anchors.leftMargin: 10
                                        anchors.baseline: groupTitle.baseline
                                        text: qsTr("%1 photos").arg(rowItem.modelData.count)
@@ -1799,12 +1814,21 @@ GlassWindow {
                                         radius: 8; clip: true
                                         color: Theme.capsule
                                         Image {
+                                            id: tileImg
                                             anchors.fill: parent
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                             sourceSize.width: 640
                                             source: "file://" + tile.modelData.item.path
                                         }
+                                        // A file that vanished or
+                                        // won't decode reads as a
+                                        // broken tile, not a blank.
+                                        Icon { anchors.centerIn: parent
+                                            kind: "image"
+                                            visible: tileImg.status === Image.Error
+                                            width: 28; height: 28
+                                            stroke: Theme.muted }
                                         Rectangle {
                                             anchors.fill: parent
                                             opacity: tileArea.containsMouse ? 1 : 0
@@ -1955,6 +1979,11 @@ GlassWindow {
                                     : stage.height - 48
                             }
                         }
+                        EmptyState { anchors.centerIn: parent
+                            visible: stageImg.status === Image.Error
+                            icon: "warning"
+                            title: qsTr("Couldn't open this photo")
+                            detail: qsTr("The file may have moved, or Photos can't decode it. It has not been changed.") }
                         GlassGroup { anchors.left: parent.left
                             anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
@@ -2187,13 +2216,20 @@ GlassWindow {
                                         id: personChip
                                         required property var modelData
                                         height: 26; radius: 13
-                                        width: chipName.implicitWidth + 40
+                                        // Cap at panel width: a long
+                                        // name elides, never overflows.
+                                        width: Math.min(
+                                            chipName.implicitWidth + 40,
+                                            panelCol.width)
                                         color: Theme.capsule
                                         border.width: 1
                                         border.color: Theme.hairline
                                         Text { id: chipName
                                                anchors.left: parent.left
                                                anchors.leftMargin: 11
+                                               anchors.right: parent.right
+                                               anchors.rightMargin: 29
+                                               elide: Text.ElideRight
                                                anchors.verticalCenter:
                                                    parent.verticalCenter
                                                text: personChip.modelData.name

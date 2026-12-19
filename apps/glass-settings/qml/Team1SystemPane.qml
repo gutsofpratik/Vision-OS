@@ -903,6 +903,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                                         ? Backend.soundSinks
                                         : Backend.soundSources).length === 0
                                 width: parent.width; leftPadding: 14
+                                rightPadding: 14; wrapMode: Text.WordWrap
                                 topPadding: 14; bottomPadding: 14
                                 text: qsTr("No devices found — see error below.")
                                 color: Theme.muted; font.family: Theme.font
@@ -973,6 +974,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                 Column { id: usersCol; width: parent.width
                     Text { visible: Backend.userAccounts.length === 0
                         width: parent.width; leftPadding: 14
+                        rightPadding: 14; wrapMode: Text.WordWrap
                         topPadding: 14; bottomPadding: 14
                         text: Backend.usersBusy
                             ? qsTr("Reading accounts…")
@@ -1516,6 +1518,7 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
         property alias text: pfInput.text
         spacing: 12
         Text { text: pf.label; color: Theme.text; width: 118
+               elide: Text.ElideRight
                horizontalAlignment: Text.AlignRight
                anchors.verticalCenter: parent.verticalCenter
                font.family: Theme.font

@@ -221,7 +221,7 @@ GlassWindow {
             GlassIconButton { icon: "copy"; label: qsTr("Copy to Clipboard")
                               enabled: Shot.lastFile.length > 0
                               onClicked: win.copyCurrent() }
-            GlassIconButton { icon: "download"; label: qsTr("Save Annotated Copy")
+            GlassIconButton { icon: "save"; label: qsTr("Save Annotated Copy")
                               enabled: Shot.lastFile.length > 0
                                        && win.strokes.length > 0
                               onClicked: win.saveAnnotated(false) } }
@@ -308,8 +308,14 @@ GlassWindow {
                         property: "opacity"; from: 0.35; to: 1
                         duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             EmptyState { anchors.centerIn: parent; visible: !Shot.lastFile
-                         icon: "expand"; title: qsTr("Nothing captured yet")
+                         icon: "screenshot"; title: qsTr("Nothing captured yet")
                          detail: qsTr("Choose a mode and Capture, open an existing image, or pick a recent capture below.") }
+            EmptyState { anchors.centerIn: parent
+                         visible: Shot.lastFile.length > 0
+                                  && shotImg.status === Image.Error
+                         icon: "warning"
+                         title: qsTr("Couldn't open this image")
+                         detail: qsTr("The file may have moved, or Screenshot can't decode it. Nothing was changed.") }
             Rectangle { anchors.centerIn: parent; width: 92; height: 92
                         radius: 46; visible: Shot.busy && win.countdown > 0
                         color: Theme.panelColor
@@ -721,7 +727,7 @@ GlassWindow {
                     drop.accept()
                 }
                 Rectangle {
-                    anchors.fill: parent; radius: 14
+                    anchors.fill: parent; radius: Theme.radiusCard
                     visible: parent.containsDrag
                     color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                    Theme.accent.b, 0.14)
@@ -909,10 +915,15 @@ GlassWindow {
                                     duration: Theme.reduceMotion
                                               ? 0 : Theme.pressMs
                                     easing.type: Easing.OutCubic } }
-                        Image { anchors.fill: parent; anchors.margins: 1
+                        Image { id: recentImg
+                                anchors.fill: parent; anchors.margins: 1
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 source: "file://" + recent.modelData.path }
+                        GlassIcon { anchors.centerIn: parent
+                                visible: recentImg.status === Image.Error
+                                name: "image"; width: 22; height: 22
+                                color: Theme.muted }
                         MouseArea { id: recentArea; anchors.fill: parent
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton
@@ -995,8 +1006,11 @@ GlassWindow {
     FolderDialog { id: customFolderDialog
         title: qsTr("Choose a folder for screenshots")
         onAccepted: Shot.setCustomSaveFolder(selectedFolder) }
-    GlassPopover { id: optionsPopover; panelWidth: 308; panelHeight: 368
-        Column { width: parent.width; spacing: 4
+    // Height from content: a custom save folder adds a location
+    // row, and the old fixed 368 clipped the note under it.
+    GlassPopover { id: optionsPopover; panelWidth: 308
+        panelHeight: optionsCol.implicitHeight + 28
+        Column { id: optionsCol; width: parent.width; spacing: 4
             Text { text: qsTr("Save to"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold }

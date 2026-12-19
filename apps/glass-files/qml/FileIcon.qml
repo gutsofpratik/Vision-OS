@@ -86,7 +86,12 @@ Item {
                 radius: parent.width * 0.06 }
             Rectangle { anchors.left: parent.left; anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                height: parent.height * 0.34; color: root.band
+                // Floor of 10px: at list size (20-24px) a 34% band
+                // is 6-8px and the white kind glyph (8px floor)
+                // spilled onto the white page above it.
+                height: Math.max(parent.height * 0.34,
+                                 Math.min(10, parent.height * 0.55))
+                color: root.band
                 radius: parent.width * 0.08
                 Rectangle { anchors.top: parent.top; anchors.left: parent.left
                     anchors.right: parent.right; height: parent.height * 0.55
@@ -106,6 +111,6 @@ Item {
                 visible: root.kindIcon.length === 0 && root.width >= 40
                 text: root.glyph; color: "white"; font.weight: Font.DemiBold
                 font.family: Theme.font
-                font.pixelSize: Math.max(8, root.width * 0.24) } }
+                font.pixelSize: Math.max(8, root.width * 0.21) } }
     }
 }

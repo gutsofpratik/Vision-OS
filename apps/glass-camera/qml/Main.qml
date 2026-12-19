@@ -123,6 +123,14 @@ GlassWindow {
     function cancelCountdown() {
         countdownTimer.stop(); win.countdown = 0
     }
+    // Horizontal shift keeping a centred stage control clear of the
+    // 300px settings panel (right margin 20, 12px breathing): without
+    // it the panel covers the capsule's right end even at full width.
+    function stageShift(itemWidth) {
+        return win.panelOpen
+            ? Math.min(0, win.width - 332 - (win.width / 2 + itemWidth / 2))
+            : 0
+    }
     function stepViewing(dir) {
         var list = Camera.recentPhotos
         if (!win.viewing || list.length === 0) return
@@ -265,7 +273,8 @@ GlassWindow {
             GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
                         name: "camera"; width: 48; height: 48
                         color: Qt.rgba(1, 1, 1, 0.55) }
-            Text { anchors.horizontalCenter: parent.horizontalCenter
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   horizontalAlignment: Text.AlignHCenter
                    text: !win.device ? qsTr("No camera detected")
                          : !win.device.capture
                            ? qsTr("This device cannot capture")
@@ -332,6 +341,10 @@ GlassWindow {
                     anchors.top: parent.top
                     anchors.topMargin: Theme.toolbarHeight + 12
                     anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.horizontalCenterOffset: win.stageShift(width)
+                    Behavior on anchors.horizontalCenterOffset {
+                        NumberAnimation { duration: Theme.springMs
+                                          easing.type: Easing.OutCubic } }
                     width: capRow.implicitWidth + 28; height: 30; radius: Theme.radiusButton
                     color: Theme.panelColor
                     border.color: Theme.hairline; border.width: 1
@@ -373,6 +386,10 @@ GlassWindow {
                     anchors.top: parent.top
                     anchors.topMargin: Theme.toolbarHeight + 12
                     anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.horizontalCenterOffset: win.stageShift(width)
+                    Behavior on anchors.horizontalCenterOffset {
+                        NumberAnimation { duration: Theme.springMs
+                                          easing.type: Easing.OutCubic } }
                     width: recRow.implicitWidth + 28; height: 30
                     radius: Theme.radiusButton; color: Theme.panelColor
                     border.color: Theme.hairline; border.width: 1
@@ -507,7 +524,11 @@ GlassWindow {
     // ---- recent filmstrip, floating over the stage --------------------
     Flickable { visible: Camera.recentPhotos.length > 0
                 anchors.left: parent.left; anchors.leftMargin: 20
-                anchors.right: parent.right; anchors.rightMargin: 20
+                anchors.right: parent.right
+                anchors.rightMargin: win.panelOpen ? 332 : 20
+                Behavior on anchors.rightMargin {
+                    NumberAnimation { duration: Theme.springMs
+                                      easing.type: Easing.OutCubic } }
                 anchors.bottom: controlCapsule.top; anchors.bottomMargin: 14
                 height: 58; clip: true; z: 5
                 contentWidth: recentRow.implicitWidth
@@ -541,13 +562,18 @@ GlassWindow {
                            ? 1.04 : 1
                     Behavior on scale { NumberAnimation {
                         duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
-                    Image { anchors.fill: parent
+                    Image { id: recentImg; anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true; cache: false
                             sourceSize.width: 192
                             visible: recentCard.modelData.kind !== "video"
                             source: recentCard.modelData.kind === "video"
                                 ? "" : "file://" + recentCard.modelData.path }
+                    GlassIcon { anchors.centerIn: parent; name: "image"
+                           width: 20; height: 20
+                           color: Qt.rgba(1, 1, 1, 0.55)
+                           visible: recentCard.modelData.kind !== "video"
+                                    && recentImg.status === Image.Error }
                     Column { anchors.centerIn: parent; spacing: 2
                            visible: recentCard.modelData.kind === "video"
                         GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
@@ -579,6 +605,10 @@ GlassWindow {
     Rectangle {
         id: controlCapsule
         anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: win.stageShift(width)
+        Behavior on anchors.horizontalCenterOffset {
+            NumberAnimation { duration: Theme.springMs
+                              easing.type: Easing.OutCubic } }
         anchors.bottom: parent.bottom; anchors.bottomMargin: 20
         width: Math.min(560, parent.width - 40); height: 76
         radius: 38; z: 10
@@ -621,7 +651,7 @@ GlassWindow {
                         Accessible.onPressAction:
                             if (Camera.recentPhotos.length > 0)
                                 win.viewing = Camera.recentPhotos[0]
-                Image { anchors.fill: parent
+                Image { id: lastImg; anchors.fill: parent
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true; cache: false
                         visible: Camera.recentPhotos.length > 0
@@ -637,6 +667,12 @@ GlassWindow {
                             width: 22; height: 22
                             color: Qt.rgba(1, 1, 1, 0.72)
                             visible: Camera.recentPhotos.length === 0 }
+                GlassIcon { anchors.centerIn: parent; name: "image"
+                            width: 22; height: 22
+                            color: Qt.rgba(1, 1, 1, 0.72)
+                            visible: Camera.recentPhotos.length > 0
+                                     && Camera.recentPhotos[0].kind !== "video"
+                                     && lastImg.status === Image.Error }
                 MouseArea { id: lastArea; anchors.fill: parent
                             hoverEnabled: true
                             enabled: Camera.recentPhotos.length > 0
@@ -732,7 +768,7 @@ GlassWindow {
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
                 GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                    GlassIconButton { icon: "eye"; label: qsTr("Composition grid")
+                    GlassIconButton { icon: "grid"; label: qsTr("Composition grid")
                                       selected: win.showGrid
                                       onClicked: win.showGrid = !win.showGrid } } }
         }
@@ -819,7 +855,7 @@ GlassWindow {
                                    anchors.left: parent.left
                                    anchors.leftMargin: 38
                                    anchors.right: parent.right
-                                   wrapMode: Text.Wrap
+                                   wrapMode: Text.WrapAnywhere
                                    text: devItem.modelData.error
                                        ? devItem.modelData.error
                                        : qsTr("%1 · %2 · %3\n%4")
@@ -920,7 +956,9 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                     Item { width: parent.width; height: 30
-                        Text { text: qsTr("Mirror photo"); color: Theme.text
+                        Text { text: qsTr("Mirror photo")
+                               width: parent.width - Theme.toggleW - 8
+                               elide: Text.ElideRight; color: Theme.text
                                font.family: Theme.font
                                font.pixelSize: Theme.callout
                                anchors.left: parent.left
@@ -930,12 +968,14 @@ GlassWindow {
                                       anchors.verticalCenter: parent.verticalCenter
                                       onToggled: v => win.mirror = v } }
                     Item { width: parent.width; height: 34
-                        Text { text: qsTr("Format"); color: Theme.text
+                        Text { id: formatLabel; text: qsTr("Format")
+                               width: parent.width - saveFormatSeg.width - 8
+                               elide: Text.ElideRight; color: Theme.text
                                font.family: Theme.font
                                font.pixelSize: Theme.callout
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
-                        GlassSegmented { equalWidths: false
+                        GlassSegmented { id: saveFormatSeg; equalWidths: false
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: "JPEG", value: "jpg" },
@@ -943,12 +983,14 @@ GlassWindow {
                             value: win.saveFormat
                             onChanged: v => win.saveFormat = v } }
                     Item { width: parent.width; height: 34
-                        Text { text: qsTr("Burst"); color: Theme.text
+                        Text { text: qsTr("Burst")
+                               width: parent.width - burstSeg.width - 8
+                               elide: Text.ElideRight; color: Theme.text
                                font.family: Theme.font
                                font.pixelSize: Theme.callout
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
-                        GlassSegmented { equalWidths: false
+                        GlassSegmented { id: burstSeg; equalWidths: false
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: qsTr("Off"), value: "1" },
@@ -959,13 +1001,16 @@ GlassWindow {
                             onChanged: v => win.burstCount = parseInt(v) } }
                     Item { width: parent.width; height: 34
                         Text { text: qsTr("Burst Interval")
+                               width: parent.width - burstIntervalSeg.width - 8
+                               elide: Text.ElideRight
                                color: win.burstCount > 1 ? Theme.text
                                                          : Theme.disabledText
                                font.family: Theme.font
                                font.pixelSize: Theme.callout
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
-                        GlassSegmented { equalWidths: false
+                        GlassSegmented { id: burstIntervalSeg
+                            equalWidths: false
                             enabled: win.burstCount > 1
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
@@ -980,12 +1025,14 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                     Item { width: parent.width; height: 34
-                        Text { text: qsTr("Effect"); color: Theme.text
+                        Text { text: qsTr("Effect")
+                               width: parent.width - effectSeg.width - 8
+                               elide: Text.ElideRight; color: Theme.text
                                font.family: Theme.font
                                font.pixelSize: Theme.callout
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
-                        GlassSegmented { equalWidths: false
+                        GlassSegmented { id: effectSeg; equalWidths: false
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: qsTr("None"), value: "" },
@@ -1101,7 +1148,7 @@ GlassWindow {
             Item { width: parent.width
                    height: parent.height - 54
                            - (win.viewingVideo ? 58 : 0)
-                Image { anchors.fill: parent
+                Image { id: viewerImage; anchors.fill: parent
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true; cache: false
                         visible: win.viewing
@@ -1115,6 +1162,24 @@ GlassWindow {
                                 && win.viewing.kind !== "video"
                                 ? Camera.fileUrl(win.viewing.path)
                                 : "" }
+                Column { anchors.centerIn: parent; spacing: 10
+                         width: Math.min(420, parent.width - 40)
+                         visible: win.viewing
+                                  && win.viewing.kind !== "video"
+                                  && viewerImage.status !== Image.Ready
+                    GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
+                           name: "image"; width: 40; height: 40
+                           color: Qt.rgba(1, 1, 1, 0.55)
+                           visible: viewerImage.status === Image.Error }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           horizontalAlignment: Text.AlignHCenter
+                           text: viewerImage.status === Image.Error
+                               ? qsTr("This photo could not be opened. It may have been moved or deleted.")
+                               : qsTr("Loading…")
+                           color: Qt.rgba(1, 1, 1, 0.78)
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           lineHeight: 1.35 } }
                 VideoOutput { id: viewerVideo
                               anchors.fill: parent
                               visible: win.viewingVideo
@@ -1166,7 +1231,7 @@ GlassWindow {
             Row { width: parent.width; spacing: 8
                   height: win.viewingVideo ? 44 : 0
                   visible: win.viewingVideo
-                GlassIconButton { icon: viewerPlayer.playbackState
+                GlassIconButton { id: playBtn; icon: viewerPlayer.playbackState
                                         === MediaPlayer.PlayingState
                                         ? "pause" : "play"
                                   label: viewerPlayer.playbackState
@@ -1175,21 +1240,25 @@ GlassWindow {
                                   anchors.verticalCenter:
                                       parent.verticalCenter
                                   onClicked: win.toggleViewerPlayback() }
-                GlassButton { label: qsTr("-10s")
+                GlassButton { id: backBtn; label: qsTr("-10s")
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: win.skipViewer(-10000) }
-                GlassButton { label: qsTr("+10s")
+                GlassButton { id: fwdBtn; label: qsTr("+10s")
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: win.skipViewer(10000) }
-                Text { text: Camera.formatPlaybackTime(
+                Text { id: elapsedText; text: Camera.formatPlaybackTime(
                                  viewerPlayer.position)
                        color: "white"; font.family: Theme.monoFont
                        font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 GlassSlider { id: viewerSeek
-                              width: Math.max(80, parent.width - 560)
+                              width: Math.max(80, parent.width - playBtn.width
+                                  - backBtn.width - fwdBtn.width
+                                  - elapsedText.width - remainText.width
+                                  - muteBtn.width - loopBtn.width
+                                  - rateBtn.width - 64)
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               from: 0
@@ -1205,7 +1274,7 @@ GlassWindow {
                                           Math.round(v),
                                           viewerPlayer.duration)
                               } }
-                Text { text: viewerPlayer.duration > 0
+                Text { id: remainText; text: viewerPlayer.duration > 0
                            ? "-" + Camera.formatPlaybackTime(
                                  viewerPlayer.duration
                                  - viewerPlayer.position)
@@ -1214,7 +1283,7 @@ GlassWindow {
                        font.family: Theme.monoFont
                        font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
-                GlassIconButton { icon: win.viewerMuted
+                GlassIconButton { id: muteBtn; icon: win.viewerMuted
                                         ? "mute" : "sound"
                                   label: win.viewerMuted
                                          ? qsTr("Unmute")
@@ -1223,14 +1292,14 @@ GlassWindow {
                                       parent.verticalCenter
                                   onClicked: win.viewerMuted
                                              = !win.viewerMuted }
-                GlassIconButton { icon: "repeat"
+                GlassIconButton { id: loopBtn; icon: "repeat"
                                   label: qsTr("Loop")
                                   selected: win.viewerLoop
                                   anchors.verticalCenter:
                                       parent.verticalCenter
                                   onClicked: win.viewerLoop
                                              = !win.viewerLoop }
-                GlassButton { label: win.viewerRate + "\u00d7"
+                GlassButton { id: rateBtn; label: win.viewerRate + "\u00d7"
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: win.viewerRate =

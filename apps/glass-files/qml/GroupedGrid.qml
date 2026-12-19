@@ -16,7 +16,7 @@ Item {
     id: root
     required property var view
     property int itemWidth: 104
-    property int itemHeight: 112
+    property int itemHeight: 116
     property int cellSpacing: 8
     property int thumbHeight: 56
     property int iconSize: 52

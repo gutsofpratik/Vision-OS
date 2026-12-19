@@ -173,6 +173,9 @@ GlassWindow {
     property bool dateFieldsOpen: false
     property int ctxHighlight: 0
     readonly property color calRed: "#ff3b30"
+    // #ff3b30 as 11-13px text is ~3.3:1 on light glass; text uses
+    // the deeper light / brighter dark red, fills keep calRed.
+    readonly property color calRedText: Theme.dark ? "#ff6961" : "#d70015"
     property string selected: Calendar.today
     property int year: parseInt(Calendar.today.substring(0, 4))
     property int month: parseInt(Calendar.today.substring(5, 7))
@@ -412,10 +415,18 @@ GlassWindow {
                     if (ks < e && s < ke) { lanes++; if (k < j) lane++ }
                 }
                 out.push({ ev: timed[j], col: c, start: s, end: e,
-                           lane: lane, lanes: Math.min(lanes, 3) })
+                           lane: Math.min(lane, 2),
+                           lanes: Math.min(lanes, 3) })
             }
         }
         return out
+    }
+    // Month cell: pills that fit above the "+n more" line. At the
+    // minimum window height a cell fits 2 pills OR 1 pill + the
+    // overflow line; showing 2 + a clipped "+n more" hid the count.
+    function monthPillsShown(total, cellH) {
+        var maxPills = cellH > 108 ? 3 : 2
+        return total > maxPills ? maxPills - 1 : total
     }
     function timelineDates() {
         if (win.viewMode !== "week") return [win.selected]
@@ -1000,7 +1011,7 @@ GlassWindow {
     }
     component MiniMonth: Column {
         id: mini
-        width: 196; spacing: 6
+        width: parent ? Math.min(196, parent.width) : 196; spacing: 6
         // One Tab stop for the whole month (42 day cells would bury
         // Tab order); arrows move the selected day, Return opens it.
         objectName: "localFocus"
@@ -1018,7 +1029,7 @@ GlassWindow {
                 implicitWidth: 24; implicitHeight: 22
                 anchors.verticalCenter: parent.verticalCenter
                 onClicked: win.shiftMonth(-1) }
-            Text { width: parent.width - 48; height: 22
+            Text { width: parent.width - 48; height: 22; elide: Text.ElideRight
                    horizontalAlignment: Text.AlignHCenter
                    verticalAlignment: Text.AlignVCenter
                    text: Calendar.monthLabel(win.year, win.month)
@@ -1075,9 +1086,13 @@ GlassWindow {
         opacity: win.sidebarMode === "hidden" ? 0 : 1
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
         // --- Invitations switch state ---
-        Column { visible: win.sidebarMode === "invitations"
+        Flickable { visible: win.sidebarMode === "invitations"
             anchors.top: parent.top; anchors.left: parent.left
-            anchors.right: parent.right; anchors.margins: 12; spacing: 12
+            anchors.right: parent.right; anchors.margins: 12
+            anchors.bottom: sidebarMini.top; anchors.bottomMargin: 10
+            clip: true; contentHeight: invCol.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+        Column { id: invCol; width: parent.width; spacing: 12
             Rectangle { width: parent.width; height: Theme.segmentedH
                 radius: Theme.radiusCapsule
                 color: Theme.capsule; border.color: Theme.hairline; border.width: 1
@@ -1287,11 +1302,15 @@ GlassWindow {
                               onClicked: Calendar.syncNow() }
                 GlassButton { label: qsTr("Accounts…")
                               onClicked: win.openAccount() } }
-        }
+        } }
         // --- Calendars switch state ---
-        Column { visible: win.sidebarMode === "calendars"
+        Flickable { visible: win.sidebarMode === "calendars"
             anchors.top: parent.top; anchors.left: parent.left
-            anchors.right: parent.right; anchors.margins: 12; spacing: 10
+            anchors.right: parent.right; anchors.margins: 12
+            anchors.bottom: sidebarMini.top; anchors.bottomMargin: 10
+            clip: true; contentHeight: calCol.implicitHeight
+            boundsBehavior: Flickable.StopAtBounds
+        Column { id: calCol; width: parent.width; spacing: 10
             Item { id: onMyVisionHead; width: parent.width; height: 24
                 objectName: "localFocus"; activeFocusOnTab: true
                 Keys.onSpacePressed: win.onMyMacOpen = !win.onMyMacOpen
@@ -1326,7 +1345,7 @@ GlassWindow {
             Column { width: parent.width; spacing: 2
                      visible: win.onMyMacOpen
                 CheckRow { label: qsTr("Calendar"); checkColor: "#0a84ff"
-                           labelColor: win.calRed; selected: true
+                           labelColor: win.calRedText; selected: true
                            checked: win.showCalendar
                            onToggled: win.showCalendar = !win.showCalendar }
                 // Event colours keep their show/hide, compactly.
@@ -1449,9 +1468,9 @@ GlassWindow {
                                          ? qsTr("Accounts…")
                                          : qsTr("Add Account…")
                                   onClicked: win.openAccount() } } }
-        }
+        } }
         // Mini-month pinned to the sidebar bottom in both switch states.
-        Column { visible: win.sidebarMode !== "hidden"
+        Column { id: sidebarMini; visible: win.sidebarMode !== "hidden"
             anchors.bottom: parent.bottom; anchors.left: parent.left
             anchors.right: parent.right; anchors.margins: 12; spacing: 10
             Rectangle { width: parent.width; height: 1; color: Theme.separator }
@@ -1540,7 +1559,7 @@ GlassWindow {
                         Column { id: ym; required property int index
                             width: (parent.width - 54) / 4; spacing: 4
                             Text { text: Calendar.monthLabel(win.year, ym.index + 1).split(" ")[0]
-                                   color: win.calRed; font.family: Theme.font
+                                   color: win.calRedText; font.family: Theme.font
                                    font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
                             Grid { columns: 7; spacing: 0
                                 Repeater { model: Calendar.monthGrid(win.year, ym.index + 1)
@@ -1622,7 +1641,7 @@ GlassWindow {
                                          anchors.right: parent.right; anchors.rightMargin: 5
                                          spacing: 3; clip: true
                                          height: parent.height - 38
-                                    Repeater { model: win.dayEvents(cell.modelData.date, win.rev).slice(0, monthGrid.cellH > 108 ? 3 : 2)
+                                    Repeater { model: win.dayEvents(cell.modelData.date, win.rev).slice(0, win.monthPillsShown(win.dayEvents(cell.modelData.date, win.rev).length, monthGrid.cellH))
                                         Rectangle { id: pill; required property var modelData
                                             width: parent.width; height: 19; radius: Theme.radiusChip
                                             border.width: 1
@@ -1664,10 +1683,10 @@ GlassWindow {
                                                     win.selectDate(cell.modelData.date)
                                                     win.openEdit(pill.modelData) } } } }
                                     Text { visible: win.dayEvents(cell.modelData.date, win.rev).length
-                                                    > (monthGrid.cellH > 108 ? 3 : 2)
+                                                    > win.monthPillsShown(win.dayEvents(cell.modelData.date, win.rev).length, monthGrid.cellH)
                                            text: qsTr("+%1 more").arg(
                                                win.dayEvents(cell.modelData.date, win.rev).length
-                                               - (monthGrid.cellH > 108 ? 3 : 2))
+                                               - win.monthPillsShown(win.dayEvents(cell.modelData.date, win.rev).length, monthGrid.cellH))
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.subhead } }
                                 MouseArea { id: cellArea; anchors.fill: parent; z: -1
@@ -1701,6 +1720,10 @@ GlassWindow {
                                 width: timeline.colW; height: 44
                                 Column { anchors.centerIn: parent; spacing: 1
                                     Text { anchors.horizontalCenter: parent.horizontalCenter
+                                           width: Math.min(implicitWidth,
+                                                           timeline.colW - 4)
+                                           elide: Text.ElideRight
+                                           horizontalAlignment: Text.AlignHCenter
                                            text: dh.modelData.weekdayName
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.subhead
@@ -1777,7 +1800,22 @@ GlassWindow {
                                                 hoverEnabled: true
                                                 onClicked: win.openEdit(adPill.modelData) } } } }
                                 Rectangle { anchors.left: parent.left; width: 1
-                                            height: parent.height; color: Theme.hairline } } } }
+                                            height: parent.height; color: Theme.hairline }
+                                Text { anchors.right: parent.right
+                                       anchors.rightMargin: 6
+                                       anchors.bottom: parent.bottom
+                                       anchors.bottomMargin: 1
+                                       visible: win.dayEvents(ad.modelData, win.rev)
+                                           .filter(function(e) { return !e.time
+                                               || e.isMultiDay }).length > 3
+                                       text: qsTr("+%1").arg(
+                                           win.dayEvents(ad.modelData, win.rev)
+                                           .filter(function(e) { return !e.time
+                                               || e.isMultiDay }).length - 3)
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.caption
+                                       font.weight: Font.DemiBold } } } }
                     Rectangle { width: parent.width; height: 1; color: Theme.separator }
                     Flickable { id: tlScroll; width: parent.width
                                 height: parent.height
@@ -1935,7 +1973,10 @@ GlassWindow {
                               width: parent.width
                               onClicked: win.openNew(win.selected, "") }
                 Flickable { width: parent.width
-                            height: parent.height - 380; clip: true
+                            // Mini-month 176 + separator + header +
+                            // button + spacing = ~310 above the list.
+                            height: Math.max(80, parent.height - 310)
+                            clip: true
                             contentHeight: agendaCol.implicitHeight
                             boundsBehavior: Flickable.DragAndOvershootBounds
                             flickDeceleration: 2200
@@ -2518,7 +2559,7 @@ GlassWindow {
                                 Column { width: parent.width - 54; spacing: 1
                                     Text { text: qsTr("Time"); color: Theme.text
                                         font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                    Text { text: win.fmt12(evStart.text); color: win.calRed
+                                    Text { text: win.fmt12(evStart.text); color: win.calRedText
                                         font.family: Theme.font; font.pixelSize: Theme.callout } }
                                 GlassToggle { on: win.remTimeOn
                                     onToggled: value => { win.remTimeOn = value; win.editorAllDay = !value } } }
@@ -2629,10 +2670,13 @@ GlassWindow {
                                 win.editingTzid)
                             if (id.length > 0) win.inspectorOpen = false } } }
                 Row { width: parent.width; spacing: 8
-                    GlassButton { label: qsTr("Cancel")
+                    GlassButton { id: insCancelBtn; label: qsTr("Cancel")
                         onClicked: win.inspectorOpen = false }
-                    Item { width: parent.width - 210; height: 1 }
-                    GlassButton { label: win.editorType === "reminder" ? qsTr("Add Reminder")
+                    Item { width: Math.max(8, parent.width
+                               - insCancelBtn.width - insSaveBtn.width - 16)
+                           height: 1 }
+                    GlassButton { id: insSaveBtn
+                        label: win.editorType === "reminder" ? qsTr("Add Reminder")
                                       : (win.editingId.length > 0 ? qsTr("Save") : qsTr("Add Event"))
                         primary: true; onClicked: win.saveInspector() } }
                 Text { visible: Calendar.error.length > 0; text: Calendar.error

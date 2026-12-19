@@ -487,8 +487,9 @@ GlassWindow {
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold
                                            anchors.verticalCenter: parent.verticalCenter }
-                                    Item { width: parent.width - fromTitle.width
-                                                  - fromActions.width - 16
+                                    Item { width: Math.max(0, parent.width
+                                                  - fromTitle.width
+                                                  - fromActions.width - 16)
                                            height: 1 }
                                     GlassGroup { id: fromActions
                                         GlassIconButton {
@@ -560,8 +561,9 @@ GlassWindow {
                                 // (stored forms only), when the
                                 // source is Hindi/Marathi.
                                 Text { width: parent.width; elide: Text.ElideRight
-                                       visible: win.sourceRoman.length > 0
-                                                && win.fromLang !== "en"
+                                       height: 18
+                                       opacity: win.sourceRoman.length > 0
+                                                && win.fromLang !== "en" ? 1 : 0
                                        text: win.sourceRoman; color: Theme.accent
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.italic: true }
@@ -645,8 +647,9 @@ GlassWindow {
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold
                                            anchors.verticalCenter: parent.verticalCenter }
-                                    Item { width: parent.width - toTitle.width
-                                                  - toActions.width - 16
+                                    Item { width: Math.max(0, parent.width
+                                                  - toTitle.width
+                                                  - toActions.width - 16)
                                            height: 1 }
                                     GlassGroup { id: toActions
                                         GlassIconButton {
@@ -716,7 +719,9 @@ GlassWindow {
                                            color: Theme.muted; font.family: Theme.font; font.pixelSize: 20
                                            lineHeight: 1.3 } }
                                 Text { width: parent.width; elide: Text.ElideRight
-                                       visible: win.roman.length > 0 && win.toLang !== "en"
+                                       height: 18
+                                       opacity: win.roman.length > 0
+                                                && win.toLang !== "en" ? 1 : 0
                                        text: win.roman; color: Theme.accent
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.italic: true }

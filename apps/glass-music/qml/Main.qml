@@ -114,6 +114,20 @@ GlassWindow {
     readonly property var composersCache: win.facetsList("composers")
     readonly property var recentAlbums: win.recentAlbumsList()
     readonly property color musicRed: Theme.dark ? "#fa2d48" : "#d7002e"
+    // Theme.danger / accent as small text miss 4.5:1 on light.
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
+    readonly property color accentText: Theme.dark
+        ? Qt.lighter(Theme.accent, 1.4) : Qt.darker(Theme.accent, 1.4)
+    // Track-table columns drop out as the main area narrows
+    // (queue/lyrics open at minimum width left the title column
+    // 43px wide, artwork covering the text).
+    readonly property real mainWidth: win.width - 248
+        - (win.showLyrics ? 336 : win.showQueue ? 288 : 8)
+    readonly property bool showTrackFormat: win.mainWidth >= 700
+    readonly property bool showTrackTime: win.mainWidth >= 520
+    readonly property int trackFlexSubtract: win.showTrackFormat ? 232
+        : win.showTrackTime ? 164 : 100
 
     readonly property string viewTitle: {
         if (win.view === "home") return qsTr("Home")
@@ -367,26 +381,11 @@ GlassWindow {
         win.selected = list[next].path
     }
 
-    // ---- icons: Phosphor via GlassIcon (kind/stroke/filled API kept) --
-    component Icon: GlassIcon {
-        property string kind: ""
-        property color stroke: Theme.text
-        property bool filled: false
-        // Local kind aliases onto Vision names (Phosphor via GlassIcon);
-        // "mic" here always drew a person (Artists), "note" a music note.
-        name: kind === "mic" || kind === "artist" ? "people"
-            : kind === "person" ? "user"
-            : kind === "volume" ? "sound"
-            : kind === "note" ? "music"
-            : kind === "sliders" ? "control-centre" : kind
-        color: stroke
-        weight: filled ? "fill" : "bold"
-        width: 18; height: 18
-    }
-
+    // Icons are GlassIcon directly (Vision names); the old local
+    // Icon wrapper only aliased kind/stroke/filled onto it.
     component IconBtn: Rectangle {
         id: btn
-        property string kind: ""
+        property string icon: ""
         property string label: ""
         property bool active: false
         property bool btnEnabled: true
@@ -404,16 +403,17 @@ GlassWindow {
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80
                                               easing.type: Easing.OutCubic } }
         color: btnArea.pressed && btn.btnEnabled ? Theme.selection
-             : btn.active && btn.kind !== "heart" && btn.btnEnabled
+             : btn.active && btn.icon !== "heart" && btn.btnEnabled
                ? Theme.selection
              : (btnArea.containsMouse && btn.btnEnabled ? Theme.hover
                                                         : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        Icon { anchors.centerIn: parent; kind: btn.kind
-               stroke: !btn.btnEnabled ? Theme.disabledText
-                     : btn.active && btn.kind === "heart" ? win.musicRed
-                     : btn.active ? Theme.accent : Theme.text
-               filled: btn.active && btn.kind === "heart" }
+        GlassIcon { anchors.centerIn: parent; name: btn.icon
+               width: 18; height: 18
+               weight: btn.active && btn.icon === "heart" ? "fill" : "bold"
+               color: !btn.btnEnabled ? Theme.disabledText
+                     : btn.active && btn.icon === "heart" ? win.musicRed
+                     : btn.active ? Theme.accent : Theme.text }
         Rectangle {
             visible: opacity > 0.01
             opacity: btnArea.containsMouse && btn.label.length > 0 ? 1 : 0
@@ -440,7 +440,7 @@ GlassWindow {
     component SideRow: Rectangle {
         id: sideRow
         property string label: ""
-        property string iconKind: ""
+        property string icon: ""
         property int count: -1
         property bool active: false
         signal clicked()
@@ -472,10 +472,10 @@ GlassWindow {
              : sideArea.pressed ? Theme.sidebarSelection
              : (sideArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        Icon { anchors.left: parent.left; anchors.leftMargin: 10
+        GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
                anchors.verticalCenter: parent.verticalCenter
-               kind: sideRow.iconKind
-               stroke: sideRow.active ? win.musicRed : Theme.text }
+               name: sideRow.icon; width: 18; height: 18; weight: "bold"
+               color: sideRow.active ? win.musicRed : Theme.text }
         Text { anchors.left: parent.left; anchors.leftMargin: 38
                anchors.right: countText.left; anchors.rightMargin: 6
                anchors.verticalCenter: parent.verticalCenter
@@ -513,8 +513,8 @@ GlassWindow {
                 color: Qt.hsla((win.hueFor(art.seed) + 0.12) % 1, 0.6,
                                Theme.dark ? 0.2 : 0.34, 1) }
         }
-        Icon { anchors.centerIn: parent; kind: "note"
-               stroke: Qt.rgba(1, 1, 1, 0.85)
+        GlassIcon { anchors.centerIn: parent; name: "music"
+               weight: "bold"; color: Qt.rgba(1, 1, 1, 0.85)
                width: Math.max(18, art.width * 0.42)
                height: width }
     }
@@ -623,7 +623,8 @@ GlassWindow {
     // ---- floating sidebar (8px inset, lights inside) -------------------
     GlassSidebar { id: sidebar; visible: !win.mini
         anchors.top: parent.top; anchors.bottom: parent.bottom
-        anchors.left: parent.left; anchors.margins: 8; width: 216; z: 5 }
+        anchors.left: parent.left; anchors.margins: 8
+        width: Theme.sidebarWidth; z: 5 }
     TrafficLights { anchors.left: sidebar.left; anchors.leftMargin: 14
                     anchors.top: sidebar.top; anchors.topMargin: 14; z: 6
                     onCloseClicked: win.close()
@@ -639,11 +640,11 @@ GlassWindow {
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassGroup {
-                IconBtn { kind: "refresh"
+                IconBtn { icon: "refresh"
                     label: Music.scanning ? qsTr("Restart Scan")
                                           : qsTr("Rescan")
                     onClicked: Music.rescan() }
-                IconBtn { kind: "mini"; label: qsTr("Mini Player")
+                IconBtn { icon: "mini"; label: qsTr("Mini Player")
                     onClicked: win.toggleMini() } }
             SearchPill { id: searchPill; width: 210
                 onTextChanged: {
@@ -666,14 +667,14 @@ GlassWindow {
                 Column {
                     id: sideCol
                     width: parent.width - 16; x: 8; y: 48; spacing: 1
-                    SideRow { label: qsTr("Search"); iconKind: "search"
+                    SideRow { label: qsTr("Search"); icon: "search"
                               active: win.view === "songs" && win.query.length > 0
                               onClicked: { win.setView("songs")
                                            searchPill.focusInput() } }
-                    SideRow { label: qsTr("Home"); iconKind: "home"
+                    SideRow { label: qsTr("Home"); icon: "home"
                               active: win.view === "home"
                               onClicked: win.setView("home") }
-                    SideRow { label: qsTr("Radio"); iconKind: "radio"
+                    SideRow { label: qsTr("Radio"); icon: "radio"
                               active: win.view === "radio"
                               onClicked: win.setView("radio") }
                     Item { width: 1; height: 14 }
@@ -681,31 +682,31 @@ GlassWindow {
                            font.family: Theme.font; font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold
                            leftPadding: 10; bottomPadding: 4 }
-                    SideRow { label: qsTr("Recently Added"); iconKind: "clock"
+                    SideRow { label: qsTr("Recently Added"); icon: "clock"
                               active: win.view === "recent"
                               onClicked: win.setView("recent") }
-                    SideRow { label: qsTr("Artists"); iconKind: "artist"
+                    SideRow { label: qsTr("Artists"); icon: "people"
                               count: win.artistsCache.length
                               active: win.view === "artists"
                               onClicked: win.setView("artists") }
-                    SideRow { label: qsTr("Albums"); iconKind: "disc"
+                    SideRow { label: qsTr("Albums"); icon: "disc"
                               count: win.albumsCache.length
                               active: win.view === "albums"
                               onClicked: win.setView("albums") }
-                    SideRow { label: qsTr("Songs"); iconKind: "note"
+                    SideRow { label: qsTr("Songs"); icon: "music"
                               count: Music.tracks.length
                               active: win.view === "songs" && !win.albumFilter && !win.artistFilter
                                       && !win.genreFilter && !win.composerFilter
                               onClicked: win.setView("songs") }
-                    SideRow { label: qsTr("Genres"); iconKind: "tag"
+                    SideRow { label: qsTr("Genres"); icon: "tag"
                               count: win.genresCache.length
                               active: win.view === "genres"
                               onClicked: win.setView("genres") }
-                    SideRow { label: qsTr("Composers"); iconKind: "pen"
+                    SideRow { label: qsTr("Composers"); icon: "pen"
                               count: win.composersCache.length
                               active: win.view === "composers"
                               onClicked: win.setView("composers") }
-                    SideRow { label: qsTr("Favourites"); iconKind: "heart"
+                    SideRow { label: qsTr("Favourites"); icon: "heart"
                               count: Music.favouriteCount
                               active: win.view === "favourites"
                               onClicked: win.setView("favourites") }
@@ -714,7 +715,7 @@ GlassWindow {
                            font.family: Theme.font; font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold
                            leftPadding: 10; bottomPadding: 4 }
-                    SideRow { label: qsTr("Store"); iconKind: "store"
+                    SideRow { label: qsTr("Store"); icon: "store"
                               active: win.view === "store"
                               onClicked: win.setView("store") }
                     Item { width: 1; height: 14 }
@@ -734,7 +735,7 @@ GlassWindow {
                                              newPlaylistSheet.open()
                                              playlistFieldFocus.restart() } } }
                     }
-                    SideRow { label: qsTr("All Playlists"); iconKind: "grid"
+                    SideRow { label: qsTr("All Playlists"); icon: "grid"
                               count: Music.playlists.length
                               active: win.view === "allplaylists"
                               onClicked: win.setView("allplaylists") }
@@ -744,7 +745,7 @@ GlassWindow {
                             id: plRow
                             required property var modelData
                             label: plRow.modelData.name
-                            iconKind: "list"
+                            icon: "list"
                             count: plRow.modelData.paths.length
                             active: win.view === "playlist"
                                     && win.playlistName === plRow.modelData.name
@@ -771,8 +772,8 @@ GlassWindow {
                 anchors.right: parent.right; anchors.rightMargin: 8
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 52
                 height: 28
-                Icon { id: scanIcon; kind: "refresh"
-                    width: 15; height: 15; stroke: Theme.muted
+                GlassIcon { id: scanIcon; name: "refresh"
+                    width: 15; height: 15; color: Theme.muted
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     NumberAnimation on rotation {
@@ -798,7 +799,7 @@ GlassWindow {
                     font.pixelSize: Theme.subhead
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text }
-                IconBtn { id: scanCancel; kind: "x"
+                IconBtn { id: scanCancel; icon: "x"
                     visible: Music.scanning
                     label: qsTr("Cancel Scan"); tipBelow: false
                     anchors.right: parent.right
@@ -811,8 +812,9 @@ GlassWindow {
                 Rectangle { width: 30; height: 30; radius: 15
                     color: Theme.capsule; border.width: 1; border.color: Theme.hairline
                     anchors.verticalCenter: parent.verticalCenter
-                    Icon { anchors.centerIn: parent; kind: "person"
-                           stroke: Theme.muted } }
+                    GlassIcon { anchors.centerIn: parent; name: "user"
+                           width: 18; height: 18; weight: "bold"
+                           color: Theme.muted } }
                 Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
                     Text { text: qsTr("Vision Account"); color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -884,8 +886,8 @@ GlassWindow {
                                     font.weight: Font.DemiBold }
                                 Row { anchors.horizontalCenter: parent.horizontalCenter
                                       spacing: 14
-                                    Icon { kind: "note"; width: 46; height: 46
-                                           stroke: "white"
+                                    GlassIcon { name: "music"; width: 46; height: 46
+                                           color: "white"
                                            anchors.verticalCenter: parent.verticalCenter }
                                     Text { text: qsTr("Music"); color: "white"
                                            font.family: Theme.font; font.pixelSize: 46
@@ -962,6 +964,7 @@ GlassWindow {
                                         color: Theme.muted; font.family: Theme.font
                                         font.pixelSize: Theme.callout } } } } } }
                 EmptyState { anchors.centerIn: parent
+                    width: Math.min(340, mainArea.width - 24)
                     visible: win.view === "radio" || win.view === "store"
                     icon: win.view === "radio" ? "radio" : "store"
                     title: win.view === "radio" ? qsTr("Radio isn't available yet")
@@ -1031,6 +1034,7 @@ GlassWindow {
                                         } else allPlRow.open() } } } } } }
 
                 EmptyState { anchors.centerIn: parent
+                    width: Math.min(340, mainArea.width - 24)
                     visible: win.view === "allplaylists"
                              && Music.playlists.length === 0
                     icon: "list"; title: qsTr("No playlists yet")
@@ -1039,7 +1043,8 @@ GlassWindow {
                     visible: Music.tracks.length === 0 && win.view !== "home"
                              && win.view !== "radio" && win.view !== "store"
                              && win.view !== "allplaylists"
-                    EmptyState { icon: "music"
+                    EmptyState { width: Math.min(340, mainArea.width - 24)
+                        icon: "music"
                         title: Music.scanning
                             ? qsTr("Scanning your Music folder")
                             : Music.libraryLoaded
@@ -1061,6 +1066,7 @@ GlassWindow {
                                                   : Music.rescan() } }
                 EmptyState {
                     anchors.centerIn: parent
+                    width: Math.min(340, mainArea.width - 24)
                     visible: Music.tracks.length > 0
                              && win.view !== "albums" && win.view !== "artists"
                              && win.view !== "genres" && win.view !== "composers"
@@ -1081,6 +1087,7 @@ GlassWindow {
 
                 EmptyState {
                     anchors.centerIn: parent
+                    width: Math.min(340, mainArea.width - 24)
                     visible: Music.tracks.length > 0
                              && ((win.view === "albums" && win.albumsCache.length === 0)
                                  || (win.view === "artists" && win.artistsCache.length === 0)
@@ -1117,20 +1124,20 @@ GlassWindow {
                             anchors.fill: parent
                             anchors.leftMargin: 20; anchors.rightMargin: 20
                             spacing: 12
-                            HeaderCell { width: (parent.width - 232) * 0.47
+                            HeaderCell { width: (parent.width - win.trackFlexSubtract) * 0.47
                                 anchors.verticalCenter: parent.verticalCenter
                                 leftInset: 44
                                 label: qsTr("Title"); sortKeyName: "title" }
-                            HeaderCell { width: (parent.width - 232) * 0.29
+                            HeaderCell { width: (parent.width - win.trackFlexSubtract) * 0.29
                                 anchors.verticalCenter: parent.verticalCenter
                                 label: qsTr("Artist"); sortKeyName: "artist" }
-                            HeaderCell { width: (parent.width - 232) * 0.24
+                            HeaderCell { width: (parent.width - win.trackFlexSubtract) * 0.24
                                 anchors.verticalCenter: parent.verticalCenter
                                 label: qsTr("Album"); sortKeyName: "album" }
-                            HeaderCell { width: 52
+                            HeaderCell { width: 52; visible: win.showTrackTime
                                 anchors.verticalCenter: parent.verticalCenter
                                 label: qsTr("Time") }
-                            HeaderCell { width: 56
+                            HeaderCell { width: 56; visible: win.showTrackFormat
                                 anchors.verticalCenter: parent.verticalCenter
                                 label: qsTr("Format"); sortKeyName: "format" }
                             HeaderCell { width: 64
@@ -1179,7 +1186,9 @@ GlassWindow {
                                         win.selected = modelData.path
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
-                                    color: win.selected === trackRow.modelData.path
+                                    readonly property bool isSelected:
+                                        win.selected === trackRow.modelData.path
+                                    color: trackRow.isSelected
                                            ? (rowArea.pressed
                                               || rowArea.containsMouse
                                               ? Qt.rgba(Theme.accent.r,
@@ -1197,7 +1206,7 @@ GlassWindow {
                                         anchors.rightMargin: 8
                                         spacing: 12
                                         Item {
-                                            width: (parent.width - 232) * 0.47
+                                            width: (parent.width - win.trackFlexSubtract) * 0.47
                                             height: parent.height
                                             Artwork {
                                                 id: rowArt
@@ -1224,27 +1233,31 @@ GlassWindow {
                                                 Text {
                                                     visible: trackRow.modelData.path === win.nowPath
                                                     text: Music.playing ? qsTr("Playing") : qsTr("Paused")
-                                                    color: Theme.accent
+                                                    color: win.accentText
                                                     font.family: Theme.font
                                                     font.pixelSize: Theme.subhead
                                                 }
                                             }
                                         }
-                                        Text { width: (parent.width - 232) * 0.29
+                                        Text { width: (parent.width - win.trackFlexSubtract) * 0.29
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: trackRow.modelData.artist
                                                elide: Text.ElideRight
-                                               color: Theme.muted
+                                               color: trackRow.isSelected
+                                                      ? Theme.text
+                                                      : Theme.muted
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize }
-                                        Text { width: (parent.width - 232) * 0.24
+                                        Text { width: (parent.width - win.trackFlexSubtract) * 0.24
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: trackRow.modelData.album
                                                elide: Text.ElideRight
-                                               color: Theme.muted
+                                               color: trackRow.isSelected
+                                                      ? Theme.text
+                                                      : Theme.muted
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize }
-                                        Text { width: 52
+                                        Text { width: 52; visible: win.showTrackTime
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: trackRow.modelData.path === win.nowPath
                                                      && Music.durationMs > 0
@@ -1253,7 +1266,7 @@ GlassWindow {
                                                color: Theme.muted
                                                font.family: Theme.font
                                                font.pixelSize: Theme.callout }
-                                        Text { width: 56
+                                        Text { width: 56; visible: win.showTrackFormat
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: trackRow.modelData.format
                                                color: Theme.muted
@@ -1273,7 +1286,7 @@ GlassWindow {
                                         anchors.right: parent.right
                                         anchors.rightMargin: 44
                                         anchors.verticalCenter: parent.verticalCenter
-                                        kind: "heart"
+                                        icon: "heart"
                                         label: qsTr("Favourite")
                                         active: trackRow.modelData.favourite
                                         visible: opacity > 0.01
@@ -1287,7 +1300,7 @@ GlassWindow {
                                         anchors.right: parent.right
                                         anchors.rightMargin: 8
                                         anchors.verticalCenter: parent.verticalCenter
-                                        kind: "play"
+                                        icon: "play"
                                         label: qsTr("Play")
                                         visible: opacity > 0.01
                                         opacity: rowArea.containsMouse ? 1 : 0
@@ -1601,7 +1614,7 @@ GlassWindow {
                                         id: queueRemove
                                         anchors.right: parent.right
                                         anchors.verticalCenter: parent.verticalCenter
-                                        kind: "x"
+                                        icon: "x"
                                         label: win.trackByPath(queueRow.modelData)
                                             ? qsTr("Remove %1").arg(
                                                   win.trackByPath(queueRow.modelData).title)
@@ -1695,7 +1708,7 @@ GlassWindow {
                             Text { id: followText
                                    anchors.centerIn: parent
                                    text: qsTr("Follow")
-                                   color: win.lyricsFollow ? Theme.accent
+                                   color: win.lyricsFollow ? win.accentText
                                                            : Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead
@@ -1821,23 +1834,23 @@ GlassWindow {
         Row { id: transportRow
               anchors.left: parent.left; anchors.leftMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            IconBtn { kind: "shuffle"; label: qsTr("Shuffle"); tipBelow: false
+            IconBtn { icon: "shuffle"; label: qsTr("Shuffle"); tipBelow: false
                       visible: !win.mini
                       active: win.shuffle
                       onClicked: Music.setShuffle(!win.shuffle) }
-            IconBtn { kind: "prev"; label: qsTr("Previous track"); tipBelow: false
+            IconBtn { icon: "prev"; label: qsTr("Previous track"); tipBelow: false
                       btnEnabled: !!win.nowPath
                       onClicked: Music.previous() }
-            IconBtn { kind: Music.playing ? "pause" : "play"
+            IconBtn { icon: Music.playing ? "pause" : "play"
                       label: Music.playing ? qsTr("Pause") : qsTr("Play")
                       tipBelow: false; width: 40
                       btnEnabled: !!(win.selected || win.nowPath
                                      || win.queue.length > 0)
                       onClicked: win.togglePlay() }
-            IconBtn { kind: "next"; label: qsTr("Next track"); tipBelow: false
+            IconBtn { icon: "next"; label: qsTr("Next track"); tipBelow: false
                       btnEnabled: win.currentTracks.length > 0 || win.queue.length > 0
                       onClicked: Music.next() }
-            IconBtn { kind: "repeat"; label: qsTr("Repeat"); tipBelow: false
+            IconBtn { icon: "repeat"; label: qsTr("Repeat"); tipBelow: false
                       visible: !win.mini
                       active: win.repeat
                       onClicked: Music.setRepeatOne(!win.repeat) } }
@@ -1846,13 +1859,15 @@ GlassWindow {
                anchors.verticalCenter: parent.verticalCenter; height: 56
         Row { id: centreRow; anchors.centerIn: parent; spacing: 12
             Artwork { width: 44; height: 44; corner: 8
+                visible: !win.mini // big artwork above carries mini
                 anchors.verticalCenter: parent.verticalCenter
                 seed: win.trackByPath(win.nowPath)
                       ? win.trackByPath(win.nowPath).album : "Music"
                 opacity: win.nowPath ? 1 : 0.45 }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                     width: Math.max(110, Math.min(360,
-                         centreRow.parent.width - 72))
+                     width: win.mini ? centreRow.parent.width
+                         : Math.max(110, Math.min(360,
+                             centreRow.parent.width - 72))
                 Text { width: parent.width; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
                     text: Music.metaTitle ? Music.metaTitle
@@ -1871,7 +1886,7 @@ GlassWindow {
                                 .arg(Music.metaAlbum
                                      || win.trackByPath(win.nowPath).album)
                           : qsTr("Double-click a track to play it")
-                    color: Music.playbackError ? Theme.danger : Theme.muted
+                    color: Music.playbackError ? win.dangerText : Theme.muted
                     font.family: Theme.font
                     font.pixelSize: Theme.subhead }
                 // Seek: real position/duration; dim and inert until
@@ -1967,7 +1982,7 @@ GlassWindow {
         Row { id: nowActions
               anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            IconBtn { kind: "lyrics"
+            IconBtn { icon: "lyrics"
                       label: win.showLyrics ? qsTr("Hide lyrics")
                                             : qsTr("Lyrics")
                       tipBelow: false; btnEnabled: !!win.nowPath
@@ -1980,20 +1995,20 @@ GlassWindow {
                               win.lyricsFollow = true
                               Music.reloadLyrics()
                           } } }
-            IconBtn { kind: "heart"; visible: !win.mini
+            IconBtn { icon: "heart"; visible: !win.mini
                       label: qsTr("Favourite current track")
                       tipBelow: false; btnEnabled: !!win.nowPath
                       active: win.trackByPath(win.nowPath)
                               ? win.trackByPath(win.nowPath).favourite : false
                       onClicked: Music.toggleFavourite(win.nowPath) }
-            IconBtn { kind: "queue"; visible: !win.mini
+            IconBtn { icon: "queue"; visible: !win.mini
                       label: qsTr("Up Next"); tipBelow: false
                       active: win.showQueue
                       onClicked: {
                           win.showQueue = !win.showQueue
                           if (win.showQueue) win.showLyrics = false } }
-            IconBtn { kind: Music.muted || Music.volume === 0
-                            ? "mute" : "volume"
+            IconBtn { icon: Music.muted || Music.volume === 0
+                            ? "mute" : "sound"
                       label: Music.muted ? qsTr("Unmute") : qsTr("Mute")
                       tipBelow: false
                       visible: !win.mini && nowBar.width >= 760
@@ -2070,7 +2085,7 @@ GlassWindow {
                         Text { anchors.centerIn: parent
                                text: win.rateLabel(Music.playbackRate)
                                color: Music.playbackRate === 1
-                                      ? Theme.muted : Theme.accent
+                                      ? Theme.muted : win.accentText
                                font.family: Theme.monoFont
                                font.pixelSize: Theme.callout
                                font.weight: Font.DemiBold }
@@ -2081,7 +2096,7 @@ GlassWindow {
                         Accessible.onPressAction: speedBtn.openMenu()
                         Accessible.name: qsTr("Playback speed %1")
                             .arg(win.rateLabel(Music.playbackRate)) }
-            IconBtn { kind: win.mini ? "expand" : "mini"
+            IconBtn { icon: win.mini ? "expand" : "mini"
                       label: win.mini ? qsTr("Exit Mini Player")
                                       : qsTr("Mini Player")
                       tipBelow: false
@@ -2193,7 +2208,7 @@ GlassWindow {
                              onAccepted: if (createPlaylistBtn.enabled)
                                              createPlaylistBtn.clicked() }
             Text { height: 16; width: parent.width; elide: Text.ElideRight
-                   text: Music.error; color: Theme.danger
+                   text: Music.error; color: win.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Cancel")
@@ -2223,7 +2238,7 @@ GlassWindow {
                              onAccepted: if (renameBtn.enabled)
                                              renameBtn.clicked() }
             Text { height: 16; width: parent.width; elide: Text.ElideRight
-                   text: Music.error; color: Theme.danger
+                   text: Music.error; color: win.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Cancel")
@@ -2333,7 +2348,7 @@ GlassWindow {
                    text: tagSheet.playing
                        ? qsTr("That track is loaded in the player. Stop playback, then edit its tags.")
                        : tagSheet.reason
-                   color: Theme.danger; font.family: Theme.font
+                   color: win.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.35 }
             TagFieldRow { id: tagTitle; label: qsTr("Title")
                           placeholder: qsTr("Title")
@@ -2373,7 +2388,7 @@ GlassWindow {
                    font.pixelSize: Theme.subhead; lineHeight: 1.35 }
             Text { width: parent.width; wrapMode: Text.Wrap
                    visible: tagSheet.error.length > 0
-                   text: tagSheet.error; color: Theme.danger
+                   text: tagSheet.error; color: win.dangerText
                    font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.35 }
             Row { anchors.right: parent.right; spacing: 8

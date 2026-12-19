@@ -24,6 +24,9 @@ GlassWindow {
     property bool sidebarVisible: true
     property bool infoVisible: true
     property string pendingAction: ""
+    // Theme.danger as small text is ~3.9:1 on the light body.
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
     function keyOf(v) { return v.device + "|" + v.mountPoint }
     function selected() {
         var vols = Array.from(Disks.mounts), root = null
@@ -287,8 +290,9 @@ GlassWindow {
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.top: parent.top; anchors.topMargin: 8
             anchors.bottom: parent.bottom; anchors.bottomMargin: 8
-            width: win.sidebarVisible ? 248 : 0
-            ListView { id: sidebar; width: 232; height: parent.height - 24
+            width: win.sidebarVisible ? Theme.sidebarWidth : 0
+            ListView { id: sidebar; width: parent.width - 16
+                       height: parent.height - 16
                        x: 8; y: 8; clip: true
                        model: win.sidebarRows()
                 delegate: Item { id: srow; required property var modelData
@@ -473,7 +477,7 @@ GlassWindow {
                         } } }
                 Text { visible: Disks.error.length > 0
                        width: parent.width; wrapMode: Text.Wrap
-                       color: Theme.danger; font.family: Theme.font
+                       color: win.dangerText; font.family: Theme.font
                        font.pixelSize: Theme.fontSize; text: Disks.error }
                 EmptyState { visible: win.selected() === null
                              anchors.horizontalCenter: parent.horizontalCenter
@@ -547,6 +551,7 @@ GlassWindow {
                                        font.pixelSize: Theme.title3
                                        font.weight: Font.DemiBold } }
                             Text { width: 118; horizontalAlignment: Text.AlignHCenter
+                                   elide: Text.ElideRight
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.caption
                                    font.letterSpacing: 0.8
@@ -704,13 +709,15 @@ GlassWindow {
                     anchors.leftMargin: 20; anchors.right: parent.right
                     anchors.rightMargin: 20; height: 1; color: Theme.separator }
         Text { anchors.left: parent.left; anchors.leftMargin: 20
-               anchors.right: statusAction.left; anchors.rightMargin: 12
+               anchors.right: statusAction.visible ? statusAction.left
+                                                    : parent.right
+               anchors.rightMargin: statusAction.visible ? 12 : 20
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: Disks.status.length > 0 ? Disks.status
                      : qsTr("%1 volume(s) · system volumes are never modified here")
                            .arg(Disks.mounts.length)
-               color: Disks.isError ? Theme.danger : Theme.muted
+               color: Disks.isError ? win.dangerText : Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout }
         // Cancel a running job, or a quiet refreshing note while
         // lsblk merges in — the list itself never blocks on either.

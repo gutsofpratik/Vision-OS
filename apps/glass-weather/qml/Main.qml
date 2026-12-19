@@ -311,8 +311,9 @@ GlassWindow {
     }
     // Condition-tinted hero gradient (still glassy, never neon).
     function heroTop() {
-        if (Theme.reduceTransparency)
-            return Theme.dark ? "#232323" : "#e8e8ec"
+        // The sky gradient is opaque content, not glass: it stays
+        // saturated under Reduce Transparency, or the white hero
+        // text lands on light grey and vanishes.
         if (!win.hasData) return Theme.dark ? "#2a2f3d" : "#7d8aa5"
         if (!win.place.isDay) return "#1d2440"
         switch (win.place.kind) {
@@ -325,8 +326,6 @@ GlassWindow {
         }
     }
     function heroBottom() {
-        if (Theme.reduceTransparency)
-            return Theme.dark ? "#1d1d1d" : "#f4f4f7"
         if (!win.hasData) return Theme.dark ? "#1b1e28" : "#5d6a84"
         if (!win.place.isDay) return "#11162a"
         switch (win.place.kind) {
@@ -355,10 +354,10 @@ GlassWindow {
             var s = Math.min(width, height) / 30
             ctx.reset()
             ctx.scale(s, s)
-            var cloud = Theme.dark ? "rgba(255,255,255,0.88)"
-                                   : "rgba(70,84,110,0.85)"
-            var cloudBack = Theme.dark ? "rgba(255,255,255,0.45)"
-                                       : "rgba(70,84,110,0.40)"
+            // Glyphs only ever sit on the sky panels, in either
+            // theme: clouds stay white, never dark slate on blue.
+            var cloud = "rgba(255,255,255,0.92)"
+            var cloudBack = "rgba(255,255,255,0.50)"
             function sun(cx, cy, r) {
                 ctx.strokeStyle = "#f2b13d"; ctx.lineWidth = 2
                 ctx.lineCap = "round"
@@ -428,7 +427,7 @@ GlassWindow {
                 cloudShape(15, 12.5, 22, cloud); drops(true); break
             case "snow":
                 cloudShape(15, 12.5, 22, cloud)
-                ctx.fillStyle = Theme.dark ? "#ffffff" : "#7fa8d8"
+                ctx.fillStyle = "#ffffff"
                 for (var n = -1; n <= 1; ++n) {
                     ctx.beginPath()
                     ctx.arc(15 + n * 6, 25.5, 1.7, 0, Math.PI * 2); ctx.fill()
@@ -528,6 +527,7 @@ GlassWindow {
             Timer { id: searchTimer; interval: 320
                     onTriggered: Weather.searchPlaces(searchField.text) }
             GlassSegmented {
+                equalWidths: false
                 options: [ { label: "°C", value: "c" },
                            { label: "°F", value: "f" } ]
                 value: Weather.fahrenheit ? "f" : "c"
@@ -623,8 +623,13 @@ GlassWindow {
         anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 6
         anchors.left: parent.left; anchors.leftMargin: 20
         width: 340; radius: 14; color: Theme.glassStrong
-        implicitHeight: searchCol.implicitHeight + 12
-        Column { id: searchCol; x: 6; y: 6; width: parent.width - 12
+        implicitHeight: Math.min(searchCol.implicitHeight + 12,
+                                 win.height - Theme.toolbarHeight - 24)
+        Flickable { anchors.fill: parent; anchors.margins: 6
+                    clip: true; contentWidth: width
+                    contentHeight: searchCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+        Column { id: searchCol; width: parent.width
                  spacing: 2
             Text { visible: Weather.searching
                    text: qsTr("Searching…"); color: Theme.muted
@@ -688,7 +693,7 @@ GlassWindow {
                                 hoverEnabled: true
                                 onClicked:
                                     win.addSearchRow(searchRow.index)
-                                } } } }
+                                } } } } }
     }
 
     Row { anchors.fill: parent
@@ -872,11 +877,11 @@ GlassWindow {
                                     GradientStop { position: 0
                                         color: placeCard.modelData.hasData
                                             && placeCard.modelData.kind === "cloud"
-                                            ? "#7d8a96" : "#2b7fb8" }
+                                            ? "#54626d" : "#256f9f" }
                                     GradientStop { position: 1
                                         color: placeCard.modelData.hasData
                                             && placeCard.modelData.kind === "cloud"
-                                            ? "#a7b2ba" : "#5aa7d4" } }
+                                            ? "#6b7a85" : "#3f8ab8" } }
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
                                 scale: cardArea.pressed
@@ -1250,7 +1255,7 @@ GlassWindow {
                                      readonly property bool expanded:
                                          win.expandedAlerts[alertRow.modelData.id] === true
                                 Row { spacing: 8; width: parent.width
-                                    Rectangle { height: 18; radius: 9
+                                    Rectangle { id: sevBadge; height: 18; radius: 9
                                                 width: sevText.implicitWidth + 14
                                                 color: win.severityColor(
                                                     alertRow.modelData.severity)
@@ -1269,10 +1274,13 @@ GlassWindow {
                                            font.pixelSize: Theme.fontSize
                                            font.weight: Font.DemiBold
                                            width: Math.min(implicitWidth,
-                                               alertRow.width - 190)
+                                               Math.max(60, alertRow.width
+                                                   - sevBadge.width
+                                                   - alertWhen.width - 16))
                                            elide: Text.ElideRight
                                            text: alertRow.modelData.title }
-                                    Text { anchors.verticalCenter: parent.verticalCenter
+                                    Text { id: alertWhen
+                                           anchors.verticalCenter: parent.verticalCenter
                                            color: Qt.rgba(1,1,1,0.75)
                                            font.family: Theme.font
                                            font.pixelSize: Theme.subhead
@@ -1506,7 +1514,8 @@ GlassWindow {
                                         ? Theme.glass
                                         : Qt.rgba(1,1,1,0.16)
                                  border.color: Qt.rgba(1,1,1,0.22)
-                        Column { x: 16; y: 14; width: parent.width - 32; spacing: 4
+                        Column { x: 16; width: parent.width - 32; spacing: 4
+                                 anchors.verticalCenter: parent.verticalCenter
                             Text { text: qsTr("AIR QUALITY"); width: parent.width
                                    elide: Text.ElideRight
                                    color: Qt.rgba(1,1,1,0.65)
@@ -1724,12 +1733,16 @@ GlassWindow {
                                     border.width: 2.5
                                     border.color: "white" }
                                 Rectangle { z: 2; radius: 10; height: 20
-                                    width: mapChipText.implicitWidth + 16
+                                    width: Math.min(mapChipText.implicitWidth + 16,
+                                                    parent.width - 16)
                                     anchors.horizontalCenter: parent.horizontalCenter
                                     y: parent.height / 2 - 34
                                     color: Qt.rgba(0,0,0,0.55)
                                     Text { id: mapChipText
                                         anchors.centerIn: parent
+                                        width: parent.width - 16
+                                        elide: Text.ElideRight
+                                        horizontalAlignment: Text.AlignHCenter
                                         color: "white"; font.family: Theme.font
                                         font.pixelSize: Theme.subhead
                                         font.weight: Font.DemiBold
@@ -2098,7 +2111,9 @@ GlassWindow {
                         border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 14; y: 10; width: parent.width - 28; spacing: 2
                             Text { text: qsTr("PRESSURE")
-                                   color: Qt.rgba(1,1,1,0.65)
+                                   color: Theme.reduceTransparency
+                                          ? Theme.muted
+                                          : Qt.rgba(1,1,1,0.65)
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Canvas { width: parent.width; height: 52
@@ -2106,8 +2121,14 @@ GlassWindow {
                                 // Repaint in the new unit when the
                                 // View-menu pressure choice changes.
                                 property string unit: Weather.pressureUnit
+                                // White ink only on the sky panel;
+                                // Reduce Transparency glass is light
+                                // in light mode (DetailCard grammar).
+                                property color ink: Theme.reduceTransparency
+                                    ? Theme.text : "white"
                                 onValChanged: requestPaint()
                                 onUnitChanged: requestPaint()
+                                onInkChanged: requestPaint()
                                 Accessible.role: Accessible.StaticText
                                 Accessible.name: qsTr("Pressure %1")
                                     .arg(win.pressure(val))
@@ -2119,26 +2140,31 @@ GlassWindow {
                                 onPaint: {
                                     var ctx = getContext("2d"); ctx.reset()
                                     var cx = width / 2, cy = 50, r = 42
-                                    ctx.strokeStyle = "rgba(255,255,255,0.35)"
+                                    ctx.strokeStyle = Qt.rgba(ink.r, ink.g,
+                                                              ink.b, 0.35)
                                     ctx.lineWidth = 5; ctx.lineCap = "round"
                                     ctx.beginPath()
                                     ctx.arc(cx, cy, r, Math.PI, 2 * Math.PI); ctx.stroke()
                                     var f = Math.max(0, Math.min(1, (val - 970) / 80))
-                                    ctx.strokeStyle = "white"
+                                    ctx.strokeStyle = ink
                                     ctx.beginPath()
                                     ctx.arc(cx, cy, r, Math.PI, Math.PI + f * Math.PI); ctx.stroke()
-                                    ctx.fillStyle = "white"
+                                    ctx.fillStyle = ink
                                     ctx.font = "600 15px Inter"
                                     ctx.textAlign = "center"
                                     ctx.fillText(win.pressure(val), cx, cy - 8)
                                 } }
                             Row { width: parent.width
                                 Text { width: parent.width / 2; text: qsTr("Low")
-                                       color: Qt.rgba(1,1,1,0.65)
+                                       color: Theme.reduceTransparency
+                                              ? Theme.muted
+                                              : Qt.rgba(1,1,1,0.65)
                                        font.family: Theme.font; font.pixelSize: Theme.caption }
                                 Text { width: parent.width / 2; text: qsTr("High")
                                        horizontalAlignment: Text.AlignRight
-                                       color: Qt.rgba(1,1,1,0.65)
+                                       color: Theme.reduceTransparency
+                                              ? Theme.muted
+                                              : Qt.rgba(1,1,1,0.65)
                                        font.family: Theme.font; font.pixelSize: Theme.caption } }
                             Text { width: parent.width
                                    horizontalAlignment: Text.AlignHCenter

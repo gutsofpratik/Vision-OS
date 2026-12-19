@@ -1097,6 +1097,7 @@ Flickable {
                 Column { id: prnCol; width: parent.width
                     Text { visible: Backend.printers.length === 0
                         width: parent.width; leftPadding: 14
+                        rightPadding: 14; wrapMode: Text.WordWrap
                         topPadding: 14; bottomPadding: 14
                         text: Backend.printersBusy
                             ? qsTr("Reading printers…")

@@ -204,6 +204,15 @@ GlassWindow {
             if (win.smartLists[j].id === win.mode) return win.smartLists[j].color
         return "#98989f"
     }
+    // List colour as a large title: pale colours (yellow/teal) need
+    // much more darkening on white than saturated ones to stay
+    // legible; a flat factor left yellow at ~3:1.
+    function titleColor() {
+        var c = Qt.color(win.currentColor())
+        if (Theme.dark) return c
+        var lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+        return Qt.darker(c, lum > 0.55 ? 2.3 : lum > 0.35 ? 1.8 : 1.45)
+    }
     function firstListId() {
         return Reminders.lists.length > 0 ? Reminders.lists[0].id : ""
     }
@@ -691,7 +700,7 @@ GlassWindow {
         property bool chosen: false
         signal picked()
         height: 26; radius: 13
-        width: chipText.implicitWidth + 24
+        width: Math.min(chipText.implicitWidth + 24, 220)
         activeFocusOnTab: true
         color: chipArea.pressed ? Theme.sidebarSelectionHover
              : chip.chosen ? Theme.selection
@@ -704,6 +713,8 @@ GlassWindow {
         Keys.onReturnPressed: chip.picked()
         Keys.onEnterPressed: chip.picked()
         Text { id: chipText; anchors.centerIn: parent
+               width: Math.min(implicitWidth, 196)
+               elide: Text.ElideRight
                text: chip.label
                color: chip.chosen ? Theme.accent : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
@@ -1300,8 +1311,7 @@ GlassWindow {
                          spacing: 2
                     Text { text: win.currentTitle()
                            width: parent.width; elide: Text.ElideRight
-                           color: Theme.dark ? win.currentColor()
-                                  : Qt.darker(win.currentColor(), 1.45)
+                           color: win.titleColor()
                            font.family: Theme.font
                            font.pixelSize: Theme.title1
                            font.weight: Font.DemiBold }
@@ -1393,9 +1403,11 @@ GlassWindow {
                    EmptyState { visible: rowsRepeater.count === 0
                                 anchors.centerIn: parent
                                 icon: win.searchQuery.length > 0 ? "search"
-                                    : win.mode === "flagged" ? "star"
+                                    : win.mode === "flagged" ? "flag"
                                     : win.mode === "completed" ? "check"
                                     : win.mode === "scheduled" ? "clock"
+                                    : win.mode === "smart" ? "gear"
+                                    : win.mode === "all" ? "list"
                                     : "calendar"
                                 title: win.emptyTitle()
                                 detail: win.emptyDetail() }
@@ -1521,8 +1533,12 @@ GlassWindow {
                                                    font.pixelSize: Theme.callout
                                                    width: parent.width
                                                    elide: Text.ElideRight }
-                                            Row { spacing: 8; width: parent.width
-                                                  clip: true
+                                            // Flow, not a clipped Row:
+                                            // with the inspector open
+                                            // the meta items wrap to a
+                                            // second line instead of
+                                            // silently disappearing.
+                                            Flow { spacing: 8; width: parent.width
                                                 Text { visible: remRow.modelData.dueLabel.length > 0
                                                        text: remRow.modelData.dueLabel
                                                        color: remRow.modelData.overdue
@@ -1877,6 +1893,17 @@ GlassWindow {
                                     readonly property bool hasMeta:
                                         subRow.modelData.flagged
                                         || (subRow.modelData.dueLabel || "").length > 0
+                                    // Hover/focus actions only:
+                                    // reserving their 146px at
+                                    // rest truncated every title
+                                    // to ~80px in the inspector.
+                                    readonly property bool actionsShown:
+                                        subHover.containsMouse
+                                        || subFlagBtn.activeFocus
+                                        || subDueBtn.activeFocus
+                                        || subUpBtn.activeFocus
+                                        || subDownBtn.activeFocus
+                                        || subDeleteBtn.activeFocus
                                     width: parent.width
                                     height: subRow.hasMeta ? 46 : 32
                                     opacity: win.subDragging
@@ -1973,7 +2000,8 @@ GlassWindow {
                                            anchors.left: parent.left
                                            anchors.leftMargin: 36
                                            anchors.right: parent.right
-                                           anchors.rightMargin: 146
+                                           anchors.rightMargin:
+                                               subRow.actionsShown ? 146 : 10
                                            anchors.top: parent.top
                                            anchors.topMargin: subRow.hasMeta ? 5 : 8
                                            text: subRow.modelData.title
@@ -1993,7 +2021,8 @@ GlassWindow {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 36
                                         anchors.right: parent.right
-                                        anchors.rightMargin: 146
+                                        anchors.rightMargin:
+                                            subRow.actionsShown ? 146 : 10
                                         anchors.top: parent.top
                                         anchors.topMargin: subRow.hasMeta ? 2 : 4
                                         text: subRow.modelData.title
@@ -2102,13 +2131,7 @@ GlassWindow {
                                           anchors.top: parent.top
                                           anchors.topMargin: 4
                                           spacing: 0
-                                          opacity: subHover.containsMouse
-                                              || subFlagBtn.activeFocus
-                                              || subDueBtn.activeFocus
-                                              || subUpBtn.activeFocus
-                                              || subDownBtn.activeFocus
-                                              || subDeleteBtn.activeFocus
-                                              ? 1 : 0
+                                          opacity: subRow.actionsShown ? 1 : 0
                                           Behavior on opacity { NumberAnimation {
                                               duration: Theme.fadeMs } }
                                         GlassIconButton { id: subFlagBtn
@@ -2129,9 +2152,8 @@ GlassWindow {
                                             onClicked: win.openSubDue(this,
                                                 subRow.modelData) }
                                         GlassIconButton { id: subUpBtn
-                                            icon: "chevron-down"
+                                            icon: "chevron-up"
                                             label: qsTr("Move up")
-                                            rotation: 180
                                             implicitWidth: 24
                                             implicitHeight: 24
                                             enabled: subRow.index > 0

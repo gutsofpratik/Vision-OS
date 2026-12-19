@@ -527,7 +527,9 @@ GlassWindow {
         property bool chosen: false
         signal picked()
         height: 26; radius: 13
-        width: chipText.implicitWidth + 24
+        // Cap: a long folder name must not push the chip past the
+        // sheet edge; the label elides inside instead.
+        width: Math.min(chipText.implicitWidth + 24, 260)
         activeFocusOnTab: true
         color: chipArea.pressed ? Theme.selection
              : chip.chosen ? Theme.sidebarSelection
@@ -540,6 +542,8 @@ GlassWindow {
         Keys.onEnterPressed: chip.picked()
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Text { id: chipText; anchors.centerIn: parent
+               width: Math.min(implicitWidth, 236)
+               elide: Text.ElideRight
                text: chip.label
                color: chip.chosen ? Theme.accent : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
@@ -776,6 +780,7 @@ GlassWindow {
     MouseArea { anchors.fill: parent; z: 80; visible: win.menuOpen.length > 0
                 onClicked: win.menuOpen = "" }
     GlassToolbar {
+        id: notesToolbar
         anchors.top: parent.top; anchors.left: parent.left
         anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 84
         Behavior on anchors.leftMargin { NumberAnimation {
@@ -794,16 +799,21 @@ GlassWindow {
                     implicitWidth: 30; implicitHeight: 28
                     onClicked: win.sidebarOpen = true } }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                // Bound by the actions row: with search open at
+                // minimum width a fixed 240 title slides under it.
+                readonly property real titleW: Math.max(70, Math.min(240,
+                    notesToolbar.width - toolbarActions.width - 56))
                 Text { text: win.folderTitle(); color: Theme.text
-                       width: Math.min(implicitWidth, 240)
+                       width: Math.min(implicitWidth, parent.titleW)
                        elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold }
                 Text { text: win.countLabel(); color: Theme.muted
-                       width: Math.min(implicitWidth, 240)
+                       width: Math.min(implicitWidth, parent.titleW)
                        elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.subhead } } }
-        Row { anchors.right: parent.right; anchors.rightMargin: 16
+        Row { id: toolbarActions
+              anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
             GlassGroup { pad: 3
                 GlassIconButton { icon: "more"; label: qsTr("List options")
@@ -1038,13 +1048,13 @@ GlassWindow {
                text: qsTr("Export"); color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.subhead
                font.weight: Font.DemiBold }
-        MenuRow { label: qsTr("Export as PDF…"); icon: "share"
+        MenuRow { label: qsTr("Export as PDF…"); icon: "download"
                   enabledRow: !win.selectedShut()
                   onPicked: { win.menuOpen = ""; win.startExport("pdf") } }
-        MenuRow { label: qsTr("Export as Markdown…"); icon: "note"
+        MenuRow { label: qsTr("Export as Markdown…"); icon: "document"
                   enabledRow: !win.selectedShut()
                   onPicked: { win.menuOpen = ""; win.startExport("md") } }
-        MenuRow { label: qsTr("Export as Text…"); icon: "note"
+        MenuRow { label: qsTr("Export as Text…"); icon: "document"
                   enabledRow: !win.selectedShut()
                   onPicked: { win.menuOpen = ""; win.startExport("txt") } } }
     FolderDialog { id: syncFolderDialog
@@ -1726,6 +1736,11 @@ GlassWindow {
                             visible: win.listFor(win.rev).length === 0
                             Column { anchors.centerIn: parent; spacing: 6
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                                       // Long tag/folder names wrap
+                                       // inside the list column
+                                       // instead of overflowing it.
+                                       width: 240; wrapMode: Text.Wrap
+                                       horizontalAlignment: Text.AlignHCenter
                                        text: win.query.trim().length > 0
                                              ? qsTr("No matches")
                                              : win.folder === "Recently Deleted"
@@ -1742,18 +1757,18 @@ GlassWindow {
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
                                        width: 240; wrapMode: Text.Wrap
                                        horizontalAlignment: Text.AlignHCenter
-                                       visible: win.query.trim().length > 0
-                                                || win.folder === "Recently Deleted"
-                                                || win.tagName().length > 0
-                                                || win.smartId().length > 0
                                        text: win.query.trim().length > 0
                                              ? qsTr("Nothing matches “%1”.").arg(win.query)
-                                             : win.tagName().length > 0
+                                             : win.folder === "Pinned"
+                                               ? qsTr("Pin a note and it stays at the top here.")
+                                               : win.tagName().length > 0
                                                ? qsTr("Compose here and the new note carries this tag, or add it under an existing note's title.")
                                                : win.smartId().length > 0
                                                  ? qsTr("No note matches %1 yet. Notes appear here on their own as they start to match.")
                                                        .arg(Notes.describeSmartFolder(win.smartId()))
-                                                 : qsTr("Deleted notes wait here until restored or erased.")
+                                                 : win.folder === "Recently Deleted"
+                                                   ? qsTr("Deleted notes wait here until restored or erased.")
+                                                   : qsTr("Compose a note and it appears here.")
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout
                                        lineHeight: Theme.lineHeightBody } } }
@@ -2084,7 +2099,7 @@ GlassWindow {
                    font.pixelSize: Theme.callout
                    lineHeight: Theme.lineHeightBody
                    text: qsTr("Notes matching every rule below appear here automatically. Deleted notes never do, and a locked note matches on its title and tags until it is unlocked.") }
-            Field { id: sfNameField; width: parent.width; icon: "gear"
+            Field { id: sfNameField; width: parent.width; icon: "folder"
                     placeholder: qsTr("Smart folder name")
                     onAccepted: sfQueryField.forceFocus() }
             Field { id: sfQueryField; width: parent.width; icon: "search"

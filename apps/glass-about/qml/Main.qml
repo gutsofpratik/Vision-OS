@@ -156,6 +156,11 @@ GlassWindow {
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
+        // White on a light user accent (yellow/orange) is unreadable;
+        // pick the foreground by accent luminance, as Calendar does.
+        readonly property color selectedFg:
+            (0.299 * Theme.accent.r + 0.587 * Theme.accent.g
+             + 0.114 * Theme.accent.b) > 0.62 ? "#1c1c20" : "white"
         color: tr.selected ? Theme.accent
              : (trArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -167,7 +172,7 @@ GlassWindow {
             Behavior on rotation { NumberAnimation { duration: Theme.springMs
                                                      easing.type: Easing.OutCubic } }
             width: 11; height: 11
-            color: tr.selected ? "white" : Theme.muted
+            color: tr.selected ? tr.selectedFg : Theme.muted
             MouseArea { anchors.fill: parent; anchors.margins: -4
                         onClicked: tr.chevronClicked() } }
         Text { anchors.left: parent.left
@@ -176,7 +181,7 @@ GlassWindow {
                elide: Text.ElideRight
                anchors.verticalCenter: parent.verticalCenter
                text: tr.label
-               color: tr.selected ? "white" : Theme.text
+               color: tr.selected ? tr.selectedFg : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: tr.isCategory ? Font.DemiBold : Font.Normal }
         MouseArea { id: trArea; anchors.fill: parent; hoverEnabled: true
@@ -197,14 +202,14 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Flickable { anchors.fill: parent; clip: true
+        Flickable { anchors.fill: parent; anchors.topMargin: 36; clip: true
                     contentHeight: treeCol.y + treeCol.implicitHeight + 16
                     boundsBehavior: Flickable.StopAtBounds
             Column { id: treeCol
                      anchors.left: parent.left; anchors.right: parent.right
                      anchors.leftMargin: Theme.sidebarPad
                      anchors.rightMargin: Theme.sidebarPad
-                     y: 44; spacing: 1
+                     y: 8; spacing: 1
                 Repeater { model: About.tree
                     delegate: Column { id: cat
                         required property var modelData
@@ -246,23 +251,33 @@ GlassWindow {
         Row { id: titleRow
               anchors.top: parent.top; anchors.topMargin: 20
               anchors.left: parent.left; anchors.leftMargin: Theme.pageMargin
-              anchors.right: parent.right; anchors.rightMargin: 190
+              anchors.right: parent.right
+              anchors.rightMargin: actionGroup.width + 28
               spacing: 12
             Text { text: About.deviceName; color: Theme.text
                    elide: Text.ElideRight
-                   width: Math.min(implicitWidth,
-                                   parent.width - byline.implicitWidth - 12)
+                   width: Math.max(0, Math.min(implicitWidth,
+                                   parent.width - byline.width - 12))
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    font.weight: Font.DemiBold }
             Text { id: byline; topPadding: 1
+                   elide: Text.ElideRight
+                   width: Math.min(implicitWidth,
+                                   Math.max(0, parent.width - 72))
                    text: qsTr("Vision OS by Open Horizon Lab")
                    color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.callout } }
         Text { anchors.top: parent.top; anchors.topMargin: 21
                anchors.left: parent.left
-               anchors.leftMargin: Theme.pageMargin
-                   + titleRow.implicitWidth + Theme.space12
-               anchors.right: parent.right; anchors.rightMargin: 142
+               // Clamp: a long device name elides inside titleRow, so
+               // its implicitWidth can exceed the row and would push
+               // this label past its own right anchor (negative width).
+               anchors.leftMargin: Math.min(
+                   Theme.pageMargin + titleRow.implicitWidth + Theme.space12,
+                   Math.max(Theme.pageMargin,
+                            parent.width - actionGroup.width - 152))
+               anchors.right: parent.right
+               anchors.rightMargin: actionGroup.width + 32
                visible: opacity > 0.01
                opacity: (win.copied || win.saveStatus.length > 0) ? 1 : 0
                Behavior on opacity { NumberAnimation {
@@ -275,7 +290,8 @@ GlassWindow {
                horizontalAlignment: Text.AlignRight
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: Font.DemiBold }
-        GlassGroup { anchors.top: parent.top; anchors.topMargin: 10
+        GlassGroup { id: actionGroup
+                     anchors.top: parent.top; anchors.topMargin: 10
                      anchors.right: parent.right; anchors.rightMargin: 16
             GlyphButton { id: refreshBtn; glyph: "refresh"
                           label: qsTr("Refresh")
@@ -314,7 +330,7 @@ GlassWindow {
                         required property var modelData
                         width: parent ? parent.width : 560; spacing: 12
                         Text { width: 168; horizontalAlignment: Text.AlignRight
-                               elide: Text.ElideRight
+                               elide: Text.ElideMiddle
                                text: kv.modelData.label + ":"
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout }
@@ -352,8 +368,13 @@ GlassWindow {
                                        font.weight: Font.DemiBold }
                                 Item { height: 1
                                        width: Math.max(0, usageHead.width
-                                           - usageLabel.width - 340) }
-                                Text { width: 340; elide: Text.ElideRight
+                                           - usageLabel.width
+                                           - usageDetail.width - 12) }
+                                Text { id: usageDetail
+                                       width: Math.min(340, Math.max(120,
+                                           usageHead.width
+                                           - usageLabel.width - 24))
+                                       elide: Text.ElideMiddle
                                        horizontalAlignment: Text.AlignRight
                                        text: usage.modelData.detail
                                        color: Theme.muted
@@ -400,6 +421,8 @@ GlassWindow {
                        color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { id: crumbCategory
+                       width: Math.min(implicitWidth, 180)
+                       elide: Text.ElideRight
                        text: win.category ? win.category.name : ""
                        color: win.childName.length === 0 ? Theme.text
                              : (crumbArea.containsMouse
@@ -432,6 +455,8 @@ GlassWindow {
                        color: Theme.muted
                        anchors.verticalCenter: parent.verticalCenter }
                 Text { visible: win.childName.length > 0
+                       width: Math.min(implicitWidth, 220)
+                       elide: Text.ElideRight
                        text: win.childName; color: Theme.text
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter } } } }

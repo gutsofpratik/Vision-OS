@@ -163,6 +163,7 @@ GlassWindow {
                visible: iconImg.status !== Image.Ready
                text: parent.name.length > 0 ? parent.name.charAt(0).toUpperCase() : ""
                color: "white"; font.family: Theme.font
+               style: Text.Outline; styleColor: Qt.rgba(0, 0, 0, 0.35)
                font.pixelSize: Theme.title2; font.weight: Font.Bold }
         Image { id: iconImg; anchors.fill: parent; anchors.margins: 3
                 source: appTile.iconSource
@@ -212,6 +213,7 @@ GlassWindow {
         Text { anchors.left: parent.left; anchors.leftMargin: 14
                anchors.verticalCenter: parent.verticalCenter; width: 110
                text: parent.label; color: Theme.muted; font.family: Theme.font
+               elide: Text.ElideRight
                font.pixelSize: Theme.fontSize }
         Text { id: valueText
                anchors.left: parent.left; anchors.leftMargin: 132
@@ -332,7 +334,7 @@ GlassWindow {
             Repeater { model: [
                     { id: "discover", label: qsTr("Discover"), icon: "star" },
                     { id: "create", label: qsTr("Create"), icon: "edit", cat: "Create" },
-                    { id: "work", label: qsTr("Work"), icon: "globe", cat: "Work" },
+                    { id: "work", label: qsTr("Work"), icon: "document", cat: "Work" },
                     { id: "play", label: qsTr("Play"), icon: "play", cat: "Play" },
                     { id: "develop", label: qsTr("Develop"), icon: "terminal", cat: "Develop" },
                     { id: "categories", label: qsTr("Categories"), icon: "grid" },
@@ -543,7 +545,7 @@ GlassWindow {
                     Column { x: 32; anchors.verticalCenter: parent.verticalCenter
                              width: Math.min(460, parent.width - 400); spacing: 8
                         Text { text: qsTr("STORE")
-                               color: Qt.rgba(1, 1, 1, 0.65); font.family: Theme.font
+                               color: Qt.rgba(1, 1, 1, 0.82); font.family: Theme.font
                                font.pixelSize: Theme.subhead; font.weight: Font.Bold
                                font.letterSpacing: 1.6 }
                         Text { width: parent.width; wrapMode: Text.Wrap
@@ -786,13 +788,14 @@ GlassWindow {
                                      anchors.rightMargin: 96; y: 14; spacing: 2
                                 Row { spacing: 8
                                     Text { width: Math.min(implicitWidth,
-                                               parent.parent.width - 110)
+                                               Math.max(60, parent.parent.width
+                                                   - laneBadge.width - 8))
                                            elide: Text.ElideRight
                                            text: row.modelData.name
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
-                                    LaneBadge { lane: row.modelData.lane
+                                    LaneBadge { id: laneBadge; lane: row.modelData.lane
                                                 score: row.modelData.score
                                                 anchors.verticalCenter: parent.verticalCenter } }
                                 Text { width: parent.width; elide: Text.ElideRight
@@ -969,8 +972,8 @@ GlassWindow {
                                       name: instRow.modelData.name
                                       iconSource: instRow.modelData.iconSource || "" }
                             Column { anchors.left: parent.left; anchors.leftMargin: 64
-                                     anchors.right: parent.right
-                                     anchors.rightMargin: 380
+                                     anchors.right: instBtns.left
+                                     anchors.rightMargin: 12
                                      anchors.verticalCenter: parent.verticalCenter
                                      spacing: 2
                                 Text { width: parent.width; elide: Text.ElideRight
@@ -984,7 +987,7 @@ GlassWindow {
                                              + " · " + instRow.modelData.appId
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout } }
-                            Row { anchors.right: parent.right
+                            Row { id: instBtns; anchors.right: parent.right
                                   anchors.verticalCenter: parent.verticalCenter
                                   spacing: 8
                                 GlassGroup {
@@ -1455,9 +1458,10 @@ GlassWindow {
                                 GlassTextField { id: srcName; width: 180; height: 36
                                                  placeholder: qsTr("Name (e.g. flathub)") }
                                 GlassTextField { id: srcUrl; height: 36
-                                                 width: parent.width - 300
+                                                 width: parent.width - srcName.width
+                                                        - addSourceBtn.width - 16
                                                  placeholder: qsTr("https://…/repo.flatpakrepo") }
-                                GlassButton { label: qsTr("Add Source"); primary: true
+                                GlassButton { id: addSourceBtn; label: qsTr("Add Source"); primary: true
                                               enabled: !Store.busy
                                               anchors.verticalCenter: parent.verticalCenter
                                               onClicked: Store.addRemote(srcName.text, srcUrl.text) } }
@@ -1474,15 +1478,16 @@ GlassWindow {
                            text: qsTr("Check an installer file before opening it. Vision rates how well it will run and names anything that will block it — Linux apps, Windows .exe/.msi, Android .apk and macOS .app/.dmg.") }
                     Row { width: parent.width; spacing: 8
                         GlassTextField { id: compatPath; height: 36
-                                         width: parent.width - 300
+                                         width: parent.width - checkBtn.width
+                                                - routeBtn.width - 16
                                          placeholder: qsTr("~/Downloads/setup.exe")
                                          onAccepted: win.compat =
                                              Store.analyseFile(compatPath.text) }
-                        GlassButton { label: qsTr("Check"); primary: true
+                        GlassButton { id: checkBtn; label: qsTr("Check"); primary: true
                                       anchors.verticalCenter: parent.verticalCenter
                                       onClicked: win.compat =
                                           Store.analyseFile(compatPath.text) }
-                        GlassButton { label: qsTr("Install or Open")
+                        GlassButton { id: routeBtn; label: qsTr("Install or Open")
                                       anchors.verticalCenter: parent.verticalCenter
                                       enabled: !Store.busy && win.compat !== null
                                                && win.compat.canRoute

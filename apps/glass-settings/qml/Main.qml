@@ -40,6 +40,12 @@ GlassWindow {
         else if (actionId === "users") win.goPane("Users")
     }
     color: "transparent" // Liquid Glass body from GlassWindow
+    // Foreground on an accent fill: the accent picker offers pale
+    // colours (yellow/teal) where white text is unreadable.
+    readonly property color onAccent: {
+        var c = Theme.accent
+        return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) > 0.55
+               ? "#1c1c20" : "white" }
     property string pane: Backend.initialPane
     property var history: []
     property var forwardStack: []
@@ -119,7 +125,7 @@ GlassWindow {
                         Text { anchors.centerIn: parent
                                text: Backend.userName.length > 0
                                      ? Backend.userName.charAt(0).toUpperCase() : "?"
-                               color: "white"
+                               color: win.onAccent
                                font.family: Theme.font; font.pixelSize: Theme.title2
                                font.weight: Font.DemiBold } }
                     Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
@@ -308,7 +314,7 @@ GlassWindow {
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: item.modelData
                                        color: win.pane === item.modelData && search.text.length === 0
-                                              ? "white" : Theme.text
+                                              ? win.onAccent : Theme.text
                                        font.family: Theme.font; font.pixelSize: Theme.fontSize
                                        font.weight: win.pane === item.modelData
                                                     ? Font.DemiBold : Font.Normal }

@@ -289,6 +289,13 @@ GlassWindow {
     readonly property color success: Theme.dark ? "#30d158" : "#1a7f37"
     readonly property color startGreen: "#147a34"
     readonly property var dayNames: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    // Two-letter chip labels: single letters made Tue/Thu and
+    // Sat/Sun indistinguishable at a glance.
+    readonly property var dayShort: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+    // Theme.danger as small text is ~3.9:1 on the light body;
+    // this darker step clears 4.5:1 (dark keeps the token).
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
 
     function fmtSw(ms) {
         var cs = Math.floor(ms / 10)
@@ -813,7 +820,7 @@ GlassWindow {
                                               ? Theme.accent : Theme.hairline
                                 border.width: sleepDayChip.activeFocus ? 2 : 1
                                 Text { anchors.centerIn: parent
-                                       text: win.dayNames[parent.index].charAt(0)
+                                       text: win.dayShort[parent.index]
                                        color: win.sleepDayOn(parent.index)
                                            ? "white" : Theme.muted
                                        font.family: Theme.font
@@ -1087,7 +1094,7 @@ GlassWindow {
                                               ? Theme.accent : Theme.hairline
                                 border.width: editDayChip.activeFocus ? 2 : 1
                                 Text { anchors.centerIn: parent
-                                       text: win.dayNames[parent.index].charAt(0)
+                                       text: win.dayShort[parent.index]
                                        color: win.editDays[parent.index]
                                            ? "white" : Theme.muted
                                        font.family: Theme.font
@@ -1245,7 +1252,7 @@ GlassWindow {
                 Row { width: parent.width; spacing: 8
                       visible: Clock.missedAlarms.length > 0
                     Text { width: parent.width - 90; wrapMode: Text.Wrap
-                           color: Theme.danger; font.family: Theme.font
+                           color: win.dangerText; font.family: Theme.font
                            font.pixelSize: 11
                            text: { var parts = []
                                for (var i = 0; i < Clock.missedAlarms.length; ++i) {
@@ -1345,14 +1352,14 @@ GlassWindow {
             Item { width: parent.width; height: 26
                 Row { anchors.horizontalCenter: parent.horizontalCenter
                       width: Math.min(620, parent.width - 80)
-                    Text { width: parent.width * 0.34; text: qsTr("Lap No.")
+                    Text { width: parent.width / 3; text: qsTr("Lap No.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: 11 }
-                    Text { width: parent.width * 0.33; text: qsTr("Split")
+                    Text { width: parent.width / 3; text: qsTr("Split")
                            horizontalAlignment: Text.AlignHCenter
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: 11 }
-                    Text { width: parent.width * 0.33; text: qsTr("Total")
+                    Text { width: parent.width / 3; text: qsTr("Total")
                            horizontalAlignment: Text.AlignRight
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: 11 } }
@@ -1366,6 +1373,12 @@ GlassWindow {
                 Column { id: lapCol
                          anchors.horizontalCenter: parent.horizontalCenter
                          width: Math.min(620, parent.width - 80)
+                    Text { visible: win.laps.length === 0
+                           width: parent.width; topPadding: 28
+                           horizontalAlignment: Text.AlignHCenter
+                           text: qsTr("No laps yet — press Lap while the stopwatch runs.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
                     Repeater { model: win.laps
                         Item { required property var modelData
                                required property int index
@@ -1376,7 +1389,7 @@ GlassWindow {
                                    color: parent.modelData.n === win.lapExtreme("fast")
                                        ? win.success
                                        : parent.modelData.n === win.lapExtreme("slow")
-                                         ? Theme.danger : Theme.text
+                                         ? win.dangerText : Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
                             Text { anchors.centerIn: parent
@@ -1384,7 +1397,7 @@ GlassWindow {
                                    color: parent.modelData.n === win.lapExtreme("fast")
                                        ? win.success
                                        : parent.modelData.n === win.lapExtreme("slow")
-                                         ? Theme.danger : Theme.text
+                                         ? win.dangerText : Theme.text
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.fontSize }
                             Text { anchors.right: parent.right
@@ -1436,7 +1449,7 @@ GlassWindow {
                             border.color: Theme.accent
                             border.width: swBtn.activeFocus ? 2 : 0
                             readonly property color base:
-                                win.swRunning ? Theme.danger : win.startGreen
+                                win.swRunning ? win.dangerText : win.startGreen
                             color: swArea.pressed ? Qt.darker(base, 1.25)
                                  : swArea.containsMouse
                                    ? Qt.darker(base, 1.1) : base
@@ -1462,7 +1475,11 @@ GlassWindow {
             visible: win.mode === "timer"
             opacity: visible ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-            Item { width: parent.width; height: Math.max(40, parent.height - 470) }
+            Item { width: parent.width
+                   // Recents add ~62px; without this the Cancel/Start
+                   // row clips off the bottom at minimum height.
+                   height: Math.max(8, parent.height - 470
+                       - (timerRecentsCol.visible ? 62 : 0)) }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
                 Text { width: 100; horizontalAlignment: Text.AlignHCenter
                        text: qsTr("hr"); color: Theme.muted
@@ -1631,7 +1648,8 @@ GlassWindow {
             // Tap restarts that exact duration + label; the x removes
             // one, Clear removes all. Nothing is seeded — a fresh
             // install shows no row at all.
-            Column { anchors.horizontalCenter: parent.horizontalCenter
+            Column { id: timerRecentsCol
+                     anchors.horizontalCenter: parent.horizontalCenter
                      spacing: 6
                      visible: Clock.timerRecents.length > 0
                 Row { anchors.horizontalCenter: parent.horizontalCenter
@@ -1890,6 +1908,6 @@ GlassWindow {
            visible: Clock.error.length > 0
            width: Math.min(implicitWidth, parent.width - 40)
            wrapMode: Text.Wrap
-           text: Clock.error; color: Theme.danger
+           text: Clock.error; color: win.dangerText
            font.family: Theme.font; font.pixelSize: 12 }
 }

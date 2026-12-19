@@ -1475,14 +1475,22 @@ Flickable {
                             width: parent.width; implicitHeight: 32
                             Text { anchors.left: parent.left
                                    anchors.leftMargin: 14
+                                   anchors.right: updVer.left
+                                   anchors.rightMargin: 12
+                                   elide: Text.ElideRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: updRow.modelData.name
                                          + (updRow.modelData.core
                                             ? qsTr("  · kernel/core") : "")
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
-                            Text { anchors.right: parent.right
+                            Text { id: updVer
+                                   anchors.right: parent.right
                                    anchors.rightMargin: 14
+                                   width: Math.min(implicitWidth,
+                                                   parent.width * 0.45)
+                                   elide: Text.ElideLeft
+                                   horizontalAlignment: Text.AlignRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: updRow.modelData.from + " → "
                                          + updRow.modelData.to
@@ -1504,7 +1512,10 @@ Flickable {
                        anchors.verticalCenter: parent.verticalCenter
                        text: qsTr("Installed"); color: Theme.text
                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                Text { anchors.right: parent.right; anchors.rightMargin: 14
+                Text { anchors.left: parent.left; anchors.leftMargin: 120
+                       anchors.right: parent.right; anchors.rightMargin: 14
+                       elide: Text.ElideRight
+                       horizontalAlignment: Text.AlignRight
                        anchors.verticalCenter: parent.verticalCenter
                        text: Backend.osName + " · " + Backend.kernel
                        color: Theme.muted; font.family: Theme.font
@@ -1645,7 +1656,13 @@ Flickable {
                                         ? Theme.text : Theme.hairline
                                     GlassIcon { anchors.centerIn: parent
                                         name: "check"; width: 12; height: 12
-                                        color: "white"
+                                        // Dark check on pale swatches
+                                        // (white on yellow was ~1.4:1).
+                                        color: sw.modelData === "#ffd60a"
+                                               || sw.modelData === "#64d2ff"
+                                               || sw.modelData === "#ff9f0a"
+                                               || sw.modelData === "#30d158"
+                                               ? "#1c1c20" : "white"
                                         visible: Theme.accent === sw.modelData }
                                     MouseArea { anchors.fill: parent
                                         onClicked: { Prefs.accent = sw.modelData
@@ -1857,7 +1874,7 @@ Flickable {
                             anchors.left: parent.left; anchors.leftMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
                             color: "#0a84ff"
-                            GlassIcon { anchors.centerIn: parent; name: "download"
+                            GlassIcon { anchors.centerIn: parent; name: "cloud"
                                         width: 18; height: 18; color: "white" } }
                         Column { id: rec1
                             anchors.left: parent.left; anchors.leftMargin: 58
@@ -1884,7 +1901,7 @@ Flickable {
                             anchors.left: parent.left; anchors.leftMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
                             color: "#1c1c20"
-                            GlassIcon { anchors.centerIn: parent; name: "play"
+                            GlassIcon { anchors.centerIn: parent; name: "disk"
                                         width: 18; height: 18; color: "white" } }
                         Column { id: rec2
                             anchors.left: parent.left; anchors.leftMargin: 58
@@ -2173,7 +2190,12 @@ Flickable {
                                 color: Theme.accent
                                 Text { anchors.centerIn: parent
                                     text: appRow.modelData.charAt(0)
-                                    color: "white"; font.family: Theme.font
+                                    // Pale accent: dark initial.
+                                    color: (0.2126 * Theme.accent.r
+                                            + 0.7152 * Theme.accent.g
+                                            + 0.0722 * Theme.accent.b) > 0.55
+                                           ? "#1c1c20" : "white"
+                                    font.family: Theme.font
                                     font.pixelSize: Theme.fontSize
                                     font.weight: Font.DemiBold } }
                             Column { anchors.left: parent.left

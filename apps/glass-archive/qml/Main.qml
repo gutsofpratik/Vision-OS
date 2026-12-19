@@ -223,7 +223,8 @@ GlassWindow {
         Column { visible: Arc.rows.length > 0
                  anchors.fill: parent; spacing: 12
             Item { width: 1; height: 2 }
-            GlassTitle { width: parent.width; clip: true; size: Theme.title1
+            GlassTitle { id: openTitle; width: parent.width; clip: true
+                         size: Theme.title1
                          title: Arc.archiveName
                          subtitle: Arc.archiveInfo }
             Row { id: extractRow; width: parent.width; spacing: 10
@@ -260,13 +261,13 @@ GlassWindow {
                                        && Arc.unsafeCount === 0
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: win.requestExtract() } }
-            Text { width: parent.width; elide: Text.ElideMiddle
+            Text { id: destText; width: parent.width; elide: Text.ElideMiddle
                    color: Theme.muted; font.family: Theme.monoFont
                    font.pixelSize: Theme.subhead
                    text: qsTr("Extracts into  %1")
                          .arg(Arc.extractDestination(path.text,
                                                      win.extractNewFolder)) }
-            Text { visible: Arc.unsafeCount > 0
+            Text { id: unsafeText; visible: Arc.unsafeCount > 0
                    width: parent.width; wrapMode: Text.Wrap
                    color: Theme.danger; font.family: Theme.font
                    font.pixelSize: Theme.callout
@@ -277,7 +278,14 @@ GlassWindow {
                                           : Qt.rgba(0, 0, 0, 0.035)
                         border.width: 1; border.color: Theme.hairline
                         clip: true
-                        height: parent.height - (Arc.unsafeCount > 0 ? 198 : 168)
+                        // Fill to the status bar from the real heights
+                        // above (title wraps/elides, unsafe note wraps):
+                        // spacer 2 + 12px gaps between the column items.
+                        height: Math.max(120, parent.height - 2
+                            - openTitle.height - extractRow.height
+                            - destText.height
+                            - (Arc.unsafeCount > 0
+                               ? unsafeText.height + 12 : 0) - 60)
                 Column { anchors.fill: parent; spacing: 0
                     Row { width: parent.width; height: 32; spacing: 0
                         Text { width: parent.width - 292; height: 32
@@ -287,13 +295,14 @@ GlassWindow {
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                font.weight: Font.DemiBold }
-                        Text { width: 130; height: 32
+                        Text { width: 130; height: 32; elide: Text.ElideRight
                                verticalAlignment: Text.AlignVCenter
                                text: qsTr("Kind"); color: Theme.muted
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                font.weight: Font.DemiBold }
                         Text { width: 110; height: 32; rightPadding: 14
+                               elide: Text.ElideRight
                                verticalAlignment: Text.AlignVCenter
                                horizontalAlignment: Text.AlignRight
                                text: qsTr("Size"); color: Theme.muted
@@ -342,12 +351,14 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
                                 Text { width: 130; height: 30
+                                       elide: Text.ElideRight
                                        verticalAlignment: Text.AlignVCenter
                                        text: row.modelData.kind
                                        color: Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: Theme.callout }
                                 Text { width: 110; height: 30; rightPadding: 14
+                                       elide: Text.ElideRight
                                        verticalAlignment: Text.AlignVCenter
                                        horizontalAlignment: Text.AlignRight
                                        text: row.modelData.sizeText
@@ -376,6 +387,8 @@ GlassWindow {
     }
 
     Column { anchors.centerIn: parent; spacing: Theme.space8
+           anchors.verticalCenterOffset:
+               (Theme.toolbarHeight - win.statusH) / 2
            width: Math.min(560, parent.width - 80)
            visible: win.mode === "open" && Arc.rows.length > 0
                     && win.visibleRows().length === 0
@@ -517,10 +530,11 @@ GlassWindow {
                            { label: "7z", value: ".7z" } ]
                 onChanged: function(v) { win.applyFormat(v) } } }
         Row { id: pwRow; width: parent.width; spacing: 12
-            Text { text: qsTr("Password-protect"); color: Theme.muted
+            Text { id: pwLabel; text: qsTr("Password-protect")
+                   color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    anchors.verticalCenter: parent.verticalCenter }
-            GlassToggle { on: win.encrypt
+            GlassToggle { id: pwToggle; on: win.encrypt
                           anchors.verticalCenter: parent.verticalCenter
                           onToggled: v => { win.encrypt = v
                               if (!v) { createPw.text = ""
@@ -538,16 +552,26 @@ GlassWindow {
                             placeholder: qsTr("Confirm password")
                             accessibleName: qsTr("Confirm new archive password") }
             Text { visible: win.encrypt
-                   width: Math.max(120, pwRow.width - 610)
+                   width: Math.max(90, pwRow.width - pwLabel.width
+                       - pwToggle.width - createPw.width
+                       - createPw2.width - 48)
                    wrapMode: Text.Wrap
                    anchors.verticalCenter: parent.verticalCenter
-                   color: Theme.danger; font.family: Theme.font
+                   // A missing password is a hint, not an error; only
+                   // mismatch / unencryptable format read as danger.
+                   color: !win.encryptable
+                          || (createPw.text.length > 0
+                              && createPw2.text.length > 0
+                              && createPw.text !== createPw2.text)
+                          ? Theme.danger : Theme.muted
+                   font.family: Theme.font
                    font.pixelSize: Theme.callout
                    text: !win.encryptable
                          ? qsTr("Zip or 7z only — tar cannot be encrypted.")
-                         : createPw.text.length > 0
-                           && createPw2.text.length > 0
-                           && createPw.text !== createPw2.text
+                         : createPw.text.length === 0
+                           || createPw2.text.length === 0
+                           ? qsTr("Enter a password and confirm it to create the archive.")
+                         : createPw.text !== createPw2.text
                            ? qsTr("Passwords do not match.") : "" } }
         Row { id: destRow; width: parent.width; spacing: 8
             GlassTextField { id: destPath
@@ -593,6 +617,7 @@ GlassWindow {
                  anchors.verticalCenter: parent.verticalCenter; spacing: 6
             Row { width: parent.width; spacing: 10
                 Text { width: parent.width - (Arc.busy ? 110 : 0)
+                       wrapMode: Text.Wrap; maximumLineCount: 2
                        elide: Text.ElideRight; text: Arc.status
                        color: Arc.isError ? Theme.danger : Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.callout
@@ -823,7 +848,11 @@ GlassWindow {
                             color: Theme.accent
                             border.color: Theme.hairline; border.width: 1
                     GlassIcon { anchors.centerIn: parent; name: "lock"
-                                width: 26; height: 26; color: "white" } }
+                                width: 26; height: 26
+                                color: (0.299 * Theme.accent.r
+                                        + 0.587 * Theme.accent.g
+                                        + 0.114 * Theme.accent.b) > 0.62
+                                       ? "#1c1c20" : "white" } }
                 Text { id: pwTitle; width: parent.width
                        wrapMode: Text.Wrap
                        horizontalAlignment: Text.AlignHCenter
@@ -908,6 +937,9 @@ GlassWindow {
                             name: "archive"; width: 36; height: 36
                             color: Theme.accent }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                       width: Math.min(implicitWidth, win.width - 80)
+                       wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
                        text: qsTr("Drop to open, or to add to a new archive")
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: Theme.title3

@@ -49,9 +49,9 @@ Rectangle {
         "Screen Time": "hourglass", "Lock Screen": "lock",
         "Internet Accounts": "at", "Keyboard": "keyboard",
         "Mouse": "mouse", "Printers & Scanners": "printer",
-        "VPN": "shield", "Family": "users", "Apps": "grid",
+        "VPN": "vpn", "Family": "users", "Apps": "grid",
         "Passwords & Keys": "key", "Trackpad": "cursor-click",
-        "Devices": "devices", "Security": "privacy",
+        "Devices": "devices", "Security": "shield",
         "Advanced": "wrench"
     })[root.pane] || "gear-six"
     GlassIcon { anchors.centerIn: parent

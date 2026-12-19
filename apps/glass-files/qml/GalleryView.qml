@@ -99,8 +99,8 @@ Item {
         delegate: FileGridCell {
             required property int index
             view: root; row: index
-            width: 144; height: 142
-            thumbHeight: 84; iconSize: 64
+            width: 144; height: 148
+            thumbHeight: 82; iconSize: 64
             contentMargin: 8; contentSpacing: 6
             imageFillMode: Image.PreserveAspectCrop
             sourceWidth: 288; sourceHeight: 168 }
@@ -110,8 +110,8 @@ Item {
     // selection/drag/drop grammar through this view.
     GroupedGrid { id: groupedGrid; anchors.fill: parent
         view: root
-        itemWidth: 144; itemHeight: 142
-        thumbHeight: 84; iconSize: 64
+        itemWidth: 144; itemHeight: 148
+        thumbHeight: 82; iconSize: 64
         contentMargin: 8; contentSpacing: 6
         imageFillMode: Image.PreserveAspectCrop
         sourceWidth: 288; sourceHeight: 168 }
@@ -123,7 +123,8 @@ Item {
                               root.backgroundContext(p.x, p.y) } }
     Column { anchors.centerIn: parent; spacing: 14
         visible: root.model.count === 0
-        EmptyState { icon: root.model.filter.length > 0 ? "search" : "gallery"
+        EmptyState { width: Math.min(340, root.width - 24)
+            icon: root.model.filter.length > 0 ? "search" : "gallery"
             title: root.model.filter.length > 0 ? qsTr("No matches")
                    : root.model.specialMode === "recents"
                      ? qsTr("No recent files")

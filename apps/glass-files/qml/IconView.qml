@@ -99,7 +99,7 @@ Item {
         delegate: FileGridCell {
             required property int index
             view: root; row: index
-            width: 104; height: 112 }
+            width: 104; height: 116 }
     }
     // Group by on: sectioned layout with Finder group headers
     // (GridView has no section delegates). Same cells, same
@@ -111,7 +111,8 @@ Item {
                               root.backgroundContext(p.x, p.y) } }
     Column { anchors.centerIn: parent; spacing: 14
         visible: root.model.count === 0
-        EmptyState { icon: root.model.filter.length > 0 ? "search" : "folder"
+        EmptyState { width: Math.min(340, root.width - 24)
+            icon: root.model.filter.length > 0 ? "search" : "folder"
             title: root.model.filter.length > 0 ? qsTr("No matches")
                    : root.model.specialMode === "recents"
                      ? qsTr("No recent files")

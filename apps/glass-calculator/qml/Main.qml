@@ -100,8 +100,11 @@ GlassWindow {
     property real graphDomain: 10 // x in [-graphDomain, graphDomain]
     property string graphReadout: ""
     property string graphSaveStatus: ""
-    readonly property var graphColors: ["#0a84ff", "#ff9f0a", "#30d158",
-                                        "#bf5af2", "#ff375f", "#64d2ff"]
+    // Dark-mode hues are too pale on the light graph card (cyan/green/
+    // orange under 2:1 on white); light mode gets deeper variants.
+    readonly property var graphColors: Theme.dark
+        ? ["#0a84ff", "#ff9f0a", "#30d158", "#bf5af2", "#ff375f", "#64d2ff"]
+        : ["#0060df", "#b25e00", "#1a7f37", "#8944ab", "#d70015", "#0071a4"]
     function graphData() {
         return Calc.graphNotes(notesEdit.text, win.degrees,
                                -win.graphDomain, win.graphDomain)
@@ -642,7 +645,7 @@ GlassWindow {
         radius: key.keyH / 2
         readonly property color fg: !key.keyEnabled ? Theme.disabledText
             : key.active && (key.kind === "op" || key.kind === "eq")
-            ? "#ff9f0a"
+            ? "#b25e00"
             : key.kind === "func" ? "#111113"
             : Theme.dark ? "white" : (key.kind === "op" || key.kind === "eq" ? "white" : "#1c1c20")
         color: !key.keyEnabled ? Theme.disabledFill
@@ -880,7 +883,7 @@ GlassWindow {
                         GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
                                anchors.bottom: emptyTapeText.top
                                anchors.bottomMargin: Theme.space10
-                               name: "clock"; width: 28; height: 28
+                               name: "recents"; width: 28; height: 28
                                visible: Calc.tapeEntries.length === 0
                                color: Theme.muted }
                         Text { id: emptyTapeText
@@ -1004,7 +1007,8 @@ GlassWindow {
                        height: win.mode === "programmer" ? 78 : 86
                     Text { anchors.right: parent.right; anchors.top: parent.top
                            width: parent.width; horizontalAlignment: Text.AlignRight
-                           elide: Text.ElideLeft
+                           elide: win.errorText.length ? Text.ElideRight
+                                                       : Text.ElideLeft
                            text: win.errorText.length ? win.errorText
                                                       : win.displaySub()
                            color: win.errorText.length ? Theme.danger
@@ -1013,7 +1017,10 @@ GlassWindow {
                     Text { id: mainDisplay
                            anchors.right: parent.right; anchors.bottom: parent.bottom
                            width: parent.width; horizontalAlignment: Text.AlignRight
-                           elide: Text.ElideLeft
+                           // Fit, never elide: ElideLeft hid the most
+                           // significant digits of a long result.
+                           fontSizeMode: Text.HorizontalFit
+                           minimumPixelSize: 14
                            text: win.displayMain(); color: Theme.text
                            font.family: Theme.font; font.weight: Font.Light
                            font.pixelSize: text.length <= 8 ? 52
@@ -1205,7 +1212,10 @@ GlassWindow {
                                name: "sort"; width: 20; height: 20
                                color: "white"
                                property real spin: 0
-                               rotation: spin
+                               // "sort" arrows point up/down; the unit
+                               // cards are side by side, so turn the
+                               // glyph horizontal (spin adds 180 a swap).
+                               rotation: 90 + spin
                                Behavior on rotation { NumberAnimation {
                                    duration: Theme.springMs
                                    easing.type: Easing.OutCubic } } }
@@ -1231,7 +1241,9 @@ GlassWindow {
                                         border.color: Theme.separator; border.width: 1
                                 Text { anchors.left: parent.left; anchors.leftMargin: 14
                                        anchors.verticalCenter: parent.verticalCenter
-                                       width: parent.width - 28; elide: Text.ElideRight
+                                       width: parent.width - 28
+                                       fontSizeMode: Text.HorizontalFit
+                                       minimumPixelSize: 11
                                        text: win.convertResult; color: Theme.text
                                        font.family: Theme.font; font.weight: Font.Light
                                        font.pixelSize: text.length <= 10
@@ -1408,18 +1420,24 @@ GlassWindow {
                                                        answerText.modelData.substring(2)) } } } } } } }
                     Row { id: notesFooter; width: parent.width; spacing: 10
                         Text { anchors.verticalCenter: parent.verticalCenter
-                               width: parent.width - 290; elide: Text.ElideRight
+                               width: Math.max(0, parent.width
+                                   - copyAnswersBtn.width
+                                   - clearNotesBtn.width
+                                   - (graphBtn.visible
+                                      ? graphBtn.width + 30 : 20))
+                               elide: Text.ElideRight
                                text: qsTr("Same parser as the keypad: π, sqrt( ), %, variables, DEG/RAD, units with in/to.")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead }
-                        CapsuleBtn { label: qsTr("Graph")
+                        CapsuleBtn { id: graphBtn; label: qsTr("Graph")
                                      visible: win.graphCount() > 0
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.graphReadout = ""
                                                  win.graphSaveStatus = ""
                                                  graphSheet.open()
                                                  graphCanvas.requestPaint() } }
-                        CapsuleBtn { label: qsTr("Copy answers")
+                        CapsuleBtn { id: copyAnswersBtn
+                                     label: qsTr("Copy answers")
                                      anchors.verticalCenter: parent.verticalCenter
                             onTapped: {
                                 var lines = notesEdit.text.split("\n")
@@ -1431,7 +1449,7 @@ GlassWindow {
                                         ? lines[i].trim() + " " + a : lines[i]
                                 }
                                 Calc.copyText(out.join("\n")) } }
-                        CapsuleBtn { label: qsTr("Clear")
+                        CapsuleBtn { id: clearNotesBtn; label: qsTr("Clear")
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.pendingClear = "notes"
                                                  clearDialog.open() } } } }
@@ -1581,7 +1599,10 @@ GlassWindow {
                         Rectangle { width: 9; height: 9; radius: 4.5
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: win.graphColors[parent.index % 6] }
-                        Text { text: parent.modelData.label + " = "
+                        Text { width: Math.min(implicitWidth,
+                                               graphCol.width - 15)
+                               elide: Text.ElideRight
+                               text: parent.modelData.label + " = "
                                      + parent.modelData.expr
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.callout } } } }
@@ -1606,7 +1627,7 @@ GlassWindow {
                         label: "−" + modelData + " … " + modelData
                         selected: win.graphDomain === modelData
                         onTapped: win.graphDomain = modelData } }
-                Item { width: parent.width - 440; height: 1 }
+                Item { width: Math.max(0, parent.width - 440); height: 1 }
                 GlassButton { label: qsTr("Save PNG")
                               onClicked: win.saveGraphPng() }
                 GlassButton { label: qsTr("Done"); primary: true

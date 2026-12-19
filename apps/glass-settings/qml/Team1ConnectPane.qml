@@ -311,6 +311,8 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 font.pixelSize: Theme.fontSize }
             Text { visible: pfInput.text.length === 0
                 anchors.left: parent.left; anchors.leftMargin: 10
+                anchors.right: parent.right; anchors.rightMargin: 10
+                elide: Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
                 text: pf.placeholder; color: Theme.muted
                 font.family: Theme.font
@@ -1410,6 +1412,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 Column { id: wifiCol; width: parent.width
                     Text { visible: Backend.wifiNetworks.length === 0
                         width: parent.width; leftPadding: 14
+                        rightPadding: 14; wrapMode: Text.WordWrap
                         topPadding: 14; bottomPadding: 14
                         text: !Backend.wifiStateKnown
                             ? qsTr("Wi-Fi state unknown — see error below.")
@@ -1574,6 +1577,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         Column { id: btCol; width: parent.width
                             Text { visible: btSec.devices.length === 0
                                 width: parent.width; leftPadding: 14
+                                rightPadding: 14; wrapMode: Text.WordWrap
                                 topPadding: 14; bottomPadding: 14
                                 text: btSec.modelData.paired
                                     ? qsTr("No Bluetooth Devices")

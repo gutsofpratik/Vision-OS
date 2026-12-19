@@ -381,7 +381,11 @@ Item {
             Rectangle { visible: root.previewPath.length > 0
                         width: visible ? 260 : 0; height: row.height
                         color: "transparent"
-                Column { anchors.fill: parent; anchors.margins: 20; spacing: 10
+                Flickable { anchors.fill: parent; clip: true
+                            contentWidth: width
+                            contentHeight: previewCol.implicitHeight + 40
+                Column { id: previewCol
+                    x: 20; y: 20; width: parent.width - 40; spacing: 10
                     Item { width: parent.width; height: 150
                         Image { id: previewImg; anchors.fill: parent
                                 visible: root.preview !== null && root.preview.isImage
@@ -471,5 +475,5 @@ Item {
                                 newTag.text = ""
                             } } }
                     GlassButton { label: qsTr("Open"); primary: true
-                                  onClicked: root.model.openPath(root.previewPath) } } } } }
+                                  onClicked: root.model.openPath(root.previewPath) } } } } } }
 }

@@ -128,6 +128,19 @@ GlassWindow {
         var keys = Mon.visibleColumns[win.tab] || Mon.defaultColumns(win.tab)
         return Array.from(keys).map(function(k) { return win.columnDef(k) })
     }
+    // Column width for a table of `avail` px: the name column
+    // flexes, fixed columns keep their width until the chooser
+    // enables so many that name(140)+fixed would overflow --
+    // then fixed columns scale down instead of the rightmost
+    // ones clipping off the table with no way to reach them.
+    function columnWidth(col, avail) {
+        var sum = 0, cols = win.columns()
+        for (var i = 0; i < cols.length; i++) sum += cols[i].w
+        if (col.w > 0)
+            return sum + 140 > avail
+                ? Math.max(36, col.w * (avail - 140) / sum) : col.w
+        return Math.max(140, avail - sum)
+    }
     function defaultSortKey() {
         return win.tab === "memory" ? "rssKb" : win.tab === "energy" ? "cpuTimeSec"
              : win.tab === "disk" ? "ioWriteKb" : win.tab === "network" ? "rateKb" : "cpu"
@@ -218,12 +231,22 @@ GlassWindow {
             : (Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : qsTr("sampling…"))
         return Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : qsTr("sampling…")
     }
+    // Backend pressure is a sentence ("some 0.00% of the last
+    // 10 s stalled on memory"); the stats card has ~100px for
+    // the value, so show the figure, not an elided sentence.
+    function pressureText() {
+        var m = /^some ([0-9.]+)%/.exec(Mon.memPressure)
+        if (m) return qsTr("%1% · 10 s").arg(m[1])
+        if (Mon.memPressure.indexOf("not reported") >= 0)
+            return qsTr("Not reported")
+        return Mon.memPressure
+    }
     function stats() {
         if (win.tab === "memory") return [
             { l: qsTr("Physical Memory"), v: Mon.memTotal },
             { l: qsTr("Memory Used"), v: Mon.memUsed },
             { l: qsTr("Swap Used"), v: Mon.swapUsed },
-            { l: qsTr("Pressure"), v: Mon.memPressure },
+            { l: qsTr("Pressure"), v: win.pressureText() },
             { l: qsTr("Processes"), v: String(Mon.processCount) },
             { l: qsTr("Threads"), v: String(Mon.threadCount) } ]
         if (win.tab === "energy") return [
@@ -477,7 +500,8 @@ GlassWindow {
         sheetWidth: 560; sheetHeight: 452
         Column { spacing: 12; width: parent.width
             Row { width: parent.width; spacing: 10
-                Column { width: parent.width - 118; spacing: 2
+                Column { width: parent.width - statePill.width - 10
+                         spacing: 2
                     Text { width: parent.width; elide: Text.ElideMiddle
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.title3
@@ -490,7 +514,8 @@ GlassWindow {
                             ? ("pid " + (win.inspector.pid || "")
                                + "  ·  ppid " + (win.inspector.ppid || "—"))
                             : "" } }
-                Rectangle { anchors.verticalCenter: parent.verticalCenter
+                Rectangle { id: statePill
+                    anchors.verticalCenter: parent.verticalCenter
                     width: stateText.implicitWidth + 22; height: 24
                     radius: height / 2; color: Theme.grouped
                     Text { id: stateText; anchors.centerIn: parent
@@ -705,9 +730,7 @@ GlassWindow {
                         border.width: hcell.activeFocus ? 2 : 0
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
-                    width: hcell.modelData.w > 0 ? hcell.modelData.w
-                        : Math.max(140, header.width - win.columns().reduce(
-                              function(s, c) { return s + c.w }, 0))
+                    width: win.columnWidth(hcell.modelData, header.width)
                     height: header.height
                     // Sort was mouse-only (right-click = column
                     // chooser). Accessible press sorts like a left
@@ -827,9 +850,7 @@ GlassWindow {
             Row { anchors.fill: parent
                 Repeater { model: win.columns()
                     delegate: Item { id: cell; required property var modelData
-                        width: cell.modelData.w > 0 ? cell.modelData.w
-                            : Math.max(140, table.width - win.columns().reduce(
-                                  function(s, c) { return s + c.w }, 0))
+                        width: win.columnWidth(cell.modelData, table.width)
                         height: row.height
                         Text { anchors.verticalCenter: parent.verticalCenter
                                anchors.right: cell.modelData.num ? parent.right : undefined
@@ -841,7 +862,8 @@ GlassWindow {
                                horizontalAlignment: cell.modelData.num
                                                     ? Text.AlignRight : Text.AlignLeft
                                text: win.cellText(row.modelData, cell.modelData.key)
-                               color: cell.modelData.key === "name"
+                               color: row.selected
+                                      || cell.modelData.key === "name"
                                       ? Theme.text : Theme.muted
                                font.family: cell.modelData.num ? Theme.monoFont
                                                                : Theme.font
@@ -950,13 +972,16 @@ GlassWindow {
                     Item { width: parent.width; height: 18
                         Text { anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter
+                               width: parent.width
+                                      - (coreRow.visible ? coreRow.width + 12 : 0)
+                               elide: Text.ElideRight
                                text: win.tab === "disk" || win.tab === "network"
                                      ? qsTr("Last 2 minutes · auto-scaled")
                                      : qsTr("Last 2 minutes · 0–100%")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead }
                         // Per-core load as quiet mini bars (CPU tab).
-                        Row { visible: win.tab === "cpu"
+                        Row { id: coreRow; visible: win.tab === "cpu"
                               anchors.right: parent.right
                               anchors.bottom: parent.bottom; spacing: 3
                             Repeater { model: Mon.perCore
@@ -997,7 +1022,8 @@ GlassWindow {
                         height: 1; color: Theme.separator }
             Item { id: detailStrip; visible: win.detailVisible
                    width: parent.width; clip: true
-                   height: Math.min(92, win.tab === "memory" ? memFlow.implicitHeight
+                   height: Math.min(win.tab === "disk" ? 124 : 92,
+                                    win.tab === "memory" ? memFlow.implicitHeight
                         : win.tab === "energy" ? 46
                         : diskFlow.implicitHeight)
                 Flow { id: memFlow; visible: win.tab === "memory"
@@ -1007,7 +1033,7 @@ GlassWindow {
                     Repeater { model: Mon.memBreakdown
                         delegate: Row { id: memRow; required property var modelData
                             spacing: 8
-                            Text { text: memRow.modelData.label; width: 92
+                            Text { text: memRow.modelData.label; width: 108
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout
                                    elide: Text.ElideRight
@@ -1096,7 +1122,8 @@ GlassWindow {
            anchors.bottom: parent.bottom; height: 36
         Text { anchors.left: parent.left; anchors.leftMargin: 20
                anchors.right: parent.right
-               anchors.rightMargin: forceQuitBtn.visible ? 170 : 20
+               anchors.rightMargin: forceQuitBtn.visible
+                                     ? forceQuitBtn.width + 32 : 20
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: Mon.status ? Mon.status

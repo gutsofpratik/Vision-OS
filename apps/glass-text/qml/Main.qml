@@ -862,7 +862,7 @@ GlassWindow {
                                     required property var modelData
                                     width: sideCol.width; height: Theme.sidebarRow
                                     SidebarItem {
-                                        x: (outItem.modelData.level - 1) * 16
+                                        x: Math.min(64, (outItem.modelData.level - 1) * 16)
                                         width: sideCol.width - x
                                         label: outItem.modelData.title
                                         icon: "list"
@@ -931,7 +931,7 @@ GlassWindow {
                      spacing: 8
                 // Tab pills + path
                 Row { width: parent.width; height: 32; spacing: 8
-                    Flickable { width: parent.width - 330; height: 32
+                    Flickable { width: parent.width - pathField.width - 90; height: 32
                                 clip: true; contentWidth: tabRow.implicitWidth
                         Row { id: tabRow; spacing: 6
                             Repeater { model: win.docs
@@ -1039,7 +1039,8 @@ GlassWindow {
                                         anchors.fill: parent; z: -1
                                         hoverEnabled: true
                                         onClicked: win.switchTo(pill.index) } } } } }
-                    GlassTextField { id: pathField; width: 240
+                    GlassTextField { id: pathField
+                                     width: mainArea.width < 640 ? 156 : 240
                                      placeholder: qsTr("~/Documents/untitled.txt")
                                      anchors.verticalCenter: parent.verticalCenter
                                      onAccepted: win.openCurrent() }
@@ -1074,7 +1075,9 @@ GlassWindow {
                                                : qsTr("indented"),
                                        qsTr("nothing to outdent")) } }
                 Row { width: parent.width; height: 20; spacing: 16
-                    Text { color: Theme.muted; font.family: Theme.font
+                    Text { id: countsText; color: Theme.muted; font.family: Theme.font
+                           elide: Text.ElideRight
+                           width: Math.min(implicitWidth, parent.width * 0.42)
                            font.pixelSize: Theme.subhead
                            text: qsTr("%1 words · %2 characters · %3 lines")
                                .arg(win.wordCount()).arg(editor.text.length)
@@ -1103,11 +1106,11 @@ GlassWindow {
                         Accessible.name: qsTr("Go to line")
                         Accessible.focusable: true
                         Accessible.onPressAction: win.openGoTo() }
-                    Text { visible: mainArea.width >= 760
+                    Text { id: langText; visible: mainArea.width >= 760
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: win.language }
-                    Text { visible: mainArea.width >= 760
+                    Text { id: formatText; visible: mainArea.width >= 760
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: win.doc && win.doc.format
@@ -1118,7 +1121,10 @@ GlassWindow {
                            font.pixelSize: Theme.subhead
                            elide: Text.ElideRight
                            width: Math.max(60, parent.width
-                               - (mainArea.width >= 760 ? 486 : 300))
+                               - countsText.width - lineColText.width
+                               - (langText.visible ? langText.width + 16 : 0)
+                               - (formatText.visible ? formatText.width + 16 : 0)
+                               - 32)
                            text: win.doc ? win.doc.status
                                          + (win.doc.dirty
                                             ? qsTr(" · unsaved") : "") : "" } } }
@@ -1331,7 +1337,7 @@ GlassWindow {
                                           selected: win.wrap
                             onClicked: { win.wrap = !win.wrap
                                 Doc.setSetting("wrap", win.wrap ? "1" : "0") } }
-                        GlassIconButton { icon: "terminal"
+                        GlassIconButton { icon: "font"
                                           label: qsTr("Monospaced")
                                           selected: win.mono
                             onClicked: { win.mono = !win.mono

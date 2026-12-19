@@ -237,7 +237,7 @@ GlassWindow {
     Sidebar { id: sidebar
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.margins: 8
-        width: 208
+        width: Theme.sidebarWidth
         model: win.activeModel; dropHandler: win.performDrop
         springLoader: springLoader
         onEditSavedSearch: name => savedSearchSheet.openEdit(name)
@@ -264,8 +264,11 @@ GlassWindow {
                     enabled: win.activeModel.canGoForward; onClicked: win.activeModel.goForward() } }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
                 Text { text: win.folderTitle(); color: Theme.text
+                    // Toolbar fixed groups + search leave this much
+                    // for the title (search widens at 1100).
                     width: Math.min(implicitWidth,
-                                    Math.max(90, win.width - 912))
+                                    Math.max(90, win.width
+                                        - (win.width < 1100 ? 916 : 936)))
                     elide: Text.ElideRight
                     font.family: Theme.font; font.pixelSize: Theme.title3
                     font.weight: Font.DemiBold }
@@ -1279,7 +1282,7 @@ GlassWindow {
                                     font.family: Theme.font
                                     font.pixelSize: Theme.title3
                                     font.weight: Font.DemiBold } }
-                            Column { width: parent.width - 96; spacing: 1
+                            Column { width: parent.width - 68; spacing: 1
                                 anchors.verticalCenter: parent.verticalCenter
                                 Text { width: parent.width
                                     elide: Text.ElideRight
@@ -1413,7 +1416,9 @@ GlassWindow {
             radius: Theme.radiusPanel; color: Theme.panelColor
             Column { anchors.fill: parent; anchors.margins: 20; spacing: 10
                 Row { width: parent.width; spacing: 10
-                    Column { width: parent.width - 110; spacing: 2
+                    Column { width: parent.width - qlOpenBtn.width
+                                         - qlCloseGroup.width - 20
+                             spacing: 2
                         Text { text: quickLook.info.name || ""; color: Theme.text
                             font.family: Theme.font; font.pixelSize: Theme.title3
                             font.weight: Font.DemiBold; elide: Text.ElideMiddle
@@ -1422,10 +1427,12 @@ GlassWindow {
                                      + (quickLook.info.size || "")
                             color: Theme.muted; font.family: Theme.font
                             font.pixelSize: Theme.subhead } }
-                    GlassButton { label: qsTr("Open"); primary: true
+                    GlassButton { id: qlOpenBtn
+                        label: qsTr("Open"); primary: true
                         onClicked: { win.activeModel.openIndex(win.selected)
                                      quickLook.close() } }
-                    GlassGroup { GlassIconButton { icon: "x"
+                    GlassGroup { id: qlCloseGroup
+                        GlassIconButton { icon: "x"
                         label: qsTr("Close"); onClicked: quickLook.close() } } }
                 Item { width: parent.width; height: parent.height - 76
                     Image { id: qlImg; anchors.fill: parent
@@ -1456,7 +1463,8 @@ GlassWindow {
         radius: Theme.radiusMedia; color: Theme.panelColor
         Text { id: errorLabel; anchors.centerIn: parent
             width: Math.min(implicitWidth, win.width - 68, 520)
-            text: win.errorText; color: Theme.danger
+            text: win.errorText
+            color: Theme.dark ? Theme.danger : "#c62f35"
             font.family: Theme.font; font.pixelSize: Theme.fontSize
             wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
     GlassPanel { visible: win.noticeText.length > 0 && win.errorText.length === 0; z: 10

@@ -52,6 +52,13 @@ Rectangle {
         // Bottom room so the floating format capsule never covers
         // the last line when scrolled to the end.
         contentHeight: area.implicitHeight + 108
+        Text { visible: area.text.length === 0
+               x: area.x; y: area.y; width: area.width
+               wrapMode: Text.Wrap; lineHeight: 1.4
+               text: qsTr("Start typing…")
+               color: Theme.muted
+               font.family: root.mono ? Theme.monoFont : Theme.font
+               font.pixelSize: root.fontSize }
         TextEdit { id: area
             // Generous margins; prose measure capped and centred.
             x: root.wrap ? Math.max(48, (flick.width - width) / 2) : 48

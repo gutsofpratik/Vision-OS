@@ -101,7 +101,7 @@ Item {
             // columns: name 54, modified -370, size -206, kind -112.
             model: [
                 { label: qsTr("Name"), key: "name", x: 54, w: 0 },
-                { label: qsTr("Date Modified"), key: "modified", x: -370, w: 150 },
+                { label: qsTr("Date Modified"), key: "modified", x: -358, w: 150 },
                 { label: qsTr("Size"), key: "size", x: -206, w: 82 },
                 { label: qsTr("Kind"), key: "kind", x: -112, w: 90 } ]
             delegate: Item {
@@ -114,7 +114,7 @@ Item {
                    : colHead.modelData.x < 0
                      ? header.width + colHead.modelData.x
                      : colHead.modelData.x
-                width: colHead.modelData.w > 0 ? colHead.modelData.w : Math.max(80, header.width - 424)
+                width: colHead.modelData.w > 0 ? colHead.modelData.w : Math.max(80, header.width - 418)
                 height: header.height
                 activeFocusOnTab: true
                 function sort() {
@@ -144,29 +144,36 @@ Item {
                                             ? qsTr("ascending")
                                             : qsTr("descending")) : ""
                 Accessible.onPressAction: sort()
-                Text { id: headText; anchors.verticalCenter: parent.verticalCenter
-                    width: colHead.modelData.key === "size"
-                           ? parent.width - 18
-                           : Math.min(implicitWidth, parent.width - 16)
-                    horizontalAlignment: colHead.modelData.key === "size"
-                                         ? Text.AlignRight : Text.AlignLeft
-                    elide: Text.ElideRight
-                    text: colHead.modelData.label
-                    color: root.model.sortKey === colHead.modelData.key
-                           || headArea.containsMouse ? Theme.text
-                                                     : Theme.muted
-                    font.family: Theme.font; font.pixelSize: Theme.subhead
-                    font.weight: root.model.sortKey === colHead.modelData.key
-                                 ? Font.DemiBold : Font.Normal }
-                GlassIcon { anchors.left: headText.right; anchors.leftMargin: 3
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: root.model.sortKey === colHead.modelData.key
-                    name: "chevron-down"; width: 10; height: 10
-                    color: Theme.muted
-                    rotation: root.model.sortAscending ? 180 : 0
-                    Behavior on rotation { NumberAnimation {
-                        duration: Theme.reduceMotion ? 0 : Theme.fadeMs
-                        easing.type: Easing.OutCubic } } }
+                // Label+chevron as one group: Size right-aligns the
+                // group to the values' right edge (the old fixed
+                // 64px label box sat 16px left of the figures).
+                Row { anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: colHead.modelData.key === "size"
+                                  ? undefined : parent.left
+                    anchors.right: colHead.modelData.key === "size"
+                                   ? parent.right : undefined
+                    anchors.rightMargin: colHead.modelData.key === "size"
+                                         ? 2 : 0
+                    spacing: 3
+                    Text { id: headText
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, colHead.width - 16)
+                        elide: Text.ElideRight
+                        text: colHead.modelData.label
+                        color: root.model.sortKey === colHead.modelData.key
+                               || headArea.containsMouse ? Theme.text
+                                                         : Theme.muted
+                        font.family: Theme.font; font.pixelSize: Theme.subhead
+                        font.weight: root.model.sortKey === colHead.modelData.key
+                                     ? Font.DemiBold : Font.Normal }
+                    GlassIcon { anchors.verticalCenter: parent.verticalCenter
+                        visible: root.model.sortKey === colHead.modelData.key
+                        name: "chevron-down"; width: 10; height: 10
+                        color: Theme.muted
+                        rotation: root.model.sortAscending ? 180 : 0
+                        Behavior on rotation { NumberAnimation {
+                            duration: Theme.reduceMotion ? 0 : Theme.fadeMs
+                            easing.type: Easing.OutCubic } } } }
                 MouseArea { id: headArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: colHead.sort() }
@@ -196,6 +203,8 @@ Item {
             // ComponentBehavior: Bound on Qt 6.4).
             readonly property int headerH:
                 row.groupStart && row.groupLabel.length > 0 ? 26 : 0
+            readonly property bool isSelected:
+                root.selectedRows.indexOf(row.index) >= 0
             width: list.width; height: 34 + row.headerH
             Text { visible: row.headerH > 0
                 anchors.left: parent.left; anchors.leftMargin: 8
@@ -248,18 +257,24 @@ Item {
             Text { id: modText; visible: root.showModified
                 width: visible ? 150 : 0; anchors.right: sizeText.left
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.modified; color: Theme.muted; elide: Text.ElideRight
+                text: row.modified; elide: Text.ElideRight
+                color: row.isSelected && root.paneActive ? Theme.text
+                                                         : Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead }
             Text { id: sizeText; width: 82; anchors.right: kindText.left
                 anchors.rightMargin: root.showKind ? 14 : 10
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.size; color: Theme.muted; horizontalAlignment: Text.AlignRight
+                text: row.size; horizontalAlignment: Text.AlignRight
+                color: row.isSelected && root.paneActive ? Theme.text
+                                                         : Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead }
             Text { id: kindText; visible: root.showKind
                 width: visible ? 90 : 0; anchors.right: parent.right
                 anchors.rightMargin: visible ? 10 : 0
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.kind; color: Theme.muted; elide: Text.ElideRight
+                text: row.kind; elide: Text.ElideRight
+                color: row.isSelected && root.paneActive ? Theme.text
+                                                         : Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -351,7 +366,8 @@ Item {
                               root.backgroundContext(p.x, p.y) } }
     Column { anchors.centerIn: parent; spacing: 14
         visible: root.model.count === 0
-        EmptyState { icon: root.model.filter.length > 0 ? "search" : "folder"
+        EmptyState { width: Math.min(340, root.width - 24)
+            icon: root.model.filter.length > 0 ? "search" : "folder"
             title: root.model.filter.length > 0 ? qsTr("No matches")
                    : root.model.specialMode === "recents" ? qsTr("No recent files")
                    : root.model.tagFilter.length > 0 ? qsTr("Nothing with this tag")
