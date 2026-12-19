@@ -66,6 +66,8 @@ jobs:
       - name: Build packages into local [glassos] repo
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
         run: |
           useradd -m builder || true
           chown -R builder:builder "$GITHUB_WORKSPACE"
@@ -75,50 +77,99 @@ jobs:
           # glass-ui first + install it: every app find_package(GlassUI)
           # Shipped set only: 20 apps + shell/ui/effect/icon/apps/installer.
           # Eliminated apps stay archived in tree, never published.
-          for name in glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather; do d="packaging/$name/";
-            [ -f "$d/PKGBUILD" ] || continue
+          SHIPPED="glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+          for name in $SHIPPED; do d="packaging/$name/";
+            # A missing PKGBUILD is a failure, not a skip: silently skipping
+            # it let the fallback below fetch a stale package for a release.
+            if [ ! -f "$d/PKGBUILD" ]; then echo "::warning::missing PKGBUILD: $d"; failed="$failed $name(missing)"; continue; fi
             case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
             echo "== $d"
             if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
               rm -f "$d"/*-debug-*.pkg.tar.*
               if cp "$d"/*.pkg.tar.* repo/glassos/; then built=$((built+1)); else failed="$failed $d(copy)"; fi
-              case "$d" in *glass-ui*) pacman -U --noconfirm "$d"/*.pkg.tar.*;; esac
+              case "$d" in *glass-ui*) pacman -U --noconfirm "$d"/*.pkg.tar.* || failed="$failed glass-ui(install)";; esac
             else
               echo "::warning::build failed: $d"; failed="$failed $d"
             fi
           done
-          echo "built=$built failed:$failed"
+          set -- $SHIPPED; expected=$#
+          echo "built=$built expected=$expected failed:$failed"
           # A tagged/release ISO must never silently ship stale fallback
-          # packages for code that failed to build at this commit.
-          if [ -n "$failed" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then echo "::error::release ISO build failures:$failed"; exit 1; fi
+          # packages for code that failed to build at this commit. That
+          # includes workflow_dispatch WITH a tag (it creates a release);
+          # only artifact-only dispatch may use the fallback.
+          if [ -n "$failed" ] && { [ "$EVENT_NAME" != "workflow_dispatch" ] || [ -n "$RELEASE_TAG" ]; }; then
+            echo "::error::release ISO build failures:$failed"; exit 1
+          fi
           [ "$built" -gt 0 ] || { echo "::error::zero packages built"; exit 1; }
-          # Fallback: any glass-* that failed to build here is fetched from
-          # the last green packages-latest release so the ISO still ships.
+          # Fallback (artifact-only dispatch only, per the gate above): any
+          # glass-* that failed to build here is fetched from the last green
+          # packages-latest release so the test ISO still ships.
           python3 - <<'PYEOF'
-          import json,os,urllib.request,glob
-          need=[l.strip() for l in open('profile/packages.x86_64') if l.startswith('glass-') or l.strip()=='kwin-effect-glass']
-          missing=[p for p in need if not glob.glob(f'repo/glassos/{p}-*.pkg.tar.*')]
+          import json,os,re,sys,time,urllib.request,urllib.error
+          need=[]
+          for line in open('profile/packages.x86_64'):
+              s=line.strip()
+              if s and not s.startswith('#') and (s.startswith('glass-') or s=='kwin-effect-glass'):
+                  need.append(s)
+          if not need:
+              print('::error::no glass-* packages parsed from profile/packages.x86_64'); sys.exit(1)
+          def is_pkg(name):
+              return '.pkg.tar.' in name and not name.endswith('.sig') and '-debug-' not in name
+          present=os.listdir('repo/glassos')
+          missing=[p for p in need if not any(is_pkg(f) and re.match(re.escape(p)+r'-\d',f) for f in present)]
           if missing:
               print('::warning::fetching from packages-latest:',missing)
               hdr={'User-Agent':'vision-iso'}
               if os.environ.get('GH_TOKEN'): hdr['Authorization']='Bearer '+os.environ['GH_TOKEN']
-              req=urllib.request.Request('https://api.github.com/repos/gutsofpratik/Vision-OS/releases/tags/packages-latest',headers=hdr)
-              rel=json.load(urllib.request.urlopen(req,timeout=30))
+              def get(url):
+                  for attempt in range(4):
+                      try:
+                          req=urllib.request.Request(url,headers=hdr)
+                          return json.load(urllib.request.urlopen(req,timeout=30))
+                      except (urllib.error.URLError,TimeoutError):
+                          if attempt==3: raise
+                          time.sleep(2**attempt)
+              rel=get('https://api.github.com/repos/gutsofpratik/Vision-OS/releases/tags/packages-latest')
               assets=[]; page=1
               while True:
-                  r=urllib.request.Request(f"{rel['assets_url']}?per_page=100&page={page}",headers=hdr)
-                  batch=json.load(urllib.request.urlopen(r,timeout=30))
+                  batch=get(f"{rel['assets_url']}?per_page=100&page={page}")
                   if not batch: break
                   assets+=batch; page+=1
+              VER=re.compile(r'^.+-(\d+(?:\.\d+)*)-(\d+)-(?:x86_64|any)\.pkg\.tar\.')
+              def version(name):
+                  m=VER.match(name)
+                  return tuple(int(x) for x in m.group(1).split('.'))+(int(m.group(2)),) if m else ()
+              unfetched=[]
               for pkg in missing:
-                  cand=[a for a in assets if a['name'].startswith(pkg+'-') and '.pkg.tar.' in a['name'] and '-debug-' not in a['name']]
-                  if cand:
-                      a=sorted(cand,key=lambda x:x['created_at'])[-1]
-                      urllib.request.urlretrieve(a['browser_download_url'],'repo/glassos/'+a['name'])
-                      print('fetched',a['name'])
+                  cand=[a for a in assets if is_pkg(a['name']) and re.match(re.escape(pkg)+r'-\d',a['name'])]
+                  if not cand:
+                      unfetched.append(pkg); continue
+                  # Highest version, not latest upload: a stale re-run must
+                  # not win by created_at. (packages.yml now refuses to
+                  # publish stale, this is defence in depth.)
+                  a=max(cand,key=lambda x:version(x['name']))
+                  dest='repo/glassos/'+a['name']
+                  for attempt in range(4):
+                      try:
+                          urllib.request.urlretrieve(a['browser_download_url'],dest+'.part')
+                          break
+                      except (urllib.error.URLError,TimeoutError):
+                          if attempt==3: raise
+                          time.sleep(2**attempt)
+                  if os.path.getsize(dest+'.part')!=a['size']:
+                      print(f"::error::size mismatch fetching {a['name']}"); sys.exit(1)
+                  os.replace(dest+'.part',dest)
+                  print('fetched',a['name'])
+              if unfetched:
+                  print('::error::no fallback package in packages-latest for:',unfetched); sys.exit(1)
           PYEOF
           # The ISO package list names glass-* packages; all must exist or
           # mkarchiso fails later with a cryptic pacstrap error. Fail early.
+          # Guard the grep itself: no matches must not read as "none missing".
+          test -f profile/packages.x86_64 || { echo "::error::profile/packages.x86_64 missing"; exit 1; }
+          listed=$(grep -cE '^(glass-|kwin-effect-glass$)' profile/packages.x86_64 || true)
+          [ "$listed" -gt 0 ] || { echo "::error::no glass-* packages listed in profile"; exit 1; }
           missing=""
           for p in $(grep -E '^(glass-|kwin-effect-glass$)' profile/packages.x86_64); do
             ls repo/glassos/${p}-*.pkg.tar.* >/dev/null 2>&1 || missing="$missing $p"
