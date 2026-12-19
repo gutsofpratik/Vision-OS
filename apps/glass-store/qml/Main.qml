@@ -1522,10 +1522,11 @@ GlassWindow {
                                                   win.remoteOf(a),
                                                   a.appId) } } } } }
 
-    // ---- Permissions sheet (read-only) ----
+    // ---- Permissions sheet ----
     // Flatpak: effective permissions + the user's own overrides, or
-    // the remote metadata's declared sandbox before install. Arch:
-    // honest "not sandboxed". Raw flatpak output stays visible.
+    // the remote metadata's declared sandbox before install.
+    // Installed Flatpak apps get editor toggles (flatpak override);
+    // Arch: honest "not sandboxed". Raw output stays visible.
     GlassSheet { id: permissionsSheet; title: qsTr("Permissions")
         sheetWidth: 560; sheetHeight: 580
         Column { spacing: 12; width: parent.width; height: parent.height
@@ -1553,6 +1554,60 @@ GlassWindow {
                         contentWidth: width
                         contentHeight: permCol.implicitHeight
                 Column { id: permCol; width: parent.width; spacing: 0
+                    Text { visible: !!(Store.permissions.editable)
+                           width: parent.width; bottomPadding: 6
+                           text: qsTr("Your overrides")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold }
+                    Repeater { model: Store.permissions.toggles || []
+                        delegate: Item { id: permToggleItem
+                            required property var modelData
+                            width: permCol.width
+                            implicitHeight: Math.max(48,
+                                permToggleText.implicitHeight + 16)
+                            Rectangle { width: 8; height: 8; radius: 4
+                                        x: 2; y: 18
+                                        color: permToggleItem.modelData.level === "broad"
+                                               ? Theme.danger
+                                               : permToggleItem.modelData.level === "caution"
+                                                 ? "#e8a13a" : "#2f9e6e" }
+                            Column { id: permToggleText; spacing: 1
+                                     anchors.left: parent.left
+                                     anchors.leftMargin: 22
+                                     anchors.right: parent.right
+                                     anchors.rightMargin: 62
+                                     anchors.verticalCenter: parent.verticalCenter
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: permToggleItem.modelData.label
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.weight: Font.DemiBold }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: permToggleItem.modelData.detail
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout
+                                       lineHeight: 1.3 } }
+                            GlassToggle {
+                                anchors.right: parent.right
+                                anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                label: permToggleItem.modelData.label
+                                enabled: !Store.permissionsBusy
+                                on: permToggleItem.modelData.on === true
+                                onToggled: v => Store.setPermission(
+                                    permToggleItem.modelData.key, v) }
+                            Rectangle { anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 22
+                                        anchors.right: parent.right; height: 1
+                                        color: Theme.separator } } }
+                    Text { visible: !!(Store.permissions.editable)
+                           width: parent.width; topPadding: 10; bottomPadding: 6
+                           text: qsTr("All permissions")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold }
                     Repeater { model: Store.permissions.rows || []
                         delegate: Item { id: permRowItem
                             required property var modelData
