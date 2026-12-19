@@ -34,6 +34,11 @@
 // day; a timed event may end at an earlier clock time on endDate),
 // location, notes, color (blue|violet|green|orange|
 // red|teal — the local "calendars"), allDay, created, updated,
+// alertMinutes (-1 = no alert, else minutes before the start;
+// all-day events anchor at 09:00 local on the start day, so
+// 1440 = 09:00 the day before — the glass-calendard daemon fires
+// it as a desktop notification, and it round-trips to CalDAV/.ics
+// as a VALARM TRIGGER),
 // rrule (canonical RRULE value, "" = one-off), exdates (ISO dates of
 // skipped occurrences), recurrenceId + originalDate (set only on an
 // edited single occurrence — an override of the series master).
@@ -163,12 +168,17 @@ public:
     // delete adds an EXDATE), "following" (occurrenceDate onward —
     // the series is split: master truncated, new series created).
     // endDate: last day inclusive ("" or == date = single day).
+    // alertMinutes: -1 = none, else 0..40320 minutes before the
+    // start (see the field comment above). Default keeps older
+    // callers/tests compiling; the legacy add/updateEvent preserve
+    // any existing alert instead of stripping it.
     Q_INVOKABLE QString addEventEx(const QString& title, const QString& date,
                                    const QString& time, const QString& endTime,
                                    const QString& location, const QString& notes,
                                    const QString& color, const QString& rrule,
                                    const QStringList& exdates,
-                                   const QString& endDate);
+                                   const QString& endDate,
+                                   int alertMinutes = -1);
     Q_INVOKABLE bool updateEventEx(const QString& id, const QString& title,
                                    const QString& date, const QString& time,
                                    const QString& endTime,
@@ -178,7 +188,16 @@ public:
                                    const QStringList& exdates,
                                    const QString& scope,
                                    const QString& occurrenceDate,
-                                   const QString& endDate);
+                                   const QString& endDate,
+                                   int alertMinutes = -1);
+    // "None" / "At time of event" / "15 minutes before" / … for an
+    // alertMinutes value ("" only for out-of-range input).
+    Q_INVOKABLE QString alertLabel(int alertMinutes) const;
+    // True when glass-calendard currently owns its D-Bus name
+    // (ListNames only — checking never activates the daemon).
+    // False also when this build has no QtDBus or no session bus,
+    // so the UI can label honestly that alerts will not fire.
+    Q_INVOKABLE bool alertDaemonRunning() const;
     Q_INVOKABLE void removeEventEx(const QString& id, const QString& scope,
                                    const QString& occurrenceDate);
     // iCalendar file export/import (macOS File > Export/Import
