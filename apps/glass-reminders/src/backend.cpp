@@ -13,6 +13,10 @@
 #include <climits>
 #include <QStandardPaths>
 #include <QUuid>
+#ifdef GLASS_HAVE_QTDBUS
+#include <QDBusConnection>
+#include <QDBusMessage>
+#endif
 namespace {
 QString dataFile(const QString& name) {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -685,6 +689,28 @@ bool RemindersBackend::validDue(const QString& due) {
 
 QString RemindersBackend::initialState() const {
     return QString::fromLocal8Bit(qgetenv("GLASS_REM_STATE"));
+}
+bool RemindersBackend::notificationDaemonRunning() const {
+#ifdef GLASS_HAVE_QTDBUS
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) return false;
+    // ListNames, deliberately not isServiceRegistered: checking
+    // must never D-Bus-activate the daemon (same rule as Calendar).
+    const QDBusMessage reply = bus.call(
+        QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("/org/freedesktop/DBus"),
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("ListNames")),
+        QDBus::Block, 300);
+    if (reply.type() != QDBusMessage::ReplyMessage
+        || reply.arguments().isEmpty())
+        return false;
+    return reply.arguments().first().toStringList()
+        .contains(QStringLiteral("org.glassos.RemindersDaemon"));
+#else
+    return false;
+#endif
 }
 QString RemindersBackend::addItem(const QString& title, const QString& due,
                                int priority, const QString& listId,
