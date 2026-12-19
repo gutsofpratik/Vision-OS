@@ -83,6 +83,19 @@ Window {
         else if (dy > 0) grid.moveCurrentIndexDown()
         grid.positionViewAtIndex(grid.currentIndex, GridView.Contain)
     }
+    // PageUp/PageDown jump a screenful of the grid (the field
+    // already emits pageNavigate for list surfaces; the grid
+    // ignored it, so the keys were dead here). Step is the
+    // visible rows x columns at the current panel size.
+    function pageSelection(dir) {
+        if (grid.count === 0) return
+        var cols = Math.max(1, Math.floor(grid.width / grid.cellWidth))
+        var rows = Math.max(1, Math.floor(grid.height / grid.cellHeight))
+        var at = grid.currentIndex < 0 ? 0 : grid.currentIndex
+        grid.currentIndex = Math.max(0, Math.min(grid.count - 1,
+                                                 at + dir * cols * rows))
+        grid.positionViewAtIndex(grid.currentIndex, GridView.Contain)
+    }
     function prepare() {
         win.primed = false; primeTimer.restart()
         Apps.reload()
@@ -136,6 +149,7 @@ Window {
                                  grid.currentIndex = grid.count > 0 ? 0 : -1 }
                 onAccepted: win.launchSelected()
                 onArrowPressed: (dx, dy) => win.moveSelection(dx, dy)
+                onPageNavigate: dir => win.pageSelection(dir)
                 onTabNavigate: dir => win.moveSelection(dir, 0)
                 onEscapePressed: ShellState.closeOverlays()
                 onLookUp: word => {
@@ -275,4 +289,8 @@ Window {
                onActivated: win.moveSelection(0, -1) }
     Shortcut { sequence: "Down"; enabled: win.open && !field.fieldFocused
                onActivated: win.moveSelection(0, 1) }
+    Shortcut { sequence: "PgUp"; enabled: win.open && !field.fieldFocused
+               onActivated: win.pageSelection(-1) }
+    Shortcut { sequence: "PgDown"; enabled: win.open && !field.fieldFocused
+               onActivated: win.pageSelection(1) }
 }
