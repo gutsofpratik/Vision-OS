@@ -498,3 +498,17 @@ SystemIcon names warn in dev and draw a warning glyph, never a
 quiet ring. Gaps: Phosphor system-symbol adoption (research spec)
 and real-session icon proof on Pratik's VM still owed; redo state
 still has no canRedo backend signal.
+
+Shell polishing press grammar (Dec 19, 2026): press depth was
+scattered 0.90-0.98 across eight files; now one gel grammar --
+Theme.pressScale 0.97 for controls (research spec), pressScaleIcon
+0.92 for tiny round icon buttons, Dock/Launcher/Search/Lock/CC/
+ToggleTile all read the tokens. Same pass tokenises the CC
+hold-to-details ring (holdMs/holdResetMs), Dock launch bounce,
+Widgets edit jiggle, app-tile corner (radiusTile), Dock letter
+fallback size, and warning amber (caps-lock x3 was a literal;
+lock keeps its own light snapshot via warningOnLight).
+Notification urgency now uses Theme.danger instead of a second
+red. Verified: brace balance 23 QML files, no pressed-scale
+literals left. Not verified: qmllint/compositor look (no Qt6
+tool in sandbox) -- owed on Arch/VM.
