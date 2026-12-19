@@ -27,23 +27,22 @@ Item {
     }
     function _moveRow(dir) {
         if (!root.parent) return
-        // Single pass, no row array alloc per arrow key. Rows
-        // whose control is not focusable (label-only rows) are
-        // skipped, not a dead end for arrow navigation.
-        var prev = null, next = null, seenSelf = false
+        // Scan outward from self and stop at the first focusable
+        // neighbour: the old pass ran _firstFocusable (a recursive
+        // subtree walk) on EVERY row above self per arrow key --
+        // hundreds of walks in a long Settings pane. Label-only
+        // rows are still skipped, not a dead end.
         var kids = root.parent.children
-        for (var i = 0; i < kids.length; ++i) {
-            var c = kids[i]
+        var self = -1
+        for (var i = 0; i < kids.length; ++i)
+            if (kids[i] === root) { self = i; break }
+        if (self < 0) return
+        for (var j = self + dir; j >= 0 && j < kids.length; j += dir) {
+            var c = kids[j]
             if (!c.isSettingsRow || !c.visible) continue
-            if (c === root) { seenSelf = true; continue }
-            if (!c._firstFocusable(c)) continue
-            if (!seenSelf) prev = c
-            else if (!next) { next = c; break }
+            var target = c._firstFocusable(c)
+            if (target) { target.forceActiveFocus(); return }
         }
-        var row = dir < 0 ? prev : next
-        if (!row) return
-        var target = row._firstFocusable(row)
-        if (target) target.forceActiveFocus()
     }
     // One key handler (was two).
     Keys.onPressed: event => {

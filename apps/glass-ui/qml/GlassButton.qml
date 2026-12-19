@@ -37,7 +37,7 @@ Rectangle {
     activeFocusOnTab: root.enabled
     // One key handler for Space/Return/Enter (was three).
     Keys.onPressed: event => {
-        if (!root.enabled) return
+        if (!root.enabled || event.isAutoRepeat) return
         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                 || event.key === Qt.Key_Enter) {
             root.clicked(); event.accepted = true

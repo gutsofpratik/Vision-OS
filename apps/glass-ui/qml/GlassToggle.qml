@@ -66,7 +66,8 @@ Rectangle {
     }
     // Knob travel cached: x binding re-ran width-6-knobWidth on
     // every spring tick (knob width itself animates on press).
-    readonly property real _travel: toggle.width - 6 - knob.width
+    readonly property real _travel: Math.max(0,
+        toggle.width - 6 - knob.width)
     // Pointer->position denominator at rest knob width: was the
     // literal 18 (44px track), wrong for any caller-set width.
     readonly property real _travelRest:
@@ -181,7 +182,7 @@ Rectangle {
     }
     // One key handler (was two).
     Keys.onPressed: event => {
-        if (!toggle.enabled) return
+        if (!toggle.enabled || event.isAutoRepeat) return
         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                 || event.key === Qt.Key_Enter) {
             toggle._commit(!toggle.on); event.accepted = true

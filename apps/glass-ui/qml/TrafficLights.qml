@@ -139,7 +139,7 @@ Row {
                 ? root._showTip(dot._name, dot.x + 6)
                 : root._hideTip(dot._name)
             Keys.onPressed: event => {
-                if (!dot.dotEnabled) return
+                if (!dot.dotEnabled || event.isAutoRepeat) return
                 if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                         || event.key === Qt.Key_Enter) {
                     root.activate(dot.index); event.accepted = true
@@ -213,7 +213,7 @@ Row {
             ? root._showTip(qsTr("Full Screen"), fsLoader.x + 6)
             : root._hideTip(qsTr("Full Screen"))
         Keys.onPressed: event => {
-            if (!root.fullScreenEnabled) return
+            if (!root.fullScreenEnabled || event.isAutoRepeat) return
             if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                     || event.key === Qt.Key_Enter) {
                 root.fullScreenClicked()

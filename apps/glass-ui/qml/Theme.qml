@@ -85,15 +85,20 @@ QtObject {
     // accentText/accentInk above (parallel batch) own pale-accent legibility.
     // Shared glassAlpha products: a slider drag re-evaluates every
     // token below; the common factors compute once here.
-    readonly property real _ga10: glassAlpha * 0.10
-    readonly property real _ga18: glassAlpha * 0.18
-    readonly property real _ga20: glassAlpha * 0.20
-    readonly property real _ga40: glassAlpha * 0.40
-    readonly property real _ga22: glassAlpha * 0.22
-    readonly property real _ga26: glassAlpha * 0.26
-    readonly property real _ga28: glassAlpha * 0.28
-    readonly property real _ga30: glassAlpha * 0.30
-    readonly property real _ga60: glassAlpha * 0.60
+    // Clamped once: Prefs already bounds glassAlpha, but a direct
+    // Theme write (NaN / >1 from caller math) poisoned every token
+    // alpha below -- NaN alphas vanish surfaces, >1 washes them.
+    readonly property real _ga: isFinite(glassAlpha)
+        ? Math.max(0, Math.min(1, glassAlpha)) : 0.2
+    readonly property real _ga10: _ga * 0.10
+    readonly property real _ga18: _ga * 0.18
+    readonly property real _ga20: _ga * 0.20
+    readonly property real _ga40: _ga * 0.40
+    readonly property real _ga22: _ga * 0.22
+    readonly property real _ga26: _ga * 0.26
+    readonly property real _ga28: _ga * 0.28
+    readonly property real _ga30: _ga * 0.30
+    readonly property real _ga60: _ga * 0.60
     // Shared solid fills: glass/glassStrong and capsule/grouped
     // each recomputed the identical solid colour per flip.
     readonly property color _solidPanel: dark ? "#232323" : "#f2f2f5"

@@ -21,9 +21,12 @@ QtObject {
     // Cached per-frame constants (were recomputed every frame).
     readonly property real _omega: 2 * Math.PI
         / Math.max(0.03, isFinite(spring.response) ? spring.response : 0.24)
-    readonly property real _zeta: spring.allowOvershoot
-        ? Math.max(0.2, spring.dampingRatio)
-        : Math.max(1.0, spring.dampingRatio)
+    // NaN dampingRatio: Math.max(1, NaN) is NaN, every branch test
+    // below then fails and the underdamped path divides by _wd=0.
+    readonly property real _zeta: !isFinite(spring.dampingRatio) ? 1.0
+        : spring.allowOvershoot
+          ? Math.max(0.2, spring.dampingRatio)
+          : Math.max(1.0, spring.dampingRatio)
     // Settle thresholds + branch choice cached: step() runs per
     // frame per spring and recomputed epsilon*8 / |zeta-1| each time.
     readonly property real _eps: isFinite(spring.epsilon)
@@ -71,8 +74,10 @@ QtObject {
             return
         }
         spring.target = newTarget
+        // vel, not the raw argument: a NaN/Infinity initialVelocity
+        // was written straight into velocity and poisoned step().
         if (initialVelocity !== undefined)
-            spring.velocity = initialVelocity
+            spring.velocity = vel
         spring._running = true
         spring._syncClock()
     }
@@ -153,7 +158,8 @@ QtObject {
     // QA: advance dtMs total in frame-sized slices (step() clamps
     // a single dt to 100 ms as a hitch guard).
     function stepForTest(dtMs) {
-        var remaining = dtMs
+        // Infinity looped forever; NaN/negative already no-op.
+        var remaining = isFinite(dtMs) ? Math.min(dtMs, 60000) : 0
         while (remaining > 0) {
             var slice = Math.min(16, remaining)
             spring.step(slice / 1000)

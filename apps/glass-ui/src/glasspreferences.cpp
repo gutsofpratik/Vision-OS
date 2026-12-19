@@ -1,4 +1,5 @@
 #include "glasspreferences.h"
+#include <QColor>
 #include <QSettings>
 #include <QTimer>
 #include <cmath>
@@ -15,13 +16,27 @@ const QString kReduceTransparency =
 const QString kReduceMotion = QStringLiteral("a11y/reduceMotion");
 const QString kIncreaseContrast =
     QStringLiteral("a11y/a11y-display-increase-contrast");
+// Settings rows write some toggles as "true"/"false" strings
+// (row-kind dependent); QVariant::toBool on "false" is not the
+// contract to lean on for every appearance/a11y flag.
+bool readBool(const QSettings& s, const QString& key, bool fallback) {
+    const QVariant v = s.value(key, fallback);
+    if (v.toBool())
+        return true;
+    const QString t = v.toString();
+    return t == QLatin1String("true") || t == QLatin1String("1");
+}
 }
 GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
     m_settings(std::make_unique<QSettings>(QStringLiteral("GlassOS"),
                                            QStringLiteral("glass-ui"))) {
     QSettings& s = *m_settings;
-    m_dark = s.value(kDark, true).toBool();
+    m_dark = readBool(s, kDark, true);
     m_accent = s.value(kAccent, m_accent).toString();
+    // Corrupt/hand-edited accent: an invalid colour string made
+    // Theme.accent black/invalid in every app. Keep the default.
+    if (!QColor::isValidColorName(m_accent))
+        m_accent = QStringLiteral("#0a84ff");
     m_glassAlpha = s.value(kGlassAlpha, m_glassAlpha).toDouble();
     // A hand-edited/corrupt conf must not feed NaN into every
     // Theme token (all glass alphas go NaN, surfaces vanish).
@@ -38,20 +53,11 @@ GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
         s.setValue(kGlassAlphaVersion, 2);
         s.sync(); // member outlives ctor: persist migration now
     }
-    m_reduceTransparency = s.value(kReduceTransparency, false).toBool();
-    m_reduceMotion = s.value(kReduceMotion, false).toBool();
+    m_reduceTransparency = readBool(s, kReduceTransparency, false);
+    m_reduceMotion = readBool(s, kReduceMotion, false);
     // Settings writes this toggle to the shared store as a
     // bool or "true"/"false" string depending on the row kind.
-    const QVariant ic = s.value(
-        kIncreaseContrast, false);
-    // String form only when the bool read is false (the common
-    // bool-stored case allocated a QString for nothing).
-    m_increaseContrast = ic.toBool();
-    if (!m_increaseContrast) {
-        const QString icText = ic.toString();
-        m_increaseContrast = icText == QLatin1String("true")
-            || icText == QLatin1String("1");
-    }
+    m_increaseContrast = readBool(s, kIncreaseContrast, false);
 }
 GlassPreferences::~GlassPreferences() { if (m_dirtyKeys) writeNow(); }
 // Slider drags (glassAlpha) fire setters per tick; writing QSettings
@@ -102,7 +108,11 @@ void GlassPreferences::writeNow() {
     s.sync();
 }
 void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
-void GlassPreferences::setAccent(const QString& v) { if (m_accent != v) { m_accent = v; save(2); } }
+void GlassPreferences::setAccent(const QString& v) {
+    if (!QColor::isValidColorName(v))
+        return; // never persist an accent Theme cannot parse
+    if (m_accent != v) { m_accent = v; save(2); }
+}
 void GlassPreferences::setGlassAlpha(double v) {
     if (!std::isfinite(v))
         return;

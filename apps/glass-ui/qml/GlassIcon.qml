@@ -41,7 +41,8 @@ Item {
     readonly property bool _unknown: !known && _hasName
     // One box measure shared by weight choice + raster size (both
     // used to re-run Math.max(width, height) per resize tick).
-    readonly property real _box: Math.max(width, height)
+    readonly property real _box: isFinite(width) && isFinite(height)
+        ? Math.max(0, width, height) : 0
     readonly property string _weight:
         weight === "bold" || weight === "fill" || weight === "regular"
             ? weight

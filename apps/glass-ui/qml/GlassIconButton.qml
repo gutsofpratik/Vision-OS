@@ -36,7 +36,7 @@ Rectangle {
                                           easing.type: Easing.OutCubic } }
     activeFocusOnTab: root.enabled
     Keys.onPressed: event => {
-        if (!root.enabled) return
+        if (!root.enabled || event.isAutoRepeat) return
         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                 || event.key === Qt.Key_Enter) {
             root.clicked(); event.accepted = true
@@ -74,12 +74,15 @@ Rectangle {
         opacity: root._tipShown ? 1 : 0
         Behavior on opacity { NumberAnimation {
             duration: Theme.fadeMs } }
-        width: tipText.implicitWidth + 20; height: 24; radius: 12
+        width: Math.min(tipText.implicitWidth + 20, 280)
+        height: 24; radius: 12
         x: (root.width - width) / 2
         y: root.toolTipAbove ? -height - 6 : root.height + 6
         color: Theme.panelColor
         border.color: Theme.hairline; border.width: 1
         Text { id: tipText; anchors.centerIn: parent
+               width: Math.min(implicitWidth, 260)
+               elide: Text.ElideRight
                text: tip.opacity > 0.01 ? root.toolTip : ""
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.callout } }

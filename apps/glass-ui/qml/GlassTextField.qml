@@ -19,14 +19,19 @@ Rectangle {
     function selectAll() { input.selectAll() }
     function undo() { input.undo() }
     function redo() { input.redo() }
-    activeFocusOnTab: true
-    onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
+    activeFocusOnTab: root.enabled
+    onActiveFocusChanged: if (activeFocus && root.enabled)
+                              input.forceActiveFocus()
+    Accessible.role: Accessible.EditableText
+    Accessible.name: root.placeholder
+    Accessible.focusable: root.enabled
     implicitWidth: 220; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
     // 2 px accentText focus border, matching every other
     // control's focus ring (was 1 px raw accent: pale accents
     // vanished on the light capsule).
     color: Theme.capsule; border.color: input.activeFocus ? Theme.accentText : Theme.hairline; border.width: input.activeFocus ? 2 : 1
     TextInput { id: input; x: Theme.space10; height: root.height
+                enabled: root.enabled
                 width: root._innerW
                 verticalAlignment: TextInput.AlignVCenter; clip: true
                 color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize

@@ -73,7 +73,9 @@ Rectangle {
         else if (event.key === Qt.Key_End) root._move(2)
         else if (event.key === Qt.Key_Space
                  || event.key === Qt.Key_Return
-                 || event.key === Qt.Key_Enter) root.clicked()
+                 || event.key === Qt.Key_Enter) {
+            if (!event.isAutoRepeat) root.clicked()
+        }
         else return
         event.accepted = true
     }
@@ -97,7 +99,7 @@ Rectangle {
            // Reserve exactly the badge's width (+gap) when present;
            // the old fixed 28px elided labels early with no badge
            // and let a long badge overlap the label.
-           width: root.width - x - root._badgeReserve
+           width: Math.max(0, root.width - x - root._badgeReserve)
            elide: Text.ElideRight
            y: (root.height - height) / 2
            text: root.label; color: Theme.text; font.family: Theme.font

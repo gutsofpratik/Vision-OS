@@ -69,8 +69,9 @@ Item {
     }
     // Track width + percent-format gate cached: both were
     // recomputed in bindings / _format on every drag tick.
-    readonly property bool _hasDetents: slider.detents.length > 0
-    readonly property real _trackW: slider.width - 20
+    readonly property bool _hasDetents: !!slider.detents
+                                     && slider.detents.length > 0
+    readonly property real _trackW: Math.max(0, slider.width - 20)
     readonly property bool _percent: slider.suffix === "%"
                                      && slider._range <= 1
 
@@ -95,7 +96,11 @@ Item {
     // only format when it actually moves.
     property string _a11yText: ""
     property real _a11yShown: NaN
-    readonly property real _decFactor: Math.pow(10, slider.decimals)
+    // toFixed throws RangeError outside 0..100; a caller decimals
+    // of 200/-1 crashed _refreshA11y on the first value change.
+    readonly property int _decimals: Math.max(0,
+        Math.min(10, slider.decimals))
+    readonly property real _decFactor: Math.pow(10, slider._decimals)
     function _refreshA11y() {
         var shown = slider._percent ? slider.value * 100 : slider.value
         var rounded = (shown < 0 ? -1 : 1)
@@ -107,12 +112,15 @@ Item {
         slider._a11yShown = key
         // Format from the already-computed shown value: the old
         // _format() re-ran the percent multiply per refresh.
-        slider._a11yText = shown.toFixed(slider.decimals) + slider.suffix
+        slider._a11yText = isFinite(shown)
+            ? shown.toFixed(slider._decimals) + slider.suffix : ""
     }
     function _setValue(v, fromDrag) {
         if (!isFinite(v))
             return // NaN from caller math must not poison value/spring
         v = Math.max(slider._lo, Math.min(slider._hi, v))
+        if (!isFinite(v))
+            return // NaN from/to: clamp result is NaN, do not commit
         if (v !== slider.value) {
             slider.value = v
             slider.moved(v)       // commits same frame as input
@@ -247,6 +255,9 @@ Item {
                 y: (parent.height - height) / 2
                 // Cached string (same text): _format ran a second
                 // time per drag tick here on top of onValueChanged.
+                width: Math.max(0, parent.width - 12)
+                elide: Text.ElideRight
+                horizontalAlignment: Text.AlignHCenter
                 text: slider._a11yText
                 color: Theme.text
                 font.family: Theme.font
@@ -294,6 +305,11 @@ Item {
             // (trackpad jitter) used to step DOWN by one.
             var delta = wheel.angleDelta.y !== 0
                       ? wheel.angleDelta.y : wheel.angleDelta.x
+            // Trackpads report pixelDelta with angleDelta 0: the
+            // wheel was dead over sliders on precision touchpads.
+            if (delta === 0)
+                delta = wheel.pixelDelta.y !== 0
+                      ? wheel.pixelDelta.y : wheel.pixelDelta.x
             if (delta === 0)
                 return
             var dir = delta > 0 ? 1 : -1
@@ -345,9 +361,9 @@ Item {
     // One key handler (was three).
     Keys.onPressed: event => {
         if (!slider.enabled) return // focus can outlive enabled
-        if (event.key === Qt.Key_Left)
+        if (event.key === Qt.Key_Left || event.key === Qt.Key_Down)
             slider._setValue(slider.value - slider._step, false)
-        else if (event.key === Qt.Key_Right)
+        else if (event.key === Qt.Key_Right || event.key === Qt.Key_Up)
             slider._setValue(slider.value + slider._step, false)
         else if (event.key === Qt.Key_PageUp)
             slider._setValue(slider.value + slider._step * 10, false)

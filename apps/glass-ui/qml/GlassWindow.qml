@@ -603,7 +603,7 @@ Window {
                     // settle, Dock pattern) above the capsule.
                     activeFocusOnTab: on
                     Keys.onPressed: event => {
-                        if (!on) return
+                        if (!on || event.isAutoRepeat) return
                         if (event.key === Qt.Key_Space
                                 || event.key === Qt.Key_Return
                                 || event.key === Qt.Key_Enter) {

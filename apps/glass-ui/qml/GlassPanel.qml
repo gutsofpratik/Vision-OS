@@ -31,7 +31,8 @@ Rectangle {
         // panel); rim strips anchor to it, 1px inside the panel.
         sourceComponent: Rectangle {
             x: 1; y: 1
-            width: parent.width - 2; height: parent.height - 2
+            width: Math.max(0, parent.width - 2)
+            height: Math.max(0, parent.height - 2)
             radius: root._innerRadius
             // Inner glow ring is this rect's own border (was a
             // separate transparent Rectangle at identical geometry

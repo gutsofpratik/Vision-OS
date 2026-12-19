@@ -101,8 +101,9 @@ Item {
         menuLoader.item ? menuLoader.item.panelOpacity : 0
 
     function openAt(x, y) {
-        if (!isFinite(x) || !isFinite(y))
-            return
+        if (!isFinite(x) || !isFinite(y)
+                || !root.model || root.model.length === 0)
+            return // empty menu used to open a blank panel + steal focus
         // root may not be laid out yet when opened from
         // Component.onCompleted (width 0 clamps every menu to x=4);
         // fall back to the window size, which is already known.
@@ -127,10 +128,12 @@ Item {
         if (root._shown) { root._shown = false; root.dismissed() }
     }
     function entryEnabled(i) {
+        if (!root.model) return false
         const e = root.model[i]
         return !!e && !e.separator && e.enabled !== false
     }
     function move(dir) {
+        if (!root.model || root.model.length === 0) return
         const m = root.model, len = m.length
         let i = root.currentIndex
         for (let n = 0; n < len; ++n) {
@@ -161,7 +164,10 @@ Item {
         } else if (event.key === Qt.Key_Return
                    || event.key === Qt.Key_Enter
                    || event.key === Qt.Key_Space) {
-            root.activate(root.currentIndex); event.accepted = true
+            // Held Enter auto-repeats: activate once per press.
+            if (!event.isAutoRepeat)
+                root.activate(root.currentIndex)
+            event.accepted = true
         } else if (event.key === Qt.Key_Home) {
             root.currentIndex = -1; root.move(1); event.accepted = true
         } else if (event.key === Qt.Key_End) {
@@ -169,7 +175,7 @@ Item {
         } else if (event.text.length === 1) { // type-select
             const ch = event.text.toLowerCase()
             const firsts = root._metrics.firsts
-            const m = root.model, len = m.length
+            const m = root.model || [], len = m.length
             for (let n = 1; n <= len; ++n) {
                 const i = (root.currentIndex + n) % len
                 const e = m[i]
@@ -248,28 +254,31 @@ Item {
                     // Row fields cached once: bindings below used to
                     // re-lookup modelData.separator/.label/.danger
                     // (JS object walks) on every panel resize/hover.
-                    readonly property bool _sep: !!row.modelData.separator
+                    // Null entry in the model crashed every row
+                    // binding below; metrics already skip nulls.
+                    readonly property var _md: row.modelData || ({})
+                    readonly property bool _sep: !!row._md.separator
                     readonly property string _label:
-                        row.modelData.label !== undefined
-                        ? String(row.modelData.label) : ""
-                    readonly property bool _danger: !!row.modelData.danger
-                    readonly property bool _checked: !!row.modelData.checked
+                        row._md.label !== undefined
+                        ? String(row._md.label) : ""
+                    readonly property bool _danger: !!row._md.danger
+                    readonly property bool _checked: !!row._md.checked
                     readonly property string _glyph:
-                        row.modelData.glyph !== undefined
-                        ? String(row.modelData.glyph) : ""
+                        row._md.glyph !== undefined
+                        ? String(row._md.glyph) : ""
                     readonly property bool _hasShortcut:
-                        row.modelData.shortcut !== undefined
+                        row._md.shortcut !== undefined
                     readonly property bool _hasWhy:
-                        row.modelData.why !== undefined
+                        row._md.why !== undefined
                     readonly property string _shortcutText: row._hasShortcut
-                        ? String(row.modelData.shortcut) : ""
+                        ? String(row._md.shortcut) : ""
                     readonly property string _whyText: row._hasWhy
-                        ? String(row.modelData.why) : ""
+                        ? String(row._md.why) : ""
                     height: row._sep ? 9 : root.rowHeight
                     // From modelData directly: entryEnabled(index)
                     // re-walked root.model[row.index] per row.
                     readonly property bool enabledRow: !row._sep
-                        && row.modelData.enabled !== false
+                        && row._md.enabled !== false
                     readonly property string tail: row.enabledRow
                         ? row._shortcutText : row._whyText
                     readonly property bool hasTail: !row._sep

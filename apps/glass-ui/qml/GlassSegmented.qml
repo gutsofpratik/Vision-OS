@@ -41,7 +41,7 @@ Rectangle {
 
     readonly property int _index: {
         for (var i = 0; i < seg._count; ++i)
-            if (seg.options[i].value === seg.value)
+            if (seg.options[i] && seg.options[i].value === seg.value)
                 return i
         return -1
     }
@@ -114,8 +114,9 @@ Rectangle {
         // bindings to cell.selected / cell.modelData.label
         // corrupt the heap on Qt 6.4 unbound inline components
         // (bisected; see DESIGN_ALIGNMENT_ALL.md §9).
-        var optLabel = seg.options[i].label !== undefined
-                     ? String(seg.options[i].label) : ""
+        var opt = seg.options[i]
+        var optLabel = opt && opt.label !== undefined
+                     ? String(opt.label) : ""
         var label = item.children[0]
         if (label) {
             if (label.text !== optLabel)
@@ -389,7 +390,7 @@ Rectangle {
             if (seg._dragging) {
                 // Pill tracks 1:1, clamped inside the capsule.
                 var nx = Math.max(4, Math.min(
-                    seg.width - 4 - seg._dragPillW,
+                    Math.max(4, seg.width - 4 - seg._dragPillW),
                     seg._dragX + (mouse.x - pressX)))
                 seg._pillX.jumpTo(nx)
             }
@@ -441,7 +442,10 @@ Rectangle {
         // not commit while disabled (focus can outlive enabled).
         if (!seg.enabled || index < 0 || index >= seg._count)
             return
-        var v = seg.options[index].value
+        var opt = seg.options[index]
+        if (!opt || opt.value === undefined)
+            return
+        var v = String(opt.value)
         if (v !== seg.value) {
             seg.value = v         // commits frame 1, pill tails
             seg.changed(v)
