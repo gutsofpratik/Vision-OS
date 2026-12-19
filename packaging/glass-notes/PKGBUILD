@@ -2,12 +2,12 @@
 # Build on Arch:  cd packaging/glass-notes && makepkg -f   (glass-ui first)
 pkgname=glass-notes
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Vision OS Notes: Notes with search and pins"
 arch=('x86_64')
 url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
-depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'openssl')  # CMake find_package(OpenSSL REQUIRED)
 makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
