@@ -1,4 +1,4 @@
-pkgbase = 
+pkgbase = glass-archive
 	pkgdesc = Vision OS Archive: Open, extract and create archives
 	pkgver = 0.1.0
 	pkgrel = 7
@@ -15,4 +15,4 @@ pkgbase =
 	depends = p7zip
 	depends = tar
 
-pkgname = 
+pkgname = glass-archive
