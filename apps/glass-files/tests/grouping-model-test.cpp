@@ -107,9 +107,59 @@ int main(int argc, char** argv) {
           "name groups A-Z, # last");
 
     // Invalid keys normalise to none and clear the labels.
-    model.setGroupBy("tags");
+    model.setGroupBy("bogus");
     check(model.groupBy() == "none", "invalid key -> none");
     check(labels(model) == QStringList(5, ""), "labels cleared");
+
+    // Tags: real xattrs. apple carries Red+Blue (earliest preset
+    // wins), folder Green, notes Blue, banana a custom tag,
+    // 2026.log untagged. Preset order, then custom, No Tags last.
+    check(model.setTagsForPath(root.filePath("scope/apple.png"),
+                               {"Blue", "Red"}), "tag apple");
+    check(model.setTagsForPath(root.filePath("scope/Zeta Folder"),
+                               {"Green"}), "tag folder");
+    check(model.setTagsForPath(root.filePath("scope/notes.txt"),
+                               {"Blue"}), "tag notes");
+    check(model.setTagsForPath(root.filePath("scope/banana.png"),
+                               {"Work"}), "tag banana");
+    model.setGroupBy("tags");
+    check(labels(model) == QStringList({"Red", "Green", "Blue",
+                                        "Work", "No Tags"}),
+          "tag groups in Finder order");
+    check(names(model) == QStringList({"apple.png", "Zeta Folder",
+                                       "notes.txt", "banana.png",
+                                       "2026.log"}),
+          "tag ordering");
+    check(column(model, FilesModel::GroupStartRole)
+              == QStringList(5, "true"), "each tag group starts a header");
+
+    // Tag edit while grouped: rows reorder in place (no reload),
+    // the reorder signals fire for selection remapping, and
+    // rowForPath finds the moved file in its new group.
+    int willReorder = 0, reordered = 0;
+    QObject::connect(&model, &FilesModel::entriesWillReorder,
+                     [&] { ++willReorder; });
+    QObject::connect(&model, &FilesModel::entriesReordered,
+                     [&] { ++reordered; });
+    check(model.setTagsForPath(root.filePath("scope/banana.png"),
+                               {"Red"}), "retag banana Red");
+    check(willReorder == 1 && reordered == 1, "reorder signals fired");
+    check(labels(model) == QStringList({"Red", "Red", "Green",
+                                        "Blue", "No Tags"}),
+          "banana moved into Red group");
+    check(names(model).mid(0, 2)
+              == QStringList({"apple.png", "banana.png"}),
+          "name sort inside Red group after edit");
+    check(model.rowForPath(root.filePath("scope/banana.png")) == 1,
+          "rowForPath after reorder");
+    check(model.rowForPath(root.filePath("scope/missing")) == -1,
+          "rowForPath missing -> -1");
+    // Untagging moves it to No Tags, still in place.
+    check(model.setTagsForPath(root.filePath("scope/banana.png"), {}),
+          "untag banana");
+    check(labels(model).last() == "No Tags"
+              && names(model).last() == "banana.png",
+          "untagged banana last in No Tags");
 
     // Persistence: a fresh instance reads the stored grouping.
     model.setGroupBy("kind");
