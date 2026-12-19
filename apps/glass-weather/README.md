@@ -120,3 +120,14 @@ harness 47 checks, full build clean, qmllint only the pre-existing
 unqualified-Weather/lineHeightBody5 classes, 5 s offscreen smoke
 (only the pre-existing lineHeightBody5 undefined warnings). Live
 keyboard traversal in a real session still owed.
+
+Alert expand keyboard/a11y (Dec 19, 2026): a severe-weather
+alert's Show more/less was mouse-only, so the full official
+detail was unreachable by keyboard or screen reader. It now
+Tabs (underline is the focus cue on the red plate),
+Space/Return/keypad-Enter and Accessible press ("Show more:
+<title>") run the same toggle() as click. Verified: full build
+clean, qmllint only the 5 pre-existing Theme.lineHeightBody5
+warnings, placeorder harness 47 checks, 5 s offscreen smoke
+(only those pre-existing undefined warnings). Needs a live
+alert (US place or severe forecast) to verify in session.
