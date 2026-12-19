@@ -131,3 +131,19 @@ clean, qmllint only the 5 pre-existing Theme.lineHeightBody5
 warnings, placeorder harness 47 checks, 5 s offscreen smoke
 (only those pre-existing undefined warnings). Needs a live
 alert (US place or severe forecast) to verify in session.
+
+Copy Weather Summary (Dec 19, 2026): File ▸ Copy Weather Summary,
+the toolbar copy button, or Ctrl+Shift+C (Ctrl+C stays with text
+fields) puts a plain-text summary of the selected place on the
+clipboard — nickname/geocoded name + region, condition, temperature
+and feels-like, H/L, wind/gusts, humidity, precipitation, UV, AQI,
+sunrise/sunset, next six hours, tomorrow, and any alerts with their
+official/derived labelling — in the current °C/°F units with the
+same rounding as the UI, plus an Updated/Stale + source footer.
+Fields the API omitted are left out (never zero-filled); a place
+with no forecast copies nothing and says so. Formatting is pure in
+`src/summary.*` with a harness in `tests/`
+(`run-summary-test.sh`); the backend owns the QClipboard write.
+Verified: summary harness, placeorder harness, full build,
+qmllint, offscreen smoke (details in the change report). Live
+paste into another app in a real session still owed.
