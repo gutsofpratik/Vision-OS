@@ -16,11 +16,14 @@ target_include_directories(glass-alarmd PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../s
 target_link_libraries(glass-alarmd PRIVATE Qt6::Core Qt6::DBus)
 
 install(TARGETS glass-alarmd RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-# Packaging integration (enabling the unit / shipping these files in the
-# ISO) happens at Pratik's ISO go; the files live here so the clock
-# package installs them together with the daemon binary.
+# The preset enables the unit in every user session by default
+# (systemd user presets, /usr/lib/systemd/user-preset); it ships with
+# the unit so the clock package can never install one without the
+# other. Per-user opt-out: systemctl --user disable glass-alarmd.
 install(FILES glass-alarmd.service
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/user)
+install(FILES 90-glass-clock.preset
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/user-preset)
 install(FILES org.glassos.AlarmDaemon.service
     DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
 # Bundled original alarm tones (synthesised, ../sounds). The daemon and
