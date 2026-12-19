@@ -1,7 +1,7 @@
-pkgbase = glass-disks
+pkgbase = 
 	pkgdesc = Vision OS Disks: Mounted filesystems and their real sizes
 	pkgver = 0.1.0
-	pkgrel = 1
+	pkgrel = 4
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -10,5 +10,9 @@ pkgbase = glass-disks
 	depends = glass-ui
 	depends = qt6-base
 	depends = qt6-declarative
+	depends = udisks2
+	depends = glib2
+	depends = util-linux
+	depends = smartmontools
 
-pkgname = glass-disks
+pkgname = 
