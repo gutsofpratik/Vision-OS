@@ -1,15 +1,14 @@
 # Vision OS glass-terminal package. Monorepo PKGBUILD: builds ../../apps/glass-terminal in place.
 # Build on Arch:  cd packaging/glass-terminal && makepkg -f   (glass-ui first)
-# Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-terminal
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc="Vision OS Terminal: Command line, tabs and shell integration"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
 
