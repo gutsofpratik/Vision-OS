@@ -89,3 +89,23 @@ Accessible press through the same handlers as click. Verified:
 harness 45 checks, full build clean, qmllint only the pre-existing
 unqualified-Translator class, 5 s offscreen smoke clean. Live
 keyboard traversal in a real session still owed.
+
+Did-you-mean corrections (Dec 19, 2026): a mistyped word was
+marked `[?word]` with no recovery — prefix suggestions cannot
+catch transpositions or compounds. Unknown words now carry up
+to 3 dictionary-only fixes (`corrections()` in the backend,
+`suggestions` on each unknown word from `translateEx`): Damerau
+edit distance (freind → friend, helllo → hello), phrases typed
+as one word (thankyou → thank you), romanised Hindi/Marathi
+typos matched against romanised forms (namastee → namaste) and
+Devanagari typos against Devanagari forms. Guards: words under
+4 characters get nothing (the article "the" is never
+"corrected" to "she"), first letter must match or be the
+transposed pair, distance cap 1 up to 5 characters / 2 beyond,
+known and derived forms get none. The UI shows "Unknown — did
+you mean" chips (mistyped → fix · gloss); tapping one replaces
+that token in place, keeping edge punctuation and initial
+capital. Nothing is auto-corrected — the word stays marked
+unknown until the user picks a fix. Harness:
+tests/run-translate-test.sh now 56 checks. Still missing:
+sentence MT, dictation/speech input, camera/OCR.
