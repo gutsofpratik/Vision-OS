@@ -199,6 +199,20 @@
 //     identity is refused here (Calendar detaches synced events
 //     safely when it does it). Contacts/Reminders/Notes have no
 //     sync backend in their apps and stay labelled pending.
+//   Shared clipboard / phone     -> KDE Connect per-device plugin
+//     notifications / Handoff      switches in
+//     ~/.config/kdeconnect/<device>/config [Plugins]
+//     (kdeconnect_clipboardEnabled /
+//     kdeconnect_notificationsEnabled / kdeconnect_shareEnabled;
+//     absent = enabled, KDE Connect's default). Paired devices
+//     are the subdirs carrying a config or certificate.pem; the
+//     row reads on when any paired device has the plugin on and
+//     a toggle writes every paired device, then restarts
+//     kdeconnectd best-effort when it is running. No paired
+//     device fails honestly (pair the phone in KDE Connect
+//     first); the phone-side plugin must also be on. Handoff is
+//     file/link sharing to a paired device, not app-state
+//     handoff.
 //   Warranty                     -> proof-of-purchase files the
 //     user adds are copied to ~/Documents/Vision Care/ and read
 //     back for the coverage row (no Vision Care cover record
@@ -336,6 +350,12 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(bool trackpadGuard READ trackpadGuard NOTIFY changed)
     // Wallet / Bluetooth / gestures / developer / nearby rows.
     Q_PROPERTY(bool walletFill READ walletFill NOTIFY changed)
+    // KDE Connect plugins (per paired device, see header).
+    Q_PROPERTY(bool sharedClipboard READ sharedClipboard
+               NOTIFY changed)
+    Q_PROPERTY(bool phoneNotifications READ phoneNotifications
+               NOTIFY changed)
+    Q_PROPERTY(bool handoffShare READ handoffShare NOTIFY changed)
     Q_PROPERTY(QString pairedDevices READ pairedDevices NOTIFY changed)
     Q_PROPERTY(QString appExpose READ appExpose NOTIFY changed)
     Q_PROPERTY(bool developerMode READ developerMode NOTIFY changed)
@@ -451,6 +471,9 @@ public:
     QString perAppRules() const { return m_perAppRules; }
     bool trackpadGuard() const { return m_trackpadGuard; }
     bool walletFill() const { return m_walletFill; }
+    bool sharedClipboard() const { return m_sharedClipboard; }
+    bool phoneNotifications() const { return m_phoneNotifications; }
+    bool handoffShare() const { return m_handoffShare; }
     QString pairedDevices() const { return m_pairedDevices; }
     QString appExpose() const { return m_appExpose; }
     bool developerMode() const { return m_developerMode; }
@@ -558,6 +581,11 @@ public:
     Q_INVOKABLE void openInstaller();
     // KDE Wallet subsystem on/off (kwalletrc [Wallet] Enabled).
     Q_INVOKABLE void setWalletFill(bool on);
+    // KDE Connect clipboard / notifications / share plugin for
+    // every paired device (see header); no paired device fails.
+    Q_INVOKABLE void setSharedClipboard(bool on);
+    Q_INVOKABLE void setPhoneNotifications(bool on);
+    Q_INVOKABLE void setHandoffShare(bool on);
     // label: Swipe down with four fingers | Off (presentwindows).
     Q_INVOKABLE void setAppExpose(const QString& label);
     // ptrace_scope 0/1 via pkexec + sysctl.d (see header).
@@ -609,6 +637,10 @@ signals:
     void changed();
 private:
     void fail(const QString& message);
+    // pluginKey is the [Plugins] key, label the row name used in
+    // status/error text.
+    void setKdeConnectPlugin(const QString& pluginKey,
+                             const QString& label, bool on);
     void readAll();
     QString m_error, m_status;
     QString m_minimiseEffect, m_titlebarDoubleClick, m_recentMax;
@@ -645,6 +677,8 @@ private:
     bool m_separateSpaces = false, m_trackpadGuard = false;
     QString m_zoomStyle, m_overviewGesture, m_perAppRules;
     bool m_walletFill = true, m_developerMode = false;
+    bool m_sharedClipboard = false, m_phoneNotifications = false;
+    bool m_handoffShare = false;
     QString m_pairedDevices, m_appExpose, m_showWindowsMode;
     QString m_regulatoryInfo, m_translationLanguages;
     double m_zoomStep = 0.16; // ZoomFactor 1.2 on the 1.05-2.0 map
