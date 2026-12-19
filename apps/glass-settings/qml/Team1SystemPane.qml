@@ -904,28 +904,6 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
                    width: Math.min(implicitWidth, root.width - 240)
                    elide: Text.ElideRight
                    anchors.verticalCenter: parent.verticalCenter } }
-        // Hero card
-        Rectangle { visible: root.sub.length === 0
-            width: parent.width; radius: Theme.radiusCard
-            color: Theme.grouped
-            border.color: Theme.separator; border.width: 1
-            implicitHeight: Math.max(76, heroText.implicitHeight + 28)
-            PaneIcon { pane: root.pane; width: 38; height: 38; radius: 10
-                anchors.left: parent.left; anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter }
-            Column { id: heroText
-                anchors.left: parent.left; anchors.leftMargin: 64
-                anchors.right: parent.right; anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                Text { text: root.pane; color: Theme.text; width: parent.width
-                       elide: Text.ElideRight
-                       font.family: Theme.font; font.pixelSize: Theme.title3
-                       font.weight: Font.DemiBold }
-                Text { width: parent.width; wrapMode: Text.WordWrap
-                       text: Backend.paneSubtitle(root.pane)
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.callout
-                       lineHeight: Theme.lineHeightBody } } }
 
         // Sound: live devices (wpctl via Backend)
         Column { visible: root.pane === "Sound" && root.sub.length === 0

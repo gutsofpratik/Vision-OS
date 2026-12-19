@@ -354,13 +354,21 @@ QVariantMap SettingsBackend::importWallpaper(const QString& url) {
                        {QStringLiteral("error"), QString()}};
 }
 QStringList SettingsBackend::panes() const {
+    // Video sidebar order (24:45): connections, personalisation
+    // (Desktop & Dock before Displays before Menu Bar), then
+    // sound/account, accounts, input. Internal names stay stable
+    // for deep links; Main.qml displays Spotlight / Privacy &
+    // Security / Users & Groups.
     return {tr("Wi-Fi"), tr("Bluetooth"), tr("Network"), tr("Energy"),
             tr("General"), tr("Accessibility"), tr("Appearance"),
-            tr("Menu Bar"), tr("Desktop & Dock"), tr("Displays"),
-            tr("Search"), tr("Wallpaper"), tr("Notifications"), tr("Sound"), tr("Focus"), tr("Screen Time"), tr("Lock Screen"),
-            tr("Users"), tr("Privacy"), tr("Internet Accounts"), tr("Keyboard"), tr("Mouse"), tr("Printers & Scanners"),
-            tr("VPN"), tr("Family"), tr("Apps"), tr("Passwords & Keys"),
-            tr("Trackpad"), tr("Devices"), tr("Security"), tr("Advanced")};
+            tr("Desktop & Dock"), tr("Displays"), tr("Menu Bar"),
+            tr("Search"), tr("Wallpaper"), tr("Notifications"),
+            tr("Sound"), tr("Focus"), tr("Screen Time"),
+            tr("Lock Screen"), tr("Privacy"), tr("Security"),
+            tr("Users"), tr("Family"), tr("Internet Accounts"),
+            tr("Passwords & Keys"), tr("Apps"), tr("Devices"),
+            tr("VPN"), tr("Keyboard"), tr("Trackpad"), tr("Mouse"),
+            tr("Printers & Scanners"), tr("Advanced")};
 }
 QVariantList SettingsBackend::paneGroups() const {
     auto group = [](const QString& title, const QStringList& panes) {
@@ -370,15 +378,24 @@ QVariantList SettingsBackend::paneGroups() const {
     // Ref order (Pratik Dec 18): connections first, then the
     // personalisation block, then sound/account. Group titles are
     // quiet separators, not macOS copy.
-    return {group(QString(), {tr("Wi-Fi"), tr("Bluetooth"), tr("Network"),
-                              tr("VPN"), tr("Energy")}),
+    return {group(QString(), {tr("Wi-Fi"), tr("Bluetooth"),
+                              tr("Network"), tr("Energy")}),
             group(QString(), {tr("General"), tr("Accessibility"),
-                              tr("Appearance"), tr("Menu Bar"),
-                              tr("Desktop & Dock"), tr("Displays"),
-                              tr("Search"), tr("Wallpaper"), tr("Notifications")}),
-            group(QString(), {tr("Sound"), tr("Focus"), tr("Screen Time"), tr("Lock Screen"), tr("Family"), tr("Users"), tr("Privacy"), tr("Security")}),
-            group(QString(), {tr("Internet Accounts"), tr("Passwords & Keys"), tr("Apps"), tr("Devices")}),
-            group(QString(), {tr("Keyboard"), tr("Trackpad"), tr("Mouse"), tr("Printers & Scanners"), tr("Advanced")})};
+                              tr("Appearance"), tr("Desktop & Dock"),
+                              tr("Displays"), tr("Menu Bar"),
+                              tr("Search"), tr("Wallpaper"),
+                              tr("Notifications")}),
+            group(QString(), {tr("Sound"), tr("Focus"),
+                              tr("Screen Time"), tr("Lock Screen"),
+                              tr("Privacy"), tr("Security"),
+                              tr("Users"), tr("Family")}),
+            group(QString(), {tr("Internet Accounts"),
+                              tr("Passwords & Keys"), tr("Apps"),
+                              tr("Devices"), tr("VPN")}),
+            group(QString(), {tr("Keyboard"), tr("Trackpad"),
+                              tr("Mouse"),
+                              tr("Printers & Scanners"),
+                              tr("Advanced")})};
 }
 QString SettingsBackend::paneSubtitle(const QString& pane) const {
     static const QMap<QString, QString> subs = {
@@ -447,7 +464,8 @@ QStringList SettingsBackend::search(const QString& query) const {
     // so "awaz", "aawaz" and "आवाज़" all find Sound.
     struct Row { const char* label; const char* keys; };
     static const Row rows[] = {
-        {"Appearance › Dark mode", "dark light theme andhera roshni mode appearance"},
+        {"Appearance › Auto appearance", "auto dark light theme andhera roshni mode appearance schedule sunset"},
+        {"Menu Bar › Add Controls", "add controls control centre center menu bar widgets customize"},
         {"Appearance › Accent colour", "accent color colour rang blue neela"},
         {"Appearance › Liquid Glass (Clear/Tinted)", "glass liquid clear tinted sheesha transparency pardarshita"},
         {"Accessibility › Reduce Transparency", "accessibility transparency pardarshita reduce"},

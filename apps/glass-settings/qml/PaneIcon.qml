@@ -10,7 +10,7 @@ Rectangle {
     width: Theme.sidebarChip; height: Theme.sidebarChip
     radius: Theme.sidebarChipRadius
     readonly property color chip: ({
-        "Appearance": "#5e5ce6", "Accessibility": "#0a84ff",
+        "Appearance": "#48484a", "Accessibility": "#0a84ff",
         "Wi-Fi": "#0a84ff", "Bluetooth": "#3a6ff7",
         "Sound": "#e5484d", "Displays": "#2fb457",
         "Network": "#0a84ff", "Energy": "#34c759",
@@ -54,7 +54,7 @@ Rectangle {
         "Appearance": "appearance", "Accessibility": "accessibility",
         "Wi-Fi": "wifi", "Bluetooth": "bluetooth", "Sound": "sound",
         "Displays": "display", "Network": "globe", "Energy": "lightning",
-        "Menu Bar": "app-window", "Desktop & Dock": "grid",
+        "Menu Bar": "sidebar", "Desktop & Dock": "grid",
         "Search": "search", "Wallpaper": "image", "Users": "users",
         "Privacy": "privacy", "General": "gear-six",
         "Notifications": "bell", "Focus": "focus",

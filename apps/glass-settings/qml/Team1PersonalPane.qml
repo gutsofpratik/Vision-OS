@@ -109,8 +109,8 @@ Flickable {
         } }
     boundsBehavior: Flickable.DragAndOvershootBounds
     flickDeceleration: 2200; maximumFlickVelocity: 4200
-    readonly property var pages: {"General":[["",[["About","","nav","","","about","display","#8e8e93"],["Software Update","","nav","","","update","gear","#8e8e93"],["Storage","","nav","","","storage","disk","#8e8e93"]]],["",[["Vision Care & Warranty","","nav","","","warranty","heart","#ff3b30"]]],["",[["Nearby Sharing & Continuity","","nav","","","handoff","radio","#0a84ff"]]],["",[["AutoFill & Passwords","","nav","","","autofill","lock","#636366"],["Date & Time","","nav","","","datetime","calendar","#0a84ff"],["Language & Region","","nav","","","language","globe","#0a84ff"],["Login Items & Extensions","","nav","","","login-items","list","#8e8e93"],["Sharing","","nav","","","sharing","share","#0a84ff"],["Startup Disk","","nav","","","startup-disk","disk","#636366"],["Backup","","nav","","","backup","repeat","#30b0c7"],["Transfer or Reset","","nav","","","transfer","refresh","#8e8e93"],["Device Management","","nav","","","profiles","privacy","#636366"],["Dictionary","","nav","","","dictionary","note","#5e5ce6"]]],["Default Apps",[["Default web browser","Links open in this browser · xdg-settings","defaultApp","browser","",""],["Default mail app","Mail links open in this app · xdg-mime","defaultApp","mail","",""],["Default file manager","Folders open in this app · xdg-mime","defaultApp","fileManager","",""]]]],"Accessibility":[["Vision",[["Screen reader","Orca screen reader, ships with Vision OS · autostart + kaccessrc","realToggle","screenReader","",""],["Zoom\u2026","Magnify the screen with keyboard or scroll","nav","","","a11y-zoom"],["Hover text","Hold Option while hovering a Dock icon to show its label large \u00b7 enforced by the shell","toggle","accessibility-hover-text",false,""],["Display\u2026","Contrast, colour, motion and pointer","nav","","","a11y-display"],["Spoken Content\u2026","Speak selection and typing feedback","nav","","","a11y-speech"],["Audio descriptions","Photos speaks a photo\u2019s embedded description, or its name, date and camera details, when you open it \u00b7 enforced in Photos","toggle","accessibility-audio-descriptions",false,""]]],["Hearing",[["Captions\u2026","Caption style and live captions","nav","","","a11y-captions"],["Flash the screen for alerts","Visible bell · kaccessrc, KDE session applies it","realToggle","flashAlerts","",""],["Mono audio","Combine left and right into one channel · PipeWire remap sink via pactl","realToggle","mono","",""],["Balance","Left\u2013right audio balance, confirmed by the audio server","realSlider","soundBalance","",""],["Headphone accommodations","Adds a Vision Headphones output with a presence-lift EQ (PipeWire) \u00b7 select it as the output device \u00b7 audio restarts when toggled","realToggle","headphoneAccommodations","",""]]],["Motor",[["Voice control","Listen in the shell Accessibility panel and say lock, show desktop, next Space, mute or open a named app \u00b7 on-device whisper, enforced by the shell","toggle","accessibility-voice-control",false,""],["Keyboard\u2026","Sticky Keys, Slow Keys and full keyboard access","nav","","","a11y-keyboard"],["Pointer Control\u2026","Mouse keys, dwell and alternative pointers","nav","","","a11y-pointer"],["Switch control","The shell Accessibility panel scans its controls; press Space to choose \u00b7 enforced by the shell","toggle","accessibility-switch-control",false,""]]],["General",[["Accessibility Shortcut\u2026","Quickly turn features on or off","nav","","","a11y-shortcut"],["Per-app settings","Per-app window rules KWin applies \u00b7 kwinrulesrc","realInfo","perAppRules","",""],["Type to speak","Type in the shell Accessibility panel and press Enter to hear it spoken \u00b7 enforced by the shell","toggle","accessibility-type-to-speak",false,""]]]],"Appearance":[["Theme",[["Text highlight colour","Selection colour for KDE/Qt apps · kdeglobals","realPicker","textHighlight",["Automatic","Accent","Graphite"],""],["Icon & widget style","Dock and Widgets plate style in the shell, applied live","picker","appearance-icon-widget-style",["Default","Dark","Clear","Tinted"],""],["Folder colour","Downloads folder tint in the Dock, applied live","picker","appearance-folder-colour",["Automatic","Accent","Graphite"],""]]],["Windows",[["Sidebar icon size","Menu-bar status icon size in the shell, applied live","picker","appearance-sidebar-icon-size",["Small","Medium","Large"],""],["Tint windows with wallpaper colour","Shell glass tinted with the wallpaper colour, applied live","toggle","appearance-tint-windows-with-wallpaper-colour",true,""],["Show scroll bars","Scroll bars on shell lists, applied live","picker","appearance-show-scroll-bars",["Automatic","When scrolling","Always"],""],["Click in the scroll bar to","What clicking a shell scroll-bar track does, applied live","picker","appearance-click-in-the-scroll-bar-to",["Jump to the next page","Jump to the spot that's clicked"],""],["Default web browser","Browser links open in · xdg-settings","defaultApp","browser","",""]]]],"Menu Bar":[["Menu Bar",[["Automatically hide and show the menu bar","Bar slides away, hover the top edge to reveal · In Full Screen hides the same way for now","picker","menu-bar-automatically-hide-and-show-the-menu-bar",["Never","In Full Screen","Always"],""],["Show menu bar background","","toggle","menu-bar-show-menu-bar-background",true,""],["Recent documents, applications and servers","Recent-documents count for KDE apps \u00b7 kdeglobals","realPicker","recentMax",["0","5","10","20"],""]]],["Clock",[["Clock style","Glass, text or analogue clock in the menu bar, applied live","picker","menu-bar-clock-style",["Glass","Text","Analogue"],""],["Show date","","toggle","menu-bar-show-date",true,""],["Show day of the week","","toggle","menu-bar-show-day-of-the-week",true,""],["Show seconds","","toggle","menu-bar-show-seconds",false,""],["Flash the time separators","Blink the clock separators every second, applied live","toggle","menu-bar-flash-the-time-separators",false,""],["Announce the time","Spoken hourly by a systemd user timer · spd-say ships with Vision OS","realToggle","announceTime","",""]]],["Controls \u2014 show in menu bar",[["Wi-Fi","","check","menu-bar-wi-fi",true,""],["Bluetooth","","check","menu-bar-bluetooth",true,""],["Nearby Sharing","Sharing icon in the menu bar \u00b7 click opens Devices settings, applied live","check","menu-bar-airdrop-nearby-sharing",false,""],["Focus","Focus mode name in the menu bar while a Focus is on, applied live","check","menu-bar-focus",true,""],["Stage","Stage icon in the menu bar \u00b7 click opens Desktop & Dock settings, applied live","check","menu-bar-stage-manager",false,""],["Screen Mirroring","Mirroring icon in the menu bar \u00b7 click opens Displays settings, applied live","check","menu-bar-screen-mirroring",false,""],["Display","Brightness control in the menu bar, applied live","check","menu-bar-display",false,""],["Sound","","check","menu-bar-sound",true,""],["Now Playing","Music icon while media plays \u00b7 click pauses or resumes, applied live","check","menu-bar-now-playing",true,""],["Accessibility shortcuts","Accessibility icon in the menu bar \u00b7 click opens the Accessibility panel, applied live","check","menu-bar-accessibility-shortcuts",false,""],["Battery","","check","menu-bar-battery",true,""],["Show battery percentage","","toggle","menu-bar-show-battery-percentage",true,""],["Search","","check","menu-bar-search",true,""],["VPN","VPN pill in the menu bar while a VPN is active \u00b7 same switch as VPN settings, applied live","check","menu-bar-vpn",false,""],["Backup","Backup icon in the menu bar \u00b7 click opens General settings, applied live","check","menu-bar-time-machine-backup",false,""],["Fast user switching menu","User menu at the right of the menu bar \u00b7 click for lock, sleep and shut down, applied live","picker","menu-bar-fast-user-switching-menu",["Icon","Full name","Account name","Off"],""],["Show when active","When Active shows the user menu only while another session is signed in, applied live","picker","menu-bar-show-when-active",["Always","When Active","Never"],""],["Reset controls","Restore the default menu bar controls, applied live","action","","","reset-menu-controls"]]]],"Desktop & Dock":[["Dock",[["Size","Dock icon size","slider","desktop-dock-size",0.5,""],["Magnification","","toggle","desktop-dock-magnification",true,""],["Magnification amount","","slider","desktop-dock-magnification-amount",0.5,""],["Position on screen","Dock plate on the bottom, left or right edge \u00b7 enforced by the shell, applied live","picker","desktop-dock-position-on-screen",["bottom","left","right"],""],["Minimise windows using","KWin minimise effect \u00b7 kwinrc, next sign-in if KWin is not running","realPicker","minimiseEffect",["Genie","Scale"],""],["Double-click a window's title bar to","KWin title-bar action \u00b7 kwinrc","realPicker","titlebarDblClick",["Zoom","Minimise","Do Nothing"],""],["Minimise windows into application icon","Clicking the front app\u2019s Dock icon minimises its window into the icon; click again to bring it back \u00b7 enforced by the Dock","toggle","desktop-dock-minimise-windows-into-application-icon",false,""],["Animate opening applications","Bounce the Dock icon while an app opens, applied live","toggle","desktop-dock-animate-opening-applications",true,""],["Automatically hide and show the Dock","Space stays reserved for now","toggle","desktop-dock-automatically-hide-and-show-the-dock",false,""],["Show indicators for open applications","","toggle","desktop-dock-show-indicators-for-open-applications",true,""],["Show suggested and recent apps in Dock","Recent apps you launched appear after the pinned Dock apps, applied live","toggle","desktop-dock-show-suggested-and-recent-apps-in-dock",true,""]]],["Desktop & Stage",[["Show items on Desktop","Clean desktop \u2014 desktop icons aren't available yet","info","desktop-dock-show-items-on-desktop","Not available",""],["Show items in Stage","Downloads and Trash in the Stage strip \u00b7 applied live","check","desktop-dock-show-items-in-stage-manager",false,""],["Click wallpaper to reveal desktop","Clicking the empty desktop reveals it \u00b7 enforced by the shell","picker","desktop-dock-click-wallpaper-to-reveal-desktop",["Always","Only in Stage","Never"],""],["Stage","Recent-apps strip on the desktop edge \u00b7 enforced by the shell, applied live","toggle","desktop-dock-stage-manager",false,""],["Show recent apps in Stage","Recently launched apps in the Stage strip \u00b7 applied live","toggle","desktop-dock-show-recent-apps-in-stage-manager",true,""],["Show windows from an application","Window switcher shows every window or one per application · kwinrc [TabBox]","realPicker","showWindowsMode",["All at Once","One at a Time"],""]]],["Widgets",[["Show widgets on Desktop","Menu bar widgets panel","check","desktop-dock-show-widgets-on-desktop",true,""],["Show widgets in Stage","Clock and battery card in the Stage strip \u00b7 applied live","check","desktop-dock-show-widgets-in-stage-manager",false,""],["Dim widgets on desktop","Widgets panel dimming in the shell, applied live","picker","desktop-dock-dim-widgets-on-desktop",["Automatically","Always","Never"],""],["Default web browser","Browser links open in · xdg-settings","defaultApp","browser","",""]]],["Windows",[["Prefer tabs when opening documents","Folders opened from other apps open in a new tab \u00b7 Dolphin (dolphinrc)","realToggle","preferTabs","",""],["Close windows when quitting an application","Start with an empty session instead of restoring windows \u00b7 ksmserverrc, next sign-in","realToggle","closeWindowsOnQuit","",""],["Tile windows by dragging to screen edges","KWin electric-border tiling \u00b7 kwinrc","realToggle","tiling","",""],["Hold Option while dragging to tile","Edge tiling only while Option is held \u00b7 enforced by the shell (KWin tiling follows Option)","toggle","desktop-dock-hold-option-while-dragging-to-tile",false,""],["Tiled windows have margins","8px gap around tiled windows \u00b7 kwinrc [Tiling] padding","realToggle","tiledMargins","",""]]],["Overview",[["Automatically rearrange Spaces based on most recent use","Switching Spaces goes to your most recently used Space first \u00b7 enforced by the shell (KWin\u2019s own Space order is unchanged)","toggle","desktop-dock-automatically-rearrange-spaces-based-on-most-recent-use",true,""],["When switching to an application, switch to a Space with open windows","Window switcher includes windows from every Space and switches to theirs \u00b7 kwinrc [TabBox]","realToggle","switchToSpace","",""],["Group windows by application","KWin groups similar windows into one tabbed window \u00b7 kwinrc [Windows]","realToggle","groupWindows","",""],["Displays have separate Spaces","Each display switches Spaces independently \u00b7 KWin per-output virtual desktops (6.7+; older KWin ignores this)","realToggle","separateSpaces","",""],["Hot Corners\u2026","Actions for each screen corner","nav","","","hot-corners"],["Overview shortcut","KWin Overview binding \u00b7 kglobalshortcutsrc","realInfo","overviewShortcut","",""]]]],"Displays":[["Resolution & Refresh",[["Display","Live outputs from KScreen below — resolution, refresh, scale, rotation, HDR and mirroring apply immediately","realInfo","displaySummary","",""]]],["Comfort",[["Night Shift\u2026","Warmer colours after dark","nav","","","night-shift"],["True Tone","Ambient-light sensor sets the display white point via KWin NightColor \u00b7 overrides Night Shift while on, no sensor means no change \u00b7 enforced by the shell","toggle","displays-true-tone",true,""],["Automatically adjust brightness","Ambient-light sensor drives brightness when one is present \u00b7 enforced by the shell","toggle","displays-automatically-adjust-brightness",true,""]]],["Arrangement & Advanced",[["Arrangement","Position and mirroring are set per display below","info","","",""],["Allow resolution changes from the menu bar","Menu-bar Display icon lists resolutions (kscreen) \u00b7 show the icon in Menu Bar settings \u00b7 enforced by the shell","toggle","displays-allow-resolution-changes-from-the-menu-bar",false,""]]]],"Search":[["Suggestions",[["Show related content","Same-category apps as your top hit appear as Related in Search, applied live","toggle","search-show-related-content",true,""],["Show search history","Recent searches in Search, applied live \u00b7 turning off clears them","toggle","search-show-search-history",true,""],["Help improve Search","Search runs on this computer \u00b7 no usage data is sent, so there is nothing to share","info","","Off \u2014 nothing sent",""],["Clipboard history in Search","Copied text in Search results, applied live \u00b7 turning off clears it","toggle","search-clipboard-history-in-search",true,""]]],["Results From",[["Applications","Show apps in Search results, applied live","check","search-applications",true,""],["Files and folders","Show files and folders in Search results, applied live","check","search-files-and-folders",true,""],["System settings","Show Settings panes in Search results, applied live","check","search-system-settings",true,""],["Clipboard history","Show copied text in Search results, applied live","check","search-clipboard-history",true,""],["Contacts","Contacts appear in Search results, applied live","check","search-contacts",true,""],["Calendar events","Events from Calendar appear in Search, applied live","check","search-calendar-events",true,""],["Mail and messages","Mail drafts and Messages conversations in Search, applied live","check","search-mail-and-messages",false,""],["Web suggestions","A Search row that opens a web search in your default browser \u00b7 nothing is sent until you choose it","check","search-web-suggestions",false,""],["Calculator and conversions","Show calculator results in Search, applied live","check","search-calculator-and-conversions",true,""],["Dictionary definitions","Your Dictionary words and definitions in Search, applied live","check","search-dictionary-definitions",true,""]]],["Search Privacy",[["Private folders\u2026","Excluded from Baloo/Dolphin file search \u00b7 choose a folder to add or remove it \u00b7 Vision Search does not use the Baloo index","action","","","private-folder"],["Search encrypted volumes","Also search mounted encrypted and removable volumes in Search, applied live","toggle","search-search-encrypted-volumes",false,""],["Rebuild search index","Purge the Baloo file index (balooctl6) \u00b7 Dolphin search re-indexes in the background","action","","","rebuild-index"]]],["Keyboard",[["Show Search shortcut","KRunner search binding \u00b7 kglobalshortcutsrc","realInfo","searchShortcut","",""],["Show Finder search window","Search shortcut \u00b7 kglobalshortcutsrc (KRunner)","realInfo","searchShortcut","",""]]]],"Wallpaper":[["Collection",[["Collection\u2026","Shuffle wallpapers and change schedule","nav","","","wallpaper-col"]]],["Screen Saver",[["Screen Saver\u2026","Saver style and clock","nav","","","screensaver"],["Start screen saver when inactive","KDE screen locker (kscreenlockerrc) \u00b7 Never disables automatic locking","realPicker","screenSaverIdle",["Never","5 minutes","10 minutes","20 minutes"],""],["Clock appearance","Lock screen clock style, applied live","picker","lock-screen-clock-appearance",["Glass","Bold","Thin"],""]]]],"Notifications":[["Show Previews",[["Show previews","When notification previews show their content \u00b7 enforced by the shell","sharedPicker","notifications-show-previews",["When unlocked","Always","Never"],""],["Hide previews while screen sharing","Notification bodies are hidden while a screencast, mirror or remote-desktop session is active \u00b7 enforced by the shell","sharedToggle","notifications-hide-previews-while-screen-sharing",true,""]]],["Allow Notifications",[["When the display is sleeping","Allow banners while the display sleeps; off holds them until wake, enforced by the shell","sharedToggle","notifications-when-the-display-is-sleeping",false,""],["When the screen is locked","Show notifications on the Lock Screen \u00b7 enforced by the shell","sharedToggle","notifications-when-the-screen-is-locked",true,""],["When mirroring or sharing the display","Allow banners while mirroring or sharing; off holds them until sharing ends \u00b7 enforced by the shell","sharedToggle","notifications-when-mirroring-or-sharing-the-display",false,""]]],["Summaries",[["Scheduled summary","Less urgent banners held and delivered together at the scheduled hour, enforced by the shell","sharedToggle","notifications-scheduled-summary",false,""],["Summary schedule","How often held banners deliver together \u00b7 enforced by the shell","sharedPicker","notifications-summary-schedule",["Every hour","Every 2 hours","Every 4 hours"],""]]]]}
-    readonly property var subpages: {"about": [["", [["Name", "", "realInfo", "hostname", "", ""], ["Processor", "", "realInfo", "processor", "", ""], ["Graphics", "", "realInfo", "graphics", "", ""], ["Memory", "", "realInfo", "memory", "", ""], ["Display", "", "realInfo", "displaySummary", "", ""], ["Storage", "", "realInfo", "storageSummary", "", ""]]], ["", [["Operating system", "", "realInfo", "os", "", ""], ["Kernel", "", "realInfo", "kernel", "", ""], ["Architecture", "", "realInfo", "arch", "", ""], ["Qt version", "", "realInfo", "qt", "", ""], ["Uptime", "", "realInfo", "uptime", "", ""], ["Signed in as", "", "realInfo", "user", "", ""], ["Home folder", "", "realInfo", "home", "", ""]]], ["", [["Serial number", "Read from firmware (DMI)", "realInfo", "serial", "", ""], ["System report…", "Operating system, kernel and processor, read live", "realInfo", "systemReport", "", ""], ["Regulatory information", "Wireless regulatory domain reported by the cfg80211 driver stack", "realInfo", "regulatoryInfo", "", ""]]]], "update": [], "storage": [], "warranty": [["", [["Coverage status", "Proof of purchase kept in Documents/Vision Care · no Vision Care cover record exists, so nothing here claims cover", "realInfo", "warrantyCoverage", "", ""], ["This device", "", "realInfo", "hostname", "", ""], ["Serial number", "Read from firmware (DMI)", "realInfo", "serial", "", ""]]], ["", [["Check coverage…", "No Vision Care backend exists to look cover up with · shows the proof of purchase, device name and serial on this computer", "realInfo", "warrantyCheck", "", ""], ["Add a proof of purchase…", "Copies the file into Documents/Vision Care and reads it back", "action", "", "", "add-proof"], ["Remind me before cover ends", "Monthly check notifies 30 days before the proof-of-purchase anniversary · cover length is not recorded, so check whether cover still runs", "realToggle", "warrantyRemind", "", ""], ["Repair & service options", "No Vision Care service network · repair goes through the seller or manufacturer with your proof of purchase and serial", "realInfo", "warrantyRepair", "", ""]]]], "autofill": [["", [["AutoFill passwords", "KDE Wallet subsystem apps read saved passwords from · kwalletrc; already-open wallets stay open until sign-out", "realToggle", "walletFill", "", ""], ["AutoFill passkeys", "Firefox WebAuthn switch · off also stops security-key sign-in in Firefox · applies at next Firefox start", "realToggle", "autofillPasskeys", "", ""], ["AutoFill credit cards", "Your browser's own switch (Firefox/Chromium profile) · applies at the next browser start", "realToggle", "autofillCards", false, ""], ["AutoFill contact information", "Shell text fields ghost-complete contact e-mail addresses as you type; Tab accepts · enforced by the shell", "toggle", "autofill-contact", false, ""]]], ["", [["Verification codes", "Codes in notifications are copied for pasting · Delete after use clears the clipboard after 30 seconds, Ask adds a Copy code button instead · enforced by the shell", "picker", "autofill-codes", ["Delete after use", "Keep", "Ask"], ""], ["Password manager", "Saved to shared settings · Open Passwords… below opens this manager", "picker", "autofill-manager", ["Glass Passwords", "System keyring"], ""], ["Set up AutoFill…", "Summary of the choices above, read back from shared settings · passkeys follow the Firefox WebAuthn switch above and credit cards the browser switch; per-app choices are not implemented", "realInfo", "autofillSummary", "", ""], ["Open Passwords…", "Opens the password manager chosen above (Glass Passwords, or the system keyring manager); Settings never reads secret material", "action", "", "", "open-passwords"]]]], "handoff": [["Nearby Sharing", [["Device name", "Name other devices see", "realInfo", "hostname", "", ""], ["Receive from", "Who can send you files over Bluetooth · OBEX receiving + controller discoverability", "realPicker", "receiveFrom", ["Contacts Only", "Everyone for 10 Minutes", "No One"], ""], ["Show in menu bar", "Nearby Sharing icon in the menu bar, applied live", "toggle", "handoff-menu-bar", false, ""]]], ["Continuity", [["Handoff", "Share files and links to a paired device via the KDE Connect share plugin — not app-state handoff · pair your phone first in KDE Connect", "realToggle", "handoffShare", "", ""], ["Shared clipboard", "KDE Connect clipboard plugin for each paired device · pair your phone first in KDE Connect (KDE Connect app on the phone); the plugin must also be on there", "realToggle", "sharedClipboard", "", ""], ["Use watch/phone to unlock", "While your paired phone is reachable (KDE Connect) the screen will not auto-lock on idle · a manual lock still asks for your password · enforced by the shell", "toggle", "handoff-unlock", false, ""]]], ["AirPlay Receiver", [["AirPlay receiver", "Let other devices stream to this computer as “Vision OS” · UxPlay user service; fails honestly when UxPlay is not installed (AUR)", "realToggle", "airplayReceiver", "", ""], ["Allow AirPlay from", "Only allowed devices = device IDs listed with allow lines in ~/.uxplayrc (empty list blocks everyone); no peer-to-peer mode exists", "realPicker", "airplayAllow", ["Anyone on the Same Network", "Only allowed devices"], ""], ["Require password for AirPlay", "One-time PIN printed to the service journal (journalctl --user -u glass-airplay)", "realToggle", "airplayRequirePin", "", ""]]]], "login-items": [["Allow in Background", [["Per-app background activity","User background services · ~/.config/systemd/user","realInfo","backgroundServices","",""], ["Notify when background items are added", "Banner when a new login item is added, enforced by the shell", "toggle", "login-items-notify", true, ""]]], ["Extensions", [["Extensions", "Files, share, action and quick-look extensions", "info", "", "None installed", ""], ["Added extensions", "Files service-menu extensions in ~/.local/share/kio/servicemenus", "realInfo", "addedExtensions", "", ""]]]], "sharing": [["", [["Computer name", "Name other devices see", "realInfo", "hostname", "", ""], ["Local hostname", "This computer's name on the local network", "realInfo", "hostname", "", ""]]], ["", [["File sharing", "Samba file sharing (smb + nmb services) · shared folders come from Samba configuration · administrator approval may be asked", "realToggle", "fileSharing", "", ""], ["Media sharing", "Share media to DLNA devices on the local network (Rygel user service)", "realToggle", "mediaSharing", "", ""], ["Screen sharing", "Runs gnome-remote-desktop, or wayvnc when that is installed instead · turning it on names the install fix when neither exists", "realToggle", "screenSharing", "", ""], ["Printer sharing", "Share printers on this network · CUPS cupsctl, confirmed by re-reading", "realToggle", "printerSharing", "", ""], ["Internet sharing", "Share this connection as a Wi-Fi hotspot · NetworkManager", "realToggle", "hotspot", "", ""], ["Bluetooth sharing", "Receive files over Bluetooth · obex user service, confirmed by systemctl", "realToggle", "bluetoothSharing", "", ""]]], ["", [["Remote login (SSH)", "Allow SSH login · starts/stops sshd, administrator approval may be asked", "realToggle", "ssh", "", ""], ["Remote management", "Cockpit web console (cockpit.socket) for administering this computer from a browser · turning it on names the install fix when Cockpit is absent", "realToggle", "remoteMgmt", "", ""], ["Shared folders","Samba usershares on this computer","realInfo","sharedFolders","",""]]]], "datetime": [["", [["Date and time", "Current system date and time", "realInfo", "dateTime", "", ""], ["Time zone", "", "realInfo", "timezone", "", ""], ["Set date and time automatically", "Network time via systemd-timesyncd · administrator approval may be asked", "realToggle", "ntp", "", ""], ["Time source", "Network time server in use, from timedatectl", "realInfo", "timeSource", "", ""]]], ["", [["Set time zone automatically using location", "Checks network (IP) location every 6 hours and sets the system time zone · your IP address is sent to ipapi.co · administrator approval may be asked", "realToggle", "autoTimeZone", "", ""], ["Time zone", "System time zone · timedatectl, administrator approval may be asked", "realPicker", "timeZone", "", ""]]], ["", [["24-hour time", "Menu bar and lock clock use 24-hour time, applied live", "toggle", "datetime-24-hour-time", true, ""], ["Date format", "Date shown beside the menu bar clock, applied live", "picker", "datetime-date-format", ["d MMM yyyy", "dd/MM/yyyy", "MM/dd/yyyy"], ""], ["Set date and time manually…", "Turns network time off and sets the system clock · administrator approval may be asked", "action", "", "", "manual-datetime"]]]], "language": [["Preferred Languages", [["Language", "System language in use", "realInfo", "language", "", ""], ["Preferred languages","Language fallback list for new sessions · plasma-localerc","realInfo","preferredLanguages","",""], ["Add language…","Append to the language fallback list · plasma-localerc, next sign-in","realPicker","addLanguage",["English","Hindi","Marathi"],""], ["Applications", "Apps use the preferred-language list · plasma-localerc, next sign-in", "realInfo", "preferredLanguages", "", ""]]], ["Region", [["Region", "Locale for new sessions · plasma-localerc, applies at next sign-in", "realPicker", "localeRegion", ["India", "United States", "United Kingdom"], ""], ["Calendar", "Calendar system for KDE apps · kdeglobals, applies to new sessions", "realPicker", "calendarSystem", ["Gregorian", "Buddhist", "Islamic"], ""], ["Temperature", "Temperature unit for new sessions · plasma-localerc LC_MEASUREMENT", "realPicker", "localeTemp", ["°C", "°F"], ""], ["Measurement system", "Measurement locale for new sessions · plasma-localerc LC_MEASUREMENT", "realPicker", "localeMeasure", ["Metric", "US", "UK"], ""], ["First day of week", "Calendar week start · kdeglobals Locale WeekStartDay", "realPicker", "localeFirstDay", ["Monday", "Sunday", "Saturday"], ""], ["Number format", "Number grouping for new sessions · plasma-localerc LC_NUMERIC", "realPicker", "localeNumber", ["1,00,000", "100,000"], ""]]], ["", [["Live Text", "Select and copy text in photos · tesseract OCR in Photos, enforced there — off hides Live Text in Photos", "toggle", "language-live-text", true, ""], ["Translation languages", "Offline language data installed on this computer · tesseract", "realInfo", "translationLanguages", "", ""]]]], "dictionary": [["", [["English (India)", "Hunspell dictionary on disk", "realInfo", "dictEnglish", "", ""], ["हिन्दी", "Hunspell dictionary on disk", "realInfo", "dictHindi", "", ""], ["मराठी", "Hunspell dictionary on disk", "realInfo", "dictMarathi", "", ""], ["Thesaurus", "Mythes thesaurus on disk", "realInfo", "thesaurus", "", ""]]], ["", [["Look up in Dictionary", "Dictionary definitions in Search · shared with Search settings, applied live", "toggle", "dictionary-lookup", true, ""], ["Download dictionaries", "Installs the English dictionary and thesaurus from system packages (pacman) for offline look-up · Hindi and Marathi have no official package · administrator approval may be asked", "action", "", "", "download-dictionaries"]]]], "backup": [["", [["Backup disk", "Snapshots live on the root volume · snapper config root", "realInfo", "rootVolume", "", ""], ["Add backup disk…", "Opens the Disks app to prepare another volume · snapshots stay on the root volume", "action", "", "", "open-disks"], ["Back up automatically", "Snapper snapshot on a system timer · administrator approval may be asked", "realPicker", "backupAuto", ["Hourly", "Daily", "Manually"], ""], ["Encrypt backups", "Snapshots inherit the root volume encryption · no separate backup password exists, encrypting the disk is an installer choice", "realInfo", "backupEncryption", "", ""]]], ["", [["Back up on battery power", "Off waits for mains power before automatic snapshots · Back up now works any time · administrator approval may be asked", "realToggle", "backupOnBattery", "", ""], ["Notify after old backups are deleted", "Checked hourly · you are notified when a snapshot is no longer kept", "realToggle", "backupNotifyOld", "", ""], ["Last backup", "Newest snapper snapshot", "realInfo", "lastBackup", "", ""], ["Oldest backup", "Oldest snapper snapshot still kept", "realInfo", "oldestBackup", "", ""]]], ["", [["Back up now", "Take a snapper snapshot now · administrator approval may be asked", "action", "", "", "backup-now"], ["Exclude folders", "Snapper snapshots the whole root volume; only folders on their own Btrfs subvolume are left out", "realInfo", "backupExcludeFolders", "", ""], ["Restore…", "Roll back to a snapshot · takes effect at the next restart · administrator approval may be asked", "realPicker", "backupRestore", [], ""]]]], "startup-disk": [["", [["Boot volume", "Root volume this system booted from", "realInfo", "rootVolume", "", ""], ["Storage", "", "realInfo", "storageSummary", "", ""]]], ["", [["Restart from another disk…", "One-time next boot only · efibootmgr BootNext, administrator approval may be asked", "realPicker", "efiBootNext", [], ""], ["Target disk mode", "USB device-mode (gadget) controller detection · a present controller alone does not share this disk", "realInfo", "targetDiskMode", "", ""], ["Startup security…", "Secure Boot state read from EFI variables", "realInfo", "secureBoot", "", ""]]]], "transfer": [["", [["Transfer from another computer", "Opens the Vision OS installer, where transfer lives", "action", "", "", "open-installer"], ["Transfer from a backup", "Opens the Vision OS installer, where restore from a snapshot lives", "action", "", "", "open-installer"]]], ["", [["Erase all content and settings", "Opens the Vision OS installer, where erase lives \u00b7 nothing is erased from here", "action", "", "", "open-installer"], ["Prepare for sale or trade-in", "Opens the Vision OS installer, where sign-out, erase and reset live · nothing is erased from here", "action", "", "", "open-installer"]]]], "profiles": [["", [["Profiles", "Profile files in /etc/vision/profiles, read live", "realInfo", "deviceProfiles", "", ""], ["Enrolment status", "Whether an organisation manages this computer", "realInfo", "enrolmentStatus", "", ""]]], ["", [["Add profile…", "Install a configuration profile from your organisation into /etc/vision/profiles · no enrolment agent applies its payloads yet · administrator approval may be asked", "action", "", "", "add-profile"], ["Managed by", "Organisation named in the installed profile", "realInfo", "managedBy", "", ""]]]], "a11y-zoom": [["Zoom", [["Use keyboard shortcuts to zoom","KWin zoom effect · kwinrc, Meta+= and Meta+-","realToggle","zoomEffect","",""], ["Use scroll gesture with modifier key to zoom", "Hold Meta+Ctrl and scroll · KWin zoom effect, needs zoom on above", "realToggle", "zoomScrollGesture", "", ""], ["Zoom style", "Full-screen zoom or a magnified region · KWin zoom/magnifier effects, kwinrc", "realPicker", "zoomStyle", ["Full screen", "Magnify region", "Off"], ""], ["Follow keyboard focus", "Magnified view follows keyboard focus · KWin zoom effect, kwinrc [Effect-zoom]", "realToggle", "zoomFocusTracking", "", ""], ["Zoom step", "How much each zoom press magnifies (1.05\u20132.0x) · kwinrc [Effect-zoom] ZoomFactor", "realSlider", "zoomStep", "", ""]]]], "a11y-display": [["Display", [["Invert colours","KWin invert effect · kwinrc","realToggle","invertColours","",""], ["Colour filters", "KWin colour-blindness correction effect · kwinrc [Plugins]", "realToggle", "colourFilters", "", ""], ["Filter type", "Shell accent and alert colours while Colour filters is on · applied live", "picker", "a11y-display-filter-type", ["Greyscale", "Red/Green", "Green/Red", "Blue/Yellow"], ""], ["Filter intensity", "How strongly the shell colour filter applies · applied live", "slider", "a11y-display-filter-intensity", 0.5, ""], ["Reduce motion", "Calmer animations across the system — applies immediately", "realToggle", "reduceMotion", "", ""], ["Reduce transparency", "More solid glass surfaces — applies immediately", "realToggle", "reduceTransparency", "", ""], ["Increase contrast", "Stronger text, borders and glass in the shell, applied live", "toggle", "a11y-display-increase-contrast", false, ""], ["Differentiate without colour", "Shape and word cues instead of colour alone in the shell, applied live", "toggle", "a11y-display-differentiate-without-colour", false, ""], ["Reduce flashing lights", "No flashing clock separators or sliding banners in the shell, applied live", "toggle", "a11y-display-reduce-flashing-lights", false, ""], ["Auto-play animated images", "Animated wallpaper and lock-screen pictures play, or hold on the first frame · enforced by the shell", "toggle", "a11y-display-auto-play-animated-images", true, ""], ["Pointer size", "Cursor size · kcminputrc, KWin applies it", "realSlider", "pointerSize", "", ""], ["Pointer colour", "Shell focus ring and dwell pointer bar · system cursor colour needs a cursor theme · applied live", "picker", "a11y-display-pointer-colour", ["Accent", "White", "Black"], ""]]]], "a11y-speech": [["Spoken Content", [["Speak selection", "Speaks text you select, via spd-say/espeak · enforced by the shell", "toggle", "a11y-speech-speak-selection", false, ""], ["Speak typing feedback", "Speaks each completed word in shell search fields, via spd-say/espeak · enforced by the shell", "toggle", "a11y-speech-speak-typing-feedback", false, ""], ["System voice", "Language for spoken announcements and selection · enforced by the shell", "picker", "a11y-speech-system-voice", ["Default", "Hindi", "Marathi"], ""], ["Speaking rate", "How fast announcements and selection are spoken · enforced by the shell", "slider", "a11y-speech-speaking-rate", 0.5, ""], ["Speak announcements", "Speaks notification summaries that banner, via spd-say/espeak · enforced by the shell", "toggle", "a11y-speech-speak-announcements", false, ""]]]], "a11y-captions": [["Captions", [["Caption style", "Style of the shell banners that caption spoken announcements · applied live", "picker", "a11y-captions-caption-style", ["Default", "Large text", "Classic", "Transparent background"], ""], ["Live captions", "Captions system audio in ~6-second chunks via on-device whisper.cpp, shown as notifications · needs whisper-cli and a ggml model", "realToggle", "liveCaptions", false, ""], ["Prefer closed captions and subtitles", "Music opens lyrics automatically when a track has them · enforced in Music", "toggle", "a11y-captions-prefer-closed-captions-and-subtitles", true, ""]]]], "a11y-keyboard": [["Keyboard", [["Sticky Keys","Press modifier keys one at a time · kaccessrc, KWin applies it","realToggle","stickyKeys","",""], ["Slow Keys","Delay before a key press registers · kaccessrc, KWin applies it","realToggle","slowKeys","",""], ["Key repeat delay", "Pause before a held key repeats · kcminputrc, KWin applies it", "realSlider", "keyDelay", "", ""], ["Key repeat rate", "How fast a held key repeats · kcminputrc, KWin applies it", "realSlider", "keyRate", "", ""], ["Full Keyboard Access", "Tab moves through shell panels and controls with a strong focus ring, applied live", "toggle", "a11y-keyboard-full-keyboard-access", false, ""], ["Press the fn key to show accessibility controls", "Pressing fn opens the shell Accessibility panel · needs a readable keyboard device (input group) · enforced by the shell", "toggle", "a11y-keyboard-press-the-fn-key-to-show-accessibility-controls", false, ""]]]], "a11y-pointer": [["Pointer Control", [["Mouse Keys","Move the pointer with the numeric keypad · kaccessrc, KWin applies it","realToggle","mouseKeys","",""], ["Dwell control", "Resting the pointer on a Dock icon or shell control clicks it after a pause · enforced by the shell", "toggle", "a11y-pointer-dwell-control", false, ""], ["Head pointer", "Move the pointer with head movement · eviacam tracks you with the camera and starts at sign-in", "realToggle", "headPointer", false, ""], ["Ignore built-in trackpad when a mouse is present", "Checked every 20s \u00b7 trackpad off in kcminputrc while a mouse is connected", "realToggle", "trackpadGuard", "", ""], ["Double-click speed", "How quickly two clicks count as one · kdeglobals DoubleClickInterval", "realSlider", "dblClick", "", ""], ["Scrolling speed", "Wheel scroll factor on detected mice · libinput via kcminputrc", "realSlider", "mouseScroll", "", ""]]]], "a11y-shortcut": [["Accessibility Shortcut", [["Screen reader", "Shown in the shell Accessibility panel, where it turns Orca on or off", "check", "a11y-shortcut-screen-reader", false, ""], ["Zoom", "Shown in the shell Accessibility panel, where it turns the KWin zoom effect on or off", "check", "a11y-shortcut-zoom", true, ""], ["Colour filters", "Shown in the shell Accessibility panel, where it turns KWin colour-blindness correction on or off", "check", "a11y-shortcut-colour-filters", false, ""], ["Reduce motion", "Shown in the shell Accessibility panel, where it calms shell animations live", "check", "a11y-shortcut-reduce-motion", false, ""], ["Voice control", "Shown in the shell Accessibility panel, where it turns Voice control on or off and listens for a command", "check", "a11y-shortcut-voice-control", false, ""], ["Shortcut", "Opens the shell Accessibility panel with the features checked above · no triple-press power key or Option–Command–F5 shortcut is implemented", "realInfo", "accessibilityShortcut", "", ""]]]], "hot-corners": [["Hot Corners", [["Top-left corner", "KWin screen edge · kwinrc ElectricBorders", "realPicker", "hotTL", ["Overview", "Search", "Desktop", "Lock Screen", "—"], ""], ["Top-right corner", "KWin screen edge · kwinrc ElectricBorders", "realPicker", "hotTR", ["Search", "Overview", "Desktop", "Lock Screen", "—"], ""], ["Bottom-left corner", "KWin screen edge · kwinrc ElectricBorders", "realPicker", "hotBL", ["Desktop", "Overview", "Search", "Lock Screen", "—"], ""], ["Bottom-right corner", "KWin screen edge · kwinrc ElectricBorders", "realPicker", "hotBR", ["Lock Screen", "Desktop", "Overview", "Search", "—"], ""], ["Require modifier key", "Corners fire only with Option held over the desktop · KWin borders are parked while on and restored when off · enforced by the shell", "toggle", "hot-corners-require-modifier-key", false, ""]]]], "night-shift": [["Night Shift", [["Schedule", "Warm the display at night · KWin Night Color in kwinrc", "realPicker", "nightSchedule", "", ""], ["Turn on until tomorrow", "Warm now until you turn it off or pick a schedule", "realToggle", "nightUntil", "", ""], ["Colour temperature", "Less warm to more warm · KWin Night Color temperature", "realSlider", "nightTemp", "", ""]]]], "wallpaper-col": [["Collection", [["Wallpapers", "Pictures are chosen in the Wallpaper pane and apply immediately", "info", "", "", ""], ["Shuffle wallpapers", "Rotates built-in wallpapers; a custom picture is never replaced", "toggle", "wallpaper-col-shuffle-wallpapers", false, ""], ["Change picture", "How often shuffled wallpapers change, applied live", "picker", "wallpaper-col-change-picture", ["Every hour", "Every day", "At login"], ""]]]], "screensaver": [["Screen Saver", [["Style", "Lock-screen saver style · enforced by the shell", "picker", "screensaver-style", ["Photos", "Glass Drift", "Aerials", "Clock"], ""], ["Show clock on screen saver", "Date and time on the Lock Screen · enforced by the shell", "toggle", "screensaver-show-clock-on-screen-saver", true, ""], ["Start when inactive", "KDE screen locker (kscreenlockerrc) · Never disables automatic locking", "realPicker", "screenSaverIdle", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""]]]], "notif-app": [["", [["Allow notifications", "Allow {app} to send notifications · enforced by the shell", "sharedToggle", "notif-app-allow-notifications-{app}", true, ""]]], ["Show on", [["Desktop", "Banner on the desktop · enforced by the shell", "sharedToggle", "notif-app-{app}-desktop", true, ""], ["Notification Centre", "Listed in Notification Centre · enforced by the shell", "sharedToggle", "notif-app-{app}-notification-centre", true, ""], ["Lock Screen", "Listed on the Lock Screen · enforced by the shell", "sharedToggle", "notif-app-{app}-lock-screen", true, ""]]], ["Alert Style", [["Style", "Temporary banners disappear automatically; persistent stay until dismissed; None shows no banner · enforced by the shell", "sharedPicker", "notif-app-{app}-style", ["Temporary", "Persistent", "None"], ""]]], ["Options", [["Time sensitive notifications", "Break through Focus when urgent · enforced by the shell", "sharedToggle", "notif-app-{app}-time-sensitive", true, ""], ["Badge app icon", "Counts this app in the menu-bar notification badge · enforced by the shell", "sharedToggle", "notif-app-{app}-badge-app-icon", true, ""], ["Play sound for notifications", "Alert earcon when this app banners · enforced by the shell", "sharedToggle", "notif-app-{app}-play-sound-for-notifications", true, ""], ["Show previews", "Overrides the global Show previews for {app} once changed · enforced by the shell", "sharedPicker", "notif-app-{app}-show-previews", ["When unlocked", "Always", "Never"], ""], ["Notification grouping", "Automatic and By app group in Notification Centre; Off lists each separately · enforced by the shell", "sharedPicker", "notif-app-{app}-notification-grouping", ["Automatic", "By app", "Off"], ""]]]]}
+    readonly property var pages: {"General":[["",[["About","","nav","","","about","display","#8e8e93"],["Software Update","","nav","","","update","gear","#8e8e93"],["Storage","","nav","","","storage","disk","#8e8e93"]]],["",[["Vision Care & Warranty","","nav","","","warranty","heart","#ff3b30"]]],["",[["Nearby Sharing & Continuity","","nav","","","handoff","radio","#0a84ff"]]],["",[["AutoFill & Passwords","","nav","","","autofill","lock","#636366"],["Date & Time","","nav","","","datetime","calendar","#0a84ff"],["Language & Region","","nav","","","language","globe","#0a84ff"],["Login Items & Extensions","","nav","","","login-items","list","#8e8e93"],["Sharing","","nav","","","sharing","share","#0a84ff"],["Startup Disk","","nav","","","startup-disk","disk","#636366"],["Backup","","nav","","","backup","repeat","#30b0c7"],["Transfer or Reset","","nav","","","transfer","refresh","#8e8e93"],["Device Management","","nav","","","profiles","privacy","#636366"],["Dictionary","","nav","","","dictionary","note","#5e5ce6"]]],["Default Apps",[["Default web browser","Links open in this browser · xdg-settings","defaultApp","browser","",""],["Default mail app","Mail links open in this app · xdg-mime","defaultApp","mail","",""],["Default file manager","Folders open in this app · xdg-mime","defaultApp","fileManager","",""]]]],"Accessibility":[["Vision",[["Screen Reader","Spoken feedback for everything on screen","nav","","","a11y-screenreader","accessibility","#0a84ff"],["Zoom","Magnify the screen with keyboard or scroll","nav","","","a11y-zoom","search","#0a84ff"],["Hover Text","Show text large while hovering","nav","","","a11y-hover","eye","#0a84ff"],["Display","Contrast, colour and pointer","nav","","","a11y-display","display","#0a84ff"],["Motion","Reduce motion and flashing lights","nav","","","a11y-motion","play","#0a84ff"],["Read & Speak","Speak selection, typing feedback and typed text","nav","","","a11y-speech","sound","#0a84ff"],["Audio Descriptions","Spoken descriptions for photos and media","nav","","","a11y-audiodesc","headphones","#0a84ff"]]],["Hearing",[["Audio","Flash alerts, mono audio, balance and headphones","nav","","","a11y-audio","headphones","#5e5ce6"],["Captions","Caption style and live captions","nav","","","a11y-captions","note","#5e5ce6"]]],["Motor",[["Voice Control","Control this computer with your voice","nav","","","a11y-voice","mic","#30b0c7"],["Keyboard","Sticky Keys, Slow Keys and full keyboard access","nav","","","a11y-keyboard","keyboard","#30b0c7"],["Pointer Control","Mouse keys, dwell and alternative pointers","nav","","","a11y-pointer","cursor-click","#30b0c7"],["Switch Control","Scan controls and press Space to choose","nav","","","a11y-switch","control-centre","#30b0c7"]]],["General",[["Accessibility Shortcut","Quickly turn features on or off","nav","","","a11y-shortcut","accessibility","#636366"],["Per-App Settings","Window rules applied per app","nav","","","a11y-perapp","grid","#636366"]]]],"Appearance":[["Theme",[["Text highlight colour","Selection colour for KDE/Qt apps","realPicker","textHighlight",["Automatic","Accent","Graphite"],""],["Icon & widget style","Dock and Widgets plate style in the shell, applied live","picker","appearance-icon-widget-style",["Default","Dark","Clear","Tinted"],""],["Folder colour","Folder tint in the Dock and Files, applied live","picker","appearance-folder-colour",["Automatic","Accent","Graphite"],""]]],["Windows",[["Sidebar icon size","Settings sidebar icon size, applied live","picker","appearance-sidebar-icon-size",["Small","Medium","Large"],""],["Tint windows with wallpaper colour","Shell glass tinted with the wallpaper colour, applied live","toggle","appearance-tint-windows-with-wallpaper-colour",true,""],["Show scroll bars","Scroll bars on shell lists, applied live","picker","appearance-show-scroll-bars",["Automatic","When scrolling","Always"],""],["Click in the scroll bar to","What clicking a shell scroll-bar track does, applied live","picker","appearance-click-in-the-scroll-bar-to",["Jump to the next page","Jump to the spot that's clicked"],""]]]],"Menu Bar":[["Menu Bar",[["Automatically hide and show the menu bar","Bar slides away; hover the top edge to reveal it","picker","menu-bar-automatically-hide-and-show-the-menu-bar",["Always","On Desktop Only","In Full Screen Only","Never"],""],["Show menu bar background","Off keeps the top bar fully transparent over the wallpaper","toggle","menu-bar-show-menu-bar-background",false,""],["Recent documents, applications and servers","Recent-documents count for KDE apps · kdeglobals","realPicker","recentMax",["0","5","10","20"],""]]],["Menu Bar Controls",[["Add Controls…","Choose controls for Control Centre and the menu bar","nav","","","sheet:add-controls"],["Clock Options…","Clock style, date, seconds and announcements","nav","","","sheet:clock-options"]]],["Controls",[["Wi-Fi","","check","menu-bar-wi-fi",true,""],["Bluetooth","","check","menu-bar-bluetooth",true,""],["Nearby Sharing","Sharing icon in the menu bar","check","menu-bar-airdrop-nearby-sharing",false,""],["Focus","Focus mode name in the menu bar while a Focus is on","check","menu-bar-focus",true,""],["Stage Manager","Stage icon in the menu bar","check","menu-bar-stage-manager",false,""],["Screen Mirroring","Mirroring icon in the menu bar","check","menu-bar-screen-mirroring",false,""],["Display","Brightness control in the menu bar","check","menu-bar-display",false,""],["Sound","","check","menu-bar-sound",true,""],["Now Playing","Music icon while media plays","check","menu-bar-now-playing",true,""],["Accessibility shortcuts","Accessibility icon in the menu bar","check","menu-bar-accessibility-shortcuts",false,""],["Battery","","check","menu-bar-battery",true,""],["Show battery percentage","","toggle","menu-bar-show-battery-percentage",true,""],["Spotlight","","check","menu-bar-search",true,""],["VPN","VPN pill in the menu bar while a VPN is active","check","menu-bar-vpn",false,""],["Backup","Backup icon in the menu bar","check","menu-bar-time-machine-backup",false,""],["Fast user switching menu","User menu at the right of the menu bar","picker","menu-bar-fast-user-switching-menu",["Icon","Full name","Account name","Off"],""],["Show when active","When Active shows the user menu only while another session is signed in","picker","menu-bar-show-when-active",["Always","When Active","Never"],""],["Timer","Timer in the menu bar while a timer runs","check","menu-bar-timer",false,""],["Weather","Weather in the menu bar","check","menu-bar-weather",false,""],["Reset Control Centre…","Restore the default menu bar controls","action","","","reset-menu-controls"]]]],"Desktop & Dock":[["Dock",[["Size","Small to Large · applied live","slider","desktop-dock-size",0.5,""],["Magnification","","toggle","desktop-dock-magnification",true,""],["Magnification amount","Small to Large while Magnification is on","slider","desktop-dock-magnification-amount",0.5,""],["Position on screen","Bottom, left or right edge · applied live","picker","desktop-dock-position-on-screen",["bottom","left","right"],""],["Minimized window animation","Effect when a window minimises","realPicker","minimiseEffect",["Genie","Scale"],""],["Double-click a window's title bar to","KWin title-bar action · kwinrc","realPicker","titlebarDblClick",["Zoom","Minimise","Do Nothing"],""],["Minimise windows into application icon","Clicking the front app’s Dock icon minimises its window into the icon; click again to bring it back · enforced by the Dock","toggle","desktop-dock-minimise-windows-into-application-icon",false,""],["Automatically hide and show the Dock","Space stays reserved for now","toggle","desktop-dock-automatically-hide-and-show-the-dock",false,""],["Animate opening applications","Bounce the Dock icon while an app opens, applied live","toggle","desktop-dock-animate-opening-applications",true,""],["Show indicators for open applications","","toggle","desktop-dock-show-indicators-for-open-applications",true,""],["Show suggested and recent apps in Dock","Recent apps you launched appear after the pinned Dock apps, applied live","toggle","desktop-dock-show-suggested-and-recent-apps-in-dock",true,""]]],["Desktop & Stage Manager",[["Show items in Stage Manager","Downloads and Trash in the Stage Manager strip · applied live","check","desktop-dock-show-items-in-stage-manager",false,""],["Click wallpaper to show desktop","Clicking the empty desktop reveals it · enforced by the shell","picker","desktop-dock-click-wallpaper-to-reveal-desktop",["Always","Only in Stage Manager","Never"],""],["Stage Manager","Recent-apps strip on the desktop edge · enforced by the shell, applied live","toggle","desktop-dock-stage-manager",false,""],["Show recent apps in Stage Manager","Recently launched apps in the Stage Manager strip · applied live","toggle","desktop-dock-show-recent-apps-in-stage-manager",true,""],["Show windows from an application","Window switcher shows every window or one per application · kwinrc [TabBox]","realPicker","showWindowsMode",["All at Once","One at a Time"],""]]],["Widgets",[["Show widgets on Desktop","Menu bar widgets panel","check","desktop-dock-show-widgets-on-desktop",true,""],["Show widgets in Stage Manager","Clock and battery card in the Stage strip · applied live","check","desktop-dock-show-widgets-in-stage-manager",false,""],["Dim widgets on desktop","Widgets panel dimming in the shell, applied live","picker","desktop-dock-dim-widgets-on-desktop",["Automatically","Always","Never"],""]]],["Windows",[["Prefer tabs when opening documents","Folders opened from other apps open in a new tab · Dolphin (dolphinrc)","realToggle","preferTabs","",""],["Close windows when quitting an application","Start with an empty session instead of restoring windows · ksmserverrc, next sign-in","realToggle","closeWindowsOnQuit","",""],["Tile windows by dragging to screen edges","KWin electric-border tiling · kwinrc","realToggle","tiling","",""],["Hold Option while dragging to tile","Edge tiling only while Option is held · enforced by the shell (KWin tiling follows Option)","toggle","desktop-dock-hold-option-while-dragging-to-tile",false,""],["Tiled windows have margins","8px gap around tiled windows · kwinrc [Tiling] padding","realToggle","tiledMargins","",""]]],["Mission Control",[["Automatically rearrange Spaces based on most recent use","Switching Spaces goes to your most recently used Space first · enforced by the shell (KWin’s own Space order is unchanged)","toggle","desktop-dock-automatically-rearrange-spaces-based-on-most-recent-use",true,""],["When switching to an application, switch to a Space with open windows","Window switcher includes windows from every Space and switches to theirs","realToggle","switchToSpace","",""],["Group windows by application","KWin groups similar windows into one tabbed window ·  [Windows]","realToggle","groupWindows","",""],["Displays have separate Spaces","Each display switches Spaces independently · KWin per-output virtual desktops (6.7+; older KWin ignores this)","realToggle","separateSpaces","",""],["Hot Corners…","Actions for each screen corner","nav","","","sheet:hot-corners"],["Overview shortcut","KWin Overview binding · kglobalshortcutsrc","realInfo","overviewShortcut","",""],["Shortcuts…","Keyboard shortcuts for Mission Control and Spaces","nav","","","sheet:shortcuts","keyboard","#636366"]]]],"Displays":[["Resolution & Refresh",[["Display","Live outputs from KScreen below — resolution, refresh, scale, rotation, HDR and mirroring apply immediately","realInfo","displaySummary","",""]]],["Comfort",[["Night Shift…","Warmer colours after dark","nav","","","night-shift"],["True Tone","Ambient-light sensor sets the display white point via KWin NightColor · overrides Night Shift while on, no sensor means no change · enforced by the shell","toggle","displays-true-tone",true,""],["Automatically adjust brightness","Ambient-light sensor drives brightness when one is present · enforced by the shell","toggle","displays-automatically-adjust-brightness",true,""]]],["Arrangement & Advanced",[["Arrangement","Position and mirroring are set per display below","info","","",""],["Allow resolution changes from the menu bar","Menu-bar Display icon lists resolutions (kscreen) · show the icon in Menu Bar settings · enforced by the shell","toggle","displays-allow-resolution-changes-from-the-menu-bar",false,""]]]],"Search":[["Suggestions",[["Show related content","Same-category apps as your top hit appear as Related in Search, applied live","toggle","search-show-related-content",true,""],["Show search history","Recent searches in Search, applied live · turning off clears them","toggle","search-show-search-history",true,""],["Help improve Search","Search runs on this computer · no usage data is sent, so there is nothing to share","info","","Off — nothing sent",""],["Clipboard history in Search","Copied text in Search results, applied live · turning off clears it","toggle","search-clipboard-history-in-search",true,""]]],["Results From",[["Applications","Show apps in Search results, applied live","check","search-applications",true,""],["Files and folders","Show files and folders in Search results, applied live","check","search-files-and-folders",true,""],["System settings","Show Settings panes in Search results, applied live","check","search-system-settings",true,""],["Clipboard history","Show copied text in Search results, applied live","check","search-clipboard-history",true,""],["Contacts","Contacts appear in Search results, applied live","check","search-contacts",true,""],["Calendar events","Events from Calendar appear in Search, applied live","check","search-calendar-events",true,""],["Mail and messages","Mail drafts and Messages conversations in Search, applied live","check","search-mail-and-messages",false,""],["Web suggestions","A Search row that opens a web search in your default browser · nothing is sent until you choose it","check","search-web-suggestions",false,""],["Calculator and conversions","Show calculator results in Search, applied live","check","search-calculator-and-conversions",true,""],["Dictionary definitions","Your Dictionary words and definitions in Search, applied live","check","search-dictionary-definitions",true,""]]],["Search Privacy",[["Private folders…","Excluded from Baloo/Dolphin file search · choose a folder to add or remove it · Vision Search does not use the Baloo index","action","","","private-folder"],["Search encrypted volumes","Also search mounted encrypted and removable volumes in Search, applied live","toggle","search-search-encrypted-volumes",false,""],["Rebuild search index","Purge the Baloo file index (balooctl6) · Dolphin search re-indexes in the background","action","","","rebuild-index"]]],["Keyboard",[["Show Search shortcut","KRunner search binding · kglobalshortcutsrc","realInfo","searchShortcut","",""],["Show Finder search window","Search shortcut · kglobalshortcutsrc (KRunner)","realInfo","searchShortcut","",""]]]],"Wallpaper":[["Collection",[["Collection…","Shuffle wallpapers and change schedule","nav","","","wallpaper-col"]]],["Screen Saver",[["Screen Saver…","Saver style and clock","nav","","","screensaver"],["Start screen saver when inactive","Never disables automatic locking","realPicker","screenSaverIdle",["Never","5 minutes","10 minutes","20 minutes"],""],["Clock appearance","Lock screen clock style, applied live","picker","lock-screen-clock-appearance",["Glass","Bold","Thin"],""]]]],"Notifications":[["Show Previews",[["Show previews","When notification previews show their content · enforced by the shell","sharedPicker","notifications-show-previews",["When unlocked","Always","Never"],""],["Hide previews while screen sharing","Notification bodies are hidden while a screencast, mirror or remote-desktop session is active · enforced by the shell","sharedToggle","notifications-hide-previews-while-screen-sharing",true,""]]],["Allow Notifications",[["When the display is sleeping","Allow banners while the display sleeps; off holds them until wake, enforced by the shell","sharedToggle","notifications-when-the-display-is-sleeping",false,""],["When the screen is locked","Show notifications on the Lock Screen · enforced by the shell","sharedToggle","notifications-when-the-screen-is-locked",true,""],["When mirroring or sharing the display","Allow banners while mirroring or sharing; off holds them until sharing ends · enforced by the shell","sharedToggle","notifications-when-mirroring-or-sharing-the-display",false,""]]],["Summaries",[["Scheduled summary","Less urgent banners held and delivered together at the scheduled hour, enforced by the shell","sharedToggle","notifications-scheduled-summary",false,""],["Summary schedule","How often held banners deliver together · enforced by the shell","sharedPicker","notifications-summary-schedule",["Every hour","Every 2 hours","Every 4 hours"],""]]]]}
+    readonly property var subpages: {"about":[["",[["Name","","realInfo","hostname","",""],["Processor","","realInfo","processor","",""],["Graphics","","realInfo","graphics","",""],["Memory","","realInfo","memory","",""],["Display","","realInfo","displaySummary","",""],["Storage","","realInfo","storageSummary","",""]]],["",[["Operating system","","realInfo","os","",""],["Kernel","","realInfo","kernel","",""],["Architecture","","realInfo","arch","",""],["Qt version","","realInfo","qt","",""],["Uptime","","realInfo","uptime","",""],["Signed in as","","realInfo","user","",""],["Home folder","","realInfo","home","",""]]],["",[["Serial number","Read from firmware (DMI)","realInfo","serial","",""],["System report…","Operating system, kernel and processor, read live","realInfo","systemReport","",""],["Regulatory information","Wireless regulatory domain reported by the cfg80211 driver stack","realInfo","regulatoryInfo","",""]]]],"update":[],"storage":[],"warranty":[["",[["Coverage status","Proof of purchase kept in Documents/Vision Care · no Vision Care cover record exists, so nothing here claims cover","realInfo","warrantyCoverage","",""],["This device","","realInfo","hostname","",""],["Serial number","Read from firmware (DMI)","realInfo","serial","",""]]],["",[["Check coverage…","No Vision Care backend exists to look cover up with · shows the proof of purchase, device name and serial on this computer","realInfo","warrantyCheck","",""],["Add a proof of purchase…","Copies the file into Documents/Vision Care and reads it back","action","","","add-proof"],["Remind me before cover ends","Monthly check notifies 30 days before the proof-of-purchase anniversary · cover length is not recorded, so check whether cover still runs","realToggle","warrantyRemind","",""],["Repair & service options","No Vision Care service network · repair goes through the seller or manufacturer with your proof of purchase and serial","realInfo","warrantyRepair","",""]]]],"autofill":[["",[["AutoFill passwords","KDE Wallet subsystem apps read saved passwords from · kwalletrc; already-open wallets stay open until sign-out","realToggle","walletFill","",""],["AutoFill passkeys","Firefox WebAuthn switch · off also stops security-key sign-in in Firefox · applies at next Firefox start","realToggle","autofillPasskeys","",""],["AutoFill credit cards","Your browser's own switch (Firefox/Chromium profile) · applies at the next browser start","realToggle","autofillCards",false,""],["AutoFill contact information","Shell text fields ghost-complete contact e-mail addresses as you type; Tab accepts · enforced by the shell","toggle","autofill-contact",false,""]]],["",[["Verification codes","Codes in notifications are copied for pasting · Delete after use clears the clipboard after 30 seconds, Ask adds a Copy code button instead · enforced by the shell","picker","autofill-codes",["Delete after use","Keep","Ask"],""],["Password manager","Saved to shared settings · Open Passwords… below opens this manager","picker","autofill-manager",["Glass Passwords","System keyring"],""],["Set up AutoFill…","Summary of the choices above, read back from shared settings · passkeys follow the Firefox WebAuthn switch above and credit cards the browser switch; per-app choices are not implemented","realInfo","autofillSummary","",""],["Open Passwords…","Opens the password manager chosen above (Glass Passwords, or the system keyring manager); Settings never reads secret material","action","","","open-passwords"]]]],"handoff":[["Nearby Sharing",[["Device name","Name other devices see","realInfo","hostname","",""],["Receive from","Who can send you files over Bluetooth · OBEX receiving + controller discoverability","realPicker","receiveFrom",["Contacts Only","Everyone for 10 Minutes","No One"],""],["Show in menu bar","Nearby Sharing icon in the menu bar, applied live","toggle","handoff-menu-bar",false,""]]],["Continuity",[["Handoff","Share files and links to a paired device via the KDE Connect share plugin — not app-state handoff · pair your phone first in KDE Connect","realToggle","handoffShare","",""],["Shared clipboard","KDE Connect clipboard plugin for each paired device · pair your phone first in KDE Connect (KDE Connect app on the phone); the plugin must also be on there","realToggle","sharedClipboard","",""],["Use watch/phone to unlock","While your paired phone is reachable (KDE Connect) the screen will not auto-lock on idle · a manual lock still asks for your password · enforced by the shell","toggle","handoff-unlock",false,""]]],["AirPlay Receiver",[["AirPlay receiver","Let other devices stream to this computer as “Vision OS” · UxPlay user service; fails honestly when UxPlay is not installed (AUR)","realToggle","airplayReceiver","",""],["Allow AirPlay from","Only allowed devices = device IDs listed with allow lines in ~/.uxplayrc (empty list blocks everyone); no peer-to-peer mode exists","realPicker","airplayAllow",["Anyone on the Same Network","Only allowed devices"],""],["Require password for AirPlay","One-time PIN printed to the service journal (journalctl --user -u glass-airplay)","realToggle","airplayRequirePin","",""]]]],"login-items":[["Allow in Background",[["Per-app background activity","User background services · ~/.config/systemd/user","realInfo","backgroundServices","",""],["Notify when background items are added","Banner when a new login item is added, enforced by the shell","toggle","login-items-notify",true,""]]],["Extensions",[["Extensions","Files, share, action and quick-look extensions","info","","None installed",""],["Added extensions","Files service-menu extensions in ~/.local/share/kio/servicemenus","realInfo","addedExtensions","",""]]]],"sharing":[["",[["Computer name","Name other devices see","realInfo","hostname","",""],["Local hostname","This computer's name on the local network","realInfo","hostname","",""]]],["",[["File sharing","Samba file sharing (smb + nmb services) · shared folders come from Samba configuration · administrator approval may be asked","realToggle","fileSharing","",""],["Media sharing","Share media to DLNA devices on the local network (Rygel user service)","realToggle","mediaSharing","",""],["Screen sharing","Runs gnome-remote-desktop, or wayvnc when that is installed instead · turning it on names the install fix when neither exists","realToggle","screenSharing","",""],["Printer sharing","Share printers on this network · CUPS cupsctl, confirmed by re-reading","realToggle","printerSharing","",""],["Internet sharing","Share this connection as a Wi-Fi hotspot · NetworkManager","realToggle","hotspot","",""],["Bluetooth sharing","Receive files over Bluetooth · obex user service, confirmed by systemctl","realToggle","bluetoothSharing","",""]]],["",[["Remote login (SSH)","Allow SSH login · starts/stops sshd, administrator approval may be asked","realToggle","ssh","",""],["Remote management","Cockpit web console (cockpit.socket) for administering this computer from a browser · turning it on names the install fix when Cockpit is absent","realToggle","remoteMgmt","",""],["Shared folders","Samba usershares on this computer","realInfo","sharedFolders","",""]]]],"datetime":[["",[["Date and time","Current system date and time","realInfo","dateTime","",""],["Time zone","","realInfo","timezone","",""],["Set date and time automatically","Network time via systemd-timesyncd · administrator approval may be asked","realToggle","ntp","",""],["Time source","Network time server in use, from timedatectl","realInfo","timeSource","",""]]],["",[["Set time zone automatically using location","Checks network (IP) location every 6 hours and sets the system time zone · your IP address is sent to ipapi.co · administrator approval may be asked","realToggle","autoTimeZone","",""],["Time zone","System time zone · timedatectl, administrator approval may be asked","realPicker","timeZone","",""]]],["",[["24-hour time","Menu bar and lock clock use 24-hour time, applied live","toggle","datetime-24-hour-time",true,""],["Date format","Date shown beside the menu bar clock, applied live","picker","datetime-date-format",["d MMM yyyy","dd/MM/yyyy","MM/dd/yyyy"],""],["Set date and time manually…","Turns network time off and sets the system clock · administrator approval may be asked","action","","","manual-datetime"]]]],"language":[["Preferred Languages",[["Language","System language in use","realInfo","language","",""],["Preferred languages","Language fallback list for new sessions · plasma-localerc","realInfo","preferredLanguages","",""],["Add language…","Append to the language fallback list · plasma-localerc, next sign-in","realPicker","addLanguage",["English","Hindi","Marathi"],""],["Applications","Apps use the preferred-language list · plasma-localerc, next sign-in","realInfo","preferredLanguages","",""]]],["Region",[["Region","Locale for new sessions · plasma-localerc, applies at next sign-in","realPicker","localeRegion",["India","United States","United Kingdom"],""],["Calendar","Calendar system for KDE apps · kdeglobals, applies to new sessions","realPicker","calendarSystem",["Gregorian","Buddhist","Islamic"],""],["Temperature","Temperature unit for new sessions · plasma-localerc LC_MEASUREMENT","realPicker","localeTemp",["°C","°F"],""],["Measurement system","Measurement locale for new sessions · plasma-localerc LC_MEASUREMENT","realPicker","localeMeasure",["Metric","US","UK"],""],["First day of week","Calendar week start · kdeglobals Locale WeekStartDay","realPicker","localeFirstDay",["Monday","Sunday","Saturday"],""],["Number format","Number grouping for new sessions · plasma-localerc LC_NUMERIC","realPicker","localeNumber",["1,00,000","100,000"],""]]],["",[["Live Text","Select and copy text in photos · tesseract OCR in Photos, enforced there — off hides Live Text in Photos","toggle","language-live-text",true,""],["Translation languages","Offline language data installed on this computer · tesseract","realInfo","translationLanguages","",""]]]],"dictionary":[["",[["English (India)","Hunspell dictionary on disk","realInfo","dictEnglish","",""],["हिन्दी","Hunspell dictionary on disk","realInfo","dictHindi","",""],["मराठी","Hunspell dictionary on disk","realInfo","dictMarathi","",""],["Thesaurus","Mythes thesaurus on disk","realInfo","thesaurus","",""]]],["",[["Look up in Dictionary","Dictionary definitions in Search · shared with Search settings, applied live","toggle","dictionary-lookup",true,""],["Download dictionaries","Installs the English dictionary and thesaurus from system packages (pacman) for offline look-up · Hindi and Marathi have no official package · administrator approval may be asked","action","","","download-dictionaries"]]]],"backup":[["",[["Backup disk","Snapshots live on the root volume · snapper config root","realInfo","rootVolume","",""],["Add backup disk…","Opens the Disks app to prepare another volume · snapshots stay on the root volume","action","","","open-disks"],["Back up automatically","Snapper snapshot on a system timer · administrator approval may be asked","realPicker","backupAuto",["Hourly","Daily","Manually"],""],["Encrypt backups","Snapshots inherit the root volume encryption · no separate backup password exists, encrypting the disk is an installer choice","realInfo","backupEncryption","",""]]],["",[["Back up on battery power","Off waits for mains power before automatic snapshots · Back up now works any time · administrator approval may be asked","realToggle","backupOnBattery","",""],["Notify after old backups are deleted","Checked hourly · you are notified when a snapshot is no longer kept","realToggle","backupNotifyOld","",""],["Last backup","Newest snapper snapshot","realInfo","lastBackup","",""],["Oldest backup","Oldest snapper snapshot still kept","realInfo","oldestBackup","",""]]],["",[["Back up now","Take a snapper snapshot now · administrator approval may be asked","action","","","backup-now"],["Exclude folders","Snapper snapshots the whole root volume; only folders on their own Btrfs subvolume are left out","realInfo","backupExcludeFolders","",""],["Restore…","Roll back to a snapshot · takes effect at the next restart · administrator approval may be asked","realPicker","backupRestore",[],""]]]],"startup-disk":[["",[["Boot volume","Root volume this system booted from","realInfo","rootVolume","",""],["Storage","","realInfo","storageSummary","",""]]],["",[["Restart from another disk…","One-time next boot only · efibootmgr BootNext, administrator approval may be asked","realPicker","efiBootNext",[],""],["Target disk mode","USB device-mode (gadget) controller detection · a present controller alone does not share this disk","realInfo","targetDiskMode","",""],["Startup security…","Secure Boot state read from EFI variables","realInfo","secureBoot","",""]]]],"transfer":[["",[["Transfer from another computer","Opens the Vision OS installer, where transfer lives","action","","","open-installer"],["Transfer from a backup","Opens the Vision OS installer, where restore from a snapshot lives","action","","","open-installer"]]],["",[["Erase all content and settings","Opens the Vision OS installer, where erase lives · nothing is erased from here","action","","","open-installer"],["Prepare for sale or trade-in","Opens the Vision OS installer, where sign-out, erase and reset live · nothing is erased from here","action","","","open-installer"]]]],"profiles":[["",[["Profiles","Profile files in /etc/vision/profiles, read live","realInfo","deviceProfiles","",""],["Enrolment status","Whether an organisation manages this computer","realInfo","enrolmentStatus","",""]]],["",[["Add profile…","Install a configuration profile from your organisation into /etc/vision/profiles · no enrolment agent applies its payloads yet · administrator approval may be asked","action","","","add-profile"],["Managed by","Organisation named in the installed profile","realInfo","managedBy","",""]]]],"a11y-zoom":[["Zoom",[["Use keyboard shortcuts to zoom","KWin zoom effect · kwinrc, Meta+= and Meta+-","realToggle","zoomEffect","",""],["Use scroll gesture with modifier key to zoom","Hold Meta+Ctrl and scroll · KWin zoom effect, needs zoom on above","realToggle","zoomScrollGesture","",""],["Zoom style","Full-screen zoom or a magnified region · KWin zoom/magnifier effects, kwinrc","realPicker","zoomStyle",["Full screen","Magnify region","Off"],""],["Follow keyboard focus","Magnified view follows keyboard focus · KWin zoom effect, kwinrc [Effect-zoom]","realToggle","zoomFocusTracking","",""],["Zoom step","How much each zoom press magnifies (1.05–2.0x) · kwinrc [Effect-zoom] ZoomFactor","realSlider","zoomStep","",""]]]],"a11y-display":[["Display",[["Invert colours","KWin invert effect · kwinrc","realToggle","invertColours","",""],["Colour filters","KWin colour-blindness correction effect · kwinrc [Plugins]","realToggle","colourFilters","",""],["Filter type","Shell accent and alert colours while Colour filters is on · applied live","picker","a11y-display-filter-type",["Greyscale","Red/Green","Green/Red","Blue/Yellow"],""],["Filter intensity","How strongly the shell colour filter applies · applied live","slider","a11y-display-filter-intensity",0.5,""],["Reduce transparency","More solid glass surfaces — applies immediately","realToggle","reduceTransparency","",""],["Increase contrast","Stronger text, borders and glass in the shell, applied live","toggle","a11y-display-increase-contrast",false,""],["Differentiate without colour","Shape and word cues instead of colour alone in the shell, applied live","toggle","a11y-display-differentiate-without-colour",false,""],["Pointer size","Cursor size · kcminputrc, KWin applies it","realSlider","pointerSize","",""],["Pointer colour","Shell focus ring and dwell pointer bar · system cursor colour needs a cursor theme · applied live","picker","a11y-display-pointer-colour",["Accent","White","Black"],""]]]],"a11y-speech":[["Read & Speak",[["Speak selection","Speaks text you select, via spd-say/espeak · enforced by the shell","toggle","a11y-speech-speak-selection",false,""],["Speak typing feedback","Speaks each completed word in shell search fields, via spd-say/espeak · enforced by the shell","toggle","a11y-speech-speak-typing-feedback",false,""],["System voice","Language for spoken announcements and selection · enforced by the shell","picker","a11y-speech-system-voice",["Default","Hindi","Marathi"],""],["Speaking rate","How fast announcements and selection are spoken · enforced by the shell","slider","a11y-speech-speaking-rate",0.5,""],["Speak announcements","Speaks notification summaries that banner, via spd-say/espeak · enforced by the shell","toggle","a11y-speech-speak-announcements",false,""],["Type to speak","Type in the shell Accessibility panel and press Enter to hear it spoken · enforced by the shell","toggle","accessibility-type-to-speak",false,""]]]],"a11y-captions":[["Captions",[["Caption style","Style of the shell banners that caption spoken announcements · applied live","picker","a11y-captions-caption-style",["Default","Large text","Classic","Transparent background"],""],["Live captions","Captions system audio in ~6-second chunks via on-device whisper.cpp, shown as notifications · needs whisper-cli and a ggml model","realToggle","liveCaptions",false,""],["Prefer closed captions and subtitles","Music opens lyrics automatically when a track has them · enforced in Music","toggle","a11y-captions-prefer-closed-captions-and-subtitles",true,""]]]],"a11y-keyboard":[["Keyboard",[["Sticky Keys","Press modifier keys one at a time · kaccessrc, KWin applies it","realToggle","stickyKeys","",""],["Slow Keys","Delay before a key press registers · kaccessrc, KWin applies it","realToggle","slowKeys","",""],["Key repeat delay","Pause before a held key repeats · kcminputrc, KWin applies it","realSlider","keyDelay","",""],["Key repeat rate","How fast a held key repeats · kcminputrc, KWin applies it","realSlider","keyRate","",""],["Full Keyboard Access","Tab moves through shell panels and controls with a strong focus ring, applied live","toggle","a11y-keyboard-full-keyboard-access",false,""],["Press the fn key to show accessibility controls","Pressing fn opens the shell Accessibility panel · needs a readable keyboard device (input group) · enforced by the shell","toggle","a11y-keyboard-press-the-fn-key-to-show-accessibility-controls",false,""]]]],"a11y-pointer":[["Pointer Control",[["Mouse Keys","Move the pointer with the numeric keypad · kaccessrc, KWin applies it","realToggle","mouseKeys","",""],["Dwell control","Resting the pointer on a Dock icon or shell control clicks it after a pause · enforced by the shell","toggle","a11y-pointer-dwell-control",false,""],["Head pointer","Move the pointer with head movement · eviacam tracks you with the camera and starts at sign-in","realToggle","headPointer",false,""],["Ignore built-in trackpad when a mouse is present","Checked every 20s · trackpad off in kcminputrc while a mouse is connected","realToggle","trackpadGuard","",""],["Double-click speed","How quickly two clicks count as one · kdeglobals DoubleClickInterval","realSlider","dblClick","",""],["Scrolling speed","Wheel scroll factor on detected mice · libinput via kcminputrc","realSlider","mouseScroll","",""]]]],"a11y-shortcut":[["Accessibility Shortcut",[["Screen reader","Shown in the shell Accessibility panel, where it turns Orca on or off","check","a11y-shortcut-screen-reader",false,""],["Zoom","Shown in the shell Accessibility panel, where it turns the KWin zoom effect on or off","check","a11y-shortcut-zoom",true,""],["Colour filters","Shown in the shell Accessibility panel, where it turns KWin colour-blindness correction on or off","check","a11y-shortcut-colour-filters",false,""],["Reduce motion","Shown in the shell Accessibility panel, where it calms shell animations live","check","a11y-shortcut-reduce-motion",false,""],["Voice control","Shown in the shell Accessibility panel, where it turns Voice control on or off and listens for a command","check","a11y-shortcut-voice-control",false,""],["Shortcut","Opens the shell Accessibility panel with the features checked above · no triple-press power key or Option–Command–F5 shortcut is implemented","realInfo","accessibilityShortcut","",""]]]],"hot-corners":[["Hot Corners",[["Top-left corner","KWin screen edge · kwinrc ElectricBorders","realPicker","hotTL",["Overview","Search","Desktop","Lock Screen","—"],""],["Top-right corner","KWin screen edge · kwinrc ElectricBorders","realPicker","hotTR",["Search","Overview","Desktop","Lock Screen","—"],""],["Bottom-left corner","KWin screen edge · kwinrc ElectricBorders","realPicker","hotBL",["Desktop","Overview","Search","Lock Screen","—"],""],["Bottom-right corner","KWin screen edge · kwinrc ElectricBorders","realPicker","hotBR",["Lock Screen","Desktop","Overview","Search","—"],""],["Require modifier key","Corners fire only with Option held over the desktop · KWin borders are parked while on and restored when off · enforced by the shell","toggle","hot-corners-require-modifier-key",false,""]]]],"night-shift":[["Night Shift",[["Schedule","Warm the display at night · KWin Night Color in kwinrc","realPicker","nightSchedule","",""],["Turn on until tomorrow","Warm now until you turn it off or pick a schedule","realToggle","nightUntil","",""],["Colour temperature","Less warm to more warm · KWin Night Color temperature","realSlider","nightTemp","",""]]]],"wallpaper-col":[["Collection",[["Wallpapers","Pictures are chosen in the Wallpaper pane and apply immediately","info","","",""],["Shuffle wallpapers","Rotates built-in wallpapers; a custom picture is never replaced","toggle","wallpaper-col-shuffle-wallpapers",false,""],["Change picture","How often shuffled wallpapers change, applied live","picker","wallpaper-col-change-picture",["Every hour","Every day","At login"],""]]]],"screensaver":[["Screen Saver",[["Style","Lock-screen saver style · enforced by the shell","picker","screensaver-style",["Photos","Glass Drift","Aerials","Clock"],""],["Show clock on screen saver","Date and time on the Lock Screen · enforced by the shell","toggle","screensaver-show-clock-on-screen-saver",true,""],["Start when inactive","KDE screen locker (kscreenlockerrc) · Never disables automatic locking","realPicker","screenSaverIdle",["Never","5 minutes","10 minutes","20 minutes"],""]]]],"notif-app":[["",[["Allow notifications","Allow {app} to send notifications · enforced by the shell","sharedToggle","notif-app-allow-notifications-{app}",true,""]]],["Show on",[["Desktop","Banner on the desktop · enforced by the shell","sharedToggle","notif-app-{app}-desktop",true,""],["Notification Centre","Listed in Notification Centre · enforced by the shell","sharedToggle","notif-app-{app}-notification-centre",true,""],["Lock Screen","Listed on the Lock Screen · enforced by the shell","sharedToggle","notif-app-{app}-lock-screen",true,""]]],["Alert Style",[["Style","Temporary banners disappear automatically; persistent stay until dismissed; None shows no banner · enforced by the shell","sharedPicker","notif-app-{app}-style",["Temporary","Persistent","None"],""]]],["Options",[["Time sensitive notifications","Break through Focus when urgent · enforced by the shell","sharedToggle","notif-app-{app}-time-sensitive",true,""],["Badge app icon","Counts this app in the menu-bar notification badge · enforced by the shell","sharedToggle","notif-app-{app}-badge-app-icon",true,""],["Play sound for notifications","Alert earcon when this app banners · enforced by the shell","sharedToggle","notif-app-{app}-play-sound-for-notifications",true,""],["Show previews","Overrides the global Show previews for {app} once changed · enforced by the shell","sharedPicker","notif-app-{app}-show-previews",["When unlocked","Always","Never"],""],["Notification grouping","Automatic and By app group in Notification Centre; Off lists each separately · enforced by the shell","sharedPicker","notif-app-{app}-notification-grouping",["Automatic","By app","Off"],""]]]],"a11y-screenreader":[["Screen Reader",[["Screen reader","Orca screen reader, ships with Vision OS · autostart + kaccessrc","realToggle","screenReader","",""]]]],"a11y-hover":[["Hover Text",[["Hover text","Hold Option while hovering a Dock icon to show its label large · enforced by the shell","toggle","accessibility-hover-text",false,""]]]],"a11y-audiodesc":[["Audio Descriptions",[["Audio descriptions","Photos speaks a photo’s embedded description, or its name, date and camera details, when you open it · enforced in Photos","toggle","accessibility-audio-descriptions",false,""]]]],"a11y-motion":[["Motion",[["Reduce motion","Calmer animations across the system — applies immediately","realToggle","reduceMotion","",""],["Reduce flashing lights","No flashing clock separators or sliding banners in the shell, applied live","toggle","a11y-display-reduce-flashing-lights",false,""],["Auto-play animated images","Animated wallpaper and lock-screen pictures play, or hold on the first frame · enforced by the shell","toggle","a11y-display-auto-play-animated-images",true,""]]]],"a11y-audio":[["Audio",[["Flash the screen for alerts","Visible bell · kaccessrc, KDE session applies it","realToggle","flashAlerts","",""],["Mono audio","Combine left and right into one channel · PipeWire remap sink via pactl","realToggle","mono","",""],["Balance","Left–right audio balance, confirmed by the audio server","realSlider","soundBalance","",""],["Headphone accommodations","Adds a Vision Headphones output with a presence-lift EQ (PipeWire) · select it as the output device · audio restarts when toggled","realToggle","headphoneAccommodations","",""]]]],"a11y-voice":[["Voice Control",[["Voice control","Listen in the shell Accessibility panel and say lock, show desktop, next Space, mute or open a named app · on-device whisper, enforced by the shell","toggle","accessibility-voice-control",false,""]]]],"a11y-switch":[["Switch Control",[["Switch control","The shell Accessibility panel scans its controls; press Space to choose · enforced by the shell","toggle","accessibility-switch-control",false,""]]]],"a11y-perapp":[["Per-App Settings",[["Per-app settings","Per-app window rules KWin applies · kwinrulesrc","realInfo","perAppRules","",""]]]],"shortcuts":[["Shortcuts",[["Mission Control","Show all open windows","info","","Overview shortcut",""],["Switch Space","Move between Spaces","info","","Ctrl + Left / Right Arrow",""],["Show desktop","Reveal the desktop","info","","F11",""]]]],"clock-options":[["Clock",[["Clock style","Glass, text or analogue clock in the menu bar, applied live","picker","menu-bar-clock-style",["Glass","Text","Analogue"],""],["Show date","","toggle","menu-bar-show-date",true,""],["Show day of the week","","toggle","menu-bar-show-day-of-the-week",true,""],["Show seconds","","toggle","menu-bar-show-seconds",false,""],["Flash the time separators","Blink the clock separators every second, applied live","toggle","menu-bar-flash-the-time-separators",false,""],["Announce the time","Spoken hourly by a systemd user timer · spd-say ships with Vision OS","realToggle","announceTime","",""]]]]}
     readonly property var sections: root.sub.length > 0
         ? (root.subpages[root.sub] || []) : (root.pages[root.pane] || [])
     property real slide: 0
@@ -168,11 +168,15 @@ Flickable {
             profileDialog.open(); return }
         if (target === "add-proof") {
             proofDialog.open(); return }
+        if (target === "sheet:add-controls") {
+            addControlsSheet.open(); return }
+        if (target.indexOf("sheet:") === 0) {
+            root.openSheetSub(target.slice(6), title); return }
         if (target === "reset-menu-controls") {
             // Restore every shell-consumed menu-bar key to its
             // default in the shared store; MenuBar applies live.
             var defaults = {
-                "menu-bar-show-menu-bar-background": true,
+                "menu-bar-show-menu-bar-background": false,
                 "menu-bar-clock-style": "Glass",
                 "menu-bar-show-date": true,
                 "menu-bar-show-day-of-the-week": true,
@@ -195,6 +199,18 @@ Flickable {
         }
         root.goSub(title, target)
     }
+    // Deep link from the sidebar Software Update row.
+    function openSub(name, title) {
+        root.stack = []
+        root.sub = name; root.subTitle = title
+        root.contentY = 0; root.refreshReal()
+    }
+    property string sheetSub: ""
+    property string sheetTitle: ""
+    function openSheetSub(name, title) {
+        root.sheetSub = name; root.sheetTitle = title
+        genericSheet.open()
+    }
     function goBack() {
         if (root.stack.length === 0) return
         var prev = root.stack[root.stack.length - 1]
@@ -210,7 +226,14 @@ Flickable {
                      root.enterFrom(1, Theme.paneTravel)
                      root.applyQa(); root.refreshReal() }
     onVisibleChanged: if (visible) root.refreshReal()
-    Component.onCompleted: { root.applyQa(); root.refreshReal() }
+    Component.onCompleted: { root.applyQa(); root.refreshReal()
+        if (Backend.initialSheet === "add-controls")
+            Qt.callLater(function() { addControlsSheet.open() })
+        else if (Backend.initialSheet.length > 0
+                 && root.subpages[Backend.initialSheet])
+            Qt.callLater(function() {
+                root.openSheetSub(Backend.initialSheet,
+                                  Backend.initialSheet) }) }
     // Default apps (xdg-settings/xdg-mime via Backend): role is the
     // row key — "browser" | "mail" | "fileManager".
     function defaultAppsFor(role) {
@@ -1284,6 +1307,198 @@ Flickable {
                             manualDateSheet.close()
                             Backend.refreshWired() } } } } } }
 
+    // Sheet instead of subpage-push where video grammar is a
+    // modal card (Hot Corners, Clock Options, Shortcuts): same
+    // real rows, dimmed window behind, Done bottom-right.
+    GlassSheet { id: genericSheet
+        title: root.sheetTitle
+        sheetWidth: 520; sheetHeight: 460
+        Component.onCompleted: {
+            genericSheet.parent = root.Window.contentItem
+            genericSheet.anchors.fill = genericSheet.parent }
+        Column { anchors.fill: parent; spacing: 12
+            Flickable { width: parent.width
+                        height: parent.height - 52; clip: true
+                        contentHeight: sheetCol.implicitHeight
+                Column { id: sheetCol; width: parent.width; spacing: 14
+                    Repeater { model: root.subpages[root.sheetSub] || []
+                        delegate: T1Section { id: ss
+                            required property var modelData
+                            title: ss.modelData[0]
+                            rows: ss.modelData[1]; ctx: root.sheetTitle
+                            onNavClicked: (t, tg) => {
+                                genericSheet.close()
+                                root.handleNav(t, tg) } } } } }
+            Row { anchors.right: parent.right
+                GlassButton { primary: true; label: qsTr("Done")
+                              onClicked: genericSheet.close() } } } }
+    // Add Controls picker (video 02:00 / 26:43): search +
+    // categories + tiles. Tiles toggle the same shared menu-bar
+    // keys as the checklist below, applied live by the shell.
+    GlassSheet { id: addControlsSheet
+        title: qsTr("Add Controls")
+        sheetWidth: 640; sheetHeight: 520
+        property string query: ""
+        property string category: "All Controls"
+        readonly property var controls: [
+            { name: "Wi-Fi", cat: "Connectivity", icon: "wifi",
+              key: "menu-bar-wi-fi", def: true },
+            { name: "Bluetooth", cat: "Connectivity", icon: "bluetooth",
+              key: "menu-bar-bluetooth", def: true },
+            { name: "Nearby Sharing", cat: "Connectivity", icon: "nearby",
+              key: "menu-bar-airdrop-nearby-sharing", def: false },
+            { name: "VPN", cat: "Connectivity", icon: "vpn",
+              key: "menu-bar-vpn", def: false },
+            { name: "Display", cat: "Display & Brightness",
+              icon: "brightness", key: "menu-bar-display", def: false },
+            { name: "Sound", cat: "Sounds", icon: "sound",
+              key: "menu-bar-sound", def: true },
+            { name: "Now Playing", cat: "Now Playing", icon: "play",
+              key: "menu-bar-now-playing", def: true },
+            { name: "Focus", cat: "Focus", icon: "focus",
+              key: "menu-bar-focus", def: true },
+            { name: "Screen Mirroring", cat: "Display & Brightness",
+              icon: "mirror", key: "menu-bar-screen-mirroring",
+              def: false },
+            { name: "Battery", cat: "Utilities", icon: "battery",
+              key: "menu-bar-battery", def: true },
+            { name: "Spotlight", cat: "Utilities", icon: "search",
+              key: "menu-bar-search", def: true },
+            { name: "Timer", cat: "Clock", icon: "clock",
+              key: "menu-bar-timer", def: false },
+            { name: "Weather", cat: "Utilities", icon: "weather",
+              key: "menu-bar-weather", def: false },
+            { name: "Accessibility", cat: "Accessibility",
+              icon: "accessibility",
+              key: "menu-bar-accessibility-shortcuts", def: false },
+            { name: "Stage Manager", cat: "Desktop",
+              icon: "grid", key: "menu-bar-stage-manager",
+              def: false } ]
+        Component.onCompleted: {
+            addControlsSheet.parent = root.Window.contentItem
+            addControlsSheet.anchors.fill = addControlsSheet.parent }
+        Column { anchors.fill: parent; spacing: 12
+            Rectangle { width: 260; height: 32; radius: 16
+                color: Theme.capsule; border.width: 1
+                border.color: acSearch.activeFocus ? Theme.accent
+                                                   : Theme.hairline
+                GlassIcon { anchors.left: parent.left
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "search"; width: 14; height: 14
+                    color: Theme.muted }
+                TextInput { id: acSearch; anchors.fill: parent
+                    anchors.leftMargin: 30; anchors.rightMargin: 12
+                    verticalAlignment: TextInput.AlignVCenter
+                    clip: true; color: Theme.text
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fontSize
+                    onTextChanged: addControlsSheet.query = text }
+                Text { visible: acSearch.text.length === 0
+                    anchors.left: parent.left; anchors.leftMargin: 30
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Search Controls"); color: Theme.muted
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fontSize } }
+            Row { width: parent.width
+                  height: parent.height - 108; spacing: 16
+                Column { width: 168; spacing: 2
+                    Repeater { model: ["All Controls", "Clock",
+                                       "Connectivity", "Desktop",
+                                       "Display & Brightness", "Focus",
+                                       "Now Playing", "Sounds",
+                                       "Utilities", "Accessibility"]
+                        delegate: Rectangle { id: catRow
+                            required property string modelData
+                            width: 168; height: 30; radius: 8
+                            color: addControlsSheet.category
+                                   === catRow.modelData
+                                   ? Theme.selection
+                                   : catArea.containsMouse ? Theme.hover
+                                                           : "transparent"
+                            Text { anchors.left: parent.left
+                                   anchors.leftMargin: 10
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: catRow.modelData
+                                   color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            MouseArea { id: catArea
+                                anchors.fill: parent; hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: addControlsSheet.category
+                                           = catRow.modelData } } } }
+                Flickable { width: parent.width - 184
+                            height: parent.height; clip: true
+                            contentHeight: acFlow.implicitHeight
+                    Flow { id: acFlow; width: parent.width; spacing: 14
+                        Repeater { model: addControlsSheet.controls
+                            delegate: Column { id: tile
+                                required property var modelData
+                                spacing: 5
+                                visible: (addControlsSheet.category
+                                              === "All Controls"
+                                          || addControlsSheet.category
+                                              === tile.modelData.cat)
+                                    && tile.modelData.name.toLowerCase()
+                                        .indexOf(addControlsSheet.query
+                                                 .toLowerCase()) >= 0
+                                readonly property bool on: {
+                                    var rev = root.prefRev
+                                    return Backend.sharedGet(
+                                        "customize/" + tile.modelData.key,
+                                        tile.modelData.def) === true }
+                                Rectangle { width: 118; height: 62
+                                    radius: 31
+                                    color: tile.on ? Theme.accent
+                                                   : Theme.capsule
+                                    border.width: 1
+                                    border.color: tile.on
+                                        ? Theme.accent : Theme.hairline
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.fadeMs } }
+                                    Row { anchors.centerIn: parent
+                                          spacing: 7
+                                        GlassIcon {
+                                            name: tile.modelData.icon
+                                            width: 18; height: 18
+                                            color: tile.on
+                                                ? Theme.accentInk
+                                                : Theme.text
+                                            anchors.verticalCenter: parent.verticalCenter }
+                                        Text { text: tile.on
+                                                   ? qsTr("On")
+                                                   : qsTr("Off")
+                                               color: tile.on
+                                                   ? Theme.accentInk
+                                                   : Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.callout
+                                               anchors.verticalCenter: parent.verticalCenter } }
+                                    MouseArea { anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            Backend.sharedSet(
+                                                "customize/"
+                                                + tile.modelData.key,
+                                                !tile.on)
+                                            root.prefRev++ } } }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter
+                                       text: tile.modelData.name
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout } } } } } }
+            Row { width: parent.width
+                Text { width: parent.width - 110
+                       wrapMode: Text.WordWrap
+                       text: qsTr("Tap a control to show or hide it in the menu bar. Changes apply immediately.")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.subhead
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassButton { primary: true; label: qsTr("Done")
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: addControlsSheet.close() } } } }
     FileDialog { id: wpFileDialog
         title: qsTr("Choose a picture")
         nameFilters: [qsTr("Pictures (*.jpg *.jpeg *.png *.webp *.bmp)")]
@@ -1493,31 +1708,9 @@ Flickable {
                    anchors.horizontalCenter: parent.horizontalCenter
                    horizontalAlignment: Text.AlignHCenter
                    wrapMode: Text.WordWrap
-                   text: qsTr("Manage your overall setup and preferences for Glass, such as software updates, device language, nearby sharing, and more.")
+                   text: qsTr("Manage your overall setup and preferences for Vision OS, such as software updates, device language, nearby sharing, and more.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout } }
-        Rectangle { visible: root.sub.length === 0 && root.pane !== "General"
-            width: parent.width; radius: Theme.radiusCard
-            color: Theme.grouped
-            border.color: Theme.separator; border.width: 1
-            implicitHeight: Math.max(76, heroText.implicitHeight + 28)
-            PaneIcon { pane: root.pane; width: 38; height: 38; radius: 10
-                anchors.left: parent.left; anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter }
-            Column { id: heroText
-                anchors.left: parent.left; anchors.leftMargin: 64
-                anchors.right: parent.right; anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                Text { text: root.pane; color: Theme.text; width: parent.width
-                       elide: Text.ElideRight
-                       font.family: Theme.font; font.pixelSize: Theme.title3
-                       font.weight: Font.DemiBold }
-                Text { width: parent.width; wrapMode: Text.WordWrap
-                       text: Backend.paneSubtitle(root.pane)
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.callout
-                       lineHeight: Theme.lineHeightBody } } }
-
         // General › Software Update (ref: update card, Installed,
         // Automatic Updates, licence note, ? help). Real check/apply,
         // snapshot-first; nothing claims an update exists unchecked.
@@ -1564,7 +1757,7 @@ Flickable {
                                          ? qsTr("Checking…")
                                          : Backend.systemUpdateStatus.length > 0
                                            ? Backend.systemUpdateStatus
-                                           : qsTr("Check for Glass system updates. Checking is read-only; applying takes a snapshot first.")
+                                           : qsTr("Check for Vision OS updates. Checking is read-only; applying takes a snapshot first.")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
                         Row { id: updBtns; anchors.right: parent.right
@@ -1794,81 +1987,225 @@ Flickable {
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: licenceText.toggle()
                     } } } }
-        // Appearance: real mode / accent / glass controls
+        // Appearance: Auto/Light/Dark + Clear/Tinted thumbnails
+        // (video 24:45), Color dots with Multicolor + name caption.
+        // Auto = Light 07:00-19:00, Dark otherwise (Main.qml timer
+        // re-applies every minute; Prefs.dark persists the result).
         Column { visible: root.pane === "Appearance" && root.sub.length === 0
                  width: parent.width; spacing: 22
+            readonly property string mode: {
+                var rev = root.prefRev
+                return String(Backend.prefGet("glass-settings-team1",
+                    "appearance-mode", Theme.dark ? "dark" : "light")) }
+            function setMode(v) {
+                Backend.prefSet("glass-settings-team1",
+                                "appearance-mode", v)
+                var dark = v === "dark"
+                    || (v === "auto" && (new Date().getHours() >= 19
+                                         || new Date().getHours() < 7))
+                Prefs.dark = dark; Theme.dark = dark
+                root.prefRev++
+            }
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1
-                height: 164
-                Item { id: appCol; width: parent.width; height: 164
-                    Item { width: parent.width; height: 52; y: 0
-                        Text { anchors.left: parent.left; anchors.leftMargin: 14
-                               anchors.verticalCenter: parent.verticalCenter
-                               text: qsTr("Appearance"); color: Theme.text
-                               font.family: Theme.font
-                               font.pixelSize: Theme.fontSize }
-                        GlassSegmented { anchors.right: parent.right
-                            anchors.rightMargin: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            options: [{ label: qsTr("Light"), value: "light" },
-                                      { label: qsTr("Dark"), value: "dark" }]
-                            value: Backend.prefGet("glass-settings-team1",
-                                       "appearance-mode",
-                                       Theme.dark ? "dark" : "light")
-                            onChanged: v => {
-                                Backend.prefSet("glass-settings-team1",
-                                                "appearance-mode", v)
-                                Prefs.dark = v === "dark"
-                                Theme.dark = v === "dark" } } } }
-                    Item { width: parent.width; height: 64; y: 52
-                        Column { anchors.left: parent.left; anchors.leftMargin: 14
-                            anchors.right: glassSeg.left; anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 1
-                            Text { text: qsTr("Liquid Glass"); color: Theme.text
+                implicitHeight: appCol.implicitHeight
+                Column { id: appCol; width: parent.width
+                    Item { width: parent.width; height: 118
+                        Column { anchors.left: parent.left
+                                 anchors.leftMargin: 14
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 2; width: 150
+                            Text { text: qsTr("Appearance")
+                                   color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
-                            Text { width: parent.width; wrapMode: Text.WordWrap
-                                   text: qsTr("Clear or Tinted. The preferred look cannot change while Reduce Transparency is on.")
-                                   color: Theme.muted; font.family: Theme.font
+                            Text { width: parent.width
+                                   wrapMode: Text.WordWrap
+                                   text: qsTr("Auto is light from 7 AM to 7 PM.")
+                                   color: Theme.muted
+                                   font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
-                        GlassSegmented { id: glassSeg
-                            anchors.right: parent.right; anchors.rightMargin: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            options: [{ label: qsTr("Clear"), value: "clear" },
-                                      { label: qsTr("Tinted"), value: "tinted" }]
-                            value: Prefs.glassAlpha < 0.5 ? "clear" : "tinted"
-                            onChanged: v => { Prefs.glassAlpha =
-                                                  v === "clear" ? 0.2 : 0.78
-                                              Theme.glassAlpha = Prefs.glassAlpha } } }
-                    Item { width: parent.width; height: 48; y: 116
-                        Text { anchors.left: parent.left; anchors.leftMargin: 14
-                               anchors.verticalCenter: parent.verticalCenter
-                               text: qsTr("Glass strength"); color: Theme.text
-                               font.family: Theme.font
-                               font.pixelSize: Theme.fontSize }
-                        GlassSlider { anchors.right: parent.right
-                            anchors.rightMargin: 14; width: 180
-                            anchors.verticalCenter: parent.verticalCenter
-                            from: 0.1; to: 0.9; value: Prefs.glassAlpha
-                            onMoved: v => { Prefs.glassAlpha = v
-                                            Theme.glassAlpha = v } } } } }
-            // Accent belongs to Appearance only (explicit: this card
-            // sits outside the Appearance column's brace scope).
-            Rectangle { visible: root.pane === "Appearance" && root.sub.length === 0
-                width: parent.width; radius: 12; color: Theme.grouped
+                        Row { anchors.right: parent.right
+                              anchors.rightMargin: 14
+                              anchors.verticalCenter: parent.verticalCenter
+                              spacing: 14
+                            Repeater { model: [
+                                    { label: qsTr("Auto"), value: "auto" },
+                                    { label: qsTr("Light"), value: "light" },
+                                    { label: qsTr("Dark"), value: "dark" } ]
+                                delegate: Column { id: thumb
+                                    required property var modelData
+                                    spacing: 5
+                                    readonly property bool selected:
+                                        appCol.parent.parent.mode
+                                            === thumb.modelData.value
+                                    Rectangle { width: 86; height: 62
+                                        radius: 9; clip: true
+                                        color: thumb.modelData.value
+                                               === "dark" ? "#232323"
+                                               : "#f4f4f7"
+                                        border.width: thumb.selected ? 2 : 1
+                                        border.color: thumb.selected
+                                            ? Theme.accent : Theme.hairline
+                                        Rectangle { visible: thumb.modelData.value === "auto"
+                                            anchors.right: parent.right
+                                            width: parent.width / 2
+                                            height: parent.height
+                                            color: "#232323" }
+                                        Rectangle { x: 8; y: 8; width: 30
+                                            height: 46; radius: 5
+                                            color: thumb.modelData.value
+                                                   === "light"
+                                                   ? "#e4e4ea" : "#3a3a40" }
+                                        Rectangle { x: 44; y: 10; width: 34
+                                            height: 6; radius: 3
+                                            color: thumb.modelData.value
+                                                   === "light"
+                                                   ? "#c9c9d2" : "#55555e" }
+                                        Rectangle { x: 44; y: 22; width: 34
+                                            height: 6; radius: 3
+                                            color: Theme.accent }
+                                        MouseArea { anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: appCol.parent.parent
+                                                .setMode(thumb.modelData.value) } }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                                           text: thumb.modelData.label
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout
+                                           font.weight: thumb.selected
+                                               ? Font.DemiBold : Font.Normal } } } } }
+                    Rectangle { width: parent.width - 14; height: 1
+                                x: 14; color: Theme.separator }
+                    Item { width: parent.width; height: 104
+                        Column { anchors.left: parent.left
+                                 anchors.leftMargin: 14
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 2; width: 190
+                            Text { text: qsTr("Liquid Glass")
+                                   color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { width: parent.width
+                                   wrapMode: Text.WordWrap
+                                   text: qsTr("Choose your preferred look for Liquid Glass.")
+                                   color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        Row { anchors.right: parent.right
+                              anchors.rightMargin: 14
+                              anchors.verticalCenter: parent.verticalCenter
+                              spacing: 14
+                            Repeater { model: [
+                                    { label: qsTr("Clear"), value: "clear" },
+                                    { label: qsTr("Tinted"), value: "tinted" } ]
+                                delegate: Column { id: gthumb
+                                    required property var modelData
+                                    spacing: 5
+                                    readonly property bool selected:
+                                        (Prefs.glassAlpha < 0.5)
+                                            === (gthumb.modelData.value
+                                                 === "clear")
+                                    Rectangle { width: 86; height: 56
+                                        radius: 9; clip: true
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0
+                                                color: "#7fc4e8" }
+                                            GradientStop { position: 0.55
+                                                color: "#a8d8a0" }
+                                            GradientStop { position: 1
+                                                color: "#e8c8d8" } }
+                                        border.width: gthumb.selected ? 2 : 1
+                                        border.color: gthumb.selected
+                                            ? Theme.accent : Theme.hairline
+                                        Rectangle { anchors.fill: parent
+                                            color: gthumb.modelData.value
+                                                   === "clear"
+                                                   ? Qt.rgba(1,1,1,0.18)
+                                                   : Qt.rgba(0.35,0.35,0.4,0.55) }
+                                        Rectangle { x: 10; y: 10; width: 40
+                                            height: 8; radius: 4
+                                            color: Qt.rgba(1,1,1,0.85) }
+                                        Rectangle { x: 10; y: 26; width: 58
+                                            height: 8; radius: 4
+                                            color: Qt.rgba(1,1,1,0.55) }
+                                        MouseArea { anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                Prefs.glassAlpha =
+                                                    gthumb.modelData.value
+                                                    === "clear" ? 0.2 : 0.78
+                                                Theme.glassAlpha =
+                                                    Prefs.glassAlpha } } }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                                           text: gthumb.modelData.label
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout
+                                           font.weight: gthumb.selected
+                                               ? Font.DemiBold : Font.Normal } } } } } } }
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: accentCol.implicitHeight
                 Column { id: accentCol; width: parent.width
-                    Item { width: parent.width; height: 52
-                        Text { anchors.left: parent.left; anchors.leftMargin: 14
-                               anchors.verticalCenter: parent.verticalCenter
-                               text: qsTr("Accent colour"); color: Theme.text
-                               font.family: Theme.font
-                               font.pixelSize: Theme.fontSize }
-                        Row { anchors.right: parent.right; anchors.rightMargin: 14
+                    Item { width: parent.width; height: 64
+                        Column { anchors.left: parent.left
+                                 anchors.leftMargin: 14
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 2
+                            Text { text: qsTr("Color"); color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { text: { var rev = root.prefRev
+                                       return Backend.prefGet(
+                                           "glass-settings-team1",
+                                           "accent-multicolor", false)
+                                           ? qsTr("Multicolor")
+                                           : ({ "#0a84ff": qsTr("Blue"),
+                                                "#5e5ce6": qsTr("Indigo"),
+                                                "#bf5af2": qsTr("Purple"),
+                                                "#ff375f": qsTr("Pink"),
+                                                "#ff453a": qsTr("Red"),
+                                                "#ff9f0a": qsTr("Orange"),
+                                                "#ffd60a": qsTr("Yellow"),
+                                                "#30d158": qsTr("Green"),
+                                                "#64d2ff": qsTr("Cyan"),
+                                                "#8e8e93": qsTr("Graphite")
+                                              })[Theme.accent] || "" }
+                                   color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        Row { anchors.right: parent.right
+                              anchors.rightMargin: 14
                               anchors.verticalCenter: parent.verticalCenter
                               spacing: 8
+                            Rectangle { width: 24; height: 24; radius: 12
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0; color: "#ff453a" }
+                                    GradientStop { position: 0.35; color: "#ffd60a" }
+                                    GradientStop { position: 0.65; color: "#30d158" }
+                                    GradientStop { position: 1; color: "#0a84ff" } }
+                                border.width: { var rev = root.prefRev
+                                    return Backend.prefGet(
+                                        "glass-settings-team1",
+                                        "accent-multicolor", false) ? 2 : 1 }
+                                border.color: border.width === 2
+                                    ? Theme.text : Theme.hairline
+                                MouseArea { anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        Backend.prefSet(
+                                            "glass-settings-team1",
+                                            "accent-multicolor", true)
+                                        Prefs.accent = "#0a84ff"
+                                        Theme.accent = "#0a84ff"
+                                        root.prefRev++ } } }
                             Repeater { model: ["#0a84ff", "#5e5ce6", "#bf5af2",
                                                "#ff375f", "#ff453a", "#ff9f0a",
                                                "#ffd60a", "#30d158", "#64d2ff",
@@ -1889,23 +2226,29 @@ Flickable {
                                         [sw.modelData] || sw.modelData
                                     width: 24; height: 24; radius: 12
                                     color: sw.modelData
-                                    // Focus ring is accentText + wider, so
-                                    // it never reads as the selected
-                                    // ring (text colour) or vice versa.
+                                    // Focus ring wider than the
+                                    // selected ring (text colour).
                                     border.width: sw.activeFocus ? 3
                                         : Theme.accent === sw.modelData
-                                        ? 1 : 1
+                                        && !Backend.prefGet(
+                                            "glass-settings-team1",
+                                            "accent-multicolor", false)
+                                        ? 2 : 1
                                     border.color: sw.activeFocus
                                         ? Theme.focusRing
-                                        : Theme.accent === sw.modelData
+                                        : border.width === 2
                                         ? Theme.text : Theme.hairline
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed: sw.pick()
                                     Keys.onReturnPressed: sw.pick()
                                     Keys.onEnterPressed: sw.pick()
                                     function pick() {
+                                        Backend.prefSet(
+                                            "glass-settings-team1",
+                                            "accent-multicolor", false)
                                         Prefs.accent = sw.modelData
-                                        Theme.accent = sw.modelData }
+                                        Theme.accent = sw.modelData
+                                        root.prefRev++ }
                                     Accessible.role: Accessible.RadioButton
                                     Accessible.name: qsTr("Accent colour %1")
                                         .arg(sw.colourName)
@@ -1915,40 +2258,22 @@ Flickable {
                                     Accessible.onPressAction: sw.pick()
                                     GlassIcon { anchors.centerIn: parent
                                         name: "check"; width: 12; height: 12
-                                        // Dark check on pale swatches
-                                        // (white on yellow was ~1.4:1).
                                         color: sw.modelData === "#ffd60a"
                                                || sw.modelData === "#64d2ff"
                                                || sw.modelData === "#ff9f0a"
                                                || sw.modelData === "#30d158"
                                                ? "#1c1c20" : "white"
-                                        visible: Theme.accent === sw.modelData }
+                                        visible: sw.border.width === 2 }
                                     MouseArea { anchors.fill: parent
-                                        onClicked: sw.pick() } } } } }
-                    Item { width: parent.width; height: 48
-                        Text { anchors.left: parent.left; anchors.leftMargin: 14
-                               anchors.verticalCenter: parent.verticalCenter
-                               text: qsTr("Reduce transparency"); color: Theme.text
-                               font.family: Theme.font
-                               font.pixelSize: Theme.fontSize }
-                        GlassToggle { anchors.right: parent.right
-                            anchors.rightMargin: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            on: Prefs.reduceTransparency
-                            onToggled: v => { Prefs.reduceTransparency = v
-                                              Theme.reduceTransparency = v } } }
-                    Item { width: parent.width; height: 48
-                        Text { anchors.left: parent.left; anchors.leftMargin: 14
-                               anchors.verticalCenter: parent.verticalCenter
-                               text: qsTr("Reduce motion"); color: Theme.text
-                               font.family: Theme.font
-                               font.pixelSize: Theme.fontSize }
-                        GlassToggle { anchors.right: parent.right
-                            anchors.rightMargin: 14
-                            anchors.verticalCenter: parent.verticalCenter
-                            on: Prefs.reduceMotion
-                            onToggled: v => { Prefs.reduceMotion = v
-                                              Theme.reduceMotion = v } } } } }
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            Backend.prefSet(
+                                                "glass-settings-team1",
+                                                "accent-multicolor", false)
+                                            Prefs.accent = sw.modelData
+                                            Theme.accent = sw.modelData
+                                            root.prefRev++ } } } } } } } } }
         // Displays: live screens + backlights
         Column { visible: root.pane === "Displays" && root.sub.length === 0
                  width: parent.width; spacing: 22
@@ -2069,7 +2394,7 @@ Flickable {
                         Text { anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter
                                text: Backend.hostName.length > 0
-                                     ? Backend.hostName : qsTr("Glass HD")
+                                     ? Backend.hostName : qsTr("Vision HD")
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.fontSize
                                font.weight: Font.DemiBold }
@@ -2138,11 +2463,11 @@ Flickable {
                             anchors.left: parent.left; anchors.leftMargin: 58
                             anchors.right: recBtn1.left; anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                            Text { text: qsTr("Store in Glass Cloud")
+                            Text { text: qsTr("Store in Vision Cloud")
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
                             Text { width: parent.width; wrapMode: Text.WordWrap
-                                   text: qsTr("Store files, photos and messages in Glass Cloud and save space by keeping only recent files on this computer. Cloud storage backend pending.")
+                                   text: qsTr("Store files, photos and messages in Vision Cloud and save space by keeping only recent files on this computer. Cloud storage backend pending.")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
                         GlassButton { id: recBtn1; label: qsTr("Backend pending")
@@ -2282,44 +2607,34 @@ Flickable {
                    text: qsTr("Review large files and downloads before deleting — review tool backend pending. Nothing is deleted from here.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead } }
-        // Wallpaper: real choice, applied live to desktop + lock
-        // screen via the shared store (see wpGet/wpSet above).
+        // Wallpaper: compact current-picture header (video
+        // 27:10), then category grids below.
         Column { visible: root.pane === "Wallpaper" && root.sub.length === 0
                  width: parent.width; spacing: 16
-            Rectangle { width: parent.width; height: 190; radius: 14
-                clip: true; border.color: Theme.hairline; border.width: 1
-                gradient: Gradient {
-                    GradientStop { position: 0; color: "#2b3a67" }
-                    GradientStop { position: 0.55; color: "#5b7fc4" }
-                    GradientStop { position: 1; color: "#e8a2b8" } }
-                Image { id: wpPreview; anchors.fill: parent
-                    asynchronous: true; cache: false
-                    source: root.wpSource("desktop")
-                    fillMode: {
-                        var f = String(root.wpGet("desktopFill", "fill"))
-                        return f === "fit" ? Image.PreserveAspectFit
-                             : f === "stretch" ? Image.Stretch
-                             : f === "centre" ? Image.Pad
-                             : Image.PreserveAspectCrop } }
-                Rectangle { anchors.left: parent.left; anchors.leftMargin: 12
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: 12
-                    width: Math.min(parent.width - 24,
-                                    wpName.implicitWidth + 24)
-                    height: 28; radius: 14
-                    color: Qt.rgba(0.05, 0.05, 0.08, 0.62)
-                    border.color: Qt.rgba(1, 1, 1, 0.35); border.width: 1
-                    Text { id: wpName; anchors.centerIn: parent
-                        width: parent.width - 24
-                        elide: Text.ElideRight
-                        horizontalAlignment: Text.AlignHCenter
-                        text: root.wpName("desktop")
-                              + (wpPreview.status === Image.Ready ? ""
-                                 : qsTr(" — picture not found, "
-                                        + "procedural art shows instead"))
-                        color: "white"; font.family: Theme.font
-                        font.pixelSize: Theme.fontSize
-                        font.weight: Font.DemiBold } } }
-            Text { text: qsTr("Desktop picture"); color: Theme.muted
+            Row { width: parent.width; spacing: 16
+                Rectangle { width: 148; height: 92; radius: 12; clip: true
+                    color: Theme.capsule
+                    border.color: Theme.hairline; border.width: 1
+                    Image { anchors.fill: parent; asynchronous: true
+                        cache: false; source: root.wpSource("desktop")
+                        fillMode: Image.PreserveAspectCrop } }
+                Column { spacing: 8
+                         anchors.verticalCenter: parent.verticalCenter
+                    Text { text: root.wpName("desktop")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.title3
+                           font.weight: Font.DemiBold }
+                    Text { text: qsTr("Desktop picture")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead }
+                    Row { spacing: 8
+                        GlassButton { label: qsTr("Screen Saver…")
+                            onClicked: root.goSub(qsTr("Screen Saver"),
+                                                  "screensaver") }
+                        GlassButton { label: qsTr("Collection…")
+                            onClicked: root.goSub(qsTr("Collection"),
+                                                  "wallpaper-col") } } } }
+            Text { text: qsTr("Vision Wallpapers"); color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.weight: Font.DemiBold; leftPadding: 14 }
             WallpaperPicker { which: "desktop" }

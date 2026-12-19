@@ -1065,26 +1065,6 @@ Flickable {
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold
                    anchors.verticalCenter: parent.verticalCenter } }
-        // Hero card
-        Rectangle { visible: root.sub.length === 0
-            width: parent.width; radius: 12; color: Theme.grouped
-            border.color: Theme.separator; border.width: 1
-            implicitHeight: Math.max(76, heroText.implicitHeight + 28)
-            PaneIcon { pane: root.pane; width: 38; height: 38; radius: 10
-                anchors.left: parent.left; anchors.leftMargin: 14
-                anchors.verticalCenter: parent.verticalCenter }
-            Column { id: heroText
-                anchors.left: parent.left; anchors.leftMargin: 64
-                anchors.right: parent.right; anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                Text { text: root.pane; color: Theme.text
-                       width: parent.width; elide: Text.ElideRight
-                       font.family: Theme.font; font.pixelSize: Theme.title3
-                       font.weight: Font.DemiBold }
-                Text { width: parent.width; wrapMode: Text.WordWrap
-                       text: Backend.paneSubtitle(root.pane)
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.callout } } }
 
         // Trackpad preview
         Column { visible: root.pane === "Trackpad" && root.sub.length === 0
