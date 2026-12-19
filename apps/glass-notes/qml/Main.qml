@@ -116,6 +116,14 @@ GlassWindow {
     function runSync(announce) {
         win.flushSave()
         var r = Notes.syncNow()
+        // A folder renamed/deleted on another device must not
+        // leave the list pointing at a folder that is gone.
+        if (win.folder !== "All Notes" && win.folder !== "Pinned"
+                && win.folder !== "Recently Deleted"
+                && win.folder.indexOf("tag:") !== 0
+                && win.folder.indexOf("smart:") !== 0
+                && Notes.folders.indexOf(win.folder) < 0)
+            win.folder = "All Notes"
         if (win.selectedId.length > 0) {
             var n = Notes.noteById(win.selectedId)
             if (n && n.id) {
@@ -1408,6 +1416,8 @@ GlassWindow {
                                                                    folderField.text)) {
                                                 if (win.folder === win.renamingFolder)
                                                     win.folder = folderField.text.trim()
+                                                if (Notes.syncConfigured)
+                                                    win.showToast(qsTr("Folder renamed — its notes stay in it, and the rename syncs to your other devices"))
                                                 win.renamingFolder = ""
                                                 folderField.text = "" }
                                         } else if (Notes.createFolder(folderField.text)) {
@@ -1430,7 +1440,7 @@ GlassWindow {
                             Text { visible: Notes.syncConfigured
                                    width: parent.width; wrapMode: Text.Wrap
                                    leftPadding: 8; rightPadding: 8
-                                   text: qsTr("Unlocked notes are readable files in that folder. Locked notes sync encrypted only. Changed on both sides? A conflict copy is kept — nothing is silently overwritten.")
+                                   text: qsTr("Unlocked notes are readable files in that folder. Locked notes sync encrypted only. Folder renames and deletions sync too; notes in a deleted folder move to Notes. Changed on both sides? A conflict copy is kept — nothing is silently overwritten.")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.caption
                                    lineHeight: Theme.lineHeightBody }
@@ -1759,7 +1769,7 @@ GlassWindow {
 
     GlassDialog { id: folderDialog; destructive: true
         title: qsTr("Delete folder “%1”?").arg(win.pendingFolderDelete)
-        message: qsTr("Its notes move to the Notes folder. No note is deleted.")
+        message: qsTr("Its notes move to the Notes folder. No note is deleted. If folder sync is on, the deletion syncs to your other devices and its notes there move to Notes too.")
         confirmLabel: qsTr("Delete folder"); cancelLabel: qsTr("Cancel")
         onConfirmed: {
             if (win.folder === win.pendingFolderDelete) win.folder = "All Notes"
