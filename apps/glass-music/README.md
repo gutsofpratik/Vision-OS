@@ -133,3 +133,11 @@ to verify live. Honest gaps: OGG/Opus embedded comments and WAV
 LIST chunks are not read (same gap as lyrics), no tag editing,
 title/artist/album still come from filename/folder except for the
 playing track, mini player still missing.
+
+Captions preference (Dec 19, 2026): Settings > Accessibility >
+Captions > Prefer closed captions and subtitles is enforced
+here -- with the row on, a track that has lyrics (sidecar .lrc
+or embedded) opens the lyrics panel by itself; closing it by
+hand sticks for that track, and turning the row on mid-track
+opens it live (shared a11y/* pref, watched). Tracks without
+lyrics open nothing and invent nothing.
