@@ -71,6 +71,11 @@ public:
     // the Downloads folder path for Downloads), never bare Files home.
     // Falls back to the system handler for trash:/// only when the
     // glass-files binary cannot be started at all.
+    // Dock drag-reorder (macOS/DomiLuebben dock grammar, personal
+    // build): persist pinned exec order; dock() honours it.
+    Q_INVOKABLE bool setDockOrder(const QStringList& execs);
+    // Downloads stack popover: newest items [{name,path,isDir}].
+    Q_INVOKABLE QVariantList downloadsItems(int limit=12) const;
     Q_INVOKABLE bool openTrash() const;
     Q_INVOKABLE bool openDownloads() const;
     Q_INVOKABLE void refreshTrash();
@@ -119,6 +124,7 @@ private:
     mutable DockFileStamp m_dockRecentStamp;
     mutable QString m_dockSettingsFile;
     mutable QStringList m_dockRecentExecs;
+    mutable QStringList m_dockOrderExecs;
     mutable QStringList m_dockPicksKey;
     mutable QSet<QString> m_dockRunning;
     mutable QVariantList m_entriesCache;

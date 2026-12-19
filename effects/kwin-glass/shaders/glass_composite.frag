@@ -2,7 +2,7 @@
 // Exponential magnification profile + angular glow adapted from
 // OverShifted/LiquidGlass (MIT, (c) Sepehr Kalanaki) — see
 // docs/LIQUID_GLASS_SOURCES.md for attribution. Ingredient checklist
-// cross-checked against ybouane/liquidglass (reference only, no code).
+// cross-checked against ybouane/liquidglass (attribution kept).
 //
 // Pipeline position (per GITHUB_LIQUID_GLASS_STUDY.md ISO direction):
 //   backdrop capture (expanded margin)

@@ -27,8 +27,12 @@ Window {
     readonly property real dockLength:
         29 + (win.entries.length + 2) * win.pitch
     readonly property real dockThickness: win.contextName !== ""
-            ? Math.max(244, (win.vertical ? contextPanel.width
-                                          : contextPanel.height)
+            || win.stackOpen
+            ? Math.max(244, (win.vertical
+                             ? Math.max(contextPanel.width,
+                                        stackPanel.width)
+                             : Math.max(contextPanel.height,
+                                        stackPanel.height))
                             + win.iconSize + 54)
             : win.vertical && tooltip.opacity > 0.01
               ? Math.max(124, tooltip.width + win.iconSize + 30)
@@ -71,6 +75,14 @@ Window {
             out.push([cp.x, cp.y, cq.x - cp.x, cq.y - cp.y,
                       contextPanel.radius * (cq.x - cp.x)
                       / contextPanel.width])
+        }
+        if (stackPanel.opacity > 0.01) {
+            var sp = stackPanel.mapToItem(null, 0, 0)
+            var sq = stackPanel.mapToItem(null, stackPanel.width,
+                                          stackPanel.height)
+            out.push([sp.x, sp.y, sq.x - sp.x, sq.y - sp.y,
+                      stackPanel.radius * (sq.x - sp.x)
+                      / stackPanel.width])
         }
         ShellPrefs.publishGlassRects("dock", out)
     }
@@ -244,10 +256,73 @@ Window {
             win.launchingName = name; launchTimer.restart() }
         Apps.launchExec(exec)
     }
+    // Downloads stack popover (macOS stack grammar, DomiLuebben
+    // dock reference): click shows newest items in a grid above
+    // the plate; click an item to open it, footer opens folder.
+    property bool stackOpen: false
+    property var stackItems: []
+    property real stackPanelCentre: 0
+    function closeStack() { win.stackOpen = false }
     function activateStack(name) {
         win.closeContext()
-        if (name === "Trash") Apps.openTrash()
-        else Apps.openDownloads()
+        if (name === "Trash") { win.closeStack(); Apps.openTrash(); return }
+        if (win.stackOpen) { win.closeStack(); return }
+        win.stackItems = Apps.downloadsItems(12)
+        if (win.stackItems.length === 0) { Apps.openDownloads(); return }
+        win.stackPanelCentre = win.stackCentreFor(0)
+        win.hoverLabel = ""; win.hoverStack = ""
+        win.stackOpen = true
+        win.trackRects()
+    }
+    function stackCentreFor(index) {
+        return win.stackCentre(index)
+               + (win.vertical ? plate.y : plate.x)
+    }
+    // Drag-to-reorder pinned icons (macOS/DomiLuebben grammar):
+    // press, drag along the plate, neighbours spring aside, drop
+    // persists via Apps.setDockOrder. Launcher/recents excluded.
+    property bool dragging: false
+    property bool dragJustEnded: false
+    property int dragIndex: -1
+    property int dragTarget: -1
+    property real dragDelta: 0
+    function isPinnedCell(e) {
+        return e && e.exec && e.exec !== "glass-launcher"
+               && e.recent !== true
+    }
+    function lastPinnedIndex() {
+        for (var i = win.entries.length - 1; i >= 0; --i)
+            if (win.isPinnedCell(win.entries[i])) return i
+        return 0
+    }
+    function dragShift(idx) {
+        if (!win.dragging) return 0
+        if (idx === win.dragIndex) return win.dragDelta
+        if (win.dragIndex < win.dragTarget
+                && idx > win.dragIndex && idx <= win.dragTarget)
+            return -win.pitch
+        if (win.dragTarget < win.dragIndex
+                && idx < win.dragIndex && idx >= win.dragTarget)
+            return win.pitch
+        return 0
+    }
+    function commitDrag() {
+        if (win.dragIndex < 0 || win.dragTarget < 0
+                || win.dragTarget === win.dragIndex) return
+        var dragged = win.entries[win.dragIndex]
+        if (!win.isPinnedCell(dragged)) return
+        var list = [], pos = 0
+        for (var i = 0; i < win.entries.length; ++i) {
+            var e = win.entries[i]
+            if (!win.isPinnedCell(e) || i === win.dragIndex)
+                continue
+            list.push(e.exec)
+            if (win.dragTarget > win.dragIndex
+                    ? i <= win.dragTarget : i < win.dragTarget)
+                ++pos
+        }
+        list.splice(pos, 0, dragged.exec)
+        Apps.setDockOrder(list)
     }
     // Right-click context menu (mac Dock grammar): Open + honest
     // running state for apps; Open + item count + Empty Trash (with
@@ -353,6 +428,7 @@ Window {
         }
     }
     function openContext(name, exec, running, centre, kind) {
+        win.closeStack()
         win.contextName = name; win.contextExec = exec
         win.contextRunning = running; win.contextCentre = centre
         win.contextKind = kind || "app"
@@ -811,10 +887,14 @@ Window {
                             x: win.vertical
                                ? (win.dockLeft ? -bounce.y : bounce.y)
                                : win.shiftFor(cell.centre)
+                                 + win.dragShift(cell.index)
                             y: win.vertical
                                ? win.shiftFor(cell.centre)
+                                 + win.dragShift(cell.index)
                                : bounce.y
                             Behavior on x { enabled: !Theme.reduceMotion
+                                && !(win.dragging
+                                     && cell.index === win.dragIndex)
                                 SpringAnimation {
                                 spring: Theme.springDock
                                 damping: Theme.springDamping
@@ -900,11 +980,61 @@ Window {
                                     + (win.vertical ? plate.y
                                                     : plate.x),
                                     "app") }
+                            property real pressAlong: 0
+                            onPressed: mouse => {
+                                pressAlong = win.vertical
+                                    ? mouse.y : mouse.x }
                             onPositionChanged: mouse => {
                                 win.hoverLarge = win.hoverTextOn
                                     && (mouse.modifiers
                                         & Qt.AltModifier) !== 0
-                                win.dwellMove(mouse.x, mouse.y) }
+                                win.dwellMove(mouse.x, mouse.y)
+                                if (!pressed
+                                        || mouse.button
+                                           !== Qt.LeftButton
+                                        || !win.isPinnedCell(
+                                               cell.modelData))
+                                    return
+                                var delta = (win.vertical
+                                    ? mouse.y : mouse.x) - pressAlong
+                                if (!win.dragging
+                                        && Math.abs(delta) > 10) {
+                                    win.dragging = true
+                                    win.dragIndex = cell.index
+                                    win.hoverLabel = ""
+                                    win.dwellCancel(
+                                        "app:" + cell.modelData.name)
+                                }
+                                if (win.dragging
+                                        && win.dragIndex
+                                           === cell.index) {
+                                    win.dragDelta = delta
+                                    var t = Math.round(
+                                        (win.cellCentre(cell.index)
+                                         + delta - win.rowOrigin)
+                                        / win.pitch)
+                                    t = Math.max(0, Math.min(
+                                        win.lastPinnedIndex(), t))
+                                    if (win.entries[t]
+                                            && win.entries[t].exec
+                                               === "glass-launcher")
+                                        t += t > win.dragIndex
+                                             ? 1 : -1
+                                    win.dragTarget = Math.max(0,
+                                        Math.min(
+                                            win.lastPinnedIndex(), t))
+                                } }
+                            onReleased: mouse => {
+                                if (win.dragging
+                                        && win.dragIndex
+                                           === cell.index) {
+                                    win.commitDrag()
+                                    win.dragging = false
+                                    win.dragJustEnded = true
+                                    win.dragIndex = -1
+                                    win.dragTarget = -1
+                                    win.dragDelta = 0
+                                } }
                             onEntered: { win.hoverLabel = cell.modelData.name
                                 + (cell.modelData.recent === true
                                    ? " (Recent)" : "")
@@ -928,6 +1058,9 @@ Window {
                                               cell.modelData.name) === 0)
                                           win.hoverLabel = "" }
                             onClicked: mouse => {
+                                if (win.dragJustEnded) {
+                                    win.dragJustEnded = false
+                                    return }
                                 if (win.forceClicked) {
                                     // The press-and-hold already
                                     // opened the menu; the release
@@ -1254,6 +1387,102 @@ Window {
                                        ctxItem.modelData.action) } } }
         }
     }
+    // Downloads stack popover panel (grid of newest items).
+    GlassPanel { id: stackPanel
+        visible: opacity > 0.01
+        opacity: win.stackOpen ? 1 : 0
+        scale: win.stackOpen ? 1 : 0.96
+        transformOrigin: win.vertical
+                         ? (win.dockLeft ? Item.Left : Item.Right)
+                         : Item.Bottom
+        Behavior on opacity { NumberAnimation { duration: Theme.popInMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        width: 272; radius: Theme.radiusMenu
+        height: stackCol.implicitHeight + 16
+        color: Theme.glassStrong
+        x: win.vertical
+           ? (win.dockLeft ? plate.x + plate.width + 10
+                           : plate.x - width - 10)
+           : Math.max(2, Math.min(win.stackPanelCentre - width / 2,
+                                  win.width - width - 2))
+        y: win.vertical
+           ? Math.max(2, Math.min(win.stackPanelCentre - height / 2,
+                                  win.height - height - 2))
+           : plate.y - height - 10
+        Column { id: stackCol; anchors.left: parent.left
+                 anchors.right: parent.right; anchors.top: parent.top
+                 anchors.margins: 8; spacing: 6
+            Text { text: qsTr("Downloads"); color: Theme.text
+                   font.family: Theme.font
+                   font.pixelSize: Theme.subhead; font.bold: true
+                   leftPadding: 4 }
+            Grid { columns: 4; spacing: 4
+                Repeater { model: win.stackItems
+                    delegate: Item { id: stackItem
+                        required property var modelData
+                        width: 60; height: 72
+                        Accessible.role: Accessible.Button
+                        Accessible.name: stackItem.modelData.name
+                        Accessible.onPressAction: {
+                            win.closeStack()
+                            Apps.openPath(stackItem.modelData.path) }
+                        Rectangle { anchors.fill: parent
+                            radius: Theme.radiusChip
+                            color: stackItemHover.hovered
+                                   ? Theme.accent : "transparent"
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } } }
+                        GlassUI.GlassIcon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.top: parent.top; anchors.topMargin: 6
+                            name: stackItem.modelData.isDir
+                                  ? "folder" : "document"
+                            width: 32; height: 32
+                            color: stackItemHover.hovered
+                                   ? "white" : Theme.text }
+                        Text { anchors.left: parent.left
+                               anchors.right: parent.right
+                               anchors.bottom: parent.bottom
+                               anchors.margins: 3
+                               horizontalAlignment: Text.AlignHCenter
+                               elide: Text.ElideMiddle
+                               maximumLineCount: 2
+                               wrapMode: Text.WrapAnywhere
+                               text: stackItem.modelData.name
+                               color: stackItemHover.hovered
+                                      ? "white" : Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.caption }
+                        HoverHandler { id: stackItemHover }
+                        MouseArea { anchors.fill: parent
+                            onClicked: { win.closeStack()
+                                Apps.openPath(
+                                    stackItem.modelData.path) } }
+                    } } }
+            Item { width: stackCol.width; height: 28
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Open Downloads folder")
+                Accessible.onPressAction: {
+                    win.closeStack(); Apps.openDownloads() }
+                Rectangle { anchors.fill: parent
+                    radius: Theme.radiusChip
+                    color: stackFootHover.hovered
+                           ? Theme.accent : "transparent" }
+                Text { anchors.centerIn: parent
+                       text: qsTr("Open Downloads folder")
+                       color: stackFootHover.hovered
+                              ? "white" : Theme.text
+                       font.family: Theme.font
+                       font.pixelSize: Theme.fontSize }
+                HoverHandler { id: stackFootHover }
+                MouseArea { anchors.fill: parent
+                    onClicked: { win.closeStack()
+                                 Apps.openDownloads() } } }
+        }
+    }
     // Auto-hide reveal strip along the dock's edge (only while
     // hidden, so it never eats Dock clicks).
     MouseArea { hoverEnabled: true
@@ -1263,8 +1492,9 @@ Window {
         height: win.vertical ? win.height : 6
         visible: win.autoHide && !win.revealed
         onEntered: win.revealed = true }
-    Shortcut { sequence: "Escape"; enabled: win.contextName !== ""
-               onActivated: win.closeContext() }
+    Shortcut { sequence: "Escape"
+               enabled: win.contextName !== "" || win.stackOpen
+               onActivated: { win.closeContext(); win.closeStack() } }
     Shortcut { sequence: "Down"; enabled: win.contextName !== ""
                onActivated: win.moveContext(1) }
     Shortcut { sequence: "Up"; enabled: win.contextName !== ""
@@ -1340,14 +1570,15 @@ Window {
     // focus (main.cpp flips interactivity with contextName);
     // clicking into an app takes focus away and closes it,
     // instead of leaving it floating with no Escape path.
-    onActiveChanged: if (!active && win.contextName !== "")
-                         win.closeContext()
+    onActiveChanged: if (!active && (win.contextName !== ""
+                                     || win.stackOpen)) {
+                         win.closeContext(); win.closeStack() }
     // Locking closes the context menu and cancels any dwell /
     // tooltip state, so nothing is mid-gesture after unlock.
     Connections { target: ShellState
                   function onLockedChanged() {
                       if (!ShellState.locked) return
-                      win.closeContext()
+                      win.closeContext(); win.closeStack()
                       win.hoverLabel = ""; win.hoverStack = ""
                       win.hoverLarge = false
                       if (win.dwellKey !== "")
@@ -1355,10 +1586,12 @@ Window {
     // Click-away inside the surface + a quiet timeout remain as
     // backstops (e.g. focus never granted).
     MouseArea { anchors.fill: parent; z: -1
-        visible: win.contextName !== ""
-        onClicked: win.closeContext() }
+        visible: win.contextName !== "" || win.stackOpen
+        onClicked: { win.closeContext(); win.closeStack() } }
     Timer { interval: 8000; running: win.contextName !== ""
             onTriggered: win.closeContext() }
+    Timer { interval: 15000; running: win.stackOpen
+            onTriggered: win.closeStack() }
     Component.onCompleted: {
         win.refreshPrefs()
         win.trackRects()

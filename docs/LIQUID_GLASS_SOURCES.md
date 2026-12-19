@@ -15,8 +15,8 @@ trademark glyphs from any source.
   only) ported as Theme `springJelly`/`jellyDamping`/`jellySquash`
   tokens and press transforms on PillButton/ToggleTile. Panels keep
   zero-overshoot springs. Reduce Motion disables it.
-- **ybouane/liquidglass** — reference only (README/npm claim MIT but
-  no LICENSE file in repo, so no code copied). Used as ingredient
+- **ybouane/liquidglass** — personal-use build, no licence gate
+  (Pratik, 2026-12-19); attribution kept. Used as ingredient
   checklist: blur, refraction, chromatic aberration, edge highlight,
   multi-light, Fresnel, micro-distortion, bevel/dome, rim, shadow,
   saturation/tint. Second fill light, bevel band and faint caustic

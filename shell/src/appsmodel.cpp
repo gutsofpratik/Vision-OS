@@ -692,6 +692,40 @@ DockFileStamp dockFileStamp(const QString& path){
             fi.birthTime().toMSecsSinceEpoch()};
 }
 } // namespace
+bool AppsModel::setDockOrder(const QStringList& execs){
+    QStringList clean;
+    for (const QString& e : execs)
+        if (!e.isEmpty() && e!=QStringLiteral("glass-launcher")
+                && !clean.contains(e)) clean << e;
+    if (clean.isEmpty()) return false;
+    QSettings s;
+    s.setValue(QStringLiteral("dock/orderExecs"), clean);
+    s.sync();
+    const QVariantList before=m_dockCache;
+    m_dockOrderExecs=clean;
+    m_dockDirty=true;
+    if (dock()!=before) emit countChanged();
+    return true;
+}
+QVariantList AppsModel::downloadsItems(int limit) const {
+    QVariantList out;
+    const QString dir=QStandardPaths::writableLocation(
+        QStandardPaths::DownloadLocation);
+    if (dir.isEmpty()) return out;
+    QFileInfoList items=QDir(dir).entryInfoList(
+        QDir::AllEntries|QDir::NoDotAndDotDot);
+    std::sort(items.begin(), items.end(),
+        [](const QFileInfo& x, const QFileInfo& y){
+            return x.lastModified()>y.lastModified(); });
+    for (const QFileInfo& fi : items) {
+        if (out.size()>=qMax(1,limit)) break;
+        out.push_back(QVariantMap{
+            {QStringLiteral("name"),fi.fileName()},
+            {QStringLiteral("path"),fi.absoluteFilePath()},
+            {QStringLiteral("isDir"),fi.isDir()}});
+    }
+    return out;
+}
 void AppsModel::refreshRunning(){
     const QVariantList before=m_dockCache;
     m_dockDirty=true;
@@ -710,6 +744,14 @@ QVariantList AppsModel::dock() const {
             || !(recentStamp==m_dockRecentStamp))
         m_dockDirty=true;
     if (!m_dockDirty) return m_dockCache;
+    if(!(recentStamp==m_dockRecentStamp)){
+        m_dockRecentStamp=recentStamp;
+        QSettings s;
+        m_dockRecentExecs=s.value(
+            QStringLiteral("dock/recentExecs")).toStringList();
+        m_dockOrderExecs=s.value(
+            QStringLiteral("dock/orderExecs")).toStringList();
+    }
     // Pinned Dock: first-party Glass apps in macOS-like order,
     // only if installed (indices resolved in reload()).
     struct Pick { const AppEntry* app; QString bin; bool recent; };
@@ -720,6 +762,17 @@ QVariantList AppsModel::dock() const {
         pinnedExecs.insert(a.exec);
         picks.push_back({&a, bin, false}); wanted.insert(bin);
     }
+    // User drag-reorder wins over the default pinned order;
+    // apps not in the saved list keep default order after it.
+    if (!m_dockOrderExecs.isEmpty())
+        std::stable_sort(picks.begin(), picks.end(),
+            [this](const Pick& x, const Pick& y){
+                int xi=m_dockOrderExecs.indexOf(x.app->exec);
+                int yi=m_dockOrderExecs.indexOf(y.app->exec);
+                if (xi<0) xi=1000000;
+                if (yi<0) yi=1000000;
+                return xi<yi;
+            });
     if(!(prefStamp==m_dockPrefStamp)){
         m_dockPrefStamp=prefStamp;
         const QVariant pref = GlassWallpaper::sharedGet(
@@ -729,11 +782,6 @@ QVariantList AppsModel::dock() const {
         m_dockShowRecent = !pref.isValid() || pref.toBool()
             || pref.toString() == QLatin1String("true")
             || pref.toString() == QLatin1String("1");
-    }
-    if(!(recentStamp==m_dockRecentStamp)){
-        m_dockRecentStamp=recentStamp;
-        m_dockRecentExecs=QSettings().value(
-            QStringLiteral("dock/recentExecs")).toStringList();
     }
     if (m_dockShowRecent) {
         const QStringList& recent = m_dockRecentExecs;

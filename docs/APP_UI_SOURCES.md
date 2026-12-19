@@ -3,14 +3,15 @@
 Rule: every change must move Vision OS closer to macOS, never
 further. Screenshots/video of macOS remain the spec; these repos
 are pattern references. No Apple assets, fonts, wallpapers or
-trademark glyphs from any of them. Vision OS is MIT, so GPL code
-is never copied in.
+trademark glyphs from any of them. Personal-use build (Pratik,
+2026-12-19): licence filtering is not a gate — best resource wins
+if it moves Vision closer to macOS; attribution kept where easy.
 
 | Repo | Licence (verified 2026-12-19) | Verdict |
 |---|---|---|
 | rask-project/rask | MIT | **Patterns used.** Correction to first impression: it is NOT directly usable on Linux — `Rask.Platform`/`Rask.Window` build on macOS 14.4+ (AppKit `.mm`, native Liquid Glass, SF Symbols) and Android; other modules macOS-only. Its pure-QML `Rask.Controls` patterns port cleanly: HelpTag (mac help tag: no tail, r6, 11px, +16/+8) → `GlassTooltip`; FilledTextField (clear button only with focus/pointer) → `GlassTextField`; TabStrip concept → Files tabs. Native dialogs/blur/updater: not portable, Vision already has its own. |
 | Ss168638/Liquid-Glass-Dock-QML | MIT | **Reference, not adopted.** Cosine-wave magnification (influence 170, max 1.75×, 220ms envelope) and ShaderEffectSource glass. Vision's Dock already matches the video better (Gaussian, 1.22× default, 2.5× max, warped-ruler neighbour shift, spring scale) and refraction belongs to the KWin effect, not a per-window backdrop capture that cannot see other windows. |
-| DomiLuebben/macOS-Dock-Plasmoid-Plasma-6 | **GPL-2.0** | **Reference only, no code.** Copying would relicense MIT Vision OS. Its spring-frequency/damping magnification concept already exists in Vision (`springDock` + damping). Plasma plasmoid shell integration does not apply to our own shell. |
+| DomiLuebben/macOS-Dock-Plasmoid-Plasma-6 | GPL-2.0-or-later | **Used (personal build).** Drag-to-reorder pinned Dock icons with persisted order + Downloads stack grid popover integrated into `shell/qml/Dock.qml`/`AppsModel` (attribution in code comments). Magnification/bounce/badge already matched the video; Plasma plasmoid integration itself does not apply to our shell. |
 | gabrielbull/react-desktop | MIT (stale, 2022) | Reference only. Web window chrome/controls; Vision's traffic lights, toolbar capsules and segmented controls already follow the video, which outranks a 2022 web clone. |
 | jordansinger/SwiftUI-Kit | MIT (2023) | Reference only. Native Apple component showcase; useful HIG spacing cross-check, no code (SwiftUI). |
 | daveebbelaar/bama | MIT | Methodology reference: clone each native app from spec, one at a time. Matches our screenshot-direct frontend rounds; no code taken. |
