@@ -54,6 +54,18 @@ public:
     // Autocomplete: dictionary entries starting with prefix, in `lang`.
     // Returns [{word, gloss, roman}] (max 8).
     Q_INVOKABLE QVariant suggest(const QString& prefix, const QString& lang) const;
+    // Did-you-mean fixes for one unknown word: dictionary entries
+    // within a small Damerau edit distance (transpositions count
+    // once), plus phrases typed as one compound word ("thankyou"
+    // -> "thank you"). Returns [{word, gloss, roman, distance}]
+    // (max 3, best first). Empty for known words, words under 4
+    // characters, and anything with no close dictionary entry —
+    // a correction is only ever offered, never applied or guessed.
+    // Romanised hi/mr input is matched against romanised forms;
+    // Devanagari input against Devanagari forms. translateEx also
+    // attaches this list as "suggestions" on each unknown word.
+    Q_INVOKABLE QVariant corrections(const QString& word,
+                                     const QString& lang) const;
     Q_INVOKABLE QStringList phrasebook() const;
     Q_INVOKABLE void recordHistory(const QString& source, const QString& target,
                                    const QString& from, const QString& to);
