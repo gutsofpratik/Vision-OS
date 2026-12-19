@@ -76,17 +76,7 @@ QtObject {
     // transparency on: one gate instead of every token + component
     // re-checking reduceTransparency on each appearance flip.
     readonly property bool edgesOn: !reduceTransparency
-    // Accent luminance once: pale user accents (yellow) made
-    // white-on-accent labels and accent-as-text illegible.
-    // accentInk = text ON an accent fill; accentText = accent
-    // used AS text/glyph on the window body (darkened in light
-    // mode when too pale to read, untouched in dark).
-    readonly property real _accentLum:
-        0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b
-    readonly property color accentInk: _accentLum > 0.6
-        ? "#1c1c20" : "white"
-    readonly property color accentText: !dark && _accentLum > 0.55
-        ? Qt.darker(accent, 1.9) : accent
+    // accentText/accentInk above (parallel batch) own pale-accent legibility.
     // Shared glassAlpha products: a slider drag re-evaluates every
     // token below; the common factors compute once here.
     readonly property real _ga10: glassAlpha * 0.10
