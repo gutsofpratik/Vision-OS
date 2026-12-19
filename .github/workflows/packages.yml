@@ -28,12 +28,35 @@ jobs:
       contents: write
       pages: write
     container: archlinux:latest
+    env:
+      # Single source for the shipped set (20 apps + shell/ui/effect/
+      # icon/apps/installer; eliminated apps stay archived, never
+      # published). Build loop and prune script both read this; the
+      # guard step below fails on drift vs the ISO profile list.
+      # Keep in sync with iso-release.yml's SHIPPED.
+      SHIPPED: "glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
     steps:
       - uses: actions/checkout@v4
         with:
           # Neither job pushes git; do not leave a write token in the
           # workspace that builder-owned build steps can read.
           persist-credentials: false
+      - name: Guard shipped set matches ISO profile
+        # Drift here ships an ISO whose profile names a package this
+        # workflow never publishes (or publishes one the ISO omits).
+        # Fail in seconds, not after the 26-package build.
+        shell: bash
+        run: |
+          dupes=$(echo $SHIPPED | tr ' ' '\n' | sort | uniq -d)
+          [ -z "$dupes" ] || { echo "::error::duplicate SHIPPED entries:$dupes"; exit 1; }
+          diff <(echo $SHIPPED | tr ' ' '\n' | sort) \
+               <(grep -E '^(glass-|kwin-effect-glass$)' profile/packages.x86_64 | sort) \
+            || { echo "::error::SHIPPED != glass-* list in profile/packages.x86_64"; exit 1; }
+          for name in $SHIPPED; do
+            [ -f "packaging/$name/PKGBUILD" ] \
+              || { echo "::error::missing packaging/$name/PKGBUILD"; exit 1; }
+          done
+          echo "shipped set ok: $(echo $SHIPPED | wc -w) packages"
       - name: Enable GitHub Pages
         continue-on-error: true # token cannot create Pages site; enable once in Settings > Pages > GitHub Actions
         uses: actions/configure-pages@v5
@@ -53,10 +76,8 @@ jobs:
           VER="0.1.0.${{ github.run_number }}.${{ github.run_attempt }}"
           sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" packaging/*/PKGBUILD
           echo "version=$VER"
-          # glass-ui first + install it: every app find_package(GlassUI)
-          # Shipped set only: 20 apps + shell/ui/effect/icon/apps/installer.
-          # Eliminated apps stay archived in tree, never published.
-          SHIPPED="glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+          # glass-ui first + install it: every app find_package(GlassUI).
+          # SHIPPED comes from job env (guarded against the ISO profile).
           # pkgver must land in EVERY shipped PKGBUILD, not just glass-ui:
           # one package left at 0.1.0 would never upgrade on clients.
           for name in $SHIPPED; do
@@ -133,12 +154,10 @@ jobs:
           def version(name):
               m = VER.match(name)
               return tuple(int(x) for x in m.group(1).split(".")) + (int(m.group(2)),) if m else None
-          SHIPPED_NAMES = ("glass-ui glass-icon-theme glass-shell kwin-effect-glass "
-              "glass-apps glass-installer glass-about glass-archive glass-calculator "
-              "glass-calendar glass-camera glass-clock glass-disks glass-files "
-              "glass-monitor glass-music glass-notes glass-photos glass-reminders "
-              "glass-screenshot glass-settings glass-store glass-terminal glass-text "
-              "glass-translate glass-weather").split()
+          SHIPPED_NAMES = os.environ.get("SHIPPED", "").split()
+          if not SHIPPED_NAMES:
+              print("::error::SHIPPED env empty; refusing to prune")
+              sys.exit(1)
           def ours(name):
               # Only assets this workflow itself publishes; a manually
               # uploaded .pkg.tar.* must never be pruned.
