@@ -125,3 +125,26 @@ unchanged and shared across encodings. The profile panel no
 longer claims urxvt is missing. Harness:
 tests/run-vtgrid-test.sh (92 checks, 14 new). Still missing:
 marks inside a shifting scroll region are not adjusted.
+
+Scroll-region marks (Dec 19, 2026, app-depth pass): OSC 133
+marks now stay glued to their text when a scroll region shifts
+lines — insert/delete lines (IL/DL), scroll up/down (SU/SD),
+line feed at a partial region's bottom and reverse index at
+its top (full-screen included) all remap the prompt and
+command-line coordinates independently. A prompt line shifted
+out of the region drops its mark; a command line shifted out
+becomes unknown (-1) while its prompt survives; marks above,
+below or already in scrollback do not move, except that a
+top-anchored partial region growing scrollback pushes
+below-region marks down by the scrolled count (their
+plainText() index really does grow). Alternate-screen shifts
+never move main-screen marks, full-screen scrolling raises no
+spurious marks-changed signal, and scrollback trimming now
+signals the index shift even when no mark itself was trimmed.
+Harness: tests/run-vtgrid-test.sh (126 checks, 34 new). Still
+missing: sixel/kitty graphics, charset switches are consumed
+and ignored, the width table is not full grapheme clustering
+(Indic conjuncts advance per base character, a VS16 symbol
+with no free cell stays one cell, private-use icons are one
+cell), and marks on rows truncated by a shrinking resize are
+not adjusted (the grid does not reflow).
