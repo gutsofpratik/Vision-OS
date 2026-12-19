@@ -167,6 +167,10 @@ public:
     // turning it off restores the saved borders. Idempotent;
     // called by the desktop surface on pref changes and QA.
     Q_INVOKABLE bool applyHotCornerModifier();
+    // Hot-corner Overview action (and any shell surface that
+    // needs it): KWin Overview via kglobalaccel, false when
+    // KWin/the shortcut is unreachable.
+    Q_INVOKABLE bool overview();
     // Settings > Displays > Automatically adjust brightness:
     // ambient-light sensor (IIO illuminance) -> backlight, only
     // while the pref is on and a sensor exists. Returns true when
