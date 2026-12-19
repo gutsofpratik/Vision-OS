@@ -416,6 +416,56 @@ Window {
                                             && !win.editing)
                                         Apps.launchExec("glass-weather")
                                 }
+                                // Dwell control (Theme, live): the
+                                // weather card was the panel's one
+                                // click-to-open card Dwell could not
+                                // reach. Resting 1.2 s opens Weather
+                                // through the same activate() as
+                                // click/keys/Accessible press; moving
+                                // >8px restarts, leaving cancels, once
+                                // per entry. Other cards stay inert
+                                // under dwell (their only mouse route
+                                // is long-press-to-edit, and resting
+                                // to read the clock must not jiggle).
+                                // Guards stop a pause outliving the
+                                // panel / edit mode / lock.
+                                property real dwellProgress: 0
+                                property bool dwellDone: false
+                                property real dwellX: 0
+                                property real dwellY: 0
+                                NumberAnimation { id: cardDwellAnim
+                                    target: card
+                                    property: "dwellProgress"
+                                    from: 0; to: 1; duration: 1200
+                                    onFinished: { card.dwellDone = true
+                                        if (Theme.dwellControl
+                                                && win.open
+                                                && !win.editing
+                                                && !ShellState.locked)
+                                            card.activate() } }
+                                function dwellStart(x, y) {
+                                    card.dwellX = x; card.dwellY = y
+                                    if (Theme.dwellControl
+                                            && !card.dwellDone
+                                            && card.modelData.id
+                                               === "weather")
+                                        cardDwellAnim.restart()
+                                }
+                                function dwellCancel() {
+                                    cardDwellAnim.stop()
+                                    card.dwellProgress = 0
+                                    card.dwellDone = false
+                                }
+                                Rectangle { height: 2; radius: 1; z: 2
+                                    color: Theme.accent
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 18
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 7
+                                    width: (parent.width - 36)
+                                           * card.dwellProgress
+                                    visible: card.dwellProgress > 0
+                                             && !card.dwellDone }
                                 Accessible.onPressAction: card.activate()
                                 Keys.onSpacePressed: event => {
                                     if (card.activeFocus) {
@@ -431,6 +481,17 @@ Window {
                                         event.accepted = true } }
                                 MouseArea { anchors.fill: parent; z: -1
                                     enabled: !win.editing
+                                    hoverEnabled: true
+                                    onEntered: card.dwellStart(
+                                        mouseX, mouseY)
+                                    onExited: card.dwellCancel()
+                                    onPositionChanged: mouse => {
+                                        if (Math.abs(mouse.x
+                                                     - card.dwellX) > 8
+                                                || Math.abs(mouse.y
+                                                     - card.dwellY) > 8)
+                                            card.dwellStart(mouse.x,
+                                                            mouse.y) }
                                     onPressAndHold: win.editing = true
                                     onClicked: card.activate() }
                                 Accessible.role: card.modelData.id
