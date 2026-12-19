@@ -44,7 +44,7 @@ Rectangle {
         ? "#ffffff" : Theme.text
     readonly property color inkMuted: root.captionClassic
         ? Qt.rgba(1, 1, 1, 0.75) : Theme.muted
-    radius: 16
+    radius: Theme.radiusCapsule
     // Banners float over arbitrary wallpaper: own glass backing
     // (Classic/Transparent caption styles override it above).
     color: root.captionClassic ? Qt.rgba(0, 0, 0, 0.92)
@@ -126,6 +126,20 @@ Rectangle {
             GradientStop { position: 0.82; color: Theme.specular }
             GradientStop { position: 1.0; color: "transparent" }
         } }
+    Rectangle { anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+        anchors.left: parent.left; anchors.leftMargin: root.radius
+        anchors.right: parent.right; anchors.rightMargin: root.radius
+        height: 1
+        visible: !root.captionClassic
+                 && Theme.captionStyle !== "Transparent background"
+                 && !Theme.reduceTransparency
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: "transparent" }
+            GradientStop { position: 0.18; color: Theme.rimBottom }
+            GradientStop { position: 0.82; color: Theme.rimBottom }
+            GradientStop { position: 1.0; color: "transparent" }
+        } }
     implicitHeight: content.implicitHeight + 24
     // Dwell control (Theme, live): the pills dwell, the card body
     // did not. Resting 1.2 s runs the same cardClicked() as
@@ -173,7 +187,7 @@ Rectangle {
                 onClicked: root.cardClicked() }
     Row { id: content; anchors.left: parent.left; anchors.right: parent.right
           anchors.top: parent.top; anchors.margins: 12; spacing: 10
-        Rectangle { width: 36; height: 36; radius: 10; color: Theme.off
+        Rectangle { width: 36; height: 36; radius: Theme.radiusMedia; color: Theme.off
             Image { id: iconImg; anchors.centerIn: parent; width: 28; height: 28
                     source: root.item.icon && root.item.icon.charAt(0) === "/"
                             ? "file://" + root.item.icon : ""
