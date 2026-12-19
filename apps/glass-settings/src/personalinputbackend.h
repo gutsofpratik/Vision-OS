@@ -232,7 +232,31 @@
 //     exists, so nothing claims cover). The reminder is a
 //     monthly user timer (glass-warranty-remind) that notifies
 //     30 days before the proof date's yearly anniversary; cover
-//     length is not recorded and the row says so.
+//     length is not recorded and the row says so. Check
+//     coverage / Repair & service read that same proof file
+//     plus hostname and the DMI serial, and state plainly that
+//     no Vision Care backend or service network exists to look
+//     anything up with -- the proof + serial are what a seller
+//     or manufacturer would ask for.
+//   Target disk mode             -> read-only USB gadget
+//     controller detection in /sys/class/udc. A controller
+//     being present is named, never claimed as a working
+//     target-disk mode (no gadget is configured here).
+//   AutoFill summary / manager   -> the shared customize/
+//     autofill-* choices summarised for Set up AutoFill; the
+//     autofill-manager picker is respected by Open Passwords
+//     (glass-passwords when chosen and installed, honest
+//     error when absent; system keyring opens kwalletmanager /
+//     seahorse / gnome-secrets as before). Passkey/card/contact
+//     filling still has no consumer and the row says so.
+//   Share passwords              -> the vault is per-user and
+//     nothing is shared; other local accounts are counted
+//     from /etc/passwd (uid >= 1000, nobody excluded).
+//   Accessibility Shortcut       -> how the shell panel is
+//     actually opened (Search "Open Accessibility Shortcuts",
+//     plus the menu-bar icon when that Menu Bar row is on);
+//     no triple-press power key or Option-Command-F5 binding
+//     is implemented and the row says so.
 //
 // No fake state: a write that does not re-read as written, a device
 // that is not present, or a tool that fails sets `error` verbatim
@@ -412,6 +436,22 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(QString verificationCodes READ verificationCodes
                NOTIFY changed)
+    // Former "Backend pending" info rows, now real detection /
+    // honest summaries (see header): target disk (UDC),
+    // warranty check/repair, AutoFill summary, password
+    // sharing, Accessibility Shortcut mechanism.
+    Q_PROPERTY(QString targetDiskMode READ targetDiskMode
+               NOTIFY changed)
+    Q_PROPERTY(QString warrantyCheck READ warrantyCheck
+               NOTIFY changed)
+    Q_PROPERTY(QString warrantyRepair READ warrantyRepair
+               NOTIFY changed)
+    Q_PROPERTY(QString autofillSummary READ autofillSummary
+               NOTIFY changed)
+    Q_PROPERTY(QString passwordSharing READ passwordSharing
+               NOTIFY changed)
+    Q_PROPERTY(QString accessibilityShortcut
+               READ accessibilityShortcut NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -522,6 +562,14 @@ public:
     QString verificationCodes() const {
         return m_verificationCodes;
     }
+    QString targetDiskMode() const { return m_targetDiskMode; }
+    QString warrantyCheck() const { return m_warrantyCheck; }
+    QString warrantyRepair() const { return m_warrantyRepair; }
+    QString autofillSummary() const { return m_autofillSummary; }
+    QString passwordSharing() const { return m_passwordSharing; }
+    QString accessibilityShortcut() const {
+        return m_accessibilityShortcut;
+    }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -591,7 +639,9 @@ public:
     Q_INVOKABLE void resetNetwork();
     // Apply ~/Documents/vision-settings-export.txt (see header).
     Q_INVOKABLE void importSettings();
-    // Open the installed password vault manager for import/export.
+    // Open the chosen password manager (shared
+    // customize/autofill-manager): glass-passwords, or the
+    // installed system-keyring manager for import/export.
     Q_INVOKABLE void openPasswordManager();
     // key: colourFilters | zoomFocusTracking | zoomScrollGesture |
     // groupWindows | separateSpaces (kwinrc, see header).
@@ -726,6 +776,9 @@ private:
     bool m_airplayReceiver = false;
     QString m_airplayAllow;
     QString m_verificationCodes;
+    QString m_targetDiskMode, m_warrantyCheck, m_warrantyRepair;
+    QString m_autofillSummary, m_passwordSharing;
+    QString m_accessibilityShortcut;
     bool m_airplayRequirePin = false;
     // Rewrite the glass-airplay unit from the current
     // allow/PIN members; false + error text on write failure.
