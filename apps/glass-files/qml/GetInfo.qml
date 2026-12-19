@@ -37,6 +37,65 @@ GlassPanel {
             font.family: Theme.font; font.pixelSize: Theme.subhead
             wrapMode: Text.WrapAnywhere }
     }
+    // One Sharing & Permissions class: name + Finder access words,
+    // then Read/Write/Execute toggles (real chmod via the backend;
+    // disabled with the reason shown when not editable).
+    component PermRow: Column {
+        property string who: ""      // owner | group | everyone
+        property string cap: ""      // Owner | Group | Everyone
+        property string label: ""
+        width: parent ? parent.width : 232; spacing: 4
+        Row { width: parent.width; spacing: 8
+            Text { width: 74; text: parent.parent.label
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   horizontalAlignment: Text.AlignRight }
+            Text { width: parent.width - 82
+                   text: root.info["perm" + parent.parent.cap + "Label"] || "—"
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.subhead; elide: Text.ElideRight } }
+        Row { x: 82; spacing: 6
+            Repeater { model: [["read", qsTr("Read")],
+                               ["write", qsTr("Write")],
+                               ["execute", qsTr("Execute")]]
+                delegate: Rectangle { id: permChip
+                    required property var modelData
+                    readonly property bool on:
+                        root.info["perm" + permChip.parent.parent.cap
+                                  + permChip.modelData[0].charAt(0).toUpperCase()
+                                  + permChip.modelData[0].slice(1)] === true
+                    objectName: "localFocus"
+                    activeFocusOnTab: root.info.canEditPermissions === true
+                    Keys.onSpacePressed: permChip.toggle()
+                    Keys.onReturnPressed: permChip.toggle()
+                    function toggle() {
+                        if (root.info.canEditPermissions === true)
+                            root.model.setPermissionForRow(
+                                root.row, permChip.parent.parent.who,
+                                permChip.modelData[0], !permChip.on) }
+                    width: permText.implicitWidth + 18; height: 22
+                    radius: 11
+                    opacity: root.info.canEditPermissions === true ? 1 : 0.45
+                    color: permChip.on ? Theme.selection : Theme.capsule
+                    border.width: permChip.activeFocus ? 2 : 1
+                    border.color: permChip.activeFocus ? Theme.accent
+                                  : permChip.on ? Theme.accent
+                                                : Theme.hairline
+                    Text { id: permText; anchors.centerIn: parent
+                           text: permChip.modelData[1]
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.caption
+                           font.weight: permChip.on ? Font.DemiBold
+                                                    : Font.Normal }
+                    MouseArea { anchors.fill: parent
+                                enabled: root.info.canEditPermissions === true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: permChip.toggle() }
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.name: qsTr("%1 %2")
+                        .arg(permChip.parent.parent.label)
+                        .arg(permChip.modelData[1])
+                    Accessible.checked: permChip.on } } } }
     Flickable { anchors.fill: parent; clip: true
         contentHeight: col.implicitHeight + 28
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
@@ -76,6 +135,27 @@ GlassPanel {
                 value: root.info.defaultApp
                        ? String(root.info.defaultApp)
                        : qsTr("No default app") }
+            Rectangle { width: parent.width; height: 1; color: Theme.separator }
+            Text { text: qsTr("Sharing & Permissions"); color: Theme.muted
+                font.family: Theme.font; font.pixelSize: Theme.subhead
+                font.weight: Font.DemiBold }
+            MetaRow { label: qsTr("Owner")
+                      value: root.info.owner || "—" }
+            MetaRow { label: qsTr("Group")
+                      value: root.info.group || "—" }
+            MetaRow { label: qsTr("Mode")
+                      value: (root.info.permSymbolic || "—")
+                             + "  (" + (root.info.permMode || "—") + ")" }
+            PermRow { who: "owner"; cap: "Owner"; label: qsTr("Owner") }
+            PermRow { who: "group"; cap: "Group"; label: qsTr("Group") }
+            PermRow { who: "everyone"; cap: "Everyone"
+                      label: qsTr("Everyone") }
+            Text { visible: root.info.canEditPermissions !== true
+                            && (root.info.permEditWhy || "").length > 0
+                   width: parent.width; wrapMode: Text.Wrap
+                   text: root.info.permEditWhy || ""
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption }
             Rectangle { width: parent.width; height: 1; color: Theme.separator }
             Text { text: qsTr("Tags"); color: Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead
