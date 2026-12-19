@@ -548,7 +548,7 @@ Window {
                 damping: Theme.springDamping; epsilon: 0.1 } }
             Behavior on opacity { NumberAnimation {
                 duration: win.reduceMotion ? 0 : 280; easing.type: Easing.OutQuint } }
-            width: 292; radius: 23; color: win.panelGlass
+            width: 292; radius: Theme.radiusControlCard; color: win.panelGlass
             border.color: userNameInput.activeFocus ? Theme.focusRing : win.glassEdge
             border.width: userNameInput.activeFocus ? 1.5 : 1
             anchors.horizontalCenter: parent.horizontalCenter
@@ -580,7 +580,7 @@ Window {
                 damping: Theme.springDamping; epsilon: 0.1 } }
             Behavior on opacity { NumberAnimation {
                 duration: win.reduceMotion ? 0 : 280; easing.type: Easing.OutQuint } }
-            width: 292; radius: 23; color: win.panelGlass
+            width: 292; radius: Theme.radiusControlCard; color: win.panelGlass
             border.color: password.activeFocus ? Theme.focusRing : win.glassEdge
             border.width: password.activeFocus ? 1.5 : 1
             anchors.horizontalCenter: parent.horizontalCenter
@@ -743,7 +743,7 @@ Window {
                         font.weight: Font.Medium } } } }
         Rectangle { id: prototypeUnlock
             visible: !System.authAvailable && win.revealed
-            width: 292; height: 46; radius: 23; color: win.panelGlass
+            width: 292; height: 46; radius: Theme.radiusControlCard; color: win.panelGlass
             border.color: prototypeUnlock.activeFocus ? Theme.focusRing
                                                       : win.glassEdge
             border.width: prototypeUnlock.activeFocus ? 2 : 1
