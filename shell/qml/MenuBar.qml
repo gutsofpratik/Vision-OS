@@ -1223,6 +1223,43 @@ Window {
                        required property int index
                     width: menuCol.width
                     height: menuItem.modelData.sep ? 9 : 28
+                    // Menu rows for assistive tech (the titles and
+                    // status items already are; the rows were
+                    // mouse/keyboard only): name + checked/
+                    // submenu/detail/disabled state, press runs
+                    // the same activate() as click. Separators
+                    // stay role-less. No Tab stops -- the bar
+                    // takes keyboard only while a menu is open,
+                    // and arrows/type-ahead own it then.
+                    function activate() {
+                        if (menuItem.modelData.sep) return
+                        if (menuItem.modelData.submenu)
+                            win.openSubmenu(menuItem.modelData,
+                                            menuItem.index)
+                        else if (menuItem.modelData.enabled !== false)
+                            win.run(menuItem.modelData.action,
+                                    menuItem.modelData.dbusId) }
+                    Accessible.role: menuItem.modelData.sep
+                                     ? Accessible.NoRole
+                                     : Accessible.MenuItem
+                    Accessible.name: menuItem.modelData.label || ""
+                    Accessible.checkable:
+                        menuItem.modelData.checked !== undefined
+                    Accessible.checked:
+                        menuItem.modelData.checked === true
+                    Accessible.description: {
+                        var parts = []
+                        if (menuItem.modelData.enabled === false)
+                            parts.push(qsTr("Unavailable"))
+                        if (menuItem.modelData.submenu)
+                            parts.push(qsTr("Has submenu"))
+                        if (menuItem.modelData.detail)
+                            parts.push(menuItem.modelData.detail)
+                        if (win.highlight === menuItem.index
+                                && menuItem.modelData.enabled !== false)
+                            parts.push(qsTr("Highlighted"))
+                        return parts.join(", ") }
+                    Accessible.onPressAction: menuItem.activate()
                     Rectangle { anchors.centerIn: parent; width: parent.width - 16
                         height: 1; color: Theme.hairline
                         visible: menuItem.modelData.sep === true }
@@ -1273,13 +1310,7 @@ Window {
                                 win.hoverSubmenu(menuItem.modelData,
                                                  menuItem.index)
                             else win.hoverNoSubmenu() }
-                        onClicked: {
-                            if (menuItem.modelData.submenu)
-                                win.openSubmenu(menuItem.modelData,
-                                                menuItem.index)
-                            else if (menuItem.modelData.enabled !== false)
-                                win.run(menuItem.modelData.action,
-                                        menuItem.modelData.dbusId) } }
+                        onClicked: menuItem.activate() }
                 } }
         }
     }
@@ -1331,6 +1362,29 @@ Window {
                 Item { id: subItem; required property var modelData
                        required property int index
                     width: subCol.width; height: 28
+                    // Same Accessible treatment as the main menu
+                    // rows above; press and click share activate().
+                    function activate() {
+                        if (subItem.modelData.enabled !== false)
+                            win.run(subItem.modelData.action,
+                                    subItem.modelData.dbusId) }
+                    Accessible.role: Accessible.MenuItem
+                    Accessible.name: subItem.modelData.label || ""
+                    Accessible.checkable:
+                        subItem.modelData.checked !== undefined
+                    Accessible.checked:
+                        subItem.modelData.checked === true
+                    Accessible.description: {
+                        var parts = []
+                        if (subItem.modelData.enabled === false)
+                            parts.push(qsTr("Unavailable"))
+                        if (subItem.modelData.detail)
+                            parts.push(subItem.modelData.detail)
+                        if (win.subHighlight === subItem.index
+                                && subItem.modelData.enabled !== false)
+                            parts.push(qsTr("Highlighted"))
+                        return parts.join(", ") }
+                    Accessible.onPressAction: subItem.activate()
                     Text { anchors.left: parent.left; anchors.leftMargin: 8
                            anchors.verticalCenter: parent.verticalCenter
                            text: subItem.modelData.checked ? "✓" : ""
@@ -1351,9 +1405,7 @@ Window {
                                      win.subHighlight =
                             subItem.modelData.enabled === false
                             ? -1 : subItem.index }
-                        onClicked: if (subItem.modelData.enabled !== false)
-                            win.run(subItem.modelData.action,
-                                    subItem.modelData.dbusId) } } }
+                        onClicked: subItem.activate() } } }
         }
     }
 }
