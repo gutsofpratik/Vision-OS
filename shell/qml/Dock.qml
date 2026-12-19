@@ -504,6 +504,7 @@ Window {
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         Behavior on height { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+        GlassEdge { anchors.fill: parent; radius: parent.radius; strong: true }
         Text { id: tipText; anchors.centerIn: parent; text: win.hoverLabel
                color: Theme.text; font.family: Theme.font
                font.pixelSize: win.hoverLarge ? 28 : Theme.callout
@@ -547,7 +548,7 @@ Window {
         // applyPlateAnchors()/onIconSizeChanged keep it exact
         // on side edges (see there for why it is imperative).
         height: win.iconSize + 18
-        radius: 20; color: Theme.stylePlate
+        radius: Theme.radiusDock; color: Theme.stylePlate
         HoverHandler { id: plateHover
             // Plate coords along the plate, same space as
             // cellCentre()/stackCentre(): adding the plate offset
