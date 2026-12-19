@@ -217,6 +217,36 @@ Window {
                             grid.currentIndex = cell.index
                             win.launchEntry(cell.modelData)
                         }
+                        // Dwell control (Theme, live): resting the
+                        // pointer on a cell launches it after the
+                        // same 1.2 s pause as Dock/PillButton/Search
+                        // chips; moving >8px restarts, leaving
+                        // cancels, once per entry. The win.open
+                        // guard stops a pause that outlives the
+                        // launcher (hiding may not deliver onExited)
+                        // from launching into a closed overlay.
+                        property real dwellProgress: 0
+                        property bool dwellDone: false
+                        property real dwellX: 0
+                        property real dwellY: 0
+                        NumberAnimation { id: cellDwellAnim
+                            target: cell; property: "dwellProgress"
+                            from: 0; to: 1; duration: 1200
+                            onFinished: { cell.dwellDone = true
+                                if (Theme.dwellControl && win.open) {
+                                    grid.currentIndex = cell.index
+                                    win.launchEntry(cell.modelData)
+                                } } }
+                        function dwellStart(x, y) {
+                            cell.dwellX = x; cell.dwellY = y
+                            if (Theme.dwellControl && !cell.dwellDone)
+                                cellDwellAnim.restart()
+                        }
+                        function dwellCancel() {
+                            cellDwellAnim.stop()
+                            cell.dwellProgress = 0
+                            cell.dwellDone = false
+                        }
                         property real entered: win.primed ? 1 : 0
                         opacity: entered
                         transform: Translate { y: (1 - cell.entered) * 14 }
@@ -264,9 +294,28 @@ Window {
                                    width: 108
                                    horizontalAlignment: Text.AlignHCenter
                                    elide: Text.ElideRight } }
+                        // Dwell pause filling along the cell foot,
+                        // inside the selection plate's width.
+                        Rectangle { height: 2; radius: 1
+                            color: Theme.accent
+                            anchors.left: parent.left
+                            anchors.leftMargin: 14
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 6
+                            width: (parent.width - 28)
+                                   * cell.dwellProgress
+                            visible: cell.dwellProgress > 0
+                                     && !cell.dwellDone }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
-                            onEntered: grid.currentIndex = cell.index
+                            onEntered: { grid.currentIndex = cell.index
+                                         cell.dwellStart(mouseX, mouseY) }
+                            onExited: cell.dwellCancel()
+                            onPositionChanged: mouse => {
+                                if (Math.abs(mouse.x - cell.dwellX) > 8
+                                        || Math.abs(mouse.y
+                                                    - cell.dwellY) > 8)
+                                    cell.dwellStart(mouse.x, mouse.y) }
                             onClicked: win.launchEntry(cell.modelData) } }
                 }
                 GlassScrollBar { target: grid
