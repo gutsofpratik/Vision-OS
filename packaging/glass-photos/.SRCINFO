@@ -1,7 +1,7 @@
-pkgbase = glass-photos
+pkgbase = 
 	pkgdesc = Vision OS Photos: Your pictures, in one quiet library
 	pkgver = 0.1.0
-	pkgrel = 2
+	pkgrel = 9
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -10,5 +10,11 @@ pkgbase = glass-photos
 	depends = glass-ui
 	depends = qt6-base
 	depends = qt6-declarative
+	depends = tesseract
+	depends = tesseract-data-eng
+	optdepends = tesseract-data-hin: Hindi Live Text OCR
+	optdepends = tesseract-data-mar: Marathi Live Text OCR
+	optdepends = speech-dispatcher: audio descriptions spoken output
+	optdepends = espeak-ng: audio descriptions fallback voice
 
-pkgname = glass-photos
+pkgname = 
