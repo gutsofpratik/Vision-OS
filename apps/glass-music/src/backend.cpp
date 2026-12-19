@@ -141,7 +141,8 @@ void MusicBackend::rescan() {
     m_tracks.clear();
     QSet<QString> scanned;
     QStringList exts{QStringLiteral("*.mp3"), QStringLiteral("*.flac"),
-        QStringLiteral("*.ogg"), QStringLiteral("*.opus"), QStringLiteral("*.m4a"),
+        QStringLiteral("*.ogg"), QStringLiteral("*.oga"), QStringLiteral("*.opus"),
+        QStringLiteral("*.spx"), QStringLiteral("*.m4a"),
         QStringLiteral("*.wav"), QStringLiteral("*.aac")};
     QDirIterator it(musicDir(), exts, QDir::Files,
                     QDirIterator::Subdirectories);
