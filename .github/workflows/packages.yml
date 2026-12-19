@@ -36,6 +36,7 @@ jobs:
           VER="0.1.0.${{ github.run_number }}.${{ github.run_attempt }}"
           sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" packaging/*/PKGBUILD
           echo "version=$VER"
+          grep -q "^pkgver=$VER" packaging/glass-ui/PKGBUILD || { echo "::error::pkgver sed did not apply"; exit 1; }
           # glass-ui first + install it: every app find_package(GlassUI)
           # Shipped set only: 20 apps + shell/ui/effect/icon/apps/installer.
           # Eliminated apps stay archived in tree, never published.
