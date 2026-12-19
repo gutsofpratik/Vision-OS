@@ -55,12 +55,8 @@ bool pathUnsafe(const QString& raw) {
 // the link itself sits in — above the destination root. A target
 // like "../a.txt" from "sub/up" stays inside and is fine for tar;
 // the same target from a top-level link escapes. Hard-link targets
-// are archive-root-relative instead of link-folder-relative, and
-// 7z symbolic links are checked root-relative too (rootRelative):
-// 7z itself drops a link whose target lexically leaves its own
-// folder ("Dangerous symbolic link path was ignored", exit 2,
-// other files already written), so the probe refuses those up
-// front instead of green-lighting a partial extract.
+// are archive-root-relative instead of link-folder-relative
+// (rootRelative).
 bool linkTargetUnsafe(const QString& name, const QString& target,
                       bool rootRelative) {
     if (target.isEmpty()) return true;
@@ -90,6 +86,33 @@ bool linkTargetUnsafe(const QString& name, const QString& target,
     }
     return !apply(target.split(
         QRegularExpression(QStringLiteral("[/\\\\]"))));
+}
+// 7z applies a second, purely lexical rule to symbolic-link
+// targets on top of the containment check above: it drops the
+// link ("Dangerous symbolic link path was ignored", exit 2,
+// other files already written) unless the target's own component
+// depth — normal components minus ".." components, "." and empty
+// components ignored — is positive. Measured against 7z 23.01:
+// "../sub/file.txt" from "a/b/link" (depth 1) and
+// "../../x/y/z.txt" from "a/b/c/link" (depth 1) extract, while
+// "../a.txt" from "sub/up", "../x/../y.txt", "x/.." and "." (all
+// depth 0) are dropped even though they resolve inside the
+// destination. The probe mirrors the rule so those archives are
+// refused up front instead of green-lighting a partial extract,
+// and links 7z would accept are no longer refused for merely
+// starting with "..".
+bool sevenZipLinkDepthRefused(const QString& target) {
+    int depth = 0;
+    for (const QString& part : target.split(
+             QRegularExpression(QStringLiteral("[/\\\\]")))) {
+        if (part.isEmpty() || part == QStringLiteral(".")) continue;
+        depth += part == QStringLiteral("..") ? -1 : 1;
+    }
+    return depth <= 0;
+}
+bool sevenZipLinkUnsafe(const QString& name, const QString& target) {
+    return linkTargetUnsafe(name, target, false)
+        || sevenZipLinkDepthRefused(target);
 }
 // 7z Attributes for a symbolic link carry a Unix mode token
 // ("A lrwxrwxrwx", or bare "lrwxrwxrwx" on some builds).
@@ -576,13 +599,17 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
                       bool linkTargetKnown = true,
                       bool hardLink = false) {
         if (name.isEmpty()) return;
-        const bool rootRelative = hardLink
-            || format == QStringLiteral("7z");
+        const bool rootRelative = hardLink;
+        const bool sevenZipLink = link && !hardLink
+            && format == QStringLiteral("7z");
         bool bad = pathUnsafe(name)
             || type == QLatin1Char('c') || type == QLatin1Char('b')
             || type == QLatin1Char('p')
             || (link && linkTargetKnown
-                && linkTargetUnsafe(name, linkTarget, rootRelative));
+                && (sevenZipLink
+                        ? sevenZipLinkUnsafe(name, linkTarget)
+                        : linkTargetUnsafe(name, linkTarget,
+                                           rootRelative)));
         if (bad) ++unsafe;
         if (!folder) totalBytes += size;
         names << name;
@@ -596,6 +623,7 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             {QStringLiteral("link"), link},
             {QStringLiteral("hardLink"), hardLink},
             {QStringLiteral("linkRootRelative"), rootRelative},
+            {QStringLiteral("sevenZipLink"), sevenZipLink},
             {QStringLiteral("linkTarget"), linkTarget},
             {QStringLiteral("encrypted"), encrypted},
             {QStringLiteral("unsafe"), bad}};
@@ -702,11 +730,9 @@ QString ArchiveBackend::unsafeReason(const QVariantList& rows) const {
                         row.value(QStringLiteral("hardLink")).toBool()))
                     return QStringLiteral("symbolic link '%1' points outside the destination ('%2')")
                         .arg(name, target);
-                if (linkTargetUnsafe(
-                        name, target,
-                        row.value(QStringLiteral("linkRootRelative"))
-                            .toBool()))
-                    return QStringLiteral("symbolic link '%1' target '%2' leaves its own folder with '..', which 7z refuses to extract")
+                if (row.value(QStringLiteral("sevenZipLink")).toBool()
+                        && sevenZipLinkDepthRefused(target))
+                    return QStringLiteral("symbolic link '%1' target '%2' is a path 7z refuses to extract")
                         .arg(name, target);
             }
             return QStringLiteral("archive contains unsafe path '%1'").arg(name);
@@ -1139,7 +1165,9 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
             row[QStringLiteral("linkTarget")] = target;
             row[QStringLiteral("unsafe")] =
                 pathUnsafe(name)
-                || linkTargetUnsafe(name, target, true);
+                || (row.value(QStringLiteral("hardLink")).toBool()
+                        ? linkTargetUnsafe(name, target, true)
+                        : sevenZipLinkUnsafe(name, target));
             m_probeRows[i] = row;
             break;
         }
