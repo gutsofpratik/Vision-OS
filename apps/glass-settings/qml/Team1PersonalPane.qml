@@ -2122,11 +2122,21 @@ Flickable {
                                         border.width: gthumb.selected ? 2 : 1
                                         border.color: gthumb.selected
                                             ? Theme.accent : Theme.hairline
+                                        // Preview the milky rule
+                                        // (Pratik Dec 19): Clear =
+                                        // light whisper / dark
+                                        // translucent; Tinted =
+                                        // milky white ONLY in
+                                        // light, dark tint in dark.
                                         Rectangle { anchors.fill: parent
                                             color: gthumb.modelData.value
                                                    === "clear"
-                                                   ? Qt.rgba(0.5,0.5,0.5,0.06) // Clear truly clear
-                                                   : Theme.dark ? Qt.rgba(0.10,0.11,0.12,0.55) : Qt.rgba(1,1,1,0.55) } // milky only light+TINTED
+                                                   ? (Theme.dark
+                                                      ? Qt.rgba(0.07,0.08,0.10,0.30)
+                                                      : Qt.rgba(1,1,1,0.18))
+                                                   : (Theme.dark
+                                                      ? Qt.rgba(0.07,0.08,0.10,0.72)
+                                                      : Qt.rgba(1,1,1,0.78)) }
                                         Rectangle { x: 10; y: 10; width: 40
                                             height: 8; radius: 4
                                             color: Qt.rgba(1,1,1,0.85) }

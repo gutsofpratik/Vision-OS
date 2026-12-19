@@ -134,16 +134,15 @@ Window {
     // Increase Contrast solidifies like Reduce Transparency
     // (was RT-only: lock capsules stayed Clear under IC while
     // every other surface went solid).
-    readonly property real _tint:
-        Math.max(0, Math.min(1, (Theme.glassAlpha - 0.2) / 0.58))
+    // Milky rule (Pratik Dec 19): light Clear = white whisper
+    // 0.30, light Tinted = milky white 0.82; dark Clear =
+    // DARK translucent 0.34, dark Tinted = dark tint 0.76 --
+    // never a white veil in Dark. RT/IC solid per mode.
     readonly property color panelGlass:
         reduceTransparency || Theme.increaseContrast
         ? (light ? Qt.rgba(1,1,1,0.94) : Qt.rgba(0.13,0.13,0.13,0.96))
-        // Clear truly clear both modes; milky white only
-        // light+TINTED, dark+TINTED is a dark tint
-        // (Pratik Dec 19). _tint: 0 Clear, 1 Tinted preset.
-        : light ? Qt.rgba(1,1,1,0.08 + _tint * 0.42)
-                : Qt.rgba(0.10,0.11,0.12,0.08 + _tint * 0.42)
+        : light ? Qt.rgba(1,1,1,0.30 + 0.52 * Theme.tintT)
+                : Qt.rgba(0.08,0.09,0.11,0.34 + 0.42 * Theme.tintT)
     readonly property color glassEdge: Theme.increaseContrast
         ? (light ? Qt.rgba(0,0,0,0.45) : Qt.rgba(1,1,1,0.55))
         : light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)

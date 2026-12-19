@@ -1589,14 +1589,13 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                     ? m_cornerRadiusPx
                                     : cornerRadiusFor(kind))
             * float(geoScale);
-        // Clear material: neutral white veil, wallpaper supplies
-        // the colour. Only the firmed/solid legibility surfaces
-        // (Increase Contrast / Reduce Transparency) take an
-        // appearance colour -- dark grey in dark mode, white in
-        // light (glassparams tintColourFor). The old gate also
-        // required legacy DarkTint, which the profile ships off
-        // for Clear, so RT in dark mode composited solid white
-        // behind the pills.
+        // Milky rule (Pratik Dec 19): veil colour follows
+        // appearance at every setting (glassparams
+        // tintColourFor) -- dark veil in Dark (Clear dark
+        // translucent, Tinted dark tint, RT/IC dark solid),
+        // white only in Light (Clear whisper, Tinted milky).
+        // The old white-in-both veil read as a milky slab in
+        // Dark over bright wallpaper.
         const TintColour tc = tintColourFor(m_overrides, darkAppearance);
         const QVector4D tintColor(tc.r, tc.g, tc.b, tint);
         shader->setUniform(

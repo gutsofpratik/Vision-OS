@@ -291,8 +291,9 @@ public:
     // effect too, not just the QML veil: Settings writes the shared
     // store, shell mirrors it into kwinrc [Effect-glass] and asks
     // KWin to reconfigure. Writes only on change (applyShared runs
-    // on every shared-store poke); DarkTint stays off -- Clear
-    // material is neutral, colour is the wallpaper.
+    // on every shared-store poke); DarkTint stays off (legacy,
+    // ignored by the effect) -- veil colour follows appearance
+    // via DarkAppearance (milky rule: white only light+Tinted).
     Q_INVOKABLE void syncGlassEffect(double glassAlpha,
                                      bool reduceTransparency,
                                      bool increaseContrast,

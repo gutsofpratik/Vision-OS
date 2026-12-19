@@ -29,21 +29,22 @@ QtObject {
     // stayed sane -- shell and apps disagreed on the material.
     readonly property real _ga: isFinite(glassAlpha)
         ? Math.max(0, Math.min(1, glassAlpha)) : 0.2
-    readonly property real _ga18: _ga * 0.18
-    readonly property real _ga20: _ga * 0.20
-    readonly property real _ga22: _ga * 0.22
-    readonly property real _ga26: _ga * 0.26
-    readonly property real _ga30: _ga * 0.30
-    readonly property real _ga40: _ga * 0.40
-    // Clear<->Tinted position: 0 at the Clear default
-    // (glassAlpha 0.2), 1 at the Tinted preset (0.78).
-    // Pratik Dec 19: safed milky sirf light mode me Tinted
-    // me hoga -- Clear is truly clear (wallpaper carries
-    // the surface) in BOTH modes; Tinted firms to milky
-    // white in Light and to a DARK tint in Dark, never
-    // white in Dark.
-    readonly property real _tint:
-        Math.max(0, Math.min(1, (_ga - 0.2) / 0.58))
+    // Milky rule (Pratik Dec 19: "safed milky sirf white mode
+    // me tinted mode me hoga"): milky WHITE exists ONLY in
+    // light mode with the Tinted setting on. Clear (default,
+    // glassAlpha 0.2) is truly clear in BOTH modes -- light
+    // clear = low white whisper, dark clear = DARK translucent
+    // (never a white/pale veil, never an opaque slab); the
+    // wallpaper carries the colour. Dark + Tinted firms to a
+    // DARK tint, not white. tintT is the Clear(0.2)->Tinted
+    // (0.78) interpolation every veil token below shares, so
+    // the slider moves Clear->Tinted continuously and the
+    // milky endpoint is reachable only via light + Tinted.
+    // Reduce Transparency / Increase Contrast (_solid) stay
+    // solid in both modes, untouched by this rule.
+    readonly property real tintT: Math.max(0, Math.min(1,
+        (_ga - 0.2) / 0.58))
+    readonly property bool tintedGlass: _ga >= 0.5
     property bool differentiateWithoutColour: false
     property bool reduceFlashing: false
     // Settings > Appearance (shared customize/*): icon/widget
@@ -128,10 +129,9 @@ QtObject {
           ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
         : iconWidgetStyle === "Dark" ? Qt.rgba(0.09, 0.09, 0.09, 0.92)
         : iconWidgetStyle === "Clear"
-          // Clear = chrome token below: wallpaper colour
-          // carries the plate in both modes, never a white
-          // veil slab (Pratik Dec 19: Dock read tinted/milky
-          // white in Dark at white 0.44).
+          // Clear = chrome token below (milky rule): light
+          // clear is a white whisper, dark clear is dark
+          // translucent; milky white only light + Tinted.
           ? chrome
         : iconWidgetStyle === "Tinted"
           ? Qt.tint(chrome, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
@@ -144,31 +144,31 @@ QtObject {
     // previously only LockScreen honoured the flag and the Dock /
     // MenuBar / panels stayed translucent. Cards flip to a tint step
     // (a white card on opaque white glass would vanish).
-    // CLEAR material (video study Dec 19, reports 08/27/28 +
-    // cross-A R3): the veil is counted ONCE, at the per-class
-    // TOTAL, in QML -- the compositor tint is ~0.02-0.03 and
-    // the sheen is quartered, so nothing stacks into Tinted
-    // milk. Clear is a THICK FROST (heavy interior blur in the
-    // effect), not a thin film: hue bleeds through as saturated
-    // pastel under black ink (light) / white ink (dark).
-    // Per-class totals at Clear (glassAlpha 0.2):
-    //   text plates (glass/plateGlass) 0.70, Dock (chrome/
-    //   dockGlass) ~0.20 Clear (wallpaper carries it),
-    //   menus/banners/tooltips (glassStrong/
-    //   menuGlass) 0.85, CC dark veil (ccGlass) 0.44 dark over
-    //   wallpaper with white ink even in light mode, inner
-    //   card step +0.09 over its plate. Round 2 split: text
-    //   plates/menus/Search/Launcher darken neutral CHARCOAL
-    //   in Dark at the same totals, but Clear chrome (Dock/
-    //   CC/menu bar) does NOT darken -- light veil + dark
-    //   ink (chrome) / same veil + white ink (CC) both modes;
-    //   colour bleeds through the remaining alpha + blur.
-    // glassAlpha slider moves Clear -> Tinted (firmer veil).
+    // CLEAR material + milky rule (Pratik Dec 19): the veil
+    // is counted ONCE, at the per-class TOTAL, in QML -- the
+    // compositor tint is ~0.02-0.03 and the sheen is
+    // quartered, so nothing stacks into milk. Clear is a
+    // THICK FROST (heavy interior blur in the effect), not a
+    // thin film, but the VEIL itself is low at Clear in both
+    // modes so wallpaper colour/detail carries the surface:
+    //   light Clear: white whisper (Dock 0.18, plate 0.34,
+    //     menu/search 0.46, CC 0.30) -- light clear, NOT
+    //     milky (the old 0.70 plate / 0.85 menu white WAS
+    //     the milky slab Pratik rejected).
+    //   dark Clear: DARK translucent at the same classes
+    //     (Dock 0.30, plate 0.36, menu/search 0.48, CC
+    //     0.36) -- never white/pale, never opaque.
+    //   light + Tinted (tintT -> 1): milky white firms up
+    //     (Dock 0.78, plate 0.78, menu/search 0.88, CC
+    //     0.82) -- the ONLY milky-white state.
+    //   dark + Tinted: the same totals in DARK tint.
+    // glassAlpha slider interpolates Clear -> Tinted via
+    // tintT; _solid (RT/IC) stays solid either way.
     readonly property color glassBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.11, 0.11, 0.11, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.36 + _tint * 0.36)
-                : Qt.rgba(0.10, 0.10, 0.11, 0.36 + _tint * 0.36)
+        : light ? Qt.rgba(1, 1, 1, 0.34 + 0.44 * tintT)
+                : Qt.rgba(0.10, 0.11, 0.12, 0.36 + 0.40 * tintT)
     // Wallpaper-average tint capped at 0.06 (was 0.15): video
     // colour is LOCAL (gradient across the plate), never a
     // uniform average wash -- 0.15 turned Clear into
@@ -180,45 +180,40 @@ QtObject {
     readonly property color glassStrong:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.11, 0.11, 0.11, 0.99))
-        : light ? Qt.rgba(0.97, 0.97, 0.98, 0.52 + _tint * 0.36)
-                : Qt.rgba(0.13, 0.13, 0.14, 0.52 + _tint * 0.36)
+        : light ? Qt.rgba(0.97, 0.97, 0.98, 0.46 + 0.42 * tintT)
+                : Qt.rgba(0.11, 0.12, 0.13, 0.48 + 0.36 * tintT)
     readonly property color chromeBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
-        // Clear chrome (Dock): truly clear, wallpaper
-        // carries the plate in both modes (neutral whisper
-        // 0.06, no white veil). Tinted: Light firms to
-        // milky white, Dark firms to a dark tint -- safed
-        // milky sirf light+TINTED (Pratik Dec 19); the old
-        // dark light-rgb veil read tinted/milky in the VM
-        // photo even at Clear.
-        : light ? Qt.rgba(1, 1, 1, 0.06 + _tint * 0.49)
-                : Qt.rgba(0.55 - _tint * 0.45,
-                          0.55 - _tint * 0.45,
-                          0.58 - _tint * 0.46,
-                          0.06 + _tint * 0.49)
+        // Dock chrome, milky rule: light Clear white whisper
+        // 0.18, light Tinted milky white 0.78; dark Clear
+        // DARK translucent 0.30 (the old pale-blue 0.82/0.86/
+        // 0.92 veil still read white-ish/milky over bright
+        // wallpaper -- Pratik Dec 19 "photo Dock is tinted
+        // not clear"), dark Tinted dark tint 0.72.
+        : light ? Qt.rgba(1, 1, 1, 0.18 + 0.60 * tintT)
+                : Qt.rgba(0.07, 0.08, 0.10, 0.30 + 0.42 * tintT)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.06))
         : chromeBase
-    // Cards are ONE small step over their plate (inner step
-    // +0.08-0.12 effective, cross-A R3), not a second full
-    // veil: light alpha 0.30 over the 0.70 plate lands at
-    // 0.79 effective; dark white 0.08 lifts the charcoal
-    // plate one step. Panel-less pieces (CC pills, banners)
-    // must NOT use card alone -- ccGlass/bannerGlass are
-    // their single-count totals.
+    // Cards are ONE small step over their plate, not a second
+    // full veil: light card white 0.12 over the 0.34 Clear
+    // plate lands ~0.42 effective (the old 0.30 card stacked
+    // to ~0.79 -- milky even at Clear); at Tinted the plate
+    // is already milky so the step can firm. Dark white lift
+    // 0.07 over the dark plate, same one-step grammar.
     // Increase Contrast flattens cards like Reduce Transparency:
     // glass goes solid under it, so a translucent white card would
     // vanish on the solid light panel (was RT-only).
     readonly property color card: light
         ? (_solid ? Qt.rgba(0, 0, 0, 0.05)
-                  : Qt.rgba(1, 1, 1, 0.12 + _tint * 0.20))
-        : Qt.rgba(1, 1, 1, _solid ? 0.10 : 0.04 + _ga20)
+                  : Qt.rgba(1, 1, 1, 0.12 + 0.15 * tintT))
+        : Qt.rgba(1, 1, 1, _solid ? 0.10 : 0.07 + 0.03 * tintT)
     readonly property color cardHover: light
         ? (_solid ? Qt.rgba(0, 0, 0, 0.09)
-                  : Qt.rgba(1, 1, 1, 0.22 + _tint * 0.26))
-        : Qt.rgba(1, 1, 1, _solid ? 0.16 : 0.10 + _ga30)
+                  : Qt.rgba(1, 1, 1, 0.22 + 0.18 * tintT))
+        : Qt.rgba(1, 1, 1, _solid ? 0.16 : 0.13 + 0.05 * tintT)
     // ---- Per-class material totals (single-count veil) ----
     // Consumers adopt these names; glass/glassStrong/chrome
     // above already carry the same totals for legacy callers.
@@ -228,9 +223,9 @@ QtObject {
     readonly property color bannerGlass: glassStrong
     readonly property color tooltipGlass: glassStrong
     readonly property color menuInk: text
-    // Search/Launcher/sheets/popovers DO darken charcoal in
-    // Dark (round 2 A2: Spotlight pill + Launcher panel dark-
-    // tinted, wallpaper bleeding through) -- glassStrong total.
+    // Search/Launcher/sheets/popovers follow the milky rule
+    // via glassStrong/glass: dark translucent at Clear, dark
+    // tint at Tinted; milky white only light + Tinted.
     readonly property color searchGlass: glassStrong
     readonly property color launcherGlass: glass
     // Ink on the Clear chrome plate (Dock): plate is now
@@ -243,29 +238,41 @@ QtObject {
     readonly property color chromeHairline:
         iconWidgetStyle === "Dark" || !light
         ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(0, 0, 0, 0.30)
-    // Control Centre is panel-less over arbitrary wallpaper, so
-    // it controls its own luminance: DARK veil + white ink in
-    // BOTH modes (video 01:30/26:43; cross-A R2). On-state is
-    // a white disc with dark glyph; blue is connectivity only
-    // (consumer grammar). Off discs stay translucent dark
-    // glass with a rim, never solid grey.
-    // Round 2 A2: CC in Dark is visually the SAME clear glass
-    // as in Light (2:33 vs 3:05) -- one veil, both modes.
+    // Control Centre follows appearance + the milky rule
+    // (Pratik Dec 19), like mac: light Clear = light clear
+    // veil + dark ink, light Tinted = milky white + dark
+    // ink, dark Clear = dark translucent + white ink, dark
+    // Tinted = dark tint + white ink. (Was a dark veil +
+    // white ink in BOTH modes -- iOS grammar, and the light
+    // desktop read as dark slabs on light wallpaper.)
+    // On-state disc inverts with mode (white disc/dark glyph
+    // in Dark, dark disc/white glyph in Light); blue stays
+    // connectivity only (consumer grammar). Off discs are
+    // one step over the CC veil, never solid grey. _solid
+    // (RT/IC) keeps the solid plate per mode.
     readonly property color ccGlass: _solid
-        ? Qt.rgba(0.16, 0.16, 0.17, 0.97)
-        : Qt.rgba(0.10, 0.11, 0.14, 0.20 + _tint * 0.28)
+        ? (light ? Qt.rgba(0.96, 0.96, 0.97, 0.97)
+                 : Qt.rgba(0.16, 0.16, 0.17, 0.97))
+        : light ? Qt.rgba(1, 1, 1, 0.30 + 0.52 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.36 + 0.42 * tintT)
     readonly property color ccGlassHover: _solid
-        ? Qt.rgba(0.20, 0.20, 0.21, 0.97)
-        : Qt.rgba(0.10, 0.11, 0.14, 0.28 + _tint * 0.28)
-    readonly property color ccInk: "white"
-    readonly property color ccMuted: Qt.rgba(1, 1, 1, 0.72)
+        ? (light ? Qt.rgba(0.92, 0.92, 0.93, 0.97)
+                 : Qt.rgba(0.20, 0.20, 0.21, 0.97))
+        : light ? Qt.rgba(1, 1, 1, 0.42 + 0.46 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.46 + 0.38 * tintT)
+    readonly property color ccInk: light ? "#1d1d1f" : "white"
+    readonly property color ccMuted: light
+        ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(1, 1, 1, 0.72)
     readonly property color ccOffDisc: _solid
-        ? Qt.rgba(0.22, 0.22, 0.23, 0.97)
-        : Qt.rgba(0.10, 0.11, 0.14, 0.26)
-    readonly property color ccOnDisc: "white"
-    readonly property color ccOnInk: "#1c1c20"
-    readonly property color ccSliderFill: "white"
-    readonly property color ccSliderTrack: Qt.rgba(1, 1, 1, 0.28)
+        ? (light ? Qt.rgba(0.88, 0.88, 0.89, 0.97)
+                 : Qt.rgba(0.22, 0.22, 0.23, 0.97))
+        : light ? Qt.rgba(1, 1, 1, 0.22 + 0.30 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.28 + 0.30 * tintT)
+    readonly property color ccOnDisc: light ? "#1c1c20" : "white"
+    readonly property color ccOnInk: light ? "white" : "#1c1c20"
+    readonly property color ccSliderFill: light ? "#1c1c20" : "white"
+    readonly property color ccSliderTrack: light
+        ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(1, 1, 1, 0.28)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))
         // Light 0.22: panel edge must survive lavender/yellow

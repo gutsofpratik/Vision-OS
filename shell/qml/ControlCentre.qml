@@ -174,16 +174,18 @@ Window {
         width: 24; height: 24
     }
 
-    // CC glass finish: the pills float on wallpaper over a DARK
-    // veil in both modes, so GlassEdge's mode-keyed tokens
-    // under-light them in Dark (cardSheen 0.02) and the flat
-    // ccGlass fill read as matte grey. This overlay is
-    // mode-independent and calibrated for the dark veil:
-    // top sheen falling to a bottom shade, a 1px inner rim,
-    // a specular top arc fading before the corners, and a
+    // CC glass finish (milky rule, Pratik Dec 19): pills
+    // float on wallpaper over the mode veil -- light clear /
+    // light-tinted milky in Light, dark translucent / dark
+    // tint in Dark (Theme.ccGlass). The finish follows the
+    // veil: white sheen/specular arcs are edge light in both
+    // modes, but the inner rim + bottom shade flip ink in
+    // Light (a white rim on milky/light-clear glass vanished,
+    // and the old dark-calibrated 0.17 bottom shade read as
+    // a grey band). Top sheen falling to a bottom shade, 1px
+    // inner rim, specular top arc fading before the corners,
     // bottom shade line -- light from above, never a closed
-    // bright ring (Tahoe clear glass). Fill the parent;
-    // radius mirrors it. Flat under Reduce Transparency.
+    // bright ring. Flat under Reduce Transparency.
     component CcGlass: Item {
         id: ccg
         property int radius: 21
@@ -195,18 +197,22 @@ Window {
                     radius: Math.max(0, ccg.radius - 1)
                     gradient: Gradient {
                         GradientStop { position: 0.0
-                            color: Qt.rgba(1, 1, 1, 0.15 * ccg.strength) }
+                            color: Qt.rgba(1, 1, 1, (Theme.light ? 0.10 : 0.15)
+                                           * ccg.strength) }
                         GradientStop { position: 0.38
                             color: Qt.rgba(1, 1, 1, 0.035 * ccg.strength) }
                         GradientStop { position: 0.65
                             color: "transparent" }
                         GradientStop { position: 1.0
-                            color: Qt.rgba(0, 0, 0, 0.17 * ccg.strength) } } }
+                            color: Qt.rgba(0, 0, 0, (Theme.light ? 0.06 : 0.17)
+                                           * ccg.strength) } } }
                 Rectangle { x: 1; y: 1
                     width: parent.width - 2; height: parent.height - 2
                     radius: Math.max(0, ccg.radius - 1)
                     color: "transparent"; border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.20 * ccg.strength) }
+                    border.color: Theme.light
+                        ? Qt.rgba(0, 0, 0, 0.14 * ccg.strength)
+                        : Qt.rgba(1, 1, 1, 0.20 * ccg.strength) }
                 Rectangle { height: 1; y: 1
                     x: Math.max(6, Math.min(26, ccg.radius * 0.55))
                     width: Math.max(0, parent.width - 2 * x)
@@ -223,9 +229,11 @@ Window {
                     gradient: Gradient { orientation: Gradient.Horizontal
                         GradientStop { position: 0.0; color: "transparent" }
                         GradientStop { position: 0.25
-                            color: Qt.rgba(0, 0, 0, 0.30 * ccg.strength) }
+                            color: Qt.rgba(0, 0, 0, (Theme.light ? 0.14 : 0.30)
+                                       * ccg.strength) }
                         GradientStop { position: 0.75
-                            color: Qt.rgba(0, 0, 0, 0.30 * ccg.strength) }
+                            color: Qt.rgba(0, 0, 0, (Theme.light ? 0.14 : 0.30)
+                                       * ccg.strength) }
                         GradientStop { position: 1.0; color: "transparent" } } }
         }
     }
@@ -348,13 +356,16 @@ Window {
         signal clicked()
         signal held()
         width: 60; height: 60; radius: width / 2
-        // Press/hover = full white inversion (video 01:15/01:30),
-        // not a wash; ON keeps its blue/white-disc fill.
+        // Press/hover = full inversion to the on-disc colour
+        // (white in Dark, dark in Light -- milky rule), not a
+        // wash; ON keeps its blue / on-disc fill.
         color: circ.on && circ.available
-               ? (circ.whiteDisc ? "white" : Theme.accent)
+               ? (circ.whiteDisc ? Theme.ccOnDisc : Theme.accent)
                : circArea.containsMouse && !win.editing
-                 ? "white" : Theme.ccGlass
-        border.color: circ.activeFocus ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
+                 ? Theme.ccOnDisc : Theme.ccGlass
+        border.color: circ.activeFocus ? Theme.focusRing
+                      : Theme.light ? Qt.rgba(0,0,0,0.16)
+                                    : Qt.rgba(1,1,1,0.18)
         border.width: circ.activeFocus ? 1 : 1
         // Unavailable stays clearly legible white-on-grey
         // (macOS), not half-faded: state reads from the disc.
@@ -421,9 +432,9 @@ Window {
             circ.dwellDone = false
         }
         property color glyphColor: circ.on && circ.available
-            ? (circ.whiteDisc ? "#1c1c20" : "white")
+            ? (circ.whiteDisc ? Theme.ccOnInk : "white")
             : circArea.containsMouse && !win.editing
-              ? "#1c1c20"
+              ? Theme.ccOnInk
               : Theme.ccInk
         // Glass finish over the veil / blue disc; the white
         // hover + white-disc fills are already lit, skip them.
@@ -574,10 +585,12 @@ Window {
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             color: tile.on && tile.available
-                   ? (tile.whiteDisc ? "white" : Theme.accent)
+                   ? (tile.whiteDisc ? Theme.ccOnDisc : Theme.accent)
                    : tile.bareDisc ? "transparent" : Theme.ccOffDisc
             border.color: tile.bareDisc && !tile.on ? "transparent"
-                          : Qt.rgba(1,1,1,0.18); border.width: 1
+                          : Theme.light ? Qt.rgba(0,0,0,0.16)
+                                        : Qt.rgba(1,1,1,0.18)
+            border.width: 1
             scale: tile.on && tile.available ? 1.0 : 0.92
             Behavior on scale { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
@@ -594,13 +607,13 @@ Window {
                    weight: tile.on && tile.available ? "fill" : "bold"
                    width: 22; height: 22
                    color: tile.on && tile.available
-                          ? (tile.whiteDisc ? Theme.accent : "white")
+                          ? (tile.whiteDisc ? Theme.ccOnInk : "white")
                           : Theme.ccInk }
             MacGlyph { anchors.centerIn: parent; kind: tile.macGlyph
                    visible: tile.macGlyph !== ""
                    width: 24; height: 24
                    tint: tile.on && tile.available
-                         ? (tile.whiteDisc ? Theme.accent : "white")
+                         ? (tile.whiteDisc ? Theme.ccOnInk : "white")
                          : Theme.ccInk
                    fill: circle.color } }
         Column { anchors.left: circle.right; anchors.leftMargin: 10
@@ -804,7 +817,9 @@ Window {
                                             color: Qt.rgba(1, 1, 1, 0.22) }
                                         GradientStop { position: 1.0
                                             color: Qt.rgba(1, 1, 1, 0.06) } }
-                                    border.color: Qt.rgba(1,1,1,0.28); border.width: 1
+                                    border.color: Theme.light
+                                        ? Qt.rgba(0,0,0,0.16)
+                                        : Qt.rgba(1,1,1,0.28); border.width: 1
                                     Image { id: artImg; anchors.fill: parent
                                         source: Mpris.artUrl
                                         fillMode: Image.PreserveAspectCrop
@@ -815,7 +830,7 @@ Window {
                                     GlassUI.GlassIcon {
                                         anchors.centerIn: parent
                                         name: "music"; width: 22; height: 22
-                                        color: Qt.rgba(1, 1, 1, 0.92)
+                                        color: Theme.ccInk
                                         visible: artImg.status
                                                  !== Image.Ready }
                                 }
@@ -1418,10 +1433,11 @@ Window {
                 Rectangle { anchors.fill: parent
                     anchors.margins: 2; radius: 24
                     property bool glassPill: true
-                    color: Theme.reduceTransparency
-                           ? Theme.glassStrong
-                           : Theme.light ? Qt.rgba(1, 1, 1, 0.80)
-                                         : Qt.rgba(0.10, 0.10, 0.12, 0.84)
+                    // Milky rule: glassStrong already carries
+                    // light-clear / light-tinted-milky / dark-
+                    // translucent / dark-tint + solid RT totals
+                    // (was white 0.80 in light at Clear = milky).
+                    color: Theme.glassStrong
                     border.color: Theme.hairline; border.width: 1
                     GlassEdge { anchors.fill: parent; radius: 24 }
                     Column { anchors.fill: parent; anchors.margins: 16

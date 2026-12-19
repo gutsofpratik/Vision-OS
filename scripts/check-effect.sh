@@ -132,7 +132,12 @@ int main() {
     // Tint colour: solid/firmed follows appearance, Clear neutral.
     assert(tintColourFor(rt, true).r < 0.5f);
     assert(tintColourFor(rt, false).r == 1.0f);
-    assert(tintColourFor(none, true).r < 0.5f); // dark tint, never white
+    // Milky rule: dark veil is DARK at every setting (Clear
+    // none / IC / RT), white only in light appearance.
+    assert(tintColourFor(none, true).r < 0.5f);
+    assert(tintColourFor(ic, true).r < 0.5f);
+    assert(tintColourFor(none, false).r == 1.0f);
+    assert(tintColourFor(ic, false).r == 1.0f);
     // Identity tables + config sanity.
     assert(rectDefinedKind(SurfaceKind::Dock));
     assert(!rectDefinedKind(SurfaceKind::GenericWindow));

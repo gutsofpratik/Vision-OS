@@ -52,12 +52,12 @@ inline GlassParams presetFor(SurfaceKind kind)
 {
     switch (kind) {
     case SurfaceKind::Dock:
-        return {12.0f, 10.0f, 15.0f, 1.35f, 0.02f, 0.8f, true, 0.55f}; // Dock Clear veil ~0.20 in QML (wallpaper carries); frost 12-18
+        return {12.0f, 10.0f, 15.0f, 1.35f, 0.02f, 0.8f, true, 0.55f}; // Dock Clear veil 0.18 light / 0.30 dark in QML (wallpaper carries); frost 12-18
     case SurfaceKind::ToolbarCapsule:
         return {8.0f, 7.5f, 12.0f, 1.32f, 0.02f, 0.6f, true, 0.50f}; // capsule frost 10-14
     case SurfaceKind::Menu:
-        // Legibility beats lens at 13px: menu veil 0.85 lives
-        // in QML (menuGlass), gentler shift here.
+        // Legibility beats lens at 13px: menu veil lives in
+        // QML (menuGlass, milky rule), gentler shift here.
         return {8.0f, 7.0f, 12.0f, 1.32f, 0.03f, 0.5f, true, 0.40f};
     case SurfaceKind::Search:
     case SurfaceKind::ControlCentre:
@@ -423,11 +423,13 @@ inline float effectiveTint(const GlassParams &p, const GlassOverrides &o,
 {
     if (o.reduceTransparency)
         return 1.0f;
-    // The veil total lives in QML (plate 0.70 / menu 0.85 /
-    // Dock 0.60 at Clear, both appearances); this compositor
-    // tint is only the ~0.02-0.03 remainder, firmed 1.25x in
-    // light where the QML veil is white. It must never grow
-    // back into a second stacked veil (08-C2).
+    // The veil total lives in QML (milky rule: Clear plate
+    // 0.34 light / 0.36 dark, menu 0.46/0.48, Dock 0.18/0.30;
+    // Tinted firms to milky white in light, dark tint in
+    // dark); this compositor tint is only the ~0.02-0.03
+    // remainder, firmed 1.25x in light where the QML veil is
+    // white. It must never grow back into a second stacked
+    // veil (08-C2).
     const float veil = p.tintStrength * (darkAppearance ? 1.0f : 1.25f);
     const float scale = std::isfinite(tintScale) ? tintScale : 1.0f;
     const float scaled = std::clamp(veil * scale, 0.0f, 1.0f);
@@ -440,8 +442,9 @@ inline float effectiveTint(const GlassParams &p, const GlassOverrides &o,
 }
 
 // The Clear<->Tinted slider drives the whole material, not just
-// the veil: Tinted on macOS is milkier (colour muted, frost
-// firmer), clearer-than-Clear is thinner frost with the colour
+// the veil: Tinted is firmer frost with muted colour (milky
+// white in light, dark tint in dark -- milky rule),
+// clearer-than-Clear is thinner frost with the colour
 // left vivid. The slider used to scale only tintStrength, so a
 // Tinted surface kept Clear's 1.38 saturation lift and 3px Dock
 // blur under a firmer white veil -- washed, not frosted.
@@ -463,9 +466,10 @@ inline GlassParams applyTintScale(GlassParams p, float tintScale,
         const float t = std::min(s - 1.0f, 1.0f);
         p.saturation = std::min(p.saturation, 1.38f - 0.23f * t);
         p.blurPx = std::min(p.blurPx * (1.0f + 0.5f * t), 30.0f);
-        // Milky material scatters the rim arc too: a full-
-        // strength specular over Tinted frost read as a hard
-        // white outline on a soft surface. Soften toward
+        // Tinted material (milky in light, dark tint in dark)
+        // scatters the rim arc too: a full-strength specular
+        // over Tinted frost read as a hard outline on a soft
+        // surface. Soften toward
         // Tinted; Increase Contrast keeps its firmed rim (the
         // a11y floor is not the slider's to spend).
         if (!o.increaseContrast)
@@ -516,24 +520,23 @@ inline bool budgetExemptKind(SurfaceKind kind)
     }
 }
 
-// Tint veil colour. Clear is truly clear (wallpaper supplies
-// the colour); milky white exists only in light+TINTED, and
-// dark+TINTED is a DARK tint, never white (Pratik Dec 19) --
-// so the veil colour follows appearance at every strength,
-// not just firmed/solid. The firmed/solid
-// legibility surfaces (Increase Contrast, Reduce Transparency)
-// must match the appearance: a white solid behind dark-mode pills
-// fringed every AA edge white and lifted the whole panel, because
-// the old gate also required the legacy DarkTint config that the
-// profile now ships off. Dark appearance gets the dark grey the
-// QML solid tokens use; light keeps white.
+// Tint veil colour -- milky rule (Pratik Dec 19: milky white
+// ONLY in light mode with Tinted on). The compositor veil
+// follows appearance at EVERY setting, not just the solid
+// legibility surfaces: dark appearance gets a DARK veil
+// (Clear = dark translucent, Tinted = dark tint, RT/IC =
+// dark solid -- a white veil in Dark read as milky slab over
+// bright wallpaper and fringed AA edges white); light
+// appearance keeps white (Clear = whisper, Tinted = milky,
+// RT/IC = white solid). Wallpaper supplies the colour
+// through the low Clear alpha either way.
 struct TintColour { float r, g, b; };
 inline TintColour tintColourFor(const GlassOverrides &o,
                                 bool darkAppearance)
 {
-    (void)o; // appearance alone decides now
+    (void)o; // RT/IC solid takes the same appearance colour
     if (darkAppearance)
-        return {0.11f, 0.11f, 0.11f};
+        return {0.08f, 0.09f, 0.11f};
     return {1.0f, 1.0f, 1.0f};
 }
 
