@@ -169,15 +169,15 @@ Window {
         border.color: circ.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: circ.activeFocus ? 2 : 1
         opacity: circ.available ? 1.0 : 0.55
-        scale: circArea.pressed ? 0.94 : 1.0
+        scale: circArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
         property real holdP: 0
         NumberAnimation { id: holdAnim; target: circ; property: "holdP"
-            from: 0; to: 1; duration: 550; easing.type: Easing.Linear }
+            from: 0; to: 1; duration: Theme.holdMs; easing.type: Easing.Linear }
         NumberAnimation { id: holdReset; target: circ; property: "holdP"
-            to: 0; duration: 160; easing.type: Easing.OutCubic }
+            to: 0; duration: Theme.holdResetMs; easing.type: Easing.OutCubic }
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Accessible.role: circ.checkable ? Accessible.CheckBox
                                         : Accessible.Button
@@ -302,15 +302,15 @@ Window {
         border.color: tile.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: tile.activeFocus ? 2 : 1
         opacity: tile.available ? 1.0 : 0.62
-        scale: tileArea.pressed ? 0.97 : 1.0
+        scale: tileArea.pressed ? Theme.pressScale : 1.0
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
         property real holdP: 0
         NumberAnimation { id: tileHoldAnim; target: tile; property: "holdP"
-            from: 0; to: 1; duration: 550; easing.type: Easing.Linear }
+            from: 0; to: 1; duration: Theme.holdMs; easing.type: Easing.Linear }
         NumberAnimation { id: tileHoldReset; target: tile; property: "holdP"
-            to: 0; duration: 160; easing.type: Easing.OutCubic }
+            to: 0; duration: Theme.holdResetMs; easing.type: Easing.OutCubic }
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Accessible.role: Accessible.CheckBox
         Accessible.name: tile.label
@@ -734,7 +734,7 @@ Window {
                             border.color: activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                             border.width: activeFocus ? 2 : 1
-                            scale: dispExpandArea.pressed ? 0.9 : 1
+                            scale: dispExpandArea.pressed ? Theme.pressScaleIcon : 1
                             Behavior on scale { enabled: !Theme.reduceMotion
                                 SpringAnimation {
                                 spring: Theme.springSnap
@@ -797,7 +797,7 @@ Window {
                             border.color: activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                             border.width: activeFocus ? 2 : 1
-                            scale: sndExpandArea.pressed ? 0.9 : 1
+                            scale: sndExpandArea.pressed ? Theme.pressScaleIcon : 1
                             Behavior on scale { enabled: !Theme.reduceMotion
                                 SpringAnimation {
                                 spring: Theme.springSnap
@@ -899,7 +899,7 @@ Window {
                         border.color: editBtn.activeFocus ? Theme.focusRing
                                                           : Theme.hairline
                         border.width: editBtn.activeFocus ? 2 : 1
-                        scale: editArea.pressed ? 0.94 : 1.0
+                        scale: editArea.pressed ? Theme.pressScaleIcon : 1.0
                         Behavior on scale { enabled: !Theme.reduceMotion
                             SpringAnimation {
                             spring: Theme.springSnap
@@ -941,7 +941,7 @@ Window {
                             color: backHover.hovered ? Theme.cardHover : Theme.card
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } }
-                            scale: backArea.pressed ? 0.9 : 1
+                            scale: backArea.pressed ? Theme.pressScaleIcon : 1
                             Behavior on scale { enabled: !Theme.reduceMotion
                                 SpringAnimation {
                                 spring: Theme.springSnap
