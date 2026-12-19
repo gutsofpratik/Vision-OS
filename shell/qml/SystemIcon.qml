@@ -82,6 +82,14 @@ Canvas {
                      [5.9,5.9,7.5,7.5],[16.5,16.5,18.1,18.1],[18.1,5.9,16.5,7.5],[7.5,16.5,5.9,18.1]]
             for (var j = 0; j < g.length; j++) L(g[j][0], g[j][1], g[j][2], g[j][3]) }
         else if (n === "check") { P([4.5, 12.8, 9.5, 17.8, 19.5, 6.8]) }
+        else if (n === "undo") { ctx.beginPath(); ctx.moveTo(7.5, 7);
+            ctx.quadraticCurveTo(17, 5.5, 18.5, 12);
+            ctx.quadraticCurveTo(19.5, 18.5, 12, 19.5); ctx.stroke();
+            P([4.2, 4.2, 4.6, 9.8, 10, 7.6]) }
+        else if (n === "redo") { ctx.beginPath(); ctx.moveTo(16.5, 7);
+            ctx.quadraticCurveTo(7, 5.5, 5.5, 12);
+            ctx.quadraticCurveTo(4.5, 18.5, 12, 19.5); ctx.stroke();
+            P([19.8, 4.2, 19.4, 9.8, 14, 7.6]) }
         else if (n === "x") { L(6, 6, 18, 18); L(18, 6, 6, 18) }
         else if (n === "plus") { L(12, 5, 12, 19); L(5, 12, 19, 12) }
         else if (n === "minus") { L(5, 12, 19, 12) }
