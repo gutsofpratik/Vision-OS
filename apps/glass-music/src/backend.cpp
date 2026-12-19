@@ -17,7 +17,10 @@
 #include <QThread>
 #include <QSettings>
 #include <QDesktopServices>
+#include <QDateTime>
+#include <QDirIterator>
 #include <QFileSystemWatcher>
+#include <QTimer>
 #include <QFileInfo>
 #include <QUrl>
 
@@ -122,6 +125,17 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
     m_captionsPreferred =
         GlassA11y::readBool(GlassA11y::preferCaptionsKey(), false);
     watchCaptionsPref();
+    // Watch the Music tree for arrivals/departures/renames and
+    // rescan (debounced) when it changes; the first scan below
+    // also refreshes the watch set when it lands.
+    m_libraryWatcher = new QFileSystemWatcher(this);
+    connect(m_libraryWatcher, &QFileSystemWatcher::directoryChanged,
+            this, [this](const QString&) { noteLibraryChange(); });
+    m_watchTimer = new QTimer(this);
+    m_watchTimer->setSingleShot(true);
+    connect(m_watchTimer, &QTimer::timeout, this,
+            [this] { runWatchRescan(); });
+    refreshLibraryWatch();
     rescan();
 }
 QString MusicBackend::musicDir() const {
@@ -226,10 +240,80 @@ void MusicBackend::finishScan(quint64 generation,
     // Cancelled: m_tracks is untouched -- the previous library (or
     // the honest not-scanned-yet state) stays on screen.
     emit scanChanged();
+    // New subfolders from the scan join the watch set.
+    refreshLibraryWatch();
     if (m_scanPending) {
         m_scanPending = false;
+        m_rescanAfterScan = false; // the restart covers the change
         startScan();
+    } else if (m_rescanAfterScan) {
+        m_rescanAfterScan = false;
+        // A change landed mid-scan: rescan once, now that the
+        // library on screen is current. After a user cancel the
+        // pending change is dropped instead of fighting the cancel;
+        // the next change (or Rescan) picks it up.
+        if (!result.cancelled) startScan();
     }
+}
+void MusicBackend::refreshLibraryWatch() {
+    if (!m_libraryWatcher) return;
+    const QString root = musicDir();
+    QStringList subdirs;
+    const bool rootExists = QDir(root).exists();
+    if (rootExists) {
+        QDirIterator it(root, QDir::Dirs | QDir::NoDotAndDotDot,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) subdirs << it.next();
+    }
+    // A missing Music folder watches its parent, so creating the
+    // folder is itself the change that starts watching + scanning.
+    const LibraryWatch::WatchSet set = rootExists
+        ? LibraryWatch::watchSet(root, subdirs)
+        : LibraryWatch::watchSet(QFileInfo(root).absolutePath(), {});
+    const QStringList watched = m_libraryWatcher->directories();
+    const QSet<QString> want(set.dirs.begin(), set.dirs.end());
+    const QSet<QString> have(watched.begin(), watched.end());
+    QStringList remove, add;
+    for (const QString& dir : watched)
+        if (!want.contains(dir)) remove << dir;
+    for (const QString& dir : set.dirs)
+        if (!have.contains(dir)) add << dir;
+    if (!remove.isEmpty()) m_libraryWatcher->removePaths(remove);
+    if (!add.isEmpty()) m_libraryWatcher->addPaths(add);
+    const bool watching = rootExists
+        && m_libraryWatcher->directories().contains(root);
+    if (watching != m_watchingLibrary
+            || set.truncated != m_watchTruncated) {
+        m_watchingLibrary = watching;
+        m_watchTruncated = set.truncated;
+        emit scanChanged();
+    }
+}
+void MusicBackend::noteLibraryChange() {
+    // Directory changed somewhere in the tree (or the Music folder
+    // itself just appeared): coalesce the storm into one rescan.
+    if (!m_watchingLibrary) refreshLibraryWatch();
+    m_watchDebounce.noteChange(QDateTime::currentMSecsSinceEpoch());
+    const qint64 delay = m_watchDebounce.delayMs(
+        QDateTime::currentMSecsSinceEpoch());
+    if (delay >= 0) m_watchTimer->start(int(qMax<qint64>(delay, 1)));
+}
+void MusicBackend::runWatchRescan() {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!m_watchDebounce.due(now)) { // more changes pushed it out
+        const qint64 delay = m_watchDebounce.delayMs(now);
+        if (delay > 0) m_watchTimer->start(int(delay));
+        return;
+    }
+    m_watchDebounce.reset();
+    refreshLibraryWatch();
+    if (m_scanning) {
+        // Never cancel a running scan for a filesystem change;
+        // finishScan rescans once it lands.
+        m_rescanAfterScan = true;
+        return;
+    }
+    startScan();
 }
 QString MusicBackend::albumGroupKey(const QString& album,
                                     const QString& albumArtist) const {
