@@ -755,6 +755,25 @@ Window {
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
                 anchors.top: parent.top; height: 28
                 color: win.showBackground ? Theme.chrome : "transparent"
+        // Liquid Glass bar material: light falloff from the top
+        // edge, specular rim along the very top, hairline below.
+        // Flat under Reduce Transparency / no-background mode.
+        Rectangle { anchors.fill: parent
+                    visible: win.showBackground
+                             && !Theme.reduceTransparency
+                    gradient: Gradient {
+                        GradientStop { position: 0.0
+                            color: Theme.glassSheenTop }
+                        GradientStop { position: 0.55
+                            color: "transparent" }
+                        GradientStop { position: 1.0
+                            color: Theme.glassShadeBottom }
+                    } }
+        Rectangle { anchors.top: parent.top; width: parent.width
+                    height: 1
+                    visible: win.showBackground
+                             && !Theme.reduceTransparency
+                    color: Theme.rimTop }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
                     visible: win.showBackground
                     color: Theme.hairline } }
