@@ -269,6 +269,11 @@ QtObject {
     readonly property int radiusDock: 22
     readonly property int radiusMenu: 14
     readonly property int radiusTooltip: 12
+    readonly property int radiusSmall: 8
+    // Control Centre large cards (Display/Sound/detail share one corner).
+    readonly property int radiusControlCard: 23
+    // Dwell-to-click rest time, one grammar everywhere.
+    readonly property int dwellMs: 1200
     readonly property color controlSpecular: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.22)
