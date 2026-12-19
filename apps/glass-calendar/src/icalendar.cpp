@@ -1,5 +1,6 @@
 #include "icalendar.h"
 #include <QRegularExpression>
+#include <QTimeZone>
 
 namespace ICal {
 
@@ -246,6 +247,49 @@ QString serialize(const Calendar& cal) {
     return folded.join(QStringLiteral("\r\n")) + QStringLiteral("\r\n");
 }
 
+
+// Resolve a TZID name to a real zone. IANA names resolve through
+// Qt's tzdata; a leading "/" (some producers) is stripped, and the
+// common Windows zone names Outlook writes map to their IANA
+// equivalents. Anything else stays invalid: the wall time is then
+// kept as-is and the name preserved verbatim -- never guessed.
+static QTimeZone resolveZone(const QString& tzid) {
+    QString name = tzid.trimmed();
+    if (name.startsWith(QLatin1Char('/'))) name = name.mid(1);
+    if (name.isEmpty()) return {};
+    QTimeZone zone(name.toUtf8());
+    if (zone.isValid()) return zone;
+    static const QMap<QString, QString> windows = {
+        {QStringLiteral("UTC"), QStringLiteral("Etc/UTC")},
+        {QStringLiteral("GMT Standard Time"), QStringLiteral("Europe/London")},
+        {QStringLiteral("W. Europe Standard Time"), QStringLiteral("Europe/Berlin")},
+        {QStringLiteral("Romance Standard Time"), QStringLiteral("Europe/Paris")},
+        {QStringLiteral("Central European Standard Time"), QStringLiteral("Europe/Budapest")},
+        {QStringLiteral("E. Europe Standard Time"), QStringLiteral("Europe/Bucharest")},
+        {QStringLiteral("FLE Standard Time"), QStringLiteral("Europe/Kyiv")},
+        {QStringLiteral("Russian Standard Time"), QStringLiteral("Europe/Moscow")},
+        {QStringLiteral("Turkey Standard Time"), QStringLiteral("Europe/Istanbul")},
+        {QStringLiteral("Israel Standard Time"), QStringLiteral("Asia/Jerusalem")},
+        {QStringLiteral("Arabic Standard Time"), QStringLiteral("Asia/Riyadh")},
+        {QStringLiteral("India Standard Time"), QStringLiteral("Asia/Kolkata")},
+        {QStringLiteral("China Standard Time"), QStringLiteral("Asia/Shanghai")},
+        {QStringLiteral("Tokyo Standard Time"), QStringLiteral("Asia/Tokyo")},
+        {QStringLiteral("Korea Standard Time"), QStringLiteral("Asia/Seoul")},
+        {QStringLiteral("AUS Eastern Standard Time"), QStringLiteral("Australia/Sydney")},
+        {QStringLiteral("New Zealand Standard Time"), QStringLiteral("Pacific/Auckland")},
+        {QStringLiteral("Eastern Standard Time"), QStringLiteral("America/New_York")},
+        {QStringLiteral("Central Standard Time"), QStringLiteral("America/Chicago")},
+        {QStringLiteral("Mountain Standard Time"), QStringLiteral("America/Denver")},
+        {QStringLiteral("Pacific Standard Time"), QStringLiteral("America/Los_Angeles")},
+        {QStringLiteral("Alaskan Standard Time"), QStringLiteral("America/Anchorage")},
+        {QStringLiteral("Hawaiian Standard Time"), QStringLiteral("Pacific/Honolulu")},
+        {QStringLiteral("E. South America Standard Time"), QStringLiteral("America/Sao_Paulo")},
+        {QStringLiteral("South Africa Standard Time"), QStringLiteral("Africa/Johannesburg")},
+    };
+    const QString iana = windows.value(name);
+    return iana.isEmpty() ? QTimeZone() : QTimeZone(iana.toUtf8());
+}
+
 DateTimeValue parseDateTime(const Property& prop) {
     DateTimeValue out;
     const QString v = prop.value.trimmed();
@@ -270,9 +314,22 @@ DateTimeValue parseDateTime(const Property& prop) {
         out.time = local.time();
         out.tzid = QStringLiteral("UTC");
     } else {
-        out.date = date;
-        out.time = time;
         out.tzid = prop.params.value(QStringLiteral("TZID"));
+        const QTimeZone zone = resolveZone(out.tzid);
+        if (zone.isValid()) {
+            // A named-zone wall time is an instant: show it in
+            // local time (DST rules of that zone included), keep
+            // the name so export/sync round-trips the original.
+            const QDateTime local =
+                QDateTime(date, time, zone).toLocalTime();
+            out.date = local.date();
+            out.time = local.time();
+        } else {
+            // Unknown zone name: wall time kept as-is, name
+            // preserved -- labelled, never silently converted.
+            out.date = date;
+            out.time = time;
+        }
     }
     return out;
 }
@@ -289,8 +346,14 @@ Property makeDateTime(const QString& name, const QDate& date,
                       .toString(QStringLiteral("yyyyMMdd'T'HHmmss'Z'"));
     } else {
         if (!tzid.isEmpty()) p.params[QStringLiteral("TZID")] = tzid;
-        p.value = QDateTime(date, time).toString(
-            QStringLiteral("yyyyMMdd'T'HHmmss"));
+        const QTimeZone zone = resolveZone(tzid);
+        // Inverse of parseDateTime: the stored date/time is local
+        // wall time; emit the named zone's wall time for the same
+        // instant. Unknown zone: wall time unchanged (as parsed).
+        const QDateTime shown = zone.isValid()
+            ? QDateTime(date, time, Qt::LocalTime).toTimeZone(zone)
+            : QDateTime(date, time);
+        p.value = shown.toString(QStringLiteral("yyyyMMdd'T'HHmmss"));
     }
     return p;
 }
