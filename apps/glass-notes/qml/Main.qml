@@ -2498,7 +2498,7 @@ GlassWindow {
         height: Math.max(36, toastText.implicitHeight + 18)
         radius: Math.min(18, height / 2)
         color: Theme.panelColor
-        Accessible.role: Accessible.Alert
+        Accessible.role: Accessible.AlertMessage // Accessible.Alert is QAccessible::Event, not a Role (sets MenuBar)
         Accessible.name: win.toast
         border.color: Theme.hairline; border.width: 1
         opacity: win.toast.length > 0 ? 1 : 0

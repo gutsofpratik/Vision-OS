@@ -10,7 +10,7 @@ Rectangle {
     width: parent ? parent.width : 520
     implicitHeight: errCol.implicitHeight + 20
     radius: Theme.radiusCard
-    Accessible.role: Accessible.Alert
+    Accessible.role: Accessible.AlertMessage // Accessible.Alert is QAccessible::Event, not a Role (sets MenuBar)
     Accessible.name: root.message
     color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.12)
     border.color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.45)

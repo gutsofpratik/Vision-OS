@@ -420,7 +420,7 @@ GlassWindow {
                // second and AT must announce each tick (an unfocused
                // static text change is silent). Mode/burst-aware —
                // the timer also precedes recording and bursts.
-               Accessible.role: Accessible.Alert
+               Accessible.role: Accessible.AlertMessage // Accessible.Alert is QAccessible::Event, not a Role (sets MenuBar)
                Accessible.name: win.countdown === 1
                    ? (win.mode === "video"
                       ? qsTr("Recording in 1 second")

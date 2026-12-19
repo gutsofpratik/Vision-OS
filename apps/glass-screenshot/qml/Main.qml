@@ -358,7 +358,7 @@ GlassWindow {
                         border.width: 1; border.color: Theme.hairline
                 Text { id: countdownNum
                        anchors.centerIn: parent; text: win.countdown
-                       Accessible.role: Accessible.Alert
+                       Accessible.role: Accessible.AlertMessage // Accessible.Alert is QAccessible::Event, not a Role (sets MenuBar)
                        Accessible.name: win.countdown === 1
                            ? qsTr("Capturing in 1 second")
                            : qsTr("Capturing in %1 seconds")
