@@ -25,9 +25,15 @@
 // encodings, last encoding requested wins as in xterm),
 // bracketed paste (2004) and focus reporting (1004) are tracked
 // here and encoded by encodeMouse()/encodePaste() so the backend
-// and harness share one implementation. Deliberately basic:
-// no sixel/kitty graphics,
-// charset switches are consumed and ignored. Scrollback (main screen only)
+// and harness share one implementation. Character sets are real:
+// G0–G3 designation (ESC ( / ) / * / +), SI/SO and ESC n/o locking
+// shifts into GL, SS2/SS3 single shifts, DEC special graphics
+// (line drawing, the set ncurses apps draw borders with) and the
+// UK set (# → £); other national/ROM sets designate as ASCII.
+// Save/restore cursor (ESC 7/8, CSI s/u) carries the charset
+// state, RIS (ESC c) resets it, and ESC # 8 (DECALN) fills the
+// screen with E. Deliberately basic: no sixel/kitty graphics.
+// Scrollback (main screen only)
 // is capped; the alternate screen never enters it. Marks stay
 // glued to their text when a scroll region shifts lines (IL/DL,
 // SU/SD, line feed or reverse index at a region edge): a mark
@@ -135,6 +141,21 @@ private:
     void applySgr(const QVector<int>& params);
     void csiDispatch(const QByteArray& params, char finalByte);
     void oscDispatch(const QString& body);
+    // Character sets: which set is designated into each of
+    // G0–G3, which of them GL currently invokes, and a pending
+    // SS2/SS3 single shift for the next printed character.
+    enum class Charset { Ascii, DecSpecial, Uk };
+    struct CharsetState {
+        Charset g[4] = {Charset::Ascii, Charset::Ascii,
+                        Charset::Ascii, Charset::Ascii};
+        int gl = 0;          // G-set invoked into GL (SI/SO/LS2/LS3)
+        int singleShift = -1; // 2 or 3: next char only, then GL
+    };
+    // Map one printable ASCII char through the invoked set
+    // (single shift wins and is consumed by the caller).
+    QChar mapCharset(QChar c) const;
+    void saveCursor();
+    void restoreCursor();
     void shellMark(const QString& payload); // OSC 133 A/B/C/D
     void setAlternate(bool on);
     // Marks are stored in "ever" line coordinates (every line that
@@ -159,6 +180,8 @@ private:
     bool m_focusReporting = false;
     Cell m_pen;
     Cell m_savedPen;
+    CharsetState m_charsets, m_savedCharsets;
+    int m_charsetTarget = 0; // G-set being designated, -1 = ESC #
     QStringDecoder m_decoder{QStringDecoder::Utf8};
     enum class State { Ground, Esc, Csi, Osc, OscEsc, Charset } m_state =
         State::Ground;
