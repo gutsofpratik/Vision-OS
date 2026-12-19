@@ -6,11 +6,12 @@ import GlassClock
 
 // Clock: World Clock / Alarms / Stopwatch / Timer, macOS-first.
 // Real QTimeZone data + JSON persistence via the Clock backend.
-// Alarms ring in the background via glass-alarmd when it is running
-// (real status shown in the Alarms pane); the timer rings its
-// selected bundled tone while this app is open; a running timer
-// keeps counting while closed and is reported on relaunch, but
-// does not ring in the background -- stated in the UI, not faked.
+// Alarms and the countdown timer ring in the background via
+// glass-alarmd when it is running (real status shown in the
+// Alarms pane; the in-app timer ring stays silent then, so it
+// never rings twice). Without the daemon the timer rings only
+// while this app is open and is reported on relaunch -- stated
+// in the UI, not faked.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -61,7 +62,8 @@ GlassWindow {
                     ? qsTr("Timer finished · %1").arg(win.timerLabel)
                     : qsTr("Timer finished")
                 win.bannerIsAlarm = false
-                if (Date.now() - tm.endAtMs < 60000)
+                if (Date.now() - tm.endAtMs < 60000
+                        && !Clock.daemonRunning)
                     Clock.playTimerSound()
             }
         } else if (Clock.lastTimerSeconds > 0) {
@@ -330,7 +332,8 @@ GlassWindow {
                         ? qsTr("Timer finished · %1").arg(win.timerLabel)
                         : qsTr("Timer finished")
                     win.bannerIsAlarm = false
-                    Clock.playTimerSound()
+                    // Daemon rings + notifies; no double ring.
+                    if (!Clock.daemonRunning) Clock.playTimerSound()
                 }
             }
         } }
@@ -1229,7 +1232,9 @@ GlassWindow {
                     onTextChanged: win.timerLabel = text.trim()
                     onAccepted: win.saveTimer() }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
-                       text: qsTr("Rings with this tone while Clock is open. A running timer keeps counting while Clock is closed and is reported on relaunch — background ringing is not built yet.")
+                       text: Clock.daemonRunning
+                              ? qsTr("Rings with this tone when the timer ends — in the background too, even if Clock is closed.")
+                              : qsTr("Rings with this tone while Clock is open. The alarm daemon isn't running, so a timer ending while Clock is closed is reported on relaunch instead of ringing.")
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.caption
                        width: Math.min(implicitWidth, 420)
