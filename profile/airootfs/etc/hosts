@@ -1,0 +1,7 @@
+# Vision OS hosts: the shipped hostname (airootfs/etc/hostname =
+# "glassos") must resolve locally, or sudo and several session
+# services stall/warn on every invocation. The installed system
+# keeps this file; if the hostname changes, update the last line.
+127.0.0.1 localhost
+::1 localhost
+127.0.1.1 glassos
