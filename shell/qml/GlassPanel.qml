@@ -21,21 +21,24 @@ Item {
     // Soft shadow: four layered rounds offset downward + inset at
     // the sides, widest faintest, so the falloff reads below the
     // panel instead of as a hard dark band showing through the
-    // translucent body.
+    // translucent body. Layers start well below the top edge and
+    // stay faint: the old stack covered most of the plate at a
+    // combined ~27% black, so the Clear Dock plate rendered far
+    // darker than the wallpaper behind it (Dec 19 desktop proof).
     Rectangle { visible: root.shadow; anchors.fill: parent
-        anchors.topMargin: 14; anchors.bottomMargin: -14
+        anchors.topMargin: 30; anchors.bottomMargin: -14
         anchors.leftMargin: 10; anchors.rightMargin: 10
         radius: Math.max(0, root.radius - 10); color: Theme.shadow; opacity: Theme.shadowOpacities[0] }
     Rectangle { visible: root.shadow; anchors.fill: parent
-        anchors.topMargin: 9; anchors.bottomMargin: -9
+        anchors.topMargin: 22; anchors.bottomMargin: -10
         anchors.leftMargin: 6; anchors.rightMargin: 6
         radius: Math.max(0, root.radius - 6); color: Theme.shadow; opacity: Theme.shadowOpacities[1] }
     Rectangle { visible: root.shadow; anchors.fill: parent
-        anchors.topMargin: 5; anchors.bottomMargin: -5
+        anchors.topMargin: 15; anchors.bottomMargin: -7
         anchors.leftMargin: 3; anchors.rightMargin: 3
         radius: Math.max(0, root.radius - 3); color: Theme.shadow; opacity: Theme.shadowOpacities[2] }
     Rectangle { visible: root.shadow; anchors.fill: parent
-        anchors.topMargin: 2; anchors.bottomMargin: -2
+        anchors.topMargin: 9; anchors.bottomMargin: -4
         anchors.leftMargin: 1; anchors.rightMargin: 1
         radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3] }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius

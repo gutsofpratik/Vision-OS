@@ -73,10 +73,17 @@ Item {
     Loader {
         anchors.fill: parent
         active: root.known && !root._white
+        // Alpha must ride on opacity, never inside colorizationColor:
+        // a translucent tint (Theme.muted, alpha < 1) colourised to
+        // nothing -- the empty Nearby/Mirroring/chevron circles and
+        // missing Now Playing music glyph in the Dec 19 desktop
+        // proof. Strip alpha for the shader, apply it as opacity.
+        opacity: root.color.a
         sourceComponent: MultiEffect {
             source: glyph
             colorization: 1.0
-            colorizationColor: root.color
+            colorizationColor: Qt.rgba(root.color.r, root.color.g,
+                                       root.color.b, 1.0)
         }
     }
     // Loud dev fallback: unknown names must never silently render as

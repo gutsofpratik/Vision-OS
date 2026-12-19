@@ -350,7 +350,7 @@ QtObject {
     readonly property color accentInk: "#ffffff"
     // GlassPanel soft-shadow stack: four layers, faintest widest.
     // Tune the falloff here, never per panel.
-    readonly property var shadowOpacities: [0.08, 0.13, 0.19, 0.26]
+    readonly property var shadowOpacities: [0.04, 0.07, 0.10, 0.14]
     // Secondary-ink opacities: ghost/completion text and the
     // scroll thumb share one step; the Dock running indicator
     // sits slightly firmer so it reads over bright wallpaper.

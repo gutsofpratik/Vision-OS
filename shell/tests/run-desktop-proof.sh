@@ -93,7 +93,7 @@ QtObject {
         { name: "Text Editor", exec: "", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/accessories-text-editor.svg" },
         { name: "Calculator", exec: "", running: false, recent: false,
-          icon: "$ICON_DIR/apps/scalable/calculator.svg" },
+          icon: "$ICON_DIR/apps/scalable/accessories-calculator.svg" },
         { name: "Photos", exec: "", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/org.gnome.Loupe.svg" },
         { name: "Store", exec: "", running: false, recent: false,
