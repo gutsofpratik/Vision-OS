@@ -1,12 +1,11 @@
 # Vision OS glass-settings package. Monorepo PKGBUILD: builds ../../apps/glass-settings in place.
 # Build on Arch:  cd packaging/glass-settings && makepkg -f
-# Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-settings
 pkgver=0.1.0
-pkgrel=12
+pkgrel=13
 pkgdesc="Vision OS Settings: System-Settings-like panes with search-to-row"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 # kscreen = kscreen-doctor (display outputs), libpulse = pactl (balance),
 # xdg-utils = xdg-mime/xdg-settings (default apps). Daemon-backed panes
@@ -29,7 +28,7 @@ depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'kscreen' 'libpulse'
          'nftables' 'cryptsetup' 'efibootmgr' 'procps-ng')
 optdepends=('whisper.cpp: dictation/live captions (whisper-cli)'
             'eviacam: head-pointer camera tracking')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
 
