@@ -147,3 +147,31 @@ follow, and prose ("five times a day", "half day trip", "quarter
 past five") stays a note. Verified: tests/run-unit-test.sh 190/190
 PASS (18 new checks). Still missing: currency conversion (rates
 source), derived compound units, implicit equations.
+
+Manual currency rates (Dec 19, 2026, app-depth chunk): currency
+conversion closes its "needs a rates source" gap without ever
+fetching or inventing one — the source is the user. Convert
+gains a Currency category (USD/EUR/GBP/INR/JPY/AUD/CAD/CHF/CNY/
+KRW/AED/SAR/MXN/BRL/ZAR/TRY) with a "Your manual rate — 1 USD =
+[rate] [code]" editor: Save/Clear persist rates (units per
+1 USD) in QSettings with the date of the last change, shown in
+the saved-rates line; USD is the base and takes no rate.
+Conversion then works everywhere units do — Math Notes
+("100 usd in inr", "five dollars in rupees", "50 $ in inr",
+quantity variables), the keypad evaluator, graph lines and
+Convert itself, whose formula is labelled "your manual rate".
+Honesty gates: with no rates saved, behaviour is byte-for-byte
+the old refusal; a code with no saved rate errors by name
+("no manual rate for GBP — save one below; rates are never
+fetched"); base/unknown/non-positive rates save nothing;
+clearing the last rate turns currency off again; cross-category
+("5 km in dollars") is incompatible once USD is active; "peso"
+reads as MXN and the answer label says so. Rates are re-read
+from QSettings on every conversion, so no cached copy can go
+stale. Verified: tests/run-unit-test.sh 213/213 PASS (23 new),
+full app build against build/prefix glass-ui, qmllint no
+warnings on the new lines, offscreen smoke 5 s clean. Still
+missing: derived compound units, implicit equations; rates go
+stale silently apart from the saved date (no fetching, by
+design), and prefix symbols ("$50") are not read — suffix
+("50 $") is.
