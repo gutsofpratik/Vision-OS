@@ -46,6 +46,38 @@ GlassWindow {
         win.sample = Mon.sampleProcess(win.selectedPid)
         sampleSheet.open()
     }
+    // One selection/sort path for mouse, keys and Accessible press.
+    function selectRow(p) {
+        if (p && p.pid !== undefined) {
+            win.selectedPid = p.pid; win.selectedName = p.name } }
+    function sortBy(col) {
+        if (win.sortKey === col.sort) win.sortAsc = !win.sortAsc
+        else { win.sortKey = col.sort
+               win.sortAsc = col.key === "name" || col.key === "user"
+                          || col.key === "state"
+                          || col.key === "operstate" } }
+    function inspectSelected() {
+        if (win.selectedPid > 0 && win.tab !== "network") {
+            win.inspector = Mon.processInfo(win.selectedPid)
+            inspectorSheet.open() } }
+    // Keyboard selection over the current (sorted/filtered) rows.
+    // Delegates are recreated on every refresh, so focus lives on
+    // the table itself, never on a row. Network rows have no pid
+    // to select (click is inert there too): arrows scroll instead.
+    function moveSelection(delta) {
+        var list = win.rows()
+        if (list.length === 0) return
+        if (win.tab === "network") {
+            table.contentY = Math.max(0, Math.min(
+                table.contentHeight - table.height,
+                table.contentY + delta * 27)); return }
+        var idx = -1
+        for (var i = 0; i < list.length; i++)
+            if (list[i].pid === win.selectedPid) { idx = i; break }
+        idx = idx < 0 ? (delta >= 0 ? 0 : list.length - 1)
+                      : Math.max(0, Math.min(list.length - 1, idx + delta))
+        win.selectRow(list[idx])
+        table.positionViewAtIndex(idx, ListView.Contain) }
     readonly property bool detailVisible: win.tab === "memory"
                                         || win.tab === "energy"
                                         || win.tab === "disk"
@@ -317,6 +349,8 @@ GlassWindow {
                                        searchInput.forceActiveFocus() }
                 Keys.onReturnPressed: { win.searchOpen = true
                                         searchInput.forceActiveFocus() }
+                Keys.onEnterPressed: { win.searchOpen = true // keypad
+                                       searchInput.forceActiveFocus() }
                 border.color: searchInput.activeFocus
                               || searchCapsule.activeFocus
                               ? Theme.accent : Theme.hairline
@@ -353,10 +387,16 @@ GlassWindow {
                             name: "x"; width: 13; height: 13; color: Theme.muted
                             anchors.right: parent.right; anchors.rightMargin: 11
                             anchors.verticalCenter: parent.verticalCenter
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Clear search")
+                    Accessible.onPressAction: { searchInput.text = ""
+                                                searchInput.forceActiveFocus() }
                     MouseArea { anchors.fill: parent; anchors.margins: -7
                                 onClicked: { searchInput.text = ""
                                              searchInput.forceActiveFocus() } } }
-                Accessible.role: Accessible.Button; Accessible.name: qsTr("Search") } }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Search")
+                Accessible.onPressAction: { win.searchOpen = true
+                                            searchInput.forceActiveFocus() } } }
     }
     Shortcut { sequence: "Escape"
                enabled: win.searchOpen && !quitAlert.shown
@@ -640,6 +680,19 @@ GlassWindow {
                         : Math.max(140, header.width - win.columns().reduce(
                               function(s, c) { return s + c.w }, 0))
                     height: header.height
+                    // Sort was mouse-only (right-click = column
+                    // chooser). Accessible press sorts like a left
+                    // click; the chooser keeps its View options
+                    // route, named in the description.
+                    Accessible.role: Accessible.Button
+                    Accessible.name: hcell.modelData.label
+                    Accessible.description:
+                        (win.sortKey === hcell.modelData.sort
+                            ? qsTr("Sorted %1. ").arg(win.sortAsc
+                                  ? qsTr("ascending") : qsTr("descending"))
+                            : "")
+                        + qsTr("Press to sort. Columns are chosen in View options.")
+                    Accessible.onPressAction: win.sortBy(hcell.modelData)
                     Row { anchors.verticalCenter: parent.verticalCenter
                           anchors.right: hcell.modelData.num ? parent.right : undefined
                           anchors.rightMargin: hcell.modelData.num ? 12 : 0
@@ -666,13 +719,8 @@ GlassWindow {
                                 var p = hcell.mapToItem(null, mouse.x, mouse.y)
                                 columnMenu.model = win.columnMenuModel()
                                 columnMenu.openAt(p.x, p.y + 6)
-                            } else if (win.sortKey === hcell.modelData.sort)
-                                win.sortAsc = !win.sortAsc
-                            else { win.sortKey = hcell.modelData.sort
-                                   win.sortAsc = hcell.modelData.key === "name"
-                                                 || hcell.modelData.key === "user"
-                                                 || hcell.modelData.key === "state"
-                                                 || hcell.modelData.key === "operstate" } } } } } }
+                            } else win.sortBy(hcell.modelData)
+                        } } } } }
     }
 
     // ---- Table: alternating rows, no gridlines, tabular numbers -----
@@ -683,6 +731,30 @@ GlassWindow {
         anchors.bottomMargin: 12; clip: true
         boundsBehavior: Flickable.StopAtBounds
         opacity: 1
+        // Keyboard route to the table (rows were mouse-only):
+        // Tab lands here, Up/Down move the selection, Page jumps
+        // ten, Home/End hit the ends, Return inspects (the
+        // double-click). Focus ring below; delegates recreate on
+        // refresh so no row ever holds focus.
+        activeFocusOnTab: true
+        keyNavigationEnabled: false
+        Accessible.role: Accessible.List
+        Accessible.name: win.tab === "network" ? qsTr("Interfaces")
+                                               : qsTr("Processes")
+        Accessible.description: qsTr("Arrow keys move the selection. Return inspects the selected process.")
+        Keys.onUpPressed: win.moveSelection(-1)
+        Keys.onDownPressed: win.moveSelection(1)
+        Keys.onPressed: function(event) {
+            if (event.key === Qt.Key_PageUp) {
+                win.moveSelection(-10); event.accepted = true }
+            else if (event.key === Qt.Key_PageDown) {
+                win.moveSelection(10); event.accepted = true }
+            else if (event.key === Qt.Key_Home) {
+                win.moveSelection(-1000000); event.accepted = true }
+            else if (event.key === Qt.Key_End) {
+                win.moveSelection(1000000); event.accepted = true } }
+        Keys.onReturnPressed: win.inspectSelected()
+        Keys.onEnterPressed: win.inspectSelected() // keypad
         Connections { target: win; function onTabChanged() { tableFade.restart() } }
         SequentialAnimation { id: tableFade
             NumberAnimation { target: table; property: "opacity"
@@ -694,6 +766,19 @@ GlassWindow {
             width: table.width; height: 27
             readonly property bool selected: row.modelData.pid !== undefined
                                              && row.modelData.pid === win.selectedPid
+            Accessible.role: Accessible.ListItem
+            Accessible.name: row.modelData.pid !== undefined
+                ? qsTr("%1, pid %2").arg(row.modelData.name)
+                                    .arg(row.modelData.pid)
+                : String(row.modelData.name)
+            Accessible.description:
+                (row.selected ? qsTr("Selected. ") : "")
+                + win.columns().filter(function(c) {
+                      return c.key !== "name" }).map(function(c) {
+                      return c.label + " "
+                           + win.cellText(row.modelData, c.key) })
+                  .join(", ")
+            Accessible.onPressAction: win.selectRow(row.modelData)
             Rectangle { anchors.fill: parent; radius: 5
                 color: row.selected ? Theme.selection
                      : rowArea.containsMouse ? Theme.hover
@@ -727,13 +812,9 @@ GlassWindow {
             MouseArea { id: rowArea; anchors.fill: parent; z: -1
                         hoverEnabled: true
                         onDoubleClicked: {
-                            if (row.modelData.pid !== undefined && win.tab !== "network") {
-                                win.inspector = Mon.processInfo(row.modelData.pid)
-                                inspectorSheet.open() } }
-                        onClicked: {
-                if (row.modelData.pid !== undefined) {
-                    win.selectedPid = row.modelData.pid
-                    win.selectedName = row.modelData.name } } } }
+                            win.selectRow(row.modelData)
+                            win.inspectSelected() }
+                        onClicked: win.selectRow(row.modelData) } }
     }
     EmptyState { visible: table.count === 0; anchors.centerIn: table; z: 1
                  icon: win.filter ? "search" : "info"
@@ -743,6 +824,9 @@ GlassWindow {
                          ? qsTr("Nothing matches “%1”.").arg(win.filter)
                          : qsTr("Figures appear after the second sample.") }
 
+    Rectangle { anchors.fill: table; radius: 6; color: "transparent"
+                border.color: Theme.accent; border.width: 2
+                visible: table.activeFocus; z: 2 }
     // ---- Bottom centred stats card ----------------------------------
     // Left: first three figures (CPU: System / User / Idle).
     // Centre: CPU LOAD graph (per-tab history). Right: Threads /
