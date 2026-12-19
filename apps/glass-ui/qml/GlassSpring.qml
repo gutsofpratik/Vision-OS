@@ -37,8 +37,8 @@ QtObject {
     // discriminant + both roots on every frame of the branch.
     readonly property real _disc: _zeta > 1
         ? Math.sqrt(_zeta * _zeta - 1) : 0
-    readonly property real _r1: -_omega * (_zeta - _disc)
-    readonly property real _r2: -_omega * (_zeta + _disc)
+    readonly property real _r1: _zeta > 1 ? -_omega * (_zeta - _disc) : 0
+    readonly property real _r2: _zeta > 1 ? -_omega * (_zeta + _disc) : 0
 
     function setTarget(newTarget, initialVelocity) {
         if (spring.reduceMotion) {

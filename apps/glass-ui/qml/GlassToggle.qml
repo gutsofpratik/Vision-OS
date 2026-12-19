@@ -65,6 +65,8 @@ Rectangle {
     // every spring tick (knob width itself animates on press).
     readonly property real _travel: toggle.width - 6 - knob.width
     readonly property real _knobHalf: knob.width / 2
+    readonly property bool _focused: toggle.activeFocus && toggle.enabled
+    readonly property real _knobY: (toggle.height - Theme.toggleKnob) / 2
 
     onOnChanged: {
         if (!toggle._dragging)
@@ -83,7 +85,7 @@ Rectangle {
         color: "white"
         border.width: 1
         border.color: Theme.hairline
-        y: (toggle.height - height) / 2
+        y: toggle._knobY
         x: 3 + toggle._pos * toggle._travel
     }
     // Focus ring: instant, outside the track, never animated in.
@@ -91,7 +93,7 @@ Rectangle {
     // extra object in every Settings row, and building the ring
     // on focus added a frame of latency (SidebarItem precedent).
     Rectangle {
-        visible: toggle.activeFocus && toggle.enabled
+        visible: toggle._focused
         x: -3; y: -3
         width: parent.width + 6; height: parent.height + 6
         radius: 16
@@ -112,7 +114,7 @@ Rectangle {
     }
 
     MouseArea {
-        anchors.fill: parent
+        width: toggle.width; height: toggle.height
         enabled: toggle.enabled
         onPressed: mouse => {
             if (!toggle.activeFocus) toggle.forceActiveFocus()

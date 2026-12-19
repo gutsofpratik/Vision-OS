@@ -20,7 +20,8 @@ Rectangle {
     onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
     implicitWidth: 220; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
     color: Theme.capsule; border.color: input.activeFocus ? Theme.accent : Theme.hairline; border.width: 1
-    TextInput { id: input; anchors.fill: parent; anchors.leftMargin: Theme.space10; anchors.rightMargin: Theme.space10
+    TextInput { id: input; x: Theme.space10; height: root.height
+                width: root.width - Theme.space10 * 2
                 verticalAlignment: TextInput.AlignVCenter; clip: true
                 color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
                 selectionColor: Theme.selection
@@ -31,7 +32,7 @@ Rectangle {
     // (search fields hit that per clear), for one Text object.
     Text { visible: root._showPlaceholder
            x: Theme.space10; width: root.width - Theme.space10 * 2
-           anchors.verticalCenter: parent.verticalCenter
+           y: (root.height - height) / 2
            elide: Text.ElideRight
            // Hidden placeholder carries no text: no layout/elide
            // work while the field has content.

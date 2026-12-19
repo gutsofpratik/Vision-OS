@@ -49,6 +49,7 @@ Rectangle {
     readonly property bool _rims: root.enabled && Theme.edgesOn
     // Rim width shared: both strips recomputed it per resize.
     readonly property real _rimW: root.width - Theme.specularInset * 2
+    readonly property real _labelMax: root.width - 16
     // Rim geometry as x/width bindings: four anchor lines per rim
     // re-evaluated on every button resize for the same inset math.
     Rectangle { // specular top rim, fades at corners via inset
@@ -62,14 +63,14 @@ Rectangle {
                 width: root._rimW
                 height: 1; radius: 0.5; color: Theme.rimBottom }
     Text { id: text; anchors.centerIn: parent; text: root.label
-           width: Math.max(0, Math.min(implicitWidth, root.width - 16))
+           width: Math.max(0, Math.min(implicitWidth, root._labelMax))
            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
            color: !root.enabled ? Theme.disabledText
                 : root.primary ? Theme.accentInk
                 : root.danger ? "white" : Theme.text
            font.family: Theme.font; font.pixelSize: Theme.fontSize
            font.weight: Font.DemiBold }
-    MouseArea { id: area; anchors.fill: parent
+    MouseArea { id: area; width: root.width; height: root.height
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
                 onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }

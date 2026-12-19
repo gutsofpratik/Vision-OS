@@ -7,6 +7,10 @@ Item {
     default property alias control: controlSlot.children
     readonly property bool isSettingsRow: true
     readonly property bool _hasDetail: root.detail.length > 0
+    // Label/detail share one width expr (both re-ran it per resize
+    // in hundred-row Settings lists).
+    readonly property real _textW:
+        controlSlot.x - Theme.rowInset - Theme.space12
     // Arrow nav: Up/Down from a focused control (keys the control
     // does not consume propagate here) moves to the same control
     // slot of the neighbouring row. Rows are not Tab stops.
@@ -53,7 +57,7 @@ Item {
     // detail 8px below, matching the old Column spacing:1 layout.
     // x/y/width, not five anchors per text in hundred-row lists.
     Text { x: Theme.rowInset
-           width: controlSlot.x - Theme.rowInset - Theme.space12
+           width: root._textW
            y: (root.height - height) / 2 + (root._hasDetail ? -8 : 0)
            text: root.label; color: Theme.text; font.family: Theme.font
            font.pixelSize: Theme.fontSize; elide: Text.ElideRight }
@@ -62,7 +66,7 @@ Item {
     // detail carries no text, so no layout/elide work.
     Text { visible: root._hasDetail
         x: Theme.rowInset
-        width: controlSlot.x - Theme.rowInset - Theme.space12
+        width: root._textW
         y: (root.height - height) / 2 + 8
         text: root._hasDetail ? root.detail : ""; color: Theme.muted
         font.family: Theme.font; font.pixelSize: Theme.subhead

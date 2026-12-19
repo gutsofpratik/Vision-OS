@@ -184,9 +184,8 @@ Item {
             // Entrance from a freshly built tree: start hidden, flip
             // _entered next frame so opacity/scale Behaviors run.
             property bool _entered: false
-            Component.onCompleted: Qt.callLater(function() {
-                surface._entered = true
-            })
+            function _enter() { surface._entered = true }
+            Component.onCompleted: Qt.callLater(surface._enter)
             // Click-away dismiss (transparent catcher, no dim).
             MouseArea { anchors.fill: parent; enabled: root._shown
                         onClicked: root.close()

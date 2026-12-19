@@ -20,7 +20,9 @@ Item {
     readonly property bool shown: _shown
     property bool _shown: false
     signal dismissed()
-    visible: root._shown || panel.opacity > 0.01
+    // Shared alive gate: root/shadow/arrow each re-ran it per frame.
+    readonly property bool _alive: root._shown || panel.opacity > 0.01
+    visible: root._alive
     anchors.fill: parent
     z: 19000
 
@@ -33,7 +35,8 @@ Item {
             // spin callLater forever.
             if (root._deferTries < 10) {
                 root._deferTries++
-                Qt.callLater(function() { root.openAt(anchor) })
+                root._deferAnchor = anchor
+                Qt.callLater(root._retryOpen) // named, no closure
             }
             return
         }
@@ -57,6 +60,10 @@ Item {
     }
 
     property int _deferTries: 0
+    property var _deferAnchor: null
+    function _retryOpen() {
+        if (root._deferAnchor) root.openAt(root._deferAnchor)
+    }
     // Panel size cached: shadow + panel each re-ran the same
     // Math.min/max clamp on every window resize.
     readonly property real _panelW:
@@ -72,7 +79,7 @@ Item {
                                           onClicked: root.close() } }
 
     Rectangle { // shadow (direct rect; Loader was a second object)
-        visible: root.visible
+        visible: root._alive
         x: panel.x; y: panel.y + 5; width: panel.width
         height: panel.height; radius: Theme.radiusPopover
         color: Theme.shadowSoft; opacity: panel.opacity }
@@ -105,7 +112,7 @@ Item {
     Rectangle { // arrow (direct rect, same reason as shadow)
         id: arrow
         width: 14; height: 14
-        visible: root.visible
+        visible: root._alive
         rotation: 45; radius: 2
         color: root.panelColor
         border.color: Theme.hairline; border.width: 1

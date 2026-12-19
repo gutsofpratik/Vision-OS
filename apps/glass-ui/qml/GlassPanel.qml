@@ -15,6 +15,9 @@ Rectangle {
     readonly property real _rimInset:
         Math.max(Theme.specularInset, root.radius) - 1
     readonly property real _innerRadius: Math.max(0, root.radius - 1)
+    // Rim strip width shared: both strips recomputed it per resize
+    // (inner rect is panel minus the 1px margin on each side).
+    readonly property real _rimW: root.width - 2 - root._rimInset * 2
     color: Theme.glass; radius: Theme.radius
     border.color: Theme.hairline; border.width: 1
     // Edge overlays exist only when transparency is on: under Reduce
@@ -42,7 +45,7 @@ Rectangle {
             // Rim strips as x/y/width: six anchor lines each
             // re-evaluated on every panel resize for inset math.
             Rectangle { x: root._rimInset; y: 0
-                width: parent.width - root._rimInset * 2
+                width: root._rimW
                 height: Theme.hairlineWidth
                 z: 999
                 gradient: Gradient {
@@ -54,7 +57,7 @@ Rectangle {
                 } }
             Rectangle { x: root._rimInset
                 y: parent.height - Theme.hairlineWidth
-                width: parent.width - root._rimInset * 2
+                width: root._rimW
                 height: Theme.hairlineWidth
                 z: 999
                 gradient: Gradient {

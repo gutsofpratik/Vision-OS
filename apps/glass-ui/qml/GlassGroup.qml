@@ -5,6 +5,7 @@ Rectangle {
     default property alias content: row.children
     property int pad: 4
     readonly property int _pad2: pad * 2
+    readonly property real _specW: root.width - Theme.specularInset * 2
     implicitWidth: row.implicitWidth + _pad2
     implicitHeight: Theme.groupH
     radius: height / 2
@@ -14,7 +15,7 @@ Rectangle {
     // Transparency (Loader+rect was two objects for one strip).
     Rectangle { visible: Theme.edgesOn
         x: Theme.specularInset; y: 1
-        width: parent.width - Theme.specularInset * 2
+        width: root._specW
         height: 1; color: Theme.specular; opacity: 0.65 }
     Row { id: row; anchors.centerIn: parent; spacing: Theme.space2 }
 }

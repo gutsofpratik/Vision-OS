@@ -25,6 +25,11 @@ QtObject {
         return v <= 0.03928 ? v / 12.92
                             : Math.pow((v + 0.055) / 1.055, 2.4)
     }
+    // Accent luminance once per accent change: accentText's walk
+    // and accentInk each linearised the same three channels.
+    readonly property real _accentLum:
+        0.2126 * _lin(accent.r) + 0.7152 * _lin(accent.g)
+      + 0.0722 * _lin(accent.b)
     readonly property color accentText: {
         function lum(c) {
             return 0.2126 * _lin(c.r) + 0.7152 * _lin(c.g)
@@ -33,8 +38,10 @@ QtObject {
         // Nominal solid body, NOT windowBody: windowBody alpha
         // follows glassAlpha, so a Clear/Tinted slider drag
         // re-ran this whole WCAG walk (<=60 iterations, pow per
-        // channel) on every tick for an unchanged result.
-        var bg = lum(dark ? "#1d1d1d" : "#f4f4f7")
+        // channel) on every tick for an unchanged result. Its
+        // luminance is a constant per appearance (#1d1d1d /
+        // #f4f4f7): no colour parse + three pows per accent flip.
+        var bg = dark ? 0.012286488356915872 : 0.9064986415748142
         var target = increaseContrast ? 7.0 : 4.6
         var h = accent.hslHue
         if (h < 0) h = 0 // achromatic: hue undefined, saturation is 0
@@ -58,11 +65,8 @@ QtObject {
     // is high enough that white washes out (yellow/orange/green/
     // cyan); saturated mid accents (blue/purple/pink/red) keep
     // white, matching the existing on-accent convention.
-    readonly property color accentInk: {
-        var y = 0.2126 * _lin(accent.r) + 0.7152 * _lin(accent.g)
-              + 0.0722 * _lin(accent.b)
-        return y > 0.30 ? "#1c1c20" : "white"
-    }
+    readonly property color accentInk:
+        _accentLum > 0.30 ? "#1c1c20" : "white"
     property real glassAlpha: 0.2    // Clear default; Tinted preset is 0.78
     property bool reduceTransparency: false
     // Settings > Accessibility > Increase contrast (shared store,
@@ -82,6 +86,7 @@ QtObject {
     // Shared glassAlpha products: a slider drag re-evaluates every
     // token below; the common factors compute once here.
     readonly property real _ga10: glassAlpha * 0.10
+    readonly property real _ga18: glassAlpha * 0.18
     readonly property real _ga20: glassAlpha * 0.20
     readonly property real _ga40: glassAlpha * 0.40
     readonly property real _ga22: glassAlpha * 0.22
@@ -115,17 +120,23 @@ QtObject {
     // V2 mac grammar: CONTENT is near-opaque (glass is chrome only);
     // Clear/Tinted slider moves chrome, not the whole window slab.
     readonly property real bodyAlpha: solidGlass ? 1
-        : Math.max(0.88, Math.min(0.97, 0.82 + glassAlpha * 0.18))
+        : Math.max(0.88, Math.min(0.97, 0.82 + _ga18))
+    // Body greys: each token repeated the dark ternary 3x.
+    readonly property real _bodyGrey: dark ? 0.13 : 1.0
+    readonly property real _bodyTopGrey: dark ? 0.17 : 1.0
+    readonly property real _contentGrey: dark ? 0.11 : 0.98
     readonly property color windowBody: solidGlass
         ? (dark ? "#1d1d1d" : "#f4f4f7")
-        : Qt.rgba(dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, bodyAlpha)
+        : Qt.rgba(_bodyGrey, _bodyGrey, _bodyGrey, bodyAlpha)
     readonly property color windowBodyTop: solidGlass ? windowBody
-        : Qt.rgba(dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, Math.max(0.4, bodyAlpha - 0.14))
+        : Qt.rgba(_bodyTopGrey, _bodyTopGrey, _bodyTopGrey,
+                  Math.max(0.4, bodyAlpha - 0.14))
     readonly property color toolbarGlass: "transparent"
     readonly property color sidebarGlass: solidGlass ? windowBody
         : Qt.rgba(1, 1, 1, dark ? 0.10 + _ga22 : 0.24 + _ga28)
     readonly property color contentGlass: solidGlass ? windowBody
-        : Qt.rgba(dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, Math.min(0.92, bodyAlpha + 0.10))
+        : Qt.rgba(_contentGrey, _contentGrey, _contentGrey,
+                  Math.min(0.92, bodyAlpha + 0.10))
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
     // unchanged; Reduce Transparency / Increase Contrast go solid.

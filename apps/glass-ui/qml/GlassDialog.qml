@@ -54,10 +54,11 @@ Item {
         if (dialogLoader.item)
             dialogLoader.item.focusConfirm()
         else
-            Qt.callLater(function() {
-                if (root._shown && dialogLoader.item)
-                    dialogLoader.item.focusConfirm()
-            })
+            Qt.callLater(root._focusConfirmLater) // named, no closure
+    }
+    function _focusConfirmLater() {
+        if (root._shown && dialogLoader.item)
+            dialogLoader.item.focusConfirm()
     }
     function close() {
         root._shown = false
@@ -82,9 +83,8 @@ Item {
             property bool _entered: false
             // Shared in gate for backdrop/panel opacity + scale.
             readonly property bool _in: root._shown && surface._entered
-            Component.onCompleted: Qt.callLater(function() {
-                surface._entered = true
-            })
+            function _enter() { surface._entered = true }
+            Component.onCompleted: Qt.callLater(surface._enter)
             function focusConfirm() { confirmBtn.forceActiveFocus() }
             // Equal button width computed once (both buttons bound
             // the identical Math.max over both implicit widths).

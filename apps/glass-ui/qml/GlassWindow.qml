@@ -301,9 +301,16 @@ Window {
             onFinished: win._exitFinished(exitAnim.action)
         }
     }
+    property var _deadAnims: []
+    function _destroyDead() {
+        var list = win._deadAnims; win._deadAnims = []
+        for (var i = 0; i < list.length; ++i) list[i].destroy()
+    }
     function _destroyLater(anim) {
-        if (anim)
-            Qt.callLater(function() { anim.destroy() })
+        if (anim) {
+            win._deadAnims.push(anim)
+            Qt.callLater(win._destroyDead) // named, no closure
+        }
     }
     function _startEntrance() {
         if (!win._entrance)

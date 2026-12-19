@@ -8,7 +8,7 @@ Column {
     readonly property bool _hasTitle: root.title.length > 0
     readonly property bool _hasDetail: root.detail.length > 0
     spacing: 8; width: 340
-    Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+    Rectangle { x: (root.width - 64) / 2
         width: 64; height: 64; radius: 32; color: Theme.grouped
 // Direct parts, visible-toggled: two Loaders for one icon OR
         // one glyph was pure object overhead in every empty state.

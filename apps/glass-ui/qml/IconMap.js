@@ -50,6 +50,7 @@ var _tintCount = 0;
 // Single-entry memo: lists rebind the same glyph+tint row after
 // row; identity hit skips the key concat + hash lookup entirely.
 var _lastUrl = "", _lastHex = "", _lastOut = "";
+var _whiteRe = /#ffffff/g; // was a fresh RegExp per cache miss
 function tintedSource(url, hex) {
     if (url === _lastUrl && hex === _lastHex)
         return _lastOut;
@@ -66,7 +67,7 @@ function tintedSource(url, hex) {
         xhr.send();
         if (xhr.responseText && xhr.responseText.indexOf("#ffffff") >= 0)
             out = "data:image/svg+xml;utf8," + encodeURIComponent(
-                      xhr.responseText.replace(/#ffffff/g, hex));
+                      xhr.responseText.replace(_whiteRe, hex));
     } catch (e) {
         // Unreadable source: fall back to the white glyph rather
         // than no glyph at all.

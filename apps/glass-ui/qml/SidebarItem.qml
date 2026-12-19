@@ -14,6 +14,12 @@ Rectangle {
     readonly property bool _hasBadge: root.badge.length > 0
     // Shared hot gate for the selected-pill colour (hover or press).
     readonly property bool _hot: area.containsMouse || area.pressed
+    readonly property int _labelX: root._hasIcon ? Theme.sidebarLabelX
+                                                 : Theme.space10
+    // Badge reserve shared by label width (recomputed per resize).
+    readonly property real _badgeReserve: root._hasBadge
+        ? badgeText.width + Theme.space10 + Theme.space8
+        : Theme.space10
     // Right-click for GlassContextMenu call sites; x/y are window
     // coordinates, ready for menu.openAt(x, y). Left click unchanged.
     signal rightClicked(real x, real y)
@@ -79,14 +85,11 @@ Rectangle {
         name: root._hasIcon ? root.icon : ""
         weight: root.selected ? "fill" : "bold"
         color: root.selected ? Theme.text : Theme.muted }
-    Text { x: root._hasIcon ? Theme.sidebarLabelX : Theme.space10
+    Text { x: root._labelX
            // Reserve exactly the badge's width (+gap) when present;
            // the old fixed 28px elided labels early with no badge
            // and let a long badge overlap the label.
-           width: root.width - x - (root._hasBadge
-                                ? badgeText.width
-                                  + Theme.space10 + Theme.space8
-                                : Theme.space10)
+           width: root.width - x - root._badgeReserve
            elide: Text.ElideRight
            y: (root.height - height) / 2
            text: root.label; color: Theme.text; font.family: Theme.font
@@ -104,7 +107,7 @@ Rectangle {
         color: Theme.muted; font.family: Theme.font
         font.pixelSize: Theme.subhead
         font.weight: root.selected ? Font.DemiBold : Font.Normal }
-    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+    MouseArea { id: area; width: root.width; height: root.height; hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {
             if (!root.activeFocus) root.forceActiveFocus()
