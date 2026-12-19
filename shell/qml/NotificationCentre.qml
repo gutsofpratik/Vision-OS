@@ -232,9 +232,14 @@ Window {
     Shortcut { sequence: "End"; enabled: win.open
                onActivated: win.scrollBy(flick.contentHeight) }
     // The date line ticked only on open; left open across
-    // midnight it showed yesterday. Refresh while open.
-    Timer { interval: 20000; repeat: true; running: win.open
-            onTriggered: dateLine.tick() }
+    // midnight it showed yesterday. Refresh while open,
+    // minute-aligned instead of polling every 20 s.
+    Timer { repeat: true; running: win.open
+            onTriggered: { dateLine.tick()
+                           var now = new Date()
+                           interval = 60000
+                               - (now.getSeconds() * 1000
+                                  + now.getMilliseconds()) + 50 } }
     onVisibleChanged: if (visible) {
         win.primed = false; primeTimer.restart()
         win.rebuild(); dateLine.tick()

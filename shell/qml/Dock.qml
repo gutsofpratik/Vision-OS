@@ -68,7 +68,8 @@ Window {
     onWidthChanged: rectTimer.restart()
     onHeightChanged: rectTimer.restart()
     onContextNameChanged: rectTimer.restart()
-    onRevealedChanged: rectTimer.restart()
+    onRevealedChanged: { rectTimer.restart()
+                         if (win.revealed) Apps.refreshRunning() }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
     // Defaults reproduce the original 46px icon / 64px plate geometry.
     property real iconSize: 46
@@ -478,9 +479,15 @@ Window {
         return name === "Trash" ? "Trash — " + win.trashStatus() : name
     }
     // Running dots only; Trash is QFileSystemWatcher-driven in
-    // AppsModel, and nobody sees the Dock while locked.
+    // AppsModel, and nobody sees the Dock while locked -- or
+    // while auto-hide has it off-screen (reveal refreshes
+    // immediately above, so dots are never stale when seen).
+    // The /proc scan behind this was a permanent 3 s wakeup
+    // even with the Dock hidden all day.
     Timer { interval: 3000; repeat: true
             running: !ShellState.locked
+                     && (!win.autoHide || win.revealed
+                         || win.contextName !== "")
             onTriggered: Apps.refreshRunning() }
     // Tooltip settle delay (mac grammar): sweeping across the Dock
     // must not flash a label per icon; once shown it glides between

@@ -978,9 +978,19 @@ void SystemController::refresh(){
     // the targeted slices so one slider commit no longer spawns
     // nmcli + bluetoothctl + wpctl synchronously on the UI
     // thread and re-scans backlight/battery sysfs.
-    refreshWifi();
-    refreshBluetooth();
-    refreshVolume();
+    // The three process-spawning slices are gated to one run per
+    // 2 s: reopening CC / toggling panels in quick succession
+    // re-spawned all three synchronously on the UI thread each
+    // time for state that cannot visibly change that fast
+    // (setters still refresh their own slice immediately, and
+    // sysfs slices below always run).
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (now - m_lastProcessRefreshMs >= 2000) {
+        m_lastProcessRefreshMs = now;
+        refreshWifi();
+        refreshBluetooth();
+        refreshVolume();
+    }
     refreshBrightness();
     refreshBattery();
     emit changed();

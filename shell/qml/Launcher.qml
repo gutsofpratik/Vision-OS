@@ -99,7 +99,10 @@ Window {
     }
     function prepare() {
         win.primed = false; primeTimer.restart()
-        Apps.reload()
+        // Stat-fingerprint gate: a full .desktop rescan + icon
+        // re-resolve on every open was the Launcher's main cost;
+        // installed/removed/edited apps still land immediately.
+        Apps.reloadIfChanged()
         win.appEntries = win.qaEntries() || Apps.entries()
         win.status = ""
         field.clear()

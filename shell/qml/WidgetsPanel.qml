@@ -56,6 +56,7 @@ Window {
     property string dateText: ""
     property var calendarCells: []
     property var cellBuffer: []
+    property string calendarDayKey: ""
     property string monthText: ""
     property var weather: ({})
     function refreshWeather() { win.weather = System.weatherWidget() }
@@ -278,6 +279,13 @@ Window {
     function refreshClock() {
         var now = new Date()
         win.clockText = Qt.formatDateTime(now, "h:mm AP")
+        // Calendar grid only changes at midnight; rebuilding the
+        // cell array on every tick recreated ~42 delegates in
+        // the open panel for identical content.
+        var dayKey = now.getFullYear() + "-" + now.getMonth()
+            + "-" + now.getDate()
+        if (dayKey === win.calendarDayKey) return
+        win.calendarDayKey = dayKey
         win.dateText = Qt.formatDateTime(now, "dddd, d MMMM yyyy")
         win.monthText = Qt.formatDateTime(now, "MMMM yyyy")
         var first = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -298,8 +306,14 @@ Window {
     }
     Component.onCompleted: { win.refreshPrefs(); win.loadLayout()
                              win.refreshClock(); win.refreshWeather() }
-    Timer { interval: 10000; running: win.open; repeat: true
-            onTriggered: { win.refreshClock(); win.refreshWeather() } }
+    // Minute-aligned (clock text flips per minute; weather is
+    // stamp-cached in C++): was a 10 s poll, 6x the wakeups.
+    Timer { interval: 1000; running: win.open; repeat: true
+            onTriggered: { win.refreshClock(); win.refreshWeather()
+                           var now = new Date()
+                           interval = 60000
+                               - (now.getSeconds() * 1000
+                                  + now.getMilliseconds()) + 50 } }
 
     GlassPanel { id: panel; radius: Theme.radiusControlCard
         // Settings > Mouse > Swipe between pages: horizontal

@@ -115,13 +115,55 @@ QString AppsModel::resolveIcon(const QString& icon){
     m_iconCache.insert(icon,found);
     return found;
 }
+static QStringList applicationDirs(){
+    QStringList dirs=QStandardPaths::standardLocations(
+        QStandardPaths::ApplicationsLocation);
+    dirs << QStringLiteral("/usr/share/applications")
+         << QStringLiteral(
+                "/var/lib/flatpak/exports/share/applications");
+    return dirs;
+}
+// Order-independent fingerprint of every .desktop file the scan
+// would see (pre-dedupe, same enumeration in both callers):
+// stat-only, no parse, no icon resolution.
+static QString appsFingerprint(){
+    quint64 h = 1469598103934665603ull; // FNV-1a offset basis
+    auto mix = [&h](quint64 v){
+        for (int i = 0; i < 8; ++i) {
+            h ^= (v >> (i * 8)) & 0xff;
+            h *= 1099511628211ull;
+        }
+    };
+    qint64 count = 0;
+    for(const QString& d: applicationDirs()){
+        const QDir dir(d);
+        for(const QString& f: dir.entryList(
+                {QStringLiteral("*.desktop")}, QDir::Files,
+                QDir::NoSort)){
+            const QFileInfo fi(dir.filePath(f));
+            mix(qHash(f));
+            mix(quint64(fi.size()));
+            mix(quint64(fi.lastModified().toMSecsSinceEpoch()));
+            ++count;
+        }
+    }
+    return QString::number(count) + QLatin1Char('/')
+        + QString::number(h, 16);
+}
+bool AppsModel::reloadIfChanged(){
+    if (!m_appsFingerprint.isEmpty()
+        && appsFingerprint() == m_appsFingerprint)
+        return false;
+    reload();
+    return true;
+}
 void AppsModel::reload(){
     beginResetModel(); m_apps.clear(); m_iconCache.clear(); m_byExec.clear();
     m_dockDirty = true; m_entriesCache.clear(); m_entriesSort.clear();
+    m_entriesSortStamp.clear();
     m_fileIndex.clear(); m_fileIndexRoots.clear(); m_fileIndexBuiltMs = 0;
     QSet<QString> seen;
-    QStringList dirs=QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
-    dirs << QStringLiteral("/usr/share/applications") << QStringLiteral("/var/lib/flatpak/exports/share/applications");
+    const QStringList dirs=applicationDirs();
     for(const QString& d: dirs){
         for(const QString& f: QDir(d).entryList({QStringLiteral("*.desktop")},QDir::Files)){
             if(seen.contains(f)) continue; seen.insert(f);
@@ -161,17 +203,30 @@ void AppsModel::reload(){
                 m_pinnedIndices.push_back(i);
                 break;
             }
+    m_appsFingerprint = appsFingerprint();
     endResetModel();
     emit countChanged();
 }
 QVariantList AppsModel::entries() const {
-    // Settings > Apps > Sort by (shared customize/*, re-read on
-    // every call so Launcher/Search pick it up live): Name is the
-    // scan order; Size = program file size, largest first;
-    // Recently added = .desktop mtime, newest first.
+    // Settings > Apps > Sort by (shared customize/*, picked up
+    // live): Name is the scan order; Size = program file size,
+    // largest first; Recently added = .desktop mtime, newest
+    // first. The pref read is stamp-gated: entries() runs on
+    // every Launcher/Search open and a fresh QSettings parse of
+    // the shared store per call was pure waste between changes.
+    const QFileInfo prefInfo(GlassWallpaper::sharedConfigPath());
+    const QString prefStamp = prefInfo.exists()
+        ? QString::number(prefInfo.size()) + QLatin1Char('/')
+            + QString::number(
+                  prefInfo.lastModified().toMSecsSinceEpoch())
+        : QStringLiteral("missing");
+    if (!m_entriesCache.isEmpty()
+        && prefStamp == m_entriesSortStamp)
+        return m_entriesCache;
     const QString sortBy = GlassWallpaper::sharedGet(
         QStringLiteral("customize/apps-sort-by"),
         QStringLiteral("Name")).toString();
+    m_entriesSortStamp = prefStamp;
     if (!m_entriesCache.isEmpty() && m_entriesSort == sortBy)
         return m_entriesCache;
     QVector<int> order;

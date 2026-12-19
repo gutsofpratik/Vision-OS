@@ -372,6 +372,7 @@ private:
     QString m_vpnName;
     QStringList m_knownSsids;      // cached saved-profile SSIDs
     qint64 m_knownSsidsAt = 0;     // ms epoch of last cache fill
+    qint64 m_lastProcessRefreshMs = 0; // refresh() spawn-slice gate
     QStringList m_knownInRange;    // last poll's available known set
     bool m_notifyPrefWas = false;
     bool m_netSeeded = false;

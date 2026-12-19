@@ -494,12 +494,19 @@ Window {
                font.pixelSize: Theme.callout; font.weight: Font.Medium }
         function tick() { var n = new Date()
             date.text = Qt.formatDateTime(n, "ddd, MMM d")
-            time.text = Qt.formatDateTime(n, (win.lockPref(
-                "datetime-24-hour-time", true) === false
-                || win.lockPref("datetime-24-hour-time", true)
-                   === "false") ? "h:mm" : "HH:mm") }
+            var pref24 = win.lockPref("datetime-24-hour-time", true)
+            time.text = Qt.formatDateTime(n,
+                (pref24 === false || pref24 === "false")
+                    ? "h:mm" : "HH:mm") }
         Component.onCompleted: { tick(); clockIn.restart() }
-        Timer { interval: 10000; running: ShellState.locked; repeat: true; onTriggered: parent.tick() }
+        // Minute-aligned: the lock clock shows HH:mm, so wake on
+        // the boundary instead of polling every 10 s all night.
+        Timer { interval: 1000; running: ShellState.locked; repeat: true
+                onTriggered: { parent.tick()
+                               var now = new Date()
+                               interval = 60000
+                                   - (now.getSeconds() * 1000
+                                      + now.getMilliseconds()) + 50 } }
     }
     // ---- Login cluster, bottom-centre.
     Column { id: authBox

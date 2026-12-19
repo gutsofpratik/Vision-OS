@@ -8,7 +8,7 @@ root=$(dirname -- "$shell")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
-for h in notificationserver systemcontroller appsmodel; do
+for h in notificationserver systemcontroller appsmodel shellprefs; do
     "$moc" -I"$shell/src" -I"$root/common" "$shell/src/$h.h" \
         -o "$work/moc_$h.cpp"
 done

@@ -34,6 +34,12 @@ public:
     QVariant data(const QModelIndex& i, int role) const override;
     QHash<int,QByteArray> roleNames() const override;
     Q_INVOKABLE void reload();
+    // Launcher-open path: full reload() re-parses every .desktop
+    // file and re-resolves every icon. This stats the same files
+    // (name+size+mtime fingerprint) and only rescans when one was
+    // installed/removed/edited since the last scan. Explicit
+    // "reload-apps" actions still call reload() directly.
+    Q_INVOKABLE bool reloadIfChanged();
     // Freedesktop icon name (or absolute path) -> loadable file,
     // "" when unresolved. Notification app_icon is a NAME, not a
     // path; QML must resolve it here instead of showing a bell.
@@ -102,6 +108,8 @@ private:
     mutable QStringList m_dockRecentExecs;
     mutable QVariantList m_entriesCache;
     mutable QString m_entriesSort;
+    mutable QString m_entriesSortStamp;
+    QString m_appsFingerprint;
     int m_trashCount = 0;
     QFileSystemWatcher m_trashWatcher;
     QHash<QString,QString> m_iconCache;

@@ -10,6 +10,7 @@
 #include "notificationserver.h"
 #include "systemcontroller.h"
 #include "appsmodel.h"
+#include "shellprefs.h"
 #include "surfaces.h"
 #include <QDateTime>
 #include <QDir>
@@ -826,6 +827,115 @@ int main(int argc, char** argv) {
             expect(keyboardModeFor(panel, false)
                        == KeyboardMode::OnDemand,
                    "panel takes keys on demand");
+    }
+
+    // ShellPrefs watcher gate: rect/marker writes in the shared
+    // config directory must NOT emit sharedPrefsChanged (that
+    // used to re-run applyShared + every refreshPrefs on each
+    // overlay open/close); a real glass-ui.conf write must.
+    {
+        ShellPrefs prefs;
+        int emits = 0;
+        QObject::connect(&prefs, &ShellPrefs::sharedPrefsChanged,
+                         [&emits] { ++emits; });
+        prefs.publishGlassRects(QStringLiteral("controlcentre"),
+            QVariantList{QVariantList{0, 0, 356, 400, 26}});
+        spin(600);
+        expect(emits == 0,
+               "rect publish does not emit sharedPrefsChanged");
+        sharedSet(QStringLiteral("customize/test-gate"), 1);
+        spin(600);
+        expect(emits >= 1,
+               "real shared-store write emits sharedPrefsChanged");
+        const int afterReal = emits;
+        prefs.publishGlassRects(QStringLiteral("controlcentre"),
+                                QVariantList{});
+        spin(600);
+        expect(emits == afterReal,
+               "rect clear does not emit sharedPrefsChanged");
+        expect(prefs.sharedGet(QStringLiteral("customize/test-gate"),
+                               QVariant()).toInt() == 1,
+               "sharedGet sees external write through cache");
+        prefs.setString(QStringLiteral("test/local"),
+                        QStringLiteral("one"));
+        expect(prefs.getString(QStringLiteral("test/local"),
+                               QString()) == QStringLiteral("one"),
+               "getString round-trips through cache");
+        QSettings local;
+        local.setValue(QStringLiteral("test/local"),
+                       QStringLiteral("two"));
+        local.sync();
+        expect(prefs.getString(QStringLiteral("test/local"),
+                               QString()) == QStringLiteral("two"),
+               "getString re-syncs on external write");
+        // syncGlassEffect cache: same args + untouched kwinrc is
+        // a no-op, but an external kwinrc edit must be repaired.
+        const QString root = conf + QStringLiteral("/glass-test");
+        QDir().mkpath(root);
+        qputenv("GLASS_SHELL_CONFIG_ROOT", root.toUtf8());
+        prefs.syncGlassEffect(0.2, false, false);
+        prefs.syncGlassEffect(0.2, false, false);
+        QFile kwin(root + QStringLiteral("/kwinrc"));
+        QString body = kwin.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(kwin.readAll()) : QString();
+        kwin.close();
+        expect(body.contains(QStringLiteral("DarkTint=false")),
+               "syncGlassEffect writes DarkTint=false");
+        writeFile(root + QStringLiteral("/kwinrc"),
+                  "[Effect-glass]\nTintScale=1.000\n"
+                  "ReduceTransparency=false\n"
+                  "IncreaseContrast=false\nDarkTint=true\n");
+        spin(50);
+        prefs.syncGlassEffect(0.2, false, false);
+        body = kwin.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(kwin.readAll()) : QString();
+        kwin.close();
+        expect(body.contains(QStringLiteral("DarkTint=false")),
+               "syncGlassEffect repairs external kwinrc edit");
+        qunsetenv("GLASS_SHELL_CONFIG_ROOT");
+        // Wallpaper average colour: cached by stamp, re-reads on
+        // file change.
+        const QString pic = conf + QStringLiteral("/avg.png");
+        QImage red(16, 16, QImage::Format_ARGB32);
+        red.fill(QColor(220, 30, 30));
+        red.save(pic);
+        sharedSet(QStringLiteral("wallpaper/desktopId"),
+                  QStringLiteral("custom"));
+        sharedSet(QStringLiteral("wallpaper/desktopCustom"), pic);
+        const QColor avg1 = prefs.wallpaperAverageColour(false);
+        expect(avg1.red() > 200 && avg1.blue() < 80,
+               "wallpaper average colour reads picture");
+        spin(50);
+        QImage blue(16, 16, QImage::Format_ARGB32);
+        blue.fill(QColor(30, 30, 220));
+        blue.save(pic);
+        const QColor avg2 = prefs.wallpaperAverageColour(false);
+        expect(avg2.blue() > 200 && avg2.red() < 80,
+               "wallpaper average colour follows file change");
+    }
+    // Apps reload fingerprint: unchanged .desktop set = no
+    // rescan; a newly installed app lands on next open.
+    {
+        AppsModel apps;
+        expect(!apps.reloadIfChanged(),
+               "reloadIfChanged skips unchanged app set");
+        const QString dir = QStandardPaths::writableLocation(
+            QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/applications");
+        writeFile(dir + QStringLiteral("/glass-test-app.desktop"),
+            "[Desktop Entry]\nType=Application\n"
+            "Name=Glass Test App\nExec=glass-test-app\n"
+            "Icon=glass-test-app\n");
+        expect(apps.reloadIfChanged(),
+               "reloadIfChanged rescans after install");
+        bool found = false;
+        for (const QVariant& e : apps.entries())
+            if (e.toMap().value(QStringLiteral("name")).toString()
+                == QStringLiteral("Glass Test App"))
+                found = true;
+        expect(found, "new app present after fingerprint rescan");
+        expect(!apps.reloadIfChanged(),
+               "reloadIfChanged stable after rescan");
     }
 
     std::printf("%d checks, %d failures\n", checks, failures);

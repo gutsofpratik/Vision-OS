@@ -462,11 +462,18 @@ Window {
     // Sections appear only while their Settings check is on;
     // with every section off the strip says so instead of
     // vanishing while Stage itself is on.
-    Timer { interval: 20000; repeat: true
+    // Minute-aligned: hh:mm changes once a minute, so wake on
+    // the boundary instead of polling every 20 s (3x the wakeups
+    // for the same text, and up to 20 s late at the flip).
+    Timer { id: stageClockTimer; repeat: true
             running: win.stageOn && win.stageWidgets && !ShellState.locked
             triggeredOnStart: true
-            onTriggered: win.stageClock = Qt.formatDateTime(
-                new Date(), "hh:mm") }
+            onTriggered: { var now = new Date()
+                           win.stageClock = Qt.formatDateTime(
+                               now, "hh:mm")
+                           interval = 60000
+                               - (now.getSeconds() * 1000
+                                  + now.getMilliseconds()) + 50 } }
     Rectangle { id: stageStrip
         visible: win.stageOn
         anchors.left: parent.left; anchors.leftMargin: 12
