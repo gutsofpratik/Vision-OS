@@ -85,7 +85,8 @@ GlassWindow {
         !searchField.inputFocus && !quickLook.visible
         && !newFolderSheet.visible && !renameSheet.visible
         && !goToSheet.visible && !batchSheet.visible
-        && !compressSheet.visible && !checksumSheet.visible
+        && !compressSheet.visible && !archiveSheet.visible
+        && !checksumSheet.visible
         && !openWithSheet.visible && !savedSearchSheet.visible
         && !emptyTrashAlert.shown && !deleteSavedAlert.shown
         && win.focusIsBare()
@@ -112,6 +113,15 @@ GlassWindow {
     property string pendingDeleteSaved: ""
     function setSelection(rows) { activePaneItem.setSelection(rows) }
     function selectedPaths() { return activePaneItem.selectedPaths() }
+    // The one selected archive Browse Archive can open, else "".
+    // Reads selectedRows so menu bindings re-evaluate on
+    // selection change; the suffix set mirrors the backend's
+    // extractPath/archiveListing gate (.zip, .tgz, .tar.*).
+    function singleArchivePath() {
+        if (selectedRows.length !== 1) return ""
+        const p = String(selectedPaths()[0] || "")
+        return /\.(zip|tgz|tar(\..+)?)$/i.test(p) ? p : ""
+    }
     function folderTitle() { return activePaneItem.title() }
     function activatePane(index) {
         if (!dualPane) index = 0
@@ -760,6 +770,9 @@ GlassWindow {
             { separator: true },
             { label: qsTr("Compress…"), id: "compress" },
             { label: qsTr("Extract Here"), id: "extract" },
+            { label: qsTr("Browse Archive…"), id: "browsearchive",
+              enabled: win.singleArchivePath().length > 0,
+              why: qsTr("Select one .zip or .tar archive") },
             { label: qsTr("Make Alias"), id: "alias" },
             { label: qsTr("Copy Path"), id: "copypath", shortcut: "Ctrl+Shift+C" },
             { label: qsTr("Checksum (SHA-256)…"), id: "checksum" },
@@ -838,6 +851,7 @@ GlassWindow {
         else if (id === "info") inspectorOn = true
         else if (id === "compress") compressSheet.open()
         else if (id === "extract") win.activeModel.extractPath(selectedPaths()[0])
+        else if (id === "browsearchive") archiveSheet.openFor(win.singleArchivePath())
         else if (id === "alias") win.activeModel.makeAlias(selectedPaths())
         else if (id === "copypath") win.activeModel.copyPathText(selectedPaths())
         else if (id === "checksum") { win.checksum = win.activeModel.checksumPath(selectedPaths()[0]); checksumSheet.open() }
@@ -1097,6 +1111,177 @@ GlassWindow {
                                           archiveField.text.trim())
                     win.refreshOtherPane()
                     compressSheet.close() } } } }
+    // Browse Archive: the archive's entries as an indented
+    // tree, without extracting (backend archiveListing).
+    // Traversal entries are flagged unsafe in place and block
+    // Extract, exactly as extractPath would refuse them;
+    // Esc closes (GlassSheet grammar).
+    GlassSheet { id: archiveSheet; title: qsTr("Browse Archive")
+        sheetWidth: 560; sheetHeight: 520
+        property string archivePath: ""
+        property string archiveName: ""
+        property var entries: []
+        property int total: 0
+        property bool truncated: false
+        property int unsafeCount: 0
+        property string listingError: ""
+        function openFor(path) {
+            if (!path) return
+            archivePath = path
+            archiveName = path.split("/").pop()
+            const listing = win.activeModel.archiveListing(path)
+            entries = listing.entries || []
+            total = listing.total || 0
+            truncated = listing.truncated === true
+            unsafeCount = listing.unsafeCount || 0
+            listingError = listing.error || ""
+            open()
+            archiveList.currentIndex = entries.length > 0 ? 0 : -1
+            archiveList.forceActiveFocus()
+        }
+        function countLine() {
+            if (listingError.length > 0) return listingError
+            let line = total === 1 ? qsTr("1 item")
+                                   : qsTr("%1 items").arg(total)
+            if (truncated)
+                line += qsTr(" · showing the first %1")
+                        .arg(entries.length)
+            if (unsafeCount > 0)
+                line += qsTr(" · %1 unsafe path — Extract unavailable")
+                        .arg(unsafeCount)
+            return line
+        }
+        Column { spacing: 12; width: parent.width
+            Row { width: parent.width; spacing: 12
+                FileIcon { width: 44; height: 44
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: archiveSheet.archiveName; suffix: ""
+                    kind: "Archive"; isDir: false
+                    iconSource: win.activeModel.iconUrlFor(
+                        archiveSheet.archiveName, false) }
+                Column { width: parent.width - 56; spacing: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    Text { width: parent.width; elide: Text.ElideMiddle
+                        text: archiveSheet.archiveName
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.title3
+                        font.weight: Font.DemiBold }
+                    Text { width: parent.width; elide: Text.ElideRight
+                        text: archiveSheet.countLine()
+                        color: archiveSheet.unsafeCount > 0
+                               || archiveSheet.listingError.length > 0
+                               ? Theme.dangerText : Theme.muted
+                        font.family: Theme.font
+                        font.pixelSize: Theme.subhead } } }
+            Rectangle { width: parent.width
+                // Flexible like the Open With list: a fixed
+                // height clipped the footer at minimum window
+                // height.
+                height: Math.max(120, Math.min(340, win.height - 300))
+                radius: Theme.radiusMedia
+                color: Theme.grouped; clip: true
+                ListView { id: archiveList; anchors.fill: parent
+                    anchors.margins: 6; clip: true
+                    model: archiveSheet.entries
+                    keyNavigationEnabled: true
+                    activeFocusOnTab: true
+                    Keys.onEscapePressed: archiveSheet.close()
+                    delegate: Rectangle { id: archiveRow
+                        required property int index
+                        required property var modelData
+                        readonly property var view: ListView.view
+                        readonly property string baseName:
+                            String(archiveRow.modelData.name || "")
+                                .split("/").pop()
+                        width: archiveRow.view.width; height: 26
+                        radius: Theme.radiusRow
+                        color: archiveRow.view.currentIndex
+                               === archiveRow.index
+                               ? Theme.selection
+                               : archiveArea.containsMouse
+                                 ? Theme.hover : "transparent"
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.hoverMs } }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name:
+                            String(archiveRow.modelData.name || "")
+                        Accessible.selected:
+                            archiveRow.view.currentIndex
+                            === archiveRow.index
+                        Accessible.onPressAction:
+                            archiveRow.view.currentIndex
+                                = archiveRow.index
+                        Row { anchors.fill: parent
+                            anchors.leftMargin: 8
+                                + Math.min(
+                                      archiveRow.modelData.depth || 0,
+                                      12) * 16
+                            anchors.rightMargin: 10; spacing: 7
+                            FileIcon { width: 18; height: 18
+                                anchors.verticalCenter:
+                                    parent.verticalCenter
+                                name: archiveRow.baseName
+                                suffix: archiveRow.baseName
+                                            .includes(".")
+                                        ? archiveRow.baseName
+                                              .split(".").pop() : ""
+                                kind: ""
+                                isDir: archiveRow.modelData.dir
+                                       === true }
+                            Text {
+                                width: parent.width
+                                       - (archiveRow.modelData.unsafe
+                                              ? unsafeTag.width + 32
+                                              : 25)
+                                anchors.verticalCenter:
+                                    parent.verticalCenter
+                                elide: Text.ElideMiddle
+                                text: archiveRow.modelData.unsafe
+                                      ? String(archiveRow.modelData
+                                                   .name || "")
+                                      : archiveRow.baseName
+                                color: archiveRow.modelData.unsafe
+                                       ? Theme.dangerText : Theme.text
+                                font.family: Theme.font
+                                font.pixelSize: Theme.fontSize }
+                            Text { id: unsafeTag
+                                visible: archiveRow.modelData.unsafe
+                                         === true
+                                anchors.verticalCenter:
+                                    parent.verticalCenter
+                                text: qsTr("unsafe path")
+                                color: Theme.dangerText
+                                font.family: Theme.font
+                                font.pixelSize: Theme.subhead } }
+                        MouseArea { id: archiveArea
+                            anchors.fill: parent; hoverEnabled: true
+                            onClicked: {
+                                archiveRow.view.currentIndex
+                                    = archiveRow.index
+                                archiveRow.view.forceActiveFocus()
+                            } } } }
+                Text { anchors.centerIn: parent
+                    width: parent.width - 40
+                    visible: archiveSheet.entries.length === 0
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap; color: Theme.muted
+                    font.family: Theme.font
+                    font.pixelSize: Theme.callout; lineHeight: 1.35
+                    text: archiveSheet.listingError.length > 0
+                          ? archiveSheet.listingError
+                          : qsTr("This archive is empty.") } }
+            SheetButtons { anchors.right: parent.right
+                cancelLabel: qsTr("Close")
+                primaryLabel: qsTr("Extract")
+                primaryEnabled: archiveSheet.listingError.length === 0
+                    && archiveSheet.unsafeCount === 0
+                    && archiveSheet.total > 0
+                onCancelled: archiveSheet.close()
+                onConfirmed: {
+                    win.activeModel.extractPath(
+                        archiveSheet.archivePath)
+                    win.refreshOtherPane()
+                    archiveSheet.close() } } } }
     // Saved search sheet (Finder smart-folder grammar): criteria
     // rows with popup buttons, scope named up front, limits stated
     // plainly — name/kind/date/size/tag only, no content search
@@ -1721,7 +1906,8 @@ GlassWindow {
         && !searchField.inputFocus && !quickLook.visible
         && !newFolderSheet.visible && !renameSheet.visible
         && !goToSheet.visible && !batchSheet.visible
-        && !compressSheet.visible && !checksumSheet.visible
+        && !compressSheet.visible && !archiveSheet.visible
+        && !checksumSheet.visible
         && !openWithSheet.visible && !savedSearchSheet.visible
         && !emptyTrashAlert.shown && !deleteSavedAlert.shown
         onActivated: win.switchPane() }

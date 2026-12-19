@@ -8,7 +8,10 @@
 // Supports implicit multiplication (2π, 3(1+2)), factorial, percent
 // postfix vs modulo, scientific notation, DEG/RAD trig, ans,
 // spelled-out numbers ("five km in miles", "twenty-five + three";
-// a same-named variable wins), and a
+// a same-named variable wins), numi-style date arithmetic in strict
+// anchored shapes only ("today + 30 days", "today - 2 weeks",
+// "30 days from today", "days between 2026-01-01 and 2026-02-01";
+// ISO dates, day/week/month/year units), and a
 // non-recording preview for live display. Converter factors are exact
 // definitions where they exist; temperature is affine; SI data units
 // (KB = 1000 B) and binary units (KiB = 1024 B) stay honestly separate.
@@ -44,6 +47,9 @@ public:
     // too ("5 km in mi", "72 F in C"): text carries the canonical
     // unit, value/ans stay numeric, unknown or cross-category units
     // and currency without a saved manual rate are honest errors.
+    // Date arithmetic too: a date result carries the ISO date in
+    // text plus a "date" key, its Julian day number in value, and
+    // leaves ans untouched; "days between …" is a plain number.
     Q_INVOKABLE QVariant evaluateEx(const QString& expr, bool degrees, bool record);
     // Math Notes document: one answer string per line ("" = note,
     // "⚠ ..." = honest error). "name = expr" assigns a variable
@@ -51,8 +57,11 @@ public:
     // Reserved names (pi/e/tau/phi/ans/functions/in/to/convert)
     // cannot be assigned. A quantity assignment ("trip = 5 km")
     // remembers its unit, so "trip in mi" converts the variable;
-    // plain reassignment clears the unit. Pure: never touches
-    // tape/ans/error.
+    // plain reassignment clears the unit. Date lines answer
+    // "= yyyy-MM-dd" (a date assignment stores nothing; a
+    // "days between …" assignment stores the day count); a
+    // variable named "today" wins over the date keyword. Pure:
+    // never touches tape/ans/error.
     Q_INVOKABLE QStringList evaluateNotes(const QString& text, bool degrees);
     // Math Notes graphs: lines "y = <expr in x>" or "f(x) = <expr>"
     // (variables assigned above are constants in the expression;

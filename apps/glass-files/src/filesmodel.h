@@ -247,6 +247,22 @@ public:
     Q_INVOKABLE bool compressPathsAs(const QStringList& paths,
                                      const QString& archiveName);
     Q_INVOKABLE bool extractPath(const QString& path); // zip/tar via bsdtar/unzip/tar
+    // Browse Archive: list an archive's entries without
+    // extracting (same tool detection as extractPath: bsdtar
+    // -tf, else unzip -Z1 / tar -tf). Returns {entries:
+    // [{name, dir, depth, unsafe}], total, truncated,
+    // unsafeCount, error}. name is the archive-internal path
+    // ("./" stripped), depth its nesting level (0 = top).
+    // Folder rows are synthesised for archives that store only
+    // file paths, so the tree indents coherently; total counts
+    // the archive's own entries, not synthesised folders. At
+    // most 1000 rows are returned (truncated says more exist).
+    // Traversal entries (absolute paths, ".." segments) are
+    // flagged unsafe and shown as-is at depth 0, never as
+    // browsable folders; extractPath refuses such archives
+    // outright. error is "" on success, else the exact reason
+    // (also emitted via error()).
+    Q_INVOKABLE QVariantMap archiveListing(const QString& path);
     Q_INVOKABLE bool batchRename(const QStringList& paths, const QString& base, int startAt);
     Q_INVOKABLE void copyPathText(const QStringList& paths);
     Q_INVOKABLE bool makeAlias(const QStringList& paths); // symlink "<name> alias"

@@ -2768,18 +2768,47 @@ bool FilesModel::compressPathsAs(const QStringList& paths,
     emit notice(tr("Created %1.").arg(QFileInfo(dst).fileName()));
     reload(); return true;
 }
+// Archive tool detection shared by extractPath and
+// archiveListing: bsdtar handles both families; without it,
+// unzip for .zip and tar for the .tar family. Sets isZip/isTar
+// from the name (both false = not an archive Glass handles);
+// returns the tool path, "" when the needed tool is missing.
+static QString archiveToolFor(const QString& fileName,
+                              bool* isZip, bool* isTar) {
+    const QString lower = fileName.toLower();
+    *isZip = lower.endsWith(QStringLiteral(".zip"));
+    *isTar = lower.contains(QStringLiteral(".tar"))
+        || lower.endsWith(QStringLiteral(".tgz"));
+    if (!*isZip && !*isTar) return QString();
+    const QString bsdtar =
+        QStandardPaths::findExecutable(QStringLiteral("bsdtar"));
+    if (!bsdtar.isEmpty()) return bsdtar;
+    return QStandardPaths::findExecutable(
+        *isZip ? QStringLiteral("unzip") : QStringLiteral("tar"));
+}
+static QStringList archiveListArgs(const QString& tool,
+                                   const QString& path) {
+    return QFileInfo(tool).fileName() == QStringLiteral("unzip")
+        ? QStringList{QStringLiteral("-Z1"), path}
+        : QStringList{QStringLiteral("-tf"), path};
+}
+// An entry that would land outside the extraction folder:
+// absolute, or climbing with a ".." segment. extractPath
+// refuses the whole archive over one; archiveListing flags
+// it so the sheet can show why Extract is unavailable.
+static bool archiveEntryUnsafe(const QString& name) {
+    return name.startsWith(QLatin1Char('/'))
+        || name.split(QLatin1Char('/'))
+               .contains(QStringLiteral(".."));
+}
 bool FilesModel::extractPath(const QString& path) {
     const QFileInfo fi(path);
-    const QString lower = fi.fileName().toLower();
-    const bool isZip = lower.endsWith(QStringLiteral(".zip"));
-    const bool isTar = lower.contains(QStringLiteral(".tar")) || lower.endsWith(QStringLiteral(".tgz"));
+    bool isZip = false, isTar = false;
+    const QString tool = archiveToolFor(fi.fileName(), &isZip, &isTar);
     if (!isZip && !isTar) {
         emit error(tr("%1 is not a .zip or .tar archive Glass can extract.").arg(fi.fileName()));
         return false;
     }
-    const QString bsdtar = QStandardPaths::findExecutable(QStringLiteral("bsdtar"));
-    const QString tool = !bsdtar.isEmpty() ? bsdtar
-        : QStandardPaths::findExecutable(isZip ? QStringLiteral("unzip") : QStringLiteral("tar"));
     if (tool.isEmpty()) {
         emit error(tr("Extract needs bsdtar%1, which is not installed.")
                        .arg(isZip ? tr(" or unzip") : tr(" or tar")));
@@ -2787,9 +2816,7 @@ bool FilesModel::extractPath(const QString& path) {
     }
     // Refuse traversal entries before extracting anything.
     QProcess list;
-    list.start(tool, QFileInfo(tool).fileName() == QStringLiteral("unzip")
-        ? QStringList{QStringLiteral("-Z1"), path}
-        : QStringList{QStringLiteral("-tf"), path});
+    list.start(tool, archiveListArgs(tool, path));
     if (!list.waitForFinished(30000) || list.exitCode() != 0) {
         emit error(tr("Could not list %1: %2").arg(fi.fileName(),
             QString::fromUtf8(list.readAllStandardError()).trimmed()));
@@ -2797,7 +2824,7 @@ bool FilesModel::extractPath(const QString& path) {
     }
     for (const QString& name : QString::fromUtf8(list.readAllStandardOutput())
              .split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
-        if (name.startsWith(QLatin1Char('/')) || name.split(QLatin1Char('/')).contains(QStringLiteral(".."))) {
+        if (archiveEntryUnsafe(name)) {
             emit error(tr("Refused: %1 contains an unsafe path (%2).").arg(fi.fileName(), name));
             return false;
         }
@@ -2816,6 +2843,98 @@ bool FilesModel::extractPath(const QString& path) {
     pushUndo(tr("Extract"), {QString()}, {dst});
     emit notice(tr("Extracted to %1.").arg(QFileInfo(dst).fileName()));
     reload(); return true;
+}
+QVariantMap FilesModel::archiveListing(const QString& path) {
+    const QFileInfo fi(path);
+    QVariantMap result;
+    result.insert(QStringLiteral("entries"), QVariantList());
+    result.insert(QStringLiteral("total"), 0);
+    result.insert(QStringLiteral("truncated"), false);
+    result.insert(QStringLiteral("unsafeCount"), 0);
+    result.insert(QStringLiteral("error"), QString());
+    const auto fail = [this, &result](const QString& message) {
+        result.insert(QStringLiteral("error"), message);
+        emit error(message);
+        return result;
+    };
+    bool isZip = false, isTar = false;
+    const QString tool = archiveToolFor(fi.fileName(), &isZip, &isTar);
+    if (!isZip && !isTar)
+        return fail(tr("%1 is not a .zip or .tar archive Glass can browse.")
+                        .arg(fi.fileName()));
+    if (tool.isEmpty())
+        return fail(tr("Browsing an archive needs bsdtar%1, which is not installed.")
+                        .arg(isZip ? tr(" or unzip") : tr(" or tar")));
+    QProcess list;
+    list.start(tool, archiveListArgs(tool, path));
+    if (!list.waitForFinished(30000) || list.exitCode() != 0)
+        return fail(tr("Could not list %1: %2").arg(fi.fileName(),
+            QString::fromUtf8(list.readAllStandardError()).trimmed()));
+    // Cap the rows handed to QML; total/truncated keep the
+    // sheet honest about what it is not showing.
+    constexpr int kMaxRows = 1000;
+    QVariantList entries;
+    QSet<QString> seenDirs; // folder rows already emitted
+    int total = 0, unsafeCount = 0;
+    bool truncated = false;
+    const auto appendRow = [&entries](const QString& name, bool dir,
+                                      int depth, bool unsafe) {
+        if (entries.size() >= kMaxRows) return false;
+        QVariantMap row;
+        row.insert(QStringLiteral("name"), name);
+        row.insert(QStringLiteral("dir"), dir);
+        row.insert(QStringLiteral("depth"), depth);
+        row.insert(QStringLiteral("unsafe"), unsafe);
+        entries.append(row);
+        return true;
+    };
+    for (const QString& raw : QString::fromUtf8(
+             list.readAllStandardOutput())
+             .split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        if (raw == QStringLiteral("./") || raw == QStringLiteral("."))
+            continue; // the archive root itself, not an entry
+        ++total;
+        if (archiveEntryUnsafe(raw)) {
+            ++unsafeCount;
+            // Shown verbatim at the top level, never nested
+            // into the tree as if it were browsable.
+            if (!appendRow(raw, false, 0, true)) truncated = true;
+            continue;
+        }
+        QString name = raw;
+        while (name.startsWith(QStringLiteral("./")))
+            name.remove(0, 2);
+        if (name.isEmpty() || name == QStringLiteral("."))
+            continue; // the archive root itself, not an entry
+        const bool dir = name.endsWith(QLatin1Char('/'));
+        const QString clean = dir ? name.chopped(1) : name;
+        const QStringList parts = clean.split(QLatin1Char('/'),
+                                              Qt::SkipEmptyParts);
+        if (parts.isEmpty()) continue;
+        // Synthesise missing ancestor folders (many zips store
+        // only file paths) so depth never jumps.
+        QString prefix;
+        for (int i = 0; i + 1 < parts.size(); ++i) {
+            prefix = prefix.isEmpty() ? parts.at(i)
+                                      : prefix + QLatin1Char('/')
+                                            + parts.at(i);
+            if (seenDirs.contains(prefix)) continue;
+            seenDirs.insert(prefix);
+            if (!appendRow(prefix, true, i, false))
+                truncated = true;
+        }
+        if (dir) {
+            if (seenDirs.contains(clean)) continue; // already shown
+            seenDirs.insert(clean);
+        }
+        if (!appendRow(clean, dir, int(parts.size()) - 1, false))
+            truncated = true;
+    }
+    result.insert(QStringLiteral("entries"), entries);
+    result.insert(QStringLiteral("total"), total);
+    result.insert(QStringLiteral("truncated"), truncated);
+    result.insert(QStringLiteral("unsafeCount"), unsafeCount);
+    return result;
 }
 bool FilesModel::batchRename(const QStringList& paths, const QString& base, int startAt) {
     const QString stem = base.trimmed();

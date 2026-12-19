@@ -6,9 +6,21 @@ import QtQuick.Window
 // shortcut hints right-aligned, separators, disabled rows dimmed with
 // optional why-disabled tooltip text. Keyboard: Up/Down/Home/End,
 // Enter/Space activate, Esc dismisses; type-select jumps by first letter.
+// Submenus (mac grammar: Open With >, Sort By >): an entry may carry
+// submenu: [entries...] and gets a trailing chevron instead of a
+// shortcut. Hover (250ms intent delay) or Right/Enter/click opens the
+// nested panel beside the parent (flipped left near the window edge);
+// Left/Esc closes the submenu first, Up/Down/Home/End/type-select then
+// navigate inside it, Enter/click on a leaf fires triggered with
+// index = the top-level row and id = the leaf's id. The parent stays
+// open until a leaf fires, Esc at top level, or an outside click.
+// One submenu level: a submenu entry's own submenu is not opened.
 // Usage:
 //   GlassContextMenu { id: menu; model: [
 //       { label: "Open", id: "open", shortcut: "Return" },
+//       { label: "Sort By", id: "sort", submenu: [
+//           { label: "Name", id: "sort:name", checked: true },
+//           { label: "Size", id: "sort:size" } ] },
 //       { separator: true },
 //       { label: "Move to Trash", id: "trash", danger: true } ]
 //       onTriggered: (index, id) => ... }
@@ -20,7 +32,7 @@ import QtQuick.Window
 Item {
     id: root
     // Each entry: { label, id?, icon?, glyph?, shortcut?, danger?, enabled?,
-    //               checked?, separator?, why? }
+    //               checked?, separator?, why?, submenu? }
     // (icon = GlassIcon name, drawn leading glyph on EVERY row --
     // round2 2:22/round1 7:52; glyph = text fallback; rows with
     // neither get a muted dot, never a blank column. why =
@@ -49,11 +61,18 @@ Item {
     // model itself is replaced: three readonly bindings used to
     // re-loop the model independently on every model change.
     property var _metrics: root._computeMetrics()
-    onModelChanged: root._metrics = root._computeMetrics()
+    onModelChanged: {
+        root._metrics = root._computeMetrics()
+        if (root._subParent >= 0) root.closeSubmenu()
+    }
     readonly property bool hasGlyph: root._metrics.hasGlyph
     readonly property int menuWidth: root._metrics.width
     readonly property int menuHeight: root._metrics.height
-    function _computeMetrics() {
+    // entries/minW default to the top-level model; the submenu panel
+    // measures its own entries through the same walk.
+    function _computeMetrics(entries, minW) {
+        const model = entries !== undefined ? entries : root.model
+        const floorW = minW !== undefined ? minW : root.minWidth
         // ONE walk (was two: glyph scan + measure). The glyph
         // column (28) is added once to the widest row at the end --
         // max(need + 28) over rows equals max(need) + 28.
@@ -77,18 +96,22 @@ Item {
             labelled = true
             firsts[i] = e.label.charAt(0).toLowerCase()
             let need = (checked ? 26 : 12) + e.label.length * 7.2 + 16
-            const tail = e.shortcut !== undefined ? String(e.shortcut)
+            // Submenu rows trade the shortcut tail for the chevron.
+            const hasSub = !!(e.submenu && e.submenu.length)
+            const tail = hasSub ? ""
+                       : (e.shortcut !== undefined ? String(e.shortcut)
                        : (e.enabled === false && e.why !== undefined
-                          ? String(e.why) : "")
+                          ? String(e.why) : ""))
             if (tail.length) need += tail.length * 6.8 + 20
+            else if (hasSub) need += 22 // chevron + right margin
             if (need > w) w = need
         }
         if (labelled) w += 28 // leading-glyph column, always
         // 150 floor applies AFTER the glyph column (as before):
         // adding 28 to the floored width widened short menus.
-        w = Math.max(150, root.minWidth, w)
+        w = Math.max(150, floorW, w)
         return { hasGlyph: glyph, hasChecked: checked,
-                 width: Math.min(Math.ceil(w), Math.max(368, root.minWidth)),
+                 width: Math.min(Math.ceil(w), Math.max(368, floorW)),
                  height: h, firsts: firsts }
     }
     // Panel geometry lives on root so the panel tree itself can be
@@ -117,11 +140,15 @@ Item {
             ? (right ? Item.BottomRight : Item.BottomLeft)
             : (right ? Item.TopRight : Item.TopLeft)
         root.currentIndex = -1
+        root.closeSubmenu()
         root._shown = true
         root.forceActiveFocus()
     }
     function close() {
-        if (root._shown) { root._shown = false; root.dismissed() }
+        if (root._shown) {
+            root.closeSubmenu()
+            root._shown = false; root.dismissed()
+        }
     }
     function entryEnabled(i) {
         const e = root.model[i]
@@ -139,40 +166,223 @@ Item {
         }
     }
     function activate(i) {
-        if (!root.entryEnabled(i)) return
+        if (!root._shown || !root.entryEnabled(i)) return
+        // Enter/Space/Accessible-press on a submenu row opens it
+        // (mac), it never fires triggered for the parent entry.
+        if (root.hasSubmenu(i)) {
+            root.currentIndex = i
+            root.openSubmenu(i, true)
+            root._inSub = true
+            return
+        }
         const e = root.model[i]
+        root.closeSubmenu()
         root._shown = false
         root.triggered(i, e.id !== undefined ? String(e.id) : String(e.label))
     }
 
+    // ---- Submenu (one level; see header) ----
+    // _subModel/_subMetrics/geometry survive closeSubmenu so the
+    // exit fade still has rows to fade; only _subParent gates shown.
+    property int _subParent: -1 // model index whose submenu is open
+    property int _subIndex: -1  // highlight inside the submenu
+    property bool _inSub: false // keyboard/mouse focus is in submenu
+    property var _subModel: []
+    property var _subMetrics: root._computeMetrics([], 0)
+    readonly property int _subLabelX:
+        (root._subMetrics.hasChecked ? 26 : 12) + 28
+    property real _subX: 0
+    property real _subY: 0
+    property int _subOrigin: Item.TopLeft
+    // Hover intent: >=0 open that row's submenu, -2 close the open
+    // one, -1 nothing pending. The delay lets the pointer travel
+    // diagonally into the submenu across sibling rows.
+    property int _pendingSub: -1
+    Timer {
+        id: subHoverTimer
+        interval: 250
+        onTriggered: {
+            const p = root._pendingSub
+            root._pendingSub = -1
+            if (!root._shown) return
+            if (p >= 0) root.openSubmenu(p, false)
+            else if (p === -2) root.closeSubmenu()
+        }
+    }
+    function hasSubmenu(i) {
+        const e = root.model[i]
+        return !!e && !e.separator && !!(e.submenu && e.submenu.length)
+    }
+    function _rowOffset(entries, i) {
+        let y = 0
+        for (let n = 0; n < i; ++n)
+            y += (entries[n] && entries[n].separator) ? 9 : root.rowHeight
+        return y
+    }
+    function openSubmenu(i, selectFirst) {
+        if (!root._shown || !root.entryEnabled(i) || !root.hasSubmenu(i))
+            return
+        root._pendingSub = -1; subHoverTimer.stop()
+        const entries = root.model[i].submenu
+        root._subModel = entries
+        root._subMetrics = root._computeMetrics(entries, 0)
+        const rw = root.width > 0 ? root.width
+                 : (Window.window ? Window.window.width : 0)
+        const rh = root.height > 0 ? root.height
+                 : (Window.window ? Window.window.height : 0)
+        const sw = root._subMetrics.width, sh = root._subMetrics.height
+        // Beside the parent, overlapping its hairline by 6; flip to
+        // the left when the right side would leave the window.
+        let x = root._panelX + root.menuWidth - 6
+        let flipped = false
+        if (x + sw > rw - 4) { x = root._panelX - sw + 6; flipped = true }
+        root._subX = Math.max(4, Math.min(x, Math.max(4, rw - sw - 4)))
+        // First submenu row aligns with the parent row (both panels
+        // carry the same 6px content margin, hence rowTop - 6).
+        const scrollY = menuLoader.item ? menuLoader.item.parentScrollY : 0
+        const rowTop = root._panelY + 6
+                     + root._rowOffset(root.model, i) - scrollY
+        root._subY = Math.max(4, Math.min(rowTop - 6,
+                                          Math.max(4, rh - sh - 4)))
+        root._subOrigin = flipped ? Item.TopRight : Item.TopLeft
+        root._subParent = i
+        root._subIndex = -1
+        if (selectFirst) root.moveSub(1)
+    }
+    function closeSubmenu() {
+        root._pendingSub = -1; subHoverTimer.stop()
+        root._subParent = -1; root._subIndex = -1; root._inSub = false
+    }
+    function moveSub(dir) {
+        const m = root._subModel, len = m.length
+        let i = root._subIndex
+        for (let n = 0; n < len; ++n) {
+            i = (i + dir + len) % len
+            const e = m[i]
+            if (e && !e.separator && e.enabled !== false) {
+                root._subIndex = i; return
+            }
+        }
+    }
+    function activateSub(j) {
+        if (!root._shown || root._subParent < 0) return
+        const e = root._subModel[j]
+        if (!e || e.separator || e.enabled === false) return
+        const parent = root._subParent
+        root.closeSubmenu()
+        root._shown = false
+        root.triggered(parent,
+                       e.id !== undefined ? String(e.id) : String(e.label))
+    }
+    // Keyboard moved the parent highlight while a submenu is open:
+    // follow it (switch submenu / close on a leaf), mac-style.
+    function syncSubAfterParentNav() {
+        if (root._subParent < 0
+                || root.currentIndex === root._subParent) return
+        if (root.hasSubmenu(root.currentIndex))
+            root.openSubmenu(root.currentIndex, false)
+        else
+            root.closeSubmenu()
+    }
+    function hoverParent(i) {
+        if (!root._shown) return
+        root.currentIndex = i
+        root._inSub = false
+        if (i === root._subParent) {
+            root._pendingSub = -1; subHoverTimer.stop()
+        } else if (root.hasSubmenu(i)) {
+            root._pendingSub = i; subHoverTimer.restart()
+        } else if (root._subParent >= 0) {
+            root._pendingSub = -2; subHoverTimer.restart()
+        } else {
+            root._pendingSub = -1; subHoverTimer.stop()
+        }
+    }
+    function clickParent(i) {
+        if (!root._shown) return
+        if (root.hasSubmenu(i) && root.entryEnabled(i)) {
+            root.currentIndex = i
+            root.openSubmenu(i, false)
+            root._inSub = false
+        } else {
+            root.activate(i)
+        }
+    }
+    function hoverSub(j) {
+        if (!root._shown || root._subParent < 0) return
+        root._pendingSub = -1; subHoverTimer.stop()
+        root._inSub = true
+        root._subIndex = j
+    }
+
     focus: root._shown
     // One key handler (was six): Space must be claimed here before
-    // the type-select branch below sees its " " text.
+    // the type-select branch below sees its " " text. With a submenu
+    // open and focus inside it (_inSub), navigation/type-select act
+    // on the submenu; Esc/Left close the submenu before the parent.
     Keys.onPressed: event => {
+        const inSub = root._inSub && root._subParent >= 0
         if (event.key === Qt.Key_Escape) {
-            root.close(); event.accepted = true
+            if (root._subParent >= 0) root.closeSubmenu()
+            else root.close()
+            event.accepted = true
+        } else if (event.key === Qt.Key_Left) {
+            if (root._subParent >= 0) {
+                root.closeSubmenu(); event.accepted = true
+            }
+        } else if (event.key === Qt.Key_Right) {
+            if (!inSub && root.entryEnabled(root.currentIndex)
+                    && root.hasSubmenu(root.currentIndex)) {
+                root.openSubmenu(root.currentIndex, true)
+                root._inSub = true
+                event.accepted = true
+            }
         } else if (event.key === Qt.Key_Up) {
-            root.move(-1); event.accepted = true
+            if (inSub) root.moveSub(-1)
+            else { root.move(-1); root.syncSubAfterParentNav() }
+            event.accepted = true
         } else if (event.key === Qt.Key_Down) {
-            root.move(1); event.accepted = true
+            if (inSub) root.moveSub(1)
+            else { root.move(1); root.syncSubAfterParentNav() }
+            event.accepted = true
         } else if (event.key === Qt.Key_Return
                    || event.key === Qt.Key_Enter
                    || event.key === Qt.Key_Space) {
-            root.activate(root.currentIndex); event.accepted = true
+            if (inSub) root.activateSub(root._subIndex)
+            else root.activate(root.currentIndex)
+            event.accepted = true
         } else if (event.key === Qt.Key_Home) {
-            root.currentIndex = -1; root.move(1); event.accepted = true
+            if (inSub) { root._subIndex = -1; root.moveSub(1) }
+            else {
+                root.currentIndex = -1; root.move(1)
+                root.syncSubAfterParentNav()
+            }
+            event.accepted = true
         } else if (event.key === Qt.Key_End) {
-            root.currentIndex = 0; root.move(-1); event.accepted = true
+            if (inSub) { root._subIndex = 0; root.moveSub(-1) }
+            else {
+                root.currentIndex = 0; root.move(-1)
+                root.syncSubAfterParentNav()
+            }
+            event.accepted = true
         } else if (event.text.length === 1) { // type-select
             const ch = event.text.toLowerCase()
-            const firsts = root._metrics.firsts
-            const m = root.model, len = m.length
+            const firsts = inSub ? root._subMetrics.firsts
+                                 : root._metrics.firsts
+            const m = inSub ? root._subModel : root.model
+            const len = m.length
+            const from = inSub ? root._subIndex : root.currentIndex
             for (let n = 1; n <= len; ++n) {
-                const i = (root.currentIndex + n) % len
+                const i = (from + n) % len
                 const e = m[i]
                 if (e && !e.separator && e.enabled !== false
                         && firsts[i] === ch) {
-                    root.currentIndex = i; break
+                    if (inSub) root._subIndex = i
+                    else {
+                        root.currentIndex = i
+                        root.syncSubAfterParentNav()
+                    }
+                    break
                 }
             }
             event.accepted = true
@@ -218,6 +428,7 @@ Item {
                 // clipping off both ends (20-item menu, small window).
                 height: Math.min(root.menuHeight,
                                  Math.max(120, root.height - 8))
+                enabled: root._shown
                 radius: Theme.radiusMenu
                 color: root.panelColor
                 border.color: Theme.hairline; border.width: 1
@@ -271,6 +482,9 @@ Item {
                         ? String(row.modelData.label) : ""
                     readonly property bool _danger: !!row.modelData.danger
                     readonly property bool _checked: !!row.modelData.checked
+                    readonly property bool _hasSub:
+                        !!(row.modelData.submenu
+                           && row.modelData.submenu.length)
                     readonly property string _glyph:
                         row.modelData.glyph !== undefined
                         ? String(row.modelData.glyph) : ""
@@ -292,7 +506,7 @@ Item {
                         && row.modelData.enabled !== false
                     readonly property string tail: row.enabledRow
                         ? row._shortcutText : row._whyText
-                    readonly property bool hasTail: !row._sep
+                    readonly property bool hasTail: !row._sep && !row._hasSub
                         && (row._hasShortcut
                             || (!row.enabledRow && row._hasWhy))
                     // One compare per row per hover move: highlight,
@@ -365,7 +579,8 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: panel.width - root._labelX - 12
                                - (row.hasTail
-                                  ? tailText.implicitWidth + 14 : 0)
+                                  ? tailText.implicitWidth + 14
+                                  : (row._hasSub ? 20 : 0))
                         elide: Text.ElideRight
                         text: row._sep ? "" : row._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -385,6 +600,17 @@ Item {
                         color: row._current && row.enabledRow
                                ? Theme.appAccentInk : Theme.muted
                     }
+                    GlassIcon { // submenu chevron, drawn (chevron-right,
+                        // same glyph GlassChevron rotates)
+                        visible: row._hasSub
+                        anchors.right: parent.right; anchors.rightMargin: 8
+                        width: 13; height: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: row._hasSub ? "chevron-right" : ""
+                        opacity: row.enabledRow ? 1 : 0.6
+                        color: row._current && row.enabledRow
+                               ? Theme.appAccentInk : Theme.muted
+                    }
                     MouseArea {
                         anchors.fill: parent
                         // No hover delivery on separator/disabled rows:
@@ -392,17 +618,249 @@ Item {
                         hoverEnabled: row.enabledRow
                         enabled: !row._sep
                         cursorShape: Qt.ArrowCursor
-                        onEntered: if (row.enabledRow) root.currentIndex = row.index
-                        onClicked: root.activate(row.index)
+                        onEntered: if (row.enabledRow) root.hoverParent(row.index)
+                        onClicked: root.clickParent(row.index)
                     }
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: row._label
+                    Accessible.description: row._hasSub
+                        ? qsTr("Has submenu") : ""
                     Accessible.onPressAction: root.activate(row.index)
                 }
             }
                 }
                 }
             }
+            Rectangle { x: subPanel.x; y: subPanel.y + 5
+                        width: subPanel.width; height: subPanel.height
+                        radius: Theme.radiusMenu
+                        color: Theme.shadowSoft
+                        visible: root._subParent >= 0
+                                 || subPanel.opacity > 0.01
+                        opacity: subPanel.opacity }
+            Rectangle { x: subPanel.x; y: subPanel.y + 2
+                        width: subPanel.width; height: subPanel.height
+                        radius: Theme.radiusMenu
+                        color: Theme.shadowSoft
+                        visible: root._subParent >= 0
+                                 || subPanel.opacity > 0.01
+                        opacity: subPanel.opacity * 0.7 }
+            // Submenu panel: same delegate logic as the
+            // parent panel above (keep row rendering in
+            // sync); only entries/metrics/highlight/
+            // hover-click targets and _hasSub differ.
+            Rectangle {
+                id: subPanel
+                x: root._subX; y: root._subY
+                width: root._subMetrics.width
+                height: Math.min(root._subMetrics.height,
+                                 Math.max(120, root.height - 8))
+                visible: root._subParent >= 0 || opacity > 0.01
+                enabled: root._subParent >= 0
+                radius: Theme.radiusMenu
+                color: root.panelColor
+                border.color: Theme.hairline; border.width: 1
+                opacity: root._shown && surface._entered
+                         && root._subParent >= 0 ? 1 : 0
+                scale: (root._shown && surface._entered
+                        && root._subParent >= 0)
+                       || Theme.reduceMotion ? 1 : 0.97
+                transformOrigin: root._subOrigin
+                Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : root._subParent >= 0 ? Theme.menuInMs : Theme.menuOutMs
+                                                       easing.type: Easing.OutCubic } }
+                Behavior on scale { enabled: !Theme.reduceMotion
+                                                     NumberAnimation { duration: root._subParent >= 0 ? Theme.menuInMs : Theme.menuOutMs
+                                                     easing.type: Easing.OutCubic } }
+                Flickable {
+                    id: subFlick
+                    anchors.fill: parent
+                    anchors.topMargin: 6; anchors.bottomMargin: 6
+                    clip: true
+                    contentWidth: width
+                    contentHeight: subCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    function ensureVisible(i) {
+                        const y = i * root.rowHeight
+                        if (y < contentY)
+                            contentY = y
+                        else if (y + root.rowHeight > contentY + height)
+                            contentY = y + root.rowHeight - height
+                    }
+                    Connections {
+                        target: root
+                        function on_SubIndexChanged() {
+                            if (root._subIndex >= 0)
+                                subFlick.ensureVisible(root._subIndex)
+                        }
+                    }
+                Column {
+                    id: subCol
+                    width: subFlick.width
+            Repeater {
+                model: root._subModel
+                delegate: Item {
+                    id: subRow
+                    required property var modelData
+                    required property int index
+                    width: subPanel.width
+                    // Row fields cached once: bindings below used to
+                    // re-lookup modelData.separator/.label/.danger
+                    // (JS object walks) on every panel resize/hover.
+                    readonly property bool _sep: !!subRow.modelData.separator
+                    readonly property string _label:
+                        subRow.modelData.label !== undefined
+                        ? String(subRow.modelData.label) : ""
+                    readonly property bool _danger: !!subRow.modelData.danger
+                    readonly property bool _checked: !!subRow.modelData.checked
+                    readonly property bool _hasSub: false // one level:
+                        // a submenu entry's own submenu is not opened
+                    readonly property string _glyph:
+                        subRow.modelData.glyph !== undefined
+                        ? String(subRow.modelData.glyph) : ""
+                    readonly property string _icon:
+                        subRow.modelData.icon !== undefined
+                        ? String(subRow.modelData.icon) : ""
+                    readonly property bool _hasShortcut:
+                        subRow.modelData.shortcut !== undefined
+                    readonly property bool _hasWhy:
+                        subRow.modelData.why !== undefined
+                    readonly property string _shortcutText: subRow._hasShortcut
+                        ? String(subRow.modelData.shortcut) : ""
+                    readonly property string _whyText: subRow._hasWhy
+                        ? String(subRow.modelData.why) : ""
+                    height: subRow._sep ? 9 : root.rowHeight
+                    // From modelData directly: entryEnabled(index)
+                    // re-walked root.model[subRow.index] per subRow.
+                    readonly property bool enabledRow: !subRow._sep
+                        && subRow.modelData.enabled !== false
+                    readonly property string tail: subRow.enabledRow
+                        ? subRow._shortcutText : subRow._whyText
+                    readonly property bool hasTail: !subRow._sep && !subRow._hasSub
+                        && (subRow._hasShortcut
+                            || (!subRow.enabledRow && subRow._hasWhy))
+                    // One compare per row per hover move: highlight,
+                    // check, glyph, label and tail bindings each
+                    // re-ran currentIndex === index (5N evaluations
+                    // with Theme reads) on every highlight move;
+                    // now only the two flipping rows restyle.
+                    readonly property bool _current:
+                        root._subIndex === subRow.index
+                    // Row parts direct, visible+content gated: the
+                    // menu tree is built on open, so four Loaders
+                    // per row were pure open-time allocation; a
+                    // hidden part carries no text/icon name.
+                    Rectangle { // separator
+                        visible: subRow._sep
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 10; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 1; color: Theme.hairline
+                    }
+                    Rectangle { // hover / keyboard highlight: only the
+                        // current row's rect is visible at all (every
+                        // row used to render a transparent rect).
+                        visible: subRow.enabledRow && subRow._current
+                        anchors.fill: parent
+                        anchors.leftMargin: 5; anchors.rightMargin: 5
+                        radius: 6
+                        color: Theme.appAccent
+                    }
+                    GlassIcon { // checkmark, drawn never unicode
+                        visible: subRow._checked
+                        x: 6; width: 14; height: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: subRow._checked ? "check" : ""
+                        color: subRow._current ? Theme.appAccentInk : Theme.text
+                    }
+                    GlassIcon { // leading glyph, drawn (icon entries)
+                        visible: !subRow._sep && subRow._icon.length > 0
+                        x: root._subLabelX - 26; width: 16; height: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: subRow._icon
+                        opacity: subRow.enabledRow ? 1 : 0.6
+                        color: subRow._current && subRow.enabledRow
+                               ? Theme.appAccentInk : Theme.muted
+                    }
+                    Rectangle { // dot fallback: glyph column never blank
+                        visible: !subRow._sep && subRow._icon.length === 0
+                                 && subRow._glyph.length === 0
+                        x: root._subLabelX - 20; width: 5; height: 5; radius: 2.5
+                        anchors.verticalCenter: parent.verticalCenter
+                        opacity: subRow.enabledRow ? 0.55 : 0.35
+                        color: subRow._current && subRow.enabledRow
+                               ? Theme.appAccentInk : Theme.muted
+                    }
+                    Text { // glyph column (text fallback, muted)
+                        visible: !subRow._sep && subRow._icon.length === 0
+                                 && subRow._glyph.length > 0
+                        x: root._subLabelX - 28; width: 24
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: subRow._glyph
+                        font.family: Theme.font
+                        font.pixelSize: Theme.subhead
+                        opacity: subRow.enabledRow ? 1 : 0.6
+                        color: subRow._current && subRow.enabledRow
+                               ? Theme.appAccentInk : Theme.muted
+                    }
+                    Text {
+                        visible: !subRow._sep
+                        x: root._subLabelX
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: subPanel.width - root._subLabelX - 12
+                               - (subRow.hasTail
+                                  ? subTailText.implicitWidth + 14
+                                  : (subRow._hasSub ? 20 : 0))
+                        elide: Text.ElideRight
+                        text: subRow._sep ? "" : subRow._label
+                        font.family: Theme.font; font.pixelSize: Theme.fontSize
+                        opacity: subRow.enabledRow ? 1 : 0.6
+                        color: subRow._current && subRow.enabledRow
+                               ? Theme.appAccentInk
+                               : (subRow._danger ? Theme.danger : Theme.text)
+                    }
+                    Text { id: subTailText // shortcut / why-disabled
+                        visible: subRow.hasTail
+                        anchors.right: parent.right; anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: subRow.hasTail ? subRow.tail : ""
+                        font.family: Theme.font
+                        font.pixelSize: Theme.callout
+                        opacity: subRow.enabledRow ? 1 : 0.85
+                        color: subRow._current && subRow.enabledRow
+                               ? Theme.appAccentInk : Theme.muted
+                    }
+                    GlassIcon { // submenu chevron, drawn (chevron-right,
+                        // same glyph GlassChevron rotates)
+                        visible: subRow._hasSub
+                        anchors.right: parent.right; anchors.rightMargin: 8
+                        width: 13; height: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: subRow._hasSub ? "chevron-right" : ""
+                        opacity: subRow.enabledRow ? 1 : 0.6
+                        color: subRow._current && subRow.enabledRow
+                               ? Theme.appAccentInk : Theme.muted
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        // No hover delivery on separator/disabled rows:
+                        // onEntered only ever selects enabled rows.
+                        hoverEnabled: subRow.enabledRow
+                        enabled: !subRow._sep
+                        cursorShape: Qt.ArrowCursor
+                        onEntered: if (subRow.enabledRow) root.hoverSub(subRow.index)
+                        onClicked: root.activateSub(subRow.index)
+                    }
+                    Accessible.role: Accessible.MenuItem
+                    Accessible.name: subRow._label
+                    Accessible.description: subRow._hasSub
+                        ? qsTr("Has submenu") : ""
+                    Accessible.onPressAction: root.activateSub(subRow.index)
+                }
+            }
+                }
+                }
+            }
+            readonly property real parentScrollY: menuFlick.contentY
         }
     }
 }

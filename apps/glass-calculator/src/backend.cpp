@@ -1593,6 +1593,100 @@ int graphQuantityRewrite(const QString& exprIn, QString& rewritten,
     }
     return 0;
 }
+// numi-style date arithmetic, claimed only by these exact anchored
+// shapes (whole expression, case-insensitive, optional final "."):
+//   today + 30 days | today - 2 weeks | today plus 1 month
+//   30 days from today
+//   days between 2026-01-01 and 2026-02-01   (ISO dates only)
+// Anything else falls through to the ordinary parsers untouched, so
+// "30 days in h", "today + 30" and prose keep their old meaning.
+// Units: day(s)/week(s) are exact day counts; month(s)/year(s) are
+// calendar arithmetic (QDate::addMonths/addYears, so Jan 31 + 1
+// month clamps to Feb 28/29). A shape-matching but impossible date
+// ("2026-02-30") or an out-of-range result is an honest error, in
+// the same spirit as unknown units. "days between" is a magnitude
+// (order does not matter), never negative.
+struct DateExpr {
+    bool matched = false;
+    bool ok = false;
+    bool isDate = false; // true: date result; false: day count
+    QDate date;
+    qint64 days = 0;
+    QString error;
+};
+DateExpr parseDateExpr(const QString& raw) {
+    const QString s = raw.trimmed();
+    static const QString unit =
+        QStringLiteral("(days?|weeks?|months?|years?)");
+    static const QRegularExpression todayOp(
+        QStringLiteral("^today\\s*(\\+|-|") + QChar(0x2212)
+            + QStringLiteral("|plus|minus)\\s*(\\d{1,9})\\s*") + unit
+            + QStringLiteral("\\.?$"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression fromToday(
+        QStringLiteral("^(\\d{1,9})\\s*") + unit
+            + QStringLiteral("\\s+from\\s+today\\.?$"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression between(
+        QStringLiteral("^days\\s+between\\s+(\\d{4}-\\d{2}-\\d{2})"
+                       "\\s+and\\s+(\\d{4}-\\d{2}-\\d{2})\\.?$"),
+        QRegularExpression::CaseInsensitiveOption);
+    auto shift = [](qint64 n, const QString& u, int sign,
+                    DateExpr& r) {
+        r.matched = true;
+        r.isDate = true;
+        // Cap before QDate sees it: beyond ~9999 years every result
+        // is out of QDate's range anyway, and addMonths/addYears
+        // take int.
+        const qint64 cap = u.startsWith(QLatin1Char('y')) ? 10000
+            : u.startsWith(QLatin1Char('m')) ? 120000 : 4000000;
+        if (n > cap) {
+            r.error = QStringLiteral("date is out of range");
+            return r;
+        }
+        const QDate today = QDate::currentDate();
+        const int k = int(sign * n);
+        r.date = u.startsWith(QLatin1Char('y')) ? today.addYears(k)
+            : u.startsWith(QLatin1Char('m')) ? today.addMonths(k)
+            : today.addDays(sign * n
+                            * (u.startsWith(QLatin1Char('w')) ? 7 : 1));
+        if (!r.date.isValid()) {
+            r.error = QStringLiteral("date is out of range");
+            return r;
+        }
+        r.ok = true;
+        return r;
+    };
+    if (const auto m = todayOp.match(s); m.hasMatch()) {
+        const QString op = m.captured(1).toLower();
+        const int sign = (op == QStringLiteral("+")
+                          || op == QStringLiteral("plus")) ? 1 : -1;
+        DateExpr r;
+        return shift(m.captured(2).toLongLong(),
+                     m.captured(3).toLower(), sign, r);
+    }
+    if (const auto m = fromToday.match(s); m.hasMatch()) {
+        DateExpr r;
+        return shift(m.captured(1).toLongLong(),
+                     m.captured(2).toLower(), 1, r);
+    }
+    if (const auto m = between.match(s); m.hasMatch()) {
+        DateExpr r;
+        r.matched = true;
+        const QDate a = QDate::fromString(m.captured(1), Qt::ISODate);
+        const QDate b = QDate::fromString(m.captured(2), Qt::ISODate);
+        if (!a.isValid() || !b.isValid()) {
+            r.error = QStringLiteral("invalid date: %1")
+                          .arg(!a.isValid() ? m.captured(1)
+                                            : m.captured(2));
+            return r;
+        }
+        r.ok = true;
+        r.days = qAbs(a.daysTo(b));
+        return r;
+    }
+    return DateExpr{};
+}
 } // namespace
 
 CalcBackend::CalcBackend(QObject* parent) : QObject(parent) {
@@ -1738,6 +1832,28 @@ QVariant CalcBackend::evaluateEx(const QString& e, bool degrees, bool record) {
         }
         return QVariant(r);
     };
+    // Date arithmetic (numi-style): strict anchored shapes only, so
+    // no ordinary expression changes meaning. A date result carries
+    // the ISO date in text (and a "date" key), its Julian day number
+    // in value, and deliberately leaves ans alone — ans stays the
+    // last numeric result instead of becoming a Julian day count.
+    // "days between …" is a plain number and goes through succeed.
+    if (const DateExpr d = parseDateExpr(trimmed); d.matched) {
+        if (!d.ok) return failWith(d.error);
+        if (!d.isDate)
+            return succeed(double(d.days), format(double(d.days)),
+                           UnitRef{});
+        const QString text = d.date.toString(Qt::ISODate);
+        if (record) {
+            m_error.clear();
+            pushTape(trimmed, text, QStringLiteral("calc"));
+            save(); emit changed();
+        }
+        return QVariant(QVariantMap{{QStringLiteral("ok"), true},
+            {QStringLiteral("value"), double(d.date.toJulianDay())},
+            {QStringLiteral("text"), text},
+            {QStringLiteral("date"), text}});
+    }
     if (conv.hasConnector && conv.matched) {
         if (!conv.ok) return failWith(conv.error);
         return succeed(conv.value,
@@ -1883,7 +1999,30 @@ QVariantMap CalcBackend::processNotes(const QString& text, bool degrees,
                     else varUnits.remove(assign);
                 };
                 const QString exprLower = expr.toLower();
-                if (varUnits.contains(exprLower)
+                // Date arithmetic (numi-style), strict anchored
+                // shapes only. A variable named "today" wins over
+                // the keyword, exactly as a variable named "five"
+                // wins over the number word, so old notes keep
+                // their meaning.
+                const DateExpr date =
+                    vars.contains(QStringLiteral("today"))
+                        ? DateExpr{} : parseDateExpr(expr);
+                if (date.matched) {
+                    if (!date.ok) {
+                        answer = QStringLiteral("⚠ ") + date.error;
+                    } else if (date.isDate) {
+                        // A date has no numeric value to assign to
+                        // a variable; the line still answers and
+                        // any previous value of the name is left
+                        // untouched.
+                        answer = QStringLiteral("= ")
+                            + date.date.toString(Qt::ISODate);
+                    } else {
+                        assignValue(double(date.days), UnitRef{});
+                        answer = QStringLiteral("= ")
+                            + format(double(date.days));
+                    }
+                } else if (varUnits.contains(exprLower)
                         && vars.contains(exprLower)) {
                     // A quantity variable on its own line (or copied
                     // to another name) keeps its unit visible.

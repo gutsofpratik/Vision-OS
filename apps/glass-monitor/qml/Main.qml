@@ -499,6 +499,7 @@ GlassWindow {
               enabled: win.selectedPid > 0 && win.tab !== "network",
               why: qsTr("Select a process first") },
             { label: qsTr("Export Process List (CSV)"), id: "export" },
+            { label: qsTr("CPU History"), id: "cpuHistory", checked: cpuHistoryWin.visible },
             { separator: true },
             { label: qsTr("Columns…"), id: "columns" } ]
         onTriggered: (index, id) => {
@@ -510,6 +511,7 @@ GlassWindow {
             else if (id === "stop" || id === "continue") Mon.signalProcess(win.selectedPid, id)
             else if (id === "sample") win.openSample()
             else if (id === "export") Mon.exportCsv()
+            else if (id === "cpuHistory") cpuHistoryWin.visible = !cpuHistoryWin.visible
             else if (id === "columns") {
                 const p = moreBtn.mapToItem(null, 0, moreBtn.height)
                 columnMenu.model = win.columnMenuModel()
@@ -1253,4 +1255,50 @@ GlassWindow {
                       label: qsTr("Force Quit"); danger: true
                       onClicked: { quitAlert.force = true
                                    quitAlert.open() } } }
+
+    // macOS Window > CPU History: small floating palette that stays
+    // above other windows, live graph + current load (wieslawsoltes/
+    // ActivityMonitor layout reference; original QML).
+    Window { id: cpuHistoryWin
+        title: qsTr("CPU History"); width: 320; height: 150
+        minimumWidth: 240; minimumHeight: 120
+        flags: Qt.Tool | Qt.WindowStaysOnTopHint
+        color: Theme.content
+        Column { anchors.fill: parent; anchors.margins: 14; spacing: 6
+            Row { width: parent.width
+                Text { text: qsTr("CPU LOAD"); color: Theme.muted
+                       font.family: Theme.font; font.pixelSize: Theme.subhead
+                       font.weight: Font.DemiBold; font.letterSpacing: 0.8 }
+                Text { anchors.right: parent.right
+                       text: Mon.cpuReady ? Mon.cpuPercent.toFixed(0) + "%" : qsTr("sampling…")
+                       color: Theme.text; font.family: Theme.monoFont
+                       font.pixelSize: Theme.callout } }
+            Canvas { id: cpuHistGraph; width: parent.width
+                     height: parent.height - 52
+                Accessible.role: Accessible.Image
+                Accessible.name: qsTr("CPU History")
+                onWidthChanged: requestPaint()
+                Connections { target: Mon; function onChanged() { cpuHistGraph.requestPaint() } }
+                onPaint: {
+                    var ctx = getContext("2d"); ctx.clearRect(0, 0, width, height)
+                    ctx.strokeStyle = Theme.separator; ctx.lineWidth = 1
+                    for (var g = 1; g < 4; g++) { ctx.beginPath()
+                        ctx.moveTo(0, height * g / 4); ctx.lineTo(width, height * g / 4)
+                        ctx.stroke() }
+                    var h = Mon.cpuHistory
+                    if (h.length < 2) return
+                    var step = width / 59
+                    function px(i) { return width - (h.length - 1 - i) * step }
+                    function py(v) { return height - 3 - (height - 8) * Math.min(100, v) / 100 }
+                    ctx.beginPath()
+                    for (var i = 0; i < h.length; i++)
+                        i === 0 ? ctx.moveTo(px(i), py(h[i])) : ctx.lineTo(px(i), py(h[i]))
+                    ctx.strokeStyle = Theme.accentText; ctx.lineWidth = 2
+                    ctx.lineJoin = "round"; ctx.stroke()
+                    ctx.lineTo(px(h.length - 1), height); ctx.lineTo(px(0), height)
+                    ctx.closePath()
+                    ctx.fillStyle = Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.14)
+                    ctx.fill() } }
+            Text { text: qsTr("Last 2 minutes · 0–100%"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead } } }
 }

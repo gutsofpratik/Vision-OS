@@ -24,3 +24,19 @@ if it moves Vision closer to macOS; attribution kept where easy.
   11px label, +16/+8 padding, 480px elide cap.
 - `GlassTextField`: clear button only while focused/hovered,
   space reserved so text does not jump.
+
+## Per-app batch (2026-12-19, Pratik-supplied)
+
+Personal build: licence never blocks using a resource; the only
+gate is closer to macOS. Attribution kept where code/patterns are
+adapted.
+
+| App | Resource | Landed |
+|---|---|---|
+| Files | gelenmedya/rustyfiles archives-as-folders | **Browse Archive…** — list zip/tar contents in a sheet (tree indent, unsafe-path rows flagged, Extract from the sheet) without extracting first. Tabs/dual-pane/Quick Look already existed. |
+| Activity Monitor | wieslawsoltes/ActivityMonitor layout | **CPU History** floating palette (View options) — live graph + current load, stays on top, mac Window-menu grammar. Tabs/columns/search/quit/sample already existed. |
+| Calculator | nikolaeu/numi, torinkwok/Oh-My-Cal | **Date arithmetic** in Math Notes + expression: `today + 30 days`, `30 days from today`, `days between 2026-01-01 and 2026-02-01`, month/year calendar math. Natural percent/fractions/units already existed. |
+| Menus/dialogs | gabrielbull/react-desktop | **Submenus in GlassContextMenu** — chevron rows, hover-intent/Right-arrow open, Left/Esc close level-first, flip at window edge, leaf fires existing triggered signal. |
+| Terminal | lxqt/qterminal, Swordfish90/cool-retro-term | Viability only: Vision Terminal already has tabs/split/find/profiles/OSC 133 marks/clear-scrollback; nothing from either moves it closer to Terminal.app. |
+| Shell | Finn-Technologies/FinnOS | Architecture reference only; Vision shell already layer-shell + own Dock/menu bar. |
+| Settings / Spotlight / Calendar | thin on GitHub | Studied from Pratik's macOS frames (per-second screenshots), frontend rounds own these; no repo adopted. |

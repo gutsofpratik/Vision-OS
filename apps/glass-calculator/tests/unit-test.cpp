@@ -7,6 +7,7 @@
 // Run via tests/run-unit-test.sh.
 #include "backend.h"
 #include <QCoreApplication>
+#include <QDate>
 #include <QVariantList>
 #include <QVariantMap>
 #include <cmath>
@@ -59,6 +60,23 @@ static void expectBlank(CalcBackend& c, const QString& line) {
     check(ans1(c, line).isEmpty(),
           QStringLiteral("note stays blank: %1 -> [%2]")
               .arg(line, ans1(c, line)));
+}
+// Date answer "= yyyy-MM-dd" for a shift of today. The expected
+// date is computed both before and after the call so a midnight
+// crossing mid-check cannot flake the test.
+static void expectDateShift(CalcBackend& c, const QString& line,
+                            int days, int months = 0, int years = 0) {
+    auto shifted = [&](const QDate& d) {
+        return QStringLiteral("= ")
+            + d.addDays(days).addMonths(months).addYears(years)
+                  .toString(Qt::ISODate);
+    };
+    const QString before = shifted(QDate::currentDate());
+    const QString got = ans1(c, line);
+    const QString after = shifted(QDate::currentDate());
+    check(got == before || got == after,
+          QStringLiteral("%1  ->  %2 (want %3)")
+              .arg(line, got, before));
 }
 
 int main(int argc, char* argv[]) {
@@ -518,6 +536,118 @@ int main(int argc, char* argv[]) {
               && calc.currencyRatesUpdated().isEmpty(),
           "last rate cleared, currency off again");
     expectError(calc, "100 usd in inr", 0, "no currency rates");
+
+    // Date arithmetic (numi-style): strict anchored shapes only,
+    // ISO date answers in Math Notes, day counts as plain numbers.
+    expectDateShift(calc, "today + 30 days", 30);
+    expectDateShift(calc, "today - 2 weeks", -14);
+    expectDateShift(calc, "30 days from today", 30);
+    expectDateShift(calc, "today + 0 days", 0);
+    expectDateShift(calc, "1 week from today", 7);
+    expectDateShift(calc, "today + 1 day", 1);
+    expectDateShift(calc, "today + 1 month", 0, 1);
+    expectDateShift(calc, "today - 1 year", 0, 0, -1);
+    expectDateShift(calc, "Today + 30 Days", 30); // case-insensitive
+    expectDateShift(calc, "today+30 days", 30);
+    expectDateShift(calc, "today plus 3 days", 3);
+    expectDateShift(calc, "today minus 3 days", -3);
+    expectDateShift(calc, "today + 30 days.", 30); // sentence period
+    check(ans1(calc, "days between 2026-01-01 and 2026-02-01")
+              == QStringLiteral("= 31"),
+          "days between Jan and Feb 2026: "
+              + ans1(calc, "days between 2026-01-01 and 2026-02-01"));
+    check(ans1(calc, "days between 2026-02-01 and 2026-01-01")
+              == QStringLiteral("= 31"),
+          "days between is a magnitude, order-free");
+    check(ans1(calc, "days between 2026-01-01 and 2026-01-01")
+              == QStringLiteral("= 0"),
+          "days between same day is 0");
+    check(ans1(calc, "days between 2024-02-01 and 2024-03-01")
+              == QStringLiteral("= 29"),
+          "days between across leap February is 29");
+    a = notes(calc,
+              "span = days between 2026-01-01 and 2026-02-01\nspan + 1");
+    check(a.size() == 2 && a.at(0) == QStringLiteral("= 31")
+              && a.at(1) == QStringLiteral("= 32"),
+          "day-count assignment stores the number: " + a.join(" | "));
+    // Impossible dates / out-of-range shifts error honestly.
+    expectError(calc, "days between 2026-02-30 and 2026-03-01", 0,
+                "invalid date: 2026-02-30");
+    expectError(calc, "days between 2026-01-01 and 2026-13-01", 0,
+                "invalid date: 2026-13-01");
+    expectError(calc, "today + 999999999 days", 0, "out of range");
+    expectError(calc, "today + 99999 years", 0, "out of range");
+    // Strict guard: near-misses keep their old meaning / stay notes.
+    expectConv(calc, "30 days in h", 720, "h"); // still a conversion
+    expectBlank(calc, "today");
+    expectBlank(calc, "today + 30");
+    expectBlank(calc, "30 days from now");
+    expectBlank(calc, "30 days from today we ship");
+    expectBlank(calc, "days between 2026-01-01 and tomorrow");
+    // These two are claimed by the older quantity-sum parser and
+    // error honestly ("… has no unit"), exactly as before dates
+    // existed; the point is only that they are not date answers.
+    check(!ans1(calc, "meeting today + 30 days")
+               .startsWith(QStringLiteral("= 20")),
+          "prose around a date shape is not a date: "
+              + ans1(calc, "meeting today + 30 days"));
+    check(!ans1(calc, "today + thirty days")
+               .startsWith(QStringLiteral("= 20")),
+          "spelled-out count is not a date shape: "
+              + ans1(calc, "today + thirty days"));
+    a = notes(calc, "today = 5\ntoday + 30 days");
+    check(a.size() == 2 && a.at(0) == QStringLiteral("= 5")
+              && !a.at(1).startsWith(QStringLiteral("= 20")),
+          "variable named today wins over the date keyword: "
+              + a.join(" | "));
+    // Expression evaluator: date in text/date, Julian day in value,
+    // ans left as the last numeric result; day count is numeric.
+    calc.evaluateEx("2 + 3", false, true); // ans = 5
+    {
+        const QDate before = QDate::currentDate().addDays(30);
+        r = calc.evaluateEx("today + 30 days", false, true).toMap();
+        const QDate after = QDate::currentDate().addDays(30);
+        check(r.value("ok").toBool()
+                  && (r.value("text").toString()
+                          == before.toString(Qt::ISODate)
+                      || r.value("text").toString()
+                          == after.toString(Qt::ISODate))
+                  && r.value("date").toString()
+                      == r.value("text").toString()
+                  && (r.value("value").toDouble()
+                          == double(before.toJulianDay())
+                      || r.value("value").toDouble()
+                          == double(after.toJulianDay()))
+                  && !r.contains("unit"),
+              "evaluateEx today + 30 days: "
+                  + r.value("text").toString());
+    }
+    check(!calc.tape().isEmpty()
+              && calc.tape().first().startsWith(
+                     QStringLiteral("today + 30 days = 20")),
+          "date result lands on the tape: "
+              + (calc.tape().isEmpty() ? QString() : calc.tape().first()));
+    r = calc.evaluateEx("ans", false, false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 5,
+          "date result leaves ans numeric: "
+              + r.value("text").toString());
+    r = calc.evaluateEx("days between 2026-01-01 and 2026-02-01",
+                        false, false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 31
+              && r.value("text").toString() == QStringLiteral("31"),
+          "evaluateEx days between: " + r.value("text").toString());
+    r = calc.evaluateEx("today - 2 weeks", false, false).toMap();
+    check(r.value("ok").toBool()
+              && r.value("date").toString()
+                  == QDate::currentDate().addDays(-14)
+                         .toString(Qt::ISODate),
+          "evaluateEx today - 2 weeks: " + r.value("text").toString());
+    r = calc.evaluateEx("days between 2026-02-30 and 2026-03-01",
+                        false, false).toMap();
+    check(!r.value("ok").toBool()
+              && r.value("error").toString().contains("invalid date"),
+          "evaluateEx invalid date is an error: "
+              + r.value("error").toString());
 
     std::printf("%d checks, %s\n", checks,
                 failures ? qPrintable(QStringLiteral("FAILURES: %1")
