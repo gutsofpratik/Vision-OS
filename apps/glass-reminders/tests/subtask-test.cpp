@@ -1,7 +1,8 @@
-// Backend harness: per-subtask due dates + flags. Real JSON files in
-// a temp XDG_DATA_HOME (runner sets it), real backend, no fakes:
-// old-schema normalisation, smart-list surfacing, counts, invalid
-// due rejection, repeat-occurrence shifting, persistence reload.
+// Backend harness: per-subtask due dates + flags + drag reorder.
+// Real JSON files in a temp XDG_DATA_HOME (runner sets it), real
+// backend, no fakes: old-schema normalisation, smart-list
+// surfacing, counts, invalid due rejection, repeat-occurrence
+// shifting, reorderSubtask moves/refusals, persistence reload.
 // Run via tests/run-subtask-test.sh.
 #include "backend.h"
 #include <QCoreApplication>
@@ -25,6 +26,12 @@ static QVariantMap rowFor(const QVariantList& rows, const QString& title) {
     for (const QVariant& v : rows)
         if (v.toMap().value("title").toString() == title) return v.toMap();
     return {};
+}
+static QString subTitles(RemindersBackend& rem, const QString& parentId) {
+    QStringList titles;
+    for (const QVariant& v : rem.subtasks(parentId))
+        titles << v.toMap().value("title").toString();
+    return titles.join(",");
 }
 
 int main(int argc, char* argv[]) {
@@ -149,11 +156,50 @@ int main(int argc, char* argv[]) {
                      .addDays(shift).toString(Qt::ISODate),
           "spawned subtask due shifted by same cycles, still date-only");
 
+    // Drag reorder (reorderSubtask): before/after a target, empty
+    // target = start/end, self/current-slot no-ops, unknown ids
+    // refused with the order untouched, due/flag travel.
+    const QString oid = rem.addItem("Packing", "", 0, "", false, "");
+    const QString sa = rem.addSubtask(oid, "a");
+    const QString sb = rem.addSubtask(oid, "b");
+    const QString sc = rem.addSubtask(oid, "c");
+    const QString sd = rem.addSubtask(oid, "d");
+    rem.toggleSubtaskFlag(oid, sc);
+    rem.setSubtaskDue(oid, sc, today);
+    check(rem.reorderSubtask(oid, sa, sc, true)
+              && subTitles(rem, oid) == "b,c,a,d",
+          "drag subtask after a later target");
+    check(rem.reorderSubtask(oid, sd, sb, false)
+              && subTitles(rem, oid) == "d,b,c,a",
+          "drag subtask before an earlier target");
+    check(rem.reorderSubtask(oid, sa, "", false)
+              && subTitles(rem, oid) == "a,d,b,c",
+          "empty target, placeAfter=false: to the start");
+    check(rem.reorderSubtask(oid, sa, "", true)
+              && subTitles(rem, oid) == "d,b,c,a",
+          "empty target, placeAfter=true: to the end");
+    check(rem.reorderSubtask(oid, sb, sb, true)
+              && rem.reorderSubtask(oid, sb, sc, false)
+              && subTitles(rem, oid) == "d,b,c,a",
+          "drop onto itself / current slot is a no-op success");
+    check(!rem.reorderSubtask(oid, "nope", sb, false)
+              && !rem.error().isEmpty()
+              && !rem.reorderSubtask(oid, sb, "nope", false)
+              && !rem.reorderSubtask("nope", sb, sc, false)
+              && subTitles(rem, oid) == "d,b,c,a",
+          "unknown parent/subtask/target refused, order untouched");
+    const QVariantMap crow = rowFor(rem.subtasks(oid), "c");
+    check(crow.value("flagged").toBool()
+              && crow.value("due").toString() == today,
+          "due/flag travel with the reordered subtask");
+
     // Persistence: a fresh backend over the same files sees it all.
     RemindersBackend rem2;
     check(containsTitle(rem2.filtered("flagged", "", ""), "Water plants")
               && rem2.subtasks(spawn.value("id").toString()).size() == 1,
           "subtask due/flag survive reload from disk");
+    check(subTitles(rem2, oid) == "d,b,c,a",
+          "subtask drag order survives reload from disk");
     (void)today;
     std::printf(failures ? "FAILURES: %d\n" : "ALL PASS\n", failures);
     return failures ? 1 : 0;
