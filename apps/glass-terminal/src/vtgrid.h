@@ -17,9 +17,13 @@
 // occupy two cells: a lead cell plus an empty spacer cell, so
 // cursor columns, wrapping and alignment match what applications
 // (which use wcwidth) expect. Combining marks, variation
-// selectors, emoji skin tones, ZWJ sequences and regional-
-// indicator flag pairs join the previous cell instead of taking
-// their own. Ambiguous-width characters are one cell (non-CJK
+// selectors, emoji skin tones, ZWJ sequences, regional-
+// indicator flag pairs, tag-sequence flags (subdivision flags),
+// keycap sequences (widened to two cells) and Indic conjuncts
+// (consonant + virama/linker + consonant, chained) join the
+// previous cell instead of taking their own; a ZWNJ after the
+// linker breaks the conjunct, as it should. Ambiguous-width
+// characters are one cell (non-CJK
 // locale, as in macOS Terminal's default). Mouse reporting
 // (DECSET 1000/1002/1003 tracking; SGR 1006, urxvt 1015 and X10
 // encodings, last encoding requested wins as in xterm),
@@ -125,7 +129,9 @@ private:
     void blankPartner(int x, int y);
     void eraseRange(int y, int from, int to);
     static void repairLine(Line& line); // orphan lead/spacer -> blank
-    void invalidateLast() { m_lastValid = false; m_joinNext = false; }
+    void invalidateLast() {
+        m_lastValid = false; m_joinNext = false; m_linkerJoin = false;
+    }
     void lineFeed();
     void scrollUp(int n, int top, int bottom);
     void scrollDown(int n, int top, int bottom);
@@ -193,6 +199,7 @@ private:
     // motion and erases (SGR and OSC do not break attachment).
     int m_lastX = 0, m_lastY = 0;
     bool m_lastValid = false, m_joinNext = false; // after ZWJ
+    bool m_linkerJoin = false; // after an Indic virama/linker
     QVector<StoredMark> m_marks;
     qint64 m_scrolledTotal = 0; // lines ever pushed to scrollback
     qint64 m_trimmedTotal = 0;  // of those, lines since discarded
