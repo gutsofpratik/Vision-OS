@@ -1,7 +1,7 @@
 pkgbase = glass-shell
 	pkgdesc = Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock
 	pkgver = 0.1.0
-	pkgrel = 11
+	pkgrel = 12
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -33,6 +33,17 @@ pkgbase = glass-shell
 	depends = qt6-wayland
 	depends = qt6-svg
 	depends = kdeconnect
-	optdepends = whisper.cpp: dictation speech-to-text (whisper-cli)
+	depends = bluez
+	depends = pipewire-pulse
+	depends = inter-font
+	optdepends = whisper-cpp: dictation speech-to-text (whisper-cli)
+	optdepends = konsole: Terminal=true desktop apps
+	optdepends = glass-about: menu About entry
+	optdepends = glass-settings: menu Settings entry
+	optdepends = glass-store: menu Store entry
+	optdepends = glass-files: menu Files entry
+	optdepends = glass-terminal: menu Terminal entry
+	optdepends = glass-music: Control Centre Now Playing
+	optdepends = glass-weather: Widgets weather card
 
 pkgname = glass-shell
