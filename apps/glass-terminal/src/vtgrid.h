@@ -70,6 +70,20 @@
 // a placement the reflow wraps or tears loses its record,
 // its cells stay as text), rows-only and alternate-screen
 // truncation clip records to the surviving rectangle.
+// Relative placements (P/Q parent, H/V signed cell offsets
+// from the parent's top-left) are real: the cursor never
+// moves for one, chains are allowed to depth 32 (ETOODEEP
+// past it), a missing parent is ENOPARENT, a cycle ECYCLE,
+// U=1 with a parent EINVAL (virtual placements alone are
+// ENOTSUPPORTED, never drawn at the cursor as if placed).
+// A relative placement's lifetime is tied to its parent:
+// deleting/erasing/tearing/replacing-away the parent deletes
+// the whole descendant chain and frees a descendant image
+// left with no placements; re-placing (moving) the parent,
+// a scroll-region shift or a resize re-syncs descendants to
+// parent origin + H/V by shifting their snapshot cells.
+// Parts outside the grid are clipped on write; the record
+// keeps the true origin so children still chain correctly.
 // A column resize
 // reflows the main screen + scrollback: soft-wrapped lines are
 // rejoined and re-wrapped at the new width, hard lines stay
@@ -287,6 +301,10 @@ private:
     };
     struct KittyPlacement {
         int imageId = 0, placementId = 0, z = 0;
+        // Relative placement: parent identity + signed cell
+        // offsets from its top-left; parentImageId 0 = absolute.
+        int parentImageId = 0, parentPlacementId = 0;
+        int relH = 0, relV = 0;
         int x = 0, cols = 0, rows = 0;
         qint64 everLine = 0; // main screen: top row, ever coords
         int altRow = 0;      // alternate screen: top row
@@ -301,6 +319,32 @@ private:
     // Blank the placement's cells that still match its
     // snapshot (screen or scrollback), nothing else.
     void clearKittyPlacementCells(const KittyPlacement& p);
+    // Relative placement at an absolute origin (x may be
+    // off-grid; line is everLine on main, altRow on alt):
+    // writes the clipped intersection, never moves the
+    // cursor, snapshot covers the full requested rectangle.
+    GraphicsRect placeGraphicsAt(int x, qint64 line, bool alt,
+                                 int cols, int rows,
+                                 const QString& label,
+                                 const QVector<int>& raster,
+                                 int rasterW, int rasterH);
+    // Index of p's parent (newest placement with that
+    // image+placement id on the same screen), or -1.
+    int kittyParentIndex(const KittyPlacement& p) const;
+    // Delete relative placements whose parent is gone
+    // (cascading), clearing their cells and freeing a
+    // descendant image left with no placements.
+    void pruneKittyOrphans(QVector<int>* removedImages = nullptr);
+    // Re-sync relative placements to parent origin + H/V
+    // (parent moved by re-placement/scroll/resize), shifting
+    // snapshot cells; depth order so chains settle in one pass.
+    void syncKittyRelatives();
+    // Grid line for an everLine (main) / altRow (alternate),
+    // nullptr when outside the grid.
+    Line* kittyLineFor(bool alt, qint64 line);
+    // Write a placement's snapshot at its recorded origin,
+    // clipped to the grid (blank cells reserve their area).
+    void writeKittySnapshot(const KittyPlacement& p);
     // Keep placement records glued to their cells across a
     // region shift; called at the end of scrollUp/scrollDown.
     void adjustKittyForScroll(int n, int top, int bottom,

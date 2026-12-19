@@ -138,9 +138,15 @@ public:
     Q_INVOKABLE QString localTime() const;        // HH:mm:ss
     Q_INVOKABLE QString localDate() const;        // Wednesday, 18 December 2026
     Q_INVOKABLE QString localZoneName() const;    // e.g. Asia/Kolkata
+    // Same row shape as zoneDetails() for the local zone
+    // (abbrev/dst/nextChange for the local-city row).
+    Q_INVOKABLE QVariantMap localZoneDetails() const;
     Q_INVOKABLE QString timeInZone(const QString& zoneId) const;
     // [{id, city, region, time "HH:mm", day "Today|Tomorrow|Yesterday",
-    //   offset "+05:30", diff "5h 30m ahead of you"|"same time as you"}]
+    //   offset "+05:30", diff "5h 30m ahead of you"|"same time as you",
+    //   abbrev "EST"|"EDT"|..., dst bool,
+    //   nextChange "Clocks go forward 1h · Sun 8 Mar"|""}]
+    // (src/worldclock.* owns the row rules, incl. DST.)
     Q_INVOKABLE QVariantList zoneDetails() const;
     // City/zone search over the real tz database, best matches first,
     // capped at 24. Rows: {id, city, region, time, added}.

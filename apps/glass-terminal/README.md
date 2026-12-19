@@ -332,3 +332,31 @@ true pixel-resolution rendering (needs an image item in the
 renderer), kitty animation/virtual placements (U=1) and
 relative placement (X/Y cell offsets, parent placements),
 sixel scrolling-region interaction beyond cell placement.
+
+Kitty relative placements (Dec 19, 2026, app-depth chunk):
+P/Q/H/V are real — a placement positioned from its parent's
+top-left by signed cell offsets, cursor never moves (whatever
+C says), chains to depth 32 (ETOODEEP past it, spec minimum
+is 8), missing/other-screen parent ENOPARENT, cycle
+(including self-parent and re-placing an ancestor relative
+to its descendant) ECYCLE with the old placement untouched.
+Lifetime is tied to the parent: deleting, erasing (ED/
+DECALN/clear), tearing in a scroll region, losing in a
+resize reflow, retransmitting or evicting the parent deletes
+the whole descendant chain and frees a descendant image left
+with no placements (lowercase delete included, per spec).
+Moving the parent — re-placing it, a scroll-region shift, a
+resize — drags descendants to parent origin + H/V by
+shifting their snapshot cells. Parts outside the grid clip
+on write; the record keeps the true origin so children
+chain correctly (a clipped placement's own record can still
+be lost in a column reflow, as before). U=1 is now honest:
+EINVAL with a parent, ENOTSUPPORTED alone — it was
+previously drawn at the cursor as if placed. Also fixed:
+a placement below a top-anchored partial scroll region
+drifted one ever-line per scroll (record pointed a row off
+its cells; delete cleared the wrong row). Harness:
+tests/run-vtgrid-test.sh 281 checks, 16 new. Still missing:
+true pixel-resolution rendering, kitty animation, virtual
+placements (Unicode placeholders), sixel scrolling-region
+interaction beyond cell placement.

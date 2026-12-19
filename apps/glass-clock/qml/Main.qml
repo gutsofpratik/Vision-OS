@@ -595,7 +595,10 @@ GlassWindow {
                                    font.pixelSize: 16; font.weight: Font.DemiBold
                                    elide: Text.ElideRight; width: parent.width }
                             Text { text: { win.minTick
-                                           return qsTr("Today · %1").arg(Clock.localDate()) }
+                                           var d = Clock.localZoneDetails()
+                                           return qsTr("Today · %1").arg(Clock.localDate())
+                                               + (d.abbrev ? " · " + d.abbrev : "")
+                                               + (d.nextChange ? "\n" + d.nextChange : "") }
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: 11; elide: Text.ElideRight
                                    width: parent.width } }
@@ -627,6 +630,10 @@ GlassWindow {
                                 Text { text: cityRow.modelData.day + " · "
                                            + cityRow.modelData.diff + " · GMT "
                                            + cityRow.modelData.offset
+                                           + (cityRow.modelData.abbrev
+                                              ? " · " + cityRow.modelData.abbrev : "")
+                                           + (cityRow.modelData.nextChange
+                                              ? "\n" + cityRow.modelData.nextChange : "")
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: 11; elide: Text.ElideRight
                                        width: parent.width } }

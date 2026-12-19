@@ -232,6 +232,7 @@ void VtGrid::clear() {
                                        < m_scrolledTotal);
                        }),
         m_kittyPlacements.end());
+    pruneKittyOrphans(); // relative children die with parents
     m_cx = m_cy = 0; m_wrapPending = false;
     invalidateLast();
     // plainText() restarts at the screen: every scrolled line is
@@ -359,6 +360,8 @@ void VtGrid::resize(int cols, int rows) {
         m_cols = cols; m_rows = rows;
         m_scrollTop = 0; m_scrollBottom = rows - 1;
         m_wrapPending = false;
+        pruneKittyOrphans(); // parent lost in reflow: chain dies
+        syncKittyRelatives();
         return;
     }
     // Rows only: truncate/pad. Shrinking truncates the main
@@ -395,6 +398,8 @@ void VtGrid::resize(int cols, int rows) {
     m_cx = qMin(m_cx, cols - 1); m_cy = qMin(m_cy, rows - 1);
     m_scrollTop = 0; m_scrollBottom = rows - 1;
     m_wrapPending = false;
+    pruneKittyOrphans();
+    syncKittyRelatives();
 }
 // Reflow scrollback + the main screen to newCols x newRows.
 // Soft-wrapped physical rows are rejoined into logical lines
@@ -798,6 +803,15 @@ void VtGrid::adjustKittyForScroll(int n, int top, int bottom,
                 const int k = int(m_trimmedTotal - p.everLine);
                 clipTop(p, k);
                 p.everLine += k;
+            } else if (p.everLine
+                       > m_scrolledTotal - n + bottom) {
+                // Below a top-anchored partial region: the
+                // cells did not move, but scrollback grew
+                // above them, so their ever line grows by n
+                // (same rule as prompt marks). Without this
+                // the record drifted one row per scroll and
+                // a delete cleared the wrong row.
+                p.everLine += n;
             }
             kept.append(p);
             continue;
@@ -826,6 +840,10 @@ void VtGrid::adjustKittyForScroll(int n, int top, int bottom,
         kept.append(p);
     }
     m_kittyPlacements = kept;
+    // A torn/dropped parent deletes its relative chain; a
+    // shifted parent drags descendants outside the region.
+    pruneKittyOrphans();
+    syncKittyRelatives();
 }
 // Resize truncation: alternate-screen cells truncate/pad in
 // place, and a rows-only resize truncates the main screen's
@@ -872,6 +890,7 @@ void VtGrid::adjustKittyForResize(int newCols, int newRows,
         }
     }
     m_kittyPlacements = kept;
+    pruneKittyOrphans();
 }
 void VtGrid::scrollUp(int n, int top, int bottom) {
     n = qMin(n, bottom - top + 1);
@@ -1158,6 +1177,7 @@ void VtGrid::eraseInDisplay(int mode) {
                                && row + p.rows - 1 >= lo;
                        }),
         m_kittyPlacements.end());
+    pruneKittyOrphans();
 }
 void VtGrid::applySgr(const QVector<int>& p) {
     if (p.isEmpty()) { m_pen = Cell(); return; }
@@ -1816,6 +1836,7 @@ void VtGrid::clearKittyPlacementCells(
         for (int x = 0; x < p.cols; ++x) {
             const int cx = p.x + x;
             if (cx < 0 || cx >= line->size()) continue;
+            if (r * p.cols + x >= p.cells.size()) continue;
             const Cell& snap = p.cells[r * p.cols + x];
             Cell& cell = (*line)[cx];
             if (cell.ch == snap.ch && cell.fg == snap.fg
@@ -1824,6 +1845,181 @@ void VtGrid::clearKittyPlacementCells(
                 cell = Cell();
         }
     }
+}
+int VtGrid::kittyParentIndex(const KittyPlacement& p) const {
+    if (p.parentImageId <= 0) return -1;
+    int found = -1;
+    for (int i = 0; i < m_kittyPlacements.size(); ++i) {
+        const KittyPlacement& q = m_kittyPlacements[i];
+        if (q.imageId == p.parentImageId
+                && q.placementId == p.parentPlacementId
+                && q.alt == p.alt)
+            found = i; // newest matching placement wins
+    }
+    return found;
+}
+void VtGrid::pruneKittyOrphans(QVector<int>* removedImages) {
+    QVector<int> orphanImages;
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        QVector<KittyPlacement> kept;
+        for (int i = 0; i < m_kittyPlacements.size(); ++i) {
+            const KittyPlacement& p = m_kittyPlacements[i];
+            bool orphan = false;
+            if (p.parentImageId > 0) {
+                orphan = true;
+                for (int j = 0; j < m_kittyPlacements.size(); ++j) {
+                    if (j == i) continue;
+                    const KittyPlacement& q = m_kittyPlacements[j];
+                    if (q.imageId == p.parentImageId
+                            && q.placementId == p.parentPlacementId
+                            && q.alt == p.alt) {
+                        orphan = false;
+                        break;
+                    }
+                }
+            }
+            if (orphan) {
+                clearKittyPlacementCells(p);
+                if (!orphanImages.contains(p.imageId))
+                    orphanImages.append(p.imageId);
+                if (removedImages
+                        && !removedImages->contains(p.imageId))
+                    removedImages->append(p.imageId);
+                changed = true;
+            } else {
+                kept.append(p);
+            }
+        }
+        m_kittyPlacements = kept;
+    }
+    // Spec: a relative placement deleted with its parent
+    // takes its image with it when nothing else shows it.
+    if (!orphanImages.isEmpty()) {
+        QVector<KittyImage> images;
+        for (const KittyImage& img : m_kittyImages) {
+            bool stillPlaced = false;
+            for (const KittyPlacement& p : m_kittyPlacements)
+                if (p.imageId == img.id) stillPlaced = true;
+            if (!(orphanImages.contains(img.id) && !stillPlaced))
+                images.append(img);
+        }
+        m_kittyImages = images;
+    }
+}
+void VtGrid::syncKittyRelatives() {
+    // Depth order: parents settle before their children.
+    for (int pass = 0; pass < 40; ++pass) {
+        bool moved = false;
+        for (int i = 0; i < m_kittyPlacements.size(); ++i) {
+            KittyPlacement& p = m_kittyPlacements[i];
+            if (p.parentImageId <= 0) continue;
+            const int pi = kittyParentIndex(p);
+            if (pi < 0 || pi == i) continue;
+            const KittyPlacement& parent = m_kittyPlacements[pi];
+            const int wantX = parent.x + p.relH;
+            const qint64 wantLine = (p.alt ? parent.altRow
+                                           : parent.everLine)
+                + p.relV;
+            const qint64 haveLine = p.alt ? p.altRow : p.everLine;
+            if (wantX == p.x && wantLine == haveLine) continue;
+            clearKittyPlacementCells(p);
+            p.x = wantX;
+            if (p.alt) p.altRow = int(wantLine);
+            else p.everLine = wantLine;
+            writeKittySnapshot(p);
+            moved = true;
+        }
+        if (!moved) break;
+    }
+}
+VtGrid::Line* VtGrid::kittyLineFor(bool alt, qint64 line) {
+    if (alt) {
+        QVector<Line>& grid = m_alt ? m_screen : m_savedScreen;
+        return line >= 0 && line < grid.size() ? &grid[int(line)]
+                                               : nullptr;
+    }
+    if (line < m_trimmedTotal) return nullptr;
+    const qint64 idx = line - m_trimmedTotal;
+    if (idx < m_scrollback.size()) return &m_scrollback[int(idx)];
+    QVector<Line>& grid = m_alt ? m_savedScreen : m_screen;
+    const qint64 row = idx - m_scrollback.size();
+    return row >= 0 && row < grid.size() ? &grid[int(row)] : nullptr;
+}
+void VtGrid::writeKittySnapshot(const KittyPlacement& p) {
+    for (int r = 0; r < p.rows; ++r) {
+        Line* line = kittyLineFor(p.alt,
+            (p.alt ? p.altRow : p.everLine) + r);
+        if (!line) continue;
+        line->wrapped = false;
+        for (int c = 0; c < p.cols; ++c) {
+            const int cx = p.x + c;
+            if (cx < 0 || cx >= line->size()) continue;
+            if (r * p.cols + c >= p.cells.size()) continue;
+            // Blank the other half of a wide pair we overwrite.
+            if ((*line)[cx].width == 0 && cx > 0)
+                (*line)[cx - 1] = Cell();
+            if ((*line)[cx].width == 2 && cx + 1 < line->size())
+                (*line)[cx + 1] = Cell();
+            (*line)[cx] = p.cells[r * p.cols + c];
+        }
+    }
+}
+VtGrid::GraphicsRect VtGrid::placeGraphicsAt(
+        int x, qint64 line, bool alt, int cols, int rows,
+        const QString& label, const QVector<int>& raster,
+        int rasterW, int rasterH) {
+    const bool haveRaster = rasterW > 0 && rasterH > 0
+        && raster.size() == rasterW * rasterH;
+    cols = qBound(1, cols, m_cols * 2);
+    rows = qBound(1, rows, m_rows * 2);
+    KittyPlacement p;
+    p.x = x; p.cols = cols; p.rows = rows; p.alt = alt;
+    p.altRow = int(line); p.everLine = line;
+    p.cells.resize(cols * rows);
+    for (int r = 0; r < rows; ++r)
+        for (int c = 0; c < cols; ++c) {
+            Cell cell;
+            if (haveRaster) {
+                auto sample = [&](int half) {
+                    const int sx = qBound(0,
+                        (2 * c + 1) * rasterW / (2 * cols),
+                        rasterW - 1);
+                    const int sy = qBound(0,
+                        (2 * (2 * r + half) + 1) * rasterH
+                            / (4 * rows),
+                        rasterH - 1);
+                    return raster[sy * rasterW + sx];
+                };
+                const int topPx = sample(0), botPx = sample(1);
+                if (topPx >= 0 && botPx >= 0) {
+                    cell.ch = QStringLiteral("\u2580");
+                    cell.fg = topPx; cell.bg = botPx;
+                } else if (topPx >= 0) {
+                    cell.ch = QStringLiteral("\u2580");
+                    cell.fg = topPx;
+                } else if (botPx >= 0) {
+                    cell.ch = QStringLiteral("\u2584");
+                    cell.fg = botPx;
+                }
+            } else {
+                cell.dim = true;
+                if (r == 0 && c < label.size())
+                    cell.ch = label.mid(c, 1);
+            }
+            p.cells[r * cols + c] = cell;
+        }
+    writeKittySnapshot(p);
+    invalidateLast();
+    m_wrapPending = false;
+    GraphicsRect rect;
+    rect.x = x; rect.cols = cols; rect.rows = rows;
+    rect.y = alt ? int(line) : int(line - m_scrolledTotal);
+    rect.everLine = line;
+    rect.cells = p.cells;
+    rect.valid = true;
+    return rect;
 }
 void VtGrid::stringDispatch() {
     const QByteArray payload = m_str;
@@ -1986,6 +2182,10 @@ void VtGrid::stringDispatch() {
                 }
             }
             m_kittyPlacements = kept;
+            // Relative descendants die with a deleted parent
+            // (and free their image if nothing else shows it,
+            // even for a lowercase delete, per the protocol).
+            pruneKittyOrphans(&removedImages);
             if (freeData) {
                 auto stillPlaced = [&](int imageId) {
                     for (const KittyPlacement& p
@@ -2172,6 +2372,7 @@ void VtGrid::stringDispatch() {
                     m_kittyImages.removeFirst();
                 }
             }
+            pruneKittyOrphans(); // replaced/evicted parents
             if (action == "t") { // transmit only: no placement
                 if (error.isEmpty()) replyOk();
                 else reply(error);
@@ -2231,6 +2432,62 @@ void VtGrid::stringDispatch() {
             rows = (pxH + m_cellPxH - 1) / m_cellPxH;
         if (cols <= 0) cols = qMin(m_cols, 20);
         if (rows <= 0) rows = 1;
+        // Relative placement (P/Q/H/V) and virtual (U=1).
+        // Validated before anything is drawn or replaced, so
+        // a rejected relative placement leaves the previous
+        // placement of this id untouched.
+        const int parentId = kv.value("P").toInt();
+        const int parentPlacementId = kv.value("Q").toInt();
+        const int relH = kv.value("H").toInt();
+        const int relV = kv.value("V").toInt();
+        if (kv.value("U") == "1") {
+            reply(parentId > 0
+                ? "EINVAL:virtual placement cannot be relative"
+                : "ENOTSUPPORTED:kitty virtual placements "
+                  "(Unicode placeholders) are not supported here");
+            return;
+        }
+        int relX = 0;
+        qint64 relLine = 0;
+        if (parentId > 0) {
+            const KittyPlacement* parent = nullptr;
+            for (const KittyPlacement& q : m_kittyPlacements)
+                if (q.imageId == parentId
+                        && q.placementId == parentPlacementId
+                        && q.alt == m_alt)
+                    parent = &q; // newest matching wins
+            if (!parent) {
+                reply("ENOPARENT:no such kitty parent placement");
+                return;
+            }
+            // Walk the chain: cycle if it reaches the placement
+            // being created/replaced, depth cap 32 (spec: >= 8).
+            int depth = 1;
+            const KittyPlacement* cur = parent;
+            QVector<const KittyPlacement*> seen;
+            while (cur) {
+                if (cur->imageId == id
+                        && cur->placementId == placementId) {
+                    reply("ECYCLE:kitty relative placement "
+                          "would create a cycle");
+                    return;
+                }
+                if (seen.contains(cur)) break; // pre-existing loop
+                seen.append(cur);
+                if (cur->parentImageId <= 0) break;
+                depth++;
+                const int pi = kittyParentIndex(*cur);
+                cur = pi >= 0 ? &m_kittyPlacements[pi] : nullptr;
+            }
+            if (depth > 32) {
+                reply("ETOODEEP:kitty relative placement chain "
+                      "too deep");
+                return;
+            }
+            relX = parent->x + relH;
+            relLine = (m_alt ? parent->altRow : parent->everLine)
+                + relV;
+        }
         // A placement id replaces the previous placement of
         // the same image with that id, atomically.
         if (placementId > 0) {
@@ -2244,9 +2501,15 @@ void VtGrid::stringDispatch() {
             }
             m_kittyPlacements = kept;
         }
-        const GraphicsRect rect = placeGraphics(
-            cols, rows, label, raster.px, raster.w, raster.h,
-            kv.value("C") != "1");
+        // Relative: positioned from the parent, cursor never
+        // moves (whatever C says), clipped to the grid.
+        const GraphicsRect rect = parentId > 0
+            ? placeGraphicsAt(relX, relLine, m_alt, cols, rows,
+                              label, raster.px, raster.w,
+                              raster.h)
+            : placeGraphics(cols, rows, label, raster.px,
+                            raster.w, raster.h,
+                            kv.value("C") != "1");
         if (rect.valid) {
             KittyPlacement p;
             p.imageId = id;
@@ -2257,10 +2520,23 @@ void VtGrid::stringDispatch() {
             p.altRow = rect.y;
             p.everLine = rect.everLine;
             p.cells = rect.cells;
+            if (parentId > 0) {
+                p.parentImageId = parentId;
+                p.parentPlacementId = parentPlacementId;
+                p.relH = relH;
+                p.relV = relV;
+                // True origin, even when clipped off-grid.
+                p.x = relX;
+                if (m_alt) p.altRow = int(relLine);
+                else p.everLine = relLine;
+            }
             m_kittyPlacements.append(p);
             // Bound records; oldest dropped (cells stay).
             while (m_kittyPlacements.size() > 512)
                 m_kittyPlacements.removeFirst();
+            pruneKittyOrphans();
+            // Re-placing a parent moves its relative chain.
+            syncKittyRelatives();
         }
         if (error.isEmpty()) replyOk();
         else reply(error);
@@ -2464,6 +2740,7 @@ void VtGrid::feed(const QByteArray& bytes) {
                                 return kittyPlacementVisible(p);
                             }),
                         m_kittyPlacements.end());
+                    pruneKittyOrphans();
                 }
             } else {
                 // '0' DEC special graphics, 'A' UK, 'B' ASCII.

@@ -265,3 +265,40 @@ extraction remains unproven here (no recorded file, no
 QtMultimedia) -- needs the Arch build + a real recording
 to prove the frame lands in the strip. Still missing:
 trim/export of recordings.
+
+Trim/export of recordings (Dec 19, 2026, app-depth chunk):
+the last labelled video gap closes. The viewer gains a trim
+row (Start/End set at the playhead, I/O keys, in/out rules in
+src/trim.h so the range can never invert) and exports a new
+"… Trim" file beside the original via ffmpeg -- Lossless
+stream copy (every stream kept, cut lands on the keyframe
+at/before Start and the row + summary say so) or Accurate
+re-encode (H.264+AAC, VP9+Opus for WebM, frame-accurate,
+subtitle/data streams not carried). The original is never
+touched: ffmpeg writes a hidden ".…trim-part" partial that is
+renamed only on success with a non-empty result, deleted on
+failure/cancel; progress rides ffmpeg -progress with a
+Cancel button; an existing export is never overwritten
+(deduped "Trim 2"…); trimming the live recording, a bad
+range, a non-video or a second concurrent export refuses in
+status, and a system without ffmpeg states that in the row
+and refuses instead of faking it (ffmpeg presence is checked
+live, so installing it mid-session counts). Verified:
+tests/run-trim-test.sh TRIM TEST OK (53 checks: validation,
+clamping, both argument lists, progress parsing, naming,
+error tail; plus real ffmpeg exports of a generated clip in
+both modes with ffprobe durations -- copy within keyframe
+lead, accurate tight -- and a junk-input refusal),
+run-videorec-test.sh ALL PASS (backend trim refusal cases
+added; they compile in only with QtMultimedia dev files),
+the new backend functions extracted verbatim into a QtCore
+harness and run end-to-end here (export, dedupe, cancel
+leaving no partial, bad-range and junk refusals with
+ffmpeg's error verbatim), moc + syntax compile of backend.h
+clean, qmllint warning kinds unchanged (unresolved
+GlassUI/GlassCamera/QtMultimedia imports only). Still
+unproven: the full backend compile + viewer row on the Arch
+build (no qt6-multimedia in this sandbox), and trimming a
+real camera recording in each container. Still missing:
+nothing labelled for video; effects still apply to stills
+only and the preview stays unfiltered (stated in the panel).

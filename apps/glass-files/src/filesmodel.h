@@ -6,6 +6,7 @@
 #include <QHash>
 #include <QStringList>
 #include <QVariantList>
+#include "contentsniff.h"
 // Real directory listing (nothing seeded): folders first then name.
 // Views: list / columns (Miller) / gallery, persisted. Tags are real
 // and travel with the file: stored in the `user.glass.tags` extended
@@ -103,9 +104,12 @@ public:
     // Icon-theme mimetype artwork (src/mimeicon.*): an
     // image://mimeicon/<name> URL when the installed theme has
     // artwork for this name's mime type, "" when it does not —
-    // QML then keeps the drawn FileIcon. Name/extension based
-    // (no content sniffing on the row path), cached per mime +
-    // theme name.
+    // QML then keeps the drawn FileIcon. Extension based, except
+    // that a name saying nothing ("File" / "<EXT> File" Kind) is
+    // identified from its contents (src/contentsniff.*) so an
+    // extensionless PNG still reads as an image. Cached per
+    // mime + theme name; sniff answers cached per path+size+
+    // mtime.
     Q_INVOKABLE QString iconUrlFor(const QString& name,
                                    bool isDir) const;
     Q_INVOKABLE bool pathExists(const QString& path) const; // incl. broken links
@@ -365,6 +369,19 @@ private:
     // each group (used by reload and by resortInPlace).
     void sortByGroupOnly();
     mutable QHash<QString, QString> m_tagGroupCache;
+    // Kind word for one entry: the name's Kind, except that a
+    // generic Kind ("File" / "<EXT> File") is replaced by the
+    // content-identified Kind when the magic bytes name one.
+    // Known extensions are never overridden in listings.
+    QString kindOf(const QFileInfo& fi) const;
+    // Bounded (512-byte head) content identification, cached;
+    // unknown for folders, empty/unreadable files, and anything
+    // without a recognised signature.
+    ContentSniff::Sniffed sniffedFor(const QFileInfo& fi) const;
+    QString iconUrlForEntry(const QFileInfo& fi) const;
+    QString iconUrlForMime(const QString& mime, bool isDir) const;
+    bool isImageEntry(const QFileInfo& fi) const;
+    mutable QHash<QString, ContentSniff::Sniffed> m_sniffCache;
     // isDir: folders (and aliases) keep their whole name when
     // uniquified ("v1.2" -> "v1.2 2", never "v1 2.2").
     QString uniquePathIn(const QString& dirPath, const QString& name,

@@ -1,0 +1,116 @@
+// Harness for content identification (src/contentsniff.*) and
+// its Kind wiring rule: only generic Kinds are sniffed in
+// listings, known extensions keep their Kind there.
+#include "contentsniff.h"
+#include "filekind.h"
+#include <QCoreApplication>
+#include <cstdio>
+
+static int checks = 0, failures = 0;
+static void expect(const QByteArray& head, const char* mime,
+                   const char* kind, const char* what) {
+    ++checks;
+    const ContentSniff::Sniffed got = ContentSniff::sniff(head);
+    if (got.mime != QString::fromLatin1(mime)
+            || got.kind != QString::fromLatin1(kind)) {
+        ++failures;
+        std::printf("FAIL %s: got %s/%s want %s/%s\n", what,
+                    qPrintable(got.mime), qPrintable(got.kind),
+                    mime, kind);
+    }
+}
+static void expectGeneric(const char* name, const char* suffix,
+                          bool want) {
+    ++checks;
+    const QString kind = FileKind::kindFor(
+        QString::fromLatin1(name), QString::fromLatin1(suffix),
+        false);
+    if (ContentSniff::isGenericKind(kind) != want) {
+        ++failures;
+        std::printf("FAIL generic %s: kind %s want %d\n", name,
+                    qPrintable(kind), int(want));
+    }
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    expect(QByteArray("\x89PNG\r\n\x1a\n....", 12),
+           "image/png", "Image", "png");
+    expect(QByteArray("\xff\xd8\xff\xe0", 4),
+           "image/jpeg", "Image", "jpeg");
+    expect("GIF89a..", "image/gif", "Image", "gif");
+    expect(QByteArray("RIFF\x24\0\0\0WEBP", 12),
+           "image/webp", "Image", "webp");
+    expect(QByteArray("RIFF\x24\0\0\0WAVE", 12),
+           "audio/x-wav", "Audio", "wav");
+    expect("%PDF-1.7\n", "application/pdf", "PDF Document", "pdf");
+    expect(QByteArray("PK\x03\x04....", 8),
+           "application/zip", "Archive", "zip");
+    expect(QByteArray("PK\x05\x06", 4),
+           "application/zip", "Archive", "empty zip");
+    expect(QByteArray("7z\xbc\xaf\x27\x1c", 6),
+           "application/x-7z-compressed", "Archive", "7z");
+    expect(QByteArray("\x1f\x8b\x08", 3),
+           "application/gzip", "Archive", "gzip");
+    expect(QByteArray("\xfd" "7zXZ\0", 6),
+           "application/x-xz", "Archive", "xz");
+    expect("BZh9", "application/x-bzip2", "Archive", "bzip2");
+    expect("BZh0", "", "", "bzip2 bad level digit");
+    expect(QByteArray("\x28\xb5\x2f\xfd", 4),
+           "application/zstd", "Archive", "zstd");
+    expect(QByteArray(257, '\0') + "ustar\0",
+           "application/x-tar", "Archive", "tar ustar");
+    expect("ID3\x04\0", "audio/mpeg", "Audio", "mp3 id3");
+    expect(QByteArray("\xff\xfb\x90\0", 4),
+           "audio/mpeg", "Audio", "mp3 frame sync");
+    expect(QByteArray("\xff\xf1\x50\0", 4), "", "",
+           "adts aac is not mp3");
+    expect("fLaC....", "audio/flac", "Audio", "flac");
+    expect("OggS....", "application/ogg", "",
+           "ogg: mime only, no kind claim");
+    expect(QByteArray("\0\0\0\x18" "ftypisom", 12),
+           "video/mp4", "Video", "mp4 ftyp");
+    expect(QByteArray("\0\0\0\x18" "ftypqt  ", 12),
+           "video/quicktime", "Video", "mov ftyp");
+    expect(QByteArray("\0\0\0\x18" "ftypavif", 12),
+           "image/avif", "Image", "avif ftyp");
+    expect(QByteArray("\0\0\0\x18" "ftypheic", 12),
+           "image/heic", "Image", "heic ftyp");
+    expect(QByteArray("\0\0\0\x18" "ftypzzzz", 12), "", "",
+           "unknown ftyp brand stays unknown");
+    expect(QByteArray("\x1a\x45\xdf\xa3", 4)
+               + QByteArray(20, '\0') + "webm",
+           "video/webm", "Video", "webm doctype");
+    expect(QByteArray("\x1a\x45\xdf\xa3", 4)
+               + QByteArray(20, '\0') + "matroska",
+           "video/x-matroska", "Video", "matroska doctype");
+    expect(QByteArray("\0\x01\0\0", 4), "font/ttf", "Font", "ttf");
+    expect("OTTO....", "font/otf", "Font", "otf");
+    expect("wOF2....", "font/woff2", "Font", "woff2");
+    expect(QByteArray("SQLite format 3\0", 16),
+           "application/vnd.sqlite3", "Database", "sqlite");
+    expect(QByteArray("\x7f" "ELF\x02", 5),
+           "application/x-executable", "Application", "elf");
+    expect("#!/bin/sh\necho hi\n", "text/x-script", "Code",
+           "shebang");
+    expect("#!/usr/bin/env python3\n", "text/x-script", "Code",
+           "env shebang");
+    expect("#! just a note\n", "", "", "prose hash-bang");
+    expect("plain text, no signature\n", "", "", "text unknown");
+    expect("", "", "", "empty");
+    expect(QByteArray("\x89PN", 3), "", "", "truncated png");
+    expect(QByteArray("BM", 2), "", "", "truncated bmp");
+    expect(QByteArray("BM\0\0\0\0\0\0\0\0\0\0\0\0", 14),
+           "image/bmp", "Image", "bmp");
+    expect("BM this is a sentence, not a bitmap", "", "",
+           "BM prose is not bmp");
+    // Listing rule: sniff only when the name says nothing.
+    expectGeneric("photo", "", true);
+    expectGeneric("download.bin", "bin", true);
+    expectGeneric("photo.txt", "txt", false);
+    expectGeneric("photo.png", "png", false);
+    expectGeneric("Makefile", "", false);
+    expectGeneric("LICENSE", "", false);
+    std::printf("%d/%d checks passed\n", checks - failures, checks);
+    return failures ? 1 : 0;
+}

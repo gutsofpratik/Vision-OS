@@ -2,8 +2,9 @@
 #include <QString>
 
 // Finder "Kind" words + the category FileIcon draws its band
-// from. Pure name/suffix logic (no content sniffing, no MIME
-// database on the sort-comparator path): well-known filenames
+// from. Pure name/suffix logic (no MIME database on the
+// sort-comparator path; content identification for names that
+// say nothing lives in src/contentsniff.*): well-known filenames
 // (Makefile, Dockerfile, LICENSE…) and a broad suffix table
 // cover the kinds people actually keep; anything else is
 // "<EXT> File", or "File" with no suffix. This is the Kind

@@ -5,6 +5,7 @@
 #include "libraryscan.h"
 #include "lyrics.h"
 #include "mpris.h"
+#include "batchtags.h"
 #include "tageditor.h"
 #include "tracktags.h"
 #include <QAudioDevice>
@@ -437,6 +438,100 @@ QVariantMap MusicBackend::tagEditInfo(const QString& path) const {
     };
 }
 
+QVariantMap MusicBackend::batchTagInfo(
+        const QStringList& paths) const {
+    const QStringList protectedPaths =
+        m_currentPath.isEmpty() ? QStringList()
+                                : QStringList{m_currentPath};
+    const BatchTags::Common c =
+        BatchTags::common(paths, protectedPaths);
+    return {
+        {QStringLiteral("total"), c.total},
+        {QStringLiteral("supported"), c.supported},
+        {QStringLiteral("unsupported"), c.unsupported},
+        {QStringLiteral("protectedCount"), c.protectedCount},
+        {QStringLiteral("title"), c.fields.title},
+        {QStringLiteral("artist"),
+         TagEditor::joinValues(c.fields.artists)},
+        {QStringLiteral("albumArtist"),
+         TagEditor::joinValues(c.fields.albumArtists)},
+        {QStringLiteral("album"), c.fields.album},
+        {QStringLiteral("genre"),
+         TagEditor::joinValues(c.fields.genres)},
+        {QStringLiteral("composer"),
+         TagEditor::joinValues(c.fields.composers)},
+        {QStringLiteral("mixedTitle"), c.mixedTitle},
+        {QStringLiteral("mixedArtist"), c.mixedArtists},
+        {QStringLiteral("mixedAlbumArtist"),
+         c.mixedAlbumArtists},
+        {QStringLiteral("mixedAlbum"), c.mixedAlbum},
+        {QStringLiteral("mixedGenre"), c.mixedGenres},
+        {QStringLiteral("mixedComposer"), c.mixedComposers},
+    };
+}
+QVariantMap MusicBackend::saveBatchTags(
+        const QStringList& paths, const QVariantMap& patchMap) {
+    BatchTags::Patch patch;
+    // A key present in the map is a field to apply ("" clears
+    // it); an absent key keeps each file's own value.
+    if (patchMap.contains(QStringLiteral("title"))) {
+        patch.setTitle = true;
+        patch.values.title =
+            patchMap.value(QStringLiteral("title")).toString();
+    }
+    if (patchMap.contains(QStringLiteral("artist"))) {
+        patch.setArtists = true;
+        patch.values.artists = TagEditor::splitValues(
+            patchMap.value(QStringLiteral("artist")).toString());
+    }
+    if (patchMap.contains(QStringLiteral("albumArtist"))) {
+        patch.setAlbumArtists = true;
+        patch.values.albumArtists = TagEditor::splitValues(
+            patchMap.value(QStringLiteral("albumArtist"))
+                .toString());
+    }
+    if (patchMap.contains(QStringLiteral("album"))) {
+        patch.setAlbum = true;
+        patch.values.album =
+            patchMap.value(QStringLiteral("album")).toString();
+    }
+    if (patchMap.contains(QStringLiteral("genre"))) {
+        patch.setGenres = true;
+        patch.values.genres = TagEditor::splitValues(
+            patchMap.value(QStringLiteral("genre")).toString());
+    }
+    if (patchMap.contains(QStringLiteral("composer"))) {
+        patch.setComposers = true;
+        patch.values.composers = TagEditor::splitValues(
+            patchMap.value(QStringLiteral("composer")).toString());
+    }
+    const QStringList protectedPaths =
+        m_currentPath.isEmpty() ? QStringList()
+                                : QStringList{m_currentPath};
+    const BatchTags::Report report =
+        BatchTags::apply(paths, patch, protectedPaths);
+    QVariantList entries;
+    for (const BatchTags::Entry& e : report.entries) {
+        entries << QVariantMap{
+            {QStringLiteral("path"), e.path},
+            {QStringLiteral("name"), QFileInfo(e.path).fileName()},
+            {QStringLiteral("status"), e.status},
+            {QStringLiteral("reason"), e.reason},
+            {QStringLiteral("format"), e.format},
+        };
+    }
+    if (report.updated > 0)
+        rescan(); // rows/Albums/Artists pick the new tags up
+    return {
+        {QStringLiteral("summary"),
+         BatchTags::summaryText(report)},
+        {QStringLiteral("updated"), report.updated},
+        {QStringLiteral("unchanged"), report.unchanged},
+        {QStringLiteral("refused"), report.refused},
+        {QStringLiteral("skipped"), report.skipped},
+        {QStringLiteral("entries"), entries},
+    };
+}
 QString MusicBackend::saveTags(const QString& path,
                                const QString& title,
                                const QString& artist,

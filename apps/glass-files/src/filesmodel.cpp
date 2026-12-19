@@ -1,4 +1,5 @@
 #include "filesmodel.h"
+#include "contentsniff.h"
 #include "filekind.h"
 #include "grouping.h"
 #include "mimeicon.h"
@@ -49,9 +50,39 @@ static bool isImageSuffix(const QString& suffix) {
         QStringLiteral("bmp"), QStringLiteral("svg"), QStringLiteral("avif")};
     return exts.contains(suffix.toLower());
 }
-static QString kindOf(const QFileInfo& fi) {
+static QString nameKindOf(const QFileInfo& fi) {
     return FileKind::kindFor(fi.fileName(), fi.suffix(),
                              fi.isDir());
+}
+QString FilesModel::kindOf(const QFileInfo& fi) const {
+    const QString named = nameKindOf(fi);
+    if (fi.isDir() || !ContentSniff::isGenericKind(named))
+        return named;
+    const QString sniffed = sniffedFor(fi).kind;
+    return sniffed.isEmpty() ? named : sniffed;
+}
+ContentSniff::Sniffed FilesModel::sniffedFor(
+        const QFileInfo& fi) const {
+    if (!fi.isFile() || fi.size() <= 0) return {};
+    const QString key = fi.absoluteFilePath()
+        + QLatin1Char('|') + QString::number(fi.size())
+        + QLatin1Char('|')
+        + QString::number(fi.lastModified().toMSecsSinceEpoch());
+    const auto cached = m_sniffCache.constFind(key);
+    if (cached != m_sniffCache.constEnd()) return cached.value();
+    ContentSniff::Sniffed result;
+    QFile f(fi.absoluteFilePath());
+    if (f.open(QIODevice::ReadOnly))
+        result = ContentSniff::sniff(f.read(512));
+    if (m_sniffCache.size() > 4096) m_sniffCache.clear();
+    m_sniffCache.insert(key, result);
+    return result;
+}
+bool FilesModel::isImageEntry(const QFileInfo& fi) const {
+    if (fi.isDir()) return false;
+    if (isImageSuffix(fi.suffix())) return true;
+    return ContentSniff::isGenericKind(nameKindOf(fi))
+        && sniffedFor(fi).kind == QStringLiteral("Image");
 }
 static QString humanSize(const QFileInfo& fi) {
     if (fi.isDir()) return QStringLiteral("—");
@@ -233,10 +264,10 @@ QVariant FilesModel::data(const QModelIndex& index, int role) const {
     case SizeRole: return humanSize(fi);
     case ModifiedRole: return fi.lastModified().toString("d MMM yyyy, h:mm AP");
     case SuffixRole: return fi.suffix();
-    case IsImageRole: return !fi.isDir() && isImageSuffix(fi.suffix());
+    case IsImageRole: return isImageEntry(fi);
     case TagsRole: return readTags(fi.absoluteFilePath());
     case KindRole: return kindOf(fi);
-    case IconUrlRole: return iconUrlFor(fi.fileName(), fi.isDir());
+    case IconUrlRole: return iconUrlForEntry(fi);
     case SizeBytesRole: return fi.isDir() ? qint64(-1) : fi.size();
     case GroupRole:
         return groupLabelFor(fi, QDateTime::currentDateTime());
@@ -706,11 +737,11 @@ QVariantMap FilesModel::entryForRow(int row) const {
     m[QStringLiteral("path")] = fi.absoluteFilePath();
     m[QStringLiteral("isDir")] = fi.isDir();
     m[QStringLiteral("isImage")] =
-        !fi.isDir() && isImageSuffix(fi.suffix());
+        isImageEntry(fi);
     m[QStringLiteral("suffix")] = fi.suffix();
     m[QStringLiteral("kind")] = kindOf(fi);
     m[QStringLiteral("iconUrl")] =
-        iconUrlFor(fi.fileName(), fi.isDir());
+        iconUrlForEntry(fi);
     m[QStringLiteral("tags")] = readTags(fi.absoluteFilePath());
     return m;
 }
@@ -919,15 +950,26 @@ QString FilesModel::infoFor(int row) const {
 QString FilesModel::fileUrl(const QString& path) const {
     return QUrl::fromLocalFile(path).toString();
 }
+QString FilesModel::iconUrlForEntry(const QFileInfo& fi) const {
+    if (fi.isDir()) return iconUrlFor(fi.fileName(), true);
+    // A name that says nothing gets its contents' artwork; a
+    // known extension keeps its own, like its Kind word.
+    if (ContentSniff::isGenericKind(nameKindOf(fi))) {
+        const QString mime = sniffedFor(fi).mime;
+        if (!mime.isEmpty()) return iconUrlForMime(mime, false);
+    }
+    return iconUrlFor(fi.fileName(), false);
+}
 QString FilesModel::iconUrlFor(const QString& name, bool isDir) const {
-    // Extension-based mime only: rows must not sniff file
-    // contents, and a renamed file honestly gets its new
-    // extension's artwork, like its Kind word.
     const QString mime = isDir
         ? QStringLiteral("inode/directory")
         : QMimeDatabase()
               .mimeTypeForFile(name, QMimeDatabase::MatchExtension)
               .name();
+    return iconUrlForMime(mime, isDir);
+}
+QString FilesModel::iconUrlForMime(const QString& mime,
+                                   bool isDir) const {
     const QString key = QIcon::themeName() + QLatin1Char('|') + mime
         + (isDir ? QStringLiteral("|dir") : QString());
     const auto cached = m_iconUrlCache.constFind(key);
@@ -964,11 +1006,11 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
         m[QStringLiteral("modified")] =
             fi.lastModified().toString("d MMM yyyy, h:mm AP");
         m[QStringLiteral("suffix")] = fi.suffix();
-        m[QStringLiteral("isImage")] = !fi.isDir() && isImageSuffix(fi.suffix());
+        m[QStringLiteral("isImage")] = isImageEntry(fi);
         m[QStringLiteral("tags")] = readTags(fi.absoluteFilePath());
         m[QStringLiteral("kind")] = kindOf(fi);
         m[QStringLiteral("iconUrl")] =
-            iconUrlFor(fi.fileName(), fi.isDir());
+            iconUrlForEntry(fi);
         rows.append(m);
     }
     return rows;
@@ -1278,11 +1320,33 @@ QVariantMap FilesModel::infoMap(int row) const {
     m[QStringLiteral("name")] = fi.fileName();
     m[QStringLiteral("path")] = fi.absoluteFilePath();
     m[QStringLiteral("isDir")] = fi.isDir();
-    m[QStringLiteral("isImage")] = !fi.isDir() && isImageSuffix(fi.suffix());
+    m[QStringLiteral("isImage")] = isImageEntry(fi);
     m[QStringLiteral("suffix")] = fi.suffix();
     m[QStringLiteral("kind")] = kindOf(fi);
     m[QStringLiteral("iconUrl")] =
-        iconUrlFor(fi.fileName(), fi.isDir());
+        iconUrlForEntry(fi);
+    if (!fi.isDir()) {
+        // Get Info is one file, so it may look inside even when
+        // the name claims a known kind: a PNG named ".txt" is
+        // reported as the image it is, with the name's claim
+        // kept beside it instead of silently winning. Listings
+        // keep trusting known extensions (kindOf).
+        const ContentSniff::Sniffed sniffed = sniffedFor(fi);
+        if (sniffed.known())
+            m[QStringLiteral("contentMime")] = sniffed.mime;
+        if (!sniffed.kind.isEmpty()
+                && sniffed.kind != nameKindOf(fi)) {
+            m[QStringLiteral("kind")] = sniffed.kind;
+            if (!ContentSniff::isGenericKind(nameKindOf(fi))) {
+                m[QStringLiteral("contentKind")] = sniffed.kind;
+                m[QStringLiteral("extensionKind")] = nameKindOf(fi);
+            }
+            m[QStringLiteral("iconUrl")] =
+                iconUrlForMime(sniffed.mime, false);
+            if (sniffed.kind == QStringLiteral("Image"))
+                m[QStringLiteral("isImage")] = true;
+        }
+    }
     m[QStringLiteral("size")] = humanSize(fi);
     m[QStringLiteral("modified")] = fi.lastModified().toString("d MMM yyyy, h:mm AP");
     m[QStringLiteral("created")] = fi.birthTime().isValid()

@@ -263,3 +263,20 @@ defences); qmllint on MenuBar.qml clean apart from the
 pre-existing GlassShell/GlassUI import warnings. Still
 missing: live compositor proof of the menu-bar item with
 laps (dark/light, bright wallpaper) on the VM.
+
+World-clock DST depth (Dec 19, 2026, app-depth chunk):
+zone rows now carry the abbreviation in force (EST vs EDT),
+daylight-saving state, and the next clock change from the
+real tz database ("Clocks go forward 1h · Sun 8 Mar", year
+named when it differs, half-hour steps like Lord Howe
+stated as 30m); fixed-offset zones (Asia/Kolkata, UTC)
+honestly report no next change. Row rules moved out of the
+backend into pure src/worldclock.* (fixed-instant testable);
+the local-city row shows the same abbrev/next-change via
+Clock.localZoneDetails(), and city sublines append abbrev +
+next change. Harness: tests/run-worldclock-test.sh (8
+checks: NY winter/summer/year-rollover, Kolkata, UTC, Lord
+Howe, Auckland day rollover); backend syntax-compiles,
+qmllint parses (missing-module warnings only). Still
+missing: live compositor proof of the menu-bar item on the
+VM.

@@ -211,6 +211,26 @@ int main(int argc, char** argv) {
         check(relaunched.viewerVolume() == 1.0,
               "viewer volume clamps at full");
     }
+    // Trim/export refusals invent nothing: a missing file and
+    // an inverted range refuse in status, no export runs.
+    check(!backend.trimActive(), "idle: no trim export running");
+    backend.trimVideo(QStringLiteral("/nonexistent/clip.mp4"),
+                      0, 1000, 5000, QStringLiteral("copy"));
+    check(!backend.trimActive()
+              && backend.status().contains(
+                     QStringLiteral("not a video")),
+          "trim of a missing file refused with a reason");
+    backend.cancelTrim(); // idle cancel is a no-op
+    check(!backend.trimActive(), "cancel while idle is a no-op");
+    const QVariantList ts =
+        backend.trimWithStart(0, 5000, 6000, 10000);
+    const QVariantList te =
+        backend.trimWithEnd(1000, 5000, 500, 10000);
+    check(ts.size() == 2 && ts[0].toLongLong() == 6000
+              && ts[1].toLongLong() == 6100
+              && te.size() == 2 && te[0].toLongLong() == 400
+              && te[1].toLongLong() == 500,
+          "trim in/out bridge keeps the range valid");
     backend.startRecording();
     if (!backend.previewActive()) {
         check(!backend.recording()

@@ -111,6 +111,17 @@ public:
     // pauses (extractConflictPending / passwordPending) writing
     // nothing until the user resolves it.
     Q_INVOKABLE void extract(const QString& path, bool intoNewFolder);
+    // Extract one listed entry (a folder entry brings everything
+    // under it) through the same probe/conflict/password path,
+    // with the safety checks scoped to the entries that would
+    // actually be written — an unsafe sibling elsewhere in the
+    // archive does not block a clean item, and is never written.
+    // Member names reach the tool literally (unzip patterns
+    // escaped, tar --no-wildcards, 7z -spd), so "a*b.txt" and
+    // "-dash.txt" extract as themselves, not as patterns/switches.
+    Q_INVOKABLE void extractEntry(const QString& path,
+                                  const QString& entryName,
+                                  bool intoNewFolder);
     // replace=true overwrites the conflicting items; false keeps the
     // existing items and extracts everything else (unzip -n /
     // tar --skip-old-files / 7z -aos).
@@ -175,11 +186,15 @@ private:
     // is.
     QStringList conflictsIn(const QVariantList& rows,
                             const QString& dest) const;
+    void extractImpl(const QString& path, bool intoNewFolder,
+                     const QString& onlyEntry);
     void startExtract(const QString& full, const QString& dest,
                       bool intoNewFolder, int entryCount,
                       bool skipExisting, int conflictCount,
                       const QStringList& entryNames,
-                      const QStringList& skipNames);
+                      const QStringList& skipNames,
+                      const QString& onlyEntry = QString(),
+                      const QStringList& memberNames = QStringList());
     // Remove setuid/setgid and world-writable from the
     // just-extracted entries (m_jobExtractNames under
     // m_jobExtractDest, plus m_jobImplicitParents — folders the
@@ -211,7 +226,8 @@ private:
     void clearConflict();
     // Pause for a password (wrong=true after a failed attempt).
     void askPassword(PwAction action, const QString& path,
-                     bool intoNewFolder, bool wrong);
+                     bool intoNewFolder, bool wrong,
+                     const QString& onlyEntry = QString());
     void clearPasswordPause();
     // True when tool output shows a password was needed/wrong.
     static bool passwordFailure(const QString& output);
@@ -248,6 +264,11 @@ private:
     // the exact action (extract keeps its new-folder choice).
     QString m_jobArchivePath;
     bool m_jobIntoNewFolder = false, m_jobHadPassword = false;
+    // Single-entry extract selection, carried across the probe,
+    // the conflict pause, the password pause and the job itself
+    // so a retry never widens into a whole-archive extract.
+    QString m_probeOnlyEntry, m_pendingOnlyEntry;
+    QString m_pwOnlyEntry, m_jobOnlyEntry;
     // Running extract's destination + written entry names, for
     // the special/world-writable strip when the job ends.
     QString m_jobExtractDest;

@@ -4,6 +4,7 @@
 #include "stopwatchstate.h"
 #include "timerstate.h"
 #include "menubarstate.h"
+#include "worldclock.h"
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDateTime>
@@ -54,55 +55,6 @@ bool saveList(const QString& name, const QVariantList& list) {
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 
-// "America/Argentina/Buenos_Aires" -> city "Buenos Aires", region "Argentina"
-void splitZone(const QString& id, QString& city, QString& region) {
-    const QStringList parts = id.split(QLatin1Char('/'));
-    city = parts.last();
-    city.replace(QLatin1Char('_'), QLatin1Char(' '));
-    region = parts.size() > 1 ? parts.at(parts.size() - 2) : QString();
-    region.replace(QLatin1Char('_'), QLatin1Char(' '));
-}
-QString offsetLabel(int seconds) {
-    const int sign = seconds < 0 ? -1 : 1;
-    const int a = qAbs(seconds);
-    return QStringLiteral("%1%2:%3")
-        .arg(sign < 0 ? QStringLiteral("-") : QStringLiteral("+"))
-        .arg(a / 3600, 2, 10, QLatin1Char('0'))
-        .arg((a % 3600) / 60, 2, 10, QLatin1Char('0'));
-}
-QString diffLabel(int diffSeconds) {
-    if (diffSeconds == 0) return QStringLiteral("same time as you");
-    const int a = qAbs(diffSeconds);
-    const int h = a / 3600, m = (a % 3600) / 60;
-    QString span;
-    if (h > 0 && m > 0) span = QStringLiteral("%1h %2m").arg(h).arg(m);
-    else if (h > 0) span = QStringLiteral("%1h").arg(h);
-    else span = QStringLiteral("%1m").arg(m);
-    return span + (diffSeconds > 0 ? QStringLiteral(" ahead of you")
-                                   : QStringLiteral(" behind you"));
-}
-QVariantMap zoneRow(const QString& id, const QDateTime& utcNow,
-                    const QDateTime& localNow, bool added) {
-    QTimeZone tz(id.toUtf8());
-    const QDateTime there = utcNow.toTimeZone(tz);
-    QString city, region;
-    splitZone(id, city, region);
-    const int dayDiff = int(localNow.date().daysTo(there.date()));
-    const QString day = dayDiff == 0 ? QStringLiteral("Today")
-                      : dayDiff == 1 ? QStringLiteral("Tomorrow")
-                      : dayDiff == -1 ? QStringLiteral("Yesterday")
-                      : there.toString(QStringLiteral("ddd d MMM"));
-    const int offset = tz.offsetFromUtc(utcNow);
-    const int localOffset = QTimeZone::systemTimeZone().offsetFromUtc(utcNow);
-    return {{QStringLiteral("id"), id},
-            {QStringLiteral("city"), city},
-            {QStringLiteral("region"), region},
-            {QStringLiteral("time"), there.toString(QStringLiteral("HH:mm"))},
-            {QStringLiteral("day"), day},
-            {QStringLiteral("offset"), offsetLabel(offset)},
-            {QStringLiteral("diff"), diffLabel(offset - localOffset)},
-            {QStringLiteral("added"), added}};
-}
 bool alarmOnDay(const QVariantMap& m, int weekday) { // 1=Mon..7=Sun
     const QString days = m.value(QStringLiteral("days")).toString();
     if (days.isEmpty() || days == QStringLiteral("never")) return true;
@@ -247,6 +199,11 @@ QString ClockBackend::localDate() const {
 QString ClockBackend::localZoneName() const {
     return QString::fromUtf8(QTimeZone::systemTimeZoneId());
 }
+QVariantMap ClockBackend::localZoneDetails() const {
+    return WorldClock::row(localZoneName(),
+                           QDateTime::currentDateTimeUtc(),
+                           QDateTime::currentDateTime(), true);
+}
 QString ClockBackend::timeInZone(const QString& zoneId) const {
     QTimeZone tz(zoneId.toUtf8());
     if (!tz.isValid()) return QStringLiteral("unknown zone");
@@ -259,7 +216,7 @@ QVariantList ClockBackend::zoneDetails() const {
     QVariantList out;
     for (const QString& id : m_zones)
         if (QTimeZone(id.toUtf8()).isValid())
-            out << zoneRow(id, utcNow, localNow, true);
+            out << WorldClock::row(id, utcNow, localNow, true);
     return out;
 }
 QVariantList ClockBackend::searchZones(const QString& query) const {
@@ -277,7 +234,7 @@ QVariantList ClockBackend::searchZones(const QString& query) const {
         if (id.startsWith(QStringLiteral("Etc/")) || id.startsWith(QStringLiteral("posix/"))
             || id.startsWith(QStringLiteral("right/"))) continue;
         QString city, region;
-        splitZone(id, city, region);
+        WorldClock::splitZone(id, city, region);
         const QString cityL = city.toLower(), idL = id.toLower();
         int rank = -1;
         if (cityL.startsWith(q)) rank = 0;
@@ -291,7 +248,7 @@ QVariantList ClockBackend::searchZones(const QString& query) const {
     QVariantList out;
     for (const Hit& h : hits) {
         if (out.size() >= 24) break;
-        out << zoneRow(h.id, utcNow, localNow, m_zones.contains(h.id));
+        out << WorldClock::row(h.id, utcNow, localNow, m_zones.contains(h.id));
     }
     return out;
 }

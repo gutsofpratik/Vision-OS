@@ -28,7 +28,10 @@ import GlassMusic
 // comments, WAV id3 chunks and MP4/M4A atoms atomically in the
 // backend, preserving everything not edited; a file that
 // cannot be rewritten safely opens the sheet with the reason
-// stated and Save disabled.
+// stated and Save disabled. Ctrl/Cmd+click (Shift for a
+// range) multi-selects tracks; right-clicking the set opens
+// batch Edit Tags -- only Apply-ticked fields are written,
+// with a per-file updated/unchanged/refused/skipped report.
 // The library scan runs off the UI thread: the sidebar shows a
 // running count (no invented percentage -- the total is unknown
 // until the walk ends) with a cancel button; cancelling keeps the
@@ -71,6 +74,33 @@ GlassWindow {
     property string composerFilter: ""
     property string query: ""
     property string selected: ""
+    // Multi-selection for batch tag editing: Ctrl/Cmd+click
+    // toggles a track, Shift+click extends from the selected
+    // row, a plain click collapses back to one. Right-clicking
+    // inside the set offers "Edit Tags for N Tracks…".
+    property var checkedPaths: []
+    function isChecked(path) {
+        return win.checkedPaths.indexOf(path) >= 0
+    }
+    function toggleChecked(path) {
+        var next = win.checkedPaths.slice()
+        var at = next.indexOf(path)
+        if (at >= 0) next.splice(at, 1); else next.push(path)
+        win.checkedPaths = next
+    }
+    function checkRange(toPath) {
+        var list = win.currentTracks
+        var from = -1, to = -1
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].path === win.selected) from = i
+            if (list[i].path === toPath) to = i
+        }
+        if (from < 0 || to < 0) { win.toggleChecked(toPath); return }
+        var next = []
+        for (var j = Math.min(from, to); j <= Math.max(from, to); j++)
+            next.push(list[j].path)
+        win.checkedPaths = next
+    }
     readonly property string nowPath: Music.currentPath
     readonly property var queue: Music.queue   // Up Next paths (backend)
     property bool showQueue: false
@@ -1202,12 +1232,15 @@ GlassWindow {
                                         .arg(modelData.artist)
                                     Accessible.selected:
                                         win.selected === modelData.path
+                                        || win.isChecked(modelData.path)
                                     Accessible.onPressAction:
                                         win.selected = modelData.path
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
                                     readonly property bool isSelected:
                                         win.selected === trackRow.modelData.path
+                                        || win.isChecked(
+                                               trackRow.modelData.path)
                                     color: trackRow.isSelected
                                            ? (rowArea.pressed
                                               || rowArea.containsMouse
@@ -1334,7 +1367,30 @@ GlassWindow {
                                         hoverEnabled: true
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                                         onClicked: mouse => {
-                                            win.selected = trackRow.modelData.path
+                                            var path = trackRow.modelData.path
+                                            if (mouse.button === Qt.LeftButton
+                                                    && (mouse.modifiers
+                                                        & (Qt.ControlModifier
+                                                           | Qt.MetaModifier))) {
+                                                win.toggleChecked(path)
+                                                win.selected = path
+                                                return
+                                            }
+                                            if (mouse.button === Qt.LeftButton
+                                                    && (mouse.modifiers
+                                                        & Qt.ShiftModifier)) {
+                                                win.checkRange(path)
+                                                win.selected = path
+                                                return
+                                            }
+                                            if (mouse.button === Qt.RightButton
+                                                    && win.isChecked(path)
+                                                    && win.checkedPaths.length > 1) {
+                                                // Menu for the whole set.
+                                            } else {
+                                                win.checkedPaths = []
+                                                win.selected = path
+                                            }
                                             if (mouse.button === Qt.RightButton) {
                                                 var p = trackRow.mapToItem(win, mouse.x, mouse.y)
                                                 trackMenu.path = trackRow.modelData.path
@@ -2175,6 +2231,11 @@ GlassWindow {
                 items.push({ label: qsTr("Remove from This Playlist"),
                              id: "unpl" })
             items.push({ separator: true })
+            if (win.checkedPaths.length > 1
+                    && win.isChecked(trackMenu.path))
+                items.push({ label: qsTr("Edit Tags for %1 Tracks\u2026")
+                                 .arg(win.checkedPaths.length),
+                             id: "batchtags" })
             items.push({ label: qsTr("Edit Tags\u2026"), id: "tags" })
             items.push({ label: qsTr("Open in Default Player"),
                          id: "external" })
@@ -2192,6 +2253,8 @@ GlassWindow {
                 Music.removeFromPlaylist(win.playlistName, trackMenu.path)
             else if (id === "reveal") Music.revealInFolder(trackMenu.path)
             else if (id === "tags") tagSheet.openFor(trackMenu.path)
+            else if (id === "batchtags")
+                batchSheet.openFor(win.checkedPaths.slice())
             else if (id.indexOf("pl:") === 0)
                 Music.addToPlaylist(id.substring(3), trackMenu.path)
         }
@@ -2449,6 +2512,149 @@ GlassWindow {
                               onClicked: tagSheet.save() } }
         }
     }
+    // Batch Edit Tags: only fields ticked Apply are written,
+    // to every selected track; unticked fields keep each
+    // file's own values. Mixed fields prefill empty. Saving
+    // shows the per-file report in the sheet -- updated,
+    // unchanged, refused (unsupported/read-only, reason
+    // stated) and skipped (playing/duplicate) -- never a
+    // blanket "done".
+    component BatchFieldRow: Row {
+        id: batchRow
+        property string label: ""
+        property alias text: batchField.text
+        property bool mixed: false
+        property bool apply: false
+        width: parent ? parent.width : 0
+        spacing: 10
+        Text { width: 104; text: batchRow.label
+               anchors.verticalCenter: parent.verticalCenter
+               horizontalAlignment: Text.AlignRight
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.callout }
+        GlassTextField { id: batchField
+                         width: batchRow.width - 114 - 92
+                         placeholder: batchRow.mixed
+                             ? qsTr("Mixed — type to replace all")
+                             : batchRow.label
+                         enabled: batchRow.apply
+                         opacity: batchRow.apply ? 1 : 0.45 }
+        GlassButton { width: 82
+                      label: batchRow.apply ? qsTr("✓ Apply")
+                                            : qsTr("Apply")
+                      anchors.verticalCenter: parent.verticalCenter
+                      onClicked: batchRow.apply = !batchRow.apply }
+    }
+    GlassSheet {
+        id: batchSheet
+        property var paths: []
+        property string infoText: ""
+        property string reportText: ""
+        property bool saved: false
+        title: qsTr("Edit Tags for %1 Tracks").arg(batchSheet.paths.length)
+        sheetWidth: 560
+        sheetHeight: 600
+        function openFor(trackPaths) {
+            var info = Music.batchTagInfo(trackPaths)
+            batchSheet.paths = trackPaths
+            batchSheet.saved = false
+            batchSheet.reportText = ""
+            var bits = [qsTr("%1 tracks").arg(info.total)]
+            if (info.unsupported > 0)
+                bits.push(qsTr("%1 cannot be edited (reason shown after saving)")
+                              .arg(info.unsupported))
+            if (info.protectedCount > 0)
+                bits.push(qsTr("the playing track will be skipped"))
+            batchSheet.infoText = bits.join(" · ")
+            batchTitle.text = info.title
+            batchTitle.mixed = info.mixedTitle
+            batchArtist.text = info.artist
+            batchArtist.mixed = info.mixedArtist
+            batchAlbumArtist.text = info.albumArtist
+            batchAlbumArtist.mixed = info.mixedAlbumArtist
+            batchAlbum.text = info.album
+            batchAlbum.mixed = info.mixedAlbum
+            batchGenre.text = info.genre
+            batchGenre.mixed = info.mixedGenre
+            batchComposer.text = info.composer
+            batchComposer.mixed = info.mixedComposer
+            // Nothing applies until ticked: opening the sheet
+            // and saving can never rewrite a library by
+            // accident.
+            batchTitle.apply = false
+            batchArtist.apply = false
+            batchAlbumArtist.apply = false
+            batchAlbum.apply = false
+            batchGenre.apply = false
+            batchComposer.apply = false
+            batchSheet.open()
+        }
+        function anyApply() {
+            return batchTitle.apply || batchArtist.apply
+                || batchAlbumArtist.apply || batchAlbum.apply
+                || batchGenre.apply || batchComposer.apply
+        }
+        function save() {
+            var patch = {}
+            if (batchTitle.apply) patch.title = batchTitle.text
+            if (batchArtist.apply) patch.artist = batchArtist.text
+            if (batchAlbumArtist.apply)
+                patch.albumArtist = batchAlbumArtist.text
+            if (batchAlbum.apply) patch.album = batchAlbum.text
+            if (batchGenre.apply) patch.genre = batchGenre.text
+            if (batchComposer.apply)
+                patch.composer = batchComposer.text
+            var report = Music.saveBatchTags(batchSheet.paths, patch)
+            var lines = [report.summary]
+            for (var i = 0; i < report.entries.length; i++) {
+                var e = report.entries[i]
+                lines.push(e.name + ": " + e.status
+                           + (e.reason.length > 0
+                              ? " — " + e.reason : ""))
+            }
+            batchSheet.reportText = lines.join("\n")
+            batchSheet.saved = true
+        }
+        Column { width: parent.width; spacing: 10
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: batchSheet.infoText
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   font.weight: Font.DemiBold }
+            BatchFieldRow { id: batchTitle; label: qsTr("Title") }
+            BatchFieldRow { id: batchArtist; label: qsTr("Artist") }
+            BatchFieldRow { id: batchAlbumArtist
+                            label: qsTr("Album Artist") }
+            BatchFieldRow { id: batchAlbum; label: qsTr("Album") }
+            BatchFieldRow { id: batchGenre; label: qsTr("Genre") }
+            BatchFieldRow { id: batchComposer
+                            label: qsTr("Composer") }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: qsTr("Tick Apply on the fields to write to every selected track; unticked fields keep each file's own values. Clearing a ticked field removes that tag everywhere. Separate multiple artists, genres or composers with ;")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead; lineHeight: 1.35 }
+            Flickable { width: parent.width; height: 110
+                        visible: batchSheet.reportText.length > 0
+                        clip: true
+                        contentHeight: batchReport.implicitHeight
+                Text { id: batchReport; width: parent.width
+                       wrapMode: Text.Wrap
+                       text: batchSheet.reportText
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       lineHeight: 1.35 } }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: batchSheet.saved
+                                  ? qsTr("Close") : qsTr("Cancel")
+                              onClicked: batchSheet.close() }
+                GlassButton { label: qsTr("Save to %1 Tracks")
+                                  .arg(batchSheet.paths.length)
+                              primary: true
+                              visible: !batchSheet.saved
+                              enabled: batchSheet.anyApply()
+                              onClicked: batchSheet.save() } }
+        }
+    }
     Timer { id: tagFieldFocus; interval: 60
             onTriggered: if (tagTitle.children.length > 1
                              && tagTitle.children[1].children.length > 0)
@@ -2488,19 +2694,19 @@ GlassWindow {
     Shortcut { sequence: "Escape"
                enabled: (win.mini || win.query.length > 0)
                         && !newPlaylistSheet.visible
-                        && !renameSheet.visible && !tagSheet.visible
+                        && !renameSheet.visible && !tagSheet.visible && !batchSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: {
                    if (win.mini) win.toggleMini()
                    else searchPill.text = "" } }
     Shortcut { sequence: "Up"
                enabled: !searchPill.focused && !newPlaylistSheet.visible
-                        && !renameSheet.visible && !tagSheet.visible
+                        && !renameSheet.visible && !tagSheet.visible && !batchSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.moveSelection(-1) }
     Shortcut { sequence: "Down"
                enabled: !searchPill.focused && !newPlaylistSheet.visible
-                        && !renameSheet.visible && !tagSheet.visible
+                        && !renameSheet.visible && !tagSheet.visible && !batchSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.moveSelection(1) }
     Shortcut { sequence: "Space"
@@ -2508,7 +2714,7 @@ GlassWindow {
                         && win.focusIsBare()
                         && !searchPill.focused
                         && !newPlaylistSheet.visible && !renameSheet.visible
-                        && !tagSheet.visible
+                        && !tagSheet.visible && !batchSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.togglePlay() }
     Shortcut { sequence: "Ctrl+F"
@@ -2517,7 +2723,7 @@ GlassWindow {
                enabled: win.selected.length > 0 && !searchPill.focused
                         && win.focusIsBare()
                         && !newPlaylistSheet.visible && !renameSheet.visible
-                        && !tagSheet.visible
+                        && !tagSheet.visible && !batchSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.play(win.selected) }
 }

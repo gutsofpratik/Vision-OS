@@ -35,6 +35,7 @@ Item {
         if (kind === "Disk Image") return "#636366"
         if (kind === "Document") return "#0a84ff"
         if (kind === "Text") return "#8e8e93"
+        if (kind === "Database") return "#5e5ce6"
         return "#8e8e93"
     }
     readonly property string kindIcon: {

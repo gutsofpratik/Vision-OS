@@ -17,6 +17,9 @@ import GlassCamera
 // among what this system can encode). Recorded videos play back
 // in the viewer (MediaPlayer below: play/pause, seek, skip,
 // mute, loop, rate; Open in Default Player stays as fallback).
+// Trim/export cuts the viewed video to a new "… Trim" file
+// beside it via ffmpeg (lossless keyframe copy or accurate
+// re-encode, stated in the row; no ffmpeg = stated refusal).
 // No camera / no preview match leaves
 // the stage dark with the reason on it instead of a fake
 // viewfinder.
@@ -112,12 +115,41 @@ GlassWindow {
             viewerPlayer.play()
         }
     }
+    // Trim in/out points for the viewed video (ms; end 0 =
+    // the whole rest). Reset per file; the backend trim.h
+    // rules keep the range valid when a point is set.
+    property int trimStartMs: 0
+    property int trimEndMs: 0
+    property string trimMode: "copy"   // copy | accurate
+    property string trimNote: ""
+    property bool wasTrimActive: false
+    function effectiveTrimEnd() {
+        return win.trimEndMs > 0 ? win.trimEndMs
+                                 : viewerPlayer.duration
+    }
+    function setTrimStart() {
+        var r = Camera.trimWithStart(win.trimStartMs,
+                                     win.effectiveTrimEnd(),
+                                     viewerPlayer.position,
+                                     viewerPlayer.duration)
+        win.trimStartMs = r[0]; win.trimEndMs = r[1]
+    }
+    function setTrimEnd() {
+        var r = Camera.trimWithEnd(win.trimStartMs,
+                                   win.effectiveTrimEnd(),
+                                   viewerPlayer.position,
+                                   viewerPlayer.duration)
+        win.trimStartMs = r[0]; win.trimEndMs = r[1]
+    }
     function skipViewer(deltaMs) {
         if (!win.viewingVideo) return
         viewerPlayer.position = Camera.skipPlaybackTarget(
             viewerPlayer.position, deltaMs, viewerPlayer.duration)
     }
-    onViewingChanged: win.syncViewerPlayer()
+    onViewingChanged: {
+        win.trimStartMs = 0; win.trimEndMs = 0; win.trimNote = ""
+        win.syncViewerPlayer()
+    }
     property string resolution: "1280x720"
     property string saveFormat: "jpg"
     property bool mirror: false
@@ -232,6 +264,9 @@ GlassWindow {
                     && viewerPlayer.playbackState
                        === MediaPlayer.PlayingState)
                 viewerPlayer.pause()
+            if (win.wasTrimActive && !Camera.trimActive)
+                win.trimNote = Camera.status
+            win.wasTrimActive = Camera.trimActive
             if (!win.device) win.pickDefaultDevice()
             if (Camera.lastCapture.length > 0
                     && Camera.lastCapture !== win.seenCapture) {
@@ -1227,7 +1262,7 @@ GlassWindow {
                         onClicked: win.viewing = null } } }
             Item { width: parent.width
                    height: parent.height - 54
-                           - (win.viewingVideo ? 58 : 0)
+                           - (win.viewingVideo ? 116 : 0)
                 Image { id: viewerImage; anchors.fill: parent
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true; cache: false
@@ -1426,7 +1461,84 @@ GlassWindow {
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: win.viewerRate =
-                                  Camera.nextPlaybackRate(win.viewerRate) } } }
+                                  Camera.nextPlaybackRate(win.viewerRate) } }
+            // Trim/export (videos only): set in/out at the
+            // playhead, pick lossless-keyframe or accurate
+            // re-encode, export a new file beside the original.
+            Row { width: parent.width; spacing: 8
+                  height: win.viewingVideo ? 44 : 0
+                  visible: win.viewingVideo
+                Text { text: qsTr("Trim")
+                       color: "white"; font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       font.weight: Font.DemiBold
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassButton { label: qsTr("Start %1").arg(
+                                  Camera.formatPlaybackTime(
+                                      win.trimStartMs))
+                              enabled: viewerPlayer.duration > 0
+                                       && !Camera.trimActive
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              onClicked: win.setTrimStart() }
+                GlassButton { label: qsTr("End %1").arg(
+                                  win.trimEndMs > 0
+                                      ? Camera.formatPlaybackTime(
+                                            win.trimEndMs)
+                                      : qsTr("end"))
+                              enabled: viewerPlayer.duration > 0
+                                       && !Camera.trimActive
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              onClicked: win.setTrimEnd() }
+                GlassSegmented { id: trimModeSeg; equalWidths: false
+                    anchors.verticalCenter: parent.verticalCenter
+                    options: [{ label: qsTr("Lossless"),
+                                value: "copy" },
+                              { label: qsTr("Accurate"),
+                                value: "accurate" }]
+                    value: win.trimMode
+                    onChanged: function(v) { win.trimMode = v } }
+                GlassButton { label: Camera.trimActive
+                                  ? qsTr("Exporting %1%")
+                                        .arg(Math.round(
+                                            Camera.trimProgress
+                                            * 100))
+                                  : qsTr("Export Trim")
+                              primary: true
+                              enabled: Camera.trimAvailable
+                                       && !Camera.trimActive
+                                       && viewerPlayer.duration > 0
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              onClicked: if (win.viewing) {
+                                  viewerPlayer.pause()
+                                  win.trimNote = ""
+                                  Camera.trimVideo(
+                                      win.viewing.path,
+                                      win.trimStartMs,
+                                      win.effectiveTrimEnd(),
+                                      viewerPlayer.duration,
+                                      win.trimMode)
+                              } }
+                GlassButton { label: qsTr("Cancel")
+                              visible: Camera.trimActive
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              onClicked: Camera.cancelTrim() }
+                Text { width: Math.max(0, parent.width - 640)
+                       anchors.verticalCenter: parent.verticalCenter
+                       elide: Text.ElideRight
+                       text: !Camera.trimAvailable
+                           ? qsTr("Trimming needs ffmpeg, which is not installed on this system.")
+                           : win.trimNote.length > 0
+                             ? win.trimNote
+                             : win.trimMode === "copy"
+                               ? qsTr("Lossless copy; the cut may start at the keyframe before Start.")
+                               : qsTr("Re-encodes for a frame-accurate cut; slower.")
+                       color: Qt.rgba(1, 1, 1, 0.65)
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout } } }
         MouseArea { anchors.fill: parent; z: -1
                     onClicked: win.viewing = null }
     }
@@ -1468,6 +1580,10 @@ GlassWindow {
                onActivated: win.skipViewer(-10000) }
     Shortcut { sequence: "L"; enabled: win.viewingVideo && !trashDialog.shown
                onActivated: win.skipViewer(10000) }
+    Shortcut { sequence: "I"; enabled: win.viewingVideo && !trashDialog.shown
+               onActivated: win.setTrimStart() }
+    Shortcut { sequence: "O"; enabled: win.viewingVideo && !trashDialog.shown
+               onActivated: win.setTrimEnd() }
     Shortcut { sequence: "M"; enabled: win.viewingVideo && !trashDialog.shown
                onActivated: Camera.setViewerMuted(!Camera.viewerMuted) }
     // Arrow shortcuts must not steal keys from a focused seek /

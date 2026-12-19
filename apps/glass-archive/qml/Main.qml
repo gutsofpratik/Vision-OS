@@ -292,7 +292,7 @@ GlassWindow {
                 Item { height: 1
                        width: Math.max(0, extractRow.width - destSeg.width
                            - filterField.width - extractBtn.width
-                           - verifyBtn.width - 10
+                           - selectedBtn.width - verifyBtn.width - 20
                            - (filterCount.visible ? filterCount.width + 10 : 0)
                            - 30) }
                 GlassTextField { id: filterField; width: 210
@@ -304,6 +304,23 @@ GlassWindow {
                               enabled: !Arc.busy && Arc.rows.length > 0
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: Arc.verify(path.text) }
+                GlassButton { id: selectedBtn
+                              label: qsTr("Extract Selected")
+                              // Deliberately not gated on
+                              // unsafeCount: the backend scopes
+                              // its checks to the selected item,
+                              // so a clean item extracts even when
+                              // a sibling entry is unsafe (and an
+                              // unsafe selection is refused there).
+                              enabled: !Arc.busy
+                                       && contents.currentIndex >= 0
+                                       && win.visibleRows().length > 0
+                              anchors.verticalCenter: parent.verticalCenter
+                              onClicked: Arc.extractEntry(
+                                  path.text,
+                                  win.visibleRows()
+                                      [contents.currentIndex].name,
+                                  win.extractNewFolder) }
                 GlassButton { id: extractBtn
                               label: qsTr("Extract"); primary: true
                               enabled: !Arc.busy && Arc.rows.length > 0
@@ -441,7 +458,14 @@ GlassWindow {
                                         onClicked: {
                                             win.contentsPicked = true
                                             contents.currentIndex = row.index
-                                            contents.forceActiveFocus() } }
+                                            contents.forceActiveFocus() }
+                                        onDoubleClicked: {
+                                            contents.currentIndex = row.index
+                                            if (!Arc.busy)
+                                                Arc.extractEntry(
+                                                    path.text,
+                                                    row.modelData.name,
+                                                    win.extractNewFolder) } }
                             Row { anchors.fill: parent; spacing: 0
                                 Item { width: 42; height: 30
                                     GlassIcon { anchors.centerIn: parent

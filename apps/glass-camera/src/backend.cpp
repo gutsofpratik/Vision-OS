@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "burst.h"
 #include "poster.h"
+#include "trim.h"
 #include "effects.h"
 #include "videorec.h"
 #include "videoplay.h"
@@ -28,6 +29,7 @@
 #include <QFile>
 #include <QMetaObject>
 #include <QPointer>
+#include <QProcess>
 #include <QSettings>
 #include <QTimer>
 #include <thread>
@@ -1154,6 +1156,188 @@ void CameraBackend::setViewerMuted(bool muted) {
 }
 QString CameraBackend::fileUrl(const QString& path) const {
     return QUrl::fromLocalFile(path).toString();
+}
+bool CameraBackend::trimAvailable() const {
+    return !QStandardPaths::findExecutable(
+                QStringLiteral("ffmpeg")).isEmpty();
+}
+QVariantList CameraBackend::trimWithStart(qint64 startMs,
+                                          qint64 endMs,
+                                          qint64 pointMs,
+                                          qint64 durationMs) const {
+    const Trim::Range r =
+        Trim::withStart({startMs, endMs}, pointMs, durationMs);
+    return {r.startMs, r.endMs};
+}
+QVariantList CameraBackend::trimWithEnd(qint64 startMs,
+                                        qint64 endMs,
+                                        qint64 pointMs,
+                                        qint64 durationMs) const {
+    const Trim::Range r =
+        Trim::withEnd({startMs, endMs}, pointMs, durationMs);
+    return {r.startMs, r.endMs};
+}
+QString CameraBackend::trimModeLabel(const QString& mode) const {
+    return Trim::modeLabel(mode);
+}
+void CameraBackend::trimVideo(const QString& path, qint64 startMs,
+                              qint64 endMs, qint64 durationMs,
+                              const QString& mode) {
+    auto refuse = [this](const QString& why) {
+        m_status = why;
+        emit changed();
+    };
+    if (m_trimActive) {
+        refuse(QStringLiteral("A trim export is already running — "
+                              "wait for it or cancel it first."));
+        return;
+    }
+    const QFileInfo fi(path);
+    if (!fi.isFile() || !VideoRec::isVideoFile(fi.fileName())) {
+        refuse(QStringLiteral("That file is not a video that can "
+                              "be trimmed here."));
+        return;
+    }
+    if (m_recording && !m_recordingPath.isEmpty()
+            && fi.absoluteFilePath()
+                   == QFileInfo(m_recordingPath).absoluteFilePath()) {
+        refuse(QStringLiteral("That video is still recording — "
+                              "stop the recording before trimming "
+                              "it."));
+        return;
+    }
+    const QString bad = Trim::validate(startMs, endMs, durationMs);
+    if (!bad.isEmpty()) { refuse(bad); return; }
+    const QString ffmpeg = QStandardPaths::findExecutable(
+        QStringLiteral("ffmpeg"));
+    if (ffmpeg.isEmpty()) {
+        refuse(QStringLiteral("Trimming needs ffmpeg, which is "
+                              "not installed on this system — "
+                              "nothing was exported."));
+        return;
+    }
+    // First free "… Trim" name beside the original; an existing
+    // file is never overwritten.
+    QString finalPath;
+    for (int n = 1; n < 1000; ++n) {
+        const QString candidate = fi.absolutePath()
+            + QLatin1Char('/')
+            + Trim::outputName(fi.fileName(), n);
+        if (!QFileInfo::exists(candidate)) {
+            finalPath = candidate;
+            break;
+        }
+    }
+    if (finalPath.isEmpty()) {
+        refuse(QStringLiteral("Could not find a free name for "
+                              "the trimmed video beside %1.")
+                   .arg(fi.fileName()));
+        return;
+    }
+    m_trimFinalPath = finalPath;
+    m_trimPartialPath = fi.absolutePath() + QLatin1Char('/')
+        + Trim::partialName(QFileInfo(finalPath).fileName());
+    // A stale partial from a crashed export is ours by name;
+    // removing it lets ffmpeg's -n guard mean "never overwrite"
+    // for everything else.
+    QFile::remove(m_trimPartialPath);
+    m_trimMode = Trim::snapMode(mode);
+    m_trimStartMs = startMs;
+    m_trimEndMs = endMs;
+    m_trimCancelled = false;
+    m_trimProgress = 0.0;
+    m_trimStderr.clear();
+    if (!m_trimProcess) {
+        m_trimProcess = new QProcess(this);
+        connect(m_trimProcess, &QProcess::readyReadStandardOutput,
+                this, [this] {
+            const QString text = QString::fromUtf8(
+                m_trimProcess->readAllStandardOutput());
+            for (const QString& line
+                 : text.split(QLatin1Char('\n'))) {
+                const double f = Trim::progressFraction(
+                    line, m_trimEndMs - m_trimStartMs);
+                if (f >= 0.0 && f != m_trimProgress) {
+                    m_trimProgress = f;
+                    emit changed();
+                }
+            }
+        });
+        connect(m_trimProcess, &QProcess::readyReadStandardError,
+                this, [this] {
+            m_trimStderr += QString::fromUtf8(
+                m_trimProcess->readAllStandardError());
+            if (m_trimStderr.size() > 8192)
+                m_trimStderr = m_trimStderr.right(8192);
+        });
+        connect(m_trimProcess, &QProcess::finished, this,
+                [this](int code, QProcess::ExitStatus status) {
+            finishTrim(code,
+                       status == QProcess::CrashExit);
+        });
+        connect(m_trimProcess, &QProcess::errorOccurred, this,
+                [this](QProcess::ProcessError error) {
+            // FailedToStart never emits finished(); the rest
+            // are reported through it.
+            if (error == QProcess::FailedToStart && m_trimActive)
+                finishTrim(-1, false);
+        });
+    }
+    m_trimActive = true;
+    m_status = QStringLiteral("Exporting %1…")
+                   .arg(QFileInfo(finalPath).fileName());
+    emit changed();
+    m_trimProcess->start(ffmpeg, Trim::ffmpegArgs(
+        fi.absoluteFilePath(), m_trimPartialPath,
+        startMs, endMs, m_trimMode));
+}
+void CameraBackend::cancelTrim() {
+    if (!m_trimActive || !m_trimProcess) return;
+    m_trimCancelled = true;
+    m_trimProcess->kill(); // finishTrim removes the partial
+}
+void CameraBackend::finishTrim(int exitCode, bool crashed) {
+    if (!m_trimActive) return;
+    m_trimActive = false;
+    // Drain whatever stderr arrived with the exit.
+    if (m_trimProcess)
+        m_trimStderr += QString::fromUtf8(
+            m_trimProcess->readAllStandardError());
+    const QFileInfo partial(m_trimPartialPath);
+    if (m_trimCancelled) {
+        QFile::remove(m_trimPartialPath);
+        m_status = QStringLiteral(
+            "Trim export cancelled — the original video is "
+            "unchanged and no export was kept.");
+    } else if (!crashed && exitCode == 0 && partial.isFile()
+               && partial.size() > 0) {
+        if (QFile::rename(m_trimPartialPath, m_trimFinalPath)) {
+            m_trimProgress = 1.0;
+            m_lastVideo = m_trimFinalPath;
+            m_status = Trim::summaryText(
+                QFileInfo(m_trimFinalPath).fileName(),
+                m_trimStartMs, m_trimEndMs, m_trimMode);
+        } else {
+            QFile::remove(m_trimPartialPath);
+            m_status = QStringLiteral(
+                "The trim finished but could not be saved as "
+                "%1 — nothing was kept.")
+                .arg(QFileInfo(m_trimFinalPath).fileName());
+        }
+    } else {
+        QFile::remove(m_trimPartialPath);
+        const QString tail = Trim::errorTail(m_trimStderr);
+        m_status = tail.isEmpty()
+            ? QStringLiteral("Trim export failed (ffmpeg exit "
+                             "%1) — the original video is "
+                             "unchanged.").arg(exitCode)
+            : QStringLiteral("Trim export failed: %1 — the "
+                             "original video is unchanged.")
+                  .arg(tail);
+    }
+    m_trimPartialPath.clear();
+    m_trimFinalPath.clear();
+    refresh(); // filmstrip + status land together
 }
 void CameraBackend::finishRecording() {
     m_recording = false;

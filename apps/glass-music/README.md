@@ -489,3 +489,45 @@ Ogg and fragmented/encrypted MP4 are refused rather than
 edited, lyrics/cover-art/date/track-number editing
 (preserved, not editable), batch editing, and APE tags are
 neither read nor written.
+
+Batch tag editing (Dec 19, 2026, app-depth chunk): the
+"batch editing" gap closes. Ctrl/Cmd+click multi-selects
+tracks (Shift+click for a range, plain click collapses);
+right-clicking inside the set offers "Edit Tags for N
+Tracks…". The batch sheet prefills each field with the value
+every editable track agrees on ("Mixed — type to replace
+all" where they differ, never one track's value shown as
+everyone's) and writes only fields ticked Apply -- unticked
+fields keep each file's own embedded values, a ticked-empty
+field clears that tag everywhere, and nothing is ticked by
+default so opening + saving cannot rewrite a library by
+accident. Semantics live in src/batchtags.* on top of the
+single-file TagEditor (same formats, preservation and
+atomic verified writes): every file is judged on its own --
+unsupported/corrupt formats, read-only files (no write
+permission bit, respected even if the process could force
+it), the track loaded in the player and duplicates are
+refused/skipped per file with the reason stated while the
+rest still save; a file already matching the patch is
+"unchanged" and not rewritten (mtime untouched). The sheet
+shows the per-file report (updated/unchanged/refused/
+skipped + verbatim reasons) instead of a blanket done, and
+the library rescans when anything updated. Verified:
+tests/run-batchtags-test.sh BATCHTAGS TEST OK (22 checks on
+crafted ID3/untagged/read-only/junk files -- flagged-only
+patching, protected/duplicate/read-only/unsupported report,
+unchanged-not-rewritten, clearing, common/mixed prefill --
+plus real ffmpeg .mp3/.flac/.m4a batch-retagged with titles
+kept), run-tageditor-test.sh ALL PASS unchanged (164 PASS),
+the new backend functions extracted verbatim into a QtCore
+harness and run here (batchTagInfo prefill, saveBatchTags
+report, playing track skipped, rescan fired), moc + syntax
+compile of backend.h clean, qmllint warning kinds unchanged
+(unresolved GlassUI/GlassMusic imports only). Still needs
+the Arch build + a real library to verify live (multi-select
+highlight, sheet in dark/light, a batch-retagged album
+landing in Albums/Artists). Honest gaps: lyrics/cover-art/
+date/track-number editing (preserved, not editable),
+FLAC-in-Ogg/Speex read-only, chained/multiplexed Ogg and
+fragmented/encrypted MP4 refused, APE tags neither read nor
+written.

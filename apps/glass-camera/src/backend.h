@@ -19,6 +19,7 @@ class QImageCapture;
 class QMediaCaptureSession;
 class QMediaDevices;
 class QMediaPlayer;
+class QProcess;
 class QMediaRecorder;
 class QTimer;
 class QVideoSink;
@@ -75,6 +76,12 @@ class QVideoSink;
 //    marker that suppresses retries for a day; no frame is
 //    ever invented. recentPhotos entries carry the cached
 //    poster path ("" until extracted) as "poster".
+//  * Trim/export (src/trim.h) cuts a recorded video to a new
+//    file beside the original via ffmpeg -- lossless stream
+//    copy (keyframe cut, stated) or frame-accurate re-encode.
+//    The original is never touched, the export is built under
+//    a partial name and renamed only on success, and a system
+//    without ffmpeg refuses honestly instead of faking it.
 class CameraBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Camera)
@@ -119,6 +126,12 @@ class CameraBackend : public QObject {
     Q_PROPERTY(double viewerVolume READ viewerVolume
                NOTIFY changed)
     Q_PROPERTY(bool viewerMuted READ viewerMuted NOTIFY changed)
+    // Trim/export state: trimAvailable is whether ffmpeg was
+    // found on this system (checked live, not cached at
+    // startup, so installing it mid-session counts).
+    Q_PROPERTY(bool trimActive READ trimActive NOTIFY changed)
+    Q_PROPERTY(double trimProgress READ trimProgress NOTIFY changed)
+    Q_PROPERTY(bool trimAvailable READ trimAvailable NOTIFY changed)
 public:
     explicit CameraBackend(QObject* parent = nullptr);
     QStringList devices() const { return m_devices; }
@@ -150,6 +163,9 @@ public:
     QString lastVideo() const { return m_lastVideo; }
     double viewerVolume() const { return m_viewerVolume; }
     bool viewerMuted() const { return m_viewerMuted; }
+    bool trimActive() const { return m_trimActive; }
+    double trimProgress() const { return m_trimProgress; }
+    bool trimAvailable() const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPictures();
     Q_INVOKABLE bool openPhoto(const QString& path);
@@ -238,6 +254,28 @@ public:
     // Cached poster frame for a video path, or "" when none
     // has been extracted (yet, or extraction failed).
     Q_INVOKABLE QString posterFor(const QString& path) const;
+    // Trim/export the video at `path` between startMs/endMs
+    // (trim.h rules; mode "copy" | "accurate") into a new
+    // "… Trim" file beside it. Refusals (no ffmpeg, bad range,
+    // the file is the live recording, an export already
+    // running) land in `status` and export nothing. Progress
+    // rides ffmpeg -progress; cancelTrim() kills the export
+    // and removes the partial, original untouched.
+    Q_INVOKABLE void trimVideo(const QString& path, qint64 startMs,
+                               qint64 endMs, qint64 durationMs,
+                               const QString& mode);
+    Q_INVOKABLE void cancelTrim();
+    // In/out point arithmetic for the viewer (trim.h): each
+    // returns [startMs, endMs] with the range kept valid.
+    Q_INVOKABLE QVariantList trimWithStart(qint64 startMs,
+                                           qint64 endMs,
+                                           qint64 pointMs,
+                                           qint64 durationMs) const;
+    Q_INVOKABLE QVariantList trimWithEnd(qint64 startMs,
+                                         qint64 endMs,
+                                         qint64 pointMs,
+                                         qint64 durationMs) const;
+    Q_INVOKABLE QString trimModeLabel(const QString& mode) const;
     // Move a recent photo to the system trash. True only if it moved.
     Q_INVOKABLE bool moveToTrash(const QString& path);
 signals: void changed();
@@ -276,6 +314,10 @@ private:
     void queuePoster(const QString& path, const QString& key);
     void startNextPoster();
     void finishPoster(bool ok, const QImage& frame);
+    // ffmpeg exited (or failed to start): rename the partial
+    // into place on real success, delete it otherwise, and
+    // state exactly what happened in `status`.
+    void finishTrim(int exitCode, bool crashed);
     void prunePosterCache(const QSet<QString>& keepNames);
     QStringList m_devices;
     QVariantList m_details, m_photos;
@@ -337,4 +379,15 @@ private:
     qint64 m_posterTargetMs = -1;   // -1 until duration known
     bool m_posterSeekSent = false;
     QImage m_posterLastFrame;       // latest decoded frame
+    // Trim/export state: one ffmpeg at a time.
+    QProcess* m_trimProcess = nullptr;
+    bool m_trimActive = false;
+    bool m_trimCancelled = false;
+    double m_trimProgress = 0.0;
+    QString m_trimPartialPath;
+    QString m_trimFinalPath;
+    QString m_trimMode;
+    QString m_trimStderr; // capped tail for the refusal text
+    qint64 m_trimStartMs = 0;
+    qint64 m_trimEndMs = 0;
 };

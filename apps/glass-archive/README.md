@@ -321,3 +321,32 @@ no full app build this chunk). Still missing: nothing from
 the picker line; tar.lz4 create still needs the lz4 program
 installed (packaging depends on it; without it the job fails
 with tar's own error and keeps nothing).
+
+Extract Selected (Dec 19, 2026, app-depth chunk): one listed
+item extracts on its own — Extract Selected button or
+double-click a row; a folder entry brings its whole subtree.
+It rides the same async probe / conflict pause / password
+pause / special-bits strip as whole-archive extract, scoped to
+the entries that would be written: an unsafe sibling elsewhere
+in the archive neither blocks a clean item nor is written,
+selecting the unsafe entry itself refuses, a sibling conflict
+does not pause, and the password retry remembers the selection
+(it never widens into a whole-archive extract). Member names
+reach the tool literally — unzip patterns escaped (wildcards
+and a leading dash), tar --no-wildcards naming only the
+selected entry (a folder member streams its subtree;
+descendants named too would read "not found" on a compressed
+stream), 7z -spd with "--" — so "a*b.txt" and "-dash.txt"
+extract as themselves. A name not in the archive refuses
+exactly. Verified: tests/run-extract-entry-test.sh ALL PASS
+(32 checks over real zip/tar.gz/7z: single file, folder
+subtree, wildcard/dash names, missing entry, scoped conflict
+pause + skip, unsafe sibling vs unsafe selection, encrypted
+7z password retry extracting only the selection);
+run-conflict-test.sh and run-password-test.sh still ALL PASS;
+qmllint no syntax errors (unresolved-module warnings
+pre-existing). Still missing: multi-select extract (one item
+at a time), and a zip containing any symlink still refuses
+even a clean selected item (zip listings hide link targets,
+so the scan cannot scope itself); tar.lz4 create still needs
+the lz4 program installed.

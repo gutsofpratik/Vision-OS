@@ -60,6 +60,10 @@ class MprisPublisher;
 // Vorbis/Opus comments, WAV id3 chunks and MP4/M4A atoms
 // rewritten atomically, everything not edited preserved;
 // fragmented/encrypted MP4 refuses and the sheet says why).
+// Batch editing (src/batchtags.*) applies flagged fields to
+// many tracks at once with a per-file report: unsupported,
+// read-only, playing and duplicate files are refused/skipped
+// with the reason stated while the rest still save.
 class MusicBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Music)
@@ -163,6 +167,22 @@ public:
     // the player may hold the file open, and its reported tags
     // would fight the edit -- stop it first.
     Q_INVOKABLE QVariantMap tagEditInfo(const QString& path) const;
+    // Batch tag editing: batchTagInfo(paths) is the batch
+    // sheet's prefill -- {total, supported, unsupported,
+    // protectedCount, title/artist/albumArtist/album/genre/
+    // composer (the agreed value, "" when mixed), mixedTitle/
+    // mixedArtist/...}. saveBatchTags(paths, patch) applies
+    // only the patch keys present (title/artist/albumArtist/
+    // album/genre/composer, multi values "; "-joined; a key
+    // present with "" clears that tag everywhere) and returns
+    // {summary, updated, unchanged, refused, skipped,
+    // entries:[{path, name, status, reason}]}. The loaded
+    // track is protected (skipped, stated); the library
+    // rescans when anything actually updated.
+    Q_INVOKABLE QVariantMap batchTagInfo(
+        const QStringList& paths) const;
+    Q_INVOKABLE QVariantMap saveBatchTags(
+        const QStringList& paths, const QVariantMap& patch);
     Q_INVOKABLE QString saveTags(const QString& path,
                                  const QString& title,
                                  const QString& artist,

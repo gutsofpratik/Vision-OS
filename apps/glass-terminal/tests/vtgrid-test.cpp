@@ -1690,6 +1690,159 @@ int main(int argc, char** argv) {
         rz7.feed("\x1b_Ga=d,d=i,i=36\x1b\\");
         check(!rz7.plainText().contains(half),
               "kitty saved main placement survives alt resize");
+
+        // Relative placements (P/Q/H/V): positioned from the
+        // parent's top-left, cursor never moves.
+        VtGrid rel(40, 12);
+        rel.feed("\x1b[2;3H"); // parent top row 1, col 2
+        place(rel, "i=40,p=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        rel.feed("\x1b[8;5H"); // cursor somewhere unrelated
+        place(rel, "i=41,p=1,a=T,c=2,r=1,s=2,v=2,f=24,"
+                   "P=40,Q=1,H=3,V=1",
+              solid(0, 255, 0));
+        ev = rel.takeEvents();
+        {
+            const QStringList ls =
+                rel.plainText().split(QLatin1Char('\n'));
+            check(ev.responses.last().contains("OK")
+                      && rel.cursorRow() == 7
+                      && rel.cursorCol() == 4
+                      && ls.size() > 2
+                      && ls[2] == QString(5, QLatin1Char(' '))
+                                      + half + half,
+                  "kitty relative placement at parent+H/V, "
+                  "cursor unmoved");
+        }
+        // Missing parent: ENOPARENT, nothing drawn.
+        rel.feed("\x1b_Ga=p,i=41,p=9,P=99,Q=1,c=2,r=1\x1b\\");
+        ev = rel.takeEvents();
+        check(ev.responses.last().contains("ENOPARENT")
+                  && rel.plainText().count(half) == 4,
+              "kitty relative with no parent: ENOPARENT");
+        // Chain: grandchild relative to the child.
+        place(rel, "i=42,a=t,s=2,v=2,f=24", solid(0, 0, 255));
+        rel.feed("\x1b_Ga=p,i=42,p=1,P=41,Q=1,H=1,V=1,"
+                 "c=2,r=1\x1b\\");
+        ev = rel.takeEvents();
+        check(ev.responses.last().contains("OK")
+                  && rel.plainText().count(half) == 6,
+              "kitty relative chain places grandchild");
+        // Cycle: re-placing the parent relative to its own
+        // grandchild, and a placement relative to itself.
+        rel.feed("\x1b_Ga=p,i=40,p=1,P=42,Q=1,c=2,r=1\x1b\\");
+        ev = rel.takeEvents();
+        check(ev.responses.last().contains("ECYCLE")
+                  && rel.plainText().count(half) == 6,
+              "kitty relative cycle: ECYCLE, parent untouched");
+        rel.feed("\x1b_Ga=p,i=41,p=1,P=41,Q=1,c=2,r=1\x1b\\");
+        ev = rel.takeEvents();
+        check(ev.responses.last().contains("ECYCLE"),
+              "kitty relative self-parent: ECYCLE");
+        // Virtual placements: EINVAL with a parent,
+        // ENOTSUPPORTED alone, never drawn at the cursor.
+        rel.feed("\x1b_Ga=p,i=41,p=7,U=1,P=40,Q=1,c=2,r=1\x1b\\");
+        ev = rel.takeEvents();
+        check(ev.responses.last().contains("EINVAL")
+                  && rel.plainText().count(half) == 6,
+              "kitty virtual+relative: EINVAL");
+        rel.feed("\x1b_Ga=p,i=41,p=7,U=1,c=2,r=1\x1b\\");
+        ev = rel.takeEvents();
+        check(ev.responses.last().contains("ENOTSUPPORTED")
+                  && rel.plainText().count(half) == 6,
+              "kitty virtual placement: ENOTSUPPORTED, no draw");
+        // Moving the parent (re-place same id) drags the chain.
+        rel.feed("\x1b[5;1H");
+        rel.feed("\x1b_Ga=p,i=40,p=1,c=2,r=1\x1b\\");
+        {
+            const QStringList ls =
+                rel.plainText().split(QLatin1Char('\n'));
+            // Parent row 4 col 0; child row 5 col 3;
+            // grandchild row 6 col 4.
+            check(ls.size() > 6
+                      && ls[4].startsWith(half + half)
+                      && ls[5] == QString(3, QLatin1Char(' '))
+                                      + half + half
+                      && ls[6] == QString(4, QLatin1Char(' '))
+                                      + half + half,
+                  "kitty relative chain follows parent move");
+        }
+        // Deleting the parent deletes the chain and frees the
+        // descendant images (lowercase delete included).
+        rel.feed("\x1b_Ga=d,d=i,i=40,p=1\x1b\\");
+        check(!rel.plainText().contains(half),
+              "kitty parent delete cascades to relative chain");
+        rel.feed("\x1b_Ga=p,i=41,c=2,r=1\x1b\\");
+        ev = rel.takeEvents();
+        check(ev.responses.last().contains("ENOENT"),
+              "kitty cascaded child image is freed");
+        rel.feed("\x1b_Ga=p,i=42,c=2,r=1\x1b\\");
+        ev = rel.takeEvents();
+        check(ev.responses.last().contains("ENOENT"),
+              "kitty cascaded grandchild image is freed");
+        // Negative offset clips at the grid edge; the record
+        // keeps the true origin for its own children.
+        VtGrid clip(40, 10);
+        place(clip, "i=50,p=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        place(clip, "i=51,p=1,a=T,c=2,r=1,s=2,v=2,f=24,"
+                    "P=50,Q=1,H=-1,V=1",
+              solid(0, 255, 0));
+        {
+            const QStringList ls =
+                clip.plainText().split(QLatin1Char('\n'));
+            check(ls.size() > 1 && ls[1] == half,
+                  "kitty relative negative H clips to one cell");
+        }
+        // Parent on the other screen does not count.
+        clip.feed("\x1b[?1049h");
+        clip.feed("\x1b_Ga=p,i=51,p=2,P=50,Q=1,c=2,r=1\x1b\\");
+        ev = clip.takeEvents();
+        check(ev.responses.last().contains("ENOPARENT"),
+              "kitty relative parent on other screen: ENOPARENT");
+        clip.feed("\x1b[?1049l");
+        // Scroll-region shift of the parent drags a child that
+        // sits below the region.
+        VtGrid scr(40, 12);
+        scr.feed("\x1b[5;1H"); // parent row 4
+        place(scr, "i=60,p=1,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        place(scr, "i=61,p=1,a=T,c=2,r=1,s=2,v=2,f=24,"
+                   "P=60,Q=1,H=0,V=2",
+              solid(0, 255, 0));
+        scr.feed("\x1b[1;5r\x1b[S"); // region rows 0-4 up one
+        {
+            const QStringList ls =
+                scr.plainText().split(QLatin1Char('\n'));
+            // plainText line 0 is the line the region scroll
+            // pushed into scrollback; parent screen row 3,
+            // child dragged to screen row 5.
+            check(ls.size() > 6 && ls[4].startsWith(half)
+                      && ls[6].startsWith(half),
+                  "kitty relative child follows region scroll");
+        }
+        scr.feed("\x1b_Ga=d,d=i,i=61\x1b\\");
+        check(scr.plainText().count(half) == 2,
+              "kitty below-region record does not drift");
+        // Depth cap: 32 relative links OK, the 33rd ETOODEEP.
+        VtGrid deep(40, 10);
+        place(deep, "i=100,p=1,a=T,c=1,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        bool deepOk = true;
+        for (int k = 1; k <= 33; ++k) {
+            place(deep, QByteArray("i=") + QByteArray::number(100 + k)
+                            + ",a=t,s=2,v=2,f=24",
+                  solid(0, 255, 0));
+            deep.feed("\x1b_Ga=p,i="
+                      + QByteArray::number(100 + k)
+                      + ",p=1,P=" + QByteArray::number(99 + k)
+                      + ",Q=1,H=0,V=0,c=1,r=1\x1b\\");
+            ev = deep.takeEvents();
+            const bool ok = ev.responses.last().contains(
+                k <= 32 ? "OK" : "ETOODEEP");
+            deepOk = deepOk && ok;
+        }
+        check(deepOk, "kitty relative depth 32 OK, 33 ETOODEEP");
     }
 
     // Device reports: DA (sixel attribute), DSR cursor

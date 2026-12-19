@@ -437,3 +437,31 @@ content sniffing, so a misnamed file gets its extension's
 icon, like its Kind word), app icons in the Open With chooser
 still use the drawn initial tile, and a theme switch
 mid-session only takes effect for mime types not yet cached.
+
+Content identification (Dec 19, 2026, app-depth chunk): the
+"artwork is extension-based (no content sniffing)" gap closes.
+`src/contentsniff.*` is pure magic-byte logic (images incl.
+AVIF/HEIC brands, PDF, zip/7z/rar/gzip/xz/bzip2/zstd/lz4/tar,
+MP3/FLAC/WAV, MP4/MOV/WebM/Matroska, fonts, SQLite, ELF/Mach-O,
+shebang scripts; Ogg reports mime only, no Kind claim, and
+plain text is never guessed). FilesModel reads a bounded
+512-byte head, cached per path+size+mtime, only where the name
+says nothing — a generic Kind ("File" / "<EXT> File") takes the
+content Kind, theme artwork and image-ness in every view, so
+an extensionless PNG lists as an image and a ".bin" zip as an
+Archive. Known extensions keep their Kind in listings (Finder
+trusts the name in a list, and rows never sniff known files);
+Get Info is one file, so it looks inside regardless: a PNG
+named ".txt" reports Image with "Identified from its contents;
+the name suggests Text" beside it, contentMime in infoMap.
+Verified: tests/run-contentsniff-test.sh 47/47,
+tests/run-contentsniff-model-test.sh 8/8 (real files through
+entryForRow/infoMap), run-filekind-test.sh still 38/38; the
+four model harnesses' build lists gained contentsniff.cpp.
+qmllint on touched QML: no syntax errors (unresolved-module
+warnings pre-existing). Still missing: sharing, grouped-grid
+virtualisation, app icons in the Open With chooser (drawn
+initial tile), theme switch mid-session for cached mimes;
+identification covers the signatures above only — an
+extensionless office document (a zip inside) reads Archive,
+and a misnamed known-extension file still lists by its name.

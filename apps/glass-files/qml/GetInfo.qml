@@ -242,6 +242,13 @@ GlassPanel {
                 text: (root.info.kind || "") + " · " + (root.info.size || "")
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.subhead; elide: Text.ElideRight }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                visible: (root.info.contentKind || "").length > 0
+                text: qsTr("Identified from its contents; the name "
+                           + "suggests %1.")
+                      .arg(root.info.extensionKind || "")
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.caption }
             Rectangle { width: parent.width; height: 1; color: Theme.separator }
             MetaRow { label: qsTr("Modified"); value: root.info.modified || "—" }
             MetaRow { label: qsTr("Created"); value: root.info.created || "—" }
