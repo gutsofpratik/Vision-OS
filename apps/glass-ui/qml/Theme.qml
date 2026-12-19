@@ -105,13 +105,13 @@ QtObject {
     // Tahoe glass presets (macos-tahoe-liquid-kde Water/Normal/
     // Frosting grammar): Water = clearest, most refraction;
     // Frosting = most blur/tint. Normal is the mac default.
-    property string glassPreset: "normal"   // water | normal | frosting
-    readonly property real glassBlurPx: glassPreset === "water" ? 6
-        : glassPreset === "frosting" ? 28 : 16
+    property string glassPreset: "normal"   // water | normal | frosted
+    readonly property real glassBlurPx: glassPreset === "water" ? 7
+        : glassPreset === "frosted" ? 32 : 17
     readonly property real glassTintMix: glassPreset === "water" ? 0.10
-        : glassPreset === "frosting" ? 0.46 : 0.24
+        : glassPreset === "frosted" ? 0.46 : 0.24
     readonly property real glassThickness: glassPreset === "water" ? 22
-        : glassPreset === "frosting" ? 10 : 16
+        : glassPreset === "frosted" ? 10 : 16
     property bool reduceTransparency: false
     // Settings > Accessibility > Increase contrast (shared store,
     // via Prefs): solid glass + stronger rims/hairline/muted,

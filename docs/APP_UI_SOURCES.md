@@ -48,3 +48,5 @@ adapted.
 | lestercorderomurillo/macos-tahoe-liquid-kde | Water/Normal/Frosting preset grammar -> Theme.glassPreset (blur/tint/thickness). |
 | jaxparrow07/liquidglass-kde-widgets, kelian-4/lickintosh, kayozxo ulauncher | Widget/Spotlight pattern references; Vision widgets/Search already screenshot-spec. |
 | lgarron/folderify | Folder-icon geometry reference; MacTahoe folders already shipped. |
+
+Exact KDE preset values (presets.json v0.116): BlurStrength Water 1.68 / Normal 4.24 / Frosted 8; refraction band narrow ~10px Dock/CC, wide 40-63px panel/Finder; transparency 37% base, 94-99% Dock/CC. Normal = Clear default, Water = clearest, Frosted = tinted end. Folderify: folder glyph 3:2 box (3/4 x 1/2 size), -4.7% optical lift, engraving #4A8DAC, bezels #3A98D0/#AEE1FD. Widgets: squircle exponent 7.5, IOR 1.7, diagonal-pair specular, Glass/Solid focus-following, blur power-gating.
