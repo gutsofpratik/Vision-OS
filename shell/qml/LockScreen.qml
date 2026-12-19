@@ -112,6 +112,41 @@ Window {
         ? (light ? Qt.rgba(1,1,1,0.94) : Qt.rgba(0.12,0.12,0.16,0.96))
         : (light ? Qt.rgba(1,1,1,0.42) : Qt.rgba(0.10,0.11,0.16,0.42))
     readonly property color glassEdge: light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)
+    // Liquid Glass capsule material for lock fields/buttons: top
+    // light falloff + fading specular rim, same recipe as shell
+    // GlassPanel. Flat under Reduce Transparency. Zero Vision
+    // text on lock is untouched.
+    component LockGlassSheen: Item {
+        anchors.fill: parent
+        visible: !win.reduceTransparency
+        Rectangle { anchors.fill: parent; anchors.margins: 1
+            radius: Math.max(0, parent.parent.radius - 1)
+            gradient: Gradient {
+                GradientStop { position: 0.0
+                    color: win.light ? Qt.rgba(1,1,1,0.22)
+                                     : Qt.rgba(1,1,1,0.10) }
+                GradientStop { position: 0.45
+                    color: "transparent" }
+                GradientStop { position: 1.0
+                    color: win.light ? Qt.rgba(0,0,0,0.03)
+                                     : Qt.rgba(0,0,0,0.10) }
+            } }
+        Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+            anchors.left: parent.left; anchors.leftMargin: 28
+            anchors.right: parent.right; anchors.rightMargin: 28
+            height: 1
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.2
+                    color: win.light ? Qt.rgba(1,1,1,0.85)
+                                     : Qt.rgba(1,1,1,0.45) }
+                GradientStop { position: 0.8
+                    color: win.light ? Qt.rgba(1,1,1,0.85)
+                                     : Qt.rgba(1,1,1,0.45) }
+                GradientStop { position: 1.0; color: "transparent" }
+            } }
+    }
     property var topNotifs: []
     property var notifBuffer: []
     function refreshNotifs() {
@@ -517,6 +552,7 @@ Window {
             border.color: userNameInput.activeFocus ? Theme.focusRing : win.glassEdge
             border.width: userNameInput.activeFocus ? 1.5 : 1
             anchors.horizontalCenter: parent.horizontalCenter
+            LockGlassSheen { }
             SystemIcon { anchors.left: parent.left; anchors.leftMargin: 15
                 anchors.verticalCenter: parent.verticalCenter
                 name: "user"; width: 15; height: 15; color: win.inkSoft }
@@ -548,6 +584,7 @@ Window {
             border.color: password.activeFocus ? Theme.focusRing : win.glassEdge
             border.width: password.activeFocus ? 1.5 : 1
             anchors.horizontalCenter: parent.horizontalCenter
+            LockGlassSheen { }
             SystemIcon { anchors.left: parent.left; anchors.leftMargin: 15
                 anchors.verticalCenter: parent.verticalCenter
                 name: "lock"; width: 15; height: 15; color: win.inkSoft }
@@ -711,6 +748,7 @@ Window {
                                                       : win.glassEdge
             border.width: prototypeUnlock.activeFocus ? 2 : 1
             anchors.horizontalCenter: parent.horizontalCenter
+            LockGlassSheen { }
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: "Unlock"
