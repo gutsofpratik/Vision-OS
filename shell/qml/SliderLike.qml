@@ -27,17 +27,40 @@ Item {
     function clamp(v) { return Math.max(0, Math.min(100, v)) }
     Accessible.role: Accessible.Slider
     Accessible.name: root.label
+    // The value an assistive tool announces; an unavailable
+    // backend says so instead of reading its parked 0% as real.
+    Accessible.description: root.enabled
+        ? Math.round(root.shown) + " percent" : "Not available"
+    Accessible.onIncreaseAction: root.step(5)
+    Accessible.onDecreaseAction: root.step(-5)
     // Full Keyboard Access / Keyboard navigation (Theme, live).
+    // macOS slider grammar: arrows step 5, Option+arrow is the
+    // fine 1-point step, PageUp/PageDown jump 25, Home/End are
+    // the ends of the track.
     activeFocusOnTab: root.enabled && Theme.keyboardNavigation
-    Keys.onLeftPressed: root.step(-5)
-    Keys.onRightPressed: root.step(5)
-    Keys.onDownPressed: root.step(-5)
-    Keys.onUpPressed: root.step(5)
-    function step(d) {
+    Keys.onLeftPressed: event => root.step(
+        event.modifiers & Qt.AltModifier ? -1 : -5)
+    Keys.onRightPressed: event => root.step(
+        event.modifiers & Qt.AltModifier ? 1 : 5)
+    Keys.onDownPressed: event => root.step(
+        event.modifiers & Qt.AltModifier ? -1 : -5)
+    Keys.onUpPressed: event => root.step(
+        event.modifiers & Qt.AltModifier ? 1 : 5)
+    Keys.onPageUpPressed: root.step(25)
+    Keys.onPageDownPressed: root.step(-25)
+    Keys.onHomePressed: root.setTo(0)
+    Keys.onEndPressed: root.setTo(100)
+    function step(d) { root.setTo(root.shown + d) }
+    function setTo(v) {
         if (!root.enabled) return
-        root.shown = root.clamp(root.shown + d)
-        root.moved(root.shown)
-        root.released(root.shown)
+        var next = root.clamp(v)
+        // Already at the end: no moved/released, so holding an
+        // arrow at 100% does not re-run the backend CLI (and
+        // replay the volume earcon) on every repeat.
+        if (Math.round(next) === Math.round(root.shown)) return
+        root.shown = next
+        root.moved(Math.round(root.shown))
+        root.released(Math.round(root.shown))
     }
     SystemIcon { id: smallIcon; visible: root.icon !== ""; name: root.icon
         width: 15; height: 15
@@ -60,7 +83,8 @@ Item {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
             height: area.pressed ? 8 : 6; radius: height / 2
-            Behavior on height { SpringAnimation { spring: Theme.springSnap
+            Behavior on height { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.05 } }
             color: Theme.light ? Qt.rgba(0, 0, 0, 0.18)
                                : Qt.rgba(1, 1, 1, 0.34)
@@ -69,6 +93,7 @@ Item {
                 height: parent.height; radius: height / 2
                 color: Theme.light ? Theme.accent : "white"
                 Behavior on width { enabled: !area.pressed
+                    && !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.1 } } } }
         // Oval white knob riding the fill end, clamped inside the track.
@@ -80,11 +105,13 @@ Item {
                 - width / 2))
             color: "white"
             scale: area.pressed ? 1.14 : 1.0
-            Behavior on scale { SpringAnimation { spring: Theme.springSnap
+            Behavior on scale { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
             border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
             border.width: root.activeFocus ? 2 : 1
             Behavior on x { enabled: !area.pressed
+                && !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.1 } } }
     }
