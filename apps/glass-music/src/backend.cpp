@@ -882,7 +882,8 @@ void MusicBackend::togglePlayPause() {
     if (!m_currentPath.isEmpty()
             && m_player->mediaStatus() != QMediaPlayer::NoMedia
             && m_player->mediaStatus() != QMediaPlayer::InvalidMedia
-            && m_player->playbackState() == QMediaPlayer::PausedState) {
+            && m_player->playbackState() == QMediaPlayer::PausedState
+            && !QMediaDevices::audioOutputs().isEmpty()) {
         m_player->play();
         return;
     }

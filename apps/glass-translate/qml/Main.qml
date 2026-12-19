@@ -549,6 +549,7 @@ GlassWindow {
         // ================= main =================
         Item {
             width: parent.width - (win.sideOpen ? 296 : 0); height: parent.height
+            Behavior on width { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } }
             Flickable { anchors.fill: parent; clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         contentHeight: mainCol.implicitHeight + 34

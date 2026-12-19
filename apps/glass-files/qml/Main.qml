@@ -74,7 +74,7 @@ GlassWindow {
             return
         }
     }
-    width: 1120; height: 720; minimumWidth: 920; minimumHeight: 540
+    width: 1120; height: 740; minimumWidth: 1040; minimumHeight: 600
     visible: true; title: qsTr("Files")
     color: "transparent" // Liquid Glass body from GlassWindow
     property bool dualPane: Files.dualPane
@@ -514,7 +514,7 @@ GlassWindow {
             anchors.top: parent.top; anchors.bottom: parent.bottom
             anchors.left: parent.left
             width: win.dualPane
-                   ? Math.max(240, (content.width - 9) * win.paneRatio)
+                   ? Math.min(Math.max(240, content.width - 249), Math.max(240, (content.width - 9) * win.paneRatio))
                    : content.width
             model: Files; paneId: win.windowToken + ":0"
             dual: win.dualPane; active: win.activePane === 0
@@ -575,7 +575,7 @@ GlassWindow {
             onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
             onNewFolderRequested: newFolderSheet.open() } }
     GetInfo { id: info
-        visible: win.inspectorOn && win.activeModel.viewMode !== "columns"
+        visible: win.inspectorOn && win.width >= 1120 && win.activeModel.viewMode !== "columns"
         anchors.top: toolbar.bottom; anchors.bottom: pathBar.top
         anchors.bottomMargin: 6
         anchors.right: parent.right; anchors.rightMargin: 8
