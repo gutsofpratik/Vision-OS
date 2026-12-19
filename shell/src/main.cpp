@@ -13,6 +13,58 @@
 #include <QDebug>
 #include "appsmodel.h"
 #include "systemcontroller.h"
+#include "surfaces.h"
+// Apply the surfaces.h keyboard policy to one window. Called at
+// configure time (menu closed) and again whenever the menu bar /
+// Dock opens or closes a menu, so those two surfaces hold
+// keyboard focus only while a menu is actually open.
+static void applyKeyboard(QQuickWindow* w, bool menuOpen) {
+#ifdef GLASS_HAVE_LAYER_SHELL
+    using LS = LayerShellQt::Window;
+    auto* ls = LS::get(w);
+    if (!ls) return;
+    switch (ShellSurfaces::keyboardModeFor(w->objectName(), menuOpen)) {
+    case ShellSurfaces::KeyboardMode::None:
+        ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
+        break;
+    case ShellSurfaces::KeyboardMode::OnDemand:
+        ls->setKeyboardInteractivity(LS::KeyboardInteractivityOnDemand);
+        break;
+    case ShellSurfaces::KeyboardMode::Exclusive:
+        ls->setKeyboardInteractivity(LS::KeyboardInteractivityExclusive);
+        break;
+    }
+#else
+    Q_UNUSED(w);
+    Q_UNUSED(menuOpen); // plain windows take focus on click already
+#endif
+}
+// Menu bar / Dock QML owns the open state (openMenu / contextName);
+// watch its notify signal and flip keyboard interactivity with it.
+// Opening also requests activation: OnDemand alone only grants
+// focus on interaction, and the click that opened the menu landed
+// while the surface was still None.
+class MenuKeyboardWatcher : public QObject {
+    Q_OBJECT
+public:
+    MenuKeyboardWatcher(QQuickWindow* w, const char* property)
+        : QObject(w), m_window(w), m_property(property) {}
+public slots:
+    void changed() {
+        const bool open
+            = !m_window->property(m_property).toString().isEmpty();
+        applyKeyboard(m_window, open);
+        if (open) m_window->requestActivate();
+    }
+private:
+    QQuickWindow* m_window;
+    const char* m_property;
+};
+static void watchMenuKeyboard(QQuickWindow* w, const char* signal,
+                              const char* property) {
+    auto* watcher = new MenuKeyboardWatcher(w, property);
+    QObject::connect(w, signal, watcher, SLOT(changed()));
+}
 static void configure(QQuickWindow* w) {
     const QString name = w->objectName();
 #ifndef GLASS_HAVE_LAYER_SHELL
@@ -29,12 +81,10 @@ static void configure(QQuickWindow* w) {
         ls->setLayer(LS::LayerBackground);
         ls->setAnchors({LS::AnchorTop, LS::AnchorBottom, LS::AnchorLeft, LS::AnchorRight});
         ls->setExclusiveZone(-1);
-        ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
     } else if (name == QLatin1String("menubar")) {
         ls->setLayer(LS::LayerTop);
         ls->setAnchors({LS::AnchorTop, LS::AnchorLeft, LS::AnchorRight});
         ls->setExclusiveZone(28);
-        ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
     } else if (name == QLatin1String("dock")) {
         // Settings > Desktop & Dock > Position on screen
         // (shared customize/*): anchor to the chosen edge;
@@ -50,13 +100,11 @@ static void configure(QQuickWindow* w) {
                             ? LS::AnchorRight
                             : LS::AnchorBottom});
         ls->setExclusiveZone(76);
-        ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
     } else if (name == QLatin1String("search")) {
         // Spotlight grammar: top-centred; QML pads below the menu bar.
         ls->setLayer(LS::LayerOverlay);
         ls->setAnchors({LS::AnchorTop});
         ls->setExclusiveZone(-1);
-        ls->setKeyboardInteractivity(LS::KeyboardInteractivityOnDemand);
     } else if (name == QLatin1String("notifications")
                || name == QLatin1String("widgets")
                || name == QLatin1String("controlcentre")
@@ -68,20 +116,21 @@ static void configure(QQuickWindow* w) {
         ls->setLayer(LS::LayerOverlay);
         ls->setAnchors({LS::AnchorTop, LS::AnchorRight});
         ls->setExclusiveZone(-1);
-        ls->setKeyboardInteractivity(name == QLatin1String("banners")
-            ? LS::KeyboardInteractivityNone
-            : LS::KeyboardInteractivityOnDemand);
     } else if (name == QLatin1String("lock")) {
         ls->setLayer(LS::LayerOverlay);
         ls->setAnchors({LS::AnchorTop, LS::AnchorBottom, LS::AnchorLeft, LS::AnchorRight});
         ls->setExclusiveZone(-1);
-        ls->setKeyboardInteractivity(LS::KeyboardInteractivityExclusive);
     } else {
         ls->setLayer(LS::LayerOverlay);
         ls->setAnchors({});
         ls->setExclusiveZone(-1);
-        ls->setKeyboardInteractivity(LS::KeyboardInteractivityOnDemand);
     }
+    // configure() re-runs for the Dock on shared-store writes;
+    // honour a menu that is open right now instead of resetting
+    // its keyboard mode under it.
+    applyKeyboard(w, !w->property("openMenu").toString().isEmpty()
+                         || !w->property("contextName")
+                                 .toString().isEmpty());
 #endif
 }
 int main(int argc, char* argv[]) {
@@ -104,6 +153,12 @@ int main(int argc, char* argv[]) {
                 configure(w);
                 const QString n = w->objectName();
                 if (n == QLatin1String("dock")) dockWindow = w;
+                if (n == QLatin1String("menubar"))
+                    watchMenuKeyboard(w, SIGNAL(openMenuChanged()),
+                                      "openMenu");
+                if (n == QLatin1String("dock"))
+                    watchMenuKeyboard(w, SIGNAL(contextNameChanged()),
+                                      "contextName");
                 if (n == QLatin1String("wallpaper") || n == QLatin1String("menubar")
                     || n == QLatin1String("dock"))
                     w->show();
@@ -130,3 +185,4 @@ int main(int argc, char* argv[]) {
                      &app, reanchorDock);
     return app.exec();
 }
+#include "main.moc"
