@@ -1,0 +1,200 @@
+#include "summary.h"
+#include "placeorder.h"
+#include <cmath>
+#include <QStringList>
+#include <QVariantList>
+
+namespace weathersummary {
+namespace {
+
+// A numeric field counts as present only when the key exists, holds
+// a valid number, and is not NaN/inf (a restored JSON snapshot can
+// carry nulls where the API omitted a value).
+bool hasNum(const QVariantMap& m, const char* key) {
+    QVariant v = m.value(QString::fromLatin1(key));
+    if (!v.isValid() || v.isNull()) return false;
+    bool ok = false;
+    double d = v.toDouble(&ok);
+    return ok && std::isfinite(d);
+}
+double num(const QVariantMap& m, const char* key) {
+    return m.value(QString::fromLatin1(key)).toDouble();
+}
+QString str(const QVariantMap& m, const char* key) {
+    return m.value(QString::fromLatin1(key)).toString().trimmed();
+}
+
+// Same rounding/conversion as the QML temp()/wind() helpers, so the
+// copied text always matches what is on screen.
+QString temp(double celsius, bool fahrenheit) {
+    double v = fahrenheit ? celsius * 9.0 / 5.0 + 32.0 : celsius;
+    return QString::number(qRound(v))
+        + (fahrenheit ? QStringLiteral("°F") : QStringLiteral("°C"));
+}
+QString wind(double kmh, bool fahrenheit) {
+    return fahrenheit
+        ? QString::number(qRound(kmh * 0.621371)) + QStringLiteral(" mph")
+        : QString::number(qRound(kmh)) + QStringLiteral(" km/h");
+}
+QString severityWord(const QString& severity) {
+    if (severity == QStringLiteral("extreme"))
+        return QStringLiteral("Extreme");
+    if (severity == QStringLiteral("severe"))
+        return QStringLiteral("Severe");
+    if (severity == QStringLiteral("warning"))
+        return QStringLiteral("Warning");
+    if (severity == QStringLiteral("watch"))
+        return QStringLiteral("Watch");
+    return QStringLiteral("Advisory");
+}
+
+} // namespace
+
+QString summaryText(const QVariantMap& place, bool fahrenheit) {
+    if (!place.value(QStringLiteral("hasData")).toBool()
+        || !hasNum(place, "temp"))
+        return QString();
+
+    QStringList lines;
+
+    // Title: nickname first, geocoded name + region kept beside it
+    // (mirrors the hero subtitle) so a shared summary stays clear.
+    QString title = weatherplaces::displayName(place);
+    QString name = str(place, "name");
+    QString region = str(place, "region");
+    QStringList where;
+    if (!name.isEmpty() && name != title) where << name;
+    if (!region.isEmpty()) where << region;
+    if (!where.isEmpty())
+        title += QStringLiteral(" (") + where.join(QStringLiteral(", "))
+            + QLatin1Char(')');
+    if (place.value(QStringLiteral("isCurrentLocation")).toBool())
+        title += QStringLiteral(" · current location");
+    lines << title;
+
+    // Now: condition, temperature, feels-like, today's range.
+    QString now;
+    QString condition = str(place, "condition");
+    if (!condition.isEmpty()) now += condition + QStringLiteral(", ");
+    now += temp(num(place, "temp"), fahrenheit);
+    if (hasNum(place, "feels"))
+        now += QStringLiteral(" (feels like ")
+            + temp(num(place, "feels"), fahrenheit) + QLatin1Char(')');
+    if (hasNum(place, "hi") && hasNum(place, "lo"))
+        now += QStringLiteral(" · H ") + temp(num(place, "hi"), fahrenheit)
+            + QStringLiteral(" / L ") + temp(num(place, "lo"), fahrenheit);
+    lines << now;
+
+    // Detail line: only fields the API actually reported.
+    QStringList detail;
+    if (hasNum(place, "wind")) {
+        QString w = QStringLiteral("Wind ")
+            + wind(num(place, "wind"), fahrenheit);
+        QString compass = str(place, "windCompass");
+        if (!compass.isEmpty()) w += QStringLiteral(" from ") + compass;
+        if (hasNum(place, "gusts"))
+            w += QStringLiteral(", gusts ")
+                + wind(num(place, "gusts"), fahrenheit);
+        detail << w;
+    }
+    if (hasNum(place, "humidity"))
+        detail << QStringLiteral("Humidity ")
+            + QString::number(qRound(num(place, "humidity")))
+            + QLatin1Char('%');
+    if (hasNum(place, "precip"))
+        detail << QStringLiteral("Precipitation ")
+            + QString::number(num(place, "precip"), 'f', 1)
+            + QStringLiteral(" mm last hour");
+    if (hasNum(place, "uvMax"))
+        detail << QStringLiteral("UV max ")
+            + QString::number(num(place, "uvMax"), 'f', 1);
+    if (hasNum(place, "aqi"))
+        detail << QStringLiteral("US AQI ")
+            + QString::number(qRound(num(place, "aqi")));
+    QString sunrise = str(place, "sunrise");
+    QString sunset = str(place, "sunset");
+    if (!sunrise.isEmpty() && !sunset.isEmpty())
+        detail << QStringLiteral("Sunrise ") + sunrise
+            + QStringLiteral(", sunset ") + sunset
+            + QStringLiteral(" (place local)");
+    if (!detail.isEmpty())
+        lines << detail.join(QStringLiteral(" · "));
+
+    // Next hours (the strip's first entries), precipitation chance
+    // only when reported and non-zero, as in the UI.
+    QVariantList hourly = place.value(QStringLiteral("hourly")).toList();
+    QStringList hours;
+    for (int i = 0; i < hourly.size() && hours.size() < 6; ++i) {
+        QVariantMap h = hourly.at(i).toMap();
+        QString label = str(h, "label");
+        if (label.isEmpty() || !hasNum(h, "temp")) continue;
+        QString entry = label + QLatin1Char(' ')
+            + temp(num(h, "temp"), fahrenheit);
+        if (hasNum(h, "precipProb") && num(h, "precipProb") > 0)
+            entry += QLatin1Char(' ')
+                + QString::number(qRound(num(h, "precipProb")))
+                + QStringLiteral("% precip");
+        hours << entry;
+    }
+    if (!hours.isEmpty())
+        lines << QStringLiteral("Next hours: ")
+            + hours.join(QStringLiteral(" · "));
+
+    // Tomorrow, when the daily forecast has a second day.
+    QVariantList daily = place.value(QStringLiteral("daily")).toList();
+    if (daily.size() > 1) {
+        QVariantMap d = daily.at(1).toMap();
+        QStringList bits;
+        QString day = str(d, "day");
+        bits << (day.isEmpty() ? QStringLiteral("Tomorrow")
+                               : QStringLiteral("Tomorrow (") + day
+                                     + QLatin1Char(')'));
+        QString dCondition = str(d, "condition");
+        if (!dCondition.isEmpty()) bits << dCondition;
+        if (hasNum(d, "hi") && hasNum(d, "lo"))
+            bits << QStringLiteral("H ")
+                + temp(num(d, "hi"), fahrenheit)
+                + QStringLiteral(" / L ")
+                + temp(num(d, "lo"), fahrenheit);
+        if (hasNum(d, "precipProb") && num(d, "precipProb") > 0)
+            bits << QString::number(qRound(num(d, "precipProb")))
+                + QStringLiteral("% precip");
+        if (bits.size() > 1)
+            lines << bits.join(QStringLiteral(" · "));
+    }
+
+    // Alerts keep severity, timing and official/derived labelling.
+    QVariantList alerts = place.value(QStringLiteral("alerts")).toList();
+    bool anyOfficial = false;
+    for (const QVariant& v : alerts) {
+        QVariantMap a = v.toMap();
+        QString alertTitle = str(a, "title");
+        if (alertTitle.isEmpty()) continue;
+        bool official = a.value(QStringLiteral("official")).toBool();
+        anyOfficial = anyOfficial || official;
+        QString line = QStringLiteral("Alert (")
+            + severityWord(str(a, "severity")) + QStringLiteral(", ")
+            + (official ? QStringLiteral("official")
+                        : QStringLiteral("derived, not official"))
+            + QStringLiteral("): ") + alertTitle;
+        QString when = str(a, "when");
+        if (!when.isEmpty()) line += QStringLiteral(" · ") + when;
+        lines << line;
+    }
+
+    // Provenance + freshness: stale data is never passed off as live.
+    QString updated = str(place, "updated");
+    QString footer = place.value(QStringLiteral("stale")).toBool()
+        ? QStringLiteral("Stale — last fetched")
+        : QStringLiteral("Updated");
+    if (!updated.isEmpty()) footer += QLatin1Char(' ') + updated;
+    footer += QStringLiteral(" · Source: Open-Meteo");
+    if (anyOfficial)
+        footer += QStringLiteral(
+            "; official alerts: National Weather Service");
+    lines << footer;
+
+    return lines.join(QLatin1Char('\n'));
+}
+
+} // namespace weathersummary
