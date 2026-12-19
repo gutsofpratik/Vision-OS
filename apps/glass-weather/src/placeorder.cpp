@@ -23,4 +23,27 @@ bool movePlace(QVariantList& places, int& selected, int from, int to) {
     return true;
 }
 
+bool renamePlace(QVariantList& places, int index,
+                 const QString& nickname) {
+    if (index < 0 || index >= places.size()) return false;
+    const QString clean = nickname.trimmed().left(40);
+    QVariantMap place = places.at(index).toMap();
+    const QString current =
+        place.value(QStringLiteral("nickname")).toString();
+    if (current == clean) return false;
+    if (clean.isEmpty())
+        place.remove(QStringLiteral("nickname"));
+    else
+        place[QStringLiteral("nickname")] = clean;
+    places[index] = place;
+    return true;
+}
+
+QString displayName(const QVariantMap& place) {
+    const QString nick =
+        place.value(QStringLiteral("nickname")).toString().trimmed();
+    return nick.isEmpty()
+        ? place.value(QStringLiteral("name")).toString() : nick;
+}
+
 } // namespace weatherplaces
