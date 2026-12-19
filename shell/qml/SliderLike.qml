@@ -8,7 +8,9 @@ import GlassShell
 // (never a fake fill). Callers debounce `moved` (backend calls are
 // synchronous CLI runs) and commit immediately on `released`.
 // Clicking the small leading glyph emits `leadingClicked` (Sound uses
-// it for mute); dragging from it still drags.
+// it for mute); dragging from it still drags. Dwell control
+// (Theme.dwellControl) rests 1.2 s on the track to set the value
+// there, or on the leading glyph for `leadingClicked`.
 Item {
     id: root
     property int value: 50
@@ -59,39 +61,6 @@ Item {
             root.setTo(0); event.accepted = true }
         else if (event.key === Qt.Key_End) {
             root.setTo(100); event.accepted = true } }
-    // Dwell control (Theme, live): sliders were click/drag/
-    // keyboard only. Resting 1.2 s at a point sets the slider to
-    // that point through the same moved/released commit as a
-    // drag release; resting on the small leading glyph runs its
-    // tap action (mute). Moving >8px restarts at the new point,
-    // leaving cancels, once per entry, never while pressed (a
-    // real drag owns the pointer) or disabled. Only arms when
-    // Dwell control is on, so resting to read never moves a
-    // slider for anyone else.
-    property real dwellProgress: 0
-    property bool dwellDone: false
-    property real dwellX: 0
-    property real dwellY: 0
-    NumberAnimation { id: dwellAnim; target: root
-        property: "dwellProgress"; from: 0; to: 1; duration: 1200
-        onFinished: { root.dwellDone = true
-            if (!Theme.dwellControl || !root.enabled
-                    || area.pressed) return
-            if (root.icon !== "" && root.dwellX < track.x - 8)
-                root.leadingClicked()
-            else {
-                area.apply(root.dwellX)
-                root.released(Math.round(root.shown)) } } }
-    function dwellStart(x, y) {
-        root.dwellX = x; root.dwellY = y
-        if (Theme.dwellControl && root.enabled
-                && !root.dwellDone && !area.pressed)
-            dwellAnim.restart()
-    }
-    function dwellCancel() {
-        dwellAnim.stop(); root.dwellProgress = 0
-        root.dwellDone = false
-    }
     function step(d) { root.setTo(root.shown + d) }
     function setTo(v) {
         if (!root.enabled) return
@@ -104,6 +73,58 @@ Item {
         root.moved(Math.round(root.shown))
         root.released(Math.round(root.shown))
     }
+    // Dwell control (Theme, live): resting the pointer on the
+    // track for 1.2 s sets the value at the pointer through
+    // setTo() -- the same moved+released commit (and end
+    // no-op guard) as a keyboard step, so callers' debounce/
+    // commit wiring needs no dwell case. Resting on the small
+    // leading glyph emits leadingClicked instead, exactly as
+    // a tap there does: mute must stay reachable by dwell,
+    // and a glyph rest must never become a value jump.
+    // Moving >8px restarts the pause, leaving cancels it,
+    // and it fires once per entry. A press consumes the
+    // entry (dwellDone) so press/drag can never be followed
+    // by a second dwell commit while the pointer stays
+    // inside. Disabled sliders never arm (the MouseArea is
+    // disabled too); losing enabled/visible mid-pause
+    // cancels it, and the finish handler re-checks both --
+    // SliderLike has no open state of its own, so a pause
+    // must not outlive the surface showing it.
+    property real dwellProgress: 0
+    property bool dwellDone: false
+    property real dwellX: 0
+    property real dwellY: 0
+    NumberAnimation { id: dwellAnim; target: root
+        property: "dwellProgress"; from: 0; to: 1; duration: 1200
+        onFinished: { root.dwellDone = true
+            if (!Theme.dwellControl || !root.enabled
+                    || !root.visible || area.pressed) return
+            // Pointer position at the finish, not the entry
+            // anchor: a <=8px nudge during the pause is the
+            // user fine-placing the value.
+            if (root.icon !== "" && area.mouseX < track.x - 8)
+                root.leadingClicked()
+            else if (area.mouseX >= track.x - 8)
+                root.setTo(100 * (area.mouseX - track.x)
+                           / track.width) } }
+    function dwellStart(x, y) {
+        if (area.pressed) return
+        root.dwellX = x; root.dwellY = y
+        if (Theme.dwellControl && root.enabled && !root.dwellDone)
+            dwellAnim.restart()
+    }
+    function dwellCancel() {
+        dwellAnim.stop(); root.dwellProgress = 0
+        root.dwellDone = false
+    }
+    // Press/drag takes over the entry: stop the pause and
+    // mark it spent until the pointer leaves and re-enters.
+    function dwellConsume() {
+        dwellAnim.stop(); root.dwellProgress = 0
+        root.dwellDone = true
+    }
+    onEnabledChanged: if (!root.enabled) root.dwellCancel()
+    onVisibleChanged: if (!root.visible) root.dwellCancel()
     SystemIcon { id: smallIcon; visible: root.icon !== ""; name: root.icon
         width: 15; height: 15
         anchors.left: parent.left
@@ -156,33 +177,39 @@ Item {
                 && !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.1 } } }
+        // Dwell pause filling along the track foot (pointer
+        // colour, like ToggleTile/Dock).
+        Rectangle { height: 2; radius: 1; color: Theme.focusRing
+            anchors.left: parent.left
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+            width: parent.width * root.dwellProgress
+            visible: root.dwellProgress > 0 && !root.dwellDone }
     }
-    // Dwell pause filling along the slider foot.
-    Rectangle { height: 2; radius: 1; color: Theme.accent
-        anchors.left: parent.left; anchors.leftMargin: 14
-        anchors.bottom: parent.bottom
-        width: (parent.width - 28) * root.dwellProgress
-        visible: root.dwellProgress > 0 && !root.dwellDone }
     MouseArea { id: area; anchors.fill: parent; enabled: root.enabled
         hoverEnabled: true
-        onEntered: root.dwellStart(mouseX, mouseY)
-        onExited: root.dwellCancel()
         property real pressX: 0
         function apply(x) {
             var t = (x - track.x) / track.width
             root.shown = root.clamp(100 * t)
             root.moved(Math.round(root.shown))
         }
-        onPressed: e => { root.dwellCancel()
+        // A fresh entry (not a drag back inside) re-arms dwell;
+        // leaving cancels it, except mid-drag, where the press
+        // has already consumed the entry and a cancel would
+        // wrongly re-arm it for after the release.
+        onEntered: if (!area.pressed) {
+                       root.dwellDone = false
+                       root.dwellStart(mouseX, mouseY) }
+        onExited: if (!area.pressed) root.dwellCancel()
+        onPressed: e => { root.dwellConsume()
                           root.forceActiveFocus(); area.pressX = e.x
                           if (e.x >= track.x - 8) apply(e.x) }
-        onPositionChanged: e => { if (pressed && e.x >= track.x - 8)
-                                      apply(e.x)
-                                  else if (!pressed
-                                      && (Math.abs(e.x - root.dwellX) > 8
-                                          || Math.abs(e.y
-                                                      - root.dwellY) > 8))
-                                      root.dwellStart(e.x, e.y) }
+        onPositionChanged: e => {
+            if (pressed) { if (e.x >= track.x - 8) apply(e.x) }
+            else if (Math.abs(e.x - root.dwellX) > 8
+                    || Math.abs(e.y - root.dwellY) > 8)
+                root.dwellStart(e.x, e.y) }
+        onCanceled: root.dwellConsume()
         onReleased: e => {
             // A tap (no drag) on the small glyph is its own action.
             if (root.icon !== "" && e.x < track.x - 8
