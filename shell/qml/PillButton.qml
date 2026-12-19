@@ -4,6 +4,12 @@ import GlassShell
 Rectangle {
     id: root
     property string label: ""
+    // Contextual Accessible name when the visible label repeats
+    // (Clear / Remove / Dismiss per row): a screen-reader user
+    // tabbing pills must hear which row the pill acts on.
+    // Empty keeps the label as the name.
+    property string accessibleName: ""
+    property string accessibleDescription: ""
     property bool primary: false
     signal clicked()
     width: labelText.implicitWidth + 20; height: 24; radius: 12
@@ -17,7 +23,9 @@ Rectangle {
         damping: Theme.springDamping; epsilon: 0.002 } }
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Accessible.role: Accessible.Button
-    Accessible.name: root.label
+    Accessible.name: root.accessibleName !== ""
+                     ? root.accessibleName : root.label
+    Accessible.description: root.accessibleDescription
     Accessible.onPressAction: root.clicked()
     // Full Keyboard Access / Keyboard navigation (Theme, live).
     activeFocusOnTab: Theme.keyboardNavigation
@@ -45,6 +53,7 @@ Rectangle {
         root.dwellDone = false
     }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
+           Accessible.ignored: true // name lives on the pill
            color: root.primary ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead
            font.bold: root.primary }
     Rectangle { height: 2; radius: 1
