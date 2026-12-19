@@ -1,4 +1,6 @@
 #pragma once
+#include "tracktags.h"
+#include <QHash>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
@@ -12,13 +14,19 @@ class QMediaPlayer;
 class MprisPublisher;
 
 // Scans the real ~/Music folder. Track facts come from the file itself:
-// title/artist split from an "Artist - Title" filename when present
+// title/artist/album/genre/composer from the embedded tags
+// (src/tracktags.*: ID3v2/ID3v1, FLAC/Ogg/Opus Vorbis comments,
+// MP4 ©nam/©ART/aART/©alb/©gen/gnre/©wrt, WAV ID3/INFO), each field
+// falling back on its own when the tag is absent or corrupt — title/
+// artist split from an "Artist - Title" filename when present
 // (otherwise the filename is the title and the artist is honestly
-// "Unknown Artist"), album = containing folder name, format/size/mtime
-// from the filesystem, and genre/composer from the embedded tags
-// (src/tracktags.*: ID3v2/ID3v1, FLAC Vorbis, MP4 ©gen/gnre/©wrt;
-// untagged tracks carry none). Favourites and playlists persist as
-// JSON in the app data dir.
+// "Unknown Artist"), album = containing folder name. Format/size/mtime
+// come from the filesystem; untagged tracks carry no genre/composer.
+// The tag read rides the one synchronous scan pass (seek-based, audio
+// and cover art never read, 5,000-track cap) and is cached by
+// path+size+mtime, so rescans and favourite toggles do not re-open
+// unchanged files. Favourites and playlists persist as JSON in the
+// app data dir.
 //
 // Playback is real, in-app, via QtMultimedia: a QMediaPlayer feeding a
 // QAudioOutput on the default output device. The backend owns the
@@ -27,11 +35,11 @@ class MprisPublisher;
 // same state: Up Next queue first, then the context list the track was
 // played from (the visible view), shuffle/repeat-one, play history for
 // Previous, seek, volume/mute (persisted). Embedded tags the player
-// reports (title/artist/album) override the filename guess for the
-// now-playing track only. Failures are honest: no audio output device
-// or a decoder error lands in playbackError and nothing pretends to
-// play; opening in the system default player stays available as the
-// explicit fallback (openExternally).
+// reports (title/artist/album) still override the library row for
+// the now-playing track when present. Failures are honest: no audio
+// output device or a decoder error lands in playbackError and nothing
+// pretends to play; opening in the system default player stays
+// available as the explicit fallback (openExternally).
 class MusicBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Music)
@@ -131,8 +139,9 @@ public:
     // Re-read the shared pref now (the config files are also
     // watched; this is the belt-and-braces read on track change).
     Q_INVOKABLE void refreshCaptionsPreferred();
-    // Filename-derived facts for a library path (title/artist/album),
-    // for the MPRIS metadata when the file carries no tags.
+    // Library facts for a path (tagged title/artist/album with
+    // filename/folder fallback), for the MPRIS metadata when the
+    // player reports no tags of its own.
     QVariantMap trackFacts(const QString& path) const;
     Q_INVOKABLE void playTrack(const QString& path,
                                const QStringList& contextPaths = {});
@@ -170,6 +179,17 @@ private:
     void publishMpris(); // PropertiesChanged for the player interface
     void loadLyrics(const QString& path); // sidecar/embedded, on track change
     void watchCaptionsPref();
+    // Embedded tags, cached by path and validated by size+mtime so
+    // a rescan (incl. every favourite toggle) re-opens only files
+    // that actually changed; pruned to the scanned set each rescan.
+    struct CachedTags {
+        qint64 size = -1;
+        qint64 modifiedMs = -1;
+        TrackTags::Tags tags;
+    };
+    TrackTags::Tags tagsFor(const QString& path, qint64 size,
+                            qint64 modifiedMs);
+    QHash<QString, CachedTags> m_tagCache;
     QVariantList m_tracks, m_playlists;
     QStringList m_favourites;
     QString m_error;
