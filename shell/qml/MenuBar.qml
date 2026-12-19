@@ -541,6 +541,24 @@ Window {
         submenuOpenTimer.stop(); win.pendingSubmenuItem = null
         if (win.submenu.length > 0) submenuCloseTimer.restart() }
 
+    // No Undo/Redo in the menu bar (Pratik Dec 19): strip them
+    // from app-published menus too, collapsing separators the
+    // removal leaves leading, doubled or trailing. Items keep
+    // their own fields (dbusId/action), so dispatch is intact;
+    // keyboard undo inside apps is untouched.
+    function withoutUndoRedo(items) {
+        var out = []
+        for (var i = 0; i < items.length; ++i) {
+            var it = items[i]
+            var label = String(it.label || "").replace(/\u2026$/, "")
+            if (label === "Undo" || label === "Redo") continue
+            if (it.sep && (out.length === 0
+                           || out[out.length - 1].sep)) continue
+            out.push(it)
+        }
+        while (out.length > 0 && out[out.length - 1].sep) out.pop()
+        return out
+    }
     function itemsFor(name) {
         if (name === "DisplayModes") {
             var items = win.displayModeError !== ""
@@ -585,7 +603,8 @@ Window {
               detail: FocusedApp.isGlass ? "" : "In the app" } ]
         var focused = FocusedApp.menus
         for (var i = 0; i < focused.length; ++i)
-            if (focused[i].title === name) return focused[i].items
+            if (focused[i].title === name)
+                return win.withoutUndoRedo(focused[i].items)
         if (name === "File") return [
             { label: "Open Files", action: "files" },
             { label: "Open Terminal", action: "terminal" },
@@ -593,9 +612,6 @@ Window {
             { sep: true },
             { label: "Reload App List", action: "reload-apps" } ]
         if (name === "Edit") return [
-            { label: "Undo", enabled: false, detail: "" },
-            { label: "Redo", enabled: false, detail: "" },
-            { sep: true },
             { label: "Cut", enabled: false, detail: "" },
             { label: "Copy", enabled: false, detail: "" },
             { label: "Paste", enabled: false, detail: "" },
@@ -1675,7 +1691,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                + (win.clock24h ? "" : " AP")
                            var fmt = (win.clockDay ? "ddd " : "")
                                + (win.clockDate
-                                  ? win.clockDateFormat + "  " : "")
+                                  ? win.clockDateFormat + " " : "")
                                + timeFmt
                            text = Qt.formatDateTime(new Date(), fmt)
                            if (analogueLoader.item)

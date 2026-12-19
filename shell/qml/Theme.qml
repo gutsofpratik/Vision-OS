@@ -386,7 +386,7 @@ QtObject {
     // Polishing tokens: every surface tunes through these, never
     // literals. Control edges are weaker than panel rims (small
     // controls must not sparkle louder than the panel holding them).
-    readonly property int radiusDock: 28
+    readonly property int radiusDock: 22 // ~1/3 plate height (video), not capsule
     readonly property int radiusMenu: 14
     readonly property int radiusTooltip: 12
     readonly property int radiusSmall: 8

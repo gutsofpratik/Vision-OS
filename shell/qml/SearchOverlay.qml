@@ -913,6 +913,7 @@ Window {
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
                 placeholder: "Search"
+                fontSize: 21 // large capsule type (video Spotlight scale)
                 accessibleName: "Search"
                 // Look up: searching the word surfaces its
                 // Dictionary definition row (Results From gate

@@ -11,6 +11,7 @@ Rectangle {
     // placeholder as the name (Search/Launcher grammar).
     property string accessibleName: ""
     property bool showIcon: true
+    property int fontSize: 16 // Search capsule sets the large video scale
     signal accepted()
     signal navigate(int dir)
     // PageUp/PageDown jump a page of results (list surfaces);
@@ -294,7 +295,7 @@ Rectangle {
         anchors.leftMargin: root.showIcon ? 9 : 16
         anchors.right: parent.right; anchors.rightMargin: 16
         anchors.verticalCenter: parent.verticalCenter
-        font.family: Theme.font; font.pixelSize: 16
+        font.family: Theme.font; font.pixelSize: root.fontSize
         onAccepted: root.accepted()
         Keys.onUpPressed: event => {
             root.navigate(-1); root.arrowPressed(0, -1)
@@ -341,13 +342,13 @@ Rectangle {
     Text { x: input.x + input.contentWidth + 1
         anchors.verticalCenter: parent.verticalCenter
         text: root.ghost; color: Theme.muted; opacity: Theme.ghostOpacity
-        font.family: Theme.font; font.pixelSize: 16
+        font.family: Theme.font; font.pixelSize: root.fontSize
         visible: root.ghost.length > 0 }
     Text { anchors.left: input.left; anchors.right: parent.right
         anchors.rightMargin: 16; elide: Text.ElideRight
         anchors.verticalCenter: parent.verticalCenter
         text: root.placeholder; color: Theme.muted
-        font.family: Theme.font; font.pixelSize: 16
+        font.family: Theme.font; font.pixelSize: root.fontSize
         visible: input.text === "" }
     // Behind the input: clicks on the glyph/padding focus the field,
     // clicks in the text place the cursor / select as usual.

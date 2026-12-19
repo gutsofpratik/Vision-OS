@@ -52,7 +52,7 @@ Row {
         else if (index === 1) root.minimiseClicked()
         else root.zoomClicked()
     }
-    property bool showFullScreenDisc: false // 3 discs only (Pratik Dec 19); fullscreen via green menu/F11
+    property bool showFullScreenDisc: false // ignored: exactly 3 discs (Pratik Dec 19); fullscreen via green menu/F11
     readonly property bool windowActive: !root.win || root.win.active
     readonly property bool clusterHover: clusterHoverHandler.hovered
     spacing: 8
@@ -214,8 +214,8 @@ Row {
     // Loader = Row skips it (no spacing), same as the old disc.
     Loader {
         id: fsLoader
-        active: root.showFullScreenDisc
-        visible: active
+        active: false // exactly 3 discs (Pratik Dec 19): never render a 4th
+        visible: false
         width: 12; height: 12
         sourceComponent: Rectangle {
         id: fsDot

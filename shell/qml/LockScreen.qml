@@ -562,14 +562,15 @@ Window {
             Rectangle { anchors.fill: parent; radius: 46
                 color: "transparent"; border.color: win.glassEdge; border.width: 1.5 }
             Rectangle { anchors.fill: parent; anchors.margins: 4; radius: 42
-                gradient: Gradient { GradientStop { position: 0; color: "#4d8fe8" }
-                                     GradientStop { position: 0.55; color: "#6a4fd0" }
-                                     GradientStop { position: 1; color: "#b04fc0" } }
+                // Clear glass disc: wallpaper colour carries it,
+                // no tinted blue/purple slab (mac lock grammar).
+                color: win.panelGlass
+                border.color: win.glassEdge; border.width: 1
                 Rectangle { anchors.top: parent.top; anchors.topMargin: 9
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 40; height: 21; radius: 10
                     color: Qt.rgba(1,1,1,0.22) }
-                Text { anchors.centerIn: parent; color: "white"
+                Text { anchors.centerIn: parent; color: win.ink
                        Accessible.ignored: true // initial, name below
                        text: win.displayName !== "" ? win.displayName.charAt(0).toUpperCase() : "?"
                        font.family: Theme.font; font.pixelSize: 34; font.weight: Font.DemiBold } }
