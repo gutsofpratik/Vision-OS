@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build + run the offline-dictionary harness (contractions,
-# derived stems, sentence capitals). Needs Qt6 Core/Gui/Qml dev
+# derived stems, sentence capitals, Listen speech core + process
+# handling against a fake spd-say). Needs Qt6 Core/Gui/Qml dev
 # files and moc; honours TMPDIR for the build dir. Runs against
 # a throwaway HOME so history/favourites QSettings stay clean.
 set -eu
@@ -12,7 +13,7 @@ moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 "$moc" "$app/src/backend.h" -o "$work/moc_backend.cpp"
 # shellcheck disable=SC2046
 g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
-    "$here/translate-test.cpp" "$app/src/backend.cpp" \
+    "$here/translate-test.cpp" "$app/src/backend.cpp" "$app/src/speech.cpp" \
     "$work/moc_backend.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml) \
     -o "$work/translate-test"
