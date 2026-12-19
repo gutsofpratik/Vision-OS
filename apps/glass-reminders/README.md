@@ -94,5 +94,29 @@ clears that rule (a rule-less smart list is removed); deleting a
 smart list never touches reminders. Hand-edited invalid/duplicate
 entries are dropped on load. QA states: GLASS_REM_STATE=smart|
 smart-edit. Verified: tests/run-smartlist-test.sh 27/27. Still
-missing: notification daemon, sync, drag reorder, NL in the
+missing: notification daemon, sync, NL in the
 inspector title field, location phrases.
+
+Drag reorder (Dec 19, 2026, app-depth chunk): manual order is
+now the default ordering (macOS grammar) -- each reminder carries
+`sortOrder` in reminders.json, one global sequence renumbered on
+every reorder; files predating it seed from their stored (due)
+order so nothing jumps on upgrade, and persist() no longer
+due-sorts over a drag. Grip handle on hover/selection drags with
+a live insertion indicator + edge autoscroll; dropping in a
+filtered view (Today, Flagged, a smart list) slots the reminder
+next to the visible neighbour and leaves hidden reminders'
+relative order untouched. Ctrl+Up/Down and context-menu Move
+Up/Down are the keyboard twin. Due Date / Title / Priority are
+view sorts: the manual order is kept underneath but handles and
+move shortcuts disable and the subtitle says "sorted by ... --
+Manual sort to reorder"; search likewise disables reordering.
+New reminders and a repeating reminder's next occurrence append
+at the end; completing keeps the manual slot. QA state:
+GLASS_REM_STATE=reorder. Verified: tests/run-reorder-test.sh
+21/21 (seeding, moves, filtered drag, subtasks/counts, reload),
+subtask/smartlist/NL suites still green, targeted compile,
+qmllint clean apart from one pre-existing warning, offscreen
+screenshot. Still missing: notification daemon, sync, NL in the
+inspector title field, location phrases, subtask drag reorder
+(chevrons remain).
