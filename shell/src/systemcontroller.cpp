@@ -18,6 +18,7 @@
 #include <QDBusInterface>
 #include <QDBusMessage>
 #ifdef __linux__
+#include <cerrno>
 #include <fcntl.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
@@ -76,12 +77,22 @@ SystemController::SystemController(QObject* p):QObject(p){
             [this]{ checkPhonePresence(); });
     m_phoneTimer.start(20000);
     checkPhonePresence();
+    // fn/Control watcher (Settings fn + dictation-shortcut
+    // rows): the 50ms drain is inert unless a row needs it
+    // (pollModifierKeys re-checks the prefs once a second).
+    connect(&m_keyTimer,&QTimer::timeout,this,
+            &SystemController::pollModifierKeys);
+    m_keyTimer.start(50);
+    m_fnSingleTimer.setSingleShot(true);
+    connect(&m_fnSingleTimer,&QTimer::timeout,this,
+            [this]{ runFnAction(); });
 }
 SystemController::~SystemController(){
     if(m_inhibit){ m_inhibit->kill(); m_inhibit->waitForFinished(500); }
     if(m_dictProc){ m_dictProc->kill(); m_dictProc->waitForFinished(500); }
 #ifdef __linux__
     for(int fd:m_evdevFds) ::close(fd);
+    for(int fd:m_keyFds) ::close(fd);
 #endif
 }
 void SystemController::setCapsLock(bool on,bool known,const QString& source){
@@ -1510,12 +1521,32 @@ static QString dictationModel(){
     return QString();
 }
 bool SystemController::dictationToggle(){
+    return startRecording(false);
+}
+bool SystemController::voiceControlToggle(){
+    return startRecording(true);
+}
+// One recorder for dictation and voice control: the gate and
+// the missing-piece wording name the feature that asked, the
+// transcript handling in finishDictation branches on m_voiceMode.
+bool SystemController::startRecording(bool voice){
     if(m_dictState==QLatin1String("recording")){
         if(m_dictProc) m_dictProc->terminate(); // finishDictation
         return true;
     }
     if(m_dictState==QLatin1String("transcribing")) return false;
-    if(!sharedPrefOn("keyboard-dictation",false)){
+    if(voice){
+        const QVariant v=GlassWallpaper::sharedGet(
+            QStringLiteral("a11y/accessibility-voice-control"),
+            QVariant());
+        if(!(v.toBool()
+             || v.toString()==QLatin1String("true"))){
+            setDictation(QStringLiteral("unavailable"),
+                QStringLiteral("Voice control is off in "
+                               "Settings > Accessibility"));
+            return false;
+        }
+    } else if(!sharedPrefOn("keyboard-dictation",false)){
         setDictation(QStringLiteral("unavailable"),
             QStringLiteral("Dictation is off in Settings > "
                            "Keyboard"));
@@ -1535,8 +1566,10 @@ bool SystemController::dictationToggle(){
             missing << QStringLiteral("a ggml model in "
                 "~/.local/share/whisper");
         setDictation(QStringLiteral("unavailable"),
-            QStringLiteral("Dictation needs %1")
-                .arg(missing.join(QStringLiteral(", "))));
+            QStringLiteral("%1 needs %2")
+                .arg(voice ? QStringLiteral("Voice control")
+                           : QStringLiteral("Dictation"),
+                     missing.join(QStringLiteral(", "))));
         return false;
     }
     m_dictWav=QStandardPaths::writableLocation(
@@ -1555,8 +1588,11 @@ bool SystemController::dictationToggle(){
             QStringLiteral("Could not start pw-record"));
         return false;
     }
+    m_voiceMode=voice;
     setDictation(QStringLiteral("recording"),
-                 QStringLiteral("Listening… click the mic to stop"));
+        voice ? QStringLiteral("Listening for a command… "
+                               "click Listen again to stop")
+              : QStringLiteral("Listening… click the mic to stop"));
     return true;
 }
 void SystemController::finishDictation(){
@@ -1595,6 +1631,11 @@ void SystemController::finishDictation(){
                     QStringLiteral("Nothing was transcribed"));
                 return;
             }
+            if(m_voiceMode){
+                m_voiceMode=false;
+                runVoiceCommand(text);
+                return;
+            }
             const QString wtype=QStandardPaths::findExecutable(
                 QStringLiteral("wtype"));
             if(!wtype.isEmpty()
@@ -1615,4 +1656,334 @@ void SystemController::finishDictation(){
          QStringLiteral("-f"),m_dictWav,
          QStringLiteral("-l"),lang,
          QStringLiteral("-nt"),QStringLiteral("-np")});
+}
+// --- Voice control (Accessibility row + Shortcut check) ---
+// The transcript is a command, never typed text: a fixed,
+// named set the Settings row lists. Anything else is reported
+// as not understood, with the words heard, and nothing runs.
+QString SystemController::voiceCommandFor(
+        const QString& transcript) const{
+    QString t=transcript.toLower().trimmed();
+    t.remove(QRegularExpression(QStringLiteral("[.!?,]+$")));
+    if(t.startsWith(QStringLiteral("please "))) t=t.mid(7);
+    if(t.endsWith(QStringLiteral(" please"))) t.chop(7);
+    static const QMap<QString,QString> exact={
+        {QStringLiteral("lock"),QStringLiteral("lock")},
+        {QStringLiteral("lock the screen"),QStringLiteral("lock")},
+        {QStringLiteral("lock screen"),QStringLiteral("lock")},
+        {QStringLiteral("show desktop"),
+         QStringLiteral("show-desktop")},
+        {QStringLiteral("show the desktop"),
+         QStringLiteral("show-desktop")},
+        {QStringLiteral("next space"),QStringLiteral("next-space")},
+        {QStringLiteral("next desktop"),
+         QStringLiteral("next-space")},
+        {QStringLiteral("previous space"),
+         QStringLiteral("previous-space")},
+        {QStringLiteral("previous desktop"),
+         QStringLiteral("previous-space")},
+        {QStringLiteral("mute"),QStringLiteral("mute")},
+        {QStringLiteral("unmute"),QStringLiteral("unmute")},
+        {QStringLiteral("volume up"),QStringLiteral("volume-up")},
+        {QStringLiteral("turn the volume up"),
+         QStringLiteral("volume-up")},
+        {QStringLiteral("volume down"),
+         QStringLiteral("volume-down")},
+        {QStringLiteral("turn the volume down"),
+         QStringLiteral("volume-down")},
+        {QStringLiteral("brightness up"),
+         QStringLiteral("brightness-up")},
+        {QStringLiteral("brightness down"),
+         QStringLiteral("brightness-down")},
+        {QStringLiteral("wi-fi on"),QStringLiteral("wifi-on")},
+        {QStringLiteral("wifi on"),QStringLiteral("wifi-on")},
+        {QStringLiteral("turn wi-fi on"),QStringLiteral("wifi-on")},
+        {QStringLiteral("wi-fi off"),QStringLiteral("wifi-off")},
+        {QStringLiteral("wifi off"),QStringLiteral("wifi-off")},
+        {QStringLiteral("turn wi-fi off"),
+         QStringLiteral("wifi-off")},
+        {QStringLiteral("bluetooth on"),
+         QStringLiteral("bluetooth-on")},
+        {QStringLiteral("bluetooth off"),
+         QStringLiteral("bluetooth-off")},
+    };
+    if(exact.contains(t)) return exact.value(t);
+    // "open <app>": only the Vision apps that ship in the ISO,
+    // by their plain names -- no arbitrary program is launched
+    // from a transcript.
+    if(t.startsWith(QStringLiteral("open "))){
+        static const QMap<QString,QString> apps={
+            {QStringLiteral("settings"),
+             QStringLiteral("glass-settings")},
+            {QStringLiteral("files"),QStringLiteral("glass-files")},
+            {QStringLiteral("terminal"),
+             QStringLiteral("glass-terminal")},
+            {QStringLiteral("calendar"),
+             QStringLiteral("glass-calendar")},
+            {QStringLiteral("music"),QStringLiteral("glass-music")},
+            {QStringLiteral("photos"),QStringLiteral("glass-photos")},
+            {QStringLiteral("notes"),QStringLiteral("glass-notes")},
+            {QStringLiteral("reminders"),
+             QStringLiteral("glass-reminders")},
+            {QStringLiteral("contacts"),
+             QStringLiteral("glass-contacts")},
+            {QStringLiteral("mail"),QStringLiteral("glass-mail")},
+            {QStringLiteral("messages"),
+             QStringLiteral("glass-messages")},
+            {QStringLiteral("store"),QStringLiteral("glass-store")},
+            {QStringLiteral("weather"),
+             QStringLiteral("glass-weather")},
+            {QStringLiteral("clock"),QStringLiteral("glass-clock")},
+            {QStringLiteral("calculator"),
+             QStringLiteral("glass-calculator")},
+            {QStringLiteral("passwords"),
+             QStringLiteral("glass-passwords")},
+        };
+        const QString name=t.mid(5).trimmed();
+        if(apps.contains(name))
+            return QStringLiteral("open:")+apps.value(name);
+    }
+    return QString();
+}
+bool SystemController::runVoiceCommand(const QString& transcript){
+    const QVariant v=GlassWallpaper::sharedGet(
+        QStringLiteral("a11y/accessibility-voice-control"),
+        QVariant());
+    if(!(v.toBool() || v.toString()==QLatin1String("true"))){
+        setDictation(QStringLiteral("unavailable"),
+            QStringLiteral("Voice control is off in "
+                           "Settings > Accessibility"));
+        return false;
+    }
+    const QString cmd=voiceCommandFor(transcript);
+    if(cmd.isEmpty()){
+        setDictation(QStringLiteral("idle"),
+            QStringLiteral("Voice: didn't understand “%1”")
+                .arg(transcript.trimmed()));
+        return false;
+    }
+    bool ok=false;
+    if(cmd==QLatin1String("lock")) ok=lockSession();
+    else if(cmd==QLatin1String("show-desktop")) ok=showDesktop();
+    else if(cmd==QLatin1String("next-space")) ok=switchDesktop(1);
+    else if(cmd==QLatin1String("previous-space"))
+        ok=switchDesktop(-1);
+    else if(cmd==QLatin1String("mute")) ok=setMuted(true);
+    else if(cmd==QLatin1String("unmute")) ok=setMuted(false);
+    else if(cmd==QLatin1String("volume-up"))
+        ok=m_vol>=0 && setVolume(qMin(100,m_vol+10));
+    else if(cmd==QLatin1String("volume-down"))
+        ok=m_vol>=0 && setVolume(qMax(0,m_vol-10));
+    else if(cmd==QLatin1String("brightness-up"))
+        ok=m_bright>=0 && setBrightness(qMin(100,m_bright+10));
+    else if(cmd==QLatin1String("brightness-down"))
+        ok=m_bright>=0 && setBrightness(qMax(5,m_bright-10));
+    else if(cmd==QLatin1String("wifi-on")) ok=setWifi(true);
+    else if(cmd==QLatin1String("wifi-off")) ok=setWifi(false);
+    else if(cmd==QLatin1String("bluetooth-on"))
+        ok=setBluetooth(true);
+    else if(cmd==QLatin1String("bluetooth-off"))
+        ok=setBluetooth(false);
+    else if(cmd.startsWith(QStringLiteral("open:")))
+        ok=QProcess::startDetached(cmd.mid(5),{});
+    setDictation(QStringLiteral("idle"),
+        ok ? QStringLiteral("Voice: %1").arg(cmd)
+           : QStringLiteral("Voice: %1 could not run").arg(cmd));
+    return ok;
+}
+// --- fn / Control keys (Keyboard + Accessibility rows) ---
+// Only fn and Control press events are ever looked at; the
+// evdev drain below discards every other code unread and
+// nothing is stored or logged. Without input-group read
+// access no device opens and the rows simply never fire --
+// the Settings details say exactly that.
+QString SystemController::runFnAction(){
+    const QVariant a11y=GlassWallpaper::sharedGet(
+        QStringLiteral("a11y/a11y-keyboard-press-the-fn-key-"
+                       "to-show-accessibility-controls"),
+        QVariant());
+    if(a11y.toBool() || a11y.toString()==QLatin1String("true")){
+        emit accessibilityRequested();
+        return QStringLiteral("accessibility");
+    }
+    const QString choice=GlassWallpaper::sharedGet(
+        QStringLiteral("customize/keyboard-press-fn-key-to"),
+        QStringLiteral("Show Emoji & Symbols")).toString();
+    if(choice==QLatin1String("Show Emoji & Symbols")){
+        emit emojiRequested();
+        return QStringLiteral("emoji");
+    }
+    if(choice==QLatin1String("Change input source")){
+        QDBusInterface layouts(QStringLiteral("org.kde.keyboard"),
+            QStringLiteral("/Layouts"),
+            QStringLiteral("org.kde.KeyboardLayouts"),
+            QDBusConnection::sessionBus());
+        if(layouts.isValid())
+            layouts.asyncCall(
+                QStringLiteral("switchToNextLayout"));
+        return QStringLiteral("input-source");
+    }
+    if(choice==QLatin1String("Start dictation")){
+        dictationToggle();
+        return QStringLiteral("dictation");
+    }
+    return QStringLiteral("none"); // Do Nothing
+}
+QString SystemController::noteModifierKey(const QString& key,
+                                          qint64 atMs){
+    const QString shortcut=GlassWallpaper::sharedGet(
+        QStringLiteral("customize/keyboard-shortcut"),
+        QStringLiteral("Press fn Twice")).toString();
+    if(key==QLatin1String("control")){
+        const bool dbl=shortcut
+                ==QLatin1String("Press Control Twice")
+            && m_lastCtrlMs>=0 && atMs-m_lastCtrlMs<=450;
+        m_lastCtrlMs=dbl ? -1 : atMs;
+        if(dbl){ dictationToggle();
+                 return QStringLiteral("dictation"); }
+        return QStringLiteral("none");
+    }
+    if(key!=QLatin1String("fn")) return QStringLiteral("none");
+    if(shortcut==QLatin1String("Press fn Twice")){
+        if(m_lastFnMs>=0 && atMs-m_lastFnMs<=450){
+            m_lastFnMs=-1;
+            m_fnSingleTimer.stop(); // not a single press after all
+            dictationToggle();
+            return QStringLiteral("dictation");
+        }
+        m_lastFnMs=atMs;
+        // Await a possible second press before the single-fn
+        // action runs (350ms, the usual double-press window).
+        m_fnSingleTimer.start(350);
+        return QStringLiteral("pending-double");
+    }
+    m_lastFnMs=atMs;
+    return runFnAction();
+}
+void SystemController::pollModifierKeys(){
+#ifdef __linux__
+    if((++m_keyPolls%20)==1){
+        // Re-read the rows once a second; the drain itself is
+        // inert (and no device is held open) while no row
+        // needs fn/Control.
+        const QString fnChoice=GlassWallpaper::sharedGet(
+            QStringLiteral("customize/keyboard-press-fn-key-to"),
+            QStringLiteral("Show Emoji & Symbols")).toString();
+        const QString shortcut=GlassWallpaper::sharedGet(
+            QStringLiteral("customize/keyboard-shortcut"),
+            QStringLiteral("Press fn Twice")).toString();
+        const QVariant a11y=GlassWallpaper::sharedGet(
+            QStringLiteral("a11y/a11y-keyboard-press-the-fn-key-"
+                           "to-show-accessibility-controls"),
+            QVariant());
+        m_keyWatchActive=
+            fnChoice!=QLatin1String("Do Nothing")
+            || shortcut!=QLatin1String("Off")
+            || a11y.toBool()
+            || a11y.toString()==QLatin1String("true");
+        if(!m_keyWatchActive){
+            for(int fd:m_keyFds) ::close(fd);
+            m_keyFds.clear();
+            return;
+        }
+        if(m_keyFds.isEmpty()){
+            for(const QString& e:QDir(QStringLiteral("/dev/input"))
+                    .entryList({QStringLiteral("event*")},
+                               QDir::AllEntries|QDir::System
+                               |QDir::NoDotAndDotDot)){
+                const int fd=::open(
+                    (QStringLiteral("/dev/input/")+e)
+                        .toUtf8().constData(),
+                    O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+                if(fd<0) continue;
+                unsigned char keyBits[(KEY_MAX+7)/8]={};
+                const bool keys=
+                    ::ioctl(fd,EVIOCGBIT(EV_KEY,sizeof(keyBits)),
+                            keyBits)>=0
+                    && (((keyBits[KEY_FN/8]>>(KEY_FN%8))&1)
+                        || ((keyBits[KEY_LEFTCTRL/8]
+                             >>(KEY_LEFTCTRL%8))&1));
+                if(keys) m_keyFds.push_back(fd);
+                else ::close(fd);
+            }
+        }
+    }
+    if(!m_keyWatchActive) return;
+    for(int i=m_keyFds.size()-1;i>=0;--i){
+        struct input_event ev;
+        ssize_t n;
+        bool dead=false;
+        while((n=::read(m_keyFds[i],&ev,sizeof(ev)))
+              ==(ssize_t)sizeof(ev)){
+            // Press events for fn/Control only. Every other
+            // event is discarded here, unread beyond its code.
+            if(ev.type!=EV_KEY || ev.value!=1) continue;
+            const qint64 atMs=(qint64)ev.time.tv_sec*1000
+                +ev.time.tv_usec/1000;
+            if(ev.code==KEY_FN)
+                noteModifierKey(QStringLiteral("fn"),atMs);
+            else if(ev.code==KEY_LEFTCTRL
+                    || ev.code==KEY_RIGHTCTRL)
+                noteModifierKey(QStringLiteral("control"),atMs);
+        }
+        if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK) dead=true;
+        if(dead){ ::close(m_keyFds[i]); m_keyFds.removeAt(i); }
+    }
+#endif
+}
+// --- Hot Corners > Require modifier key ---
+// KWin fires electric borders with no modifier and offers no
+// modifier option, so while the row is on the borders are
+// parked in the shared store (kwinrc set to None, KWin asked
+// to reconfigure) and Wallpaper.qml fires the saved action
+// only with Option held over the desktop corner. Turning the
+// row off restores the parked borders verbatim.
+bool SystemController::applyHotCornerModifier(){
+    static const char* corners[4]={"TopLeft","TopRight",
+                                   "BottomLeft","BottomRight"};
+    const QString kwin=a11yConfigRoot()
+        +QStringLiteral("/kwinrc");
+    const bool require=sharedPrefOn(
+        "hot-corners-require-modifier-key",false);
+    bool ok=true, dirty=false;
+    for(const char* c:corners){
+        const QString corner=QLatin1String(c);
+        const QString savedKey=QStringLiteral(
+            "customize/hot-corners-saved-")+corner;
+        const QString current=iniGet(
+            kwin,QStringLiteral("ElectricBorders"),corner);
+        if(require){
+            if(!current.isEmpty()
+               && current!=QLatin1String("None")){
+                GlassWallpaper::sharedSet(savedKey,current);
+                ok=iniSet(kwin,
+                          QStringLiteral("ElectricBorders"),
+                          corner,QStringLiteral("None")) && ok;
+                dirty=true;
+            }
+        } else {
+            const QString saved=GlassWallpaper::sharedGet(
+                savedKey,QVariant()).toString();
+            if(!saved.isEmpty()){
+                ok=iniSet(kwin,
+                          QStringLiteral("ElectricBorders"),
+                          corner,saved) && ok;
+                GlassWallpaper::sharedSet(savedKey,QString());
+                dirty=true;
+            }
+        }
+    }
+    if(dirty) kwinReconfigure();
+    return ok;
+}
+bool SystemController::overview(){
+    QDBusInterface accel(QStringLiteral("org.kde.kglobalaccel"),
+        QStringLiteral("/component/kwin"),
+        QStringLiteral("org.kde.kglobalaccel.Component"),
+        QDBusConnection::sessionBus());
+    if(!accel.isValid()) return false;
+    const QDBusMessage reply=accel.call(
+        QStringLiteral("invokeShortcut"),
+        QStringLiteral("Overview"));
+    return reply.type()!=QDBusMessage::ErrorMessage;
 }
