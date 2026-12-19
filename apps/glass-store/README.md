@@ -161,4 +161,22 @@ decision logic in `src/downloadpolicy.h`, harness in
 `tests/downloadpolicy_test.cpp` (`-DGLASS_STORE_TESTS=ON`). Builder note: Qt Network joins the link line
 (QNetworkInformation; the NetworkManager backend ships with Qt) —
 verify qt6-base Network in PKGBUILD depends. Still missing:
-ratings/reviews, permissions editor, AUR review.
+ratings/reviews, AUR review.
+
+Permissions editor (Dec 19, 2026, app-depth pass): installed
+Flatpak apps now get real toggles in the Permissions sheet --
+Network, Home, Host filesystem, All devices, Wayland, X11, Audio,
+Session/System bus, SSH agent -- applied with
+`flatpak override --user` (grant = positive form, revoke =
+negative form, Flatseal grammar; the package is never modified).
+Toggle state is the effective state parsed from
+`info --show-permissions` (src/permedit.h: `!` removals win, host
+implies home), and the sheet reloads after every change so what
+shows is what flatpak really did; failures surface verbatim in
+the status line and change nothing by guessing. Not-yet-installed
+and Arch/AUR sheets stay read-only/honest as before; a running
+app must restart to pick up a change, and the sheet says so.
+Verified: tests/permedit_test.cpp 34 checks 0 failures
+(-DGLASS_STORE_TESTS=ON permedit-test). flatpak is absent in this
+sandbox, so the live override round-trip is unexercised here.
+Still missing: ratings/reviews (no local source), AUR review.
