@@ -951,3 +951,373 @@ QVariant TextBackend::findMatchRangeEx(QObject* quickDocument,
     return QVariant(QVariantMap{{QStringLiteral("start"), hit->start},
                                 {QStringLiteral("length"), hit->length}});
 }
+
+// ---- Depth batch: tools, bookmarks, outline, diff, spell, PDF ----
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QProcess>
+namespace {
+QVariant depthResult(const textdepth::EditResult& r) {
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), r.ok},
+        {QStringLiteral("error"), r.error},
+        {QStringLiteral("changed"), r.changed},
+        {QStringLiteral("lineCount"), r.lineCount},
+        {QStringLiteral("affected"), r.affected},
+        {QStringLiteral("rangeStart"), r.rangeStart},
+        {QStringLiteral("rangeEnd"), r.rangeEnd},
+        {QStringLiteral("replacement"), r.replacement},
+        {QStringLiteral("selectionStart"), r.selectionStart},
+        {QStringLiteral("selectionEnd"), r.selectionEnd}});
+}
+QList<int> marksOf(const QVariantList& marks) {
+    QList<int> out;
+    for (const QVariant& v : marks) out.append(v.toInt());
+    std::sort(out.begin(), out.end());
+    out.erase(std::unique(out.begin(), out.end()), out.end());
+    return out;
+}
+QVariantList marksVariant(const QList<int>& marks) {
+    QVariantList out;
+    for (int m : marks) out.append(m);
+    return out;
+}
+QString sessionFilePath() {
+    const QString dir =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return dir.isEmpty() ? QString()
+                         : dir + QStringLiteral("/session.json");
+}
+} // namespace
+
+QVariant TextBackend::depthOp(const QString& text, int selectionStart,
+                              int selectionEnd, const QString& op,
+                              int arg) const {
+    using namespace textdepth;
+    if (op == QStringLiteral("json-format"))
+        return depthResult(formatJson(text, selectionStart,
+                                      selectionEnd, false));
+    if (op == QStringLiteral("json-minify"))
+        return depthResult(formatJson(text, selectionStart,
+                                      selectionEnd, true));
+    if (op == QStringLiteral("xml-format"))
+        return depthResult(formatXml(text, selectionStart, selectionEnd));
+    if (op.startsWith(QStringLiteral("base64-"))
+        || op.startsWith(QStringLiteral("url-")))
+        return depthResult(codec(text, selectionStart, selectionEnd, op));
+    if (op == QStringLiteral("increment")
+        || op == QStringLiteral("decrement")) {
+        const int step = (arg == 0 ? 1 : arg)
+            * (op == QStringLiteral("decrement") ? -1 : 1);
+        return depthResult(bumpNumber(text, selectionStart,
+                                      selectionEnd, step));
+    }
+    if (op == QStringLiteral("wrap-paragraph"))
+        return depthResult(reflowParagraph(
+            text, selectionStart, selectionEnd,
+            arg > 0 ? arg : 72, false));
+    if (op == QStringLiteral("unwrap-paragraph"))
+        return depthResult(reflowParagraph(text, selectionStart,
+                                           selectionEnd, 0, true));
+    if (op == QStringLiteral("sort-unique")
+        || op == QStringLiteral("sort-length"))
+        return depthResult(sortVariant(text, selectionStart,
+                                       selectionEnd, op));
+    if (op == QStringLiteral("reverse-selection"))
+        return depthResult(reverseSelection(text, selectionStart,
+                                            selectionEnd));
+    EditResult r;
+    r.ok = false;
+    r.error = QStringLiteral("unknown operation");
+    return depthResult(r);
+}
+
+QVariantList TextBackend::outlineItems(const QString& text) const {
+    QVariantList out;
+    for (const textdepth::OutlineItem& item : textdepth::outline(text))
+        out.append(QVariantMap{
+            {QStringLiteral("level"), item.level},
+            {QStringLiteral("title"), item.title},
+            {QStringLiteral("kind"), item.kind},
+            {QStringLiteral("pos"), item.pos},
+            {QStringLiteral("line"), item.line}});
+    return out;
+}
+
+QVariantList TextBackend::bookmarkToggle(const QVariantList& marks,
+                                         int line) const {
+    return marksVariant(textdepth::toggleBookmark(marksOf(marks), line));
+}
+int TextBackend::bookmarkNext(const QVariantList& marks, int line,
+                              bool backwards) const {
+    return textdepth::nextBookmark(marksOf(marks), line, backwards);
+}
+QVariantList TextBackend::bookmarkPrune(const QVariantList& marks,
+                                        int totalLines) const {
+    return marksVariant(
+        textdepth::pruneBookmarks(marksOf(marks), totalLines));
+}
+
+int TextBackend::countInText(const QString& text, const QString& needle,
+                             bool matchCase, bool useRegex,
+                             bool wholeWord) const {
+    return int(findMatchesEx(text, needle, matchCase, useRegex,
+                             wholeWord, 0, -1, nullptr).size());
+}
+
+QVariant TextBackend::replaceInText(const QString& text,
+                                    const QString& needle,
+                                    const QString& replacement,
+                                    bool matchCase, bool useRegex,
+                                    bool wholeWord) const {
+    auto result = [](bool ok, int count, const QString& error,
+                     const QString& out) {
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), ok},
+            {QStringLiteral("count"), count},
+            {QStringLiteral("error"), error},
+            {QStringLiteral("text"), out}});
+    };
+    if (needle.isEmpty())
+        return result(false, 0, QStringLiteral("nothing to find"), text);
+    QString error;
+    const QList<FoundMatch> matches = findMatchesEx(
+        text, needle, matchCase, useRegex, wholeWord, 0, -1, &error);
+    if (!error.isEmpty()) return result(false, 0, error, text);
+    QString out;
+    int at = 0;
+    for (const FoundMatch& m : matches) {
+        out += text.mid(at, m.start - at);
+        out += expandReplacement(replacement, m, useRegex);
+        at = m.start + m.length;
+    }
+    out += text.mid(at);
+    return result(true, int(matches.size()), QString(), out);
+}
+
+QVariant TextBackend::hashText(const QString& text) const {
+    return QVariant(QVariantMap{
+        {QStringLiteral("sha256"),
+         textdepth::hashHex(text, QStringLiteral("sha256"))},
+        {QStringLiteral("md5"),
+         textdepth::hashHex(text, QStringLiteral("md5"))},
+        {QStringLiteral("characters"), int(text.size())}});
+}
+
+void TextBackend::copyText(const QString& text) const {
+    if (QClipboard* clipboard = QGuiApplication::clipboard())
+        clipboard->setText(text);
+}
+
+QVariantList TextBackend::wordFrequency(const QString& text,
+                                        int limit) const {
+    QVariantList out;
+    for (const textdepth::WordFreq& w :
+         textdepth::wordFrequency(text, limit))
+        out.append(QVariantMap{{QStringLiteral("word"), w.word},
+                                {QStringLiteral("count"), w.count}});
+    return out;
+}
+
+bool TextBackend::fileExists(const QString& path) const {
+    return QFileInfo::exists(expand(path.trimmed()));
+}
+
+QVariant TextBackend::diffAgainstDisk(const QString& path,
+                                      const QString& text) const {
+    auto fail = [](const QString& error) {
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("error"), error},
+            {QStringLiteral("identical"), false},
+            {QStringLiteral("added"), 0},
+            {QStringLiteral("removed"), 0},
+            {QStringLiteral("text"), QString()}});
+    };
+    QFile f(expand(path.trimmed()));
+    if (!f.open(QIODevice::ReadOnly))
+        return fail(QStringLiteral("could not read the file on disk: ")
+                    + f.errorString());
+    QByteArray bytes = f.readAll();
+    // Same BOM rules as loadFile, without touching tab state.
+    QStringConverter::Encoding encoding = QStringConverter::Utf8;
+    int bomBytes = 0;
+    if (bytes.startsWith(QByteArray("\xFF\xFE", 2))) {
+        encoding = QStringConverter::Utf16LE; bomBytes = 2;
+    } else if (bytes.startsWith(QByteArray("\xFE\xFF", 2))) {
+        encoding = QStringConverter::Utf16BE; bomBytes = 2;
+    } else if (bytes.startsWith(QByteArray("\xEF\xBB\xBF", 3))) {
+        bomBytes = 3;
+    }
+    QStringDecoder decoder(encoding);
+    QString disk = decoder.decode(bytes.mid(bomBytes));
+    if (decoder.hasError() || disk.contains(QChar('\0')))
+        return fail(QStringLiteral(
+            "the file on disk is not UTF-8/UTF-16 text"));
+    disk.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    disk.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    const textdepth::DiffResult d = textdepth::diffLines(disk, text);
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("error"), QString()},
+        {QStringLiteral("identical"), d.identical},
+        {QStringLiteral("added"), d.added},
+        {QStringLiteral("removed"), d.removed},
+        {QStringLiteral("text"), d.text}});
+}
+
+QVariant TextBackend::spellCheck(const QString& text) const {
+    auto unavailable = [](const QString& error) {
+        return QVariant(QVariantMap{
+            {QStringLiteral("available"), false},
+            {QStringLiteral("checker"), QString()},
+            {QStringLiteral("error"), error},
+            {QStringLiteral("words"), QVariantList()},
+            {QStringLiteral("truncated"), false}});
+    };
+    // hunspell first (Arch's usual), aspell as the fallback.
+    // Neither installed is reported honestly, never faked with
+    // a wordlist that would flag every plural.
+    QString checker = QStandardPaths::findExecutable(
+        QStringLiteral("hunspell"));
+    QStringList args{QStringLiteral("-l")};
+    QString name = QStringLiteral("hunspell");
+    if (checker.isEmpty()) {
+        checker = QStandardPaths::findExecutable(
+            QStringLiteral("aspell"));
+        args = {QStringLiteral("list")};
+        name = QStringLiteral("aspell");
+    }
+    if (checker.isEmpty())
+        return unavailable(QStringLiteral(
+            "no spell checker installed — install hunspell "
+            "(plus a dictionary) to enable spell check"));
+    const bool truncated = text.size() > 200000;
+    const QString checked = truncated ? text.left(200000) : text;
+    QProcess process;
+    process.start(checker, args);
+    if (!process.waitForStarted(3000))
+        return unavailable(QStringLiteral("could not start %1").arg(name));
+    process.write(checked.toUtf8());
+    process.closeWriteChannel();
+    if (!process.waitForFinished(10000)) {
+        process.kill();
+        return unavailable(
+            QStringLiteral("%1 timed out").arg(name));
+    }
+    if (process.exitStatus() != QProcess::NormalExit
+        || process.exitCode() != 0)
+        return unavailable(QStringLiteral("%1 failed: %2")
+                               .arg(name,
+                                    QString::fromUtf8(
+                                        process.readAllStandardError())
+                                        .trimmed()));
+    QSet<QString> misspelled;
+    const QString output =
+        QString::fromUtf8(process.readAllStandardOutput());
+    for (const QString& line : output.split(QLatin1Char('\n'))) {
+        const QString word = line.trimmed();
+        if (!word.isEmpty()) misspelled.insert(word.toCaseFolded());
+    }
+    QVariantList words;
+    for (const textdepth::WordUse& w : textdepth::extractWords(checked))
+        if (misspelled.contains(w.word.toCaseFolded()))
+            words.append(QVariantMap{
+                {QStringLiteral("word"), w.word},
+                {QStringLiteral("count"), w.count},
+                {QStringLiteral("offset"), w.offset}});
+    return QVariant(QVariantMap{
+        {QStringLiteral("available"), true},
+        {QStringLiteral("checker"), name},
+        {QStringLiteral("error"), QString()},
+        {QStringLiteral("words"), words},
+        {QStringLiteral("truncated"), truncated}});
+}
+
+QVariant TextBackend::exportPdf(const QString& path, const QString& text,
+                                const QString& title,
+                                bool markdown) const {
+    const QString full = expand(path.trimmed());
+    auto fail = [](const QString& error) {
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("error"), error},
+            {QStringLiteral("path"), QString()}});
+    };
+    if (full.isEmpty()) return fail(QStringLiteral("no path given"));
+    if (!QDir().mkpath(QFileInfo(full).absolutePath()))
+        return fail(QStringLiteral("could not create folder"));
+    QPdfWriter writer(full);
+    writer.setPageSize(QPageSize(QPageSize::A4));
+    writer.setPageMargins(QMarginsF(18, 18, 18, 18),
+                          QPageLayout::Millimeter);
+    writer.setTitle(title);
+    writer.setCreator(QStringLiteral("Vision OS Text Editor"));
+    QTextDocument doc;
+    if (markdown) doc.setMarkdown(text);
+    else doc.setPlainText(text);
+    doc.setPageSize(writer.pageLayout().paintRectPixels(
+                        writer.resolution()).size());
+    QPainter painter(&writer);
+    if (!painter.isActive())
+        return fail(QStringLiteral("could not open the PDF for writing"));
+    // drawContents alone would clip everything past page one:
+    // paint page by page with a translated clip.
+    const QSizeF pageSize = doc.pageSize();
+    const int pages = std::max(1, doc.pageCount());
+    for (int page = 0; page < pages; ++page) {
+        if (page > 0) writer.newPage();
+        painter.save();
+        painter.translate(0, -page * pageSize.height());
+        doc.drawContents(&painter,
+                         QRectF(0, page * pageSize.height(),
+                                pageSize.width(), pageSize.height()));
+        painter.restore();
+    }
+    painter.end();
+    if (!QFileInfo::exists(full) || QFileInfo(full).size() == 0)
+        return fail(QStringLiteral("PDF was not written"));
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("error"), QString()},
+        {QStringLiteral("path"), full}});
+}
+
+void TextBackend::writeSession(const QVariantList& tabs) {
+    const QString path = sessionFilePath();
+    if (path.isEmpty()) return;
+    QList<textdepth::SessionEntry> entries;
+    for (const QVariant& v : tabs) {
+        const QVariantMap m = v.toMap();
+        entries.append({m.value(QStringLiteral("path")).toString(),
+                        m.value(QStringLiteral("cursor")).toInt(),
+                        m.value(QStringLiteral("current")).toBool()});
+    }
+    const QByteArray bytes = textdepth::encodeSession(entries);
+    if (bytes == QByteArray("[]")) { clearSession(); return; }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return;
+    if (f.write(bytes) != bytes.size()) { f.cancelWriting(); return; }
+    f.commit();
+}
+
+QVariantList TextBackend::readSession() const {
+    QFile f(sessionFilePath());
+    if (!f.open(QIODevice::ReadOnly)) return QVariantList();
+    QVariantList out;
+    for (const textdepth::SessionEntry& e :
+         textdepth::decodeSession(f.readAll()))
+        out.append(QVariantMap{
+            {QStringLiteral("path"), e.path},
+            {QStringLiteral("cursor"), e.cursor},
+            {QStringLiteral("current"), e.current}});
+    return out;
+}
+
+void TextBackend::clearSession() {
+    const QString path = sessionFilePath();
+    if (!path.isEmpty()) QFile::remove(path);
+}

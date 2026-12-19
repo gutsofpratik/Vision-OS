@@ -213,3 +213,45 @@ on its own line but kept the old five-brace delegate close,
 closing the root window before the Shortcuts (qmllint/build
 syntax error at the first Shortcut). One brace removed; the
 file parses and builds again.
+
+Depth batch 2 (Dec 19, 2026): bookmarks per tab (Ctrl+F2 toggle,
+F2/Shift+F2 next/previous with wrap, sidebar list, Lines menu);
+Find in All Tabs (Tabs toggle in the find capsule — count across
+tabs, Replace All across tabs with one forced undo snapshot per
+tab, same regex/whole-word engine); Markdown preview pane
+(Ctrl+Shift+M, format capsule, Tools menu; Qt MarkdownText,
+links open externally); Tools menu — Format/Minify JSON and
+Format XML with validation errors naming line/column, Base64
+and URL encode/decode (selection else document; invalid or
+non-text input refused, nothing changed), Copy SHA-256 of
+selection/document, Check Spelling (hunspell, else aspell, when
+installed — optdepends; honest "not installed" sheet otherwise,
+click a word to jump to it), Compare with File on Disk (unified
+diff sheet, added/removed counts), Export as PDF (QPdfWriter,
+paginated, Markdown files render formatted). Transform menu
+gains Increment/Decrement Number (Alt+=/Alt+-, zero padding,
+decimals and 0x hex preserved, hyphen is not a sign) and
+Reverse Selection; Cleanup gains Wrap/Unwrap Paragraph (72
+columns, selection else paragraph at cursor, list items kept
+separate); Lines gains Sort and Remove Duplicates and Sort by
+Line Length. Outline is now backend symbol extraction
+(src/depth.h): headings outside fenced code plus Python/JS/TS/
+Rust/Go/shell/C-like function and class definitions with line
+numbers. Statistics gains most-used words and the SHA-256 (of
+the selection when there is one) with Copy. Preferences gains
+Restore Tabs on Launch (session.json: open paths, cursors and
+the current tab; only files that still exist, dirty content
+stays recovery's job) and Autosave (Off/30s/1m/5m; only tabs
+whose file already exists, at their own path — never a typed
+path or a new untitled document). Recovery now also captures a
+format-only conversion (savedFormat in the snapshot): converting
+encoding/line endings without touching the text survives a
+crash and restores as format-dirty. Pure logic in src/depth.h;
+verified: tests/run-depth-test.sh 47/47, run-backend-depth-test.sh
+(spell via the sandbox's aspell, real %PDF- export, session round
+trip), recovery 11/11 incl. format-only, all prior suites pass,
+qmllint clean apart from unresolved GlassUI imports in this
+sandbox. Still missing: multi-cursor/column selection (the
+TextEdit surface has one cursor), spell suggestions/replace
+(check + jump only), print dialog (PDF export only); VM session
+still owed for the portal chooser and runtime smoke.

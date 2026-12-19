@@ -31,6 +31,7 @@ GlassWindow {
         // way the recovery snapshot must not resurrect these
         // documents on the next launch.
         Doc.clearRecovery()
+        win.saveSession()
         return true
     }
     color: "transparent"
@@ -60,6 +61,10 @@ GlassWindow {
             parseInt(Doc.setting("tabWidth", "4"))) >= 0
             ? parseInt(Doc.setting("tabWidth", "4")) : 4
         win.recoverUnsaved = Doc.setting("recoverUnsaved", "1") === "1"
+        win.restoreSession = Doc.setting("restoreSession", "1") === "1"
+        win.autosaveSec = [0, 30, 60, 300].indexOf(
+            parseInt(Doc.setting("autosaveSec", "0"))) >= 0
+            ? parseInt(Doc.setting("autosaveSec", "0")) : 0
         // Unsaved-changes recovery: tabs that were dirty when
         // the app last stopped come back, marked recovered,
         // instead of a blank untitled document.
@@ -69,9 +74,16 @@ GlassWindow {
                 win.newTab(recovered[r].path, recovered[r].text,
                            recovered[r].format || qsTr("UTF-8 · LF"),
                            recovered[r].savedText,
-                           qsTr("recovered unsaved changes"))
+                           qsTr("recovered unsaved changes"),
+                           { savedFormat: recovered[r].savedFormat
+                                 || recovered[r].format
+                                 || qsTr("UTF-8 · LF"),
+                             formatDirty: !!recovered[r].savedFormat
+                                 && recovered[r].format
+                                     !== recovered[r].savedFormat })
             win.current = 0; win.syncEditor()
-        } else win.newTab(win.untitledPath(), "")
+        } else if (!win.restoreSessionTabs())
+            win.newTab(win.untitledPath(), "")
         win.refreshSidebar()
         // Open a file passed on the command line (desktop Exec %f).
         var args = Qt.application.arguments
@@ -98,6 +110,15 @@ GlassWindow {
     property bool useRegex: false
     property bool wholeWord: false
     property bool findInSelection: false
+    property bool findAllTabs: false
+    property bool previewOpen: false
+    property bool restoreSession: true
+    property int autosaveSec: 0
+    property var spellData: null
+    property var diffData: null
+    property var hashData: null
+    property var topWords: []
+    property string sessionJson: ""
     property int findScopeStart: 0
     property int findScopeEnd: -1
     property int tabWidth: 4
@@ -122,6 +143,14 @@ GlassWindow {
             onTriggered: win.outlineList = win.outline() }
     Timer { id: recoveryTimer; interval: 2500
             onTriggered: win.snapshotRecovery() }
+    // Session snapshot (open paths + cursors) kept current so a
+    // crash or quit restores the same tabs; writes only on change.
+    Timer { interval: 4000; repeat: true; running: win.restoreSession
+            onTriggered: win.saveSession() }
+    Timer { id: autosaveTimer; repeat: true
+            running: win.autosaveSec > 0
+            interval: Math.max(1, win.autosaveSec) * 1000
+            onTriggered: win.autosave() }
     property var folderList: []
     readonly property var doc: (current >= 0 && current < docs.length) ? docs[current] : null
     function baseName(p) { var parts = String(p).split("/")
@@ -129,16 +158,25 @@ GlassWindow {
     function untitledPath() {
         if (win.docs.length === 0) return Doc.defaultPath()
         return "~/Documents/untitled-" + (win.docs.length + 1) + ".txt" }
-    function newTab(path, text, format, savedText, status) {
+    function newTab(path, text, format, savedText, status, extra) {
         var saved = savedText !== undefined ? savedText : text
+        var fmt = format || qsTr("UTF-8 · LF")
+        extra = extra || {}
         win.docs = win.docs.concat([{ id: win.nextDocId++,
                                        path: path, text: text,
                                        savedText: saved,
-                                       dirty: text !== saved,
-                                       formatDirty: false,
+                                       dirty: text !== saved
+                                           || extra.formatDirty === true,
+                                       formatDirty:
+                                           extra.formatDirty === true,
                                        status: status
                                            || qsTr("new document"),
-                                       format: format || qsTr("UTF-8 · LF") }])
+                                       format: fmt,
+                                       savedFormat: extra.savedFormat
+                                           || fmt,
+                                       cursor: extra.cursor || 0,
+                                       bookmarks: extra.bookmarks
+                                           || [] }])
         win.current = win.docs.length - 1; win.syncEditor() }
     function syncEditor() {
         if (!win.doc) return
@@ -148,6 +186,10 @@ GlassWindow {
         Qt.callLater(function() {
             if (win.doc) win.language = Doc.attachHighlighter(
                 editor.textDocument, win.doc.path, Theme.dark) })
+        if (win.doc.cursor !== undefined
+                && editor.cursorPosition !== win.doc.cursor)
+            editor.cursorPosition = Math.min(win.doc.cursor,
+                                             editor.text.length)
         win.lastText = win.doc.text
         win.lastCursor = editor.cursorPosition
         Doc.historyBreakGroup(win.doc.id)
@@ -156,9 +198,18 @@ GlassWindow {
         win.refreshSidebar() }
     function stash() {
         if (!win.doc) return
+        // No churn when nothing changed: the session timer and
+        // all-tabs counting stash often, and reassigning docs
+        // would rebuild every tab/sidebar delegate each time.
+        if (win.doc.text === editor.text
+                && win.doc.path === pathField.text) {
+            win.doc.cursor = editor.cursorPosition
+            return }
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current],
-                                          { text: editor.text, path: pathField.text })
+                                          { text: editor.text,
+                                            path: pathField.text,
+                                            cursor: editor.cursorPosition })
         win.docs = copy }
     function switchTo(idx) {
         if (idx === win.current || idx < 0 || idx >= win.docs.length) return
@@ -193,6 +244,8 @@ GlassWindow {
         copy[win.current] = Object.assign({}, copy[win.current])
         if (r.ok) { copy[win.current].text = r.text; copy[win.current].path = r.path
                     copy[win.current].format = r.format
+                    copy[win.current].savedFormat = r.format
+                    copy[win.current].formatDirty = false
                     copy[win.current].savedText = r.text
                     copy[win.current].dirty = false; copy[win.current].status = qsTr("opened")
                     win.syncing = true; editor.text = r.text; win.syncing = false
@@ -219,6 +272,7 @@ GlassWindow {
                     copy[win.current].dirty = false
                     copy[win.current].formatDirty = false
                     copy[win.current].format = r.format
+                    copy[win.current].savedFormat = r.format
                     copy[win.current].status = r.throughLink
                         ? qsTr("saved through link") : qsTr("saved")
                     Doc.noteRecent(pathField.text) }
@@ -275,7 +329,11 @@ GlassWindow {
         win.closedStack = win.closedStack.concat([{
             path: win.docs[idx].path, text: win.docs[idx].text,
             savedText: win.docs[idx].savedText,
-            format: win.docs[idx].format }]).slice(-10)
+            format: win.docs[idx].format,
+            savedFormat: win.docs[idx].savedFormat,
+            formatDirty: win.docs[idx].formatDirty,
+            cursor: win.docs[idx].cursor,
+            bookmarks: win.docs[idx].bookmarks }]).slice(-10)
         var rest = win.docs.slice(); rest.splice(idx, 1); win.docs = rest
         win.pendingClose = -1
         win.current = Math.min(win.current, win.docs.length - 1)
@@ -292,7 +350,11 @@ GlassWindow {
         var entry = stack.pop(); win.closedStack = stack
         win.stash()
         win.newTab(entry.path, entry.text, entry.format,
-                   entry.savedText, qsTr("reopened closed tab")) }
+                   entry.savedText, qsTr("reopened closed tab"),
+                   { savedFormat: entry.savedFormat,
+                     formatDirty: entry.formatDirty,
+                     cursor: entry.cursor,
+                     bookmarks: entry.bookmarks }) }
     // Snapshot every dirty tab for unsaved-changes recovery.
     // Debounced through recoveryTimer on edits; called
     // directly after save/close/convert. An all-clean list
@@ -306,25 +368,17 @@ GlassWindow {
                 dirty.push({ path: win.docs[i].path,
                              text: win.docs[i].text,
                              savedText: win.docs[i].savedText,
-                             format: win.docs[i].format })
+                             format: win.docs[i].format,
+                             savedFormat: win.docs[i].savedFormat })
         Doc.writeRecovery(dirty) }
     function refreshSidebar() {
         win.recentsList = Doc.recents()
         win.folderList = win.doc ? Doc.folderFiles(win.doc.path) : [] }
     function outline() {
-        var items = [], lines = editor.text.split("\n"), pos = 0
-        for (var i = 0; i < lines.length; i++) {
-            var line = lines[i], m = line.match(/^\s{0,3}(#{1,6})\s+(.+)$/)
-            if (m) items.push({ level: m[1].length, title: m[2].trim(), pos: pos })
-            else if (i + 1 < lines.length && /^(=+|-+)\s*$/.test(lines[i + 1])
-                     && line.trim().length > 0 && line.trim().length < 80)
-                items.push({ level: lines[i + 1][0] === "=" ? 1 : 2,
-                             title: line.trim(), pos: pos })
-            else {
-                var f = line.match(/^\s*(?:function|class|def|struct|enum|component)\s+([A-Za-z_][\w]*)/)
-                if (f) items.push({ level: 2, title: f[1] + "()", pos: pos }) }
-            pos += line.length + 1 }
-        return items }
+        // Backend symbol outline (src/depth.h): markdown
+        // headings outside fenced code, plus function/class
+        // definitions across the languages the tint knows.
+        return Doc.outlineItems(editor.text) }
     function findScope() {
         return win.findInSelection
             ? [win.findScopeStart, win.findScopeEnd] : [0, -1] }
@@ -339,6 +393,11 @@ GlassWindow {
         var err = Doc.findError(findField.text, win.useRegex)
         if (err) { win.findStatus = qsTr("bad pattern: %1").arg(err)
                    return }
+        if (win.findAllTabs) {
+            var all = win.countAllTabs()
+            win.findStatus = all.count === 0 ? qsTr("Not found")
+                : qsTr("%1 in %2 tabs").arg(all.count).arg(all.tabs)
+            return }
         var scope = win.findScope()
         // Replace preview: with replacement text present, show
         // what the first match becomes ($1 etc. expanded for
@@ -401,6 +460,7 @@ GlassWindow {
         editor.selectAndShow(at, at)
         win.findNext(false) }
     function replaceAll() {
+        if (win.findAllTabs) { win.replaceAllTabs(); return }
         if (!findField.text) { win.findStatus = qsTr("Type something to find"); return }
         var err = Doc.findError(findField.text, win.useRegex)
         if (err) { win.findStatus = qsTr("bad pattern: %1").arg(err)
@@ -611,6 +671,10 @@ GlassWindow {
         win.snapshotRecovery() }
     function openStats() {
         win.statsData = Doc.textStats(editor.text)
+        win.hashData = Doc.hashText(
+            editor.selectionEnd > editor.selectionStart
+                ? editor.selectedText : editor.text)
+        win.topWords = Doc.wordFrequency(editor.text, 5)
         win.selStatsData = editor.selectionEnd > editor.selectionStart
             ? Doc.textStats(editor.selectedText) : null
         statsSheet.open() }
@@ -622,6 +686,194 @@ GlassWindow {
     function wordCount() {
         var t = editor.text.trim()
         return t ? t.split(/\s+/).length : 0 }
+
+    // ---- Depth batch tools -------------------------------------
+    // One apply path for src/depth.h ops, same contract as
+    // applyTransform: one forced snapshot, one Undo, no
+    // phantom step when unchanged, errors named in status.
+    function applyDepth(op, doneLabel, arg) {
+        if (!win.doc) return
+        var r = Doc.depthOp(editor.text, editor.selectionStart,
+                            editor.selectionEnd, op, arg || 0)
+        if (!r.ok) {
+            win.setStatus(win.current, r.error)
+            return }
+        if (!r.changed) {
+            win.setStatus(win.current,
+                          qsTr("already in that form — nothing changed"))
+            return }
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var applied = Doc.replaceRange(editor.textDocument,
+                                       r.rangeStart, r.rangeEnd,
+                                       r.replacement)
+        if (!applied.ok) {
+            win.setStatus(win.current,
+                qsTr("could not apply: %1").arg(applied.error))
+            return }
+        editor.selectAndShow(r.selectionStart, r.selectionEnd)
+        win.setStatus(win.current,
+            qsTr("%1 — undo to revert").arg(doneLabel)) }
+    function currentLine() {
+        return editor.text.substring(0, editor.cursorPosition)
+                   .split("\n").length }
+    function toggleBookmark() {
+        if (!win.doc) return
+        var line = win.currentLine()
+        var marks = Doc.bookmarkToggle(win.doc.bookmarks || [], line)
+        var copy = win.docs.slice()
+        copy[win.current] = Object.assign({}, copy[win.current],
+                                          { bookmarks: marks })
+        win.docs = copy
+        win.setStatus(win.current, marks.indexOf(line) >= 0
+            ? qsTr("bookmarked line %1").arg(line)
+            : qsTr("bookmark removed from line %1").arg(line)) }
+    function gotoBookmark(backwards) {
+        if (!win.doc) return
+        var total = editor.text.split("\n").length
+        var marks = Doc.bookmarkPrune(win.doc.bookmarks || [], total)
+        var line = Doc.bookmarkNext(marks, win.currentLine(), backwards)
+        if (line < 0) {
+            win.setStatus(win.current,
+                qsTr("no bookmarks — Ctrl+F2 adds one"))
+            return }
+        var r = Doc.goToLineTarget(editor.text, String(line),
+                                   editor.cursorPosition)
+        editor.selectAndShow(r.lineStart, r.lineEnd)
+        win.setStatus(win.current,
+                      qsTr("bookmark at line %1").arg(line)) }
+    function countAllTabs() {
+        win.stash()
+        var count = 0, tabs = 0
+        for (var i = 0; i < win.docs.length; i++) {
+            var n = Doc.countInText(win.docs[i].text, findField.text,
+                                    win.matchCase, win.useRegex,
+                                    win.wholeWord)
+            if (n > 0) tabs++
+            count += n }
+        return { count: count, tabs: tabs } }
+    function replaceAllTabs() {
+        if (!findField.text) {
+            win.findStatus = qsTr("Type something to find"); return }
+        var err = Doc.findError(findField.text, win.useRegex)
+        if (err) { win.findStatus = qsTr("bad pattern: %1").arg(err)
+                   return }
+        win.stash()
+        var total = 0, tabs = 0, copy = win.docs.slice()
+        for (var i = 0; i < copy.length; i++) {
+            if (i === win.current) {
+                Doc.historyRecord(copy[i].id, editor.text,
+                                  editor.cursorPosition, true)
+                var r = Doc.replaceAllEx(editor.textDocument,
+                    findField.text, replaceField.text, win.matchCase,
+                    win.useRegex, win.wholeWord, 0, -1)
+                if (r.ok && r.count > 0) {
+                    total += r.count; tabs++
+                    copy[i] = Object.assign({}, copy[i],
+                                            { text: editor.text,
+                                              dirty: editor.text
+                                                  !== copy[i].savedText
+                                                  || copy[i].formatDirty }) }
+            } else {
+                var rr = Doc.replaceInText(copy[i].text, findField.text,
+                    replaceField.text, win.matchCase, win.useRegex,
+                    win.wholeWord)
+                if (rr.ok && rr.count > 0) {
+                    // Forced snapshot per tab: each tab's
+                    // Replace All is its own single Undo.
+                    Doc.historyRecord(copy[i].id, copy[i].text,
+                                      copy[i].cursor || 0, true)
+                    total += rr.count; tabs++
+                    copy[i] = Object.assign({}, copy[i],
+                        { text: rr.text,
+                          dirty: rr.text !== copy[i].savedText
+                              || copy[i].formatDirty }) } } }
+        win.docs = copy
+        win.historyRev++
+        win.snapshotRecovery()
+        win.findStatus = total === 0 ? qsTr("Not found")
+            : qsTr("replaced %1 in %2 tabs — undo per tab")
+                  .arg(total).arg(tabs) }
+    function openSpell() {
+        win.spellData = Doc.spellCheck(editor.text)
+        spellSheet.open() }
+    function openDiff() {
+        if (!win.doc) return
+        win.diffData = Doc.diffAgainstDisk(pathField.text, editor.text)
+        diffSheet.open() }
+    function hashSelection() {
+        var scope = editor.selectionEnd > editor.selectionStart
+            ? editor.selectedText : editor.text
+        var h = Doc.hashText(scope)
+        Doc.copyText(h.sha256)
+        win.setStatus(win.current,
+            qsTr("SHA-256 %1… copied").arg(h.sha256.substring(0, 16))) }
+    function exportPdfUrl(url) {
+        var path = Doc.localPathFromUrl(String(url))
+        if (!path || !win.doc) return
+        var lower = win.doc.path.toLowerCase()
+        var markdown = lower.slice(-3) === ".md"
+            || lower.slice(-9) === ".markdown"
+        var r = Doc.exportPdf(path, editor.text,
+                              win.baseName(win.doc.path), markdown)
+        win.setStatus(win.current, r.ok
+            ? qsTr("exported PDF to %1").arg(win.baseName(path))
+            : qsTr("could not export PDF: %1").arg(r.error)) }
+    // Autosave only ever writes tabs whose file already exists
+    // on disk, at their own path — never a typed-but-unsaved
+    // path, never a brand-new untitled document.
+    function autosave() {
+        win.stash()
+        var saved = 0, copy = win.docs.slice()
+        for (var i = 0; i < copy.length; i++) {
+            if (!copy[i].dirty || !Doc.fileExists(copy[i].path))
+                continue
+            if (copy[i].formatDirty) {
+                var parts = String(copy[i].format).split(" · ")
+                if (parts.length === 2)
+                    Doc.setFileFormat(copy[i].path, parts[0], parts[1]) }
+            var r = Doc.saveFile(copy[i].path, copy[i].text)
+            if (r.ok) {
+                saved++
+                copy[i] = Object.assign({}, copy[i],
+                    { savedText: copy[i].text, dirty: false,
+                      formatDirty: false, format: r.format,
+                      savedFormat: r.format,
+                      status: qsTr("autosaved %1").arg(
+                          Qt.formatTime(new Date(), "HH:mm")) }) } }
+        if (saved > 0) {
+            win.docs = copy
+            win.snapshotRecovery() } }
+    function saveSession() {
+        if (!win.restoreSession) return
+        win.stash()
+        var tabs = []
+        for (var i = 0; i < win.docs.length; i++)
+            if (Doc.fileExists(win.docs[i].path))
+                tabs.push({ path: win.docs[i].path,
+                            cursor: win.docs[i].cursor || 0,
+                            current: i === win.current })
+        var json = JSON.stringify(tabs)
+        if (json === win.sessionJson) return
+        win.sessionJson = json
+        Doc.writeSession(tabs) }
+    function restoreSessionTabs() {
+        if (!win.restoreSession) return false
+        var entries = Doc.readSession()
+        var opened = 0, currentIdx = 0
+        for (var i = 0; i < entries.length; i++) {
+            if (!Doc.fileExists(entries[i].path)) continue
+            var r = Doc.loadFile(entries[i].path)
+            if (!r.ok) continue
+            win.newTab(r.path, r.text, r.format, r.text,
+                       qsTr("restored from last session"),
+                       { cursor: entries[i].cursor })
+            if (entries[i].current) currentIdx = opened
+            opened++ }
+        if (opened === 0) return false
+        win.current = currentIdx
+        win.syncEditor()
+        return true }
     function setFontSize(n) {
         win.fontSize = Math.max(11, Math.min(20, n))
         Doc.setSetting("fontSize", String(win.fontSize)) }
@@ -870,6 +1122,24 @@ GlassWindow {
                                             outItem.modelData.pos,
                                             outItem.modelData.pos) } } } }
                         Column { width: parent.width; spacing: Theme.sectionHeaderGap
+                                 visible: win.doc
+                                     && (win.doc.bookmarks || []).length > 0
+                            SectionHeader { text: qsTr("Bookmarks") }
+                            Repeater { model: win.doc
+                                           ? (win.doc.bookmarks || []) : []
+                                delegate: SidebarItem {
+                                    required property var modelData
+                                    width: sideCol.width
+                                    label: qsTr("Line %1").arg(modelData)
+                                    icon: "list"
+                                    onClicked: {
+                                        var r = Doc.goToLineTarget(
+                                            editor.text,
+                                            String(modelData),
+                                            editor.cursorPosition)
+                                        editor.selectAndShow(
+                                            r.lineStart, r.lineEnd) } } } }
+                        Column { width: parent.width; spacing: Theme.sectionHeaderGap
                                  visible: win.recentsList.length > 0
                             Item { width: parent.width; height: 18
                                 SectionHeader { text: qsTr("Recent")
@@ -1049,13 +1319,18 @@ GlassWindow {
                             onClicked: win.openDialogFor() }
                         GlassIconButton { icon: "save"; label: qsTr("Save")
                             onClicked: win.saveCurrent() } } }
-                TextAreaLike { id: editor; width: parent.width
+                Row { width: parent.width; height: parent.height - 72
+                      spacing: 8
+                TextAreaLike { id: editor
+                               width: win.previewOpen
+                                   ? (parent.width - 8) / 2
+                                   : parent.width
                                // Crossfade on tab switch (see switchTo).
                                NumberAnimation { id: editorFade
                                    target: editor; property: "opacity"
                                    to: 1; duration: Theme.fadeMs
                                    easing.type: Easing.OutCubic }
-                               height: parent.height - 72
+                               height: parent.height
                                mono: win.mono; wrap: win.wrap
                                fontSize: win.fontSize
                                onTextEdited: if (!win.syncing && win.doc) {
@@ -1074,6 +1349,29 @@ GlassWindow {
                                        outdent ? qsTr("outdented")
                                                : qsTr("indented"),
                                        qsTr("nothing to outdent")) } }
+                Rectangle { visible: win.previewOpen
+                            width: (parent.width - 8) / 2
+                            height: parent.height
+                            radius: Theme.radiusCard
+                            color: Theme.contentGlass
+                            border.width: 1
+                            border.color: Theme.separator
+                            clip: true
+                    Flickable { anchors.fill: parent; clip: true
+                                contentWidth: width
+                                contentHeight: previewText.implicitHeight
+                                               + 56
+                        Text { id: previewText
+                               x: 28; y: 28
+                               width: parent.width - 56
+                               textFormat: Text.MarkdownText
+                               text: editor.text
+                               wrapMode: Text.Wrap
+                               color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: win.fontSize
+                               onLinkActivated: function(link) {
+                                   Qt.openUrlExternally(link) } } } } }
                 Row { width: parent.width; height: 20; spacing: 16
                     Text { id: countsText; color: Theme.muted; font.family: Theme.font
                            elide: Text.ElideRight
@@ -1237,6 +1535,13 @@ GlassWindow {
                                         "select text first, then Sel")
                                     return }
                                 win.refreshFindStatus() } }
+                        FindToggle { label: qsTr("Tabs")
+                                     accessibleName: qsTr("Find in all tabs")
+                                     checked: win.findAllTabs
+                            onToggled: { win.findAllTabs = !win.findAllTabs
+                                         if (win.findAllTabs)
+                                             win.findInSelection = false
+                                         win.refreshFindStatus() } }
                         GlassIconButton { icon: "x"; label: qsTr("Close find")
                             onClicked: win.findOpen = false } } } }
 
@@ -1373,13 +1678,24 @@ GlassWindow {
                                     p.y - encodingMenu.menuHeight - 6) } }
                         GlassIconButton { icon: "note"
                                           label: qsTr("Statistics")
-                            onClicked: win.openStats() } }
+                            onClicked: win.openStats() }
+                        GlassIconButton { icon: "file"
+                                          label: qsTr("Markdown preview")
+                                          selected: win.previewOpen
+                            onClicked: win.previewOpen = !win.previewOpen }
+                        GlassIconButton { id: toolsButton; icon: "gear"
+                                          label: qsTr("Tools")
+                            onClicked: {
+                                var p = toolsButton.mapToItem(null, 0, 0)
+                                toolsMenu.openAt(p.x,
+                                    p.y - toolsMenu.menuHeight - 6) } } }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
                         GlassIconButton { icon: "minus"; label: qsTr("Smaller text")
                             onClicked: win.setFontSize(win.fontSize - 1) }
                         GlassIconButton { icon: "plus"; label: qsTr("Larger text")
                             onClicked: win.setFontSize(win.fontSize + 1) } }
-                    Text { text: win.fontSize + " px"; color: Theme.muted
+                    Text { visible: mainArea.width >= 640
+                           text: win.fontSize + " px"; color: Theme.muted
                            font.family: Theme.monoFont
                            font.pixelSize: Theme.callout
                            anchors.verticalCenter: parent.verticalCenter } } }
@@ -1437,6 +1753,17 @@ GlassWindow {
                               editor.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+,"
                onActivated: prefsSheet.open() }
+    Shortcut { sequence: "Ctrl+F2"; onActivated: win.toggleBookmark() }
+    Shortcut { sequence: "F2"; onActivated: win.gotoBookmark(false) }
+    Shortcut { sequence: "Shift+F2"; onActivated: win.gotoBookmark(true) }
+    Shortcut { sequence: "Ctrl+Shift+M"
+               onActivated: win.previewOpen = !win.previewOpen }
+    Shortcut { sequence: "Alt+="
+               onActivated: win.applyDepth("increment",
+                   qsTr("incremented number"), 1) }
+    Shortcut { sequence: "Alt+-"
+               onActivated: win.applyDepth("decrement",
+                   qsTr("decremented number"), 1) }
 
     // Platform file dialogs (portal chooser where the session
     // provides one; Qt's own dialog otherwise — never a typed
@@ -1447,6 +1774,11 @@ GlassWindow {
                  fileMode: FileDialog.OpenFiles
                  nameFilters: Doc.dialogNameFilters()
         onAccepted: win.openUrls(selectedFiles) }
+    FileDialog { id: pdfDialog; title: qsTr("Export as PDF")
+                 fileMode: FileDialog.SaveFile
+                 defaultSuffix: "pdf"
+                 nameFilters: [qsTr("PDF (*.pdf)")]
+        onAccepted: win.exportPdfUrl(selectedFile) }
     FileDialog { id: saveDialog; title: qsTr("Save As")
                  fileMode: FileDialog.SaveFile
                  defaultSuffix: "txt"
@@ -1478,9 +1810,28 @@ GlassWindow {
             { label: editor.selectionStart !== editor.selectionEnd
                   ? qsTr("Sort Selected Lines Descending")
                   : qsTr("Sort All Lines Descending"),
-              id: "desc", shortcut: "Ctrl+Shift+D" } ]
-        onTriggered: (index, id) => (id === "asc" || id === "desc")
-            ? win.sortLines(id === "desc") : win.moveLines(id) }
+              id: "desc", shortcut: "Ctrl+Shift+D" },
+            { label: qsTr("Sort and Remove Duplicates"),
+              id: "sort-unique" },
+            { label: qsTr("Sort by Line Length"), id: "sort-length" },
+            { separator: true },
+            { label: qsTr("Toggle Bookmark"), id: "bookmark",
+              shortcut: "Ctrl+F2" },
+            { label: qsTr("Next Bookmark"), id: "bookmark-next",
+              shortcut: "F2" },
+            { label: qsTr("Previous Bookmark"), id: "bookmark-prev",
+              shortcut: "Shift+F2" } ]
+        onTriggered: function(index, id) {
+            if (id === "asc" || id === "desc")
+                win.sortLines(id === "desc")
+            else if (id === "sort-unique" || id === "sort-length")
+                win.applyDepth(id, id === "sort-unique"
+                    ? qsTr("sorted, duplicates removed")
+                    : qsTr("sorted by line length"), 0)
+            else if (id === "bookmark") win.toggleBookmark()
+            else if (id === "bookmark-next") win.gotoBookmark(false)
+            else if (id === "bookmark-prev") win.gotoBookmark(true)
+            else win.moveLines(id) } }
 
     // Transform menu: case (selection, else word at cursor),
     // join, duplicate selection, delete/select line, insert
@@ -1507,9 +1858,22 @@ GlassWindow {
             { label: qsTr("Select Line"), id: "select-line",
               shortcut: "Ctrl+L" },
             { separator: true },
+            { label: qsTr("Increment Number"), id: "increment",
+              shortcut: "Alt+=" },
+            { label: qsTr("Decrement Number"), id: "decrement",
+              shortcut: "Alt+-" },
+            { label: qsTr("Reverse Selection"), id: "reverse-selection" },
+            { separator: true },
             { label: qsTr("Insert Date & Time"), id: "datetime" } ]
         onTriggered: function(index, id) {
-            if (id === "duplicate") win.duplicateSelection()
+            if (id === "increment" || id === "decrement"
+                    || id === "reverse-selection")
+                win.applyDepth(id, { "increment":
+                        qsTr("incremented number"),
+                    "decrement": qsTr("decremented number"),
+                    "reverse-selection":
+                        qsTr("reversed selection") }[id], 1)
+            else if (id === "duplicate") win.duplicateSelection()
             else if (id === "select-line") win.selectLine()
             else if (id === "datetime") win.insertDateTime()
             else win.applyTransform(id,
@@ -1543,8 +1907,22 @@ GlassWindow {
             { separator: true },
             { label: qsTr("Indent"), id: "indent", shortcut: "Ctrl+]" },
             { label: qsTr("Outdent"), id: "outdent", shortcut: "Ctrl+[" },
-            { label: qsTr("Ensure Final Newline"), id: "final-newline" } ]
+            { label: qsTr("Ensure Final Newline"), id: "final-newline" },
+            { separator: true },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Wrap Selected Lines at 72")
+                  : qsTr("Wrap Paragraph at 72"),
+              id: "wrap-paragraph" },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Unwrap Selected Lines")
+                  : qsTr("Unwrap Paragraph"),
+              id: "unwrap-paragraph" } ]
         onTriggered: function(index, id) {
+            if (id === "wrap-paragraph" || id === "unwrap-paragraph") {
+                win.applyDepth(id, id === "wrap-paragraph"
+                    ? qsTr("wrapped at 72 columns")
+                    : qsTr("unwrapped"), 72)
+                return }
             win.applyTransform(id,
                 { "trim-trailing": qsTr("trimmed trailing whitespace"),
                   "tabs-to-spaces": qsTr("converted tabs to spaces"),
@@ -1558,6 +1936,51 @@ GlassWindow {
                   "final-newline": qsTr("added final newline") }[id]
                     || qsTr("cleaned up"),
                 qsTr("already clean — nothing changed")) } }
+
+    // Tools menu: format/validate, codecs, hash, spell, diff,
+    // preview, PDF. Scope is selection else whole document.
+    GlassContextMenu { id: toolsMenu
+        model: [
+            { label: qsTr("Format JSON"), id: "json-format" },
+            { label: qsTr("Minify JSON"), id: "json-minify" },
+            { label: qsTr("Format XML"), id: "xml-format" },
+            { separator: true },
+            { label: qsTr("Base64 Encode"), id: "base64-encode" },
+            { label: qsTr("Base64 Decode"), id: "base64-decode" },
+            { label: qsTr("URL Encode"), id: "url-encode" },
+            { label: qsTr("URL Decode"), id: "url-decode" },
+            { separator: true },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Copy SHA-256 of Selection")
+                  : qsTr("Copy SHA-256 of Document"),
+              id: "hash" },
+            { label: qsTr("Check Spelling…"), id: "spell" },
+            { label: qsTr("Compare with File on Disk…"), id: "diff" },
+            { separator: true },
+            { label: win.previewOpen ? qsTr("Hide Markdown Preview")
+                                     : qsTr("Show Markdown Preview"),
+              id: "preview", shortcut: "Ctrl+Shift+M" },
+            { label: qsTr("Export as PDF…"), id: "pdf" } ]
+        onTriggered: function(index, id) {
+            if (id === "hash") win.hashSelection()
+            else if (id === "spell") win.openSpell()
+            else if (id === "diff") win.openDiff()
+            else if (id === "preview")
+                win.previewOpen = !win.previewOpen
+            else if (id === "pdf") {
+                var seed = Doc.dialogSeed(win.doc ? win.doc.path : "")
+                if (seed.folderUrl)
+                    pdfDialog.currentFolder = seed.folderUrl
+                pdfDialog.open() }
+            else win.applyDepth(id,
+                { "json-format": qsTr("formatted JSON"),
+                  "json-minify": qsTr("minified JSON"),
+                  "xml-format": qsTr("formatted XML"),
+                  "base64-encode": qsTr("Base64 encoded"),
+                  "base64-decode": qsTr("Base64 decoded"),
+                  "url-encode": qsTr("URL encoded"),
+                  "url-decode": qsTr("URL decoded") }[id]
+                    || qsTr("applied"), 0) } }
 
     // Encoding / line-ending conversion: checked rows are the
     // format the next save will write; picking another marks
@@ -1596,7 +2019,7 @@ GlassWindow {
     // Settings); every control writes the same saved settings the
     // format capsule uses, so the two never disagree.
     GlassSheet { id: prefsSheet; title: qsTr("Preferences")
-                 sheetWidth: 480; sheetHeight: 452
+                 sheetWidth: 480; sheetHeight: 580
         Column { anchors.fill: parent; spacing: 16
             GroupedSection { width: parent.width
                 SettingsRow { label: qsTr("Wrap lines")
@@ -1619,6 +2042,26 @@ GlassWindow {
                                            v ? "1" : "0")
                             if (v) win.snapshotRecovery()
                             else Doc.clearRecovery() } } }
+                SettingsRow { label: qsTr("Restore tabs on launch")
+                    GlassToggle { on: win.restoreSession
+                        onToggled: function(v) {
+                            win.restoreSession = v
+                            Doc.setSetting("restoreSession",
+                                           v ? "1" : "0")
+                            if (v) win.saveSession()
+                            else Doc.clearSession() } } }
+                SettingsRow { label: qsTr("Autosave"); last: true
+                    GlassSegmented { equalWidths: false
+                                     label: qsTr("Autosave")
+                                     options: [
+                                         { label: qsTr("Off"), value: "0" },
+                                         { label: "30s", value: "30" },
+                                         { label: "1m", value: "60" },
+                                         { label: "5m", value: "300" } ]
+                                     value: String(win.autosaveSec)
+                        onChanged: function(v) {
+                            win.autosaveSec = parseInt(v)
+                            Doc.setSetting("autosaveSec", v) } } }
                 SettingsRow { label: qsTr("Tab width"); last: true
                     GlassSegmented { equalWidths: false
                                      label: qsTr("Tab width")
@@ -1651,7 +2094,7 @@ GlassWindow {
     // (src/transform.h), plus the selection when there is one.
     GlassSheet { id: statsSheet; title: qsTr("Statistics")
                  sheetWidth: 440
-                 sheetHeight: win.selStatsData ? 520 : 430
+                 sheetHeight: win.selStatsData ? 610 : 520
         Column { anchors.fill: parent; spacing: 16
             GroupedSection { width: parent.width
                 SettingsRow { label: qsTr("Words")
@@ -1709,6 +2152,25 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.monoFont
                            font.pixelSize: Theme.callout
                            anchors.verticalCenter: parent.verticalCenter } } }
+            Text { visible: win.topWords.length > 0
+                   width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: qsTr("Most used: %1").arg(
+                       win.topWords.map(function(w) {
+                           return w.word + " (" + w.count + ")"
+                       }).join(", ")) }
+            Row { width: parent.width; spacing: 8
+                Text { width: parent.width - 92; elide: Text.ElideMiddle
+                       color: Theme.muted; font.family: Theme.monoFont
+                       font.pixelSize: Theme.callout
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: win.hashData
+                           ? "SHA-256 " + win.hashData.sha256 : "" }
+                GlassButton { label: qsTr("Copy")
+                              anchors.verticalCenter: parent.verticalCenter
+                    onClicked: if (win.hashData)
+                                   Doc.copyText(win.hashData.sha256) } }
             Text { visible: win.selStatsData !== null
                    width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
@@ -1722,6 +2184,84 @@ GlassWindow {
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: statsSheet.close() } } } }
+    // Spell check sheet: misspellings from hunspell/aspell when
+    // installed (honest absence otherwise); click jumps to the
+    // first occurrence.
+    GlassSheet { id: spellSheet; title: qsTr("Spelling")
+                 sheetWidth: 440; sheetHeight: 480
+        Column { anchors.fill: parent; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: !win.spellData ? ""
+                       : !win.spellData.available
+                           ? win.spellData.error
+                           : win.spellData.words.length === 0
+                               ? qsTr("No misspellings found (%1).")
+                                     .arg(win.spellData.checker)
+                               : qsTr("%1 possibly misspelled (%2)%3 — click to jump")
+                                     .arg(win.spellData.words.length)
+                                     .arg(win.spellData.checker)
+                                     .arg(win.spellData.truncated
+                                         ? qsTr(", first 200k characters")
+                                         : "") }
+            Flickable { width: parent.width; height: 330; clip: true
+                        contentWidth: width
+                        contentHeight: spellCol.implicitHeight
+                Column { id: spellCol; width: parent.width; spacing: 2
+                    Repeater { model: win.spellData
+                                          ? win.spellData.words : []
+                        delegate: Item {
+                            required property var modelData
+                            width: spellCol.width; height: 28
+                            Text { anchors.left: parent.left
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: modelData.word
+                                       + (modelData.count > 1
+                                           ? "  ×" + modelData.count : "")
+                                   color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            MouseArea { anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    spellSheet.close()
+                                    editor.selectAndShow(
+                                        modelData.offset,
+                                        modelData.offset
+                                            + modelData.word.length) } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData.word
+                            Accessible.focusable: true } } } }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Done"); primary: true
+                              onClicked: spellSheet.close() } } } }
+    // Diff sheet: editor vs the file on disk (unified, context 3).
+    GlassSheet { id: diffSheet; title: qsTr("Compare with Disk")
+                 sheetWidth: 640; sheetHeight: 560
+        Column { anchors.fill: parent; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: !win.diffData ? ""
+                       : !win.diffData.ok ? win.diffData.error
+                       : win.diffData.identical
+                           ? qsTr("Identical to the file on disk.")
+                           : qsTr("%1 lines added, %2 removed vs disk")
+                                 .arg(win.diffData.added)
+                                 .arg(win.diffData.removed) }
+            Flickable { width: parent.width; height: 420; clip: true
+                        contentWidth: Math.max(width,
+                                               diffText.implicitWidth)
+                        contentHeight: diffText.implicitHeight
+                Text { id: diffText
+                       text: win.diffData && win.diffData.ok
+                           ? win.diffData.text : ""
+                       color: Theme.text; font.family: Theme.monoFont
+                       font.pixelSize: Theme.callout } }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Done"); primary: true
+                              onClicked: diffSheet.close() } } } }
     Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
 }

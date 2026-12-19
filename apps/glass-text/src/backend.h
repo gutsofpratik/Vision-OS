@@ -6,6 +6,7 @@
 #include "linesort.h"
 #include "recovery.h"
 #include "transform.h"
+#include "depth.h"
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -200,6 +201,64 @@ public:
     Q_INVOKABLE QVariantList readRecovery() const;
     Q_INVOKABLE void clearRecovery();
     Q_INVOKABLE void clearRecents();
+    // Depth batch (src/depth.h): JSON/XML format+validate,
+    // Base64/URL codecs, number increment/decrement (arg =
+    // step), paragraph wrap (arg = width) / unwrap, sort
+    // unique / by length, reverse selection. Same result
+    // shape as transformText plus ok/error; an invalid input
+    // changes nothing and says why.
+    Q_INVOKABLE QVariant depthOp(const QString& text,
+                                 int selectionStart,
+                                 int selectionEnd,
+                                 const QString& op, int arg) const;
+    // Symbol outline (headings + code definitions, fence-aware):
+    // [{level,title,kind,pos,line}].
+    Q_INVOKABLE QVariantList outlineItems(const QString& text) const;
+    // Bookmarks are per-tab 1-based line lists owned by QML;
+    // toggle/next/prune are pure backend math.
+    Q_INVOKABLE QVariantList bookmarkToggle(const QVariantList& marks,
+                                            int line) const;
+    Q_INVOKABLE int bookmarkNext(const QVariantList& marks, int line,
+                                 bool backwards) const;
+    Q_INVOKABLE QVariantList bookmarkPrune(const QVariantList& marks,
+                                           int totalLines) const;
+    // Find/replace on a plain string (the non-current tabs in
+    // Replace in All Tabs) through the same match engine as
+    // the document forms. replaceInText returns
+    // {ok,count,error,text}.
+    Q_INVOKABLE int countInText(const QString& text,
+                                const QString& needle, bool matchCase,
+                                bool useRegex, bool wholeWord) const;
+    Q_INVOKABLE QVariant replaceInText(const QString& text,
+                                       const QString& needle,
+                                       const QString& replacement,
+                                       bool matchCase, bool useRegex,
+                                       bool wholeWord) const;
+    // Hash of selection/document: {sha256, md5, characters}.
+    Q_INVOKABLE QVariant hashText(const QString& text) const;
+    Q_INVOKABLE void copyText(const QString& text) const;
+    // Top words for the Statistics sheet: [{word,count}].
+    Q_INVOKABLE QVariantList wordFrequency(const QString& text,
+                                           int limit) const;
+    // Unified diff of the editor text against the file on
+    // disk: {ok,error,identical,added,removed,text}.
+    Q_INVOKABLE QVariant diffAgainstDisk(const QString& path,
+                                         const QString& text) const;
+    Q_INVOKABLE bool fileExists(const QString& path) const;
+    // Spell check via hunspell/aspell when installed; honest
+    // {available:false,error} when neither is. Words are
+    // unique with first-occurrence offsets for click-to-jump.
+    Q_INVOKABLE QVariant spellCheck(const QString& text) const;
+    // Export to PDF (QPdfWriter; markdown renders formatted).
+    Q_INVOKABLE QVariant exportPdf(const QString& path,
+                                   const QString& text,
+                                   const QString& title,
+                                   bool markdown) const;
+    // Session restore: open tab paths + cursors + current tab
+    // (AppData/session.json; dirty content stays recovery's job).
+    Q_INVOKABLE void writeSession(const QVariantList& tabs);
+    Q_INVOKABLE QVariantList readSession() const;
+    Q_INVOKABLE void clearSession();
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();

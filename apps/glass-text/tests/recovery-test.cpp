@@ -61,6 +61,27 @@ int main(int argc, char** argv) {
                      .toString() == in.at(0).path,
           "variant list conversion");
 
+    // Format-only conversion: text untouched, format differs
+    // from disk — must survive encode/decode (the old gap).
+    const QList<Entry> fmtOnly = {
+        {QStringLiteral("/home/u/a.txt"), QStringLiteral("same"),
+         QStringLiteral("same"), QStringLiteral("UTF-16LE · CRLF"),
+         QStringLiteral("UTF-8 · LF")},
+        {QStringLiteral("/home/u/b.txt"), QStringLiteral("same"),
+         QStringLiteral("same"), QStringLiteral("UTF-8 · LF"),
+         QStringLiteral("UTF-8 · LF")}, // truly clean: dropped
+    };
+    const QList<Entry> fmtOut = decode(encode(fmtOnly));
+    check(fmtOut.size() == 1
+              && fmtOut.at(0).format == QStringLiteral("UTF-16LE · CRLF")
+              && fmtOut.at(0).savedFormat == QStringLiteral("UTF-8 · LF"),
+          "format-only conversion is recovered");
+    check(decode(QByteArray(
+              "[{\"path\":\"/a\",\"text\":\"same\","
+              "\"savedText\":\"same\",\"format\":\"UTF-8 · CRLF\","
+              "\"savedFormat\":\"UTF-8 · LF\"}]")).size() == 1,
+          "format-only entry in file survives decode");
+
     std::printf("recovery-test: %d/%d PASS\n",
                 checks - failures, checks);
     return failures ? 1 : 0;
