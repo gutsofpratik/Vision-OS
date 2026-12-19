@@ -1,7 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Install Vision
-Exec=pkexec glass-installer
+# Live-only guard: if the installed system inherits this file,
+# the installer must not pop on every login post-install.
+Exec=sh -c 'grep -q archisolabel /proc/cmdline && exec pkexec glass-installer'
 Icon=org.glassos.Installer
 Terminal=false
 X-GNOME-Autostart-enabled=true
