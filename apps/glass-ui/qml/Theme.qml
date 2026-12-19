@@ -38,7 +38,27 @@ QtObject {
         : Qt.rgba(dark ? 0.09 : 0.97, dark ? 0.10 : 0.97, dark ? 0.13 : 0.99, Math.min(0.92, bodyAlpha + 0.10))
     readonly property color capsule: dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.62)
     readonly property color capsuleHover: dark ? Qt.rgba(1,1,1,0.20) : Qt.rgba(1,1,1,0.75)
-    readonly property color specular: dark ? Qt.rgba(1,1,1,0.38) : Qt.rgba(1,1,1,0.85)
+    // Liquid Glass edges, mirroring shell Theme tokens: top rim
+    // catches light, bottom rim shades, 1px inner glow ring.
+    // Reduce Transparency flattens all of them (opaque panel).
+    readonly property color specular: reduceTransparency
+        ? "transparent"
+        : dark ? Qt.rgba(1,1,1,0.38) : Qt.rgba(1,1,1,0.85)
+    readonly property color rimTop: reduceTransparency
+        ? "transparent"
+        : dark ? Qt.rgba(1,1,1,0.30) : Qt.rgba(1,1,1,0.55)
+    readonly property color rimBottom: reduceTransparency
+        ? "transparent"
+        : dark ? Qt.rgba(0,0,0,0.32) : Qt.rgba(0,0,0,0.10)
+    readonly property color innerGlow: reduceTransparency
+        ? "transparent"
+        : dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.35)
+    readonly property color glassSheenTop: reduceTransparency
+        ? "transparent"
+        : dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(1,1,1,0.22)
+    readonly property color glassShadeBottom: reduceTransparency
+        ? "transparent"
+        : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
     readonly property color separator: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10)
     readonly property color grouped: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(1,1,1,0.66)
     readonly property color content: dark ? "#1e1e21" : "#ffffff"
