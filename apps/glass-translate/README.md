@@ -3,7 +3,7 @@
 macOS-first: unified toolbar + traffic lights, 13px chrome density,
 glass chrome via `glass-ui`, original icon (owned by icon team).
 
-- **Offline dictionary**: 422 hand-authored entries (words + phrases)
+- **Offline dictionary**: 594 hand-authored entries (words + phrases)
   across English / Hindi / Marathi. Longest-phrase matching first
   ("good morning", "how are you", "i do not understand"), then word by
   word. This is dictionary lookup, **not** sentence machine translation —
@@ -289,3 +289,57 @@ PASS 172/172 here; qmllint parses (HEAD failed with a syntax
 error from the deleted pane) with only the unresolved-module
 warning class present when GlassUI is not built locally.
 Live window/keyboard traversal in a real session still owed.
+
+Depth batch 2 (Dec 19, 2026): dictionary 422 → 594 entries
+(school/office, health, travel, food, home, digital, nature,
+work, verbs, adjectives, everyday phrases; rupee/dollar/euro/
+pound/percent/kilogram/kilometre/litre) and four new phrasebook
+categories (School/Health/Shopping/Digital, nine total, every
+phrase harness-checked en→hi and en→mr). Romanised spelling
+variants resolve (dhanyavad, shukriya, namaskar, kripya).
+**My glossary**: personal entries (add/edit/delete/clear,
+persisted, max 500) override the bundled dictionary in
+translation, suggestions and dictionary search, flagged
+"my glossary"; TSV/CSV/"english = hindi" import and TSV export
+through file dialogs. **Import text** from a plain-text file
+(256 KiB cap, binary refused, failures named, typed text kept
+on failure) and **export history/favourites/glossary** to a
+chosen file. **Clipboard watch** (off by default, persisted):
+text copied in other apps loads as the source; Translate's own
+copies never retrigger it. **Flashcards**: Leitner spaced
+repetition over favourites (boxes 0–5, due-first queue,
+known promotes 1/3/7/14/30 days, unknown returns in 10
+minutes, progress persisted and pruned with favourites).
+Spoken forms extended: lakh/crore compounds, exact English
+compounds (twenty-five, two hundred fifty — Hindi/Marathi
+21–99 stay unknown, irregular), ordinals 1–10 with suffix
+validation (1st/3rd, "2st" refused), decimals (three point
+five / तीन दशमलव पाँच), fractions (half/quarter/three
+quarters/thirds), clock times (5:30 → पाँच बजकर तीस मिनट,
+am/pm stored words), dates (19/12/2026 and ISO, month name
+from the dictionary), money (₹500), percents and attached
+units (5kg, 10km, 37°c) — all composing only from stored
+forms and refusing the rest. Detection v2: English/Hindi/
+Marathi stopword scoring, confidence percentage, margin and
+per-language candidates; ties still guess nothing and the chip
+shows the confidence. Stored IPA for 57 common English
+headwords, stored example sentences for 20 headwords (tap to
+translate), and same-gloss alternatives (hello/hi) in the
+word breakdown and dictionary search — none generated.
+Shortcuts: Ctrl+Shift+V paste, Ctrl+1/2/3 source language,
+Alt+1/2/3 target, Ctrl+Shift+H history, Ctrl+Shift+K
+flashcards, Ctrl+Shift+G glossary, Ctrl+Shift+I import text,
+Ctrl+E export favourites; matching File/Edit/View menu entries;
+coverage pill and detection/flashcard/glossary controls carry
+Accessible names/descriptions. Still missing: sentence MT,
+live camera capture; detection is a dictionary heuristic, not
+a language model; Hindi/Marathi number forms stop where the
+table does; IPA/examples cover listed headwords only.
+Harness: tests/run-translate-test.sh now 213 checks (41 new:
+dictionary/variants, glossary precedence/validation/
+suggest/search/import-export/remove, lakh-crore/English
+compounds, ordinal/decimal/fraction/time/date/unit/money
+spoken forms and refusals, detection confidence/tie/stopwords,
+IPA/example/alternatives, list export, file IO round trip +
+missing/binary refusal, flashcard stats/queue/grading,
+clipboard watch external/own/off).

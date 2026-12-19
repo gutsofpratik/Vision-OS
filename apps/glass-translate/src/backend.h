@@ -61,6 +61,15 @@ class TranslateBackend : public QObject {
     Q_PROPERTY(QString savedFromLang READ savedFromLang NOTIFY changed)
     Q_PROPERTY(QString savedToLang READ savedToLang NOTIFY changed)
     Q_PROPERTY(QVariantList recentPairs READ recentPairs NOTIFY changed)
+    // The user's own glossary entries ({en,hi,roman,mr,mrRoman,at}),
+    // persisted locally; they take precedence over the bundled
+    // dictionary in translation, suggestions and dictionary search.
+    Q_PROPERTY(QVariantList glossary READ glossary NOTIFY changed)
+    Q_PROPERTY(int glossaryCount READ glossaryCount NOTIFY changed)
+    // When on, text copied in other apps is offered to the UI via
+    // clipboardTextChanged (the window loads it as the source).
+    // Persisted; off by default; our own copies never retrigger it.
+    Q_PROPERTY(bool clipboardWatch READ clipboardWatch NOTIFY changed)
 public:
     explicit TranslateBackend(QObject* parent = nullptr);
     ~TranslateBackend() override;
@@ -153,6 +162,70 @@ public:
     Q_INVOKABLE void removeFavourite(int index);
     Q_INVOKABLE bool copyText(const QString& text);
     Q_INVOKABLE QString clipboardText() const;
+    QVariantList glossary() const { return m_glossary; }
+    int glossaryCount() const { return int(m_glossary.size()); }
+    bool clipboardWatch() const { return m_clipboardWatch; }
+    Q_INVOKABLE void setClipboardWatch(bool on);
+    // Add or replace (same English headword, case-insensitive) a
+    // glossary entry. English plus Hindi or Marathi is required;
+    // a missing Marathi form falls back to the Hindi form, as in
+    // the bundled dictionary. Returns false on invalid input.
+    Q_INVOKABLE bool addGlossaryEntry(const QString& en,
+                                      const QString& hi,
+                                      const QString& roman,
+                                      const QString& mr,
+                                      const QString& mrRoman);
+    Q_INVOKABLE void removeGlossaryEntry(int index);
+    Q_INVOKABLE void clearGlossary();
+    // Glossary as tab-separated text (en, hi, roman, mr, mrRoman),
+    // one entry per line; import accepts that shape, comma rows,
+    // and "english = hindi" lines, skipping blanks/comments and
+    // reporting {added, skipped}. Existing headwords are replaced.
+    Q_INVOKABLE QString exportGlossary() const;
+    Q_INVOKABLE QVariant importGlossary(const QString& text);
+    // History/favourites ("history"/"favourites") as a readable
+    // text block for export; empty string for an empty list.
+    Q_INVOKABLE QString exportList(const QString& kind) const;
+    // Plain-text file import/export for the dialogs. Reads cap at
+    // 256 KiB and refuse binary (NUL) content; failures set error
+    // and return {ok:false}. Writes report success honestly.
+    Q_INVOKABLE QVariant readTextFile(const QString& pathOrUrl);
+    Q_INVOKABLE bool writeTextFile(const QString& pathOrUrl,
+                                   const QString& content);
+    // Spaced-repetition flashcards over the favourites (Leitner
+    // boxes 0-5, persisted per favourite). Queue is due-first;
+    // grading known promotes a box (1/3/7/14/30 days), unknown
+    // returns to box 0 due in 10 minutes.
+    Q_INVOKABLE QVariant flashcardQueue();
+    Q_INVOKABLE QVariant gradeFlashcard(const QString& source,
+                                        const QString& from,
+                                        const QString& to, bool known);
+    Q_INVOKABLE QVariant flashcardStats() const;
+    // Ordinal spoken form 1-10 (first/पहला/पहिला); known=false
+    // beyond the table. Decimal/fraction/time/date/unit spoken
+    // forms compose only from forms the dictionary knows and
+    // return {word, roman, known} with known=false otherwise.
+    Q_INVOKABLE QVariant ordinalWord(qint64 value,
+                                     const QString& lang) const;
+    Q_INVOKABLE QVariant decimalWord(const QString& text,
+                                     const QString& lang) const;
+    Q_INVOKABLE QVariant fractionWord(const QString& text,
+                                      const QString& lang) const;
+    Q_INVOKABLE QVariant timeWord(const QString& text,
+                                  const QString& lang) const;
+    Q_INVOKABLE QVariant dateWord(const QString& text,
+                                  const QString& lang) const;
+    Q_INVOKABLE QVariant unitWord(const QString& text,
+                                  const QString& lang) const;
+    // Stored pronunciation (IPA) for English headwords the
+    // dictionary actually lists one for; "" otherwise — never
+    // generated. Example sentence for common headwords, or an
+    // empty map. Alternatives: other headwords sharing the same
+    // gloss (hello/hi), dictionary-only.
+    Q_INVOKABLE QString ipaFor(const QString& word) const;
+    Q_INVOKABLE QVariant exampleFor(const QString& word) const;
+    Q_INVOKABLE QVariant alternativesFor(const QString& word,
+                                         const QString& lang) const;
     bool speechAvailable() const;
     bool speaking() const;
     QString speakingSide() const { return m_speakingSide; }
@@ -207,6 +280,9 @@ signals:
     void ocrFinished(const QString& text, const QString& lang);
     // Speech transcribed successfully, in `lang` ("en"/"hi"/"mr").
     void dictationFinished(const QString& text, const QString& lang);
+    // New clipboard text from another app, only while the
+    // clipboard watch is on and never for our own copies.
+    void clipboardTextChanged(const QString& text);
 private:
     void save() const;
     // Kill the current speech process, if any. `tellTool` also
@@ -220,6 +296,11 @@ private:
     QString m_savedFrom = QStringLiteral("en");
     QString m_savedTo = QStringLiteral("hi");
     QVariantList m_recentPairs; // {from,to}, newest first
+    QVariantList m_glossary;    // {en,hi,roman,mr,mrRoman,at}
+    bool m_clipboardWatch = false;
+    QString m_lastCopied;       // suppress watch echo of own copies
+    QString m_lastClipboard;    // last text the watch reported
+    QVariantMap m_flashcards;   // key -> {box,due,seen,known}
     QProcess* m_speech = nullptr;
     QString m_speechTool;       // executable path of m_speech
     QString m_speakingSide;

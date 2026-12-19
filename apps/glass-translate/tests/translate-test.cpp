@@ -20,6 +20,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QClipboard>
 #include <QGuiApplication>
 #include <QSet>
 #include <QSettings>
@@ -936,7 +937,7 @@ int main(int argc, char** argv) {
           "i do not speak hindi in Marathi");
     {
         const QVariantList cats = b.phrasebookCategories().toList();
-        bool allKnown = cats.size() == 5;
+        bool allKnown = cats.size() == 9;
         int phraseTotal = 0;
         for (const QVariant& c : cats) {
             for (const QString& phrase
@@ -1143,6 +1144,267 @@ int main(int argc, char** argv) {
     check(!b.error().isEmpty(), "failed OCR sets a dismissible error");
     b.clearError();
     check(b.error().isEmpty(), "clearError dismisses it");
+
+
+    // --- Depth batch: dictionary, glossary, flashcards,
+    // clipboard watch, import/export, spoken forms, detection,
+    // IPA/examples/alternatives. ---
+    check(b.entryCount() >= 590, "dictionary grew past 590 entries");
+    check(tr(b, "exam", "en", "mr").value("result").toString()
+              == QString::fromUtf8("परीक्षा")
+          && tr(b, "i have a fever", "en", "hi").value("result")
+                 .toString().contains(QString::fromUtf8("बुख़ार"))
+          && tr(b, "send a message", "en", "mr").value("result")
+                 .toString().contains(QString::fromUtf8("संदेश")),
+          "new dictionary entries translate");
+    check(tr(b, "dhanyavad", "hi", "en").value("known").toInt() == 1
+          && tr(b, "shukriya", "hi", "en").value("result").toString()
+                 .contains(QStringLiteral("Thank")),
+          "romanised spelling variants resolve");
+    // Glossary precedence + persistence shape.
+    b.clearGlossary();
+    check(b.addGlossaryEntry(QStringLiteral("krafto"),
+                             QString::fromUtf8("क्राफ्टो"),
+                             QStringLiteral("kraafto"),
+                             QString(), QString())
+          && b.glossaryCount() == 1,
+          "glossary add");
+    check(!b.addGlossaryEntry(QString(), QStringLiteral("x"),
+                              QString(), QString(), QString())
+          && !b.addGlossaryEntry(QStringLiteral("x"), QString(),
+                                 QString(), QString(), QString()),
+          "glossary validation");
+    {
+        auto r2 = tr(b, "krafto friend", "en", "hi");
+        check(r2.value("known").toInt() == 2
+              && r2.value("result").toString()
+                     .contains(QString::fromUtf8("क्राफ्टो"))
+              && r2.value("words").toList().first().toMap()
+                     .value("custom").toBool(),
+              "glossary wins in translation, flagged custom");
+    }
+    check(b.addGlossaryEntry(QStringLiteral("hello"),
+                             QString::fromUtf8("मेरा नमस्ते"),
+                             QStringLiteral("mera namaste"),
+                             QString(), QString())
+          && tr(b, "hello", "en", "hi").value("result").toString()
+                 .contains(QString::fromUtf8("मेरा")),
+          "glossary overrides bundled entry");
+    check(b.suggest(QStringLiteral("kraf"), QStringLiteral("en"))
+              .toList().first().toMap().value("custom").toBool(),
+          "glossary completes first in suggestions");
+    {
+        const QVariantList hits2 =
+            b.searchDictionary(QStringLiteral("krafto")).toList();
+        check(!hits2.isEmpty()
+              && hits2.first().toMap().value("custom").toBool(),
+              "dictionary search includes glossary, flagged");
+    }
+    {
+        const QString tsv = b.exportGlossary();
+        b.clearGlossary();
+        check(b.glossaryCount() == 0, "glossary clear");
+        const QVariantMap imp = b.importGlossary(tsv).toMap();
+        check(imp.value("added").toInt() == 2
+              && b.glossaryCount() == 2,
+              "glossary export/import round trip");
+        const QVariantMap imp2 = b.importGlossary(
+            QStringLiteral("# comment\nwidget = विजेट\nbadline\n"))
+            .toMap();
+        check(imp2.value("added").toInt() == 1
+              && imp2.value("skipped").toInt() == 1,
+              "glossary import equals-form + skipped count");
+    }
+    b.removeGlossaryEntry(0);
+    check(b.glossaryCount() == 2, "glossary remove by index");
+    b.clearGlossary();
+    // Spoken forms: lakh/crore, English compounds, ordinals,
+    // decimals, fractions, time, date, units, money, percent.
+    check(num(200000, "hi").value("word").toString()
+              == QString::fromUtf8("दो लाख")
+          && num(10000000, "mr").value("word").toString()
+                 == QString::fromUtf8("कोटी")
+          && num(25, "en").value("word").toString()
+                 == QStringLiteral("twenty-five")
+          && num(250, "en").value("word").toString()
+                 == QStringLiteral("two hundred fifty"),
+          "lakh/crore + English compound numbers");
+    check(b.ordinalWord(3, QStringLiteral("mr")).toMap().value("word")
+              .toString() == QString::fromUtf8("तिसरा")
+          && !b.ordinalWord(11, QStringLiteral("en")).toMap()
+                  .value("known").toBool(),
+          "ordinal table 1-10, refuses beyond");
+    check(b.decimalWord(QStringLiteral("3.5"), QStringLiteral("hi")).toMap()
+              .value("word").toString()
+              .contains(QString::fromUtf8("दशमलव"))
+          && b.decimalWord(QStringLiteral("3.5"),
+                           QStringLiteral("en")).toMap().value("word")
+                 .toString() == QStringLiteral("three point five"),
+          "decimal spoken form");
+    check(b.fractionWord(QStringLiteral("1/2"), QStringLiteral("mr")).toMap()
+              .value("word").toString()
+              == QString::fromUtf8("अर्धा")
+          && !b.fractionWord(QStringLiteral("2/7"),
+                             QStringLiteral("en")).toMap()
+                  .value("known").toBool(),
+          "fraction table, refuses unknown");
+    check(b.timeWord(QStringLiteral("5:30"), QStringLiteral("hi")).toMap()
+              .value("word").toString()
+              .contains(QString::fromUtf8("बजकर"))
+          && b.timeWord(QStringLiteral("5:00"), QStringLiteral("en")).toMap()
+                 .value("word").toString()
+                 == QStringLiteral("five o'clock")
+          && !b.timeWord(QStringLiteral("25:99"),
+                         QStringLiteral("en")).toMap().value("known").toBool(),
+          "clock time spoken form + validation");
+    check(b.dateWord(QStringLiteral("19/12/2026"),
+                     QStringLiteral("hi")).toMap().value("word").toString()
+              .contains(QString::fromUtf8("दिसंबर"))
+          && b.dateWord(QStringLiteral("2026-12-19"),
+                        QStringLiteral("en")).toMap().value("word").toString()
+                 == QStringLiteral("19 December 2026")
+          && !b.dateWord(QStringLiteral("19/13/2026"),
+                         QStringLiteral("en")).toMap().value("known").toBool(),
+          "date spoken form + validation");
+    check(b.unitWord(QStringLiteral("5kg"), QStringLiteral("hi")).toMap()
+              .value("word").toString()
+              .contains(QString::fromUtf8("किलोग्राम"))
+          && b.unitWord(QStringLiteral("10km"), QStringLiteral("en")).toMap()
+                 .value("word").toString()
+                 == QStringLiteral("ten kilometre"),
+          "attached-unit spoken form");
+    {
+        auto r2 = tr(b, "1st 5kg 50% 3.5", "en", "hi");
+        check(r2.value("known").toInt() == 4
+              && r2.value("numberWords").toList().size() == 4,
+              "ordinal/unit/percent/decimal tokens known + spoken");
+        auto r3 = tr(b, "₹500", "en", "hi");
+        check(r3.value("numberWords").toList().size() == 1
+              && r3.value("numberWords").toList().first().toMap()
+                     .value("word").toString()
+                     .contains(QString::fromUtf8("रुपया")),
+              "money token spoken form");
+        auto r4 = tr(b, "2nd", "en", "en");
+        check(r4.value("known").toInt() == 1
+              && tr(b, "2st", "en", "en").value("known").toInt() == 0,
+              "ordinal suffix validated");
+    }
+    // Detection v2: confidence, candidates, stopwords.
+    {
+        const QVariantMap d = detect("the school is near my home");
+        check(d.value("lang").toString() == QStringLiteral("en")
+              && d.value("confidence").toInt() > 50
+              && d.value("candidates").toList().size() == 3
+              && d.value("margin").toInt() > 0,
+              "detection confidence/candidates/margin");
+        const QVariantMap tie = detect("namaste");
+        check(tie.value("lang").toString().isEmpty()
+              && !tie.value("confident").toBool(),
+              "detection tie still guesses nothing");
+        check(detect("mujhe paani chaahiye").value("lang").toString()
+                  == QStringLiteral("hi")
+              && detect("malaa paani hava aahe").value("lang")
+                     .toString() == QStringLiteral("mr"),
+              "romanised stopwords separate hi/mr");
+    }
+    // IPA, examples, alternatives: stored only.
+    check(b.ipaFor(QStringLiteral("friend"))
+              == QString::fromUtf8("frɛnd")
+          && b.ipaFor(QStringLiteral("zxqvbn")).isEmpty(),
+          "stored IPA only");
+    check(b.exampleFor(QStringLiteral("friend")).toMap()
+              .value("en").toString().contains("friend")
+          && b.exampleFor(QStringLiteral("zxqvbn")).toMap().isEmpty(),
+          "stored example sentences only");
+    check(b.alternativesFor(QStringLiteral("hello"),
+                            QStringLiteral("en")).toList()
+              .contains(QVariant(QStringLiteral("hi"))),
+          "alternatives share a gloss");
+    // Export lists + text file IO.
+    b.clearHistory(); b.clearFavourites();
+    b.recordHistory(QStringLiteral("hello"),
+                    QString::fromUtf8("नमस्ते"),
+                    QStringLiteral("en"), QStringLiteral("hi"));
+    b.toggleFavourite(QStringLiteral("thank you"),
+                      QString::fromUtf8("धन्यवाद"),
+                      QStringLiteral("en"), QStringLiteral("hi"));
+    check(b.exportList(QStringLiteral("history"))
+              .contains(QStringLiteral("English: hello"))
+          && b.exportList(QStringLiteral("favourites"))
+                 .contains(QStringLiteral("thank you")),
+          "history/favourites export text");
+    {
+        QTemporaryDir dir;
+        const QString path = dir.path() + "/out.txt";
+        check(b.writeTextFile(path, QStringLiteral("hello\n"))
+              && b.readTextFile(path).toMap().value("ok").toBool()
+              && b.readTextFile(QStringLiteral("file://") + path)
+                     .toMap().value("text").toString()
+                     .contains("hello"),
+              "text file write/read round trip");
+        check(!b.readTextFile(dir.path() + "/nope.txt").toMap()
+                   .value("ok").toBool()
+              && !b.error().isEmpty(),
+              "missing import file named in error");
+        b.clearError();
+        QFile bin(dir.path() + "/bin.dat");
+        bin.open(QIODevice::WriteOnly);
+        bin.write(QByteArray("a\0b", 3));
+        bin.close();
+        check(!b.readTextFile(bin.fileName()).toMap()
+                   .value("ok").toBool(),
+              "binary import refused");
+        b.clearError();
+    }
+    // Flashcards over favourites.
+    {
+        const QVariantMap stats = b.flashcardStats().toMap();
+        check(stats.value("total").toInt() == 1
+              && stats.value("due").toInt() == 1,
+              "flashcard stats: new favourite is due");
+        const QVariantList queue = b.flashcardQueue().toList();
+        check(queue.size() == 1
+              && queue.first().toMap().value("isDue").toBool(),
+              "flashcard queue due-first");
+        const QVariantMap graded = b.gradeFlashcard(
+            QStringLiteral("thank you"), QStringLiteral("en"),
+            QStringLiteral("hi"), true).toMap();
+        check(graded.value("box").toInt() == 1
+              && b.flashcardStats().toMap().value("due").toInt() == 0,
+              "known grade promotes box, reschedules");
+        const QVariantMap graded2 = b.gradeFlashcard(
+            QStringLiteral("thank you"), QStringLiteral("en"),
+            QStringLiteral("hi"), false).toMap();
+        check(graded2.value("box").toInt() == 0,
+              "unknown grade returns to box 0");
+    }
+    // Clipboard watch: external copy reported, own copy ignored,
+    // off means silent.
+    {
+        int seen = 0;
+        QString lastSeen;
+        QObject::connect(&b, &TranslateBackend::clipboardTextChanged,
+                         &app, [&](const QString& t) {
+                             ++seen; lastSeen = t;
+                         });
+        b.setClipboardWatch(true);
+        check(b.clipboardWatch(), "clipboard watch toggles on");
+        QGuiApplication::clipboard()->setText(
+            QStringLiteral("external copy one"));
+        app.processEvents();
+        check(seen == 1 && lastSeen == "external copy one",
+              "clipboard watch reports external copy");
+        b.copyText(QStringLiteral("our own copy"));
+        app.processEvents();
+        check(seen == 1, "clipboard watch ignores own copy");
+        b.setClipboardWatch(false);
+        QGuiApplication::clipboard()->setText(
+            QStringLiteral("external copy two"));
+        app.processEvents();
+        check(seen == 1 && !b.clipboardWatch(),
+              "clipboard watch off is silent");
+    }
+    b.clearHistory(); b.clearFavourites(); b.clearGlossary();
 
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
