@@ -12,7 +12,10 @@ Item {
     property bool showBubble: true
     property string suffix: "%"
     property int decimals: 0
-    property bool enabled: true
+    // enabled is Item.enabled (no shadow property): a
+    // disabled ancestor greys + deactivates this control
+    // too; the shadow stayed true inside disabled
+    // subtrees and Tab+Space still fired.
     property string label: ""
     property bool reduceMotion: Theme.reduceMotion
     signal moved(real value)
@@ -132,11 +135,12 @@ Item {
     }
     function _setValue(v, fromDrag) {
         if (!isFinite(v))
-            return // NaN from caller math must not poison value/spring
+            return false // NaN caller math must not poison value
         v = Math.max(slider._lo, Math.min(slider._hi, v))
         if (!isFinite(v))
-            return // NaN from/to: clamp result is NaN, do not commit
-        if (v !== slider.value) {
+            return false // NaN from/to: clamp result is NaN
+        var changed = v !== slider.value
+        if (changed) {
             slider.value = v
             slider.moved(v)       // commits same frame as input
         }
@@ -145,6 +149,7 @@ Item {
         } else {
             slider._spring.setTarget(v)
         }
+        return changed
     }
     // Suffix/decimals are part of the cached string: refresh it
     // when they change, not only when the value moves.
@@ -388,21 +393,24 @@ Item {
     // One key handler (was three).
     Keys.onPressed: event => {
         if (!slider.enabled) return // focus can outlive enabled
+        // At the bound, Up/Down stay unaccepted so SettingsRow
+        // row-nav (or a scroller) still gets the key.
+        var handled = false
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Down)
-            slider._setValue(slider.value - slider._step, false)
+            handled = slider._setValue(slider.value - slider._step, false)
         else if (event.key === Qt.Key_Right || event.key === Qt.Key_Up)
-            slider._setValue(slider.value + slider._step, false)
+            handled = slider._setValue(slider.value + slider._step, false)
         else if (event.key === Qt.Key_PageUp)
-            slider._setValue(slider.value + slider._step * 10, false)
+            handled = slider._setValue(slider.value + slider._step * 10, false)
         else if (event.key === Qt.Key_PageDown)
-            slider._setValue(slider.value - slider._step * 10, false)
+            handled = slider._setValue(slider.value - slider._step * 10, false)
         else if (event.key === Qt.Key_Home)
-            slider._setValue(slider.from, false)
+            handled = slider._setValue(slider.from, false)
         else if (event.key === Qt.Key_End)
-            slider._setValue(slider.to, false)
+            handled = slider._setValue(slider.to, false)
         else
             return
-        event.accepted = true
+        if (handled) event.accepted = true
     }
     function stepForTest(dtMs) {
         slider._spring.stepForTest(dtMs)

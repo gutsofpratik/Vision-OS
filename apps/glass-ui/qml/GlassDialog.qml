@@ -131,7 +131,6 @@ Item {
                 width: surface._panelW
                 height: surface._panelH; radius: Theme.radiusDialog
                 clip: true // short window: buttons clip, not spill
-                clip: true // short window: buttons clip, not spill
                 color: root.panelColor
                 border.color: Theme.hairline; border.width: 1
                 opacity: surface._in ? 1 : 0
@@ -184,13 +183,17 @@ Item {
                     Item { width: 1; height: 4 }
                     // Equal-width buttons, centred as one group (mac alert grammar).
                     Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
-                        GlassButton { id: cancelBtn; label: root.cancelLabel
+                        GlassButton { id: cancelBtn
+                                      label: root.cancelLabel.length > 0
+                                             ? root.cancelLabel : qsTr("Cancel")
                                       visible: root.showCancel
                                       width: surface._btnWidth
                                       KeyNavigation.tab: confirmBtn
                                       KeyNavigation.backtab: confirmBtn
                                       onClicked: root.doCancel() }
-                        GlassButton { id: confirmBtn; label: root.confirmLabel
+                        GlassButton { id: confirmBtn
+                                      label: root.confirmLabel.length > 0
+                                             ? root.confirmLabel : qsTr("OK")
                                       primary: !root.destructive
                                       danger: root.destructive
                                       width: surface._btnWidth
@@ -207,5 +210,7 @@ Item {
                                     ? root.doCancel() : root.doConfirm() }
         }
     }
-    Accessible.role: Accessible.Dialog; Accessible.name: root.title
+    Accessible.role: Accessible.Dialog
+    Accessible.name: root._hasTitle ? root.title : root.message
+    Accessible.description: root._hasTitle ? root.message : ""
 }

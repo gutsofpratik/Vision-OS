@@ -5,7 +5,10 @@ import QtQuick
 Rectangle {
     id: toggle
     property bool on: false
-    property bool enabled: true
+    // enabled is Item.enabled (no shadow property): a
+    // disabled ancestor greys + deactivates this control
+    // too; the shadow stayed true inside disabled
+    // subtrees and Tab+Space still fired.
     property string label: ""
     property bool reduceMotion: Theme.reduceMotion
     signal toggled(bool value)

@@ -13,7 +13,10 @@ Rectangle {
     property string label: ""
     property bool primary: false
     property bool danger: false
-    property bool enabled: true
+    // enabled is Item.enabled (no shadow property): a
+    // disabled ancestor greys + deactivates this control
+    // too; the shadow stayed true inside disabled
+    // subtrees and Tab+Space still fired.
     signal clicked()
     // Shared gates: prominent/focused each fed three bindings.
     readonly property bool _prominent: root.primary || root.danger
@@ -76,7 +79,8 @@ Rectangle {
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
                 onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
-    Accessible.role: Accessible.Button; Accessible.name: root.label
+    Accessible.role: Accessible.Button
+    Accessible.name: root.label.length > 0 ? root.label : qsTr("Button")
     Accessible.focusable: root.enabled
     Accessible.onPressAction: if (root.enabled) root.clicked()
 }

@@ -27,6 +27,8 @@ Column {
            width: Math.max(0, root.width); elide: Text.ElideRight
            horizontalAlignment: Text.AlignHCenter
            text: root._hasTitle ? root.title : ""
+           Accessible.role: Accessible.Heading
+           Accessible.name: root.title
            color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
            font.weight: Font.DemiBold }
     Text { visible: root._hasDetail

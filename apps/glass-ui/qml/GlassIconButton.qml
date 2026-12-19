@@ -13,7 +13,10 @@ Rectangle {
     property string toolTip: root.label
     property bool toolTipAbove: false
     property bool selected: false
-    property bool enabled: true
+    // enabled is Item.enabled (no shadow property): a
+    // disabled ancestor greys + deactivates this control
+    // too; the shadow stayed true inside disabled
+    // subtrees and Tab+Space still fired.
     signal clicked()
     readonly property bool _focused: root.activeFocus && root.enabled
     readonly property bool _pressed: root.enabled && area.pressed
@@ -54,10 +57,10 @@ Rectangle {
                 onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button
     Accessible.name: root.label !== "" ? root.label : root.icon
-    // Longer tooltip hint is the description, not a second name.
-    Accessible.description: root.toolTip !== root.label
-                            ? root.toolTip : ""
+    // Longer tooltip hint / selected state: description below.
     Accessible.focusable: root.enabled
+    // Selected state was visual-only for AT.
+    Accessible.description: root.selected ? qsTr("Selected") : (root.toolTip !== root.label ? root.toolTip : "")
     Accessible.onPressAction: if (root.enabled) root.clicked()
     // Tooltip (Dock pattern): 450 ms settle on hover so sweeping a
     // toolbar flashes nothing; keyboard focus gets the same delay

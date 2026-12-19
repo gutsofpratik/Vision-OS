@@ -87,7 +87,19 @@ function tintedSource(url, hex) {
     // Failures are not cached: one transient unreadable read
     // used to pin that glyph+tint to white until eviction.
     if (ok) {
-        if (_tintCount >= 512) { _tintCache = {}; _tintCount = 0; }
+        if (_tintCount >= 512) {
+            // Evict the oldest quarter (insertion order), not
+            // the whole cache: glyphs x weights x tints can
+            // exceed 512 in a long session, and a full clear
+            // re-ran the synchronous XHR for every visible
+            // glyph on the next frame.
+            var drop = 128;
+            for (var k in _tintCache) {
+                delete _tintCache[k];
+                _tintCount--;
+                if (--drop <= 0) break;
+            }
+        }
         _tintCache[key] = out;
         _tintCount++;
         _lastUrl = url; _lastHex = hex; _lastOut = out;

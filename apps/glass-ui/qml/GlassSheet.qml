@@ -57,6 +57,8 @@ Item {
     }
 
     focus: root._shown
+    Accessible.role: Accessible.Dialog
+    Accessible.name: root.title
     // Guarded: Esc with focus retained after close emitted a
     // spurious cancelled() for a sheet that was not up.
     Keys.onEscapePressed: if (root._shown) {
@@ -103,7 +105,7 @@ Item {
         // Square off the top corners so the sheet reads as attached to
         // the toolbar, not floating: cover strip in panel colour.
         Rectangle { visible: root._alive
-                    x: 1; y: 1; width: parent.width - 2
+                    x: 1; y: 1; width: Math.max(0, parent.width - 2)
                     height: 12; color: root.panelColor }
         Column {
             x: 20; y: 20; width: Math.max(0, parent.width - 40)

@@ -12,7 +12,10 @@ Rectangle {
     property var options: []        // [{label, value}, ...]
     property string value: ""
     property bool equalWidths: true
-    property bool enabled: true
+    // enabled is Item.enabled (no shadow property): a
+    // disabled ancestor greys + deactivates this control
+    // too; the shadow stayed true inside disabled
+    // subtrees and Tab+Space still fired.
     property string label: ""
     property bool reduceMotion: Theme.reduceMotion
     property bool animationsPaused: false
@@ -456,20 +459,21 @@ Rectangle {
         // Guard here, not just in the MouseArea: keyboard input must
         // not commit while disabled (focus can outlive enabled).
         if (!seg.enabled || index < 0 || index >= seg._count)
-            return
+            return false
         var opt = seg.options[index]
         if (!opt || opt.value === undefined)
-            return
+            return false
         var v = String(opt.value)
         if (v !== seg.value) {
             seg.value = v         // commits frame 1, pill tails
             seg.changed(v)
         }
         seg._retargetPill(false)
+        return true
     }
     function _step(dir) {
         if (seg._count === 0)
-            return
+            return false
         // Skip null/valueless options: landing on one made
         // _select refuse and every further arrow press retry
         // the same dead cell.
@@ -477,29 +481,32 @@ Rectangle {
                                : seg._index
         for (var n = 0; n < seg._count; ++n) {
             i += dir
-            if (i < 0 || i >= seg._count) return
+            if (i < 0 || i >= seg._count) return false
             var opt = seg.options[i]
-            if (opt && opt.value !== undefined) {
-                seg._select(i)
-                return
-            }
+            if (opt && opt.value !== undefined)
+                return seg._select(i)
         }
+        return false
     }
     // One key handler (was five).
     Keys.onPressed: event => {
         if (!seg.enabled) return // focus can outlive enabled;
         // swallowing arrows while disabled trapped keyboard nav
+        // Boundary steps stay unaccepted: Up/Down at the first/
+        // last segment must reach SettingsRow row-nav instead
+        // of dying here.
+        var handled = false
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Up)
-            seg._step(-1)
+            handled = seg._step(-1)
         else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
-            seg._step(1)
+            handled = seg._step(1)
         else if (event.key === Qt.Key_Home)
-            seg._select(0)
+            handled = seg._select(0)
         else if (event.key === Qt.Key_End)
-            seg._select(seg._count - 1)
+            handled = seg._select(seg._count - 1)
         else
             return
-        event.accepted = true
+        if (handled) event.accepted = true
     }
     function stepForTest(dtMs) {
         seg._pillX.stepForTest(dtMs)

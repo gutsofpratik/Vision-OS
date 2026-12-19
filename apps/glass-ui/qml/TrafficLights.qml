@@ -257,7 +257,8 @@ Row {
         Accessible.role: Accessible.Button
         Accessible.focusable: root.fullScreenEnabled
         Accessible.name: qsTr("Full Screen")
-        Accessible.onPressAction: root.activateFullScreen()
+        Accessible.onPressAction: if (root.fullScreenEnabled)
+                                      root.activateFullScreen()
         }
     }
     Rectangle { id: tip; parent: root.parent; z: 999

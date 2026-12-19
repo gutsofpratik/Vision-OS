@@ -20,9 +20,15 @@ Column {
     spacing: 2
     readonly property real _textWidth: root.width > 0 ? root.width : -1
     readonly property bool _hasSubtitle: root.subtitle.length > 0
-    Text { width: root._textWidth > 0 ? root._textWidth : implicitWidth
+    readonly property bool _hasTitle: root.title.length > 0
+    Text { visible: root._hasTitle
+           width: root._textWidth > 0 ? root._textWidth : implicitWidth
            elide: Text.ElideRight
-           text: root.title; color: Theme.text; font.family: Theme.font
+           // Hidden title carries no text (subtitle precedent).
+           text: root._hasTitle ? root.title : ""
+           color: Theme.text; font.family: Theme.font
+           Accessible.role: Accessible.Heading
+           Accessible.name: root.title
            font.pixelSize: root._size; font.weight: Font.DemiBold }
     Text { visible: root._hasSubtitle
            width: root._textWidth > 0 ? root._textWidth : implicitWidth

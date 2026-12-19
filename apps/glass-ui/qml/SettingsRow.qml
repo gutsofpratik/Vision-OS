@@ -15,8 +15,10 @@ Item {
     // does not consume propagate here) moves to the same control
     // slot of the neighbouring row. Rows are not Tab stops.
     function _firstFocusable(item) {
-        if (!item) return null
-        if (item.activeFocusOnTab && item.visible && item.enabled !== false)
+        if (!item || !item.visible || item.opacity <= 0)
+            return null
+        if (item.activeFocusOnTab && item.enabled !== false
+                && item.width > 0 && item.height > 0)
             return item
         var kids = item.children
         for (var i = 0; i < kids.length; ++i) {
@@ -26,7 +28,7 @@ Item {
         return null
     }
     function _moveRow(dir) {
-        if (!root.parent) return
+        if (!root.parent) return false
         // Scan outward from self and stop at the first focusable
         // neighbour: the old pass ran _firstFocusable (a recursive
         // subtree walk) on EVERY row above self per arrow key --
@@ -36,20 +38,24 @@ Item {
         var self = -1
         for (var i = 0; i < kids.length; ++i)
             if (kids[i] === root) { self = i; break }
-        if (self < 0) return
+        if (self < 0) return false
         for (var j = self + dir; j >= 0 && j < kids.length; j += dir) {
             var c = kids[j]
             if (!c.isSettingsRow || !c.visible) continue
             var target = c._firstFocusable(c)
-            if (target) { target.forceActiveFocus(); return }
+            if (target) { target.forceActiveFocus(); return true }
         }
+        return false
     }
     // One key handler (was two).
     Keys.onPressed: event => {
-        if (event.key === Qt.Key_Up) root._moveRow(-1)
-        else if (event.key === Qt.Key_Down) root._moveRow(1)
-        else return
-        event.accepted = true
+        // Boundary rows leave the key unaccepted so the pane
+        // scroller still gets Up/Down at the list ends.
+        if (event.key === Qt.Key_Up) {
+            if (root._moveRow(-1)) event.accepted = true
+        } else if (event.key === Qt.Key_Down) {
+            if (root._moveRow(1)) event.accepted = true
+        }
     }
     width: parent ? parent.width : 520
     implicitHeight: root._hasDetail ? Theme.rowHeightDetail : Theme.rowHeight

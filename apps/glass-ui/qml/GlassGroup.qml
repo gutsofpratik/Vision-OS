@@ -12,7 +12,7 @@ Rectangle {
         root.width - Theme.specularInset * 2)
     implicitWidth: row.implicitWidth + _pad2
     implicitHeight: Theme.groupH
-    radius: height / 2
+    radius: isFinite(height) ? Math.max(0, height) / 2 : 0
     color: Theme.capsule
     border.color: Theme.hairline; border.width: 1
     // Specular strip: direct rect, invisible under Reduce

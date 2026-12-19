@@ -31,7 +31,8 @@ Item {
             return
         // Opened from Component.onCompleted, neither root nor anchor
         // is laid out yet (all zeros -> panel pinned top-left).
-        if (root.width === 0 || anchor.width === 0) {
+        if (!(root.width > 0) || !(anchor.width > 0)
+                || !isFinite(anchor.height)) {
             // No Timer object per popover for this rare path: retry
             // next frame, bounded so a never-laid-out anchor cannot
             // spin callLater forever.
@@ -48,10 +49,6 @@ Item {
         // NaN and parked the panel at x:NaN, invisible but shown.
         if (!isFinite(p.x) || !isFinite(p.y))
             return
-        // Anchor in another window / destroyed mid-defer maps to
-        // NaN and parked the panel at x:NaN, invisible but shown.
-        if (!isFinite(p.x) || !isFinite(p.y))
-            return
         const cx = p.x + anchor.width / 2
         const pw = panel.width, ph = panel.height
         root.arrowAbove = (p.y + anchor.height + ph + 16 <= root.height)
@@ -62,7 +59,9 @@ Item {
         // Clamp inside the panel even when it is narrower than
         // the arrow margins (inverted max/min pushed it out).
         arrow.x = Math.max(panel.x + 4,
-                           Math.min(cx - 7, panel.x + pw - 18))
+                           Math.min(cx - 7,
+                                    Math.max(panel.x + 4,
+                                             panel.x + pw - 18)))
         arrow.y = root.arrowAbove ? panel.y - 6 : panel.y + ph - 8
         root._shown = true
         root.forceActiveFocus()

@@ -25,14 +25,19 @@ Item {
     // Deprecated: old Canvas stroke width. Kept so existing call
     // sites keep loading; Phosphor weights replace it.
     property real strokeWidth: 2.0
-    width: size; height: size
+    // Finite size: size:NaN/negative poisoned width/height
+    // (layout NaN in every parent row). Explicit width/
+    // height from callers still override these bindings.
+    width: isFinite(size) ? Math.max(0, size) : 16
+    height: isFinite(size) ? Math.max(0, size) : 16
     readonly property bool _visionOriginal:
         name === "stage" || name === "backup" || name === "capslock"
     // Level clamped: a caller 140 / -40 (percent math upstream)
     // picked full/empty by accident of the comparisons, not intent.
-    readonly property int _level: Math.max(0, Math.min(100, level))
+    readonly property int _level: isFinite(level)
+        ? Math.max(0, Math.min(100, level)) : 100
     readonly property string _effectiveName:
-        name === "battery" && level >= 0
+        name === "battery" && isFinite(level) && level >= 0
             ? (_level <= 5 ? "battery-empty"
                : _level <= 25 ? "battery-low"
                : _level <= 55 ? "battery-medium"

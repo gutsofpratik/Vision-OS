@@ -45,7 +45,8 @@ Rectangle {
                 // cursor follows text (default black vanished on
                 // the dark capsule).
                 color: root.enabled ? Theme.text : Theme.disabledText
-                cursorColor: Theme.text
+                cursorColor: root.enabled ? Theme.text
+                                          : Theme.disabledText
                 font.family: Theme.font; font.pixelSize: Theme.fontSize
                 selectionColor: Theme.selection
                 selectedTextColor: Theme.text

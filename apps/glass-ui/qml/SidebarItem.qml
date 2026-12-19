@@ -70,22 +70,30 @@ Rectangle {
                    : dir < 0 ? prev : next
         if (target && target !== root) {
             target.forceActiveFocus(); target.clicked()
+            return true
         }
+        return false
     }
     // One key handler (was five).
     Keys.onPressed: event => {
         if (!root.enabled) return // focus can outlive enabled
-        if (event.key === Qt.Key_Up) root._move(-1)
-        else if (event.key === Qt.Key_Down) root._move(1)
-        else if (event.key === Qt.Key_Home) root._move(0)
-        else if (event.key === Qt.Key_End) root._move(2)
-        else if (event.key === Qt.Key_Space
+        // Boundary arrows stay unaccepted so a parent scroller /
+        // row-nav can still use them (Up on the first row used
+        // to swallow the key and do nothing).
+        if (event.key === Qt.Key_Up) {
+            if (root._move(-1)) event.accepted = true
+        } else if (event.key === Qt.Key_Down) {
+            if (root._move(1)) event.accepted = true
+        } else if (event.key === Qt.Key_Home) {
+            if (root._move(0)) event.accepted = true
+        } else if (event.key === Qt.Key_End) {
+            if (root._move(2)) event.accepted = true
+        } else if (event.key === Qt.Key_Space
                  || event.key === Qt.Key_Return
                  || event.key === Qt.Key_Enter) {
             if (!event.isAutoRepeat) root.clicked()
+            event.accepted = true
         }
-        else return
-        event.accepted = true
     }
     // Focus ring direct rect: Loader creation on focus added a
     // frame of latency to keyboard navigation for one rectangle.
@@ -140,6 +148,8 @@ Rectangle {
             } else root.clicked()
         } }
     Accessible.role: Accessible.ListItem; Accessible.name: root.label
+    // Badge (unread count etc.) was visual-only for AT.
+    Accessible.description: root._hasBadge ? root.badge : ""
     Accessible.selected: root.selected
     Accessible.focusable: root.enabled
     Accessible.onPressAction: if (root.enabled) root.clicked()

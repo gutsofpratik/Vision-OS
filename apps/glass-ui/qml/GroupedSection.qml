@@ -5,7 +5,9 @@ Column {
     property string title: ""
     readonly property bool _hasTitle: root.title.length > 0
     default property alias rows: cardColumn.children
-    width: parent ? parent.width : 520; spacing: Theme.sectionHeaderGap
+    width: parent && isFinite(parent.width)
+           ? Math.max(0, parent.width) : 520
+    spacing: Theme.sectionHeaderGap
     // Direct Text (visible toggles): a Loader+Text pair per section
     // for a title that is almost always present was pure overhead.
     Text { visible: root._hasTitle
