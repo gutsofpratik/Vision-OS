@@ -265,12 +265,12 @@ struct V4l2Stream {
     // Wait for one frame (2s), decode it when asked. A frame that
     // fails to decode still counts as Got with a null image — the
     // caller decides whether to try the next one.
-    Frame nextFrame(bool decode, QImage& out) {
+    Frame nextFrame(bool decode, QImage& out, int timeoutMs = 2000) {
         out = QImage();
         fd_set fds;
         FD_ZERO(&fds);
         FD_SET(fd, &fds);
-        timeval tv{2, 0};
+        timeval tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
         if (::select(fd + 1, &fds, nullptr, nullptr, &tv) <= 0)
             return Frame::Timeout;
         v4l2_buffer buf{};
@@ -570,7 +570,7 @@ void CameraBackend::captureStill(const QString& devicePath, int width,
         }, Qt::QueuedConnection);
     }).detach();
 }
-void CameraBackend::beginBurstState(int count) {
+void CameraBackend::beginBurstState(int count, int intervalMs) {
     m_burstActive = true;
     m_burstDone = 0;
     m_burstTotal = BurstPlan::clampCount(count);
@@ -578,6 +578,10 @@ void CameraBackend::beginBurstState(int count) {
     m_burstPaths.clear();
     m_burstCancel = std::make_shared<std::atomic<bool>>(false);
     m_burstReadyRetries = 0;
+    m_burstIntervalMs = BurstPlan::snapIntervalMs(intervalMs);
+    m_burstWaiting = false;
+    ++m_burstGeneration;
+    m_burstFrameClock.invalidate();
     m_capturing = true;
     m_status = BurstPlan::progressText(0, m_burstTotal);
 }
@@ -598,6 +602,27 @@ void CameraBackend::burstNextQtFrame() {
         finishBurst(int(ended));
         return;
     }
+    // Spacing gate: hold the next frame until the interval since
+    // the previous frame started has elapsed. No frame is in flight
+    // during the wait, so cancelBurst() can close out at once; the
+    // generation guard drops this timer if a new burst has begun.
+    if (m_burstIntervalMs > 0 && m_burstFrameClock.isValid()) {
+        const int wait = BurstPlan::waitMs(
+            m_burstIntervalMs, m_burstFrameClock.elapsed());
+        if (wait > 0) {
+            m_burstWaiting = true;
+            m_status = BurstPlan::waitingText(
+                m_burstDone, m_burstTotal, m_burstIntervalMs);
+            emit changed();
+            const quint64 generation = m_burstGeneration;
+            QTimer::singleShot(wait, this, [this, generation] {
+                if (generation != m_burstGeneration) return;
+                m_burstWaiting = false;
+                if (m_burstActive) burstNextQtFrame();
+            });
+            return;
+        }
+    }
     m_status = BurstPlan::progressText(m_burstDone, m_burstTotal);
     emit changed();
     if (!m_imageCapture || !m_previewActive) {
@@ -613,18 +638,29 @@ void CameraBackend::burstNextQtFrame() {
             finishBurst(int(BurstPlan::Next::TooManyFailures));
             return;
         }
-        QTimer::singleShot(50, this, [this] {
-            if (m_burstActive) burstNextQtFrame();
+        const quint64 generation = m_burstGeneration;
+        QTimer::singleShot(50, this, [this, generation] {
+            if (generation == m_burstGeneration && m_burstActive)
+                burstNextQtFrame();
         });
         return;
     }
     m_burstReadyRetries = 0;
     m_pendingSuffix = BurstPlan::frameSuffix(m_burstDone + 1, m_burstTotal);
+    m_burstFrameClock.restart();
     m_imageCapture->capture(); // lands in imageCaptured/errorOccurred
 }
 void CameraBackend::cancelBurst() {
     if (!m_burstActive) return;
     if (m_burstCancel) m_burstCancel->store(true);
+    if (m_burstWaiting) {
+        // Spacing wait with no frame in flight: close out now
+        // instead of after the interval; the pending timer drops
+        // itself via the generation guard.
+        m_burstWaiting = false;
+        finishBurst(int(BurstPlan::Next::Cancelled));
+        return;
+    }
     m_status = QStringLiteral("Cancelling burst…");
     emit changed();
     // Qt route: the frame in flight lands, then burstNextQtFrame
@@ -634,7 +670,7 @@ void CameraBackend::cancelBurst() {
 void CameraBackend::captureBurst(const QString& devicePath, int count,
                                  int width, int height, bool mirror,
                                  const QString& format,
-                                 const QString& effect) {
+                                 const QString& effect, int intervalMs) {
     if (m_recording) {
         m_status = QStringLiteral("Stop the video recording before "
                                   "taking photos.");
@@ -656,12 +692,13 @@ void CameraBackend::captureBurst(const QString& devicePath, int count,
                                       "moment.");
             emit changed(); return;
         }
-        beginBurstState(count);
+        beginBurstState(count, intervalMs);
         m_pendingMirror = mirror;
         m_pendingFormat = format;
         m_pendingEffect = effect;
         m_pendingSuffix = BurstPlan::frameSuffix(1, m_burstTotal);
         emit changed();
+        m_burstFrameClock.restart();
         m_imageCapture->capture();
         return;
     }
@@ -673,17 +710,18 @@ void CameraBackend::captureBurst(const QString& devicePath, int count,
     }
     // V4L2 fallback: one stream on a worker thread, progress queued
     // back per frame, cancel polled between frames.
-    beginBurstState(count);
+    beginBurstState(count, intervalMs);
     emit changed();
     QPointer<CameraBackend> self(this);
     const QString pics = picturesDir();
     const int total = m_burstTotal;
+    const int interval = m_burstIntervalMs;
     auto cancel = m_burstCancel;
     std::thread([self, devicePath, width, height, mirror, format, pics,
-                 total, cancel, effect] {
+                 total, cancel, effect, interval] {
         BurstResult r = doCaptureBurst(
             devicePath, width, height, mirror, format, pics, total,
-            effect, cancel,
+            effect, interval, cancel,
             [self](const QString& savedPath, int attempted) {
                 if (!self) return;
                 QMetaObject::invokeMethod(self, [self, savedPath, attempted] {
@@ -737,7 +775,7 @@ CameraBackend::CaptureResult CameraBackend::doCapture(
 CameraBackend::BurstResult CameraBackend::doCaptureBurst(
         const QString& devicePath, int reqWidth, int reqHeight,
         bool mirror, const QString& format, const QString& picsDir,
-        int count, const QString& effect,
+        int count, const QString& effect, int intervalMs,
         const std::shared_ptr<std::atomic<bool>>& cancel,
         const std::function<void(const QString&, int)>& onFrame) {
     const int total = BurstPlan::clampCount(count);
@@ -753,12 +791,15 @@ CameraBackend::BurstResult CameraBackend::doCaptureBurst(
         QImage skip;
         if (stream.nextFrame(false, skip) != V4l2Stream::Frame::Got) break;
     }
+    const int interval = BurstPlan::snapIntervalMs(intervalMs);
     BurstPlan::Next ended = BurstPlan::Next::Continue;
     while (ended == BurstPlan::Next::Continue) {
         if (cancel && cancel->load()) {
             ended = BurstPlan::Next::Cancelled;
             break;
         }
+        QElapsedTimer frameClock;
+        frameClock.start();
         QImage image;
         const auto frame = stream.nextFrame(true, image);
         attempted++;
@@ -786,6 +827,21 @@ CameraBackend::BurstResult CameraBackend::doCaptureBurst(
         ended = BurstPlan::next(attempted, total,
                                 cancel && cancel->load(),
                                 consecutiveFailures);
+        // Spacing: drain (discard) frames until the interval since
+        // this frame started has elapsed, so the next saved frame
+        // is fresh rather than a stale buffered one. Cancel is
+        // polled between short slices.
+        while (ended == BurstPlan::Next::Continue && interval > 0) {
+            const int wait = BurstPlan::waitMs(
+                interval, frameClock.elapsed());
+            if (wait <= 0) break;
+            if (cancel && cancel->load()) {
+                ended = BurstPlan::Next::Cancelled;
+                break;
+            }
+            QImage skip;
+            stream.nextFrame(false, skip, qMin(wait, 100));
+        }
     }
     stream.close();
     return {paths, BurstPlan::summaryText(int(paths.size()), total, ended)};
