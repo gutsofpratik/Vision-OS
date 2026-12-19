@@ -54,3 +54,18 @@ mid-job stops child processes. Verified:
 tests/run-backend-test.sh 11/11 PASS (real /proc/mounts + lsblk,
 fake sleeping smartctl for cancel). Still missing by design:
 Partition/Erase/Restore/Add/Delete Volume remain refused.
+
+Volume actions + keyboard (Dec 19, 2026, app-depth chunk):
+right-click a sidebar volume for Open in Files (mounted only —
+unmounted is disabled with the reason, never mounted implicitly),
+Mount/Unmount, Eject (removable only; the backend eject path
+previously had no UI), First Aid, and Copy Mount Point / Device /
+Volume UUID / Volume Info (plain-text summary from the backend;
+unreported fields are disabled with "Not reported", and a missing
+clipboard is reported instead of claiming a copy). Up/Down walk
+the volume selection, Return opens the selected mounted volume,
+Ctrl+R refreshes, Ctrl+I toggles Info; shortcuts yield to the open
+menu and focused toolbar actions. Sidebar volume rows carry
+accessible names/selection. Harness: backend suite now also covers
+reveal/copy/info refusals (15 checks). Still refused by design:
+Partition/Erase/Restore/Add/Delete Volume.
