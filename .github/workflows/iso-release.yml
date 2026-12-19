@@ -27,7 +27,10 @@ permissions:
   contents: write
 
 concurrency:
-  group: iso-release-${{ github.ref }}
+  # Key by release tag, not ref: a dispatch naming tag vX (ref = main) must
+  # serialize with the tag-push/release run for vX, or both attach to the
+  # same release concurrently and can interleave ISO/sha256 uploads.
+  group: iso-release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -40,21 +43,51 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # dispatch with a tag must build that tag, not main HEAD
-          ref: ${{ inputs.tag || github.ref }}
+          # Full history so a dispatch naming an existing tag can check it
+          # out below. Checking out inputs.tag directly here would fail the
+          # whole run when the tag does not exist yet -- exactly the
+          # dispatch-creates-a-new-release case this workflow promises.
+          fetch-depth: 0
 
       - name: Resolve version
         id: ver
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "release" ]; then
-            TAG="${{ github.event.release.tag_name }}"
-          elif [ "${{ github.event_name }}" = "push" ]; then
-            TAG="${{ github.ref_name }}"
+          if [ "$EVENT_NAME" = "release" ]; then
+            TAG="$RELEASE_TAG"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
           else
-            TAG="${{ inputs.tag }}"
+            TAG="$INPUT_TAG"
           fi
+          # packages-latest is the rolling package release: attaching an ISO
+          # there would see it deleted by packages.yml's prune. Slashes,
+          # dotdot, whitespace and a leading dash break filenames/checkout.
+          case "$TAG" in
+            packages-latest)
+              echo "::error::tag packages-latest is reserved for the package repo"; exit 1 ;;
+            -*|*/*|*..*|*[[:space:]]*)
+              echo "::error::invalid release tag: $TAG"; exit 1 ;;
+          esac
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG:-$(date +%Y.%m.%d)-${GITHUB_SHA::7}}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out dispatch tag if it exists
+        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if git rev-parse -q --verify "refs/tags/$INPUT_TAG" >/dev/null; then
+            echo "building existing tag $INPUT_TAG"
+            git checkout -f "refs/tags/$INPUT_TAG"
+          else
+            echo "::warning::tag $INPUT_TAG does not exist yet; building dispatched ref $GITHUB_SHA, tag will be created there"
+          fi
 
       - name: Install build deps
         run: |
@@ -179,11 +212,14 @@ jobs:
           ls -la repo/glassos/
 
       - name: Build ISO (mkarchiso via build.sh)
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
           export WORK="$GITHUB_WORKSPACE/work" OUT="$GITHUB_WORKSPACE/out"
           ./build.sh
-          iso="$(ls -t out/glassos-*.iso | head -1)"
-          final="out/Vision-OS-${{ steps.ver.outputs.version }}-x86_64.iso"
+          iso="$(ls -t out/glassos-*.iso 2>/dev/null | head -1)"
+          [ -n "$iso" ] && [ -f "$iso" ] || { echo "::error::build.sh produced no out/glassos-*.iso"; ls -la out/ || true; exit 1; }
+          final="out/Vision-OS-$VERSION-x86_64.iso"
           mv "$iso" "$final"
           rm -f out/*.sha256
           ( cd out && sha256sum "$(basename "$final")" > "$(basename "$final").sha256" )
@@ -204,8 +240,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
+          # New tag (dispatch) must point at the commit actually built;
+          # ignored by GitHub when the tag already exists.
+          target_commitish: ${{ github.sha }}
           name: Vision OS ${{ steps.ver.outputs.tag }}
-          generate_release_notes: true
+          # Never regenerate notes over a release a human just published.
+          generate_release_notes: ${{ github.event_name != 'release' }}
+          fail_on_unmatched_files: true
           files: |
             out/*.iso
             out/*.iso.sha256
