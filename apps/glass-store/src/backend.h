@@ -11,11 +11,14 @@
 // Store backend: real Flatpak remote search / remote-info / dry-run /
 // per-user install / uninstall (with leftover scan) / update, streamed
 // progress and exact stderr. No fake catalogue, no fake installs.
-// Permissions: read-only display of `flatpak info --show-permissions`
-// plus the user's own overrides (`flatpak override --user --show`),
-// or the remote metadata's declared sandbox for not-yet-installed
+// Permissions: display of `flatpak info --show-permissions` plus
+// the user's own overrides (`flatpak override --user --show`), or
+// the remote metadata's declared sandbox for not-yet-installed
 // apps; Arch packages are labelled unsandboxed, never dressed up
-// with a Flatpak-style list. No permissions editor yet.
+// with a Flatpak-style list. Installed Flatpak apps also get an
+// editor: toggles (src/permedit.h) applied via
+// `flatpak override --user`, state read back from the effective
+// permissions after every change.
 // Offline: connectivity from QNetworkInformation (unknown when no
 // backend answers — never guessed), last search/update results
 // cached in QSettings and labelled with their age, installs/updates
@@ -182,6 +185,13 @@ public:
                                      const QString& remote,
                                      const QString& appId,
                                      bool installed);
+    // Permissions editor: grant/revoke one sandbox door of the
+    // installed Flatpak app whose sheet is open, via
+    // `flatpak override --user`. Refused (status says why) when
+    // the sheet is not an installed Flatpak app, a read/edit is
+    // already running, or the key is unknown. On success the
+    // sheet reloads so toggles show the effective state.
+    Q_INVOKABLE void setPermission(const QString& key, bool on);
     // Offline queue: manual retry (required for Arch/system items,
     // which need admin authorisation) and removal. Flatpak items
     // also retry automatically when connectivity returns.
@@ -293,5 +303,10 @@ private:
     QString m_permRaw, m_permTitle, m_permNote;
     QVariantList m_permRows;
     bool m_permMainOk = false;
+    QString m_permAppId;        // sheet's app (editor target)
+    bool m_permEditable = false; // installed Flatpak only
+    QString m_permEffective;    // --show-permissions output (toggle state)
+    QProcess m_permEditProc;
+    QString m_permEditLabel;
     void runNextPermissionStep();
 };
