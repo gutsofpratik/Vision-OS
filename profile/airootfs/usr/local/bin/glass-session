@@ -6,6 +6,7 @@ set -u
 export XDG_SESSION_TYPE=wayland
 # Glass:KDE so KDE portal/autostart OnlyShowIn matching resolves.
 export XDG_CURRENT_DESKTOP=Glass:KDE
+export XDG_SESSION_DESKTOP=Glass
 export QT_QPA_PLATFORM=wayland
 # NVIDIA GBM backend ONLY when an NVIDIA device exists; forcing it on
 # Intel/AMD/VM (bochs/virtio) kills KWin's GBM init -> black session.
@@ -35,7 +36,9 @@ dbus-update-activation-environment --systemd XDG_SESSION_TYPE XDG_CURRENT_DESKTO
 SHELL_BIN="$(command -v glass-shell || true)"
 if [[ -z "$SHELL_BIN" ]]; then
   echo "glass-session: glass-shell not installed yet; starting bare KWin (skeleton state)" >&2
-  exec kwin_wayland --xwayland --exit-with-session=/bin/true
+  # Long-lived client: /bin/true exits instantly and KWin exits
+  # with it, bouncing straight back to the greeter.
+  exec kwin_wayland --xwayland --exit-with-session=konsole
 fi
 
 # KWin owns compositing; the shell is a layer-shell client (menu bar, Dock,

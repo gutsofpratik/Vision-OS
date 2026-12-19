@@ -11,4 +11,13 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY \
   2>/dev/null || true
 systemctl --user daemon-reload 2>/dev/null || true
 systemctl --user start glass-session.target 2>/dev/null || true
-exec glass-shell
+# Restart loop: one shell crash must not end the KWin session and
+  crashes=0
+while :; do
+  glass-shell; rc=$?
+  [ "$rc" -eq 0 ] && break
+  crashes=$((crashes+1))
+  echo "glass-session-shell: shell exited rc=$rc (crash $crashes)" >&2
+  [ "$crashes" -ge 5 ] && break
+  sleep 1
+done
