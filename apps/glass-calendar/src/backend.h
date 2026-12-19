@@ -181,6 +181,18 @@ public:
                                    const QString& endDate);
     Q_INVOKABLE void removeEventEx(const QString& id, const QString& scope,
                                    const QString& occurrenceDate);
+    // iCalendar file export/import (macOS File > Export/Import
+    // grammar), through the same VEVENT/VTODO conversion CalDAV
+    // uses — recurrence, EXDATEs, overrides, multi-day spans,
+    // attendees and unmodelled properties round-trip. Export never
+    // overwrites (next free "name 2.ics"); import adds local copies
+    // (never pushed as someone else's resource), skips duplicates
+    // by UID + RECURRENCE-ID, and counts broken components instead
+    // of dropping them silently. Both return a result map:
+    // export {ok, path, count, error},
+    // import {ok, added, duplicates, skipped, error}.
+    Q_INVOKABLE QVariantMap exportIcs(const QString& path);
+    Q_INVOKABLE QVariantMap importIcs(const QString& path);
 signals: void changed();
 private:
     bool validate(const QString& title, const QString& date, const QString& time,
