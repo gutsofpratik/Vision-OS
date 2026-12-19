@@ -854,7 +854,7 @@ GlassWindow {
                    : key.keyH >= 50 ? 24 : 20
                font.weight: Font.Medium }
         GlassIcon { anchors.centerIn: parent; name: "backspace"
-                    width: 24; height: 24; color: key.fg
+                    width: 26; height: 26; color: key.fg
                     visible: key.act === "back" }
         MouseArea { id: keyArea; anchors.fill: parent; hoverEnabled: true
                     enabled: key.keyEnabled
@@ -1031,7 +1031,7 @@ GlassWindow {
                                                  : win.openMenu()
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             GlassIcon { anchors.centerIn: parent; name: "calculator"
-                        width: Theme.iconGlyph; height: Theme.iconGlyph
+                        width: 19; height: 19
                         color: modeMenu.shown ? (Theme.dark ? "#ff9f0a" : "#b25e00") : Theme.text }
             MouseArea { id: modeArea; anchors.fill: parent; hoverEnabled: true
                         onClicked: { modeBtn.forceActiveFocus()

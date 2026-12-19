@@ -36,7 +36,7 @@ GlassWindow {
             onTriggered: Mon.refresh() }
 
     readonly property color stripe: Theme.dark
-        ? Qt.rgba(1, 1, 1, 0.035) : Qt.rgba(0, 0, 0, 0.032)
+        ? Qt.rgba(1, 1, 1, 0.018) : Qt.rgba(0, 0, 0, 0.022)
     property string tab: "cpu"
     property string filter: ""
     property string sortKey: "cpu"
@@ -178,6 +178,27 @@ GlassWindow {
                       "T": qsTr("Stopped"), "t": qsTr("Tracing stop"),
                       "X": qsTr("Dead"), "I": qsTr("Idle") }
         return words[code] || code || "—"
+    }
+    // mac rows carry the app's icon; map known processes to the
+    // MacTahoe symbolic set, generic window glyph otherwise.
+    function iconFor(name) {
+        var n = String(name || "").toLowerCase()
+        if (win.tab === "network") return "wifi"
+        if (n.indexOf("calculator") >= 0) return "calculator"
+        if (n.indexOf("monitor") >= 0) return "monitor"
+        if (n.indexOf("files") >= 0 || n.indexOf("finder") >= 0) return "folder"
+        if (n.indexOf("music") >= 0) return "music"
+        if (n.indexOf("terminal") >= 0 || n === "sh" || n === "bash"
+                || n === "zsh" || n === "fish") return "terminal"
+        if (n.indexOf("cc1") >= 0 || n.indexOf("gcc") >= 0
+                || n.indexOf("clang") >= 0 || n.indexOf("cmake") >= 0
+                || n.indexOf("ninja") >= 0 || n.indexOf("python") >= 0
+                || n === "ld" || n === "c++" || n.indexOf("collect2") >= 0)
+            return "code"
+        if (n.indexOf("browser") >= 0 || n.indexOf("firefox") >= 0
+                || n.indexOf("chrom") >= 0) return "globe"
+        if (n.indexOf("settings") >= 0) return "gear"
+        return "app-window"
     }
     function cellText(p, key) {
         if (key === "name") return p.name + (p.state && p.state !== "S" && p.state !== "R"
@@ -899,7 +920,7 @@ GlassWindow {
                            + win.cellText(row.modelData, c.key) })
                   .join(", ")
             Accessible.onPressAction: win.selectRow(row.modelData)
-            Rectangle { anchors.fill: parent; radius: Theme.radiusChip
+            Rectangle { anchors.fill: parent; radius: 0
                 color: row.selected
                        ? (rowArea.pressed || rowArea.containsMouse
                           ? Qt.lighter(Theme.accentFill, 1.12)
@@ -914,11 +935,20 @@ GlassWindow {
                     delegate: Item { id: cell; required property var modelData
                         width: win.columnWidth(cell.modelData, table.width)
                         height: row.height
+                        GlassIcon { visible: cell.modelData.key === "name"
+                                    name: win.iconFor(row.modelData.name)
+                                    width: 16; height: 16
+                                    color: row.selected ? Theme.accentInk
+                                                        : Theme.muted
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter }
                         Text { anchors.verticalCenter: parent.verticalCenter
                                anchors.right: cell.modelData.num ? parent.right : undefined
                                anchors.rightMargin: cell.modelData.num ? 12 : 0
                                anchors.left: cell.modelData.num ? undefined : parent.left
-                               anchors.leftMargin: cell.modelData.num ? 0 : 12
+                               anchors.leftMargin: cell.modelData.num ? 0
+                                   : cell.modelData.key === "name" ? 30 : 12
                                width: parent.width - 16
                                elide: Text.ElideRight
                                horizontalAlignment: cell.modelData.num
@@ -1035,7 +1065,20 @@ GlassWindow {
                                 ctx.moveTo(0, height * g / 4); ctx.lineTo(width, height * g / 4)
                                 ctx.stroke() }
                             var h = win.graphData()
-                            if (h.length < 2) return // baseline only until sampled
+                            if (h.length < 1) return
+                            if (h.length === 1) {
+                                // One sample: a dot at the right edge
+                                // at its value, never an empty graph
+                                // under a live % figure.
+                                var mv1 = (win.tab === "disk" || win.tab === "network")
+                                    ? Math.max(1, h[0]) * 1.15 : 100
+                                var y1 = height - 3 - (height - 8)
+                                         * Math.min(mv1, h[0]) / mv1
+                                ctx.beginPath()
+                                ctx.arc(width - 3, y1, 3, 0, Math.PI * 2)
+                                ctx.fillStyle = Theme.accentText; ctx.fill()
+                                return
+                            }
                             var maxV = (win.tab === "disk" || win.tab === "network")
                                 ? Math.max.apply(null, h.concat([1])) * 1.15 : 100
                             // Latest sample pinned to the right edge; the
@@ -1317,7 +1360,16 @@ GlassWindow {
                         ctx.moveTo(0, height * g / 4); ctx.lineTo(width, height * g / 4)
                         ctx.stroke() }
                     var h = Mon.cpuHistory
-                    if (h.length < 2) return
+                    if (h.length < 1) return
+                    if (h.length === 1) {
+                        ctx.beginPath()
+                        ctx.arc(width - 3,
+                                height - 3 - (height - 8)
+                                    * Math.min(100, h[0]) / 100,
+                                3, 0, Math.PI * 2)
+                        ctx.fillStyle = Theme.accentText; ctx.fill()
+                        return
+                    }
                     var step = width / 59
                     function px(i) { return width - (h.length - 1 - i) * step }
                     function py(v) { return height - 3 - (height - 8) * Math.min(100, v) / 100 }

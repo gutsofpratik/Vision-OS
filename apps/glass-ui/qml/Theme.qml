@@ -392,7 +392,7 @@ QtObject {
     readonly property int tooltipH: 24
     readonly property int iconButtonW: 34
     readonly property int iconButtonH: 28
-    readonly property int iconGlyph: 17
+    readonly property int iconGlyph: 18
     readonly property int groupH: 32
     readonly property int fieldH: 28
     readonly property int radiusField: 8   // form fields: soft rect, not capsule (search stays capsule)

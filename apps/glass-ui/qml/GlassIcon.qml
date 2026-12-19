@@ -1,4 +1,10 @@
 import QtQuick
+// Self-import: forces the GlassUI plugin (C++ singleton IconTint)
+// to load inside this module-internal file; without it every
+// non-white glyph died with "IconTint is not defined" and rendered
+// blank (Calculator backspace, light-mode toolbar icons) -- same
+// trap GlassWindow's self-import fixes for GlassAppMenu/Prefs.
+import GlassUI
 import "IconMap.js" as IconMap
 // Glass system glyph: MacTahoe symbolic icons (GPL-3.0, vendored
 // subset assets/system-icons/mactahoe/, embedded as Qt resources by
