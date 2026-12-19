@@ -336,6 +336,118 @@ OutdoorWindow bestOutdoorWindow(const QVariantList& hourly);
 QString clothingAdvice(double feelsC, double windKmh,
                        double precipProbPeak, double uvPeak);
 
+// --- Activity / health / timing (third batch) ----------------------
+// Transparent heuristics over the same fetched measurements,
+// labelled derived/heuristic in the UI and copied summary. Unknown
+// optional inputs use the -1 sentinel (as clothingAdvice does) and
+// are not penalised; a score whose core inputs are missing stays
+// absent (score -1, empty word) rather than being zero-filled.
+struct ActivityScore {
+    int score = -1; // 0..100, -1 = not enough reported data
+    QString word;   // Excellent / Good / Fair / Poor / Avoid
+};
+// Running: feels-like near 10 °C, humidity, wind, rain chance, UV.
+ActivityScore runningComfort(double feelsC, double humidityPct,
+                             double windKmh, double precipProbPeak,
+                             double uvPeak);
+// Cycling: feels-like near 16 °C; wind and gusts penalised harder
+// than for running (headwind / crosswind), plus rain chance.
+ActivityScore cyclingComfort(double feelsC, double windKmh,
+                             double gustKmh, double precipProbPeak);
+// Laundry drying outdoors: warmth, low humidity (drying demand),
+// a breeze, low rain chance, sun (low cloud). cloudPct -1 unknown.
+ActivityScore laundryDrying(double tempC, double humidityPct,
+                            double windKmh, double precipProbPeak,
+                            double cloudPct);
+// Stargazing tonight: mean cloud over the night hours (isDay
+// false) in the next-24 h list, humidity, worst visibility and
+// moon illumination (-1 unknown). Absent with fewer than two
+// night hours carrying a cloud value.
+ActivityScore stargazingOutlook(const QVariantList& hourly,
+                                double moonIllumPct);
+// Driving conditions word from visibility (km, -1 unknown),
+// precipitation (mm, -1 unknown), gusts (km/h, -1 unknown) and
+// the WMO weather code. "" when nothing at all was reported.
+QString drivingRiskWord(double visibilityKm, double precipMm,
+                        double gustKmh, int weatherCode);
+// Garden guidance from today/tomorrow daily hi/lo (and ET0 /
+// precipitation sum when reported): frost protection, heat /
+// watering, or no action. "" with no usable daily entries.
+QString gardeningAdvice(const QVariantList& daily);
+// Heat-health band (NWS heat-index bands, in °C) for the effective
+// temperature (heat index when it applies, else feels-like).
+QString heatHealthCategory(double effectiveC);
+// Cold-stress band for the effective temperature (wind chill when
+// it applies, else feels-like); frostbite-risk wording.
+QString coldStressCategory(double effectiveC);
+// Named wind-chill band ("Bitterly cold", ...); "" above 0 °C or
+// for non-finite input (no wind chill to name).
+QString windChillCategory(double windChillC);
+// Relative-humidity comfort band (distinct from the dew-point
+// band): Dry / Comfortable / Slightly humid / Humid / Very humid.
+QString humidityComfortBand(double humidityPct);
+// Pressure change rate from the 3 h tendency: hPa per hour and
+// its word ("Rising rapidly" .. "Falling rapidly" / "Steady").
+std::optional<double> pressureRateHpaPerHour(double deltaHpa3h);
+QString pressureRateWord(double deltaHpa3h);
+// Rough minutes to sunburn for unprotected fair skin at this UV
+// (~200/UVI); absent below UV 1. A labelled estimate, not advice
+// for any individual skin type.
+std::optional<int> uvBurnMinutes(double uv);
+// "Sunset in 2 h 14 min" / "Sunrise in 45 min" / "Sunrise
+// tomorrow in ..." from place-local minutes + sunrise/sunset.
+QString sunCountdownWord(int nowMinutes, const QString& sunrise,
+                         const QString& sunset);
+// "Waxing · illumination +6%/day (approx)" from moon age in days
+// (synodic 29.53 d); "" outside that range.
+QString moonIlluminationTrend(double ageDays);
+
+// Rain stopping: when the current hour is wet (amount > 0 or
+// chance >= 50 %), the first later hour that is known dry.
+// currentlyWet false = it is not raining now; inHours -1 with
+// currentlyWet true = no dry hour in the next 24 h.
+struct RainStop {
+    bool currentlyWet = false;
+    int inHours = -1;
+    QString label;
+};
+RainStop rainStopOutlook(const QVariantList& hourly);
+// Longest run of known-dry hours in the next 24 h (amount 0 and
+// chance < 30 % where reported; an hour with neither field breaks
+// the run instead of being assumed dry).
+struct DryWindow {
+    int hours = 0;
+    QString fromLabel, untilLabel;
+};
+DryWindow longestDryWindow(const QVariantList& hourly);
+// Early-morning (03:00-08:00 labels in the next-24 h list) dew /
+// frost outlook from the coldest such hour and its dew spread.
+struct MorningOutlook {
+    std::optional<double> minTempC;
+    QString minLabel, word;
+};
+MorningOutlook morningDewFrostOutlook(const QVariantList& hourly);
+// Coming weekend from the daily list (first Saturday + its Sunday,
+// or a lone Sunday): mean hi/lo, total precipitation, peak chance
+// and a dry/mixed/wet word; absent fields stay absent.
+struct WeekendOutlook {
+    QString label; // "Sat–Sun" / "Sun"
+    int days = 0;
+    std::optional<double> avgHiC, avgLoC, totalPrecipMm;
+    int maxPrecipProb = -1;
+    QString word;
+};
+WeekendOutlook weekendOutlook(const QVariantList& daily);
+// Tomorrow's daylight minus today's, in minutes (daily
+// daylightHours, else sunrise/sunset spans); absent without both.
+std::optional<int> daylightChangeMinutes(const QVariantList& daily);
+// Rank of today's high among the forecast days (1 = warmest).
+struct WarmRank {
+    int rank = 0; // 0 = not enough daily highs
+    int total = 0;
+};
+WarmRank todayWarmRank(const QVariantList& daily);
+
 // --- Cache staleness -------------------------------------------------
 // Age of a persisted snapshot from its real fetch time (epoch
 // seconds, stamped by the backend on a successful fetch — distinct

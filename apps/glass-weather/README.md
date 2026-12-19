@@ -352,3 +352,47 @@ alerts outside the US (no source); full app build, offscreen
 smoke and live-session checks of the new cards/fields (real
 Open-Meteo responses for CAPE/freezing/radiation/gases, CAMS
 pollen peak) still owed.
+
+Depth batch 3 (Dec 19, 2026): third derived layer in
+`src/derived.*` — activity/health heuristics (transparent,
+labelled derived heuristic in UI + summary; unknown optional
+inputs unpenalised, missing core inputs stay absent, never
+zero-filled): running comfort (feels/humidity/wind/rain chance/
+UV), cycling comfort (wind/gusts penalised harder), laundry
+drying index (vapour-pressure deficit + breeze + sun − rain
+chance), stargazing tonight (mean night-hour cloud, humidity,
+fog visibility, moon illumination; absent with <2 night cloud
+hours), driving-conditions word (visibility/precipitation/
+gusts/WMO code), gardening advice (frost/heat/watering from
+today+tomorrow hi/lo, ET0, precipitation), heat-health band
+(NWS heat-index bands) and cold-stress band (frostbite-risk
+wording) from heat index / wind chill when they apply else
+feels-like, named wind-chill band, relative-humidity comfort
+band, pressure rate (hPa/h from the 3 h tendency, shown in the
+pressure card), rough fair-skin UV burn-time estimate at peak
+UV (~200/UVI minutes, labelled rough), sunrise/sunset countdown
+in the sun card (place-local, ticks each minute), moon
+illumination trend (%/day, approx) in the moon card, rain-stop
+timing (first known-dry hour when it is raining now) and
+longest known-dry window (unknown hours break the run, never
+assumed dry), early-morning (03:00–08:00) dew/frost outlook,
+coming-weekend outlook (first Sat+Sun in the daily list: mean
+hi/lo, peak chance, total precip, dry/mixed/wet word),
+daylight change tomorrow (± minutes), and today's warm rank
+among the forecast days. UI: seven new cards (RUNNING &
+CYCLING, LAUNDRY & GARDEN, STARGAZING TONIGHT, DRIVING, HEALTH
+& HUMIDITY, RAIN TIMING, WEEKEND). Export: File ▸ Copy Summary
+as Markdown / Ctrl+Shift+M copies the same summary as Markdown
+(heading + bullets + italic provenance footer, no facts added
+or dropped; `summaryMarkdown` in `src/summary.*`), and
+Ctrl+1..9 select a saved place by sidebar position. Copied
+summary gains activity, driving/garden, health (non-low only),
+rain-timing, weekend, warm-rank, humidity-band, pressure-rate,
+daylight-change and moon-trend lines. Packaging pkgrel 11
+(.SRCINFO resynced — it lagged at 9 vs PKGBUILD 10). Verified:
+derived + summary harnesses extended for every new function
+(counts in the change report), other harnesses rerun,
+backend.cpp syntax vs Qt 6 headers, qmllint parse. Still
+missing: official alerts outside the US (no source); full app
+build, offscreen smoke and live-session checks of the new
+cards/shortcuts still owed.

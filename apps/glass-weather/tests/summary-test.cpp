@@ -510,6 +510,119 @@ int main(int argc, char** argv) {
                    "no invented pollutant");
     }
 
+    // Third batch lines + Markdown export.
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("runScore")] = 82;
+        p[QStringLiteral("runWord")] = QStringLiteral("Good");
+        p[QStringLiteral("cycleScore")] = 64;
+        p[QStringLiteral("cycleWord")] = QStringLiteral("Fair");
+        p[QStringLiteral("laundryScore")] = 91;
+        p[QStringLiteral("laundryWord")] =
+            QStringLiteral("Excellent");
+        p[QStringLiteral("starScore")] = 40;
+        p[QStringLiteral("starWord")] = QStringLiteral("Poor");
+        p[QStringLiteral("drivingRisk")] =
+            QStringLiteral("Good driving conditions");
+        p[QStringLiteral("gardenAdvice")] =
+            QStringLiteral("No frost or heat stress expected");
+        p[QStringLiteral("heatHealth")] =
+            QStringLiteral("Extreme caution — heat cramps/exhaustion possible");
+        p[QStringLiteral("coldStress")] =
+            QStringLiteral("Low cold risk");
+        p[QStringLiteral("uvBurnMinutes")] = 25;
+        p[QStringLiteral("humidityBand")] =
+            QStringLiteral("Slightly humid");
+        p[QStringLiteral("pressureRate")] = 0.5;
+        p[QStringLiteral("rainNow")] = true;
+        p[QStringLiteral("rainStopInHours")] = 2;
+        p[QStringLiteral("rainStopLabel")] =
+            QStringLiteral("16:00");
+        p[QStringLiteral("dryWindowHours")] = 6;
+        p[QStringLiteral("dryWindowFrom")] =
+            QStringLiteral("16:00");
+        p[QStringLiteral("dryWindowUntil")] =
+            QStringLiteral("21:00");
+        p[QStringLiteral("morningWord")] =
+            QStringLiteral("Heavy dew likely in the early morning");
+        p[QStringLiteral("weekendLabel")] =
+            QStringLiteral("Sat–Sun");
+        p[QStringLiteral("weekendAvgHi")] = 33.0;
+        p[QStringLiteral("weekendAvgLo")] = 23.0;
+        p[QStringLiteral("weekendMaxProb")] = 20;
+        p[QStringLiteral("weekendPrecipMm")] = 0.0;
+        p[QStringLiteral("weekendWord")] =
+            QStringLiteral("Dry weekend likely");
+        p[QStringLiteral("warmRank")] = 2;
+        p[QStringLiteral("warmRankTotal")] = 10;
+        p[QStringLiteral("daylightChangeMinutes")] = 2;
+        p[QStringLiteral("moonName")] =
+            QStringLiteral("Waxing Crescent");
+        p[QStringLiteral("moonTrend")] =
+            QStringLiteral("Waxing · illumination +9%/day (approx)");
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral("running 82/100 (good)"),
+                 "running score line");
+        checkHas(s, QStringLiteral("laundry drying 91/100"),
+                 "laundry score line");
+        checkHas(s, QStringLiteral("derived heuristic"),
+                 "activity heuristic label");
+        checkHas(s, QStringLiteral("good driving conditions"),
+                 "driving line");
+        checkHas(s, QStringLiteral("garden: no frost"),
+                 "garden line");
+        checkHas(s, QStringLiteral("extreme caution"),
+                 "heat health line");
+        checkLacks(s, QStringLiteral("low cold risk"),
+                   "low cold risk omitted");
+        checkHas(s, QStringLiteral("burn in ~25 min"),
+                 "uv burn line");
+        checkHas(s, QStringLiteral("(slightly humid)"),
+                 "humidity band line");
+        checkHas(s, QStringLiteral("+0.50 hPa/h"),
+                 "pressure rate line");
+        checkHas(s, QStringLiteral("rain easing by 16:00"),
+                 "rain stop line");
+        checkHas(s, QStringLiteral("longest dry window 6 h"),
+                 "dry window line");
+        checkHas(s, QStringLiteral("heavy dew likely"),
+                 "morning dew line");
+        checkHas(s, QStringLiteral("Weekend (Sat–Sun)"),
+                 "weekend line");
+        checkHas(s, QStringLiteral("#2 warmest of the next 10 days"),
+                 "warm rank line");
+        checkHas(s, QStringLiteral("daylight +2 min tomorrow"),
+                 "daylight change line");
+        checkHas(s, QStringLiteral("illumination +9%/day"),
+                 "moon trend line");
+        QString bare = summaryText(pune(), false);
+        checkLacks(bare, QStringLiteral("Activity"),
+                   "no invented activity scores");
+        checkLacks(bare, QStringLiteral("Weekend ("),
+                   "no invented weekend");
+        // Markdown: heading, bullets, italic footer, no new facts.
+        QString md = summaryMarkdown(
+            p, false, weatherunits::WindUnit::Kmh,
+            weatherunits::PressureUnit::Hpa,
+            weatherunits::PrecipUnit::Mm,
+            weatherunits::DistanceUnit::Km);
+        check(md.startsWith(QStringLiteral("# ")),
+              "markdown heading");
+        checkHas(md, QStringLiteral("\n- "), "markdown bullets");
+        checkHas(md, QStringLiteral("running 82/100"),
+                 "markdown keeps facts");
+        check(md.contains(QStringLiteral("_Updated"))
+                  || md.contains(QStringLiteral("_Stale")),
+              "markdown italic footer");
+        check(summaryMarkdown(QVariantMap{}, false,
+                              weatherunits::WindUnit::Kmh,
+                              weatherunits::PressureUnit::Hpa,
+                              weatherunits::PrecipUnit::Mm,
+                              weatherunits::DistanceUnit::Km)
+                  .isEmpty(),
+              "markdown empty without forecast");
+    }
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;

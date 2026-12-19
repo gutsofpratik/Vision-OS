@@ -641,6 +641,274 @@ int main(int argc, char** argv) {
               && cmp.first().toMap().contains(QStringLiteral("uvMax")),
           "comparison feels/humidity/uv rows");
 
+    // --- Third batch: activity / health / timing -----------------
+    // Running: cool, dry, calm, no rain/UV scores near the top;
+    // hot humid rain collapses it; missing core inputs absent.
+    ActivityScore runGood = runningComfort(10.0, 45.0, 8.0, 0, 2);
+    check(runGood.score >= 90
+              && runGood.word == QStringLiteral("Excellent"),
+          "running ideal excellent");
+    check(runningComfort(34.0, 90.0, 30.0, 90, 10).score < 30,
+          "running hot humid rain poor");
+    check(runningComfort(10.0, 0.0, 8.0, 0, 2).score == -1,
+          "running invalid humidity absent");
+    check(runningComfort(nan, 50.0, 8.0, 0, 2).score == -1,
+          "running NaN feels absent");
+    // Unknown rain/UV (-1) is not penalised, like clothingAdvice.
+    check(runningComfort(10.0, 45.0, 8.0, -1, -1).score
+              == runGood.score,
+          "running unknown prob/uv unpenalised");
+    // Cycling punishes wind/gusts harder than running.
+    check(cyclingComfort(16.0, 10.0, 20.0, 0).score >= 90,
+          "cycling calm excellent");
+    check(cyclingComfort(16.0, 45.0, 80.0, 0).score
+              < runningComfort(16.0, 45.0, 45.0, 0, 2).score,
+          "cycling wind penalty harder");
+    check(cyclingComfort(16.0, -1.0, 20.0, 0).score == -1,
+          "cycling negative wind absent");
+    // Laundry: warm dry breeze dries; saturated calm rain does not.
+    check(laundryDrying(28.0, 35.0, 18.0, 0, 10).score >= 85,
+          "laundry hot dry windy excellent");
+    check(laundryDrying(12.0, 95.0, 2.0, 90, 100).score < 30,
+          "laundry damp calm rain poor");
+    check(laundryDrying(28.0, 0.0, 18.0, 0, 10).score == -1,
+          "laundry invalid humidity absent");
+    // Stargazing: clear dark night beats overcast full moon;
+    // fewer than two night cloud hours stays absent.
+    auto nightHour = [](double cloud, bool isDay) {
+        return QVariantMap{
+            {QStringLiteral("label"), QStringLiteral("23:00")},
+            {QStringLiteral("cloud"), cloud},
+            {QStringLiteral("humidity"), 50},
+            {QStringLiteral("visibilityKm"), 20.0},
+            {QStringLiteral("isDay"), isDay}};
+    };
+    QVariantList clearNight{nightHour(0, false), nightHour(5, false),
+                            nightHour(0, true)};
+    QVariantList greyNight{nightHour(95, false), nightHour(100, false)};
+    check(stargazingOutlook(clearNight, 5).score >= 85,
+          "stargazing clear dark excellent");
+    check(stargazingOutlook(greyNight, 100).score < 20,
+          "stargazing overcast full moon poor");
+    check(stargazingOutlook(
+              QVariantList{nightHour(0, false), nightHour(0, true)},
+              5).score == -1,
+          "stargazing one night hour absent");
+    check(stargazingOutlook(QVariantList{}, 5).score == -1,
+          "stargazing empty absent");
+    // Driving risk bands + honest absence.
+    checkEq(drivingRiskWord(20.0, 0.0, 20.0, 0),
+            QStringLiteral("Good driving conditions"),
+            "driving good");
+    checkEq(drivingRiskWord(0.1, 0.0, 10.0, 45),
+            QStringLiteral("Hazardous driving conditions"),
+            "driving dense fog hazardous");
+    checkEq(drivingRiskWord(-1, -1, -1, 96),
+            QStringLiteral("Hazardous driving conditions"),
+            "driving hail code hazardous");
+    checkEq(drivingRiskWord(2.0, 0.0, 10.0, 3),
+            QStringLiteral("Fair driving conditions"),
+            "driving low visibility fair");
+    check(drivingRiskWord(-1, -1, -1, -1).isEmpty(),
+          "driving nothing reported absent");
+    // Gardening advice priority: frost > heat > watering > rain.
+    auto gardenDay = [](double hi, double lo, double et0,
+                        double precip) {
+        return QVariantMap{{QStringLiteral("hi"), hi},
+                           {QStringLiteral("lo"), lo},
+                           {QStringLiteral("et0"), et0},
+                           {QStringLiteral("precipSum"), precip}};
+    };
+    check(gardeningAdvice(QVariantList{gardenDay(8, -1, 1, 0)})
+              .contains(QStringLiteral("Frost")),
+          "garden frost");
+    check(gardeningAdvice(QVariantList{gardenDay(38, 24, 6, 0)})
+              .contains(QStringLiteral("Heat stress")),
+          "garden heat");
+    check(gardeningAdvice(QVariantList{gardenDay(30, 18, 6, 0)})
+              .contains(QStringLiteral("water deeply")),
+          "garden watering");
+    check(gardeningAdvice(QVariantList{gardenDay(24, 15, 2, 15)})
+              .contains(QStringLiteral("hold off watering")),
+          "garden rain");
+    check(gardeningAdvice(QVariantList{}).isEmpty(),
+          "garden empty absent");
+    // Health bands.
+    check(heatHealthCategory(24.0)
+              .startsWith(QStringLiteral("Low")),
+          "heat health low");
+    check(heatHealthCategory(35.0)
+              .startsWith(QStringLiteral("Extreme caution")),
+          "heat health extreme caution");
+    check(heatHealthCategory(45.0)
+              .startsWith(QStringLiteral("Danger")),
+          "heat health danger");
+    check(heatHealthCategory(nan).isEmpty(), "heat health NaN absent");
+    check(coldStressCategory(2.0).startsWith(QStringLiteral("Low")),
+          "cold stress low");
+    check(coldStressCategory(-22.0)
+              .startsWith(QStringLiteral("High cold risk")),
+          "cold stress high");
+    check(coldStressCategory(-45.0)
+              .startsWith(QStringLiteral("Extreme")),
+          "cold stress extreme");
+    checkEq(windChillCategory(-5.0), QStringLiteral("Cold"),
+            "wind chill cold");
+    checkEq(windChillCategory(-22.0),
+            QStringLiteral("Bitterly cold"), "wind chill bitter");
+    check(windChillCategory(3.0).isEmpty(),
+          "wind chill warm unnamed");
+    checkEq(humidityComfortBand(25.0), QStringLiteral("Dry"),
+            "humidity dry");
+    checkEq(humidityComfortBand(45.0),
+            QStringLiteral("Comfortable"), "humidity comfortable");
+    checkEq(humidityComfortBand(85.0),
+            QStringLiteral("Very humid"), "humidity very humid");
+    check(humidityComfortBand(101.0).isEmpty(),
+          "humidity invalid absent");
+    // Pressure rate.
+    checkNear(pressureRateHpaPerHour(3.0), 1.0, 1e-9,
+              "pressure rate 3hPa/3h");
+    checkEq(pressureRateWord(3.0), QStringLiteral("Rising rapidly"),
+            "pressure rising rapidly");
+    checkEq(pressureRateWord(-1.5), QStringLiteral("Falling"),
+            "pressure falling");
+    checkEq(pressureRateWord(0.1), QStringLiteral("Steady"),
+            "pressure steady");
+    check(pressureRateWord(nan).isEmpty(), "pressure rate NaN absent");
+    // UV burn estimate.
+    check(uvBurnMinutes(10.0).value_or(-1) == 20, "uv burn 10");
+    check(uvBurnMinutes(1.0).value_or(-1) == 200, "uv burn 1");
+    check(!uvBurnMinutes(0.5), "uv burn below 1 absent");
+    check(!uvBurnMinutes(-1.0), "uv burn missing absent");
+    // Sun countdown.
+    checkEq(sunCountdownWord(5 * 60, QStringLiteral("06:30"),
+                             QStringLiteral("18:45")),
+            QStringLiteral("Sunrise in 1 h 30 min"),
+            "countdown to sunrise");
+    checkEq(sunCountdownWord(17 * 60, QStringLiteral("06:30"),
+                             QStringLiteral("18:45")),
+            QStringLiteral("Sunset in 1 h 45 min"),
+            "countdown to sunset");
+    checkEq(sunCountdownWord(23 * 60, QStringLiteral("06:30"),
+                             QStringLiteral("18:45")),
+            QStringLiteral("Sunrise tomorrow in 7 h 30 min"),
+            "countdown tomorrow");
+    check(sunCountdownWord(600, QStringLiteral(""), QStringLiteral(""))
+              .isEmpty(),
+          "countdown invalid absent");
+    // Moon illumination trend: waxing before full, waning after.
+    check(moonIlluminationTrend(7.0)
+              .startsWith(QStringLiteral("Waxing")),
+          "moon waxing");
+    check(moonIlluminationTrend(7.0).contains(QStringLiteral("+")),
+          "moon waxing gains light");
+    check(moonIlluminationTrend(22.0)
+              .startsWith(QStringLiteral("Waning")),
+          "moon waning");
+    check(moonIlluminationTrend(40.0).isEmpty(),
+          "moon trend invalid age absent");
+    // Rain stop + longest dry window; unknown hours are not dry.
+    auto wetHour = [](const char* label, double precip, int prob) {
+        return QVariantMap{
+            {QStringLiteral("label"), QString::fromLatin1(label)},
+            {QStringLiteral("precip"), precip},
+            {QStringLiteral("precipProb"), prob}};
+    };
+    QVariantList rainThenDry{wetHour("Now", 1.2, 90),
+                             wetHour("15:00", 0.4, 70),
+                             wetHour("16:00", 0.0, 10),
+                             wetHour("17:00", 0.0, 5),
+                             wetHour("18:00", 0.0, 0),
+                             wetHour("19:00", 0.8, 80)};
+    RainStop stop = rainStopOutlook(rainThenDry);
+    check(stop.currentlyWet && stop.inHours == 2
+              && stop.label == QStringLiteral("16:00"),
+          "rain stops at first dry hour");
+    check(!rainStopOutlook(QVariantList{wetHour("Now", 0, 0)})
+               .currentlyWet,
+          "rain stop dry now");
+    RainStop never = rainStopOutlook(
+        QVariantList{wetHour("Now", 1, 90), wetHour("15:00", 1, 90)});
+    check(never.currentlyWet && never.inHours == -1,
+          "rain never stops in window");
+    DryWindow dry = longestDryWindow(rainThenDry);
+    check(dry.hours == 3 && dry.fromLabel == QStringLiteral("16:00")
+              && dry.untilLabel == QStringLiteral("18:00"),
+          "longest dry window");
+    QVariantList unknownGap{
+        wetHour("Now", 0, 0),
+        QVariantMap{{QStringLiteral("label"),
+                     QStringLiteral("15:00")}},
+        wetHour("16:00", 0, 0), wetHour("17:00", 0, 0)};
+    check(longestDryWindow(unknownGap).hours == 2,
+          "unknown hour breaks dry run");
+    // Early-morning dew/frost.
+    auto morningHour = [](const char* label, double temp,
+                          double dew) {
+        return QVariantMap{
+            {QStringLiteral("label"), QString::fromLatin1(label)},
+            {QStringLiteral("temp"), temp},
+            {QStringLiteral("dewPoint"), dew}};
+    };
+    MorningOutlook frosty = morningDewFrostOutlook(QVariantList{
+        morningHour("22:00", 4.0, 0.0), morningHour("05:00", -1.0, -2.0),
+        morningHour("06:00", 0.5, -1.0)});
+    checkNear(frosty.minTempC, -1.0, 1e-9, "morning min temp");
+    check(frosty.word.contains(QStringLiteral("Frost likely")),
+          "morning frost likely");
+    check(morningDewFrostOutlook(QVariantList{
+              morningHour("05:00", 9.0, 8.0)})
+              .word.contains(QStringLiteral("Heavy dew")),
+          "morning heavy dew");
+    check(!morningDewFrostOutlook(QVariantList{
+               morningHour("22:00", 4.0, 0.0)})
+               .minTempC,
+          "morning no early hours absent");
+    // Weekend: 2026-12-19 is a Saturday, 20th Sunday.
+    auto dailyDay = [](const char* date, double hi, double lo,
+                       int prob, double precip) {
+        return QVariantMap{
+            {QStringLiteral("date"), QString::fromLatin1(date)},
+            {QStringLiteral("hi"), hi}, {QStringLiteral("lo"), lo},
+            {QStringLiteral("precipProb"), prob},
+            {QStringLiteral("precipSum"), precip}};
+    };
+    WeekendOutlook wknd = weekendOutlook(QVariantList{
+        dailyDay("2026-12-18", 30, 20, 10, 0),
+        dailyDay("2026-12-19", 32, 22, 10, 0),
+        dailyDay("2026-12-20", 34, 24, 20, 0),
+        dailyDay("2026-12-21", 28, 18, 90, 20)});
+    check(wknd.days == 2 && wknd.label.contains(QStringLiteral("Sat")),
+          "weekend sat-sun found");
+    checkNear(wknd.avgHiC, 33.0, 1e-9, "weekend avg hi");
+    check(wknd.maxPrecipProb == 20, "weekend peak prob");
+    checkEq(wknd.word, QStringLiteral("Dry weekend likely"),
+            "weekend dry word");
+    check(weekendOutlook(QVariantList{
+              dailyDay("2026-12-19", 30, 20, 90, 15)})
+              .word == QStringLiteral("Wet weekend likely"),
+          "weekend wet word");
+    check(weekendOutlook(QVariantList{
+              dailyDay("2026-12-21", 30, 20, 10, 0)})
+              .days == 0,
+          "weekend none in forecast");
+    // Daylight change + warm rank.
+    QVariantList twoDays{
+        QVariantMap{{QStringLiteral("hi"), 32.0},
+                    {QStringLiteral("daylightHours"), 11.0}},
+        QVariantMap{{QStringLiteral("hi"), 30.0},
+                    {QStringLiteral("daylightHours"), 11.05}},
+        QVariantMap{{QStringLiteral("hi"), 35.0}}};
+    check(daylightChangeMinutes(twoDays).value_or(999) == 3,
+          "daylight gains 3 min");
+    check(!daylightChangeMinutes(QVariantList{twoDays.first()}),
+          "daylight change one day absent");
+    WarmRank rank = todayWarmRank(twoDays);
+    check(rank.rank == 2 && rank.total == 3, "today warm rank");
+    check(todayWarmRank(QVariantList{}).rank == 0,
+          "warm rank empty absent");
+
     std::printf("derived: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

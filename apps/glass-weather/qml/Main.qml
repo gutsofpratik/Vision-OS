@@ -25,6 +25,7 @@ GlassWindow {
             { label: qsTr("Rename Place…"), action: "app:rename-place" },
             { label: qsTr("Pin / Unpin Place"), action: "app:toggle-pin" },
             { label: qsTr("Copy Weather Summary"), action: "app:copy-summary" },
+            { label: qsTr("Copy Summary as Markdown"), action: "app:copy-summary-markdown" },
             { label: qsTr("Remove Place…"), action: "app:remove-place" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
@@ -72,6 +73,8 @@ GlassWindow {
             win.requestRenamePlace(Weather.selectedIndex)
         else if (actionId === "copy-summary")
             win.copySummary()
+        else if (actionId === "copy-summary-markdown")
+            win.copySummaryMarkdown()
         else if (actionId === "remove-place" && win.place)
             win.requestRemovePlace(Weather.selectedIndex)
         else if (actionId === "celsius") Weather.fahrenheit = false
@@ -119,6 +122,14 @@ GlassWindow {
     function copySummary() {
         win.copyNote = Weather.copySummary(Weather.selectedIndex)
             ? qsTr("Weather summary copied for %1")
+                  .arg(win.place ? win.displayName(win.place) : "")
+            : qsTr("No forecast to copy yet for this place")
+        copyNoteTimer.restart()
+    }
+    function copySummaryMarkdown() {
+        win.copyNote = Weather.copySummaryMarkdown(
+                Weather.selectedIndex)
+            ? qsTr("Markdown summary copied for %1")
                   .arg(win.place ? win.displayName(win.place) : "")
             : qsTr("No forecast to copy yet for this place")
         copyNoteTimer.restart()
@@ -604,6 +615,38 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+Shift+C"
                enabled: win.hasData
                onActivated: win.copySummary() }
+    Shortcut { sequence: "Ctrl+Shift+M"
+               enabled: win.hasData
+               onActivated: win.copySummaryMarkdown() }
+    // Ctrl+1..9 select a saved place by sidebar position
+    // (out-of-range digits are ignored by the backend setter).
+    Shortcut { sequence: "Ctrl+1"
+               enabled: Weather.places.length >= 1
+               onActivated: Weather.selectedIndex = 0 }
+    Shortcut { sequence: "Ctrl+2"
+               enabled: Weather.places.length >= 2
+               onActivated: Weather.selectedIndex = 1 }
+    Shortcut { sequence: "Ctrl+3"
+               enabled: Weather.places.length >= 3
+               onActivated: Weather.selectedIndex = 2 }
+    Shortcut { sequence: "Ctrl+4"
+               enabled: Weather.places.length >= 4
+               onActivated: Weather.selectedIndex = 3 }
+    Shortcut { sequence: "Ctrl+5"
+               enabled: Weather.places.length >= 5
+               onActivated: Weather.selectedIndex = 4 }
+    Shortcut { sequence: "Ctrl+6"
+               enabled: Weather.places.length >= 6
+               onActivated: Weather.selectedIndex = 5 }
+    Shortcut { sequence: "Ctrl+7"
+               enabled: Weather.places.length >= 7
+               onActivated: Weather.selectedIndex = 6 }
+    Shortcut { sequence: "Ctrl+8"
+               enabled: Weather.places.length >= 8
+               onActivated: Weather.selectedIndex = 7 }
+    Shortcut { sequence: "Ctrl+9"
+               enabled: Weather.places.length >= 9
+               onActivated: Weather.selectedIndex = 8 }
     Shortcut { sequence: "Escape"
                enabled: win.searchOpen && !removeAlert.shown
                onActivated: { sideSearchField.text = ""
@@ -2528,6 +2571,10 @@ GlassWindow {
                                        && win.place.pressureTrendWord
                                        ? qsTr(", %1 over 3 hours")
                                              .arg(win.place.pressureTrendWord)
+                                             + (win.place.pressureRate !== undefined
+                                                ? qsTr(", %1 hPa per hour")
+                                                      .arg(Number(win.place.pressureRate).toFixed(2))
+                                                : "")
                                        : "")
                                 onPaint: {
                                     var ctx = getContext("2d"); ctx.reset()
@@ -2570,6 +2617,12 @@ GlassWindow {
                                        && win.place.pressureTrendWord
                                        ? win.place.pressureTrendWord
                                          + qsTr(" (3 h)")
+                                         + (win.place.pressureRate !== undefined
+                                            ? qsTr(" · ")
+                                              + (win.place.pressureRate >= 0 ? "+" : "")
+                                              + Number(win.place.pressureRate).toFixed(2)
+                                              + qsTr(" hPa/h")
+                                            : "")
                                          + (win.place.pressureMin24 !== undefined
                                             ? qsTr(" · 24 h ")
                                               + win.pressure(win.place.pressureMin24)
@@ -2651,6 +2704,16 @@ GlassWindow {
                                                    win.place.daylightMinutes / 60))
                                                .arg(win.place.daylightMinutes % 60)
                                          : "")
+                                      + (Weather.sunCountdown(
+                                             win.placeLocalMinutes(win.place)
+                                                 + (win.clockTick, 0),
+                                             win.place.sunrise,
+                                             win.place.sunset)
+                                         ? ". " + Weather.sunCountdown(
+                                               win.placeLocalMinutes(win.place),
+                                               win.place.sunrise,
+                                               win.place.sunset)
+                                         : "")
                                     : qsTr("Sunrise and sunset unavailable")
                                 onPaint: {
                                     var ctx = getContext("2d"); ctx.reset()
@@ -2698,7 +2761,18 @@ GlassWindow {
                                                 + win.place.civilDusk : "")
                                          : win.hasData
                                            && win.place.daylightMinutes !== undefined
-                                           ? qsTr("Daylight %1 h %2 min")
+                                           ? (Weather.sunCountdown(
+                                                  win.placeLocalMinutes(win.place)
+                                                      + (win.clockTick, 0),
+                                                  win.place.sunrise,
+                                                  win.place.sunset)
+                                              ? Weather.sunCountdown(
+                                                    win.placeLocalMinutes(win.place),
+                                                    win.place.sunrise,
+                                                    win.place.sunset)
+                                                + qsTr(" · ")
+                                              : "")
+                                             + qsTr("Daylight %1 h %2 min")
                                                  .arg(Math.floor(
                                                      win.place.daylightMinutes / 60))
                                                  .arg(win.place.daylightMinutes % 60)
@@ -2733,6 +2807,9 @@ GlassWindow {
                               + (win.place.nextFullMoon
                                  ? qsTr(" · full ~")
                                    + win.place.nextFullMoon : "")
+                              + (win.place.moonTrend
+                                 ? qsTr(" · ") + win.place.moonTrend
+                                 : "")
                               + qsTr(" · computed, approx")
                             : qsTr("%1% illuminated · phase computed from date")
                                   .arg(win.moonPhase().illum) }
@@ -3007,7 +3084,133 @@ GlassWindow {
                                    + win.elevation(
                                          win.place.freezingMaxM)
                                  : "")
-                            : qsTr("Not reported here") } }
+                            : qsTr("Not reported here") }
+                    // Third depth batch cards: activity/health
+                    // scores are transparent derived heuristics
+                    // (labelled); timing/weekend are derived
+                    // from the hourly/daily forecast.
+                    DetailCard { width: parent.cardW
+                        label: qsTr("RUNNING & CYCLING")
+                        value: win.hasData
+                               && win.place.runScore !== undefined
+                            ? win.place.runScore + qsTr(" / ")
+                              + (win.place.cycleScore !== undefined
+                                 ? win.place.cycleScore : "—")
+                            : "—"
+                        sub: win.hasData
+                               && win.place.runScore !== undefined
+                            ? qsTr("Run ") + win.place.runWord
+                              + qsTr(" · cycle ")
+                              + (win.place.cycleWord || "—")
+                              + qsTr(" · score /100, derived heuristic")
+                            : qsTr("Not enough forecast data") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("LAUNDRY & GARDEN")
+                        value: win.hasData
+                               && win.place.laundryScore !== undefined
+                            ? win.place.laundryScore + qsTr("/100")
+                            : "—"
+                        sub: win.hasData
+                            ? (win.place.laundryWord
+                               ? qsTr("Drying: ")
+                                 + win.place.laundryWord
+                                 + qsTr(" (derived heuristic)")
+                               : "")
+                              + (win.place.gardenAdvice
+                                 ? qsTr(" · ") + win.place.gardenAdvice
+                                 : "")
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("STARGAZING TONIGHT")
+                        value: win.hasData
+                               && win.place.starScore !== undefined
+                            ? win.place.starScore + qsTr("/100")
+                            : "—"
+                        sub: win.hasData
+                               && win.place.starScore !== undefined
+                            ? win.place.starWord
+                              + qsTr(" · night cloud, humidity, fog and moonlight (derived heuristic)")
+                            : qsTr("Needs night hours in the forecast") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("DRIVING")
+                        value: win.hasData && win.place.drivingRisk
+                            ? win.place.drivingRisk.split(" ")[0]
+                            : "—"
+                        sub: win.hasData && win.place.drivingRisk
+                            ? win.place.drivingRisk
+                              + qsTr(" · from visibility, rain, gusts and conditions (derived)")
+                            : qsTr("Not reported here") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("HEALTH & HUMIDITY")
+                        value: win.hasData && win.place.humidityBand
+                            ? win.place.humidityBand : "—"
+                        sub: win.hasData
+                            ? (win.place.heatHealth
+                               && win.place.heatHealth.indexOf("Low") !== 0
+                               ? win.place.heatHealth
+                               : win.place.coldStress
+                                 && win.place.coldStress.indexOf("Low") !== 0
+                                 ? win.place.coldStress
+                                   + (win.place.windChillCategory
+                                      ? qsTr(" (")
+                                        + win.place.windChillCategory
+                                        + qsTr(" wind chill)")
+                                      : "")
+                                 : qsTr("Low heat/cold risk (derived)"))
+                              + (win.place.uvBurnMinutes !== undefined
+                                 ? qsTr(" · fair skin could burn in ~")
+                                   + win.place.uvBurnMinutes
+                                   + qsTr(" min at peak UV (rough estimate)")
+                                 : "")
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("RAIN TIMING")
+                        value: win.hasData
+                               && win.place.dryWindowHours !== undefined
+                            ? win.place.dryWindowHours + qsTr(" h dry")
+                            : "—"
+                        sub: win.hasData
+                            ? (win.place.rainNow
+                               ? win.place.rainStopInHours > 0
+                                 ? qsTr("Rain easing by ")
+                                   + win.place.rainStopLabel
+                                 : qsTr("Rain through the next 24 h")
+                               : qsTr("Not raining now"))
+                              + (win.place.dryWindowFrom
+                                 ? qsTr(" · longest dry ")
+                                   + win.place.dryWindowFrom + "–"
+                                   + win.place.dryWindowUntil
+                                 : "")
+                              + (win.place.morningWord
+                                 ? qsTr(" · ") + win.place.morningWord
+                                 : "")
+                              + qsTr(" (derived)")
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("WEEKEND")
+                        value: win.hasData && win.place.weekendLabel
+                            ? win.place.weekendLabel : "—"
+                        sub: win.hasData && win.place.weekendLabel
+                            ? (win.place.weekendAvgHi !== undefined
+                               ? qsTr("H ") + win.temp(win.place.weekendAvgHi)
+                                 + qsTr(" / L ")
+                                 + win.temp(win.place.weekendAvgLo)
+                               : "")
+                              + (win.place.weekendMaxProb !== undefined
+                                 ? qsTr(" · ")
+                                   + win.place.weekendMaxProb
+                                   + qsTr("% peak precip")
+                                 : "")
+                              + (win.place.weekendWord
+                                 ? qsTr(" · ") + win.place.weekendWord
+                                 : "")
+                              + (win.place.warmRank !== undefined
+                                 ? qsTr(" · today #")
+                                   + win.place.warmRank
+                                   + qsTr(" warmest of ")
+                                   + win.place.warmRankTotal
+                                 : "")
+                            : qsTr("No weekend in the forecast") } }
 
                 // Footer
                 Row { id: footerRow; width: parent.width

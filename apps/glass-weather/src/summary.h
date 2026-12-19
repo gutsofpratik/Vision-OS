@@ -31,5 +31,14 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
 // hPa, precipitation mm, visibility km — kept for callers that
 // have no stored unit choice.
 QString summaryText(const QVariantMap& place, bool fahrenheit);
+// The same summary as Markdown (heading, bullets, italic
+// provenance footer) for notes/chat apps; empty exactly when
+// summaryText is empty. No facts are added or dropped.
+QString summaryMarkdown(const QVariantMap& place, bool fahrenheit,
+                        weatherunits::WindUnit windUnit,
+                        weatherunits::PressureUnit pressureUnit,
+                        weatherunits::PrecipUnit precipUnit,
+                        weatherunits::DistanceUnit distanceUnit,
+                        qint64 nowEpoch = 0);
 
 } // namespace weathersummary

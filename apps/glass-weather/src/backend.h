@@ -193,6 +193,18 @@ public:
     // the clipboard untouched) when there is nothing to copy.
     Q_INVOKABLE QString summaryText(int index) const;
     Q_INVOKABLE bool copySummary(int index);
+    // Same summary as Markdown (heading + bullets) for notes /
+    // chat apps; empty / false when there is no forecast to copy.
+    Q_INVOKABLE QString summaryMarkdown(int index) const;
+    Q_INVOKABLE bool copySummaryMarkdown(int index);
+    // "Sunset in 2 h 14 min" from place-local minutes (derived.*);
+    // empty when sunrise/sunset are unusable (e.g. polar day).
+    Q_INVOKABLE QString sunCountdown(int nowMinutes,
+                                     const QString& sunrise,
+                                     const QString& sunset) const {
+        return weatherderived::sunCountdownWord(nowMinutes, sunrise,
+                                                sunset);
+    }
     Q_INVOKABLE void refreshAll();
     Q_INVOKABLE void refreshPlace(int index);
     // Ask GeoClue2 for the current location and select (creating or
@@ -213,6 +225,7 @@ private slots:
     void onLocationUpdated(const QDBusObjectPath& oldPath,
                            const QDBusObjectPath& newPath);
 private:
+    bool copyText(const QString& text);
     QString storePath() const;
     void load();
     void save() const;

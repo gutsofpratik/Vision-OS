@@ -100,6 +100,15 @@
 //     Air-quality call also stamps ozone/no2/so2/co/dust (ug/m3),
 //     dominantPollutant(+Value/Ratio vs WHO guideline),
 //     europeanAqiCategory, pollenPeakType/Value/Label (next 24 h).
+//   Third depth batch (derived heuristics, labelled as such):
+//     runScore/Word, cycleScore/Word, laundryScore/Word,
+//     starScore/Word, drivingRisk, gardenAdvice, heatHealth,
+//     coldStress, windChillCategory, humidityBand, pressureRate
+//     (hPa/h), uvBurnMinutes (rough fair-skin estimate at peak
+//     UV), rainNow/rainStopInHours/rainStopLabel, dryWindowHours/
+//     From/Until, morningMinTemp/Label/Word, weekendLabel/
+//     AvgHi/AvgLo/PrecipMm/MaxProb/Word, daylightChangeMinutes,
+//     warmRank/warmRankTotal, moonTrend.
 namespace {
 // WMO weather codes as returned by Open-Meteo.
 QString conditionFor(int code) {
@@ -836,12 +845,24 @@ QString WeatherBackend::summaryText(int index) const {
         QDateTime::currentSecsSinceEpoch());
 }
 
-bool WeatherBackend::copySummary(int index) {
-    QString text = summaryText(index);
+bool WeatherBackend::copyText(const QString& text) {
     QClipboard* clip = QGuiApplication::clipboard();
     if (text.isEmpty() || !clip) return false;
     clip->setText(text);
     return true;
+}
+bool WeatherBackend::copySummary(int index) {
+    return copyText(summaryText(index));
+}
+QString WeatherBackend::summaryMarkdown(int index) const {
+    if (index < 0 || index >= m_places.size()) return QString();
+    return weathersummary::summaryMarkdown(
+        m_places.at(index).toMap(), m_fahrenheit, m_windUnit,
+        m_pressureUnit, m_precipUnit, m_distanceUnit,
+        QDateTime::currentSecsSinceEpoch());
+}
+bool WeatherBackend::copySummaryMarkdown(int index) {
+    return copyText(summaryMarkdown(index));
 }
 
 void WeatherBackend::refreshAll() {
@@ -1466,6 +1487,123 @@ void WeatherBackend::fetchForecastNow(int index) {
             p[QStringLiteral("weekSunniestDay")] = week.sunniestDay;
             setOpt("weekSnowCm", week.totalSnowCm);
             setOpt("weekAvgDiurnal", week.avgDiurnalC);
+            // Third depth batch: activity/health heuristics and
+            // timing outlooks (src/derived.*), each stamped only
+            // when its core inputs were reported.
+            const double feelsC =
+                p.value(QStringLiteral("feels")).toDouble();
+            const double probPeak =
+                p.value(QStringLiteral("precipPeakProb"), -1).toDouble();
+            const double uvPeakVal =
+                p.contains(QStringLiteral("uvPeak"))
+                    ? p.value(QStringLiteral("uvPeak")).toDouble()
+                    : -1.0;
+            auto setScore = [&p](const char* scoreKey,
+                                 const char* wordKey,
+                                 const ActivityScore& a) {
+                if (a.score >= 0) {
+                    p[QString::fromLatin1(scoreKey)] = a.score;
+                    p[QString::fromLatin1(wordKey)] = a.word;
+                } else {
+                    p.remove(QString::fromLatin1(scoreKey));
+                    p.remove(QString::fromLatin1(wordKey));
+                }
+            };
+            setScore("runScore", "runWord",
+                     runningComfort(feelsC, rh, windKmh, probPeak,
+                                    uvPeakVal));
+            setScore("cycleScore", "cycleWord",
+                     cyclingComfort(
+                         feelsC, windKmh,
+                         p.value(QStringLiteral("gusts")).toDouble(),
+                         probPeak));
+            setScore("laundryScore", "laundryWord",
+                     laundryDrying(
+                         tempC, rh, windKmh, probPeak,
+                         p.value(QStringLiteral("cloudCover"),
+                                 -1).toDouble()));
+            setScore("starScore", "starWord",
+                     stargazingOutlook(
+                         hours,
+                         p.contains(QStringLiteral("moonIllum"))
+                             ? p.value(QStringLiteral("moonIllum"))
+                                   .toDouble()
+                             : -1.0));
+            setStr("drivingRisk", drivingRiskWord(
+                p.value(QStringLiteral("visibility"), -1).toDouble(),
+                p.contains(QStringLiteral("precip"))
+                    ? p.value(QStringLiteral("precip")).toDouble()
+                    : -1.0,
+                p.value(QStringLiteral("gusts"), -1).toDouble(),
+                p.value(QStringLiteral("code"), -1).toInt()));
+            setStr("gardenAdvice", gardeningAdvice(days));
+            const double heatEff =
+                p.contains(QStringLiteral("heatIndex"))
+                    ? p.value(QStringLiteral("heatIndex")).toDouble()
+                    : feelsC;
+            setStr("heatHealth", heatHealthCategory(heatEff));
+            const double coldEff =
+                p.contains(QStringLiteral("windChill"))
+                    ? p.value(QStringLiteral("windChill")).toDouble()
+                    : feelsC;
+            setStr("coldStress", coldStressCategory(coldEff));
+            if (p.contains(QStringLiteral("windChill")))
+                setStr("windChillCategory", windChillCategory(
+                    p.value(QStringLiteral("windChill")).toDouble()));
+            else
+                p.remove(QStringLiteral("windChillCategory"));
+            setStr("humidityBand", humidityComfortBand(rh));
+            if (p.contains(QStringLiteral("pressureTrend3h"))) {
+                setOpt("pressureRate", pressureRateHpaPerHour(
+                    p.value(QStringLiteral("pressureTrend3h"))
+                        .toDouble()));
+            } else {
+                p.remove(QStringLiteral("pressureRate"));
+            }
+            if (auto burn = uvBurnMinutes(uvPeakVal))
+                p[QStringLiteral("uvBurnMinutes")] = *burn;
+            else
+                p.remove(QStringLiteral("uvBurnMinutes"));
+            RainStop rainStop = rainStopOutlook(hours);
+            p[QStringLiteral("rainNow")] = rainStop.currentlyWet;
+            p[QStringLiteral("rainStopInHours")] = rainStop.inHours;
+            p[QStringLiteral("rainStopLabel")] = rainStop.label;
+            DryWindow dry = longestDryWindow(hours);
+            p[QStringLiteral("dryWindowHours")] = dry.hours;
+            p[QStringLiteral("dryWindowFrom")] = dry.fromLabel;
+            p[QStringLiteral("dryWindowUntil")] = dry.untilLabel;
+            MorningOutlook morning = morningDewFrostOutlook(hours);
+            setOpt("morningMinTemp", morning.minTempC);
+            p[QStringLiteral("morningLabel")] = morning.minLabel;
+            setStr("morningWord", morning.word);
+            WeekendOutlook weekend = weekendOutlook(days);
+            setStr("weekendLabel", weekend.label);
+            setOpt("weekendAvgHi", weekend.avgHiC);
+            setOpt("weekendAvgLo", weekend.avgLoC);
+            setOpt("weekendPrecipMm", weekend.totalPrecipMm);
+            if (weekend.maxPrecipProb >= 0)
+                p[QStringLiteral("weekendMaxProb")] =
+                    weekend.maxPrecipProb;
+            else
+                p.remove(QStringLiteral("weekendMaxProb"));
+            setStr("weekendWord", weekend.word);
+            if (auto change = daylightChangeMinutes(days))
+                p[QStringLiteral("daylightChangeMinutes")] = *change;
+            else
+                p.remove(QStringLiteral("daylightChangeMinutes"));
+            WarmRank rank = todayWarmRank(days);
+            if (rank.rank > 0) {
+                p[QStringLiteral("warmRank")] = rank.rank;
+                p[QStringLiteral("warmRankTotal")] = rank.total;
+            } else {
+                p.remove(QStringLiteral("warmRank"));
+                p.remove(QStringLiteral("warmRankTotal"));
+            }
+            if (p.contains(QStringLiteral("moonAge")))
+                setStr("moonTrend", moonIlluminationTrend(
+                    p.value(QStringLiteral("moonAge")).toDouble()));
+            else
+                p.remove(QStringLiteral("moonTrend"));
         }
         QVariantList merged =
             derivedAlerts(p, hourly, daily, start, m_windUnit,
