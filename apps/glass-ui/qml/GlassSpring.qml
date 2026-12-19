@@ -145,6 +145,13 @@ QtObject {
     // list-heavy surfaces (Settings). Created on first retarget,
     // destroyed on settle/jump/pause; stepForTest bypasses it.
     property var _clock: null
+    property var _deadClock: null
+    function _destroyClock() {
+        if (spring._deadClock) {
+            spring._deadClock.destroy()
+            spring._deadClock = null
+        }
+    }
     onPausedChanged: spring._syncClock()
     function _syncClock() {
         if (spring._running && !spring.paused) {
@@ -154,12 +161,14 @@ QtObject {
             if (spring._clock)
                 spring._clock.running = true
         } else if (spring._clock) {
-            const clock = spring._clock
+            spring._deadClock = spring._clock
             spring._clock = null
-            clock.running = false
+            spring._deadClock.running = false
             // Deferred: settle can happen inside the clock's own
-            // onTriggered, so never delete it mid-handler.
-            Qt.callLater(function() { clock.destroy() })
+            // onTriggered, so never delete it mid-handler. Named
+            // function: no closure alloc per settle (every toggle/
+            // slider/segmented/chevron animation end).
+            Qt.callLater(spring._destroyClock)
         }
     }
 

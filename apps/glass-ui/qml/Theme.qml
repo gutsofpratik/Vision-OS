@@ -19,16 +19,22 @@ QtObject {
     // yellow for the same luminance, so iterate on real contrast.
     // Already-readable accents pass through unchanged. Fills,
     // borders, selection and toggles keep the raw accent.
+    // Shared sRGB linearisation (accentText/accentInk each defined
+    // their own copy inside the binding, re-created per eval).
+    function _lin(v) {
+        return v <= 0.03928 ? v / 12.92
+                            : Math.pow((v + 0.055) / 1.055, 2.4)
+    }
     readonly property color accentText: {
-        function lin(v) {
-            return v <= 0.03928 ? v / 12.92
-                                : Math.pow((v + 0.055) / 1.055, 2.4)
-        }
         function lum(c) {
-            return 0.2126 * lin(c.r) + 0.7152 * lin(c.g)
-                 + 0.0722 * lin(c.b)
+            return 0.2126 * _lin(c.r) + 0.7152 * _lin(c.g)
+                 + 0.0722 * _lin(c.b)
         }
-        var bg = lum(windowBody)
+        // Nominal solid body, NOT windowBody: windowBody alpha
+        // follows glassAlpha, so a Clear/Tinted slider drag
+        // re-ran this whole WCAG walk (<=60 iterations, pow per
+        // channel) on every tick for an unchanged result.
+        var bg = lum(dark ? "#1d1d1d" : "#f4f4f7")
         var target = increaseContrast ? 7.0 : 4.6
         var h = accent.hslHue
         if (h < 0) h = 0 // achromatic: hue undefined, saturation is 0
@@ -53,12 +59,8 @@ QtObject {
     // cyan); saturated mid accents (blue/purple/pink/red) keep
     // white, matching the existing on-accent convention.
     readonly property color accentInk: {
-        function lin(v) {
-            return v <= 0.03928 ? v / 12.92
-                                : Math.pow((v + 0.055) / 1.055, 2.4)
-        }
-        var y = 0.2126 * lin(accent.r) + 0.7152 * lin(accent.g)
-              + 0.0722 * lin(accent.b)
+        var y = 0.2126 * _lin(accent.r) + 0.7152 * _lin(accent.g)
+              + 0.0722 * _lin(accent.b)
         return y > 0.30 ? "#1c1c20" : "white"
     }
     property real glassAlpha: 0.2    // Clear default; Tinted preset is 0.78

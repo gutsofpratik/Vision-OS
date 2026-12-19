@@ -118,17 +118,18 @@ Row {
                     root.activate(dot.index); event.accepted = true
                 }
             }
-            Loader { anchors.fill: parent; anchors.margins: -3
-                        active: dot.activeFocus && dot.dotEnabled
-                        sourceComponent: Rectangle { radius: 9
-                        color: "transparent"; border.width: 2
-                        border.color: Theme.accent } }
-            // Glyph text built only on cluster hover / focus.
-            Loader { anchors.centerIn: parent
-                   active: dot._glyphOn
-                   sourceComponent: Text { text: dot._g
+            // Focus ring + glyph direct, visible gated: the
+            // Loaders destroyed/recreated both on every cluster
+            // hover enter/leave and focus flip, per disc.
+            Rectangle { anchors.fill: parent; anchors.margins: -3
+                        visible: dot.activeFocus && dot.dotEnabled
+                        radius: 9; color: "transparent"
+                        border.width: 2; border.color: Theme.accent }
+            Text { anchors.centerIn: parent; visible: dot._glyphOn
+                   text: dot._glyphOn ? dot._g : ""
                    color: Qt.rgba(0, 0, 0, 0.55)
-                   font.family: Theme.font; font.pixelSize: 9; font.bold: true } }
+                   font.family: Theme.font; font.pixelSize: 9
+                   font.bold: true }
             MouseArea { id: area; anchors.fill: parent // no hoverEnabled: containsMouse unused, cluster HoverHandler owns hover
                 enabled: dot.dotEnabled
                 property bool menuOpened: false
@@ -184,20 +185,17 @@ Row {
                 event.accepted = true
             }
         }
-        Loader { anchors.fill: parent; anchors.margins: -3
-                    active: fsDot.activeFocus && root.fullScreenEnabled
-                    sourceComponent: Rectangle { radius: 9
-                    color: "transparent"; border.width: 2
-                    border.color: Theme.accent } }
+        Rectangle { anchors.fill: parent; anchors.margins: -3
+                    visible: fsDot.activeFocus && root.fullScreenEnabled
+                    radius: 9; color: "transparent"
+                    border.width: 2; border.color: Theme.accent }
         // Expand glyph: shared cached SVG (white = shader-free),
-        // built only on hover/focus -- was a Canvas with its own
-        // FBO + repaint per hover.
-        Loader {
+        // direct + name gated -- the Loader rebuilt the icon tree
+        // on every cluster hover enter/leave.
+        GlassIcon {
             anchors.centerIn: parent; width: 8; height: 8
-            active: fsDot._glyphOn
-            sourceComponent: GlassIcon {
-                anchors.fill: parent; name: "expand"; color: "white" }
-        }
+            visible: fsDot._glyphOn
+            name: fsDot._glyphOn ? "expand" : ""; color: "white" }
         MouseArea { id: fsArea; anchors.fill: parent // no hoverEnabled (see dot MouseArea)
             enabled: root.fullScreenEnabled
             onClicked: {

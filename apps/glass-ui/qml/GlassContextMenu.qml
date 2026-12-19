@@ -262,18 +262,16 @@ Item {
                     // now only the two flipping rows restyle.
                     readonly property bool _current:
                         root.currentIndex === row.index
-                    // Row parts that most rows never show (separator,
-                    // checkmark, glyph, shortcut tail) are Loader-
-                    // built only for rows that actually have them:
-                    // a plain menu row used to instantiate all four.
-                    Loader { // separator
-                        active: row._sep
+                    // Row parts direct, visible+content gated: the
+                    // menu tree is built on open, so four Loaders
+                    // per row were pure open-time allocation; a
+                    // hidden part carries no text/icon name.
+                    Rectangle { // separator
+                        visible: row._sep
                         anchors.left: parent.left; anchors.right: parent.right
                         anchors.leftMargin: 12; anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        height: 1
-                        sourceComponent: Rectangle {
-                            anchors.fill: parent; color: Theme.hairline }
+                        height: 1; color: Theme.hairline
                     }
                     Rectangle { // hover / keyboard highlight: only the
                         // current row's rect is visible at all (every
@@ -284,28 +282,23 @@ Item {
                         radius: 6
                         color: Theme.accent
                     }
-                    Loader { // checkmark, drawn never unicode
-                        active: row._checked
+                    GlassIcon { // checkmark, drawn never unicode
+                        visible: row._checked
                         x: 6; width: 14; height: 14
                         anchors.verticalCenter: parent.verticalCenter
-                        sourceComponent: GlassIcon {
-                            anchors.fill: parent
-                            name: "check"
-                            color: row._current ? Theme.accentInk : Theme.text
-                        }
+                        name: row._checked ? "check" : ""
+                        color: row._current ? Theme.accentInk : Theme.text
                     }
-                    Loader { // glyph column (optional, muted, fixed width)
-                        active: !row._sep && root.hasGlyph
+                    Text { // glyph column (optional, muted, fixed width)
+                        visible: !row._sep && root.hasGlyph
                         x: 26; width: 24
                         anchors.verticalCenter: parent.verticalCenter
-                        sourceComponent: Text {
-                            text: row._glyph
-                            font.family: Theme.font
-                            font.pixelSize: Theme.subhead
-                            opacity: row.enabledRow ? 1 : 0.6
-                            color: row._current && row.enabledRow
-                                   ? Theme.accentInk : Theme.muted
-                        }
+                        text: !row._sep && root.hasGlyph ? row._glyph : ""
+                        font.family: Theme.font
+                        font.pixelSize: Theme.subhead
+                        opacity: row.enabledRow ? 1 : 0.6
+                        color: row._current && row.enabledRow
+                               ? Theme.accentInk : Theme.muted
                     }
                     Text {
                         visible: !row._sep
@@ -313,27 +306,25 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: panel.width - root._labelX - 12
                                - (row.hasTail
-                                  ? tailLoader.implicitWidth + 14 : 0)
+                                  ? tailText.implicitWidth + 14 : 0)
                         elide: Text.ElideRight
-                        text: row._label
+                        text: row._sep ? "" : row._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         opacity: row.enabledRow ? 1 : 0.6
                         color: row._current && row.enabledRow
                                ? Theme.accentInk
                                : (row._danger ? Theme.danger : Theme.text)
                     }
-                    Loader { id: tailLoader // shortcut / why-disabled
-                        active: row.hasTail
+                    Text { id: tailText // shortcut / why-disabled
+                        visible: row.hasTail
                         anchors.right: parent.right; anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        sourceComponent: Text {
-                            text: row.tail
-                            font.family: Theme.font
-                            font.pixelSize: Theme.callout
-                            opacity: row.enabledRow ? 1 : 0.85
-                            color: row._current && row.enabledRow
-                                   ? Theme.accentInk : Theme.muted
-                        }
+                        text: row.hasTail ? row.tail : ""
+                        font.family: Theme.font
+                        font.pixelSize: Theme.callout
+                        opacity: row.enabledRow ? 1 : 0.85
+                        color: row._current && row.enabledRow
+                               ? Theme.accentInk : Theme.muted
                     }
                     MouseArea {
                         anchors.fill: parent

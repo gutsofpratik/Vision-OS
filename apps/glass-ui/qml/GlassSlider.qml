@@ -141,12 +141,13 @@ Item {
         }
     }
     property bool _detentQueued: false
+    function _runDetents() {
+        slider._detentQueued = false; slider._syncDetents()
+    }
     onWidthChanged: {
         if (!slider._hasDetents || slider._detentQueued) return
         slider._detentQueued = true
-        Qt.callLater(function() {
-            slider._detentQueued = false; slider._syncDetents()
-        })
+        Qt.callLater(slider._runDetents) // named: no closure per resize
     }
     onDetentsChanged: slider._syncDetents()
     Component.onCompleted: {
@@ -241,16 +242,16 @@ Item {
             }
         }
     }
-    Loader { // focus ring, built only while focused
+    // Focus ring direct (SidebarItem precedent): Loader creation
+    // on focus added a frame of latency to keyboard navigation.
+    Rectangle {
         anchors.fill: parent
         anchors.margins: -3
-        active: slider.activeFocus && slider.enabled
-        sourceComponent: Rectangle {
-            radius: 17
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.accent
-        }
+        visible: slider.activeFocus && slider.enabled
+        radius: 17
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.accent
     }
 
     MouseArea {

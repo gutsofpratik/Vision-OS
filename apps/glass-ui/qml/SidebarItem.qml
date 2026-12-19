@@ -68,17 +68,16 @@ Rectangle {
     Rectangle { anchors.fill: parent; visible: root.activeFocus
                 radius: root.radius; color: "transparent"
                 border.width: 2; border.color: Theme.accent }
-    // Icon Loader-gated: icon-less rows (section-like entries,
-    // plain lists) carried the whole GlassIcon tree (Image + two
-    // Loaders) invisible. Loader only exists when an icon does.
-    Loader { active: root._hasIcon
+    // Icon direct, visible+name gated: most rows HAVE an icon, so
+    // the Loader was an extra object per row; icon-less rows gate
+    // the name to "" so no SVG resolves/decodes for them.
+    GlassIcon { visible: root._hasIcon
         anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
         anchors.verticalCenter: parent.verticalCenter
         width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
-        sourceComponent: GlassIcon { anchors.fill: parent
-            name: root.icon
-            weight: root.selected ? "fill" : "bold"
-            color: root.selected ? Theme.text : Theme.muted } }
+        name: root._hasIcon ? root.icon : ""
+        weight: root.selected ? "fill" : "bold"
+        color: root.selected ? Theme.text : Theme.muted }
     Text { anchors.left: parent.left
            anchors.leftMargin: root._hasIcon ? Theme.sidebarLabelX : Theme.space10
            anchors.right: parent.right
@@ -86,7 +85,7 @@ Rectangle {
            // the old fixed 28px elided labels early with no badge
            // and let a long badge overlap the label.
            anchors.rightMargin: root._hasBadge
-                                ? badgeLoader.width
+                                ? badgeText.width
                                   + Theme.space10 + Theme.space8
                                 : Theme.space10
            elide: Text.ElideRight
@@ -94,18 +93,19 @@ Rectangle {
            text: root.label; color: Theme.text; font.family: Theme.font
            font.pixelSize: Theme.fontSize
            font.weight: root.selected ? Font.DemiBold : Font.Normal }
-    // Badge Loader-gated likewise: most sidebar rows have no badge
-    // and carried an invisible Text (font/layout) for nothing.
-    Loader { id: badgeLoader; active: root._hasBadge
+    // Badge direct, visible+text gated: Loader+Text was two
+    // objects per row; a hidden badge carries no text, so no
+    // layout/elide work either.
+    Text { id: badgeText; visible: root._hasBadge
         anchors.right: parent.right
-        anchors.rightMargin: Theme.space10; anchors.verticalCenter: parent.verticalCenter
-        width: active ? Math.min(implicitWidth, 64) : 0
-        sourceComponent: Text {
+        anchors.rightMargin: Theme.space10
+        anchors.verticalCenter: parent.verticalCenter
         width: Math.min(implicitWidth, 64); elide: Text.ElideRight
         horizontalAlignment: Text.AlignRight
-        text: root.badge; color: Theme.muted; font.family: Theme.font
+        text: root._hasBadge ? root.badge : ""
+        color: Theme.muted; font.family: Theme.font
         font.pixelSize: Theme.subhead
-        font.weight: root.selected ? Font.DemiBold : Font.Normal } }
+        font.weight: root.selected ? Font.DemiBold : Font.Normal }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {

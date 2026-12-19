@@ -135,16 +135,19 @@ Item {
                             width: 52; height: 52; radius: Theme.radiusCard
                             color: root.destructive ? Theme.danger : Theme.accent
                             border.color: Theme.hairline; border.width: 1
-                            Text { anchors.centerIn: parent; text: root.glyph
+                            Text { anchors.centerIn: parent
+                                   text: root._hasGlyph ? root.glyph : ""
                                    color: "white"; font.family: Theme.font
                                    font.pixelSize: 24; font.bold: true } }
                     Text { visible: root._hasTitle
-                           width: parent.width; wrapMode: Text.Wrap; text: root.title
+                           width: parent.width; wrapMode: Text.Wrap
+                           text: root._hasTitle ? root.title : ""
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.title3; font.bold: true
                            horizontalAlignment: Text.AlignHCenter }
                     Text { visible: root._hasMessage
-                           width: parent.width; wrapMode: Text.Wrap; text: root.message
+                           width: parent.width; wrapMode: Text.Wrap
+                           text: root._hasMessage ? root.message : ""
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.25
                            horizontalAlignment: Text.AlignHCenter }

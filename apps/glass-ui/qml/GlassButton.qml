@@ -47,17 +47,19 @@ Rectangle {
     // on); disabled / Reduce Transparency buttons carry neither rect.
     // Rim pair as direct rects (was Loader+Item+2 rects per button).
     readonly property bool _rims: root.enabled && Theme.edgesOn
+    // Rim width shared: both strips recomputed it per resize.
+    readonly property real _rimW: root.width - Theme.specularInset * 2
     // Rim geometry as x/width bindings: four anchor lines per rim
     // re-evaluated on every button resize for the same inset math.
     Rectangle { // specular top rim, fades at corners via inset
                 visible: root._rims
                 x: Theme.specularInset; y: 1
-                width: root.width - Theme.specularInset * 2
+                width: root._rimW
                 height: 1; radius: 0.5; color: Theme.specular }
     Rectangle { // bottom rim shade
                 visible: root._rims
                 x: Theme.specularInset; y: root.height - 2
-                width: root.width - Theme.specularInset * 2
+                width: root._rimW
                 height: 1; radius: 0.5; color: Theme.rimBottom }
     Text { id: text; anchors.centerIn: parent; text: root.label
            width: Math.max(0, Math.min(implicitWidth, root.width - 16))

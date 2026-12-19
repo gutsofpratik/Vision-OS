@@ -89,13 +89,14 @@ Rectangle {
     // Width/options/itemAdded fire in bursts (window resize, one
     // onItemAdded per delegate): coalesce to one sync per frame.
     property bool _syncQueued: false
+    function _runSync() {
+        seg._syncQueued = false
+        seg._syncCells(); seg._retargetPill(true)
+    }
     function _queueSync() {
         if (seg._syncQueued) return
         seg._syncQueued = true
-        Qt.callLater(function() {
-            seg._syncQueued = false
-            seg._syncCells(); seg._retargetPill(true)
-        })
+        Qt.callLater(seg._runSync) // named: no closure per burst
     }
     // Last index the cells were synced for: a plain selection move
     // only restyles the old/new cells (and their right neighbours'
@@ -324,16 +325,16 @@ Rectangle {
             }
         }
     }
-    Loader { // focus ring, built only while focused
+    // Focus ring direct (SidebarItem precedent): Loader creation
+    // on focus added a frame of latency to keyboard navigation.
+    Rectangle {
         anchors.fill: parent
         anchors.margins: -3
-        active: seg.activeFocus && seg.enabled
-        sourceComponent: Rectangle {
-            radius: Theme.radiusCapsule + 3
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.accent
-        }
+        visible: seg.activeFocus && seg.enabled
+        radius: Theme.radiusCapsule + 3
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.accent
     }
 
     MouseArea {

@@ -96,7 +96,7 @@ Item {
             anchors.fill: parent; anchors.margins: 20; spacing: 12
             Text { id: sheetTitle; visible: root._hasTitle
                    width: parent.width; elide: Text.ElideRight
-                   text: root.title
+                   text: root._hasTitle ? root.title : ""
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.title3; font.bold: true }
             Item { id: contentHolder

@@ -57,15 +57,17 @@ Item {
            anchors.verticalCenterOffset: root._hasDetail ? -8 : 0
            text: root.label; color: Theme.text; font.family: Theme.font
            font.pixelSize: Theme.fontSize; elide: Text.ElideRight }
-    Loader { // detail line built only when present (most rows have none)
-        active: root._hasDetail
+    // Detail direct, visible+text gated: Loader+Text was two
+    // objects in every one of hundreds of Settings rows; a hidden
+    // detail carries no text, so no layout/elide work.
+    Text { visible: root._hasDetail
         anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
         anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
         anchors.verticalCenter: parent.verticalCenter
         anchors.verticalCenterOffset: 8
-        sourceComponent: Text { text: root.detail; color: Theme.muted
-           font.family: Theme.font; font.pixelSize: Theme.subhead
-           elide: Text.ElideRight; width: parent.width } }
+        text: root._hasDetail ? root.detail : ""; color: Theme.muted
+        font.family: Theme.font; font.pixelSize: Theme.subhead
+        elide: Text.ElideRight }
     Row { id: controlSlot; anchors.right: parent.right; anchors.rightMargin: Theme.rowInset
           anchors.verticalCenter: parent.verticalCenter; spacing: 8 }
     // Separator: direct rect (most rows show it; Loader+rect was
