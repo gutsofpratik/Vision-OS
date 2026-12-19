@@ -919,13 +919,24 @@ Window {
                onActivated: win.moveContext(1) }
     Shortcut { sequence: "Up"; enabled: win.contextName !== ""
                onActivated: win.moveContext(-1) }
+    function activateContextHighlight() {
+        var it = win.contextItems[win.contextHighlight]
+        if (it && it.enabled !== false)
+            win.contextAction(it.action)
+    }
     Shortcut { sequence: "Return"; enabled: win.contextName !== ""
-               onActivated: {
-                   var it = win.contextItems[win.contextHighlight]
-                   if (it && it.enabled !== false)
-                       win.contextAction(it.action) } }
-    // Layer-shell dock has no keyboard focus: click-away inside the
-    // surface + a quiet timeout close the menu in a real session.
+               onActivated: win.activateContextHighlight() }
+    // Keypad Enter is the same key to a menu (Launcher grammar).
+    Shortcut { sequence: "Enter"; enabled: win.contextName !== ""
+               onActivated: win.activateContextHighlight() }
+    // While the context menu is open the surface holds keyboard
+    // focus (main.cpp flips interactivity with contextName);
+    // clicking into an app takes focus away and closes it,
+    // instead of leaving it floating with no Escape path.
+    onActiveChanged: if (!active && win.contextName !== "")
+                         win.closeContext()
+    // Click-away inside the surface + a quiet timeout remain as
+    // backstops (e.g. focus never granted).
     MouseArea { anchors.fill: parent; z: -1
         visible: win.contextName !== ""
         onClicked: win.closeContext() }
