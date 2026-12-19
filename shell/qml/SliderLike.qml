@@ -160,6 +160,10 @@ Item {
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.1 } } } }
         // Oval white knob riding the fill end, clamped inside the track.
+        Rectangle { width: 27; height: 19; radius: 9.5
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.verticalCenterOffset: 2
+            x: knob.x; color: Theme.knobShadow; opacity: 0.55 }
         Rectangle { id: knob
             width: 27; height: 19; radius: 9.5
             anchors.verticalCenter: parent.verticalCenter
@@ -173,6 +177,7 @@ Item {
                 damping: Theme.springDamping; epsilon: 0.002 } }
             border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
             border.width: root.activeFocus ? 2 : 1
+            GlassEdge { anchors.fill: parent; radius: 10 }
             Behavior on x { enabled: !area.pressed
                 && !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
