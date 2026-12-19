@@ -67,6 +67,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         color: root.on && root.enabled && !root.actionMode ? Theme.accent : Theme.off
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        GlassEdge { anchors.fill: parent; radius: parent.radius }
         SystemIcon { anchors.centerIn: parent; name: root.icon
                width: 19; height: 19
                color: root.on && root.enabled && !root.actionMode ? "white" : Theme.muted
