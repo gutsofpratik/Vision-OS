@@ -25,6 +25,14 @@
 //        daemon consumes them yet -- labelled as such in the UI)
 // List: {id, name, color} -- one default "Reminders" list is created on
 //        first run so every item always has a home (structure, not data).
+// Smart list: {id, name, color, flaggedOnly, priorityMin (0 = any,
+//        else priority >= it), tag, dueMode (any|overdue|today|week|
+//        month|none), listId ("" = any list), includeCompleted} in
+//        reminder-smartlists.json. At least one rule is required;
+//        matching is ALL rules, live. Open subtasks surface their
+//        parent for the flag/due rules like the built-in lists.
+//        Deleting a list clears that rule; a smart list left with
+//        no rules is removed rather than matching everything.
 class RemindersBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Reminders)
@@ -41,6 +49,9 @@ class RemindersBackend : public QObject {
     Q_PROPERTY(int completedCount READ completedCount NOTIFY changed)
     Q_PROPERTY(int overdueCount READ overdueCount NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    // Custom smart lists decorated with count (matching rows,
+    // completed included only when the rule says so).
+    Q_PROPERTY(QVariantList smartLists READ smartLists NOTIFY changed)
 public:
     explicit RemindersBackend(QObject* parent = nullptr);
     QVariantList items() const { return m_items; }
@@ -52,6 +63,7 @@ public:
     int completedCount() const { return counts().value(QStringLiteral("completed")).toInt(); }
     int overdueCount() const { return counts().value(QStringLiteral("overdue")).toInt(); }
     QString error() const { return m_error; }
+    QVariantList smartLists() const;
 
     // Returns the new id, or "" with `error` set.
     Q_INVOKABLE QString addItem(const QString& title, const QString& due,
@@ -106,8 +118,23 @@ public:
     // the last list cannot be deleted.
     Q_INVOKABLE void removeList(const QString& id);
 
-    // mode: today|scheduled|flagged|all|completed|overdue|list
-    // listId applies to mode "list" ("" = first list). query matches
+    // Smart lists: criteria {flaggedOnly, priorityMin, tag, dueMode,
+    // listId, includeCompleted}; create/update return {ok, error}
+    // (+id on create). Names 1-40 chars, unique case-insensitively,
+    // may not shadow a built-in list.
+    Q_INVOKABLE QVariantMap createSmartList(const QString& name,
+                                            const QString& color,
+                                            const QVariantMap& criteria);
+    Q_INVOKABLE QVariantMap updateSmartList(const QString& id,
+                                            const QString& name,
+                                            const QString& color,
+                                            const QVariantMap& criteria);
+    Q_INVOKABLE QVariantMap deleteSmartList(const QString& id);
+    Q_INVOKABLE QString describeSmartList(const QString& id) const;
+
+    // mode: today|scheduled|flagged|all|completed|overdue|list|smart
+    // listId applies to mode "list" ("" = first list) and carries
+    // the smart-list id for mode "smart". query matches
     // title, notes, subtask titles and list name, case-insensitive.
     // Rows are decorated: overdue, dueToday, dueLabel, listName,
     // listColor, subtaskTotal, subtaskDone, subtaskOpen,
@@ -150,10 +177,16 @@ signals:
     void changed();
 private:
     QVariantMap counts() const;
+    QVariantMap cleanSmartList(const QVariantMap& in, QString* error,
+                               bool lenient) const;
+    QVariantMap smartListById(const QString& id) const;
+    bool matchesSmartList(const QVariantMap& sl,
+                          const QVariantMap& item) const;
     void persist();
     bool validDue(const QString& due);
     QString firstListId() const;
     QVariantList m_items;
     QVariantList m_lists;
+    QVariantList m_smartLists;
     QString m_error;
 };
