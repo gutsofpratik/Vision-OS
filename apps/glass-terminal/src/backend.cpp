@@ -9,6 +9,7 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QRegularExpression>
+#include <QTimer>
 #include <cerrno>
 #include <csignal>
 #include <cstring>
@@ -59,7 +60,13 @@ QString TerminalBackend::saveTranscript(const QString& text, const QString& labe
         emit error(-1, QStringLiteral("could not save transcript to %1").arg(path));
         return QString();
     }
-    f.write(text.toUtf8());
+    const QByteArray bytes = text.toUtf8();
+    if (f.write(bytes) != bytes.size() || !f.flush()) {
+        emit error(-1, QStringLiteral("could not save transcript to %1").arg(path));
+        f.close();
+        QFile::remove(path); // never leave a truncated log claiming success
+        return QString();
+    }
     return path;
 }
 int TerminalBackend::createSessionIn(int cols, int rows, const QString& cwd) {
@@ -233,13 +240,26 @@ void TerminalBackend::drain(int id) {
     if (it == m_sessions.end()) return;
     QByteArray chunk;
     char buf[8192];
-    while (true) {
+    // Bounded per event-loop turn: a flooding process (`yes`, a
+    // build log) must not starve the UI or grow chunk without
+    // limit. Leftover input re-arms via a zero timer; the socket
+    // notifier alone would not refire for already-readable data
+    // once we stop reading mid-stream on some platforms.
+    constexpr int kDrainCap = 256 * 1024;
+    bool more = false;
+    while (chunk.size() < kDrainCap) {
         ssize_t n = ::read(it->master, buf, sizeof(buf));
         if (n > 0) { chunk.append(buf, int(n));
                      if (n < ssize_t(sizeof(buf))) break; continue; }
         break; // EAGAIN: drained. EOF/EIO: reap() emits finished.
     }
+    if (chunk.size() >= kDrainCap) {
+        pollfd pfd{it->master, POLLIN, 0};
+        more = ::poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN);
+    }
     if (chunk.isEmpty()) return;
+    if (more)
+        QTimer::singleShot(0, this, [this, id] { drain(id); });
     it->grid.feed(chunk);
     const VtGrid::Events ev = it->grid.takeEvents();
     // Grid replies (DA/DSR/window reports, kitty query answers)

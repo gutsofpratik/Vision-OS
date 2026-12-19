@@ -138,6 +138,7 @@ private:
     struct IoPrev { qint64 read = -1, write = -1; };
     QHash<QString, CpuTimes> m_prevCpu;
     QHash<int, qint64> m_prevProcTicks;
+    QHash<int, qint64> m_procStartTicks; // pid -> /proc starttime, PID-reuse guard
     QHash<int, IoPrev> m_prevProcIo;
     QHash<int, qint64> m_prevProcGpuNs; // pid -> summed engine ns
     QHash<QString, IoPrev> m_prevDisk, m_prevNet;

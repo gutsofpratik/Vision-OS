@@ -28,11 +28,22 @@ QString formatBytes(qint64 bytes) {
 }
 // /proc/mounts octal-escapes spaces etc. as \040, \011, \012, \134.
 QString unescapeMount(const QString& s) {
-    QString out = s;
-    out.replace(QStringLiteral("\\040"), QStringLiteral(" "));
-    out.replace(QStringLiteral("\\011"), QStringLiteral("\t"));
-    out.replace(QStringLiteral("\\012"), QStringLiteral("\n"));
-    out.replace(QStringLiteral("\\134"), QStringLiteral("\\"));
+    // Single pass: sequential replace() would turn the encoded
+    // literal "\\134040" (backslash + "040") into a space.
+    QString out;
+    out.reserve(s.size());
+    for (int i = 0; i < s.size(); ++i) {
+        if (s[i] == QLatin1Char('\\') && i + 3 < s.size()) {
+            const QString code = s.mid(i + 1, 3);
+            const QChar decoded = code == QStringLiteral("040") ? QLatin1Char(' ')
+                : code == QStringLiteral("011") ? QLatin1Char('\t')
+                : code == QStringLiteral("012") ? QLatin1Char('\n')
+                : code == QStringLiteral("134") ? QLatin1Char('\\')
+                : QChar();
+            if (!decoded.isNull()) { out += decoded; i += 3; continue; }
+        }
+        out += s[i];
+    }
     return out;
 }
 bool isSystemMount(const QString& mountPoint) {
@@ -165,12 +176,21 @@ void DisksBackend::cancelAction() {
 void DisksBackend::setStatus(const QString& text, bool error) {
     m_status = text; m_isError = error;
 }
-QVariantMap DisksBackend::findVolume(const QString& device) const {
+QVariantMap DisksBackend::findVolume(const QString& device,
+                                     const QString& mountHint) const {
+    QVariantMap first;
     for (const QVariant& v : m_mounts) {
         QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("device")).toString() == device) return m;
+        if (m.value(QStringLiteral("device")).toString() != device) continue;
+        if (first.isEmpty()) first = m;
+        // Exact mount match wins; unmounted rows carry "" and are
+        // only chosen when the caller asked for "" explicitly via
+        // a single-row device (first-match fallback below).
+        if (!mountHint.isEmpty()
+                && m.value(QStringLiteral("mountPoint")).toString() == mountHint)
+            return m;
     }
-    return QVariantMap();
+    return first;
 }
 void DisksBackend::refresh() {
     // Instant rebuild from /proc/mounts + cached lsblk, then fresh
@@ -408,8 +428,10 @@ bool DisksBackend::guardRemovable(const QVariantMap& vol, const QString& action)
 }
 void DisksBackend::runAction(const QString& exe, const QStringList& args,
                              const QString& what, const QString& success,
-                             const QString& thenEjectDevice) {
+                             const QString& thenEjectDevice,
+                             const QString& thenEjectMount) {
     m_job = what; m_success = success; m_thenEject = thenEjectDevice;
+    m_thenEjectMount = thenEjectMount;
     m_busy = true; m_jobCancelled = false; m_jobTimedOut = false;
     // SMART reads answer in seconds; mount/unmount can legitimately
     // wait on a slow device or an auth prompt, so they get longer.
@@ -473,17 +495,19 @@ void DisksBackend::runAction(const QString& exe, const QStringList& args,
             return;
         }
         QString ejectDevice = m_thenEject;
-        m_thenEject.clear();
+        QString ejectMount = m_thenEjectMount;
+        m_thenEject.clear(); m_thenEjectMount.clear();
         setStatus(m_success, false);
         refresh();
-        if (!ejectDevice.isEmpty()) ejectVolume(ejectDevice);
+        if (!ejectDevice.isEmpty()) ejectVolume(ejectDevice, ejectMount);
     });
     m_proc.setStandardInputFile(QProcess::nullDevice());
     m_proc.start(exe, args);
     m_jobTimer.start(m_jobTimeoutSecs * 1000);
 }
-void DisksBackend::mountVolume(const QString& device) {
-    QVariantMap vol = findVolume(device);
+void DisksBackend::mountVolume(const QString& device,
+                               const QString& mountHint) {
+    QVariantMap vol = findVolume(device, mountHint);
     if (vol.isEmpty() || vol.value(QStringLiteral("mounted")).toBool()) {
         setStatus(QStringLiteral("That volume is already mounted or no longer listed."), true);
         emit changed(); return;
@@ -507,8 +531,9 @@ void DisksBackend::mountVolume(const QString& device) {
         emit changed();
     }
 }
-void DisksBackend::unmountVolume(const QString& device) {
-    QVariantMap vol = findVolume(device);
+void DisksBackend::unmountVolume(const QString& device,
+                                 const QString& mountHint) {
+    QVariantMap vol = findVolume(device, mountHint);
     if (!guardRemovable(vol, QStringLiteral("unmount"))) return;
     QString mountPoint = vol.value(QStringLiteral("mountPoint")).toString();
     QString udisks = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
@@ -531,8 +556,9 @@ void DisksBackend::unmountVolume(const QString& device) {
         emit changed();
     }
 }
-void DisksBackend::ejectVolume(const QString& device) {
-    QVariantMap vol = findVolume(device);
+void DisksBackend::ejectVolume(const QString& device,
+                               const QString& mountHint) {
+    QVariantMap vol = findVolume(device, mountHint);
     if (vol.isEmpty()) {
         setStatus(QStringLiteral("That volume is no longer listed — refresh and try again."), true);
         emit changed(); return;
@@ -546,16 +572,27 @@ void DisksBackend::ejectVolume(const QString& device) {
         if (!udisks.isEmpty()) {
             runAction(udisks, {QStringLiteral("unmount"), QStringLiteral("-b"), device},
                       QStringLiteral("Unmounting %1 before eject").arg(mountPoint),
-                      QStringLiteral("Unmounted %1.").arg(mountPoint), device);
+                      QStringLiteral("Unmounted %1.").arg(mountPoint), device,
+                      mountPoint);
             return;
         }
         if (!gio.isEmpty()) {
             runAction(gio, {QStringLiteral("mount"), QStringLiteral("-u"), mountPoint},
                       QStringLiteral("Unmounting %1 before eject").arg(mountPoint),
-                      QStringLiteral("Unmounted %1.").arg(mountPoint), device);
+                      QStringLiteral("Unmounted %1.").arg(mountPoint), device,
+                      mountPoint);
             return;
         }
         setStatus(QStringLiteral("Cannot eject: the volume is mounted and neither udisksctl nor gio is installed to unmount it. Nothing was changed."), true);
+        emit changed(); return;
+    }
+    if (!vol.value(QStringLiteral("removable")).toBool()
+            && vol.value(QStringLiteral("kind")).toString()
+                   != QStringLiteral("rom")) {
+        // power-off/eject on an internal partition can spin down
+        // the whole system disk; only removable media ejects here.
+        setStatus(QStringLiteral("Refused: %1 is not removable media — eject is only for external/optical devices. Nothing was changed.")
+                      .arg(vol.value(QStringLiteral("name")).toString()), true);
         emit changed(); return;
     }
     if (m_busy) {
@@ -577,7 +614,9 @@ void DisksBackend::ejectVolume(const QString& device) {
         emit changed();
     }
 }
-void DisksBackend::checkSmart(const QString& device) {
+void DisksBackend::checkSmart(const QString& device,
+                              const QString& mountHint) {
+    Q_UNUSED(mountHint) // SMART is per physical device, not per mount
     m_smartDevice = device;
     if (!device.startsWith(QStringLiteral("/dev/"))) {
         m_smartStatus = QStringLiteral("Not applicable — this is not a physical disk device");
@@ -605,8 +644,9 @@ void DisksBackend::checkSmart(const QString& device) {
 }
 
 void DisksBackend::destructiveAction(const QString& action,
-                                     const QString& device) {
-    QVariantMap vol = findVolume(device);
+                                     const QString& device,
+                                     const QString& mountHint) {
+    QVariantMap vol = findVolume(device, mountHint);
     if (vol.isEmpty()) {
         setStatus(QStringLiteral("Refused: that volume is no longer listed."), true);
     } else if (!vol.value(QStringLiteral("canUnmount")).toBool()
@@ -620,8 +660,9 @@ void DisksBackend::destructiveAction(const QString& action,
     emit changed();
 }
 
-void DisksBackend::revealVolume(const QString& device) {
-    const QVariantMap vol = findVolume(device);
+void DisksBackend::revealVolume(const QString& device,
+                                const QString& mountHint) {
+    const QVariantMap vol = findVolume(device, mountHint);
     if (vol.isEmpty()) {
         setStatus(QStringLiteral("That volume is no longer listed — refresh and try again."), true);
         emit changed(); return;
@@ -665,8 +706,9 @@ void DisksBackend::copyText(const QString& text, const QString& what) {
               false);
     emit changed();
 }
-QString DisksBackend::volumeInfoText(const QString& device) const {
-    const QVariantMap vol = findVolume(device);
+QString DisksBackend::volumeInfoText(const QString& device,
+                                     const QString& mountHint) const {
+    const QVariantMap vol = findVolume(device, mountHint);
     if (vol.isEmpty()) return QString();
     auto get = [&vol](const char* key) {
         return vol.value(QLatin1String(key)).toString();

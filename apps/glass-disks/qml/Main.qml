@@ -122,6 +122,7 @@ GlassWindow {
         if (!vol) return
         win.selectedKey = win.keyOf(vol)
         volumeMenu.device = vol.device
+        volumeMenu.mountPoint = vol.mountPoint
         volumeMenu.model = [
             { label: qsTr("Open in Files"), id: "reveal",
               enabled: vol.mounted,
@@ -325,7 +326,7 @@ GlassWindow {
                 enabled: !Disks.busy && win.selected() !== null
                 onClicked: {
                     if (win.selected() && !win.selected().mounted)
-                        Disks.mountVolume(win.selected().device)
+                        Disks.mountVolume(win.selected().device, win.selected().mountPoint)
                     else win.confirmDestructive(qsTr("Add Volume"))
                 } }
             ToolAction { icon: "minus"; label: qsTr("Volume")
@@ -336,7 +337,7 @@ GlassWindow {
             ToolAction { icon: "first-aid"; label: qsTr("First Aid")
                 why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
-                onClicked: Disks.checkSmart(win.selected().device) }
+                onClicked: Disks.checkSmart(win.selected().device, win.selected().mountPoint) }
             ToolAction { icon: "columns"; label: qsTr("Partition")
                 why: Disks.busy ? qsTr("Busy") : qsTr("No volume selected")
                 enabled: !Disks.busy && win.selected() !== null
@@ -358,7 +359,7 @@ GlassWindow {
                 enabled: !Disks.busy && win.selected() !== null
                          && win.selected().mounted
                          && win.selected().canUnmount
-                onClicked: Disks.unmountVolume(win.selected().device) }
+                onClicked: Disks.unmountVolume(win.selected().device, win.selected().mountPoint) }
             ToolAction { icon: "info"; label: qsTr("Info"); toggle: true
                 selected: win.infoVisible
                 onClicked: win.infoVisible = !win.infoVisible }
@@ -514,11 +515,14 @@ GlassWindow {
                             objectName: "localFocus"
                             activeFocusOnTab: visible
                             Keys.onSpacePressed: Disks.ejectVolume(
-                                srow.modelData.vol.device)
+                                srow.modelData.vol.device,
+                                srow.modelData.vol.mountPoint)
                             Keys.onReturnPressed: Disks.ejectVolume(
-                                srow.modelData.vol.device)
+                                srow.modelData.vol.device,
+                                srow.modelData.vol.mountPoint)
                             Keys.onEnterPressed: Disks.ejectVolume(
-                                srow.modelData.vol.device) // keypad
+                                srow.modelData.vol.device,
+                                srow.modelData.vol.mountPoint) // keypad
                             anchors.right: parent.right
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
@@ -539,7 +543,8 @@ GlassWindow {
                                         enabled: ejectBtn.opacity > 0.01
                                         onClicked:
                                             Disks.ejectVolume(
-                                                srow.modelData.vol.device) }
+                                                srow.modelData.vol.device,
+                                                srow.modelData.vol.mountPoint) }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Eject %1").arg(
                                 srow.modelData.kind === "volume"
@@ -547,7 +552,8 @@ GlassWindow {
                             Accessible.onPressAction:
                                 if (srow.modelData.kind === "volume")
                                     Disks.ejectVolume(
-                                        srow.modelData.vol.device) }
+                                        srow.modelData.vol.device,
+                                                srow.modelData.vol.mountPoint) }
                         MouseArea { id: sideArea; anchors.fill: parent
                                     hoverEnabled: true
                                     enabled: srow.modelData.kind === "volume"
@@ -928,19 +934,21 @@ GlassWindow {
                              && win.activeFocusItem.objectName === "localFocus")
                         && win.selected() !== null
                         && win.selected().mounted
-               onActivated: Disks.revealVolume(win.selected().device) }
+               onActivated: Disks.revealVolume(win.selected().device, win.selected().mountPoint) }
     GlassContextMenu { id: volumeMenu
         property string device: ""
+        property string mountPoint: ""
         onTriggered: (index, id) => {
             var vol = null, vols = Array.from(Disks.mounts)
             for (var i = 0; i < vols.length; i++)
-                if (vols[i].device === volumeMenu.device) vol = vols[i]
+                if (vols[i].device === volumeMenu.device
+                        && vols[i].mountPoint === volumeMenu.mountPoint) vol = vols[i]
             if (!vol) return
-            if (id === "reveal") Disks.revealVolume(vol.device)
-            else if (id === "mount") Disks.mountVolume(vol.device)
-            else if (id === "unmount") Disks.unmountVolume(vol.device)
-            else if (id === "eject") Disks.ejectVolume(vol.device)
-            else if (id === "smart") Disks.checkSmart(vol.device)
+            if (id === "reveal") Disks.revealVolume(vol.device, vol.mountPoint)
+            else if (id === "mount") Disks.mountVolume(vol.device, vol.mountPoint)
+            else if (id === "unmount") Disks.unmountVolume(vol.device, vol.mountPoint)
+            else if (id === "eject") Disks.ejectVolume(vol.device, vol.mountPoint)
+            else if (id === "smart") Disks.checkSmart(vol.device, vol.mountPoint)
             else if (id === "copyMount")
                 Disks.copyText(vol.mountPoint, qsTr("mount point"))
             else if (id === "copyDevice")
@@ -948,7 +956,7 @@ GlassWindow {
             else if (id === "copyUuid")
                 Disks.copyText(vol.uuid, qsTr("volume UUID"))
             else if (id === "copyInfo")
-                Disks.copyText(Disks.volumeInfoText(vol.device),
+                Disks.copyText(Disks.volumeInfoText(vol.device, vol.mountPoint),
                                qsTr("volume info")) } }
     GlassDialog { id: confirmDialog; destructive: true; glyph: "!"
                   confirmLabel: win.pendingAction.length > 0
@@ -956,6 +964,7 @@ GlassWindow {
                   onConfirmed: {
                       if (win.selected())
                           Disks.destructiveAction(win.pendingAction,
-                                                  win.selected().device)
+                                                  win.selected().device,
+                                                  win.selected().mountPoint)
                   } }
 }

@@ -1383,7 +1383,14 @@ void StoreBackend::refresh() {
 void StoreBackend::search(const QString& query) {
     const QString q = query.trimmed();
     if (q.isEmpty()) { m_status = QStringLiteral("type a search first"); emit changed(); return; }
-    if (q.startsWith(QLatin1Char('-'))) { m_status = QStringLiteral("search may not start with '-'"); emit changed(); return; }
+    // Every token reaches pacman/yay/flatpak as an argument: a
+    // later token like "--config=/tmp/x" would be parsed as an
+    // option, not a search term. Refuse dash-led tokens anywhere.
+    for (const QString& tok : q.split(QLatin1Char(' '), Qt::SkipEmptyParts))
+        if (tok.startsWith(QLatin1Char('-'))) {
+            m_status = QStringLiteral("search terms may not start with '-'");
+            emit changed(); return;
+        }
     QSettings st(QStringLiteral("GlassOS"), QStringLiteral("glass-store"));
     QStringList recent = st.value(QStringLiteral("recentSearches")).toStringList();
     recent.removeAll(q); recent.prepend(q);
@@ -1769,8 +1776,10 @@ void StoreBackend::refreshRemotes() {
 void StoreBackend::addRemote(const QString& name, const QString& url) {
     const QString n = name.trimmed(), u = url.trimmed();
     const QUrl parsed(u);
-    if (!safeId(n) || (parsed.scheme() != QStringLiteral("https")
-                       && parsed.host() != QStringLiteral("localhost"))) {
+    const bool urlOk = parsed.scheme() == QStringLiteral("https")
+        || (parsed.scheme() == QStringLiteral("http")
+            && parsed.host() == QStringLiteral("localhost"));
+    if (!safeId(n) || !urlOk || parsed.host().isEmpty()) {
         m_status = QStringLiteral("refused: source name must be [A-Za-z0-9._+@-] and URL https (http only for localhost).");
         emit changed(); return;
     }

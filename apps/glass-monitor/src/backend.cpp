@@ -421,7 +421,7 @@ void MonitorBackend::refresh() {
                  double ioReadRate, ioWriteRate; int uid = -1; int ppid = 0;
                  double gpuPercent = -1; qint64 gpuMemBytes = -1; };
     QList<Row> rows;
-    QHash<int, qint64> procTicks;
+    QHash<int, qint64> procTicks, procStarts;
     QHash<int, IoPrev> procIo;
     // GPU fdinfo is scanned only while a GPU column is visible on
     // some tab: walking every process's fd table each refresh is
@@ -451,6 +451,7 @@ void MonitorBackend::refresh() {
             else if (line.startsWith("Uid:")) uid = line.split(':').value(1).trimmed().split(' ').value(0).toInt();
         }
         qint64 ticks = 0; int threads = 0; int ppid = 0; QString state;
+        qint64 startTicks = 0;
         QFile ps(QStringLiteral("/proc/") + e + QStringLiteral("/stat"));
         if (ps.open(QIODevice::ReadOnly)) {
             QByteArray raw = ps.readAll();
@@ -462,14 +463,22 @@ void MonitorBackend::refresh() {
                     ppid = f[1].toInt();
                     ticks = f[11].toLongLong() + f[12].toLongLong();
                     threads = f[17].toInt();
+                    if (f.size() > 19) startTicks = f[19].toLongLong();
                 }
             }
         }
         m_threadCount += threads;
         procTicks.insert(pid, ticks);
+        // PID reused since last sample: deltas against the dead
+        // process would be garbage (negative/huge), so treat the
+        // new process as a first sample.
+        const bool reused = m_procStartTicks.contains(pid)
+            && startTicks != 0
+            && m_procStartTicks.value(pid) != startTicks;
+        if (startTicks != 0) procStarts.insert(pid, startTicks);
         double cpu = 0;
         auto prev = m_prevProcTicks.find(pid);
-        if (prev != m_prevProcTicks.end() && dTotalTicks > 0)
+        if (!reused && prev != m_prevProcTicks.end() && dTotalTicks > 0)
             cpu = qBound(0.0, 100.0 * double(ticks - *prev) * coreCount / double(dTotalTicks),
                          100.0 * coreCount);
         qint64 ioRead = -1, ioWrite = -1;
@@ -483,7 +492,7 @@ void MonitorBackend::refresh() {
         procIo.insert(pid, {ioRead, ioWrite});
         double ioRR = -1, ioWR = -1;
         auto prevIo = m_prevProcIo.find(pid);
-        if (prevIo != m_prevProcIo.end() && m_elapsedSec > 0
+        if (!reused && prevIo != m_prevProcIo.end() && m_elapsedSec > 0
             && ioRead >= 0 && prevIo->read >= 0) {
             ioRR = qMax(0.0, double(ioRead - prevIo->read) / m_elapsedSec);
             ioWR = qMax(0.0, double(ioWrite - prevIo->write) / m_elapsedSec);
@@ -520,7 +529,7 @@ void MonitorBackend::refresh() {
                 } else if (gpu.engineNs >= 0) {
                     procGpuNs.insert(pid, gpu.engineNs);
                     auto prevGpu = m_prevProcGpuNs.find(pid);
-                    if (prevGpu != m_prevProcGpuNs.end())
+                    if (!reused && prevGpu != m_prevProcGpuNs.end())
                         gpuPercent = monitorgpu::percent(
                             *prevGpu, gpu.engineNs, m_elapsedSec);
                 }
@@ -576,13 +585,32 @@ void MonitorBackend::refresh() {
     }
     (void)haveDelta;
     m_prevCpu = now; m_prevProcTicks = procTicks; m_prevProcIo = procIo;
+    m_procStartTicks = procStarts;
     if (gpuWanted) m_prevProcGpuNs = procGpuNs;
     m_prevTotalTicks = totalTicks;
     emit changed();
 }
 
+// A pid the user selected may have exited and been reused by an
+// unrelated process before the click lands. Only signal a pid
+// whose /proc starttime still matches the last refresh that
+// listed it; anything else is refused, never guessed.
+static qint64 procStartTicksNow(int pid) {
+    QFile ps(QStringLiteral("/proc/%1/stat").arg(pid));
+    if (!ps.open(QIODevice::ReadOnly)) return 0;
+    const QByteArray raw = ps.readAll();
+    const int close = raw.lastIndexOf(')');
+    if (close < 0) return 0;
+    const QList<QByteArray> f = raw.mid(close + 2).simplified().split(' ');
+    return f.size() > 19 ? f[19].toLongLong() : 0;
+}
 void MonitorBackend::quitProcess(int pid, bool force) {
     if (pid <= 1 || pid == int(::getpid())) { m_status = QStringLiteral("refused: pid %1").arg(pid); emit changed(); return; }
+    if (!m_procStartTicks.contains(pid)
+            || procStartTicksNow(pid) != m_procStartTicks.value(pid)) {
+        m_status = QStringLiteral("refused: pid %1 changed since it was listed (exited or reused) — refresh and try again").arg(pid);
+        emit changed(); refresh(); return;
+    }
     if (::kill(pid_t(pid), force ? SIGKILL : SIGTERM) != 0) {
         m_status = QStringLiteral("could not %1 pid %2: %3")
             .arg(force ? QStringLiteral("force-quit") : QStringLiteral("quit")).arg(pid)
@@ -691,6 +719,11 @@ QVariantMap MonitorBackend::sampleProcess(int pid) const {
 }
 void MonitorBackend::signalProcess(int pid, const QString& verb) {
     if (pid <= 1 || pid == int(::getpid())) { m_status = QStringLiteral("refused: pid %1").arg(pid); emit changed(); return; }
+    if (!m_procStartTicks.contains(pid)
+            || procStartTicksNow(pid) != m_procStartTicks.value(pid)) {
+        m_status = QStringLiteral("refused: pid %1 changed since it was listed (exited or reused) — refresh and try again").arg(pid);
+        emit changed(); refresh(); return;
+    }
     const int sig = verb == QStringLiteral("stop") ? SIGSTOP
                   : verb == QStringLiteral("continue") ? SIGCONT : 0;
     if (!sig) { m_status = QStringLiteral("unknown signal verb: %1").arg(verb); emit changed(); return; }
@@ -704,17 +737,26 @@ void MonitorBackend::signalProcess(int pid, const QString& verb) {
 QString MonitorBackend::exportCsv() {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     if (dir.isEmpty() || !QDir(dir).exists()) dir = QDir::homePath();
-    const QString path = QDir(dir).filePath(QStringLiteral("activity-monitor-")
+    QString path = QDir(dir).filePath(QStringLiteral("activity-monitor-")
         + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))
         + QStringLiteral(".csv"));
+    for (int i = 2; QFileInfo::exists(path); ++i)
+        path = QDir(dir).filePath(QStringLiteral("activity-monitor-")
+            + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))
+            + QStringLiteral("-%1.csv").arg(i));
     QFile f(path);
     if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
         m_status = QStringLiteral("could not write %1").arg(path); emit changed();
         return QString();
     }
-    auto esc = [](QString v) { v.replace(QLatin1Char('"'), QStringLiteral("\"\""));
-                               return QLatin1Char('"') + v + QLatin1Char('"'); };
-    f.write("pid,name,user,state,ppid,threads,cpu_percent,cpu_time,memory,bytes_read,bytes_written,gpu_percent,gpu_memory\n");
+    auto esc = [](QString v) {
+        // Spreadsheet formula injection: a process named "=cmd|…"
+        // must stay text when the CSV is opened.
+        if (!v.isEmpty() && QStringLiteral("=+-@\t\r").contains(v.at(0)))
+            v.prepend(QLatin1Char('\''));
+        v.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+        return QLatin1Char('"') + v + QLatin1Char('"'); };
+    bool writeOk = f.write("pid,name,user,state,ppid,threads,cpu_percent,cpu_time,memory,bytes_read,bytes_written,gpu_percent,gpu_memory\n") >= 0;
     for (const QVariant& v : m_procs) {
         const QVariantMap r = v.toMap();
         const QStringList cells = {
@@ -739,7 +781,12 @@ QString MonitorBackend::exportCsv() {
             r.value(QStringLiteral("gpuMemKb")).toDouble() >= 0
                 ? esc(r.value(QStringLiteral("gpuMem")).toString())
                 : QString()};
-        f.write(cells.join(QLatin1Char(',')).toUtf8() + '\n');
+        writeOk = f.write(cells.join(QLatin1Char(',')).toUtf8() + '\n') >= 0 && writeOk;
+    }
+    if (!writeOk || !f.flush()) {
+        f.close(); QFile::remove(path);
+        m_status = QStringLiteral("could not write %1").arg(path);
+        emit changed(); return QString();
     }
     m_status = QStringLiteral("exported %1 processes to %2").arg(m_procs.size()).arg(path);
     emit changed();

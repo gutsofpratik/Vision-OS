@@ -1180,7 +1180,10 @@ bool FilesModel::copyRecursively(const QString& src, const QString& dst,
             if (n < 0 || n == buf.size()) return false;
         }
         buf.truncate(int(n));
-        return QFile::link(QString::fromUtf8(buf), dst);
+        // Raw bytes: a link target need not be valid UTF-8, and
+        // QString round-tripping would corrupt it.
+        return ::symlink(buf.constData(),
+                         QFile::encodeName(dst).constData()) == 0;
     }
     if (!fi.isDir()) {
         struct stat st {};
@@ -2912,6 +2915,14 @@ bool FilesModel::openTerminalHere() {
 }
 bool FilesModel::emptyTrash() {
     const QString filesDir = standardPath(QStringLiteral("trash"));
+    // Never recursively delete anything that is not recognisably
+    // the Trash/files directory (empty GenericDataLocation would
+    // otherwise resolve to a root-level path).
+    if (!filesDir.endsWith(QStringLiteral("/Trash/files"))
+            || !QDir(filesDir).exists()) {
+        emit error(tr("Trash location is unavailable; nothing deleted."));
+        return false;
+    }
     const QString infoDir = QFileInfo(filesDir).absolutePath() + QStringLiteral("/info");
     bool ok = true; int n = 0;
     for (const QFileInfo& fi : QDir(filesDir).entryInfoList(
@@ -2943,7 +2954,13 @@ bool FilesModel::putBackPaths(const QStringList& paths) {
                 if (line.startsWith(QStringLiteral("Path=")))
                     orig = QUrl::fromPercentEncoding(line.mid(5).toUtf8());
         }
-        if (orig.isEmpty()) { failed.append(QFileInfo(pth).fileName()); continue; }
+        // Trashinfo is data, not authority: a relative or root
+        // Path= must never steer a restore (relative paths would
+        // land in the process cwd).
+        if (orig.isEmpty() || !QFileInfo(orig).isAbsolute()
+                || QDir::cleanPath(orig) == QStringLiteral("/")) {
+            failed.append(QFileInfo(pth).fileName()); continue;
+        }
         QDir().mkpath(QFileInfo(orig).absolutePath());
         const bool realDir = QFileInfo(pth).isDir() && !QFileInfo(pth).isSymLink();
         const QString dst = lexists(orig)

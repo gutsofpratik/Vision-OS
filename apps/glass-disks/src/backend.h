@@ -53,26 +53,36 @@ public:
     // already have acted, so the status says state was refreshed
     // instead of claiming the action did or did not happen.
     Q_INVOKABLE void cancelAction();
-    Q_INVOKABLE void mountVolume(const QString& device);
-    Q_INVOKABLE void unmountVolume(const QString& device);
-    Q_INVOKABLE void ejectVolume(const QString& device);
-    Q_INVOKABLE void checkSmart(const QString& device);
+    // mountPoint disambiguates volumes sharing one device (btrfs
+    // subvolumes / and /home): device alone would act on whichever
+    // row happens to be listed first. Empty = first match (legacy).
+    Q_INVOKABLE void mountVolume(const QString& device,
+                                 const QString& mountPoint = QString());
+    Q_INVOKABLE void unmountVolume(const QString& device,
+                                   const QString& mountPoint = QString());
+    Q_INVOKABLE void ejectVolume(const QString& device,
+                                 const QString& mountPoint = QString());
+    Q_INVOKABLE void checkSmart(const QString& device,
+                                const QString& mountPoint = QString());
     // Open the mounted volume in the file manager (macOS Disk
     // Utility has no such button, Finder does the browsing — this
     // is the honest bridge). Unmounted/unknown volumes are refused
     // with the reason in status; nothing is mounted implicitly.
-    Q_INVOKABLE void revealVolume(const QString& device);
+    Q_INVOKABLE void revealVolume(const QString& device,
+                                  const QString& mountPoint = QString());
     // Copy text (mount point / device / UUID / info block) to the
     // clipboard; status confirms exactly what was copied. Without
     // a GUI clipboard it says so instead of claiming success.
     Q_INVOKABLE void copyText(const QString& text, const QString& what);
     // Plain-text volume summary for Copy Volume Info; "" if unknown.
-    Q_INVOKABLE QString volumeInfoText(const QString& device) const;
+    Q_INVOKABLE QString volumeInfoText(const QString& device,
+                                       const QString& mountPoint = QString()) const;
     // Destructive Disk Utility actions are never executed by this app:
     // system volumes are refused outright, and other volumes get an
     // honest not-implemented refusal after QML confirmation.
     Q_INVOKABLE void destructiveAction(const QString& action,
-                                       const QString& device);
+                                       const QString& device,
+                                       const QString& mountPoint = QString());
 signals:
     void changed();
 private:
@@ -82,18 +92,20 @@ private:
         qint64 size = 0;
         bool removable = false, readOnly = false;
     };
-    QVariantMap findVolume(const QString& device) const;
+    QVariantMap findVolume(const QString& device,
+                           const QString& mountPoint = QString()) const;
     bool guardRemovable(const QVariantMap& vol, const QString& action);
     void runAction(const QString& exe, const QStringList& args,
                    const QString& what, const QString& success,
-                   const QString& thenEjectDevice = QString());
+                   const QString& thenEjectDevice = QString(),
+                   const QString& thenEjectMount = QString());
     void setStatus(const QString& text, bool error);
     void rebuildMounts(); // /proc/mounts + cached lsblk, synchronous
     void startLsblk();    // async lsblk; merges + rebuilds on finish
     QVariantList m_mounts; // maps: name, group, device, mountPoint, …
     QMap<QString, BlockInfo> m_blocks; // last good lsblk output
     QString m_error, m_status, m_smartStatus, m_smartDetail, m_smartDevice;
-    QString m_job, m_success, m_thenEject;
+    QString m_job, m_success, m_thenEject, m_thenEjectMount;
     bool m_busy = false, m_isError = false, m_smartJob = false;
     bool m_lsblkRunning = false, m_lsblkPending = false;
     bool m_jobCancelled = false, m_jobTimedOut = false;
