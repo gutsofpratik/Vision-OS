@@ -1169,12 +1169,17 @@ bool FilesModel::setPermissionForRow(int row, const QString& who,
                        .arg(fi.fileName()));
         return false;
     }
-    const int before = int(st.st_mode & 07777);
-    const int after = FilePermissions::withBit(before, who, kind, on);
-    if (after == before) {
+    if (!QStringList{QStringLiteral("owner"), QStringLiteral("group"),
+                     QStringLiteral("everyone")}.contains(who)
+            || !QStringList{QStringLiteral("read"),
+                            QStringLiteral("write"),
+                            QStringLiteral("execute")}.contains(kind)) {
         emit error(tr("Unknown permission: %1 / %2.").arg(who, kind));
         return false;
     }
+    const int before = int(st.st_mode & 07777);
+    const int after = FilePermissions::withBit(before, who, kind, on);
+    if (after == before) return true; // already in that state
     if (::chmod(raw.constData(), mode_t(after)) != 0) {
         emit error(tr("Could not change permissions for %1: %2")
                        .arg(fi.fileName(),
