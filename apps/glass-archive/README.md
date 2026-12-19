@@ -100,3 +100,29 @@ PASS, targeted compile, qmllint 0, offscreen password-dialog
 screenshot (`--qa-password <archive>`). Still missing: extract
 probe blocks the UI thread, 7z symlink targets not verified from
 the listing, creating encrypted archives.
+
+Async extract probe (Dec 19, 2026, app-depth chunk): the safety /
+conflict probe no longer blocks the UI thread. The listing (and, for
+zip, the symlink scan and encryption scan) runs as staged child
+processes with `busy` + `probing` set, a "Checking … — nothing
+written yet" status, listing-lines progress (no fake percent), the
+same 30 s per-stage timeout, and Cancel killing the stage process —
+nothing is written until the probe passes, and a second
+list/extract/create/verify during the probe is refused without
+disturbing it. All refusals and pauses are preserved exactly
+(unsafe paths, zip symlinks, password pause incl. stdin-only
+password, conflict Cancel / Skip Existing default / Replace);
+a failed/timed-out zip sub-check still proceeds as before, and a
+fresh-folder destination that appears while probing is re-resolved
+to the next free suffix instead of being merged into unseen.
+Verified: tests/run-probe-test.sh 21/21 PASS (448 MiB-of-zeros
+tar.bz2 probe returns in 0 ms, event loop ticks while probing,
+cancel writes nothing, unsafe/symlink/corrupt refusals, conflict
+pause, mid-probe destination), conflict 43/43 + password 21/21 +
+create 14/14 still ALL PASS (existing suites now pump events for
+the async probe; tar fixture ownership pinned to 0 for the
+sandbox's nogroup), targeted compile, qmllint 0, offscreen load.
+Still missing: 7z symlink targets not verified from the listing,
+creating encrypted archives, tar extract ownership restore can
+fail (exit 2, files written) when run as root on foreign-owned
+entries.
