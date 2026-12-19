@@ -64,7 +64,7 @@ GlassWindow {
         win.pendingAction = action
         confirmDialog.title = qsTr("%1 “%2”?").arg(action)
             .arg(win.selected() ? win.selected().name : "")
-        confirmDialog.message = qsTr("This can erase data on the volume. Glass Disks will ask the system backend, which refuses system volumes and does not perform destructive changes.")
+        confirmDialog.message = qsTr("This can erase data on the volume. Disk Utility will ask the system backend, which refuses system volumes and does not perform destructive changes.")
         confirmDialog.open()
     }
 
@@ -126,31 +126,36 @@ GlassWindow {
         activeFocusOnTab: ta.enabled
         Keys.onSpacePressed: if (ta.enabled) ta.clicked()
         Keys.onReturnPressed: if (ta.enabled) ta.clicked()
-        Rectangle { anchors.fill: parent; radius: 12; color: "transparent"
+        Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
+                    color: "transparent"
                     visible: ta.activeFocus
                     border.width: 2; border.color: Theme.accent }
-        opacity: ta.enabled ? 1 : 0.38
-        scale: taArea.pressed && ta.enabled ? 0.93 : 1
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
+        // Disabled desaturates (Theme grammar), never blanket opacity.
+        scale: taArea.pressed && ta.enabled && !Theme.reduceMotion
+               ? Theme.pressScale : 1
+        Behavior on scale { NumberAnimation { duration: Theme.pressMs
                                               easing.type: Easing.OutCubic } }
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter; y: 2
             width: 34; height: 34; radius: 17
-            color: ta.selected ? Theme.selection
-                 : (taArea.containsMouse && ta.enabled
-                    ? Theme.capsuleHover : Theme.capsule)
+            color: !ta.enabled ? Theme.disabledCapsule
+                 : ta.selected ? Theme.selection
+                 : (taArea.containsMouse ? Theme.capsuleHover
+                                         : Theme.capsule)
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             border.color: Theme.hairline; border.width: 1
             GlassIcon { anchors.centerIn: parent; name: ta.icon
-                        width: 17; height: 17
-                        color: ta.danger ? Theme.danger
+                        width: Theme.iconGlyph; height: Theme.iconGlyph
+                        color: !ta.enabled ? Theme.disabledText
+                             : ta.danger ? Theme.danger
                              : ta.selected ? Theme.accent : Theme.text }
         }
         Text { anchors.horizontalCenter: parent.horizontalCenter; y: 40
                width: parent.width; elide: Text.ElideRight
                horizontalAlignment: Text.AlignHCenter
-               text: ta.label; color: Theme.muted; font.family: Theme.font
+               text: ta.label
+               color: ta.enabled ? Theme.muted : Theme.disabledText
+               font.family: Theme.font
                font.pixelSize: Theme.subhead }
         MouseArea { id: taArea; anchors.fill: parent; hoverEnabled: true
                     enabled: ta.enabled; onClicked: ta.clicked() }
@@ -181,7 +186,7 @@ GlassWindow {
                width: parent.width * 0.42; elide: Text.ElideRight
                text: parent.label; color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout }
-        Text { anchors.right: parent.right; anchors.rightMargin: 4
+        Text { anchors.right: parent.right
                anchors.verticalCenter: parent.verticalCenter
                width: parent.width * 0.56; elide: Text.ElideMiddle
                horizontalAlignment: Text.AlignRight
@@ -189,7 +194,7 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.callout }
         Rectangle { visible: !parent.last
                     anchors.bottom: parent.bottom; anchors.left: parent.left
-                    anchors.right: parent.right; anchors.rightMargin: 4
+                    anchors.right: parent.right
                     height: 1; color: Theme.separator }
     }
 
@@ -207,6 +212,8 @@ GlassWindow {
                      selected: win.sidebarVisible
                      onClicked: win.sidebarVisible = !win.sidebarVisible }
         Text { x: 172; anchors.top: parent.top; anchors.topMargin: 16
+               width: Math.max(80, parent.width - 172 - 478)
+               elide: Text.ElideRight
                text: qsTr("Disk Utility"); color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.title3
                font.weight: Font.DemiBold }
@@ -266,9 +273,11 @@ GlassWindow {
                 delegate: Item { id: srow; required property var modelData
                     width: sidebar.width
                     height: srow.modelData.kind === "header" ? 30
-                          : srow.modelData.kind === "volume" ? 34 : 28
+                          : srow.modelData.kind === "volume"
+                            ? Theme.sidebarRow : 28
                     Text { visible: srow.modelData.kind === "header"
-                           x: 6; anchors.bottom: parent.bottom
+                           x: Theme.groupHeaderLeft
+                           anchors.bottom: parent.bottom
                            anchors.bottomMargin: 5
                            text: srow.modelData.kind === "header"
                                  ? srow.modelData.label : ""
@@ -278,7 +287,7 @@ GlassWindow {
                     Row { visible: srow.modelData.kind === "disk"
                           x: 14; anchors.verticalCenter: parent.verticalCenter
                           spacing: 7; width: parent.width - 20
-                        GlassIcon { name: "disk"; width: 15; height: 15
+                        GlassIcon { name: "disk"; width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
                                     color: Theme.muted
                                     anchors.verticalCenter: parent.verticalCenter }
                         Text { width: parent.width - 24; elide: Text.ElideRight
@@ -291,7 +300,9 @@ GlassWindow {
                     Row { visible: srow.modelData.kind === "volumes"
                           x: 28; anchors.verticalCenter: parent.verticalCenter
                           spacing: 7; width: parent.width - 34
-                        GlassIcon { name: "columns"; width: 14; height: 14
+                        GlassIcon { name: "columns"
+                                    width: Theme.sidebarGlyph
+                                    height: Theme.sidebarGlyph
                                     color: Theme.muted
                                     anchors.verticalCenter: parent.verticalCenter }
                         Text { text: srow.modelData.kind === "volumes"
@@ -301,12 +312,17 @@ GlassWindow {
                                anchors.verticalCenter: parent.verticalCenter } }
                     Rectangle { visible: srow.modelData.kind === "volume"
                         anchors.fill: parent; anchors.topMargin: 1
-                        anchors.bottomMargin: 1; radius: 8
+                        anchors.bottomMargin: 1
+                        radius: Theme.sidebarRowRadius
+                        // Sidebar selection is the quiet grey pill
+                        // (SidebarItem grammar), not an accent slab.
                         color: srow.modelData.kind === "volume"
                                && win.selected() !== null
                                && win.keyOf(srow.modelData.vol)
                                   === win.keyOf(win.selected())
-                               ? Theme.accent
+                               ? (sideArea.containsMouse
+                                  ? Theme.sidebarSelectionHover
+                                  : Theme.sidebarSelection)
                                : (sideArea.containsMouse ? Theme.hover
                                                          : "transparent")
                         Behavior on color { ColorAnimation {
@@ -315,13 +331,13 @@ GlassWindow {
                                  && srow.modelData.indent ? 42 : 14
                               anchors.verticalCenter: parent.verticalCenter
                               spacing: 7; width: parent.width - x - 8
-                            GlassIcon { name: "disk"; width: 15; height: 15
+                            GlassIcon { name: "disk"; width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: srow.modelData.kind === "volume"
                                        && win.selected() !== null
                                        && win.keyOf(srow.modelData.vol)
                                           === win.keyOf(win.selected())
-                                       ? "white" : Theme.muted }
+                                       ? Theme.text : Theme.muted }
                             Text { elide: Text.ElideRight
                                    width: parent.width - 24
                                    anchors.verticalCenter: parent.verticalCenter
@@ -331,13 +347,15 @@ GlassWindow {
                                               ? "  " + srow.modelData.vol.role
                                               : "")
                                          : ""
-                                   color: srow.modelData.kind === "volume"
-                                          && win.selected() !== null
-                                          && win.keyOf(srow.modelData.vol)
-                                             === win.keyOf(win.selected())
-                                          ? "white" : Theme.text
+                                   color: Theme.text
                                    font.family: Theme.font
-                                   font.pixelSize: Theme.fontSize } }
+                                   font.pixelSize: Theme.fontSize
+                                   font.weight: srow.modelData.kind
+                                                === "volume"
+                                       && win.selected() !== null
+                                       && win.keyOf(srow.modelData.vol)
+                                          === win.keyOf(win.selected())
+                                       ? Font.DemiBold : Font.Normal } }
                         MouseArea { id: sideArea; anchors.fill: parent
                                     hoverEnabled: true
                                     enabled: srow.modelData.kind === "volume"
@@ -424,7 +442,7 @@ GlassWindow {
                             Text { width: parent.width; elide: Text.ElideRight
                                    text: win.selected() ? win.selected().name : ""
                                    color: Theme.text; font.family: Theme.font
-                                   font.pixelSize: 24; font.weight: Font.Bold }
+                                   font.pixelSize: Theme.title1; font.weight: Font.Bold }
                             Text { width: parent.width; elide: Text.ElideRight
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout
@@ -445,7 +463,8 @@ GlassWindow {
                         Column { id: capBox; anchors.right: parent.right
                                  anchors.verticalCenter: parent.verticalCenter
                                  spacing: 4
-                            Rectangle { width: 118; height: 38; radius: 8
+                            Rectangle { width: 118; height: 38
+                                        radius: Theme.radiusRow
                                         color: Theme.grouped
                                         border.color: Theme.hairline
                                         border.width: 1
@@ -461,14 +480,15 @@ GlassWindow {
                                        font.weight: Font.DemiBold } }
                             Text { width: 118; horizontalAlignment: Text.AlignHCenter
                                    color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: 9
+                                   font.pixelSize: Theme.caption
                                    text: win.siblingCount(win.selected()) === 1
                                          ? qsTr("1 VOLUME")
                                          : qsTr("SHARED BY %1 VOLUMES")
                                                .arg(win.siblingCount(win.selected())) } } }
                     // Usage bar + legend
                     Column { width: parent.width; spacing: 10
-                        Rectangle { width: parent.width; height: 18; radius: 5
+                        Rectangle { width: parent.width; height: 18
+                                    radius: Theme.radiusChip
                                     color: Theme.off; clip: true
                                     border.color: Theme.hairline; border.width: 1
                             Rectangle { height: parent.height; color: Theme.accent

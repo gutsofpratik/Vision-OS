@@ -309,7 +309,7 @@ GlassWindow {
                  anchors.verticalCenter: parent.verticalCenter; spacing: 1
             Text { text: qsTr("Activity Monitor"); color: Theme.text
                    width: 148; elide: Text.ElideRight
-                   font.family: Theme.font; font.pixelSize: 16
+                   font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.Bold }
             Text { text: win.tab === "network" ? qsTr("Interfaces")
                          : win.viewFilter === "mine" ? qsTr("My Processes")
@@ -335,7 +335,8 @@ GlassWindow {
                                                inspectorSheet.open() } }
                 GlassIconButton { icon: "x"; label: qsTr("Quit Process")
                                   enabled: win.selectedPid > 0 && win.tab !== "network"
-                                  onClicked: quitAlert.open() }
+                                  onClicked: { quitAlert.force = false
+                                               quitAlert.open() } }
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("View options")
                                   onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
                                                viewMenu.openAt(p.x - 180, p.y + 6) } } }
@@ -404,10 +405,16 @@ GlassWindow {
                               searchCapsule.forceActiveFocus() } }
     GlassAlert {
         id: quitAlert
-        title: qsTr("Quit “%1”?").arg(win.selectedName)
-        message: qsTr("The process (pid %1) will be asked to quit. Unsaved work in it may be lost. Use Force Quit below if it does not respond.").arg(win.selectedPid)
-        confirmLabel: qsTr("Quit"); destructive: true
-        onConfirmed: { Mon.quitProcess(win.selectedPid, false); win.selectedPid = -1 }
+        property bool force: false
+        title: force ? qsTr("Force Quit “%1”?").arg(win.selectedName)
+                     : qsTr("Quit “%1”?").arg(win.selectedName)
+        message: force
+            ? qsTr("The process (pid %1) will be stopped immediately. Unsaved work in it will be lost.").arg(win.selectedPid)
+            : qsTr("The process (pid %1) will be asked to quit. Unsaved work in it may be lost. Use Force Quit below if it does not respond.").arg(win.selectedPid)
+        confirmLabel: force ? qsTr("Force Quit") : qsTr("Quit")
+        destructive: true
+        onConfirmed: { Mon.quitProcess(win.selectedPid, force)
+                       win.selectedPid = -1 }
     }
 
     GlassContextMenu { id: viewMenu
@@ -483,7 +490,7 @@ GlassWindow {
                         font.weight: Font.DemiBold
                         text: win.inspector
                               ? (win.inspector.state || "—") : "—" } } }
-            Rectangle { width: parent.width; radius: 12
+            Rectangle { width: parent.width; radius: Theme.radiusMedia
                 color: Theme.grouped
                 height: inspCol.implicitHeight + 8
                 Column { id: inspCol; width: parent.width
@@ -530,7 +537,8 @@ GlassWindow {
                                 anchors.bottom: parent.bottom
                                 anchors.left: parent.left
                                 anchors.leftMargin: 14
-                                anchors.right: parent.right; height: 1
+                                anchors.right: parent.right
+                                anchors.rightMargin: 14; height: 1
                                 color: Theme.separator } } } } }
             Row { width: parent.width; spacing: 8
                 GlassButton { id: inspSuspend; label: qsTr("Suspend")
@@ -583,7 +591,8 @@ GlassWindow {
                     enabled: win.selectedPid > 0
                     onClicked: win.sample =
                         Mon.sampleProcess(win.selectedPid) } }
-            Rectangle { width: parent.width; height: 300; radius: 12
+            Rectangle { width: parent.width; height: 300
+                        radius: Theme.radiusMedia
                         color: Theme.grouped; clip: true
                 ListView { id: sampleList; anchors.fill: parent
                            anchors.margins: 6; clip: true
@@ -594,7 +603,7 @@ GlassWindow {
                         required property var modelData
                         required property int index
                         width: sampleList.width; height: 26
-                        Rectangle { anchors.fill: parent; radius: 5
+                        Rectangle { anchors.fill: parent; radius: Theme.radiusChip
                             color: srow.index % 2 === 1
                                    ? (Theme.dark
                                       ? Qt.rgba(1, 1, 1, 0.035)
@@ -779,7 +788,7 @@ GlassWindow {
                            + win.cellText(row.modelData, c.key) })
                   .join(", ")
             Accessible.onPressAction: win.selectRow(row.modelData)
-            Rectangle { anchors.fill: parent; radius: 5
+            Rectangle { anchors.fill: parent; radius: Theme.radiusChip
                 color: row.selected ? Theme.selection
                      : rowArea.containsMouse ? Theme.hover
                      : row.index % 2 === 1
@@ -817,7 +826,7 @@ GlassWindow {
                         onClicked: win.selectRow(row.modelData) } }
     }
     EmptyState { visible: table.count === 0; anchors.centerIn: table; z: 1
-                 icon: win.filter ? "search" : "info"
+                 icon: win.filter ? "search" : "monitor"
                  title: win.filter ? qsTr("No matches")
                                    : qsTr("Sampling…")
                  detail: win.filter
@@ -837,13 +846,14 @@ GlassWindow {
         anchors.bottom: statusBar.top; anchors.bottomMargin: 8
         width: Math.min(920, parent.width - 40)
         height: win.detailVisible ? 183 + detailStrip.height : 168
-        radius: 18; color: Theme.grouped
+        radius: Theme.radiusPanel; color: Theme.grouped
         border.color: Theme.hairline; border.width: 1
         Behavior on height { NumberAnimation { duration: Theme.springMs
                                                easing.type: Easing.OutCubic } }
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
-                    anchors.leftMargin: 24; anchors.rightMargin: 24
+                    anchors.leftMargin: Theme.specularInset
+                    anchors.rightMargin: Theme.specularInset
                     height: 1; color: Theme.specular; opacity: 0.55 }
         Column { anchors.fill: parent; anchors.margins: 18; spacing: 12
             Row { id: cardRow; width: parent.width
@@ -1058,6 +1068,6 @@ GlassWindow {
                       anchors.verticalCenter: parent.verticalCenter
                       visible: win.selectedPid > 0 && win.tab !== "network"
                       label: qsTr("Force Quit"); danger: true
-                      onClicked: { Mon.quitProcess(win.selectedPid, true)
-                                   win.selectedPid = -1 } } }
+                      onClicked: { quitAlert.force = true
+                                   quitAlert.open() } } }
 }

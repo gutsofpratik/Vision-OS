@@ -35,7 +35,7 @@ Item {
         if (kind === "Audio") return "music"
         if (kind === "Video") return "play"
         if (kind === "Archive") return "archive"
-        if (kind === "Application") return "store"
+        if (kind === "Application") return "grid"
         return ""
     }
     readonly property string glyph: {
@@ -56,7 +56,10 @@ Item {
                 GradientStop { position: 0; color: "#8fc9f7" }
                 GradientStop { position: 1; color: "#4a90d9" } }
             Rectangle { anchors.top: parent.top; anchors.left: parent.left
-                anchors.right: parent.right; height: 1.5
+                anchors.right: parent.right
+                anchors.leftMargin: parent.width * 0.08
+                anchors.rightMargin: parent.width * 0.08
+                height: 1.5; radius: 0.75
                 color: Qt.rgba(1, 1, 1, 0.55) } }
     }
     // Document: page, folded corner, kind band + glyph
@@ -65,7 +68,7 @@ Item {
         Rectangle { anchors.horizontalCenter: parent.horizontalCenter
             y: parent.height * 0.04
             width: parent.width * 0.72; height: parent.height * 0.92
-            radius: parent.width * 0.08
+            radius: parent.width * 0.08; clip: true
             color: Theme.dark ? "#f2f2f5" : "#ffffff"
             border.color: Qt.rgba(0, 0, 0, 0.14); border.width: 1
             Rectangle { anchors.top: parent.top; anchors.right: parent.right
@@ -89,9 +92,11 @@ Item {
             Text { anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: parent.height * 0.055
-                visible: root.kindIcon.length === 0
+                // Extension text only where it stays legible;
+                // at list size the kind band carries the meaning.
+                visible: root.kindIcon.length === 0 && root.width >= 40
                 text: root.glyph; color: "white"; font.weight: Font.DemiBold
                 font.family: Theme.font
-                font.pixelSize: Math.max(6, root.width * 0.24) } }
+                font.pixelSize: Math.max(8, root.width * 0.24) } }
     }
 }

@@ -193,3 +193,9 @@ loader). Also: per-day sleep schedules (landed just before
 this chunk) and drawn x/dot badges replace the last unicode
 chip glyphs (timer Recents remove, per-day custom/off).
 Still missing: stopwatch/timer in menu bar.
+Polish pass (Dec 19, 2026, team 2): world-clock local/city times
+share one right edge, timer hr/min/sec labels centred over their
+digit fields, disabled alarms/chips/Lap/Cancel desaturate instead of
+blanket opacity, sound popup buttons are capsules with chevrons,
+recent-timer remove is a drawn glyph, empty alarms use the shared
+EmptyState. Still missing: see above.

@@ -334,3 +334,10 @@ Application) and matching drawn-icon bands/glyphs in
 sharing, ACL editing, icon-theme mimetype artwork (drawn bands
 until the shell resolver covers mimes), grouped-grid
 virtualisation.
+Polish pass (Dec 19, 2026, team 2): sidebar rows at canonical
+30px height with glyph/label geometry matching SidebarItem
+(volumes/saved/tags included), drawn eject glyph, toolbar Copy
+Path (copy glyph) and Dual Pane (columns glyph) semantics, search
+clear button, list headers aligned over their row columns,
+Icons/Gallery empty states mirror List, inspector actions full
+width, thumbnails clipped to media radius.

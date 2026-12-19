@@ -561,7 +561,8 @@ GlassWindow {
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: 11; elide: Text.ElideRight
                                    width: parent.width } }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 20
+                        Text { anchors.right: parent.right
+                               anchors.rightMargin: 54
                                anchors.verticalCenter: parent.verticalCenter
                                text: { win.minTick; return Clock.localTime().substring(0, 5) }
                                color: Theme.text; font.family: Theme.font
@@ -569,6 +570,7 @@ GlassWindow {
                         Rectangle { anchors.bottom: parent.bottom
                                     anchors.left: parent.left; anchors.leftMargin: 20
                                     anchors.right: parent.right
+                                    anchors.rightMargin: 20
                                     height: 1; color: Theme.separator } }
                     Repeater {
                         model: { win.minTick; return Clock.zoneDetails() }
@@ -589,7 +591,8 @@ GlassWindow {
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: 11; elide: Text.ElideRight
                                        width: parent.width } }
-                            Text { anchors.right: removeBtn.left; anchors.rightMargin: 12
+                            Text { anchors.right: parent.right
+                                   anchors.rightMargin: 54
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: cityRow.modelData.time
                                    color: Theme.text; font.family: Theme.font
@@ -600,7 +603,9 @@ GlassWindow {
                                 implicitWidth: 30; implicitHeight: 30
                                 icon: "x"
                                 label: qsTr("Remove %1").arg(cityRow.modelData.city)
-                                opacity: cityArea.containsMouse ? 1 : 0.35
+                                opacity: cityArea.containsMouse
+                                         || removeBtn.activeFocus
+                                         ? 1 : 0.5
                                 Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
                                 onClicked: Clock.removeZone(cityRow.modelData.id) }
                             MouseArea { id: cityArea; anchors.fill: parent; z: -1
@@ -625,7 +630,7 @@ GlassWindow {
                                   win.editorOpen = false } }
         GlassPanel { visible: win.addCityOpen; z: 70
             anchors.top: parent.top; anchors.topMargin: 10
-            anchors.right: parent.right; anchors.rightMargin: 4
+            anchors.right: parent.right; anchors.rightMargin: 16
             width: 380; radius: Theme.radiusPopover; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
             border.color: Theme.hairline; border.width: 1
             height: addCityCol.implicitHeight + 24
@@ -665,22 +670,27 @@ GlassWindow {
                     Repeater { id: suggRepeater
                         model: Clock.searchZones(zoneSearch.text)
                         Rectangle { required property var modelData
-                            width: addCityCol.width; height: 36; radius: 8
-                            color: suggArea.containsMouse ? Theme.selection
-                                                          : "transparent"
-                            opacity: modelData.added ? 0.45 : 1
+                            width: addCityCol.width; height: 36
+                            radius: Theme.radiusRow
+                            color: suggArea.containsMouse
+                                   && !modelData.added ? Theme.hover
+                                                       : "transparent"
                             Text { anchors.left: parent.left; anchors.leftMargin: 10
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: parent.modelData.city
                                        + (parent.modelData.region
                                           ? "  ·  " + parent.modelData.region : "")
-                                   color: Theme.text; font.family: Theme.font
+                                   color: parent.modelData.added
+                                          ? Theme.disabledText : Theme.text
+                                   font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
                             Text { anchors.right: parent.right; anchors.rightMargin: 10
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: parent.modelData.added ? qsTr("Added")
                                                                 : parent.modelData.time
-                                   color: Theme.muted; font.family: Theme.font
+                                   color: parent.modelData.added
+                                          ? Theme.disabledText : Theme.muted
+                                   font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }
                             MouseArea { id: suggArea; anchors.fill: parent
                                         hoverEnabled: true
@@ -974,7 +984,7 @@ GlassWindow {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             onToggled: function(v) {
-                                Clock.saveSleepFocus(v) } } }
+                                Clock.saveSleepFocus(v) } } } }
             }
 
             GlassPanel {
@@ -1087,15 +1097,9 @@ GlassWindow {
                    width: parent.width
                    height: Math.max(96, parent.height - alarmFooter.height
                              - sleepCard.height - 84)
-                Column { anchors.centerIn: parent; spacing: 10
-                    GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
-                                name: "alarm"; width: 54; height: 54
-                                color: Theme.muted }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter
-                           text: qsTr("No Alarms")
-                           color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.fontSize
-                           font.weight: Font.DemiBold } } }
+                EmptyState { anchors.centerIn: parent; icon: "alarm"
+                             title: qsTr("No Alarms")
+                             detail: qsTr("Tap + to add an alarm.") } }
             GlassPanel {
                 visible: Clock.alarms.length > 0
                 width: parent.width; radius: 16
@@ -1122,22 +1126,23 @@ GlassWindow {
                                 Text { anchors.left: parent.left
                                        anchors.leftMargin: 18
                                        anchors.verticalCenter: parent.verticalCenter
-                                       opacity: alarmRow.modelData.enabled ? 1 : 0.5
                                        width: 118
                                        text: parent.modelData.time
-                                       color: Theme.text
+                                       color: alarmRow.modelData.enabled
+                                              ? Theme.text : Theme.muted
                                        font.family: Theme.font; font.pixelSize: 32
                                        font.weight: Font.Light }
                                 Column { anchors.left: parent.left
                                          anchors.leftMargin: 148
                                          anchors.verticalCenter: parent.verticalCenter
-                                         opacity: alarmRow.modelData.enabled ? 1 : 0.5
                                          spacing: 2; width: parent.width - 420
                                     Text { text: alarmRow.modelData.label
                                                && alarmRow.modelData.label.length > 0
                                                ? alarmRow.modelData.label
                                                : qsTr("Alarm")
-                                           color: Theme.text
+                                           color: alarmRow.modelData.enabled
+                                                  ? Theme.text
+                                                  : Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: 14
                                            font.weight: Font.DemiBold
@@ -1168,6 +1173,7 @@ GlassWindow {
                                             anchors.left: parent.left
                                             anchors.leftMargin: 18
                                             anchors.right: parent.right
+                                            anchors.rightMargin: 18
                                             height: 1; color: Theme.separator }
                             } }
                     }
@@ -1191,14 +1197,23 @@ GlassWindow {
                     Text { text: qsTr("Sound"); color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                            anchors.verticalCenter: parent.verticalCenter }
-                    Rectangle { id: alarmSoundBtn; width: 170; height: 28; radius: 7
-                        color: alarmSoundArea.containsMouse ? Theme.hover : Theme.off
+                    Rectangle { id: alarmSoundBtn; width: 170; height: 28
+                        radius: 14
+                        border.color: Theme.hairline; border.width: 1
+                        color: alarmSoundArea.containsMouse
+                               ? Theme.capsuleHover : Theme.capsule
                         anchors.verticalCenter: parent.verticalCenter
                         Text { anchors.left: parent.left; anchors.leftMargin: 12
                                anchors.verticalCenter: parent.verticalCenter
                                text: win.alarmSoundLabel(Clock.alarmSound)
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.fontSize }
+                        GlassIcon { name: "chevron-down"
+                                    width: 11; height: 11
+                                    color: Theme.muted
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter }
                         MouseArea { id: alarmSoundArea; anchors.fill: parent
                                     hoverEnabled: true
                                     onClicked: alarmSoundPop.openAt(alarmSoundBtn) }
@@ -1310,15 +1325,18 @@ GlassWindow {
                   height: 56; bottomPadding: 8
                 Rectangle { width: 150; height: 40; radius: 20
                             anchors.verticalCenter: parent.verticalCenter
-                            color: lapArea.containsMouse ? Theme.capsuleHover
-                                                         : Theme.off
+                            color: !(win.swRunning || win.swElapsed > 0)
+                                   ? Theme.disabledCapsule
+                                   : lapArea.containsMouse
+                                   ? Theme.capsuleHover : Theme.capsule
+                            border.color: Theme.hairline; border.width: 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
-                            opacity: (win.swRunning || win.swElapsed > 0) ? 1 : 0.4
-                            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent
                            text: win.swRunning || win.swElapsed === 0 ? qsTr("Lap") : qsTr("Reset")
-                           color: Theme.text; font.family: Theme.font
+                           color: (win.swRunning || win.swElapsed > 0)
+                                  ? Theme.text : Theme.disabledText
+                           font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
                     MouseArea { id: lapArea; anchors.fill: parent
                         hoverEnabled: true
@@ -1351,13 +1369,20 @@ GlassWindow {
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
             Item { width: parent.width; height: Math.max(40, parent.height - 470) }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
-                Repeater { model: [qsTr("hr"), qsTr("min"), qsTr("sec")]
-                    Text { required property string modelData
-                           required property int index
-                           width: index === 1 ? 140 : 116
-                           horizontalAlignment: Text.AlignHCenter
-                           text: modelData; color: Theme.muted
-                           font.family: Theme.font; font.pixelSize: 11 } } }
+                Text { width: 100; horizontalAlignment: Text.AlignHCenter
+                       text: qsTr("hr"); color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.subhead }
+                Item { width: 36; height: 1 }
+                Text { width: 100; horizontalAlignment: Text.AlignHCenter
+                       text: qsTr("min"); color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.subhead }
+                Item { width: 36; height: 1 }
+                Text { width: 100; horizontalAlignment: Text.AlignHCenter
+                       text: qsTr("sec"); color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.subhead } }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
                 TextInput { id: timerH; width: 100; height: 84
                     horizontalAlignment: TextInput.AlignRight
@@ -1408,9 +1433,11 @@ GlassWindow {
                              : qsTr("Timer")
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 11 }
-                Rectangle { id: soundBtn; width: 190; height: 28; radius: 7
+                Rectangle { id: soundBtn; width: 190; height: 28; radius: 14
                             anchors.horizontalCenter: parent.horizontalCenter
-                            color: soundArea.containsMouse ? Theme.hover : Theme.off
+                            border.color: Theme.hairline; border.width: 1
+                            color: soundArea.containsMouse
+                                   ? Theme.capsuleHover : Theme.capsule
                             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Row { anchors.centerIn: parent; spacing: 6
                         Text { text: win.alarmSoundLabel(win.timerSound); color: Theme.text
@@ -1442,7 +1469,8 @@ GlassWindow {
                 Repeater { model: [1, 5, 10, 15, 30, 60]
                     Rectangle { id: presetChip; required property int modelData
                         width: 64; height: 28; radius: 14
-                        color: win.timerTotal === presetChip.modelData * 60
+                        color: win.timerRunning ? Theme.disabledCapsule
+                               : win.timerTotal === presetChip.modelData * 60
                                ? Theme.selection
                                : presetArea.containsMouse ? Theme.capsuleHover
                                                           : Theme.capsule
@@ -1451,8 +1479,10 @@ GlassWindow {
                         Text { anchors.centerIn: parent
                                text: presetChip.modelData < 60 ? qsTr("%1 min").arg(presetChip.modelData)
                                                     : qsTr("1 hr")
-                               color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 12 }
+                               color: win.timerRunning
+                                      ? Theme.disabledText : Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout }
                         MouseArea { id: presetArea; anchors.fill: parent
                             hoverEnabled: true
                             enabled: !win.timerRunning
@@ -1499,8 +1529,9 @@ GlassWindow {
                                 recentChip.modelData.label)
                             width: recentText.implicitWidth + 44
                             height: 30; radius: 15
-                            opacity: win.timerRunning ? 0.45 : 1
-                            color: recentArea.containsMouse && !win.timerRunning
+                            color: win.timerRunning
+                                   ? Theme.disabledCapsule
+                                   : recentArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             border.color: recentChip.activeFocus
                                           ? Theme.accent : Theme.hairline
@@ -1516,13 +1547,16 @@ GlassWindow {
                                    text: win.fmtTimer(recentChip.modelData.seconds * 1000)
                                          + (recentChip.modelData.label
                                             ? "  ·  " + recentChip.modelData.label : "")
-                                   color: Theme.text; font.family: Theme.font
-                                   font.pixelSize: 12 }
+                                   color: win.timerRunning
+                                          ? Theme.disabledText : Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
                             GlassIcon { anchors.right: parent.right
-                                   anchors.rightMargin: 11
+                                   anchors.rightMargin: 10
                                    anchors.verticalCenter: parent.verticalCenter
-                                   name: "x"; width: 12; height: 12
-                                   color: Theme.muted
+                                   name: "x"; width: 11; height: 11
+                                   color: win.timerRunning
+                                          ? Theme.disabledText : Theme.muted
                                    MouseArea { anchors.fill: parent
                                                anchors.margins: -6
                                                enabled: !win.timerRunning
@@ -1549,14 +1583,20 @@ GlassWindow {
                   height: 56; bottomPadding: 8
                 Rectangle { width: 150; height: 40; radius: 20
                             anchors.verticalCenter: parent.verticalCenter
-                            color: cancelArea.containsMouse
-                                   ? Theme.capsuleHover : Theme.off
+                            color: !(win.timerRemainingMs
+                                     < win.timerTotal * 1000
+                                     || win.timerRunning)
+                                   ? Theme.disabledCapsule
+                                   : cancelArea.containsMouse
+                                   ? Theme.capsuleHover : Theme.capsule
+                            border.color: Theme.hairline; border.width: 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
-                            opacity: win.timerRemainingMs < win.timerTotal * 1000
-                                     || win.timerRunning ? 1 : 0.4
                     Text { anchors.centerIn: parent; text: qsTr("Cancel")
-                           color: Theme.text; font.family: Theme.font
+                           color: win.timerRemainingMs < win.timerTotal * 1000
+                                  || win.timerRunning
+                                  ? Theme.text : Theme.disabledText
+                           font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
                     MouseArea { id: cancelArea; anchors.fill: parent
                         hoverEnabled: true
@@ -1593,7 +1633,7 @@ GlassWindow {
         Column { anchors.fill: parent; spacing: 2
             Repeater { model: ["glass-dawn", "glass-chime", "glass-pulse", "none"]
                 Rectangle { id: alarmSndOpt; required property string modelData
-                    width: parent.width; height: 30; radius: 8
+                    width: parent.width; height: 30; radius: Theme.radiusRow
                     color: alarmSndArea.containsMouse ? Theme.hover : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
@@ -1616,7 +1656,7 @@ GlassWindow {
         Column { anchors.fill: parent; spacing: 2
             Repeater { model: ["glass-dawn", "glass-chime", "glass-pulse", "none"]
                 Rectangle { id: sndOpt; required property string modelData
-                    width: parent.width; height: 30; radius: 8
+                    width: parent.width; height: 30; radius: Theme.radiusRow
                     color: sndArea.containsMouse ? Theme.hover : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 12

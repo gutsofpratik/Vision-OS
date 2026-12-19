@@ -61,12 +61,15 @@ GlassSidebar {
         property var destModel: null
         property var handler: null
         signal clicked()
-        width: parent ? parent.width : 200; height: 26
-        SidebarItem { anchors.fill: parent; height: 26
+        width: parent ? parent.width : 200
+        height: Theme.sidebarRow
+        SidebarItem { anchors.fill: parent
+            height: Theme.sidebarRow
             label: dropRow.label; icon: dropRow.icon
             selected: dropRow.selected
             onClicked: dropRow.clicked() }
-        Rectangle { anchors.fill: parent; radius: 8; color: "transparent"
+        Rectangle { anchors.fill: parent; radius: Theme.sidebarRowRadius
+            color: "transparent"
             visible: rowDrop.containsDrag
             border.width: 2; border.color: Theme.accent }
         SpringProgress {
@@ -147,17 +150,22 @@ GlassSidebar {
             Repeater { model: (root.model.path, root.model.volumes())
                 delegate: Rectangle { id: volItem
                     required property var modelData
-                    width: parent ? parent.width : 200; height: 26; radius: 8
+                    width: parent ? parent.width : 200
+                    height: Theme.sidebarRow
+                    radius: Theme.sidebarRowRadius
                     color: root.model.path === volItem.modelData.mount
                            ? Theme.sidebarSelection
                            : (volArea.containsMouse ? Theme.hover : "transparent")
                     border.width: volDrop.containsDrag ? 2 : 0
                     border.color: Theme.accent
-                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                    GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
+                    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                    GlassIcon { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "disk"; width: 15; height: 15; color: Theme.accent }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 32
+                        name: "disk"; width: Theme.sidebarGlyph
+                        height: Theme.sidebarGlyph
+                        color: root.model.path === volItem.modelData.mount
+                               ? Theme.text : Theme.muted }
+                    Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                         anchors.right: ejectBtn.left; anchors.rightMargin: 4
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
@@ -165,12 +173,17 @@ GlassSidebar {
                               + qsTr("%1 free").arg(volItem.modelData.avail)
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
-                    GlassIcon { id: ejectBtn; visible: volItem.modelData.ejectable
-                        anchors.right: parent.right; anchors.rightMargin: 8
+                    GlassIcon { id: ejectBtn
+                        visible: volItem.modelData.ejectable
+                        anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "expand"; width: 12; height: 12; color: Theme.muted
-                        MouseArea { anchors.fill: parent; anchors.margins: -6
-                            onClicked: root.model.ejectVolume(volItem.modelData.device) } }
+                        name: "eject"; width: 14; height: 14
+                        color: Theme.muted
+                        MouseArea { anchors.fill: parent; anchors.margins: -7
+                            onClicked: root.model.ejectVolume(volItem.modelData.device) }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Eject %1")
+                            .arg(volItem.modelData.name) }
                     MouseArea { id: volArea; anchors.fill: parent; z: -1
                         hoverEnabled: true
                         onClicked: root.model.navigate(volItem.modelData.mount) }
@@ -228,25 +241,28 @@ GlassSidebar {
                         root.model.specialMode === "saved"
                         && root.model.activeSavedSearch
                            === savedItem.modelData.name
-                    width: parent ? parent.width : 200; height: 26
-                    radius: 8
+                    width: parent ? parent.width : 200
+                    height: Theme.sidebarRow
+                    radius: Theme.sidebarRowRadius
                     color: savedItem.isActive
                            ? Theme.sidebarSelection
                            : (savedArea.containsMouse ? Theme.hover
                                                       : "transparent")
                     Behavior on color { ColorAnimation {
-                        duration: Theme.fadeMs } }
+                        duration: Theme.hoverMs } }
                     GlassIcon { anchors.left: parent.left
-                        anchors.leftMargin: 10
+                        anchors.leftMargin: Theme.sidebarPad
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "search"; width: 15; height: 15
-                        color: Theme.accent }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 32
+                        name: "search"; width: Theme.sidebarGlyph
+                        height: Theme.sidebarGlyph
+                        color: savedItem.isActive ? Theme.text
+                                                  : Theme.muted }
+                    Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                         anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: savedItem.modelData.name
-                        color: savedItem.isActive ? Theme.accent : Theme.text
+                        color: Theme.text
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize
                         font.weight: savedItem.isActive
@@ -278,25 +294,26 @@ GlassSidebar {
             Repeater { model: root.model.allTags
                 delegate: Rectangle { id: tagItem
                     required property string modelData
-                    width: parent ? parent.width : 200; height: 26
-                    radius: 8
+                    width: parent ? parent.width : 200
+                    height: Theme.sidebarRow
+                    radius: Theme.sidebarRowRadius
                     color: root.model.tagFilter === tagItem.modelData
                            ? Theme.sidebarSelection
                            : (tagArea.containsMouse ? Theme.hover : "transparent")
                     border.width: tagDrop.containsDrag ? 2 : 0
                     border.color: Theme.accent
                     Behavior on color { ColorAnimation {
-                        duration: Theme.fadeMs } }
-                    TagDots { anchors.left: parent.left; anchors.leftMargin: 10
+                        duration: Theme.hoverMs } }
+                    TagDots { anchors.left: parent.left
+                        anchors.leftMargin: Theme.sidebarPad
                         anchors.verticalCenter: parent.verticalCenter
                         tags: [tagItem.modelData] }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 32
+                    Text { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarLabelX
                         anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: tagItem.modelData
-                        color: root.model.tagFilter === tagItem.modelData
-                               ? Theme.accent : Theme.text
+                        color: Theme.text
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         font.weight: root.model.tagFilter === tagItem.modelData
                                      ? Font.DemiBold : Font.Normal }

@@ -188,7 +188,8 @@ Item {
                         delegate: Rectangle { id: entryRow
                             required property var modelData
                             required property int index
-                            width: list.width; height: 30; radius: 8
+                            width: list.width; height: Theme.sidebarRow
+                            radius: Theme.radiusRow
                             color: (root.selections[column.colIndex]
                                        === entryRow.modelData.path
                                     || (column.colIndex === root.activeColumn

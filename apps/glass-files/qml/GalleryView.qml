@@ -118,9 +118,21 @@ Item {
                               root.backgroundContext(p.x, p.y) } }
     Column { anchors.centerIn: parent; spacing: 14
         visible: root.model.count === 0
-        EmptyState { icon: "gallery"; title: qsTr("Nothing here")
-            detail: qsTr("This folder is empty, or the search matches nothing.") }
+        EmptyState { icon: root.model.filter.length > 0 ? "search" : "gallery"
+            title: root.model.filter.length > 0 ? qsTr("No matches")
+                   : root.model.specialMode === "recents"
+                     ? qsTr("No recent files")
+                   : root.model.tagFilter.length > 0
+                     ? qsTr("Nothing with this tag")
+                   : qsTr("Nothing here")
+            detail: root.model.filter.length > 0
+                    ? qsTr("Nothing matches “%1” here.")
+                          .arg(root.model.filter)
+                    : qsTr("This folder is empty.") }
         GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.model.filter.length === 0
+                     && root.model.specialMode.length === 0
+                     && root.model.tagFilter.length === 0
             label: qsTr("New Folder"); primary: true
             onClicked: root.newFolderRequested() } }
 }

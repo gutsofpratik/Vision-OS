@@ -393,15 +393,18 @@ GlassWindow {
         activeFocusOnTab: btn.btnEnabled
         Keys.onSpacePressed: if (btn.btnEnabled) btn.clicked()
         Keys.onReturnPressed: if (btn.btnEnabled) btn.clicked()
-        opacity: btn.btnEnabled ? 1 : 0.4
-        scale: btnArea.pressed && btn.btnEnabled && !Theme.reduceMotion ? 0.92 : 1
+        scale: btnArea.pressed && btn.btnEnabled && !Theme.reduceMotion
+               ? Theme.pressScale : 1
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80
                                               easing.type: Easing.OutCubic } }
-        color: btn.active && btn.kind !== "heart" ? Theme.selection
-             : (btnArea.containsMouse ? Theme.hover : "transparent")
+        color: btn.active && btn.kind !== "heart" && btn.btnEnabled
+               ? Theme.selection
+             : (btnArea.containsMouse && btn.btnEnabled ? Theme.hover
+                                                        : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Icon { anchors.centerIn: parent; kind: btn.kind
-               stroke: btn.active && btn.kind === "heart" ? win.musicRed
+               stroke: !btn.btnEnabled ? Theme.disabledText
+                     : btn.active && btn.kind === "heart" ? win.musicRed
                      : btn.active ? Theme.accent : Theme.text
                filled: btn.active && btn.kind === "heart" }
         Rectangle {
@@ -501,16 +504,26 @@ GlassWindow {
         Rectangle { anchors.fill: parent; radius: 6; color: "transparent"
                     visible: hcell.activeFocus
                     border.width: 2; border.color: Theme.accent }
-        Text { anchors.verticalCenter: parent.verticalCenter
-               x: hcell.leftInset; width: parent.width - hcell.leftInset
-               text: hcell.label + (win.sortKey === hcell.sortKeyName
-                     ? (win.sortAscending ? "  \u2191" : "  \u2193") : "")
-               elide: Text.ElideRight
-               color: win.sortKey === hcell.sortKeyName
-                      || hcellArea.containsMouse ? Theme.text : Theme.muted
-               Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-               font.family: Theme.font; font.pixelSize: 11
-               font.weight: Font.DemiBold }
+        Row { anchors.verticalCenter: parent.verticalCenter
+              x: hcell.leftInset; spacing: 3
+            Text { anchors.verticalCenter: parent.verticalCenter
+                   width: Math.min(implicitWidth,
+                                   hcell.width - hcell.leftInset - 16)
+                   text: hcell.label
+                   elide: Text.ElideRight
+                   color: win.sortKey === hcell.sortKeyName
+                          || hcellArea.containsMouse ? Theme.text
+                                                     : Theme.muted
+                   Behavior on color { ColorAnimation {
+                       duration: Theme.hoverMs } }
+                   font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold }
+            GlassIcon { visible: win.sortKey === hcell.sortKeyName
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "chevron-down"; width: 11; height: 11
+                        rotation: win.sortAscending ? 180 : 0
+                        color: Theme.muted } }
         MouseArea { id: hcellArea; anchors.fill: parent; hoverEnabled: true
                     enabled: hcell.sortKeyName.length > 0
                     onClicked: win.toggleSort(hcell.sortKeyName) }
@@ -525,7 +538,7 @@ GlassWindow {
         implicitWidth: 210; implicitHeight: 32; radius: 16
         color: Theme.capsule
         border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
-        border.width: 1
+        border.width: pillInput.activeFocus ? 2 : 1
         Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
@@ -546,8 +559,8 @@ GlassWindow {
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
             width: 18; height: 18; radius: 9; color: Theme.off
-            Icon { anchors.centerIn: parent; kind: "x"; width: 11; height: 11
-                   stroke: Theme.text }
+            GlassIcon { anchors.centerIn: parent; name: "x"
+                        width: 10; height: 10; color: Theme.text }
             MouseArea { anchors.fill: parent
                         onClicked: { pillInput.text = ""
                                      pillInput.forceActiveFocus() } }
@@ -648,7 +661,7 @@ GlassWindow {
                            font.family: Theme.font; font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold
                            leftPadding: 10; bottomPadding: 4 }
-                    SideRow { label: qsTr("Glass Store"); iconKind: "store"
+                    SideRow { label: qsTr("Store"); iconKind: "store"
                               active: win.view === "store"
                               onClicked: win.setView("store") }
                     Item { width: 1; height: 14 }
@@ -748,7 +761,7 @@ GlassWindow {
                     Icon { anchors.centerIn: parent; kind: "person"
                            stroke: Theme.muted } }
                 Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                    Text { text: qsTr("Glass Account"); color: Theme.text
+                    Text { text: qsTr("Vision Account"); color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
                     Text { text: qsTr("Local library"); color: Theme.muted
@@ -821,7 +834,7 @@ GlassWindow {
                                     Icon { kind: "note"; width: 46; height: 46
                                            stroke: "white"
                                            anchors.verticalCenter: parent.verticalCenter }
-                                    Text { text: qsTr("Glass Music"); color: "white"
+                                    Text { text: qsTr("Music"); color: "white"
                                            font.family: Theme.font; font.pixelSize: 46
                                            font.weight: Font.Bold
                                            anchors.verticalCenter: parent.verticalCenter } }
@@ -878,12 +891,12 @@ GlassWindow {
                                         font.pixelSize: 12 } } } } } }
                 EmptyState { anchors.centerIn: parent
                     visible: win.view === "radio" || win.view === "store"
-icon: win.view === "radio" ? "radio" : "store"
+                    icon: win.view === "radio" ? "radio" : "store"
                     title: win.view === "radio" ? qsTr("Radio isn't available yet")
-                                                : qsTr("Glass Store")
+                                                : qsTr("Store")
                     detail: win.view === "radio"
                         ? qsTr("Live radio needs a streaming service. Your local library is ready in Songs.")
-                        : qsTr("Get apps and more from the Glass Store app. Music you own lives in your library.") }
+                        : qsTr("Get apps and more from the Store app. Music you own lives in your library.") }
                 Flickable { visible: win.view === "allplaylists"
                     anchors.fill: parent; anchors.topMargin: 78; clip: true
                     contentHeight: allPlCol.implicitHeight + 36
@@ -891,9 +904,10 @@ icon: win.view === "radio" ? "radio" : "store"
                         Repeater { model: Music.playlists
                             delegate: Rectangle { id: allPlRow
                                 required property var modelData
-                                width: allPlCol.width; height: 52; radius: 10
+                                width: allPlCol.width; height: 52
+                                radius: Theme.radiusRow
                                 color: allPlArea.containsMouse ? Theme.hover : "transparent"
-                                Artwork { width: 38; height: 38; corner: 8
+                                Artwork { width: 38; height: 38; corner: 6
                                     anchors.left: parent.left; anchors.leftMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
                                     seed: allPlRow.modelData.name }
@@ -965,7 +979,7 @@ icon: win.view === "radio" ? "radio" : "store"
                              && win.view !== "home" && win.view !== "radio"
                              && win.view !== "store" && win.view !== "allplaylists"
                              && win.currentTracks.length === 0
-                    icon: win.view === "favourites" ? "star"
+                    icon: win.view === "favourites" ? "heart"
                         : win.view === "playlist" ? "list" : "search"
                     title: win.view === "favourites" ? qsTr("No favourites yet")
                          : win.view === "playlist" ? qsTr("This playlist is empty")
@@ -986,7 +1000,8 @@ icon: win.view === "radio" ? "radio" : "store"
                                  || (win.view === "composers" && win.composersCache.length === 0))
                     icon: win.query.length > 0 ? "search"
                         : win.view === "genres" ? "tag"
-                        : win.view === "composers" ? "edit" : "search"
+                        : win.view === "composers" ? "edit"
+                        : win.view === "artists" ? "users" : "music"
                     title: win.query.length > 0 ? qsTr("No matches")
                          : win.view === "genres" ? qsTr("No genres yet")
                          : win.view === "composers" ? qsTr("No composers yet")
@@ -1053,7 +1068,7 @@ icon: win.view === "radio" ? "radio" : "store"
                                     required property var modelData
                                     required property int index
                                     x: 12; width: trackCol.width - 24; height: 50
-                                    radius: 10
+                                    radius: Theme.radiusRow
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
                                     color: win.selected === trackRow.modelData.path
@@ -1070,7 +1085,7 @@ icon: win.view === "radio" ? "radio" : "store"
                                             height: parent.height
                                             Artwork {
                                                 id: rowArt
-                                                width: 34; height: 34; corner: 7
+                                                width: 34; height: 34; corner: 6
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 seed: trackRow.modelData.album
                                             }
@@ -1266,7 +1281,7 @@ icon: win.view === "radio" ? "radio" : "store"
                                 id: artistRow
                                 required property var modelData
                                 x: 12; width: artistCol.width - 24; height: 56
-                                radius: 10
+                                radius: Theme.radiusRow
                                 color: artistArea.containsMouse
                                        ? Theme.hover : "transparent"
                                 Artwork {
@@ -1318,6 +1333,7 @@ icon: win.view === "radio" ? "radio" : "store"
                                             anchors.left: parent.left
                                             anchors.leftMargin: 60
                                             anchors.right: parent.right
+                                            anchors.rightMargin: 16
                                             height: 1; color: Theme.separator }
                             }
                         }
@@ -1379,7 +1395,8 @@ icon: win.view === "radio" ? "radio" : "store"
                                     id: queueRow
                                     required property string modelData
                                     required property int index
-                                    width: queueCol.width; height: 46; radius: 10
+                                    width: queueCol.width; height: 46
+                                    radius: Theme.radiusRow
                                     color: queueArea.containsMouse
                                            ? Theme.hover : "transparent"
                                     Artwork {
@@ -1542,7 +1559,7 @@ icon: win.view === "radio" ? "radio" : "store"
                                 && lyricRow.index === win.lyricsActive
                             width: lyricsList.width
                             height: lyricText.implicitHeight + 14
-                            radius: 8
+                            radius: Theme.radiusRow
                             color: lyricArea.containsMouse
                                        && Music.lyricsSynced
                                    ? Theme.hover : "transparent"
@@ -1552,7 +1569,8 @@ icon: win.view === "radio" ? "radio" : "store"
                                 wrapMode: Text.Wrap; lineHeight: 1.25
                                 text: lyricRow.modelData.text
                                       ? lyricRow.modelData.text
-                                      : Music.lyricsSynced ? "\u266a" : ""
+                                      : Music.lyricsSynced
+                                        ? qsTr("Instrumental") : ""
                                 color: lyricRow.isActive
                                        || !Music.lyricsSynced
                                        ? Theme.text : Theme.muted
@@ -1586,9 +1604,11 @@ icon: win.view === "radio" ? "radio" : "store"
               opacity: win.nowPath ? 1 : 0.45 }
 
     // ---- bottom floating player capsule (ref) -------------------------
-    Rectangle { // soft shadow under the floating pill
+    Rectangle { // soft shadow under the floating pill (inset so
+        // its hard edge never reads as a second border)
         anchors.horizontalCenter: nowBar.horizontalCenter
-        y: nowBar.y + 5; width: nowBar.width; height: nowBar.height
+        y: nowBar.y + 10; width: nowBar.width - 32
+        height: nowBar.height - 16
         radius: nowBar.radius; color: Theme.shadowSoft; z: 9 }
     GlassPanel {
         id: nowBar
@@ -1641,7 +1661,7 @@ icon: win.view === "radio" ? "radio" : "store"
                     text: Music.metaTitle ? Music.metaTitle
                           : win.trackByPath(win.nowPath)
                           ? win.trackByPath(win.nowPath).title
-                          : qsTr("Glass Music")
+                          : qsTr("Music")
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: 14; font.weight: Font.DemiBold }
                 Text { width: parent.width; elide: Text.ElideRight

@@ -133,3 +133,8 @@ selectRow/sortBy/inspectSelected path for mouse, keys and press.
 Verified: full build clean, qmllint 0 warnings, columns harness
 105 checks, 5 s offscreen smoke clean. Live keyboard/SR
 traversal in a real session still owed.
+
+Polish pass (Dec 19, 2026, team 2): Force Quit now confirms like
+Quit (was instant), empty state uses the monitor glyph, row/card
+radii and specular inset on Theme tokens, inspector separator
+insets match, title on the type ramp.

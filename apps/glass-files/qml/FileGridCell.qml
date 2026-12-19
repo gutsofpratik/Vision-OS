@@ -39,20 +39,23 @@ Rectangle {
         duration: Theme.fadeMs
         easing.type: Easing.OutCubic } }
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-    scale: area.pressed ? 0.97 : 1
+    scale: area.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
     Behavior on scale { NumberAnimation {
-        duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+        duration: Theme.pressMs; easing.type: Easing.OutCubic } }
     Column { anchors.fill: parent
         anchors.margins: cell.contentMargin
         spacing: cell.contentSpacing
         Item { width: parent.width; height: cell.thumbHeight
-            Image { anchors.fill: parent; visible: cell.isImage
+            Rectangle { anchors.fill: parent; visible: cell.isImage
+                        radius: Theme.radiusMedia; clip: true
+                        color: "transparent"
+            Image { anchors.fill: parent
                 source: cell.isImage
                         ? cell.view.model.fileUrl(cell.path) : ""
                 asynchronous: true; cache: true
                 fillMode: cell.imageFillMode
                 sourceSize.width: cell.sourceWidth
-                sourceSize.height: cell.sourceHeight }
+                sourceSize.height: cell.sourceHeight } }
             FileIcon { anchors.centerIn: parent
                 visible: !cell.isImage
                 width: cell.iconSize; height: cell.iconSize

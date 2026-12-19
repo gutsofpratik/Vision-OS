@@ -339,3 +339,9 @@ backend compile and qmllint could not run here and are owed on
 the Arch build, along with a live retag-while-open check.
 Still missing: tag editing itself (this only notices edits made
 elsewhere).
+Polish pass (Dec 19, 2026, team 2): Vision naming in UI (Store,
+Vision Account, Music; no Glass names), empty-state glyphs match
+their views (radio/store/heart/users), sort indicator is a drawn
+chevron, disabled transport desaturates, row/artwork radii on the
+canonical set, lyrics instrumental marker is words, now-bar shadow
+inset so it never reads as a second border.

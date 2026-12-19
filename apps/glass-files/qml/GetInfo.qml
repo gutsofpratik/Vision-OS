@@ -76,15 +76,19 @@ GlassPanel {
                                 permChip.modelData[0], !permChip.on) }
                     width: permText.implicitWidth + 18; height: 22
                     radius: 11
-                    opacity: root.info.canEditPermissions === true ? 1 : 0.45
-                    color: permChip.on ? Theme.selection : Theme.capsule
+                    color: root.info.canEditPermissions !== true
+                           ? Theme.disabledCapsule
+                           : permChip.on ? Theme.selection
+                                         : Theme.capsule
                     border.width: permChip.activeFocus ? 2 : 1
                     border.color: permChip.activeFocus ? Theme.accent
                                   : permChip.on ? Theme.accent
                                                 : Theme.hairline
                     Text { id: permText; anchors.centerIn: parent
                            text: permChip.modelData[1]
-                           color: Theme.text; font.family: Theme.font
+                           color: root.info.canEditPermissions === true
+                                  ? Theme.text : Theme.disabledText
+                           font.family: Theme.font
                            font.pixelSize: Theme.caption
                            font.weight: permChip.on ? Font.DemiBold
                                                     : Font.Normal }
@@ -102,13 +106,17 @@ GlassPanel {
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
             anchors.margins: 16; y: 16; spacing: 10
             Item { width: parent.width; height: 128
-                Rectangle { anchors.fill: parent; radius: 12; color: Theme.capsule }
-                Image { anchors.fill: parent; anchors.margins: 6
-                    visible: root.info.isImage === true
-                    source: visible ? root.model.fileUrl(root.info.path) : ""
-                    asynchronous: true; cache: true
-                    fillMode: Image.PreserveAspectFit
-                    sourceSize.width: 464; sourceSize.height: 256 }
+                Rectangle { anchors.fill: parent
+                            radius: Theme.radiusMedia
+                            color: Theme.capsule; clip: true
+                    Image { anchors.fill: parent; anchors.margins: 6
+                        visible: root.info.isImage === true
+                        source: visible
+                                ? root.model.fileUrl(root.info.path) : ""
+                        asynchronous: true; cache: true
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 464
+                        sourceSize.height: 256 } }
                 FileIcon { anchors.centerIn: parent
                     visible: root.info.isImage !== true
                     width: 88; height: 88
@@ -232,14 +240,18 @@ GlassPanel {
                     if (newTag.text.trim().length === 0) return
                     root.model.setTagsForRow(root.row, root.currentTags.concat([newTag.text.trim()]))
                     newTag.text = "" } } }
-            Row { spacing: 8
-                GlassButton { label: qsTr("Open"); primary: true
+            Row { width: parent.width; spacing: 8
+                GlassButton { width: (parent.width - 8) / 2
+                    label: qsTr("Open"); primary: true
                     onClicked: root.model.openIndex(root.row) }
-                GlassButton { label: qsTr("Quick Look")
+                GlassButton { width: (parent.width - 8) / 2
+                    label: qsTr("Quick Look")
                     onClicked: root.quickLookRequested() } }
-            GlassButton { label: qsTr("Open With…")
+            GlassButton { width: parent.width
+                label: qsTr("Open With…")
                 onClicked: root.openWithRequested() }
-            GlassButton { label: qsTr("Move to Trash"); danger: true
+            GlassButton { width: parent.width
+                label: qsTr("Move to Trash"); danger: true
                 onClicked: { root.model.trashIndex(root.row); root.trashed() } }
         }
     }

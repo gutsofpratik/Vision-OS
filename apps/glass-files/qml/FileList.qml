@@ -94,22 +94,25 @@ Item {
         id: header; anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: 30
         Repeater {
+            // x offsets mirror the row geometry exactly (list
+            // margin 12 + row insets), so headers sit over their
+            // columns: name 54, modified -370, size -206, kind -112.
             model: [
-                { label: qsTr("Name"), key: "name", x: 52, w: 0 },
-                { label: qsTr("Date Modified"), key: "modified", x: -330, w: 150 },
-                { label: qsTr("Size"), key: "size", x: -196, w: 82 },
-                { label: qsTr("Kind"), key: "kind", x: -100, w: 90 } ]
+                { label: qsTr("Name"), key: "name", x: 54, w: 0 },
+                { label: qsTr("Date Modified"), key: "modified", x: -370, w: 150 },
+                { label: qsTr("Size"), key: "size", x: -206, w: 82 },
+                { label: qsTr("Kind"), key: "kind", x: -112, w: 90 } ]
             delegate: Item {
                 id: colHead; required property var modelData
                 visible: colHead.modelData.key !== "modified" || root.showModified
                          ? (colHead.modelData.key !== "kind" || root.showKind)
                          : false
                 x: colHead.modelData.key === "size" && !root.showKind
-                   ? header.width - 110
+                   ? header.width - 104
                    : colHead.modelData.x < 0
                      ? header.width + colHead.modelData.x
                      : colHead.modelData.x
-                width: colHead.modelData.w > 0 ? colHead.modelData.w : Math.max(80, header.width - 374)
+                width: colHead.modelData.w > 0 ? colHead.modelData.w : Math.max(80, header.width - 424)
                 height: header.height
                 Text { id: headText; anchors.verticalCenter: parent.verticalCenter
                     width: colHead.modelData.key === "size"
@@ -136,8 +139,8 @@ Item {
             }
         }
         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
-            anchors.leftMargin: 20; anchors.right: parent.right
-            anchors.rightMargin: 20; height: 1; color: Theme.separator }
+            anchors.leftMargin: 12; anchors.right: parent.right
+            anchors.rightMargin: 12; height: 1; color: Theme.separator }
     }
     ListView {
         id: list; anchors.top: header.bottom; anchors.bottom: parent.bottom
@@ -168,7 +171,8 @@ Item {
                 font.weight: Font.DemiBold }
             Rectangle {
             id: rowBg
-            y: row.headerH; width: parent.width; height: 34; radius: 8
+            y: row.headerH; width: parent.width; height: 34
+            radius: Theme.radiusRow
             color: root.selectedRows.indexOf(row.index) >= 0
                    ? (root.paneActive ? Theme.selection
                                       : Theme.sidebarSelection)
@@ -179,7 +183,7 @@ Item {
             Behavior on opacity { NumberAnimation {
                 duration: Theme.fadeMs
                 easing.type: Easing.OutCubic } }
-            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+            Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
             FileIcon { anchors.left: parent.left; anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24
                 name: row.name; suffix: row.suffix; kind: row.kind; isDir: row.isDir }

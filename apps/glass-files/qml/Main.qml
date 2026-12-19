@@ -191,12 +191,13 @@ GlassWindow {
         implicitWidth: 200; implicitHeight: 32; radius: 16
         color: Theme.capsule
         border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
-        border.width: 1
+        border.width: pillInput.activeFocus ? 2 : 1
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             name: "search"; width: 14; height: 14; color: Theme.muted }
         TextInput { id: pillInput; anchors.fill: parent
-            anchors.leftMargin: 30; anchors.rightMargin: 12
+            anchors.leftMargin: 30
+            anchors.rightMargin: pillInput.text.length > 0 ? 30 : 12
             verticalAlignment: TextInput.AlignVCenter; clip: true
             color: Theme.text; font.family: Theme.font
             font.pixelSize: Theme.fontSize }
@@ -206,6 +207,17 @@ GlassWindow {
             anchors.verticalCenter: parent.verticalCenter
             text: pill.placeholder; color: Theme.muted
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
+        Rectangle { visible: pillInput.text.length > 0
+            anchors.right: parent.right; anchors.rightMargin: 7
+            anchors.verticalCenter: parent.verticalCenter
+            width: 18; height: 18; radius: 9; color: Theme.off
+            GlassIcon { anchors.centerIn: parent; name: "x"
+                        width: 10; height: 10; color: Theme.text }
+            MouseArea { anchors.fill: parent
+                        onClicked: { pillInput.text = ""
+                                     pillInput.forceActiveFocus() } }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Clear search") }
     }
     // ---- Floating sidebar (8px inset, traffic lights inside it) ----
     Sidebar { id: sidebar
@@ -268,10 +280,12 @@ GlassWindow {
                     onClicked: { const p = sortBtn.mapToItem(null, 0, sortBtn.height)
                                  sortMenu.openAt(p.x, p.y + 6) } } }
             GlassGroup {
-                GlassIconButton { icon: "share"; label: qsTr("Share")
+                // Action copies paths: copy glyph + honest label
+                // (was share glyph labelled Share).
+                GlassIconButton { icon: "copy"; label: qsTr("Copy Path")
                     enabled: win.selected >= 0
                     onClicked: win.activeModel.copyPaths(win.selectedPaths(), false) }
-                GlassIconButton { icon: "sidebar"; label: qsTr("Dual Pane")
+                GlassIconButton { icon: "columns"; label: qsTr("Dual Pane")
                     selected: win.dualPane
                     onClicked: win.toggleDualPane() }
                 GlassIconButton { icon: "tag"; label: qsTr("Tags and Info")

@@ -69,3 +69,10 @@ menu and focused toolbar actions. Sidebar volume rows carry
 accessible names/selection. Harness: backend suite now also covers
 reveal/copy/info refusals (15 checks). Still refused by design:
 Partition/Erase/Restore/Add/Delete Volume.
+
+Polish pass (Dec 19, 2026, team 2): sidebar selection is the quiet
+grey pill (SidebarItem grammar) at canonical row height/radius,
+Unmount uses a drawn eject glyph (was the download arrow), toolbar
+actions desaturate when disabled with token press scale, title
+elides before the action row, capacity/usage/detail geometry on
+Theme tokens, dialog copy names Disk Utility.
