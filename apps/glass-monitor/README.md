@@ -115,3 +115,21 @@ sampled — parser is fixture-tested against the documented
 format; a real GPU session (and clients opened via a
 non-/dev/dri path, which the scan skips) still owed.
 Per-process network still needs eBPF/root — not claimed.
+
+Table keyboard/Accessible (Dec 19, 2026): the process table was
+mouse-only. The table itself now takes Tab (delegates recreate
+on every refresh, so no row holds focus): Up/Down move the
+selection, PageUp/PageDown jump ten, Home/End hit the ends,
+Return/keypad-Enter inspects (the double-click), with a focus
+ring; on the Network tab arrows scroll instead (interface rows
+have no pid to select, as with click). Column headers are
+Accessible Buttons — press sorts like a left click, description
+carries Sorted ascending/descending and names View options for
+the column chooser; rows are Accessible ListItems (name + pid,
+visible-column values in the description, Selected state, press
+selects). Search capsule gains keypad-Enter + Accessible press,
+its clear icon an Accessible "Clear search" press. One
+selectRow/sortBy/inspectSelected path for mouse, keys and press.
+Verified: full build clean, qmllint 0 warnings, columns harness
+105 checks, 5 s offscreen smoke clean. Live keyboard/SR
+traversal in a real session still owed.
