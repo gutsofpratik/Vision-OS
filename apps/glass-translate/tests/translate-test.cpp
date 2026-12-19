@@ -2,11 +2,20 @@
 // contraction expansion, derived-form (stem) fallback marked
 // derived, sentence capitalisation, unknown marking, numbers,
 // romanised Hindi input, and the new function-word entries.
+// Plus Listen: the speech pure core (src/speech.*) and the
+// backend process handling against a fake spd-say on PATH —
+// no real speech tool or audio device needed.
 #include "backend.h"
+#include "speech.h"
+#include <QElapsedTimer>
+#include <QFile>
 #include <QGuiApplication>
 #include <QSettings>
+#include <QTemporaryDir>
+#include <QThread>
 #include <QVariantMap>
 #include <cstdio>
+#include <functional>
 
 static int failures = 0, checks = 0;
 static void check(bool ok, const char* what) {
@@ -18,6 +27,17 @@ static QVariantMap tr(TranslateBackend& b, const char* text,
     return b.translateEx(QString::fromUtf8(text),
                          QString::fromLatin1(from),
                          QString::fromLatin1(to)).toMap();
+}
+static bool waitFor(QGuiApplication& app,
+                    const std::function<bool()>& pred, int timeoutMs = 5000) {
+    QElapsedTimer timer;
+    timer.start();
+    while (!pred() && timer.elapsed() < timeoutMs) {
+        app.processEvents();
+        QThread::msleep(10);
+    }
+    app.processEvents();
+    return pred();
 }
 
 int main(int argc, char** argv) {
@@ -95,6 +115,161 @@ int main(int argc, char** argv) {
     r = tr(b, "namaste", "hi", "en");
     check(r.value("result").toString() == QStringLiteral("Hello"),
           "romanised Hindi input");
+
+    // --- Listen pure core ---------------------------------------
+    check(GlassSpeech::spokenText(QStringLiteral("[?dost]  namaste\n"))
+              == QStringLiteral("dost namaste"),
+          "unknown marker spoken as the typed word, whitespace folded");
+    check(GlassSpeech::spokenText(QStringLiteral("  [?] ")).isEmpty(),
+          "marker-only text speaks nothing");
+    {
+        QString longText;
+        for (int i = 0; i < 200; ++i) longText += QStringLiteral("word ");
+        const QString capped = GlassSpeech::spokenText(longText);
+        check(capped.size() <= GlassSpeech::kMaxSpokenChars
+                  && !capped.endsWith(QLatin1Char(' '))
+                  && capped.endsWith(QStringLiteral("word")),
+              "long text capped on a word boundary");
+    }
+    check(GlassSpeech::languageCode(QStringLiteral("hi"))
+              == QStringLiteral("hi")
+              && GlassSpeech::languageCode(QStringLiteral("MR"))
+                     == QStringLiteral("mr")
+              && GlassSpeech::languageCode(QStringLiteral("fr")).isEmpty(),
+          "language codes en/hi/mr only");
+    {
+        const auto cmd = GlassSpeech::commandFor(
+            QStringLiteral("/usr/bin/spd-say"),
+            QStringLiteral("नमस्ते"), QStringLiteral("hi"));
+        check(cmd.isValid()
+                  && cmd.arguments
+                         == QStringList({QStringLiteral("-w"),
+                                         QStringLiteral("-l"),
+                                         QStringLiteral("hi"),
+                                         QStringLiteral("नमस्ते")}),
+              "spd-say waits and takes the language");
+        const auto es = GlassSpeech::commandFor(
+            QStringLiteral("espeak-ng"), QStringLiteral("-hello"),
+            QStringLiteral("mr"));
+        check(es.isValid()
+                  && es.arguments
+                         == QStringList({QStringLiteral("-v"),
+                                         QStringLiteral("mr"),
+                                         QStringLiteral(" -hello")}),
+              "espeak-ng voice flag, dash text guarded");
+        check(!GlassSpeech::commandFor(QStringLiteral("festival"),
+                                       QStringLiteral("hi"),
+                                       QStringLiteral("en"))
+                   .isValid(),
+              "unknown tool yields no command");
+        check(!GlassSpeech::commandFor(QStringLiteral("spd-say"),
+                                       QStringLiteral("   "),
+                                       QStringLiteral("en"))
+                   .isValid(),
+              "nothing to say yields no command");
+        check(GlassSpeech::stopCommandFor(QStringLiteral("/usr/bin/spd-say"))
+                      .arguments
+                  == QStringList({QStringLiteral("-S")})
+              && !GlassSpeech::stopCommandFor(
+                      QStringLiteral("espeak-ng"))
+                      .isValid(),
+              "stop command only for spd-say");
+    }
+
+    // --- Listen backend, fake spd-say ---------------------------
+    QTemporaryDir fakeDir;
+    check(fakeDir.isValid(), "fake tool dir");
+    const QString logPath = fakeDir.path() + QStringLiteral("/speech.log");
+    qputenv("GLASS_SPEECH_LOG", logPath.toUtf8());
+    {
+        QFile script(fakeDir.path() + QStringLiteral("/spd-say"));
+        check(script.open(QIODevice::WriteOnly), "fake spd-say written");
+        script.write("#!/bin/sh\n"
+                     "if [ \"$1\" = \"-S\" ]; then echo STOP >> "
+                     "\"$GLASS_SPEECH_LOG\"; exit 0; fi\n"
+                     "printf '%s\\n' \"$@\" > \"$GLASS_SPEECH_LOG\"\n"
+                     "if [ -n \"$GLASS_SPEECH_SLEEP\" ]; then "
+                     "exec sleep 30; fi\n"
+                     "exit \"${GLASS_SPEECH_EXIT:-0}\"\n");
+        script.close();
+        script.setPermissions(QFileDevice::ReadOwner
+                              | QFileDevice::WriteOwner
+                              | QFileDevice::ExeOwner);
+    }
+    auto readLog = [&logPath] {
+        QFile f(logPath);
+        return f.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(f.readAll())
+            : QString();
+    };
+
+    // No tool on PATH: honest refusal, no fake speaking state.
+    qputenv("PATH", fakeDir.path().toUtf8() + "/empty");
+    check(!b.speechAvailable(), "no tool, speech unavailable");
+    check(!b.speak(QStringLiteral("hello"), QStringLiteral("en"),
+                   QStringLiteral("source"))
+              && !b.speaking()
+              && b.error().contains(QStringLiteral("No speech tool")),
+          "speak without a tool refuses with the reason");
+    check(!b.speak(QStringLiteral("   "), QStringLiteral("en"),
+                   QStringLiteral("source")),
+          "empty text never speaks");
+
+    // Fake tool: real process, args, speaking state lifecycle.
+    qputenv("PATH", fakeDir.path().toUtf8());
+    qputenv("GLASS_SPEECH_SLEEP", "");
+    qputenv("GLASS_SPEECH_EXIT", "0");
+    check(b.speechAvailable(), "fake spd-say found");
+    check(b.speak(QStringLiteral("नमस्ते [?dost]"), QStringLiteral("hi"),
+                  QStringLiteral("target")),
+          "speak starts");
+    check(waitFor(app, [&] { return !b.speaking(); }),
+          "speaking clears when the tool exits");
+    check(b.speakingSide().isEmpty() && b.error().isEmpty(),
+          "clean finish, no error");
+    check(readLog() == QStringLiteral("-w\n-l\nhi\nनमस्ते dost\n"),
+          "tool got wait + language + unmarked text");
+
+    // Stop: long utterance, killed, tool told to stop too.
+    qputenv("GLASS_SPEECH_SLEEP", "1");
+    check(b.speak(QStringLiteral("hello friend"), QStringLiteral("en"),
+                  QStringLiteral("source"))
+              && waitFor(app, [&] { return b.speaking(); }),
+          "long utterance speaking");
+    check(b.speakingSide() == QStringLiteral("source"),
+          "speaking side is the source pane");
+    b.stopSpeaking();
+    check(waitFor(app, [&] { return !b.speaking(); })
+              && b.speakingSide().isEmpty() && b.error().isEmpty(),
+          "stop ends speech without an error");
+    check(waitFor(app, [&] {
+              return readLog().contains(QStringLiteral("STOP"));
+          }),
+          "spd-say told to stop (-S)");
+
+    // Replace: speaking the other pane supersedes, no stop sent.
+    QFile::remove(logPath);
+    check(b.speak(QStringLiteral("hello"), QStringLiteral("en"),
+                  QStringLiteral("source"))
+              && waitFor(app, [&] { return b.speaking(); }),
+          "replace: first utterance speaking");
+    check(b.speak(QStringLiteral("नमस्ते"), QStringLiteral("hi"),
+                  QStringLiteral("target"))
+              && b.speakingSide() == QStringLiteral("target"),
+          "replace: second utterance takes over");
+    b.stopSpeaking();
+    check(waitFor(app, [&] { return !b.speaking(); }),
+          "replace: stop after replace works");
+
+    // Tool failure surfaces, speaking does not stick.
+    qputenv("GLASS_SPEECH_SLEEP", "");
+    qputenv("GLASS_SPEECH_EXIT", "3");
+    check(b.speak(QStringLiteral("hello"), QStringLiteral("en"),
+                  QStringLiteral("source")),
+          "failing tool still starts");
+    check(waitFor(app, [&] { return !b.speaking(); })
+              && b.error().contains(QStringLiteral("code 3")),
+          "nonzero exit reported with its code");
 
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
