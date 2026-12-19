@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
@@ -87,9 +88,18 @@ class PhotosBackend : public QObject {
     // only · M unreadable skipped"), never a similarity claim.
     Q_PROPERTY(QString duplicatesDetail READ duplicatesDetail
                NOTIFY duplicatesChanged)
+    // Map places: photos with real GPS EXIF grouped into ~1 km
+    // places (src/places.*). No map tiles, no invented place
+    // names -- a place is its centroid coordinates + count +
+    // cover. Rebuilt on refresh; per-file GPS reads are cached
+    // by path+mtime+size so a refresh does not re-read headers.
+    Q_PROPERTY(QVariantList places READ places NOTIFY changed)
+    Q_PROPERTY(int locatedCount READ locatedCount NOTIFY changed)
 public:
     explicit PhotosBackend(QObject* parent = nullptr);
     QStringList photos() const { return m_photos; }
+    QVariantList places() const { return m_places; }
+    int locatedCount() const { return m_locatedCount; }
     QVariantList items() const { return m_items; }
     QVariantList albums() const { return m_albums; }
     QString album() const { return m_album; }
@@ -101,7 +111,8 @@ public:
         return QString::fromLocal8Bit(qgetenv("GLASS_PHOTOS_STATE"));
     }
     Q_INVOKABLE void refresh();
-    // "" = all, "favourites", "recents", otherwise an album folder path.
+    // "" = all, "favourites", "recents", "place:<key>" (a Map
+    // place from `places`), otherwise an album folder path.
     Q_INVOKABLE void setAlbum(const QString& albumPath);
     Q_INVOKABLE QVariantMap metadata(const QString& path) const;
     Q_INVOKABLE bool isFavourite(const QString& path) const;
@@ -207,6 +218,7 @@ private:
     void loadFavourites();
     bool saveFavourites();
     void rebuildItems();
+    void rebuildPlaces();
     bool readLiveTextEnabled() const;
     void watchLiveTextPref();
     void refreshAudioDescriptions();
@@ -216,7 +228,11 @@ private:
     void liveTextStartOcr(int generation, const QString& imagePath,
                           const QString& note);
     QStringList m_all, m_photos, m_favourites;
-    QVariantList m_albums, m_items;
+    QVariantList m_albums, m_items, m_places;
+    int m_locatedCount = 0;
+    // path -> {stamp, has, latitude, longitude}; stamp is
+    // mtime+size, so an edited file is re-read, others are not.
+    QHash<QString, QVariantMap> m_gpsCache;
     QString m_album, m_status;
     bool m_liveTextEnabled = true;
     bool m_audioDescriptions = false;
