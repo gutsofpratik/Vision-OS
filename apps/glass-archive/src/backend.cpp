@@ -189,6 +189,32 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
             emit changed();
         }
     });
+    // Extract probe: output is accumulated as it arrives (the listing
+    // lines are the honest progress count); finished/error are wired
+    // per stage in startProbeStage so a stale signal cannot advance
+    // the wrong stage. The timer is the old 30 s blocking wait, now
+    // without freezing the UI: on expiry the stage process is killed
+    // and finishProbeStage applies the timeout outcome.
+    connect(&m_probeProc, &QProcess::readyReadStandardOutput, this,
+            [this] {
+        const QByteArray chunk = m_probeProc.readAllStandardOutput();
+        m_probeOut += chunk;
+        m_progressLines += chunk.count('\n');
+        emit changed();
+    });
+    connect(&m_probeProc, &QProcess::readyReadStandardError, this,
+            [this] { m_probeErr += m_probeProc.readAllStandardError(); });
+    m_probeTimer.setSingleShot(true);
+    m_probeTimer.setInterval(30000);
+    connect(&m_probeTimer, &QTimer::timeout, this, [this] {
+        if (!m_probing) return;
+        m_probeTimedOut = true;
+        if (m_probeProc.state() == QProcess::NotRunning)
+            finishProbeStage(m_probeGeneration, -1,
+                             QProcess::CrashExit);
+        else
+            m_probeProc.kill();
+    });
 }
 void ArchiveBackend::setStatus(const QString& text, bool error) {
     m_status = text; m_isError = error;
@@ -569,11 +595,29 @@ void ArchiveBackend::runJob(Job job, const QString& exe,
     }
 }
 void ArchiveBackend::cancel() {
+    if (m_probing) {
+        // Kill the probe stage; finishProbeStage reports the cancel
+        // and nothing was written (the extract never started).
+        m_probeCancelled = true;
+        setStatus(QStringLiteral("Cancelling the extract check for %1…")
+                      .arg(QFileInfo(m_probePath).fileName()), false);
+        emit changed();
+        if (m_probeProc.state() == QProcess::NotRunning)
+            finishProbeStage(m_probeGeneration, -1,
+                             QProcess::CrashExit);
+        else
+            m_probeProc.kill();
+        return;
+    }
     if (!m_busy) return;
     m_cancelled = true;
     m_proc.kill();
 }
 void ArchiveBackend::list(const QString& path) {
+    if (m_busy) { // incl. a running extract probe: leave it undisturbed
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
     clearConflict(); // a paused extract belongs to the previous archive
     clearPasswordPause();
     QString full = expand(path);
@@ -616,6 +660,10 @@ bool ArchiveBackend::destinationExists(const QString& path) const {
     return !full.isEmpty() && QFileInfo::exists(full);
 }
 void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
+    if (m_busy) { // incl. a running probe: leave it undisturbed
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
     clearConflict(); // superseded by this extract's own conflict check
     clearPasswordPause();
     QString full = expand(path);
@@ -629,61 +677,162 @@ void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
         setStatus(QStringLiteral("No archive tool installed for this format. Nothing extracted."), true);
         emit changed(); return;
     }
-    if (m_busy) {
-        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+    // Safety: inspect every entry before letting any tool write
+    // files. The probe runs as a child process off the UI thread
+    // (busy/probing set, Cancel kills it); finishProbeStage /
+    // finishProbeChecks then apply exactly the refusals and pauses
+    // the old blocking probe did. Nothing is written meanwhile.
+    m_probePath = full;
+    m_probeDest = dest;
+    m_probeExe = exe;
+    m_probeIntoNewFolder = intoNewFolder;
+    m_probeHavePassword = m_passwords.contains(full);
+    m_probeCancelled = false;
+    m_probeTimedOut = false;
+    m_probeRows.clear();
+    m_probing = true;
+    m_busy = true;
+    m_job = QStringLiteral("Checking %1").arg(QFileInfo(full).fileName());
+    m_progressLines = 0;
+    m_progressPercent = -1; // a listing has no honest percent
+    setStatus(QStringLiteral("Checking %1 before extracting — nothing written yet…")
+                  .arg(QFileInfo(full).fileName()), false);
+    emit changed();
+    startProbeStage(ProbeStage::List, exe, la,
+                    m_probeHavePassword
+                        ? passwordStdin(m_passwords.value(full))
+                        : QString());
+}
+void ArchiveBackend::startProbeStage(ProbeStage stage, const QString& exe,
+                                     const QStringList& args,
+                                     const QString& stdinData) {
+    m_probeStage = stage;
+    m_probeOut.clear();
+    m_probeErr.clear();
+    m_probeTimedOut = false;
+    const int generation = ++m_probeGeneration;
+    // Per-stage wiring: only this stage's finished / failed-to-start
+    // may advance the probe (a killed stage's late signal is stale).
+    disconnect(&m_probeProc, &QProcess::finished, this, nullptr);
+    disconnect(&m_probeProc, &QProcess::errorOccurred, this, nullptr);
+    connect(&m_probeProc, &QProcess::finished, this,
+            [this, generation](int code, QProcess::ExitStatus es) {
+        finishProbeStage(generation, code, es);
+    });
+    connect(&m_probeProc, &QProcess::errorOccurred, this,
+            [this, generation](QProcess::ProcessError e) {
+        // FailedToStart emits no finished; report it as this stage
+        // failing so the probe ends (or, for the zip sub-checks,
+        // proceeds) instead of hanging until the timeout.
+        if (e == QProcess::FailedToStart)
+            finishProbeStage(generation, -1, QProcess::CrashExit,
+                             m_probeProc.errorString());
+    });
+    // No stdin by default: a password prompt must fail fast with the
+    // tool's message, never hang. With a password, it goes to the
+    // tool's stdin pipe — never argv, so it cannot leak through a
+    // process listing.
+    if (stdinData.isEmpty())
+        m_probeProc.setStandardInputFile(QProcess::nullDevice());
+    else
+        m_probeProc.setStandardInputFile(QString());
+    m_probeProc.setWorkingDirectory(QString());
+    m_probeTimer.start();
+    m_probeProc.start(exe, args);
+    if (!stdinData.isEmpty()) {
+        m_probeProc.write(stdinData.toUtf8());
+        m_probeProc.closeWriteChannel();
+    }
+}
+void ArchiveBackend::endProbe() {
+    m_probeTimer.stop();
+    ++m_probeGeneration; // invalidate any late stage signal
+    m_probing = false;
+    m_busy = false;
+    m_probeStage = ProbeStage::None;
+    m_probeCancelled = false;
+    m_probeTimedOut = false;
+    m_probePath.clear();
+    m_probeDest.clear();
+    m_probeExe.clear();
+    m_probeOut.clear();
+    m_probeErr.clear();
+    m_probeRows.clear();
+}
+void ArchiveBackend::finishProbeStage(int generation, int code,
+                                      QProcess::ExitStatus exitStatus,
+                                      const QString& startError) {
+    if (!m_probing || generation != m_probeGeneration) return;
+    m_probeTimer.stop();
+    m_probeOut += m_probeProc.readAllStandardOutput();
+    m_probeErr += m_probeProc.readAllStandardError();
+    const ProbeStage stage = m_probeStage;
+    const QString full = m_probePath;
+    const bool intoNewFolder = m_probeIntoNewFolder;
+    const bool havePassword = m_probeHavePassword;
+    const bool ok = exitStatus == QProcess::NormalExit && code == 0;
+    if (m_probeCancelled) {
+        endProbe();
+        setStatus(QStringLiteral("Extract check for %1 cancelled — nothing was written.")
+                      .arg(QFileInfo(full).fileName()), false);
         emit changed(); return;
     }
-    // Safety: inspect every entry before letting any tool write files.
-    const bool havePassword = m_passwords.contains(full);
-    QProcess probe;
-    if (!havePassword)
-        probe.setStandardInputFile(QProcess::nullDevice());
-    probe.start(exe, la);
-    if (havePassword) {
-        probe.write((passwordStdin(m_passwords.value(full))).toUtf8());
-        probe.closeWriteChannel();
-    }
-    if (!probe.waitForFinished(30000)) {
-        setStatus(QStringLiteral("Listing timed out; nothing extracted."), true);
-        emit changed(); return;
-    }
-    if (probe.exitStatus() != QProcess::NormalExit || probe.exitCode() != 0) {
-        QString err = QString::fromUtf8(probe.readAllStandardError()).trimmed();
-        QString out = QString::fromUtf8(probe.readAllStandardOutput());
-        if (passwordFailure(out + err)) {
-            // Header-encrypted (or wrong stored password): pause
-            // before anything is written.
-            m_passwords.remove(full);
-            askPassword(PwAction::Extract, full, intoNewFolder,
-                        havePassword);
+    if (stage == ProbeStage::List) {
+        if (m_probeTimedOut) {
+            endProbe();
+            setStatus(QStringLiteral("Listing timed out; nothing extracted."), true);
             emit changed(); return;
         }
-        setStatus(QStringLiteral("Could not list archive (exit %1)%2; nothing extracted.")
-                      .arg(probe.exitCode())
-                      .arg(err.isEmpty() ? QString()
-                           : QStringLiteral(": ") + err.left(300)), true);
-        emit changed(); return;
+        if (!ok) {
+            const QString err = QString::fromUtf8(m_probeErr).trimmed();
+            const QString out = QString::fromUtf8(m_probeOut);
+            endProbe();
+            if (passwordFailure(out + err)) {
+                // Header-encrypted (or wrong stored password): pause
+                // before anything is written.
+                m_passwords.remove(full);
+                askPassword(PwAction::Extract, full, intoNewFolder,
+                            havePassword);
+                emit changed(); return;
+            }
+            if (!startError.isEmpty())
+                setStatus(QStringLiteral("Could not list archive: %1; nothing extracted.")
+                              .arg(startError), true);
+            else
+                setStatus(QStringLiteral("Could not list archive (exit %1)%2; nothing extracted.")
+                              .arg(code)
+                              .arg(err.isEmpty() ? QString()
+                                   : QStringLiteral(": ") + err.left(300)), true);
+            emit changed(); return;
+        }
+        QStringList names; qint64 total = 0;
+        parseListing(formatOf(full), QString::fromUtf8(m_probeOut),
+                     m_probeRows, names, total);
+        if (m_probeRows.isEmpty()) {
+            endProbe();
+            setStatus(QStringLiteral("Archive listing came back empty; nothing extracted."), true);
+            emit changed(); return;
+        }
+        // Zip listings do not show link targets, so a zip containing
+        // any symlink entry is refused outright rather than trusted.
+        if (formatOf(full) == QStringLiteral("zip")) {
+            startProbeStage(ProbeStage::ZipLinks, m_probeExe,
+                            {QStringLiteral("-Z"), QStringLiteral("-l"),
+                             full});
+            return;
+        }
+        finishProbeChecks();
+        return;
     }
-    QVariantList rows; QStringList names; qint64 total = 0;
-    parseListing(formatOf(full),
-                 QString::fromUtf8(probe.readAllStandardOutput()),
-                 rows, names, total);
-    if (rows.isEmpty()) {
-        setStatus(QStringLiteral("Archive listing came back empty; nothing extracted."), true);
-        emit changed(); return;
-    }
-    // Zip listings do not show link targets, so a zip containing any
-    // symlink entry is refused outright rather than trusted.
-    if (formatOf(full) == QStringLiteral("zip")) {
-        QString unzip = QStandardPaths::findExecutable(QStringLiteral("unzip"));
-        QProcess zipProbe;
-        zipProbe.setStandardInputFile(QProcess::nullDevice());
-        zipProbe.start(unzip, {QStringLiteral("-Z"), QStringLiteral("-l"), full});
-        if (zipProbe.waitForFinished(30000) && zipProbe.exitCode() == 0) {
-            const QStringList zlines = QString::fromUtf8(
-                zipProbe.readAllStandardOutput()).split(QLatin1Char('\n'));
+    if (stage == ProbeStage::ZipLinks) {
+        // A failed/timed-out sub-check proceeds, exactly as the old
+        // blocking probe did; only a clean listing can refuse.
+        if (ok && !m_probeTimedOut) {
+            const QStringList zlines = QString::fromUtf8(m_probeOut)
+                                           .split(QLatin1Char('\n'));
             for (const QString& line : zlines)
                 if (line.startsWith(QLatin1Char('l'))) {
+                    endProbe();
                     setStatus(QStringLiteral("Refused: archive contains a symbolic link entry, whose target cannot be verified from a zip listing. Nothing extracted."), true);
                     emit changed(); return;
                 }
@@ -692,32 +841,47 @@ void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
             // Zip listings hide encryption; zipinfo -v states it
             // ("file security status: encrypted"). Pause for the
             // password before the conflict check / any writing.
-            QProcess encProbe;
-            encProbe.setStandardInputFile(QProcess::nullDevice());
-            encProbe.start(unzip, {QStringLiteral("-Z"),
-                                   QStringLiteral("-v"), full});
-            if (encProbe.waitForFinished(30000)
-                    && encProbe.exitCode() == 0) {
-                const QString vout = QString::fromUtf8(
-                    encProbe.readAllStandardOutput()).toLower();
-                // "file security status: encrypted" — but plain
-                // entries say "not encrypted", which also contains
-                // the substring; exclude those lines first.
-                bool zipEncrypted = false;
-                for (const QString& line : vout.split(QLatin1Char('\n')))
-                    if (line.contains(QStringLiteral("file security status:"))
-                            && line.contains(QStringLiteral("encrypted"))
-                            && !line.contains(QStringLiteral("not encrypted")))
-                        zipEncrypted = true;
-                if (zipEncrypted) {
-                    m_archiveEncrypted = true;
-                    askPassword(PwAction::Extract, full, intoNewFolder,
-                                false);
-                    emit changed(); return;
-                }
-            }
+            startProbeStage(ProbeStage::ZipEncryption, m_probeExe,
+                            {QStringLiteral("-Z"), QStringLiteral("-v"),
+                             full});
+            return;
+        }
+        finishProbeChecks();
+        return;
+    }
+    // ZipEncryption: same proceed-on-failure rule as ZipLinks.
+    if (ok && !m_probeTimedOut) {
+        const QString vout = QString::fromUtf8(m_probeOut).toLower();
+        // "file security status: encrypted" — but plain entries say
+        // "not encrypted", which also contains the substring;
+        // exclude those lines first.
+        bool zipEncrypted = false;
+        for (const QString& line : vout.split(QLatin1Char('\n')))
+            if (line.contains(QStringLiteral("file security status:"))
+                    && line.contains(QStringLiteral("encrypted"))
+                    && !line.contains(QStringLiteral("not encrypted")))
+                zipEncrypted = true;
+        if (zipEncrypted) {
+            endProbe();
+            m_archiveEncrypted = true;
+            askPassword(PwAction::Extract, full, intoNewFolder, false);
+            emit changed(); return;
         }
     }
+    finishProbeChecks();
+}
+void ArchiveBackend::finishProbeChecks() {
+    const QString full = m_probePath;
+    QString dest = m_probeDest;
+    const bool intoNewFolder = m_probeIntoNewFolder;
+    const bool havePassword = m_probeHavePassword;
+    const QVariantList rows = m_probeRows;
+    endProbe(); // busy/probing off before any pause or extract job
+    // The fresh folder was resolved before the probe; if it appeared
+    // while probing, take the next free suffix instead of merging
+    // into a folder the conflict check never saw.
+    if (intoNewFolder && QFileInfo::exists(dest))
+        dest = extractDestination(full, true);
     // 7z with unencrypted headers lists fine but flags its entries.
     if (!havePassword) {
         for (const QVariant& rv : rows)
@@ -807,6 +971,10 @@ void ArchiveBackend::createFromSources(const QString& archivePath) {
     create(archivePath, m_sourcePaths);
 }
 void ArchiveBackend::create(const QString& archivePath, const QStringList& sources) {
+    if (m_busy) { // incl. a running extract probe: leave it undisturbed
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
     clearConflict();
     clearPasswordPause();
     QString dest = expand(archivePath);
@@ -927,6 +1095,10 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
 }
 
 void ArchiveBackend::verify(const QString& path) {
+    if (m_busy) { // incl. a running extract probe: leave it undisturbed
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
     clearConflict();
     clearPasswordPause();
     QString full = expand(path);
