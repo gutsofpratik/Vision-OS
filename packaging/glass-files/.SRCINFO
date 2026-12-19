@@ -1,7 +1,7 @@
 pkgbase = glass-files
 	pkgdesc = Vision OS Files: Finder-like file manager
 	pkgver = 0.1.0
-	pkgrel = 8
+	pkgrel = 9
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -14,5 +14,10 @@ pkgbase = glass-files
 	depends = unzip
 	depends = tar
 	depends = udisks2
+	depends = glass-terminal
+	depends = xdg-utils
+	optdepends = xdg-terminal-exec: launch terminal apps from Files
+	optdepends = qt6-imageformats: WebP/TIFF thumbnails
+	optdepends = kimageformats: AVIF/HEIC/JXL thumbnails
 
 pkgname = glass-files
