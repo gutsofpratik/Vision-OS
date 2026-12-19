@@ -1,4 +1,5 @@
-// Backend harness: extract one selected entry (extractEntry)
+// Backend harness: extract selected entries (extractEntry /
+ // extractEntries, multi-select)
 // against the real zip/tar/7z tools. The probe/conflict/password
 // machinery is shared with whole-archive extract, scoped to the
 // entries that would be written. Asserts on filesystem contents
@@ -225,6 +226,151 @@ int main(int argc, char* argv[]) {
             && !QFileInfo::exists(dest + "/a.txt");
         check(retryOk,
               "password retry extracts only the selection: "
+                  + arc.status());
+    }
+
+
+    // Multi-select: several items at once, scoped the same way.
+    for (const Format& fmt : formats) {
+        const QString archive = root + "/" + fmt.file;
+        // Two files + a folder subtree; the rest stays behind.
+        {
+            const QString dest = root + "/" + fmt.name + "-multi";
+            QDir().mkpath(dest);
+            QFile::copy(archive, dest + "/" + fmt.file);
+            ArchiveBackend arc;
+            arc.extractEntries(dest + "/" + fmt.file,
+                               {entry(fmt, "a.txt"),
+                                entry(fmt, fmt.folderEntry),
+                                entry(fmt, "-dash.txt")}, false);
+            check(waitIdle(arc) && !arc.isError()
+                      && readFile(dest + "/a.txt") == "a\n"
+                      && readFile(dest + "/sub/b.txt") == "b\n"
+                      && readFile(dest + "/sub/deep/c.txt") == "c\n"
+                      && readFile(dest + "/-dash.txt") == "dash\n"
+                      && !QFileInfo::exists(dest + "/a*b.txt")
+                      && !QFileInfo::exists(dest + "/aXb.txt"),
+                  fmt.name + ": multi-select extracts exactly the "
+                      "selection: " + arc.status());
+            check(arc.status().contains("3 selected items"),
+                  fmt.name + ": status counts the selection");
+        }
+        // Overlapping selection (folder + its child) and a
+        // duplicate pick write each entry once, no tool error
+        // (tar must not be named the descendant twice).
+        {
+            const QString dest = root + "/" + fmt.name + "-overlap";
+            QDir().mkpath(dest);
+            QFile::copy(archive, dest + "/" + fmt.file);
+            ArchiveBackend arc;
+            arc.extractEntries(dest + "/" + fmt.file,
+                               {entry(fmt, fmt.folderEntry),
+                                entry(fmt, "sub/b.txt"),
+                                entry(fmt, "sub/b.txt")}, false);
+            check(waitIdle(arc) && !arc.isError()
+                      && readFile(dest + "/sub/b.txt") == "b\n"
+                      && readFile(dest + "/sub/deep/c.txt") == "c\n"
+                      && !QFileInfo::exists(dest + "/a.txt"),
+                  fmt.name + ": overlapping multi-select: "
+                      + arc.status());
+        }
+        // One missing name refuses the whole selection, naming
+        // it, and writes none of the valid picks.
+        {
+            const QString dest = root + "/" + fmt.name + "-multi-miss";
+            QDir().mkpath(dest);
+            QFile::copy(archive, dest + "/" + fmt.file);
+            ArchiveBackend arc;
+            arc.extractEntries(dest + "/" + fmt.file,
+                               {entry(fmt, "a.txt"),
+                                entry(fmt, "nope.txt")}, false);
+            check(waitIdle(arc) && arc.isError()
+                      && arc.status().contains("nope.txt")
+                      && arc.status().contains("is not in")
+                      && !QFileInfo::exists(dest + "/a.txt"),
+                  fmt.name + ": missing pick refuses all: "
+                      + arc.status());
+        }
+        // Conflict pause covers only selected conflicts; Skip
+        // keeps that one and extracts the other pick.
+        {
+            const QString dest = root + "/" + fmt.name + "-multi-conf";
+            QDir().mkpath(dest);
+            QFile::copy(archive, dest + "/" + fmt.file);
+            writeFile(dest + "/a.txt", "old-a\n");
+            writeFile(dest + "/aXb.txt", "old-x\n"); // unselected
+            ArchiveBackend arc;
+            arc.extractEntries(dest + "/" + fmt.file,
+                               {entry(fmt, "a.txt"),
+                                entry(fmt, "sub/b.txt")}, false);
+            waitIdle(arc);
+            check(arc.extractConflictPending()
+                      && arc.extractConflicts().size() == 1,
+                  fmt.name + ": multi conflict pauses on selected "
+                      "only");
+            arc.resolveExtractConflict(false); // Skip Existing
+            check(waitIdle(arc) && !arc.isError()
+                      && readFile(dest + "/a.txt") == "old-a\n"
+                      && readFile(dest + "/sub/b.txt") == "b\n"
+                      && readFile(dest + "/aXb.txt") == "old-x\n",
+                  fmt.name + ": multi skip extracts the rest: "
+                      + arc.status());
+        }
+    }
+    // Empty selection refuses without touching anything.
+    {
+        ArchiveBackend arc;
+        arc.extractEntries(root + "/t.zip", {}, false);
+        check(arc.isError()
+                  && arc.status().contains("Select an item"),
+              "empty selection refused: " + arc.status());
+    }
+    // Unsafe entry inside a multi-selection refuses naming it
+    // and writes none of the clean picks; the same clean picks
+    // without it extract (unsafe sibling neither blocks nor is
+    // written).
+    {
+        const QString dest = root + "/evil-multi";
+        QDir().mkpath(dest);
+        QFile::copy(root + "/evil.tar", dest + "/evil.tar");
+        ArchiveBackend arc;
+        arc.extractEntries(dest + "/evil.tar",
+                           {"good.txt", "../evil.txt"}, false);
+        check(waitIdle(arc) && arc.isError()
+                  && arc.status().contains("../evil.txt")
+                  && !QFileInfo::exists(dest + "/good.txt")
+                  && !QFileInfo::exists(root + "/evil.txt"),
+              "unsafe pick refuses whole selection: "
+                  + arc.status());
+        arc.extractEntries(dest + "/evil.tar", {"good.txt"}, false);
+        check(waitIdle(arc) && !arc.isError()
+                  && readFile(dest + "/good.txt") == "good\n"
+                  && !QFileInfo::exists(root + "/evil.txt"),
+              "clean selection beside unsafe sibling extracts: "
+                  + arc.status());
+    }
+    // Encrypted archive: the password pause remembers the full
+    // multi-selection, not just one item or the whole archive.
+    {
+        const QString dest = root + "/enc-multi";
+        QDir().mkpath(dest);
+        QFile::copy(root + "/enc.7z", dest + "/enc.7z");
+        ArchiveBackend arc; // fresh: no stored password
+        arc.extractEntries(dest + "/enc.7z",
+                           {"a.txt", "sub/b.txt"}, false);
+        waitIdle(arc);
+        check(arc.passwordPending(),
+              "encrypted multi-selection pauses for password");
+        arc.submitPassword(QStringLiteral("wrong"));
+        waitIdle(arc);
+        check(arc.passwordPending(),
+              "wrong password re-pauses, selection kept");
+        arc.submitPassword(QStringLiteral("hunter2"));
+        check(waitIdle(arc) && !arc.isError()
+                  && readFile(dest + "/a.txt") == "a\n"
+                  && readFile(dest + "/sub/b.txt") == "b\n"
+                  && !QFileInfo::exists(dest + "/sub/deep/c.txt"),
+              "password retry extracts full selection only: "
                   + arc.status());
     }
 

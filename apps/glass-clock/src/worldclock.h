@@ -1,6 +1,8 @@
 #pragma once
 #include <QDateTime>
 #include <QString>
+#include <QStringList>
+#include <QVariantList>
 #include <QVariantMap>
 
 // World-clock row rules, pure and testable at a fixed instant:
@@ -24,5 +26,20 @@ void splitZone(const QString& id, QString& city, QString& region);
 //  diff, abbrev, dst, nextChange, added}
 QVariantMap row(const QString& id, const QDateTime& utcNow,
                 const QDateTime& localNow, bool added);
+
+// Meeting-time conversion: one wall time in a source zone,
+// stated in every zone of zoneIds (order kept, duplicates and
+// invalid ids dropped). Pure: the caller supplies the date,
+// time and zones; nothing reads the wall clock. Returns
+// {ok, error, note, rows:[{id, city, region, time "HH:mm",
+// date "ddd d MMM", dayShift, dayLabel, abbrev, dst, offset,
+// source}]} where dayShift counts calendar days from the
+// source date. A wall time that never occurs in the source
+// zone (spring-forward gap) is refused with the reason, never
+// silently shifted; one that occurs twice (fall-back overlap)
+// converts the first occurrence and says so in note.
+QVariantMap meetingTimes(const QStringList& zoneIds,
+                         const QString& sourceId,
+                         const QDate& date, const QTime& time);
 
 } // namespace WorldClock

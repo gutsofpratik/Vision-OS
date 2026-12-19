@@ -1,5 +1,8 @@
 // Harness: tag editing (src/tageditor.*) -- ID3v2.2/2.3/2.4
-// rewrites preserving non-edited frames, new tags on untagged
+// rewrites preserving non-edited frames, date/track editing in
+// every format (validation, canonicalisation, raw-value
+// preservation, per-version ID3 date frames), new tags on
+// untagged
 // MPEG audio, FLAC Vorbis-comment rewrites preserving unknown
 // entries and blocks, clearing, ID3v1 trailer sync, atomic
 // WAV id3-chunk rewrites, Ogg Vorbis/Opus comment-packet
@@ -121,6 +124,8 @@ static TagEditor::Fields sampleFields() {
     f.album = QStringLiteral("Elvis Presley");
     f.genres = {QStringLiteral("Rock")};
     f.composers = {QStringLiteral("Carl Perkins")};
+    f.date = QStringLiteral("1956-01-27");
+    f.track = QStringLiteral("3/12");
     return f;
 }
 
@@ -368,7 +373,7 @@ static const QByteArray kAlb("\xA9" "alb", 4);
 static const QByteArray kGen("\xA9gen", 4);
 static const QByteArray kWrt("\xA9wrt", 4);
 static const QByteArray kLyr("\xA9lyr", 4);
-static const QByteArray kDay("\xA9day", 4);
+static const QByteArray kDay("\xA9" "day", 4);
 static const QByteArray kToo("\xA9too", 4);
 static const QByteArray kMdatPayload =
     QByteArrayLiteral("AUDIODATA-MARKER-") + QByteArray(400, '\x42');
@@ -772,15 +777,20 @@ int main(int argc, char** argv) {
                          == QStringLiteral("FLAC Vorbis comment")
                   && info.fields.title == QStringLiteral("Old")
                   && info.fields.albumArtists
-                         == QStringList{QStringLiteral("Old AA")},
-              "FLAC inspect incl. ALBUM_ARTIST variant");
+                         == QStringList{QStringLiteral("Old AA")}
+                  && info.fields.date == QStringLiteral("1970"),
+              "FLAC inspect incl. ALBUM_ARTIST variant + DATE");
         check(TagEditor::write(path, sampleFields()).ok,
               "FLAC write ok");
         const QByteArray after = readFile(path);
         check(after.contains(QByteArrayLiteral("LYRICS=la la la"))
-                  && after.contains(QByteArrayLiteral("DATE=1970"))
+                  && after.contains(
+                         QByteArrayLiteral("DATE=1956-01-27"))
+                  && after.contains(
+                         QByteArrayLiteral("TRACKNUMBER=3/12"))
+                  && !after.contains(QByteArrayLiteral("DATE=1970"))
                   && after.contains(QByteArrayLiteral("vendor")),
-              "FLAC unknown entries + vendor preserved");
+              "FLAC unknowns + vendor kept, DATE/TRACKNUMBER edited");
         check(!after.contains(QByteArrayLiteral("ALBUM_ARTIST="))
                   && after.contains(
                          QByteArrayLiteral("ALBUMARTIST=Various")),
@@ -923,8 +933,10 @@ int main(int argc, char** argv) {
                          == QStringLiteral("Old Title")
                   && info.fields.artists.size() == 2
                   && info.fields.albumArtists
-                         == QStringList{QStringLiteral("Old AA")},
-              "Ogg Vorbis inspect reads current fields");
+                         == QStringList{QStringLiteral("Old AA")}
+                  && info.fields.date == QStringLiteral("1970")
+                  && info.fields.track == QStringLiteral("3"),
+              "Ogg Vorbis inspect reads current fields + date/track");
         check(TagEditor::write(path, sampleFields(),
                                info.size, info.mtimeMs).ok,
               "Ogg Vorbis write ok");
@@ -941,9 +953,11 @@ int main(int argc, char** argv) {
                   && parts.entries.contains(
                          QByteArrayLiteral("LYRICS=la la la"))
                   && parts.entries.contains(
-                         QByteArrayLiteral("DATE=1970"))
+                         QByteArrayLiteral("DATE=1956-01-27"))
                   && parts.entries.contains(
-                         QByteArrayLiteral("TRACKNUMBER=3"))
+                         QByteArrayLiteral("TRACKNUMBER=3/12"))
+                  && !parts.entries.contains(
+                         QByteArrayLiteral("DATE=1970"))
                   && parts.entries.contains(QByteArrayLiteral(
                          "TITLE=Blue Suede Shoes"))
                   && parts.entries.contains(QByteArrayLiteral(
@@ -1374,8 +1388,12 @@ int main(int argc, char** argv) {
                       && info.fields.title
                              == QStringLiteral("Old Title")
                       && info.fields.genres
-                             == QStringList{QStringLiteral("Rock")},
-                  "MP4 inspect: fields + gnre genre name");
+                             == QStringList{QStringLiteral("Rock")}
+                      && info.fields.date
+                             == QStringLiteral("1956-01-27")
+                      && info.fields.track
+                             == QStringLiteral("3/12"),
+                  "MP4 inspect: fields + gnre + ©day/trkn");
             const TagEditor::Result r =
                 TagEditor::write(path, sampleFields());
             const QByteArray after = readFile(path);
@@ -1390,7 +1408,8 @@ int main(int argc, char** argv) {
                       && after.contains(trkn)
                       && after.contains(day)
                       && after.contains(custom),
-                  "MP4 covr/lyrics/trkn/date/custom preserved");
+                  "MP4 covr/lyrics/custom kept, trkn/date rewritten "
+                  "to the same values byte-for-byte");
             check(!after.contains(QByteArrayLiteral("gnre"))
                       && mp4OffsetPointsAtPayload(after),
                   "MP4 gnre synced away, chunk offset intact");
@@ -1796,6 +1815,324 @@ int main(int argc, char** argv) {
                                 | QFileDevice::ReadOther
                                 | QFileDevice::WriteOther)),
               "permissions preserved across atomic save");
+    }
+
+
+    // ---- Date + track: validation and canonicalisation ----
+    {
+        TagEditor::Fields f;
+        f.date = QStringLiteral("2020-1-5 9:05");
+        f.track = QStringLiteral("03 / 12");
+        const TagEditor::Fields n = TagEditor::normalize(f);
+        check(n.date == QStringLiteral("2020-01-05T09:05")
+                  && n.track == QStringLiteral("3/12"),
+              "normalize canonicalises date + track");
+        f.date = QStringLiteral("2020-02-29");
+        check(TagEditor::normalize(f).date
+                  == QStringLiteral("2020-02-29"),
+              "leap day is a real date");
+        const QString path = root + QStringLiteral("valid.mp3");
+        writeFile(path, id3Tag(4, textFrame(4, "TIT2",
+                                            {QStringLiteral("A")}))
+                            + kAudio);
+        const QByteArray before = readFile(path);
+        for (const QString& badDate :
+             {QStringLiteral("2021-02-29"),
+              QStringLiteral("2020-13-01"),
+              QStringLiteral("2020-00-10"),
+              QStringLiteral("27-01-1956"),
+              QStringLiteral("2020-05-01T25:00"),
+              QStringLiteral("last spring")}) {
+            TagEditor::Fields bad;
+            bad.date = badDate;
+            const TagEditor::Result r =
+                TagEditor::write(path, bad);
+            check(!r.ok && r.error.contains(
+                      QStringLiteral("not a date"))
+                      && readFile(path) == before,
+                  "invalid date refused, file untouched");
+        }
+        for (const QString& badTrack :
+             {QStringLiteral("5/3"), QStringLiteral("A1"),
+              QStringLiteral("70000"), QStringLiteral("-2"),
+              QStringLiteral("3/70000"), QStringLiteral("3/4/5")}) {
+            TagEditor::Fields bad;
+            bad.track = badTrack;
+            const TagEditor::Result r =
+                TagEditor::write(path, bad);
+            check(!r.ok && r.error.contains(
+                      QStringLiteral("not a track number"))
+                      && readFile(path) == before,
+                  "invalid track refused, file untouched");
+        }
+        // Total-only and year-only forms are real values.
+        TagEditor::Fields ok;
+        ok.date = QStringLiteral("1956");
+        ok.track = QStringLiteral("/12");
+        check(TagEditor::write(path, ok).ok
+                  && TagEditor::inspect(path).fields.date
+                         == QStringLiteral("1956")
+                  && TagEditor::inspect(path).fields.track
+                         == QStringLiteral("/12"),
+              "year-only date + total-only track round trip");
+        // Clearing removes the frames entirely.
+        check(TagEditor::write(path, TagEditor::Fields()).ok
+                  && !readFile(path).contains("TDRC")
+                  && !readFile(path).contains("TRCK")
+                  && TagEditor::inspect(path).fields.date.isEmpty()
+                  && TagEditor::inspect(path).fields.track.isEmpty(),
+              "cleared date/track frames are gone");
+    }
+
+    // ---- Date + track: ID3 version frames ----
+    {
+        // v2.3: TYER + TDAT (DDMM) + TIME (HHMM) + TRCK.
+        const QString path = root + QStringLiteral("date23.mp3");
+        writeFile(path, id3Tag(3, textFrame(3, "TYER",
+                                            {QStringLiteral("1970")})
+                                  + textFrame(3, "TDAT",
+                                              {QStringLiteral("0503")})
+                                  + textFrame(3, "TIME",
+                                              {QStringLiteral("0915")})
+                                  + textFrame(3, "TRCK",
+                                              {QStringLiteral("03/12")}))
+                            + kAudio);
+        TagEditor::Info info = TagEditor::inspect(path);
+        check(info.fields.date
+                  == QStringLiteral("1970-03-05T09:15")
+                  && info.fields.track == QStringLiteral("3/12"),
+              "v2.3 TYER/TDAT/TIME assembled, TRCK canonical");
+        TagEditor::Fields f = info.fields;
+        f.date = QStringLiteral("1956-01-27T10:30");
+        f.track = QStringLiteral("4");
+        check(TagEditor::write(path, f).ok, "v2.3 date write ok");
+        const QByteArray after = readFile(path);
+        check(after.contains("TYER") && after.contains("TDAT")
+                  && after.contains("TIME")
+                  && !after.contains("TDRC")
+                  && TagEditor::inspect(path).fields == f,
+              "v2.3 writes TYER/TDAT/TIME, no TDRC");
+        // Seconds/timezone cannot ride v2.3: honest refusal.
+        TagEditor::Fields precise = f;
+        precise.date = QStringLiteral("1956-01-27T10:30:45Z");
+        const QByteArray beforePrecise = readFile(path);
+        const TagEditor::Result r =
+            TagEditor::write(path, precise);
+        check(!r.ok && r.error.contains(QStringLiteral("minute"))
+                  && readFile(path) == beforePrecise,
+              "v2.3 seconds+zone date refused, file untouched");
+        // A stray TDRC in a v2.3 tag is synced into TYER form.
+        const QString stray = root + QStringLiteral("stray23.mp3");
+        writeFile(stray, id3Tag(3, textFrame(3, "TDRC",
+                                             {QStringLiteral("2001-02-03")}))
+                             + kAudio);
+        check(TagEditor::inspect(stray).fields.date
+                  == QStringLiteral("2001-02-03")
+                  && TagEditor::write(
+                         stray,
+                         TagEditor::inspect(stray).fields).ok
+                  && !readFile(stray).contains("TDRC")
+                  && readFile(stray).contains("TYER"),
+              "v2.3 stray TDRC synced to TYER/TDAT");
+        // v2.2: TYE/TDA/TIM/TRK.
+        const QString path22 = root + QStringLiteral("date22.mp3");
+        writeFile(path22, id3Tag(2, textFrame(2, "TT2",
+                                              {QStringLiteral("Old")}))
+                              + kAudio);
+        TagEditor::Fields f22;
+        f22.date = QStringLiteral("1969-07-20T20:17");
+        f22.track = QStringLiteral("1/9");
+        check(TagEditor::write(path22, f22).ok
+                  && readFile(path22).contains("TYE")
+                  && readFile(path22).contains("TDA")
+                  && readFile(path22).contains("TIM")
+                  && readFile(path22).contains("TRK")
+                  && TagEditor::inspect(path22).fields == f22,
+              "v2.2 TYE/TDA/TIM/TRK round trip");
+        // v2.4 keeps a full timestamp with zone.
+        const QString path24 = root + QStringLiteral("date24.mp3");
+        writeFile(path24, id3Tag(4, textFrame(4, "TIT2",
+                                              {QStringLiteral("A")}))
+                              + kAudio);
+        TagEditor::Fields f24;
+        f24.date = QStringLiteral("2024-12-31T23:59:58+05:30");
+        check(TagEditor::write(path24, f24).ok
+                  && TagEditor::inspect(path24).fields.date
+                         == f24.date,
+              "v2.4 TDRC full timestamp + zone round trip");
+    }
+
+    // ---- Date + track: raw values already in the file ----
+    {
+        // A vinyl "A1" and a free-text year are shown verbatim
+        // and survive an unrelated edit; replacing them with a
+        // valid value works, with an invalid one refuses.
+        const QString path = root + QStringLiteral("raw.mp3");
+        writeFile(path, id3Tag(3, textFrame(3, "TIT2",
+                                            {QStringLiteral("Old")})
+                                  + textFrame(3, "TYER",
+                                              {QStringLiteral("MCMLXX")})
+                                  + textFrame(3, "TRCK",
+                                              {QStringLiteral("A1")}))
+                            + kAudio);
+        TagEditor::Info info = TagEditor::inspect(path);
+        check(info.fields.date == QStringLiteral("MCMLXX")
+                  && info.fields.track == QStringLiteral("A1"),
+              "raw date/track shown verbatim");
+        TagEditor::Fields f = info.fields;
+        f.title = QStringLiteral("New Title");
+        check(TagEditor::write(path, f).ok
+                  && TagEditor::inspect(path).fields.date
+                         == QStringLiteral("MCMLXX")
+                  && TagEditor::inspect(path).fields.track
+                         == QStringLiteral("A1"),
+              "raw date/track kept on unrelated edit");
+        f.track = QStringLiteral("B2");
+        check(!TagEditor::write(path, f).ok,
+              "new invalid track replacing a raw one refuses");
+        f.track = QStringLiteral("2/8");
+        f.date = QStringLiteral("1970");
+        check(TagEditor::write(path, f).ok
+                  && TagEditor::inspect(path).fields.track
+                         == QStringLiteral("2/8"),
+              "raw date/track replaced by valid values");
+    }
+
+    // ---- Date + track: ID3v1 year/track sync ----
+    {
+        QByteArray trailer(128, '\0');
+        trailer.replace(0, 3, "TAG");
+        trailer.replace(3, 5, "Title");
+        trailer.replace(93, 4, "1970");
+        trailer[125] = char(0);
+        trailer[126] = char(7);
+        trailer[127] = char(255);
+        const QString path = root + QStringLiteral("v1date.mp3");
+        writeFile(path, kAudio + trailer);
+        TagEditor::Info info = TagEditor::inspect(path);
+        check(info.fields.date == QStringLiteral("1970")
+                  && info.fields.track == QStringLiteral("7"),
+              "ID3v1 year/track gap-fill the sheet");
+        TagEditor::Fields f = info.fields;
+        f.date.clear();
+        f.track.clear();
+        check(TagEditor::write(path, f).ok
+                  && TagEditor::inspect(path).fields.date.isEmpty()
+                  && TagEditor::inspect(path).fields.track.isEmpty(),
+              "cleared date/track not refilled from ID3v1");
+        f.date = QStringLiteral("1956-01-27");
+        f.track = QStringLiteral("3/12");
+        check(TagEditor::write(path, f).ok
+                  && readFile(path).right(128).mid(93, 4)
+                         == QByteArrayLiteral("1956")
+                  && quint8(readFile(path).right(128)[126]) == 3,
+              "ID3v1 year + track byte synced");
+    }
+
+
+    // ---- Date + track: FLAC TRACKTOTAL, WAV INFO, MP4 clear ----
+    {
+        // Separate TRACKTOTAL folds into the track total on
+        // read and is written back inside TRACKNUMBER.
+        const QString flac = root + QStringLiteral("total.flac");
+        writeFile(flac, QByteArrayLiteral("fLaC")
+                      + flacBlock(0, QByteArray(34, '\x33'), false)
+                      + flacBlock(4, vorbisBody({
+                            QByteArrayLiteral("TITLE=Old"),
+                            QByteArrayLiteral("TRACKTOTAL=12"),
+                            QByteArrayLiteral("TRACKNUMBER=3"),
+                            QByteArrayLiteral("DATE=1970-03-05"),
+                        }), true)
+                      + QByteArray(200, '\x66'));
+        TagEditor::Info info = TagEditor::inspect(flac);
+        check(info.fields.track == QStringLiteral("3/12")
+                  && info.fields.date
+                         == QStringLiteral("1970-03-05"),
+              "FLAC TRACKTOTAL folds into track total");
+        TagEditor::Fields f = info.fields;
+        f.title = QStringLiteral("New");
+        check(TagEditor::write(flac, f).ok
+                  && readFile(flac).contains(
+                         QByteArrayLiteral("TRACKNUMBER=3/12"))
+                  && !readFile(flac).contains("TRACKTOTAL"),
+              "FLAC total written inside TRACKNUMBER");
+        f.date.clear();
+        f.track.clear();
+        check(TagEditor::write(flac, f).ok
+                  && !readFile(flac).contains("DATE=")
+                  && !readFile(flac).contains("TRACKNUMBER="),
+              "FLAC cleared date/track entries gone");
+
+        // WAV: ICRD/ITRK gap-fill the sheet and sync on save,
+        // so clearing in the id3 chunk cannot refill from INFO.
+        auto chunk = [](const char* id, const QByteArray& body) {
+            QByteArray out = QByteArray(id, 4);
+            out += le32(quint32(body.size()));
+            out += body;
+            if (body.size() & 1) out += char(0);
+            return out;
+        };
+        QByteArray infoBody = QByteArrayLiteral("INFO");
+        infoBody += chunk("IPRT", QByteArrayLiteral("9/12\0"));
+        infoBody += chunk("ICRD", QByteArrayLiteral("1970-03-05\0"));
+        infoBody += chunk("ITRK", QByteArrayLiteral("3/12\0"));
+        infoBody += chunk("ICMT", QByteArrayLiteral("keep me\0"));
+        QByteArray chunks = chunk("fmt ", QByteArray(16, '\x01'))
+            + chunk("LIST", infoBody)
+            + chunk("data", QByteArray(100, '\x2a'));
+        QByteArray wav = QByteArrayLiteral("RIFF");
+        wav += le32(quint32(4 + chunks.size()));
+        wav += QByteArrayLiteral("WAVE") + chunks;
+        const QString wavPath = root + QStringLiteral("info.wav");
+        writeFile(wavPath, wav);
+        info = TagEditor::inspect(wavPath);
+        check(info.fields.date == QStringLiteral("1970-03-05")
+                  && info.fields.track == QStringLiteral("3/12"),
+              "WAV ICRD/ITRK gap-fill the sheet");
+        TagEditor::Fields wf = info.fields;
+        wf.date = QStringLiteral("1956-01-27T10:30");
+        wf.track = QStringLiteral("4/12");
+        check(TagEditor::write(wavPath, wf).ok
+                  && readFile(wavPath).contains("1956-01-27")
+                  && readFile(wavPath).contains("4/12")
+                  && readFile(wavPath).contains("keep me")
+                  && !readFile(wavPath).contains("IPRT")
+                  && TagEditor::inspect(wavPath).fields == wf,
+              "WAV date/track in id3 chunk + INFO synced");
+        wf.date.clear();
+        wf.track.clear();
+        check(TagEditor::write(wavPath, wf).ok
+                  && TagEditor::inspect(wavPath).fields.date
+                         .isEmpty()
+                  && TagEditor::inspect(wavPath).fields.track
+                         .isEmpty()
+                  && !readFile(wavPath).contains("ICRD")
+                  && !readFile(wavPath).contains("ITRK"),
+              "WAV cleared date/track stay cleared");
+
+        // MP4: clearing removes ©day/trkn; a total-only track
+        // writes trkn number 0 with the total.
+        Mp4Opts opts;
+        opts.ilstItems = mp4TextItem(kNam,
+                                     {QStringLiteral("Old")})
+            + mp4TextItem(kDay, {QStringLiteral("1970-03-05")});
+        const QString m4a = root + QStringLiteral("clear.m4a");
+        writeFile(m4a, buildMp4(opts));
+        TagEditor::Fields mf = TagEditor::inspect(m4a).fields;
+        mf.track = QStringLiteral("/12");
+        check(TagEditor::write(m4a, mf).ok
+                  && TagEditor::inspect(m4a).fields.track
+                         == QStringLiteral("/12"),
+              "MP4 total-only trkn round trip");
+        mf.date.clear();
+        mf.track.clear();
+        check(TagEditor::write(m4a, mf).ok
+                  && TagEditor::inspect(m4a).fields.date.isEmpty()
+                  && TagEditor::inspect(m4a).fields.track.isEmpty()
+                  && !readFile(m4a).contains(kDay)
+                  && !readFile(m4a).contains(
+                         QByteArrayLiteral("trkn")),
+              "MP4 cleared ©day/trkn atoms gone");
     }
 
     std::printf("%s\n", failures == 0 ? "ALL PASS"

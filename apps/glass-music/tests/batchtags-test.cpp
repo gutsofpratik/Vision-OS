@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <cstdio>
@@ -219,6 +220,79 @@ int main(int argc, char** argv) {
               && m.artists == QStringList{QStringLiteral("B B")},
           "merged keeps unflagged, normalises flagged");
 
+
+    // Date + track patch: flagged date/track apply to every
+    // file, unflagged fields keep each file's own values, an
+    // invalid value refuses per file, and a repeat is
+    // unchanged (not rewritten).
+    {
+        BatchTags::Patch dp;
+        dp.setDate = true;
+        dp.values.date = QStringLiteral("1956-01-27");
+        dp.setTrack = true;
+        dp.values.track = QStringLiteral("/12");
+        const BatchTags::Report dr = BatchTags::apply({a, b}, dp);
+        check(dr.updated == 2 && dr.refused == 0
+                  && fieldsOf(a).date
+                         == QStringLiteral("1956-01-27")
+                  && fieldsOf(b).track == QStringLiteral("/12")
+                  && fieldsOf(a).title == QStringLiteral("One")
+                  && fieldsOf(b).title == QStringLiteral("Two"),
+              "batch date+track applied, titles kept");
+        const BatchTags::Common dc = BatchTags::common({a, b});
+        check(!dc.mixedDate && !dc.mixedTrack
+                  && dc.fields.date
+                         == QStringLiteral("1956-01-27")
+                  && dc.fields.track == QStringLiteral("/12")
+                  && dc.mixedTitle,
+              "common date/track agree, title mixed");
+        const qint64 mtime =
+            QFileInfo(a).lastModified().toMSecsSinceEpoch();
+        const BatchTags::Report dr2 = BatchTags::apply({a, b}, dp);
+        check(dr2.unchanged == 2 && dr2.updated == 0
+                  && QFileInfo(a).lastModified()
+                             .toMSecsSinceEpoch() == mtime,
+              "batch date+track repeat = unchanged, no rewrite");
+        // One file's own track differs: mixed, prefilled empty.
+        TagEditor::Fields bf = fieldsOf(b);
+        bf.track = QStringLiteral("2/12");
+        check(TagEditor::write(b, bf).ok, "single track set");
+        const BatchTags::Common mc = BatchTags::common({a, b});
+        check(mc.mixedTrack && mc.fields.track.isEmpty()
+                  && !mc.mixedDate,
+              "mixed track prefills empty, date still agreed");
+        // Invalid date/track refuse per file, nothing changes.
+        BatchTags::Patch bad;
+        bad.setDate = true;
+        bad.values.date = QStringLiteral("2021-02-29");
+        const BatchTags::Report br = BatchTags::apply({a, b}, bad);
+        check(br.refused == 2 && br.updated == 0
+                  && br.entries[0].reason.contains(
+                         QStringLiteral("not a date"))
+                  && fieldsOf(a).date
+                         == QStringLiteral("1956-01-27"),
+              "invalid batch date refused per file");
+        BatchTags::Patch badTrack;
+        badTrack.setTrack = true;
+        badTrack.values.track = QStringLiteral("13/12");
+        const BatchTags::Report btr =
+            BatchTags::apply({a}, badTrack);
+        check(btr.refused == 1
+                  && btr.entries[0].reason.contains(
+                         QStringLiteral("not a track number")),
+              "invalid batch track refused with reason");
+        // Clearing flagged date/track clears everywhere.
+        BatchTags::Patch clearDt;
+        clearDt.setDate = true;
+        clearDt.setTrack = true;
+        const BatchTags::Report cr =
+            BatchTags::apply({a, b}, clearDt);
+        check(cr.updated == 2 && fieldsOf(a).date.isEmpty()
+                  && fieldsOf(b).track.isEmpty()
+                  && fieldsOf(a).title == QStringLiteral("One"),
+              "batch clear date+track only");
+    }
+
     // Real ffmpeg files across formats, when installed.
     const QString ffmpeg = QStandardPaths::findExecutable(
         QStringLiteral("ffmpeg"));
@@ -232,6 +306,13 @@ int main(int argc, char** argv) {
             const QString path = d + QStringLiteral("real.")
                 + ext;
             QProcess proc;
+            // Host ffmpeg must not inherit a sysroot Qt's
+            // LD_LIBRARY_PATH from the test binary.
+            QProcessEnvironment env =
+                QProcessEnvironment::systemEnvironment();
+            env.remove(QStringLiteral("LD_LIBRARY_PATH"));
+            env.remove(QStringLiteral("QT_PLUGIN_PATH"));
+            proc.setProcessEnvironment(env);
             proc.start(ffmpeg, {
                 QStringLiteral("-nostdin"),
                 QStringLiteral("-hide_banner"),
@@ -257,6 +338,10 @@ int main(int argc, char** argv) {
         rp.values.artists = {QStringLiteral("After")};
         rp.setAlbum = true;
         rp.values.album = QStringLiteral("Batch Album");
+        rp.setDate = true;
+        rp.values.date = QStringLiteral("1956-01-27");
+        rp.setTrack = true;
+        rp.values.track = QStringLiteral("3/12");
         const BatchTags::Report rr = BatchTags::apply(real, rp);
         check(rr.updated == real.size() && rr.refused == 0,
               "real mp3/flac/m4a batch-retagged");
@@ -267,10 +352,13 @@ int main(int argc, char** argv) {
                 && f.artists
                        == QStringList{QStringLiteral("After")}
                 && f.album == QStringLiteral("Batch Album")
+                && f.date == QStringLiteral("1956-01-27")
+                && f.track == QStringLiteral("3/12")
                 && f.title.startsWith(QStringLiteral("Real "));
         }
         check(titlesKept,
-              "real files: artist/album set, titles kept");
+              "real files: artist/album/date/track set, "
+              "titles kept");
     }
 
     std::printf(failures ? "BATCHTAGS TEST FAILURES: %d\n"

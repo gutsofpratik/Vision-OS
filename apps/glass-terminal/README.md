@@ -360,3 +360,39 @@ tests/run-vtgrid-test.sh 281 checks, 16 new. Still missing:
 true pixel-resolution rendering, kitty animation, virtual
 placements (Unicode placeholders), sixel scrolling-region
 interaction beyond cell placement.
+
+Kitty virtual placements (Dec 19, 2026, app-depth chunk):
+Unicode placeholders are real, closing the "virtual
+placements" gap (animation remains). a=T/a=p with U=1 records
+the image's placeholder grid (c/r cells, source rectangle,
+z-index) without drawing or moving the cursor; an image id
+is required (EINVAL without one, ENOPARENT/EINVAL rules for
+relative parents unchanged, ENOENT for a=p of a missing
+image). Printed U+10EEEE cells render their tile as
+half-blocks in richText: foreground colour carries the image
+id (indexed 38;5;n = id n, truecolour = r<<16|g<<8|b,
+default 0 — indexed provenance is now kept in the cell),
+underline colour (SGR 58, also rendered as
+text-decoration-color for ordinary underlined text) carries
+the placement id (absent/0 = first virtual placement), and
+up to three diacritics from kitty's 297-entry table carry
+tile row, column and the id's most-significant byte; omitted
+row/column/MSB infer from the placeholder to the left.
+Placeholder cells are ordinary text: they scroll into
+scrollback, reflow, erase and copy as received (plainText
+keeps them), ED/clear/resize/scroll never drop the virtual
+record, and a=d (all / by id or number / range / z-index)
+blanks their rendering without touching the text;
+cell-addressed deletes (c/p/q/x/y) do not match virtual
+placements, which have no rectangle. A placeholder with no
+live virtual placement renders blank, never a glyph.
+Harness: tests/run-vtgrid-test.sh 297 checks, 16 new (tiles,
+inference, placement id, MSB, prepend-class diacritic,
+source rectangle, scrollback, ED, d=a, delete/re-place).
+Verified against archroot Qt 6.12.1 via its loader (host Qt
+absent after a VM reboot mid-chunk); no QML touched. Still
+missing: true pixel-resolution rendering, kitty animation,
+sixel scrolling-region interaction beyond cell placement;
+virtual-placement z-index is recorded (and deletable by)
+but does not reorder rendering — placeholder cells paint in
+text order, as their cells do.

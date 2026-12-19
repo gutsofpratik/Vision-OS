@@ -128,4 +128,73 @@ QString resolve(const QStringList& candidates,
     return QString();
 }
 
+namespace {
+
+// Icon-theme names are [A-Za-z0-9._+-]; anything else (spaces
+// already folded by the caller where that helps) is not a name
+// a theme can hold, so it never reaches hasThemeIcon/provider.
+bool isIconName(const QString& name) {
+    if (name.isEmpty()) return false;
+    for (const QChar c : name) {
+        if (!(c.isLetterOrNumber() && c.unicode() < 128)
+            && c != QLatin1Char('-') && c != QLatin1Char('_')
+            && c != QLatin1Char('.') && c != QLatin1Char('+'))
+            return false;
+    }
+    return true;
+}
+
+void addName(QStringList& out, const QString& name) {
+    if (isIconName(name)) add(out, name);
+}
+
+// "foo.png" -> "foo"; a name with no image extension (or a
+// dotted reverse-DNS name, whose last component is not an
+// image extension) is returned whole.
+QString stripImageExtension(const QString& name) {
+    static const QStringList kExts = {
+        QStringLiteral(".png"), QStringLiteral(".svg"),
+        QStringLiteral(".xpm"), QStringLiteral(".jpg"),
+        QStringLiteral(".jpeg"), QStringLiteral(".ico"),
+        QStringLiteral(".svgz"),
+    };
+    for (const QString& ext : kExts) {
+        if (name.size() > ext.size()
+            && name.endsWith(ext, Qt::CaseInsensitive))
+            return name.left(name.size() - ext.size());
+    }
+    return name;
+}
+
+} // namespace
+
+QStringList appCandidates(const QString& iconKey,
+                          const QString& desktopId) {
+    QStringList out;
+    QString key = iconKey.trimmed();
+    if (!key.isEmpty()) {
+        // A path (absolute or relative) names a file, not a
+        // theme icon; only its basename stem can still match
+        // theme artwork when the file itself is missing.
+        const int slash = key.lastIndexOf(QLatin1Char('/'));
+        if (slash >= 0) key = key.mid(slash + 1);
+        key = stripImageExtension(key);
+        addName(out, key);
+        addName(out, key.toLower());
+        QString folded = key;
+        folded.replace(QLatin1Char(' '), QLatin1Char('-'));
+        addName(out, folded);
+        addName(out, folded.toLower());
+    }
+    QString stem = desktopId.trimmed();
+    if (stem.endsWith(QStringLiteral(".desktop")))
+        stem.chop(8);
+    if (!stem.isEmpty()) {
+        addName(out, stem);
+        addName(out, stem.toLower());
+    }
+    add(out, QStringLiteral("application-x-executable"));
+    return out;
+}
+
 } // namespace MimeIcon

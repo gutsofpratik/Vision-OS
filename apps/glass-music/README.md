@@ -531,3 +531,60 @@ date/track-number editing (preserved, not editable),
 FLAC-in-Ogg/Speex read-only, chained/multiplexed Ogg and
 fragmented/encrypted MP4 refused, APE tags neither read nor
 written.
+
+Date + track-number editing (Dec 19, 2026, app-depth chunk):
+the "preserved, not editable" gap closes in both sheets --
+the single Edit Tags sheet gains Date and Track rows, and
+the batch sheet gains Apply-ticked Date/Track rows with the
+same common/mixed prefill (a mixed track never shows one
+track's number as everyone's). Date is YYYY, YYYY-MM,
+YYYY-MM-DD or that plus a time (THH:MM[:SS], optional
+Z/offset; single digits canonicalise, a real calendar date
+is required, so 2021-02-29 refuses in the sheet); Track is
+"n", "n/total" or "/total" (1..65535, n never past the
+total). Per format: ID3v2.4 TDRC + TRCK, ID3v2.2/v2.3
+TYE/TYER + TDA/TDAT (DDMM) + TIM/TIME (HHMM) + TRK/TRCK --
+a date carrying seconds or a timezone refuses on those
+versions (and on a WAV id3 chunk of those versions) instead
+of being silently truncated -- FLAC/Ogg DATE + TRACKNUMBER
+(a separate TRACKTOTAL/TOTALTRACKS entry folds into the
+total on read and is written back inside TRACKNUMBER), MP4
+©day + binary trkn, WAV through its id3 chunk with LIST
+INFO ICRD/ITRK synced (ffmpeg's IPRT part folds into ITRK)
+so a cleared date/track cannot refill from INFO. The
+ID3v1 trailer's year and v1.1 track byte sync the same way
+(the track byte only where setting it cannot truncate a
+comment), and inspect gap-fills date/track from the trailer
+and INFO exactly like the other fields. A date/track
+already in a file that does not parse (a vinyl "A1", a
+free-text year) is shown verbatim and kept byte-for-byte
+when a save leaves it untouched -- only a newly entered
+invalid value refuses, per file in batch with the reason in
+the report; a file already matching a batch date/track
+patch is unchanged and not rewritten. Verified:
+tests/run-tageditor-test.sh ALL PASS (202 checks, was 164:
+sample fields now carry date+track through every format's
+existing preservation cases, plus validation/canonical-
+isation, per-version ID3 date frames, stray-TDRC sync, raw
+value preservation, ID3v1 year/track sync and clearing,
+FLAC TRACKTOTAL folding, WAV ICRD/ITRK/IPRT sync, MP4
+©day/trkn clear + total-only), run-batchtags-test.sh
+BATCHTAGS TEST OK (30 checks, was 22: date/track patch,
+mixed prefill, unchanged-not-rewritten, invalid per-file
+refusals, clearing, and real ffmpeg .mp3/.flac/.m4a
+batch-retagged with date+track), tracktags reader suite
+unchanged 185/185, plus real ffmpeg-written
+.mp3/.flac/.m4a/.ogg/.opus/.wav files retagged here:
+ffprobe shows date=1956-01-27 + track=3/12 on all six and
+ffmpeg decodes each cleanly. Backend moc + compile clean
+against the archroot Qt (incl. QtMultimedia headers);
+qmllint on the sheet QML shows only the pre-existing
+unresolved-import warning classes. Still needs the Arch
+build + a real library to verify live (sheets in dark/
+light at the new height, a batch date landing across an
+album). Honest gaps: lyrics/cover-art editing (preserved,
+not editable), FLAC-in-Ogg/Speex read-only, chained/
+multiplexed Ogg and fragmented/encrypted MP4 refused, APE
+tags neither read nor written, and a FLAC YEAR entry or an
+ID3 original-release date (TDOR/TORY) is preserved rather
+than folded into Date.

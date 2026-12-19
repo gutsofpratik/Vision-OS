@@ -1338,12 +1338,29 @@ GlassWindow {
                         Row { anchors.fill: parent
                             anchors.leftMargin: 8; anchors.rightMargin: 10
                             spacing: 10
+                            // Real app artwork (icon-theme or the
+                            // desktop entry's own icon file) when
+                            // the model resolved one; the drawn
+                            // initial tile is only the fallback
+                            // for an app the theme has nothing
+                            // for, or artwork that fails to load.
                             Rectangle { width: 34; height: 34
                                 radius: Theme.radiusRow
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: Theme.capsule
-                                border.color: Theme.hairline; border.width: 1
+                                color: appIcon.status === Image.Ready
+                                       ? "transparent" : Theme.capsule
+                                border.color: Theme.hairline
+                                border.width: appIcon.status === Image.Ready
+                                              ? 0 : 1
+                                Image { id: appIcon
+                                    anchors.fill: parent
+                                    source: appRow.modelData.iconUrl || ""
+                                    asynchronous: true; cache: true
+                                    fillMode: Image.PreserveAspectFit
+                                    sourceSize.width: 68
+                                    sourceSize.height: 68 }
                                 Text { anchors.centerIn: parent
+                                    visible: appIcon.status !== Image.Ready
                                     text: String(appRow.modelData.name || "?")
                                               .charAt(0).toUpperCase()
                                     color: Theme.accentText

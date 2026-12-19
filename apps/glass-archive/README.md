@@ -350,3 +350,35 @@ at a time), and a zip containing any symlink still refuses
 even a clean selected item (zip listings hide link targets,
 so the scan cannot scope itself); tar.lz4 create still needs
 the lz4 program installed.
+
+Multi-select extract (Dec 19, 2026, app-depth chunk): the
+"multi-select extract (one item at a time)" gap closes.
+Command/Control-click toggles rows, Shift-click and
+Shift+arrows extend a range from the anchor, Command/Control+A
+(or Edit > Select All) selects everything shown, and Extract
+Selected becomes "Extract N Selected". Filtering drops picks
+it hides, so nothing extracts unseen; double-click still
+extracts that one item. Backend extractEntries() rides the
+same async probe / conflict pause / password pause /
+special-bits strip scoped to the union of the selection
+(folder picks bring subtrees, overlapping picks write each
+entry once, duplicates dedupe): an unsafe selected entry
+refuses the whole selection naming it and writes none of the
+clean picks, an unsafe unselected sibling neither blocks nor
+is written, one missing name refuses all naming it, conflicts
+pause on selected items only, and the password retry
+(wrong password included) remembers the full selection.
+Member names stay literal per tool (unzip patterns escaped,
+tar --no-wildcards naming only the minimal selected roots so
+a folder+child pick cannot read "not found" on a compressed
+stream, 7z -spd with "--"). Verified:
+tests/run-extract-entry-test.sh ALL PASS (56 checks: prior 32
+plus multi/overlap/missing/conflict per zip/tar.gz/7z, empty
+selection, unsafe pick vs clean selection, encrypted
+multi-selection password retry); run-conflict-test.sh and
+run-password-test.sh still ALL PASS; qmllint no syntax errors
+(unresolved-module warnings pre-existing). Still missing: a
+zip containing any symlink still refuses even a clean
+selection (zip listings hide link targets, so the scan cannot
+scope itself); tar.lz4 create still needs the lz4 program
+installed.

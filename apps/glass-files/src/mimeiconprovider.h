@@ -2,10 +2,12 @@
 #include <QQuickImageProvider>
 
 // Serves installed icon-theme artwork to QML as
-// image://mimeicon/<icon-name>. FilesModel only hands out a URL
-// for a name QIcon::hasThemeIcon confirmed, so a request here
-// that still comes back empty (theme changed under us) renders
-// nothing and FileIcon's drawn artwork shows through instead.
+// image://mimeicon/<theme>/<icon-name> (the theme segment is
+// a cache-buster, see the .cpp; a bare <icon-name> also
+// works). FilesModel only hands out a URL for a name
+// QIcon::hasThemeIcon confirmed, so a request here that still
+// comes back empty (theme changed under us) renders nothing
+// and the drawn artwork shows through instead.
 class MimeIconProvider : public QQuickImageProvider {
 public:
     MimeIconProvider()

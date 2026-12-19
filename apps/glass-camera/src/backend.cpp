@@ -2,6 +2,7 @@
 #include "burst.h"
 #include "poster.h"
 #include "trim.h"
+#include "videoeffect.h"
 #include "effects.h"
 #include "videorec.h"
 #include "videoplay.h"
@@ -1183,46 +1184,103 @@ QString CameraBackend::trimModeLabel(const QString& mode) const {
 void CameraBackend::trimVideo(const QString& path, qint64 startMs,
                               qint64 endMs, qint64 durationMs,
                               const QString& mode) {
+    const QString bad = Trim::validate(startMs, endMs, durationMs);
+    if (!bad.isEmpty()) {
+        m_status = bad;
+        emit changed();
+        return;
+    }
+    m_trimMode = Trim::snapMode(mode);
+    m_trimStartMs = startMs;
+    m_trimEndMs = endMs;
+    const QFileInfo fi(path);
+    beginExport(
+        QStringLiteral("trim"), path, endMs - startMs,
+        [&fi](int n) {
+            return Trim::outputName(fi.fileName(), n);
+        },
+        [this, &fi, startMs, endMs](const QString& partial) {
+            return Trim::ffmpegArgs(fi.absoluteFilePath(), partial,
+                                    startMs, endMs, m_trimMode);
+        });
+}
+void CameraBackend::exportVideoEffect(const QString& path,
+                                      const QString& effect,
+                                      qint64 durationMs) {
+    const QString bad = VideoEffect::validate(effect);
+    if (!bad.isEmpty()) {
+        m_status = bad;
+        emit changed();
+        return;
+    }
+    m_exportEffect = effect.trimmed().toLower();
+    const QFileInfo fi(path);
+    beginExport(
+        QStringLiteral("effect"), path, durationMs,
+        [this, &fi](int n) {
+            return VideoEffect::outputName(fi.fileName(),
+                                           m_exportEffect, n);
+        },
+        [this, &fi](const QString& partial) {
+            return VideoEffect::ffmpegArgs(fi.absoluteFilePath(),
+                                           partial,
+                                           m_exportEffect);
+        });
+}
+void CameraBackend::beginExport(
+    const QString& kind, const QString& path,
+    qint64 progressTotalMs,
+    const std::function<QString(int)>& outputName,
+    const std::function<QStringList(const QString&)>& ffmpegArgs) {
+    const bool isTrim = kind == QStringLiteral("trim");
     auto refuse = [this](const QString& why) {
         m_status = why;
         emit changed();
     };
     if (m_trimActive) {
-        refuse(QStringLiteral("A trim export is already running — "
+        refuse(QStringLiteral("An export is already running — "
                               "wait for it or cancel it first."));
         return;
     }
     const QFileInfo fi(path);
     if (!fi.isFile() || !VideoRec::isVideoFile(fi.fileName())) {
-        refuse(QStringLiteral("That file is not a video that can "
-                              "be trimmed here."));
+        refuse(isTrim
+            ? QStringLiteral("That file is not a video that can "
+                             "be trimmed here.")
+            : QStringLiteral("That file is not a video that can "
+                             "be exported here."));
         return;
     }
     if (m_recording && !m_recordingPath.isEmpty()
             && fi.absoluteFilePath()
                    == QFileInfo(m_recordingPath).absoluteFilePath()) {
-        refuse(QStringLiteral("That video is still recording — "
-                              "stop the recording before trimming "
-                              "it."));
+        refuse(isTrim
+            ? QStringLiteral("That video is still recording — "
+                             "stop the recording before trimming "
+                             "it.")
+            : QStringLiteral("That video is still recording — "
+                             "stop the recording before exporting "
+                             "it."));
         return;
     }
-    const QString bad = Trim::validate(startMs, endMs, durationMs);
-    if (!bad.isEmpty()) { refuse(bad); return; }
     const QString ffmpeg = QStandardPaths::findExecutable(
         QStringLiteral("ffmpeg"));
     if (ffmpeg.isEmpty()) {
-        refuse(QStringLiteral("Trimming needs ffmpeg, which is "
-                              "not installed on this system — "
-                              "nothing was exported."));
+        refuse(isTrim
+            ? QStringLiteral("Trimming needs ffmpeg, which is "
+                             "not installed on this system — "
+                             "nothing was exported.")
+            : QStringLiteral("Exporting an effect needs ffmpeg, "
+                             "which is not installed on this "
+                             "system — nothing was exported."));
         return;
     }
-    // First free "… Trim" name beside the original; an existing
+    // First free export name beside the original; an existing
     // file is never overwritten.
     QString finalPath;
     for (int n = 1; n < 1000; ++n) {
         const QString candidate = fi.absolutePath()
-            + QLatin1Char('/')
-            + Trim::outputName(fi.fileName(), n);
+            + QLatin1Char('/') + outputName(n);
         if (!QFileInfo::exists(candidate)) {
             finalPath = candidate;
             break;
@@ -1230,20 +1288,22 @@ void CameraBackend::trimVideo(const QString& path, qint64 startMs,
     }
     if (finalPath.isEmpty()) {
         refuse(QStringLiteral("Could not find a free name for "
-                              "the trimmed video beside %1.")
+                              "the exported video beside %1.")
                    .arg(fi.fileName()));
         return;
     }
+    m_exportKind = kind;
+    m_exportTotalMs = progressTotalMs;
     m_trimFinalPath = finalPath;
     m_trimPartialPath = fi.absolutePath() + QLatin1Char('/')
-        + Trim::partialName(QFileInfo(finalPath).fileName());
+        + (isTrim
+               ? Trim::partialName(QFileInfo(finalPath).fileName())
+               : VideoEffect::partialName(
+                     QFileInfo(finalPath).fileName()));
     // A stale partial from a crashed export is ours by name;
     // removing it lets ffmpeg's -n guard mean "never overwrite"
     // for everything else.
     QFile::remove(m_trimPartialPath);
-    m_trimMode = Trim::snapMode(mode);
-    m_trimStartMs = startMs;
-    m_trimEndMs = endMs;
     m_trimCancelled = false;
     m_trimProgress = 0.0;
     m_trimStderr.clear();
@@ -1256,7 +1316,7 @@ void CameraBackend::trimVideo(const QString& path, qint64 startMs,
             for (const QString& line
                  : text.split(QLatin1Char('\n'))) {
                 const double f = Trim::progressFraction(
-                    line, m_trimEndMs - m_trimStartMs);
+                    line, m_exportTotalMs);
                 if (f >= 0.0 && f != m_trimProgress) {
                     m_trimProgress = f;
                     emit changed();
@@ -1272,33 +1332,34 @@ void CameraBackend::trimVideo(const QString& path, qint64 startMs,
         });
         connect(m_trimProcess, &QProcess::finished, this,
                 [this](int code, QProcess::ExitStatus status) {
-            finishTrim(code,
-                       status == QProcess::CrashExit);
+            finishExport(code,
+                         status == QProcess::CrashExit);
         });
         connect(m_trimProcess, &QProcess::errorOccurred, this,
                 [this](QProcess::ProcessError error) {
             // FailedToStart never emits finished(); the rest
             // are reported through it.
             if (error == QProcess::FailedToStart && m_trimActive)
-                finishTrim(-1, false);
+                finishExport(-1, false);
         });
     }
     m_trimActive = true;
     m_status = QStringLiteral("Exporting %1…")
                    .arg(QFileInfo(finalPath).fileName());
     emit changed();
-    m_trimProcess->start(ffmpeg, Trim::ffmpegArgs(
-        fi.absoluteFilePath(), m_trimPartialPath,
-        startMs, endMs, m_trimMode));
+    m_trimProcess->start(ffmpeg, ffmpegArgs(m_trimPartialPath));
 }
 void CameraBackend::cancelTrim() {
     if (!m_trimActive || !m_trimProcess) return;
     m_trimCancelled = true;
-    m_trimProcess->kill(); // finishTrim removes the partial
+    m_trimProcess->kill(); // finishExport removes the partial
 }
-void CameraBackend::finishTrim(int exitCode, bool crashed) {
+void CameraBackend::finishExport(int exitCode, bool crashed) {
     if (!m_trimActive) return;
     m_trimActive = false;
+    const bool isTrim = m_exportKind == QStringLiteral("trim");
+    const QString what = isTrim ? QStringLiteral("Trim export")
+                                : QStringLiteral("Effect export");
     // Drain whatever stderr arrived with the exit.
     if (m_trimProcess)
         m_trimStderr += QString::fromUtf8(
@@ -1307,36 +1368,43 @@ void CameraBackend::finishTrim(int exitCode, bool crashed) {
     if (m_trimCancelled) {
         QFile::remove(m_trimPartialPath);
         m_status = QStringLiteral(
-            "Trim export cancelled — the original video is "
-            "unchanged and no export was kept.");
+            "%1 cancelled — the original video is "
+            "unchanged and no export was kept.").arg(what);
     } else if (!crashed && exitCode == 0 && partial.isFile()
                && partial.size() > 0) {
         if (QFile::rename(m_trimPartialPath, m_trimFinalPath)) {
             m_trimProgress = 1.0;
             m_lastVideo = m_trimFinalPath;
-            m_status = Trim::summaryText(
-                QFileInfo(m_trimFinalPath).fileName(),
-                m_trimStartMs, m_trimEndMs, m_trimMode);
+            m_status = isTrim
+                ? Trim::summaryText(
+                      QFileInfo(m_trimFinalPath).fileName(),
+                      m_trimStartMs, m_trimEndMs, m_trimMode)
+                : VideoEffect::summaryText(
+                      QFileInfo(m_trimFinalPath).fileName(),
+                      m_exportEffect);
         } else {
             QFile::remove(m_trimPartialPath);
             m_status = QStringLiteral(
-                "The trim finished but could not be saved as "
-                "%1 — nothing was kept.")
-                .arg(QFileInfo(m_trimFinalPath).fileName());
+                "The %1 finished but could not be saved as "
+                "%2 — nothing was kept.")
+                .arg(isTrim ? QStringLiteral("trim")
+                            : QStringLiteral("effect export"),
+                     QFileInfo(m_trimFinalPath).fileName());
         }
     } else {
         QFile::remove(m_trimPartialPath);
         const QString tail = Trim::errorTail(m_trimStderr);
         m_status = tail.isEmpty()
-            ? QStringLiteral("Trim export failed (ffmpeg exit "
-                             "%1) — the original video is "
-                             "unchanged.").arg(exitCode)
-            : QStringLiteral("Trim export failed: %1 — the "
+            ? QStringLiteral("%1 failed (ffmpeg exit "
+                             "%2) — the original video is "
+                             "unchanged.").arg(what).arg(exitCode)
+            : QStringLiteral("%1 failed: %2 — the "
                              "original video is unchanged.")
-                  .arg(tail);
+                  .arg(what, tail);
     }
     m_trimPartialPath.clear();
     m_trimFinalPath.clear();
+    m_exportKind.clear();
     refresh(); // filmstrip + status land together
 }
 void CameraBackend::finishRecording() {

@@ -280,3 +280,27 @@ Howe, Auckland day rollover); backend syntax-compiles,
 qmllint parses (missing-module warnings only). Still
 missing: live compositor proof of the menu-bar item on the
 VM.
+
+Meeting Time (Dec 19, 2026, app-depth chunk): the World
+Clock pane gains a Meeting Time card — type a date
+(YYYY-MM-DD) and wall time (HH:mm, defaults today/now), pick
+the source city (local "(you)" or any saved city, chips), and
+every saved city states that instant with its date, day shift
+(same/next/previous day), abbreviation and GMT offset; the
+source row is marked. Conversion rules are pure in
+src/worldclock.* (WorldClock::meetingTimes, fixed-instant
+testable); the backend (Clock.meetingTimes) only accepts the
+local or a saved city as source and strict date/time shapes.
+A wall time inside a spring-forward gap is refused naming
+the city and date, never silently shifted; a fall-back
+overlap converts the first occurrence and notes that it
+occurs twice. With no saved cities the card honestly says to
+add one first. Nothing is persisted or seeded. Harness:
+tests/run-worldclock-test.sh 15 checks (prior 8 plus meeting
+conversion Kolkata/New York/Auckland incl. next/previous-day
+shifts, EDT/BST summer, DST gap refusal, overlap first
+occurrence, dedupe/invalid-zone and impossible-date
+refusals); backend syntax-compiles, qmllint parses
+(missing-module warnings only). Still missing: live
+compositor proof of the menu-bar item on the VM; meeting
+times are stated, not saved as alarms/calendar events.

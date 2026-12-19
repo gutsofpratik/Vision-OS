@@ -1739,8 +1739,10 @@ int main(int argc, char** argv) {
         ev = rel.takeEvents();
         check(ev.responses.last().contains("ECYCLE"),
               "kitty relative self-parent: ECYCLE");
-        // Virtual placements: EINVAL with a parent,
-        // ENOTSUPPORTED alone, never drawn at the cursor.
+        // Virtual placements: EINVAL with a parent; alone it
+        // records the placeholder grid and draws nothing at
+        // the cursor (tiles render where placeholder cells
+        // are printed — full coverage below).
         rel.feed("\x1b_Ga=p,i=41,p=7,U=1,P=40,Q=1,c=2,r=1\x1b\\");
         ev = rel.takeEvents();
         check(ev.responses.last().contains("EINVAL")
@@ -1748,9 +1750,14 @@ int main(int argc, char** argv) {
               "kitty virtual+relative: EINVAL");
         rel.feed("\x1b_Ga=p,i=41,p=7,U=1,c=2,r=1\x1b\\");
         ev = rel.takeEvents();
-        check(ev.responses.last().contains("ENOTSUPPORTED")
+        check(ev.responses.last().contains("OK")
                   && rel.plainText().count(half) == 6,
-              "kitty virtual placement: ENOTSUPPORTED, no draw");
+              "kitty virtual placement: OK, no draw at cursor");
+        // Remove it again so the parent-delete cascade below
+        // still frees the child image (a live virtual
+        // placement would legitimately keep it).
+        rel.feed("\x1b_Ga=d,d=i,i=41,p=7\x1b\\");
+        rel.takeEvents();
         // Moving the parent (re-place same id) drags the chain.
         rel.feed("\x1b[5;1H");
         rel.feed("\x1b_Ga=p,i=40,p=1,c=2,r=1\x1b\\");
@@ -1843,6 +1850,177 @@ int main(int argc, char** argv) {
             deepOk = deepOk && ok;
         }
         check(deepOk, "kitty relative depth 32 OK, 33 ETOODEEP");
+    }
+
+    // Kitty virtual placements (U=1, Unicode placeholders):
+    // the placement records a cell grid and draws nothing;
+    // printed U+10EEEE cells render their tiles. Foreground
+    // colour = image id (indexed or truecolour), underline
+    // colour = placement id, diacritics = row/column/MSB.
+    {
+        const QString half = QStringLiteral("\u2580");
+        auto solid = [](int r, int g, int b) {
+            QByteArray px;
+            for (int i = 0; i < 4; ++i) {
+                px.append(char(r)); px.append(char(g));
+                px.append(char(b));
+            }
+            return px.toBase64();
+        };
+        auto place = [&](VtGrid& g, const QByteArray& ctrl,
+                         const QByteArray& b64) {
+            g.feed("\x1b_G" + ctrl + ";" + b64 + "\x1b\\");
+        };
+        // Placeholder cell with the given diacritic code
+        // points (0x0305 = value 0, 0x030d = 1, 0x030e = 2).
+        auto ph = [](std::initializer_list<uint> ds) {
+            QVector<char32_t> cps{char32_t(0x10eeee)};
+            for (uint d : ds) cps.append(char32_t(d));
+            return QString::fromUcs4(cps.constData(),
+                                     cps.size()).toUtf8();
+        };
+        // a=T,U=1: OK, cursor unmoved, nothing drawn; then
+        // placeholder cells (indexed fg = id) render tiles,
+        // and plainText keeps the placeholders as received.
+        VtGrid vp(40, 10);
+        place(vp, "i=70,a=T,U=1,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        auto ev = vp.takeEvents();
+        check(ev.responses.last().contains("OK")
+                  && vp.cursorRow() == 0 && vp.cursorCol() == 0
+                  && !vp.plainText().contains(half),
+              "kitty virtual a=T: OK, cursor unmoved, no draw");
+        vp.feed("\x1b[38;5;70m" + ph({0x0305, 0x0305})
+                + ph({0x0305, 0x030d}) + "\x1b[m");
+        check(vp.cursorCol() == 2
+                  && vp.richText("#fff", "#000").count(half) == 2
+                  && vp.richText("#fff", "#000")
+                         .contains(QStringLiteral("#ff0000"))
+                  && vp.plainText().contains(
+                         QString::fromUcs4(U"\U0010eeee")),
+              "kitty placeholders render tiles, text kept");
+        // Inference: no diacritics continues the left cell;
+        // row-only diacritic starts that row at column 0 and
+        // the next bare cell continues it. Truecolour fg.
+        VtGrid vi(40, 10);
+        place(vi, "i=71,a=T,U=1,c=2,r=2,s=2,v=2,f=24",
+              solid(0, 255, 0));
+        vi.feed("\x1b[38;2;0;0;71m" + ph({}) + ph({})
+                + "\r\n" + ph({0x030d}) + ph({}) + "\x1b[m");
+        check(vi.richText("#fff", "#000").count(half) == 4
+                  && vi.richText("#fff", "#000")
+                         .contains(QStringLiteral("#00ff00")),
+              "kitty placeholder diacritic inference");
+        // Placement id in the underline colour (SGR 58):
+        // matching id renders, a different one is blank.
+        VtGrid vpl(40, 10);
+        place(vpl, "i=72,p=5,a=T,U=1,c=1,r=1,s=2,v=2,f=24",
+              solid(0, 0, 255));
+        vpl.feed("\x1b[38;5;72m\x1b[58;5;5m"
+                 + ph({0x0305, 0x0305}) + "\x1b[m");
+        check(vpl.richText("#fff", "#000").count(half) == 1
+                  && vpl.richText("#fff", "#000")
+                         .contains(QStringLiteral("#0000ff")),
+              "kitty placeholder placement id via underline");
+        VtGrid vpw(40, 10);
+        place(vpw, "i=72,p=5,a=T,U=1,c=1,r=1,s=2,v=2,f=24",
+              solid(0, 0, 255));
+        vpw.feed("\x1b[38;5;72m\x1b[58;5;9m"
+                 + ph({0x0305, 0x0305}) + "\x1b[m");
+        check(vpw.richText("#fff", "#000").count(half) == 0,
+              "kitty placeholder wrong placement id is blank");
+        // No virtual placement / unknown image: blank, never
+        // a glyph. U=1 without an id is EINVAL; a=p,U=1 for
+        // a missing image is ENOENT.
+        VtGrid vu(40, 10);
+        vu.feed("\x1b[38;5;99m" + ph({0x0305, 0x0305})
+                + "\x1b[m");
+        check(vu.richText("#fff", "#000").count(half) == 0
+                  && !vu.richText("#fff", "#000")
+                          .contains(QString::fromUcs4(
+                              U"\U0010eeee")),
+              "kitty placeholder without placement is blank");
+        place(vu, "a=T,U=1,c=1,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        ev = vu.takeEvents();
+        check(ev.responses.isEmpty()
+                  || ev.responses.last().contains("EINVAL"),
+              "kitty virtual without image id: EINVAL");
+        vu.feed("\x1b_Ga=p,i=99,U=1,c=1,r=1\x1b\\");
+        ev = vu.takeEvents();
+        check(ev.responses.last().contains("ENOENT"),
+              "kitty virtual a=p unknown image: ENOENT");
+        // Delete by id blanks the rendering, keeps the text;
+        // a=p,U=1 re-creates the virtual placement and the
+        // same placeholder cells render again.
+        vp.feed("\x1b_Ga=d,d=i,i=70\x1b\\");
+        check(vp.richText("#fff", "#000").count(half) == 0
+                  && vp.plainText().contains(
+                         QString::fromUcs4(U"\U0010eeee")),
+              "kitty virtual delete blanks tiles, keeps text");
+        vp.feed("\x1b_Ga=p,i=70,U=1,c=2,r=1\x1b\\");
+        check(vp.richText("#fff", "#000").count(half) == 2,
+              "kitty virtual re-place revives placeholder tiles");
+        // Image id above 2^24: MSB diacritic (value 1).
+        VtGrid vm(40, 10);
+        place(vm, "i=16777221,a=T,U=1,c=1,r=1,s=2,v=2,f=24",
+              solid(255, 255, 0));
+        vm.feed("\x1b[38;2;0;0;5m"
+                + ph({0x0305, 0x0305, 0x030d}) + "\x1b[m");
+        check(vm.richText("#fff", "#000").count(half) == 1
+                  && vm.richText("#fff", "#000")
+                         .contains(QStringLiteral("#ffff00")),
+              "kitty placeholder image-id MSB diacritic");
+        // A prepend-class diacritic (U+10A38 = value 284)
+        // still joins the placeholder cell.
+        VtGrid vd(40, 10);
+        place(vd, "i=73,a=T,U=1,c=1,r=285,s=2,v=2,f=24",
+              solid(255, 0, 255));
+        vd.feed("\x1b[38;5;73m" + ph({0x10a38, 0x0305})
+                + "\x1b[m");
+        check(vd.cursorCol() == 1
+                  && vd.richText("#fff", "#000").count(half) == 1,
+              "kitty prepend-class diacritic joins placeholder");
+        // Source rectangle on a virtual placement: only the
+        // right half (blue) of a red/blue image is sampled.
+        VtGrid vs(40, 10);
+        QByteArray px;
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 4; ++x) {
+                px.append(char(x < 2 ? 255 : 0));
+                px.append(char(0));
+                px.append(char(x < 2 ? 0 : 255));
+            }
+        place(vs, "i=74,a=T,U=1,c=1,r=1,s=4,v=2,f=24,x=2,w=2",
+              px.toBase64());
+        vs.feed("\x1b[38;5;74m" + ph({0x0305, 0x0305})
+                + "\x1b[m");
+        check(vs.richText("#fff", "#000")
+                      .contains(QStringLiteral("#0000ff"))
+                  && !vs.richText("#fff", "#000")
+                          .contains(QStringLiteral("#ff0000")),
+              "kitty virtual source rectangle sampled");
+        // Placeholder cells scroll into scrollback as text
+        // and still render there; ED does not delete the
+        // virtual placement.
+        VtGrid vsc(40, 5);
+        place(vsc, "i=75,a=T,U=1,c=1,r=1,s=2,v=2,f=24",
+              solid(0, 255, 255));
+        vsc.feed("\x1b[38;5;75m" + ph({0x0305, 0x0305})
+                 + "\x1b[m\r\n");
+        for (int i = 0; i < 8; ++i) vsc.feed("line\r\n");
+        check(vsc.scrollbackLines() > 0
+                  && vsc.richText("#fff", "#000").count(half)
+                         == 1,
+              "kitty placeholder renders from scrollback");
+        vsc.feed("\x1b[2J\x1b[H\x1b[38;5;75m"
+                 + ph({0x0305, 0x0305}) + "\x1b[m");
+        check(vsc.richText("#fff", "#000").count(half) == 2,
+              "kitty ED keeps virtual placement");
+        // d=a deletes virtual placements too.
+        vsc.feed("\x1b_Ga=d,d=a\x1b\\");
+        check(vsc.richText("#fff", "#000").count(half) == 0,
+              "kitty d=a deletes virtual placements");
     }
 
     // Device reports: DA (sixel attribute), DSR cursor

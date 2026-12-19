@@ -6,8 +6,11 @@
 #include "mimeicon.h"
 #include "mimeiconprovider.h"
 #include <QDir>
+#include <QFile>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QImage>
+#include <QTemporaryDir>
 #include <cstdio>
 
 static int failures = 0;
@@ -151,6 +154,124 @@ int main(int argc, char* argv[]) {
                   "provider renders theme artwork for " + found
                       + " (theme=" + QIcon::themeName() + ")");
         }
+    }
+
+    // Open With app candidates: Icon key forms real desktop
+    // entries carry, desktop-id stem, generic last.
+    {
+        const QStringList c = MimeIcon::appCandidates(
+            QStringLiteral("firefox"),
+            QStringLiteral("org.mozilla.firefox.desktop"));
+        check(startsWith(c, QStringLiteral("firefox"))
+                  && c.contains(
+                         QStringLiteral("org.mozilla.firefox"))
+                  && c.last() == QStringLiteral(
+                         "application-x-executable"),
+              "app: icon name first, id stem, generic last ("
+                  + c.join(",") + ")");
+    }
+    {
+        const QStringList c = MimeIcon::appCandidates(
+            QStringLiteral("My App.png"),
+            QStringLiteral("myapp.desktop"));
+        check(c.contains(QStringLiteral("My-App"))
+                  && c.contains(QStringLiteral("my-app"))
+                  && !c.contains(QStringLiteral("My App")),
+              "app: extension stripped, spaces folded ("
+                  + c.join(",") + ")");
+    }
+    check(startsWith(MimeIcon::appCandidates(
+                         QStringLiteral(
+                             "/usr/share/pixmaps/foo.svg"),
+                         QStringLiteral("bar.desktop")),
+                     QStringLiteral("foo")),
+          "app: absolute path falls back to basename stem");
+    {
+        const QStringList c = MimeIcon::appCandidates(
+            QString(), QStringLiteral("org.glassos.Files.desktop"));
+        check(c.size() >= 3
+                  && c[0] == QStringLiteral("org.glassos.Files")
+                  && c[1] == QStringLiteral("org.glassos.files"),
+              "app: no Icon key -> reverse-DNS stem, then lower ("
+                  + c.join(",") + ")");
+    }
+    {
+        const QStringList c = MimeIcon::appCandidates(
+            QStringLiteral("weird!name"),
+            QStringLiteral("x.desktop"));
+        check(!c.contains(QStringLiteral("weird!name"))
+                  && c.contains(QStringLiteral("x")),
+              "app: non-icon-name characters dropped ("
+                  + c.join(",") + ")");
+    }
+    // Provider id forms: junk still refused, including a
+    // smuggled extra segment.
+    {
+        MimeIconProvider provider;
+        QSize size;
+        check(provider.requestPixmap(QStringLiteral("a/b/c"),
+                                     &size, QSize(64, 64)).isNull()
+                  && provider.requestPixmap(
+                         QStringLiteral("Theme/bad name"),
+                         &size, QSize(64, 64)).isNull()
+                  && provider.requestPixmap(
+                         QStringLiteral("Theme/"),
+                         &size, QSize(64, 64)).isNull(),
+              "provider refuses junk theme-segment ids");
+    }
+    // Theme switch mid-session, against two fixture themes
+    // with the same icon name in different colours: the
+    // theme-stamped URL re-renders from the new theme (the
+    // segment is what defeats QML's pixmap cache), and an
+    // uppercase reverse-DNS app name renders.
+    {
+        QTemporaryDir tmp;
+        auto writeTheme = [&](const QString& theme,
+                              const QColor& colour) {
+            const QString dir = tmp.filePath(
+                theme + QStringLiteral("/48x48/apps"));
+            QDir().mkpath(dir);
+            QFile index(tmp.filePath(
+                theme + QStringLiteral("/index.theme")));
+            if (!index.open(QIODevice::WriteOnly)) return;
+            index.write(QStringLiteral(
+                "[Icon Theme]\nName=%1\nDirectories=48x48/apps\n"
+                "[48x48/apps]\nSize=48\nContext=Applications\n"
+                "Type=Fixed\n").arg(theme).toUtf8());
+            index.close();
+            QImage img(48, 48, QImage::Format_ARGB32);
+            img.fill(colour);
+            img.save(dir + QStringLiteral("/myapp.png"));
+            img.save(dir
+                     + QStringLiteral("/org.glassos.Files.png"));
+        };
+        writeTheme(QStringLiteral("GlassTestA"), Qt::red);
+        writeTheme(QStringLiteral("GlassTestB"), Qt::blue);
+        QIcon::setThemeSearchPaths({tmp.path()});
+        QIcon::setThemeName(QStringLiteral("GlassTestA"));
+        MimeIconProvider provider;
+        QSize size;
+        const QPixmap a = provider.requestPixmap(
+            QStringLiteral("GlassTestA/myapp"), &size,
+            QSize(48, 48));
+        check(!a.isNull()
+                  && a.toImage().pixelColor(24, 24) == Qt::red
+                  && QIcon::hasThemeIcon(
+                         QStringLiteral("org.glassos.Files")),
+              "provider renders fixture theme A artwork");
+        const QPixmap upper = provider.requestPixmap(
+            QStringLiteral("GlassTestA/org.glassos.Files"),
+            &size, QSize(48, 48));
+        check(!upper.isNull()
+                  && upper.toImage().pixelColor(24, 24) == Qt::red,
+              "provider renders uppercase reverse-DNS app icon");
+        QIcon::setThemeName(QStringLiteral("GlassTestB"));
+        const QPixmap b = provider.requestPixmap(
+            QStringLiteral("GlassTestB/myapp"), &size,
+            QSize(48, 48));
+        check(!b.isNull()
+                  && b.toImage().pixelColor(24, 24) == Qt::blue,
+              "theme switch: same name renders new theme");
     }
 
     std::printf("%s (%d failure(s))\n",

@@ -205,6 +205,39 @@ GlassWindow {
                                sleepDayWakeField.text)
     }
 
+    // Meeting-time converter (World Clock pane): one typed wall
+    // time in the local or a saved city, stated in every saved
+    // city. The backend owns the conversion (DST gap refused,
+    // fall-back overlap noted); QML only holds the inputs.
+    property string meetingSource: "" // "" = local zone
+    property var meetingResult: null
+    function meetingSourceId() {
+        return win.meetingSource.length > 0 ? win.meetingSource
+                                            : Clock.localZoneName() }
+    function refreshMeeting() {
+        if (!meetingDateField || !meetingTimeField) return
+        // Only convert complete shapes; a half-typed date is not
+        // an error yet. Real-but-impossible dates (30 Feb) and
+        // DST-gap times come back as the backend's refusal.
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(meetingDateField.text)
+                || !/^([01][0-9]|2[0-3]):[0-5][0-9]$/
+                       .test(meetingTimeField.text)) {
+            win.meetingResult = null
+            return
+        }
+        win.meetingResult = Clock.meetingTimes(
+            meetingDateField.text, meetingTimeField.text,
+            win.meetingSourceId())
+    }
+    Connections { target: Clock
+        function onChanged() {
+            // A removed source city falls back to local; a zone
+            // add/remove re-states the same meeting time.
+            if (win.meetingSource.length > 0
+                    && Clock.zones.indexOf(win.meetingSource) < 0)
+                win.meetingSource = ""
+            win.refreshMeeting() } }
+
     // Stopwatch state, persisted via the backend on every change:
     // a running stopwatch keeps counting while Clock is closed
     // (wall-clock anchor), laps survive relaunch, Reset clears it.
@@ -670,7 +703,225 @@ GlassWindow {
                            topPadding: 28; lineHeight: 1.4
                            text: qsTr("No cities yet\nTap + to add a city")
                            color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.fontSize } } }
+                           font.pixelSize: Theme.fontSize }
+                    // Meeting time: convert one wall time across
+                    // the local + saved cities (backend rules:
+                    // spring-forward gap refused, fall-back
+                    // overlap converts the first occurrence and
+                    // says so). Nothing seeded -- defaults are
+                    // today and the current local time.
+                    Item { width: parent.width
+                           height: meetingCard.height + 24
+                        GlassPanel { id: meetingCard
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.leftMargin: 20
+                            anchors.rightMargin: 20
+                            anchors.top: parent.top
+                            anchors.topMargin: 16
+                            radius: Theme.radiusCard
+                            color: Theme.grouped
+                            border.color: Theme.hairline
+                            border.width: 1
+                            height: meetingCol.implicitHeight + 24
+                            Column { id: meetingCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 12
+                                spacing: 8
+                                Text { text: qsTr("Meeting Time")
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.title3
+                                       font.weight: Font.DemiBold }
+                                Text { visible: Clock.zones.length === 0
+                                       width: parent.width
+                                       wrapMode: Text.Wrap
+                                       text: qsTr("Add a city above, then state one meeting time in every saved city at once.")
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: 11 }
+                                Row { visible: Clock.zones.length > 0
+                                      spacing: 8
+                                    GlassTextField { id: meetingDateField
+                                        width: 112
+                                        placeholder: qsTr("YYYY-MM-DD")
+                                        Component.onCompleted: {
+                                            const d = new Date()
+                                            function pad(n) {
+                                                return (n < 10 ? "0" : "")
+                                                       + n }
+                                            text = d.getFullYear() + "-"
+                                                + pad(d.getMonth() + 1)
+                                                + "-" + pad(d.getDate())
+                                            win.refreshMeeting() }
+                                        onTextChanged: win.refreshMeeting() }
+                                    GlassTextField { id: meetingTimeField
+                                        width: 76
+                                        placeholder: qsTr("HH:mm")
+                                        Component.onCompleted: {
+                                            text = Clock.localTime()
+                                                       .substring(0, 5)
+                                            win.refreshMeeting() }
+                                        onTextChanged: win.refreshMeeting() }
+                                    Text { text: qsTr("in")
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           anchors.verticalCenter:
+                                               parent.verticalCenter } }
+                                Flow { visible: Clock.zones.length > 0
+                                       width: parent.width; spacing: 6
+                                    Repeater {
+                                        model: {
+                                            win.minTick
+                                            const list = [{
+                                                id: Clock.localZoneName(),
+                                                city: Clock.localZoneName()
+                                                    .split("/").pop()
+                                                    .replace(/_/g, " ")
+                                                    + qsTr(" (you)") }]
+                                            const zones = Clock.zoneDetails()
+                                            for (let i = 0; i < zones.length; i++)
+                                                if (zones[i].id
+                                                        !== Clock.localZoneName())
+                                                    list.push(zones[i])
+                                            return list }
+                                        Rectangle { id: meetingChip
+                                            required property var modelData
+                                            readonly property bool picked:
+                                                win.meetingSourceId()
+                                                === meetingChip.modelData.id
+                                            width: meetingChipText.implicitWidth + 20
+                                            height: 28; radius: 14
+                                            activeFocusOnTab: true
+                                            Keys.onSpacePressed: {
+                                                win.meetingSource =
+                                                    meetingChip.modelData.id
+                                                win.refreshMeeting() }
+                                            Keys.onReturnPressed: {
+                                                win.meetingSource =
+                                                    meetingChip.modelData.id
+                                                win.refreshMeeting() }
+                                            color: meetingChipArea.pressed
+                                                   ? Qt.darker(Theme.accent, 1.15)
+                                                 : meetingChip.picked
+                                                   ? Theme.accent
+                                                 : meetingChipArea.containsMouse
+                                                   ? Theme.selection
+                                                   : Theme.off
+                                            Behavior on color {
+                                                ColorAnimation {
+                                                    duration: Theme.fadeMs } }
+                                            border.color:
+                                                meetingChip.activeFocus
+                                                ? Theme.text : Theme.hairline
+                                            border.width:
+                                                meetingChip.activeFocus
+                                                ? 2 : 1
+                                            Text { id: meetingChipText
+                                                anchors.centerIn: parent
+                                                text: meetingChip.modelData.city
+                                                color: meetingChip.picked
+                                                       ? Theme.accentInk
+                                                       : Theme.muted
+                                                font.family: Theme.font
+                                                font.pixelSize: Theme.fontSize
+                                                font.bold: meetingChip.picked }
+                                            MouseArea { id: meetingChipArea
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                onClicked: {
+                                                    win.meetingSource =
+                                                        meetingChip.modelData.id
+                                                    win.refreshMeeting() } }
+                                            Accessible.role: Accessible.RadioButton
+                                            Accessible.name: qsTr("Meeting time in %1")
+                                                .arg(meetingChip.modelData.city)
+                                            Accessible.checked: meetingChip.picked
+                                            Accessible.onToggleAction: {
+                                                win.meetingSource =
+                                                    meetingChip.modelData.id
+                                                win.refreshMeeting() }
+                                        } } }
+                                Text { width: parent.width
+                                       wrapMode: Text.Wrap
+                                       visible: Clock.zones.length > 0
+                                           && win.meetingResult !== null
+                                           && !win.meetingResult.ok
+                                       text: win.meetingResult
+                                             ? win.meetingResult.error : ""
+                                       color: Theme.dangerText
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout }
+                                Text { width: parent.width
+                                       wrapMode: Text.Wrap
+                                       visible: Clock.zones.length > 0
+                                           && win.meetingResult !== null
+                                           && win.meetingResult.ok
+                                           && win.meetingResult.note.length > 0
+                                       text: win.meetingResult
+                                             ? win.meetingResult.note : ""
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: 11 }
+                                Repeater {
+                                    model: Clock.zones.length > 0
+                                           && win.meetingResult !== null
+                                           && win.meetingResult.ok
+                                           ? win.meetingResult.rows : []
+                                    Item { id: meetingRow
+                                        required property var modelData
+                                        width: meetingCol.width; height: 40
+                                        Column { anchors.left: parent.left
+                                                 anchors.verticalCenter:
+                                                     parent.verticalCenter
+                                                 spacing: 1
+                                                 width: parent.width - 110
+                                            Text { width: parent.width
+                                                   elide: Text.ElideRight
+                                                   text: meetingRow.modelData.city
+                                                       + (meetingRow.modelData.source
+                                                          ? qsTr(" · source")
+                                                          : "")
+                                                   color: Theme.text
+                                                   font.family: Theme.font
+                                                   font.pixelSize: Theme.fontSize
+                                                   font.weight:
+                                                       meetingRow.modelData.source
+                                                       ? Font.DemiBold
+                                                       : Font.Normal }
+                                            Text { width: parent.width
+                                                   elide: Text.ElideRight
+                                                   text: meetingRow.modelData.date
+                                                       + " · "
+                                                       + meetingRow.modelData.dayLabel
+                                                       + (meetingRow.modelData.abbrev
+                                                          ? " · " + meetingRow.modelData.abbrev
+                                                          : "")
+                                                       + " · GMT "
+                                                       + meetingRow.modelData.offset
+                                                   color: Theme.muted
+                                                   font.family: Theme.font
+                                                   font.pixelSize: 11 } }
+                                        Text { anchors.right: parent.right
+                                               anchors.verticalCenter:
+                                                   parent.verticalCenter
+                                               text: meetingRow.modelData.time
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.pixelSize: 20
+                                               font.weight: Font.Light
+                                               font.features: { "tnum": 1 } }
+                                        Accessible.role: Accessible.ListItem
+                                        Accessible.name: qsTr("%1, %2, %3, %4")
+                                            .arg(meetingRow.modelData.city)
+                                            .arg(meetingRow.modelData.time)
+                                            .arg(meetingRow.modelData.date)
+                                            .arg(meetingRow.modelData.dayLabel) } }
+                            } } }
+ } }
         }
         // Add-city search popover (toolbar +)
         MouseArea { anchors.fill: parent; z: 65; visible: win.addCityOpen

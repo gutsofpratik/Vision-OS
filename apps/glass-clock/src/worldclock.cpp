@@ -83,4 +83,103 @@ QVariantMap row(const QString& id, const QDateTime& utcNow,
              nextChangeLabel(tz, utcNow, there)},
             {QStringLiteral("added"), added}};
 }
+QVariantMap meetingTimes(const QStringList& zoneIds,
+                         const QString& sourceId,
+                         const QDate& date, const QTime& time) {
+    auto refuse = [](const QString& error) {
+        return QVariantMap{{QStringLiteral("ok"), false},
+                           {QStringLiteral("error"), error},
+                           {QStringLiteral("note"), QString()},
+                           {QStringLiteral("rows"), QVariantList()}};
+    };
+    const QTimeZone source(sourceId.toUtf8());
+    if (!source.isValid() || !date.isValid() || !time.isValid())
+        return refuse(QStringLiteral(
+            "Pick a real date, time and city first."));
+    QString sourceCity, sourceRegion;
+    splitZone(sourceId, sourceCity, sourceRegion);
+    // The instant Qt picks for this wall time in the source
+    // zone. In a spring-forward gap that instant's wall time
+    // differs from the request -- the requested time never
+    // happens there, so refuse instead of converting a
+    // different time than the one typed.
+    const QDateTime picked(date, time, source);
+    const QDateTime roundTrip = picked.toTimeZone(source);
+    if (roundTrip.date() != date || roundTrip.time() != time)
+        return refuse(QStringLiteral(
+            "%1 does not occur in %2 on %3 -- clocks jump over "
+            "it. Pick another time.")
+                          .arg(time.toString(QStringLiteral("HH:mm")),
+                               sourceCity,
+                               date.toString(
+                                   QStringLiteral("ddd d MMM yyyy"))));
+    // Fall-back overlap: another UTC instant carries the same
+    // wall time in the source zone. Probe the offsets in force
+    // around the picked instant and test each candidate.
+    const QDateTime wallAsUtc(date, time, QTimeZone::utc());
+    bool ambiguous = false;
+    for (int probe = -3 * 3600; probe <= 3 * 3600; probe += 1800) {
+        const int offset = source.offsetFromUtc(
+            picked.toUTC().addSecs(probe));
+        const QDateTime candidate = wallAsUtc.addSecs(-offset);
+        if (candidate != picked.toUTC()) {
+            const QDateTime there = candidate.toTimeZone(source);
+            if (there.date() == date && there.time() == time)
+                ambiguous = true;
+        }
+    }
+    QVariantList rows;
+    QStringList seen;
+    for (const QString& id : zoneIds) {
+        if (seen.contains(id)) continue;
+        seen << id;
+        const QTimeZone tz(id.toUtf8());
+        if (!tz.isValid()) continue;
+        const QDateTime there = picked.toTimeZone(tz);
+        QString city, region;
+        splitZone(id, city, region);
+        const int dayShift = int(date.daysTo(there.date()));
+        const QString dayLabel =
+            dayShift == 0 ? QStringLiteral("same day")
+            : dayShift == 1 ? QStringLiteral("next day")
+            : dayShift == -1 ? QStringLiteral("previous day")
+            : QStringLiteral("%1%2 days")
+                  .arg(dayShift > 0 ? QStringLiteral("+")
+                                    : QString())
+                  .arg(dayShift);
+        rows << QVariantMap{
+            {QStringLiteral("id"), id},
+            {QStringLiteral("city"), city},
+            {QStringLiteral("region"), region},
+            {QStringLiteral("time"),
+             there.toString(QStringLiteral("HH:mm"))},
+            {QStringLiteral("date"),
+             there.toString(QStringLiteral("ddd d MMM"))},
+            {QStringLiteral("dayShift"), dayShift},
+            {QStringLiteral("dayLabel"), dayLabel},
+            {QStringLiteral("abbrev"),
+             tz.abbreviation(picked.toUTC())},
+            {QStringLiteral("dst"),
+             tz.isDaylightTime(picked.toUTC())},
+            {QStringLiteral("offset"),
+             offsetLabel(tz.offsetFromUtc(picked.toUTC()))},
+            {QStringLiteral("source"), id == sourceId}};
+    }
+    if (rows.isEmpty())
+        return refuse(QStringLiteral(
+            "Add a city first -- there is nothing to convert "
+            "across yet."));
+    return {{QStringLiteral("ok"), true},
+            {QStringLiteral("error"), QString()},
+            {QStringLiteral("note"),
+             ambiguous
+                 ? QStringLiteral(
+                       "%1 occurs twice in %2 that day (clocks "
+                       "go back) -- showing the first occurrence.")
+                       .arg(time.toString(QStringLiteral("HH:mm")),
+                            sourceCity)
+                 : QString()},
+            {QStringLiteral("rows"), rows}};
+}
+
 } // namespace WorldClock

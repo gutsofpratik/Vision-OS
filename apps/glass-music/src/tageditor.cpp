@@ -43,6 +43,182 @@ QStringList cleanList(const QStringList& raw) {
     return out;
 }
 
+// ---- date / track values ---------------------------------------
+// Canonical forms (tageditor.h): date "YYYY[-MM[-DD[THH:MM[:SS]
+// [Z|+HH:MM]]]]", track "n[/total]" or "/total". A value that
+// does not parse canonicalises to itself (cleaned), so a file's
+// own free-text date/track survives a save that leaves it alone;
+// validateFields() refuses only newly entered invalid values
+// (write() exempts a value identical to the file's current one).
+struct DateParts {
+    bool valid = false;
+    int year = 0, month = 0, day = 0; // month/day 0 = absent
+    int hour = -1, minute = 0, second = -1; // hour -1 = no time
+    QString zone; // "", "Z", "+HH:MM"
+};
+bool digitsOnly(const QString& text, int minLen, int maxLen) {
+    if (text.size() < minLen || text.size() > maxLen) return false;
+    for (QChar c : text) if (!c.isDigit()) return false;
+    return true;
+}
+DateParts parseDate(const QString& raw) {
+    DateParts out;
+    QString text = cleanValue(raw);
+    if (text.isEmpty()) return out;
+    QString zone;
+    if (text.endsWith(QLatin1Char('Z'))
+            || text.endsWith(QLatin1Char('z'))) {
+        zone = QStringLiteral("Z");
+        text.chop(1);
+    } else {
+        // Trailing +HH:MM / -HHMM offset (only after a time).
+        const int tAt = qMax(text.indexOf(QLatin1Char('T')),
+                             text.indexOf(QLatin1Char(' ')));
+        if (tAt > 0) {
+            for (int i = text.size() - 1; i > tAt; --i) {
+                if (text[i] == QLatin1Char('+')
+                        || text[i] == QLatin1Char('-')) {
+                    const QString off = text.mid(i + 1);
+                    const QStringList hm = off.split(QLatin1Char(':'));
+                    int oh = -1, om = -1;
+                    if (hm.size() == 2 && digitsOnly(hm[0], 1, 2)
+                            && digitsOnly(hm[1], 2, 2)) {
+                        oh = hm[0].toInt(); om = hm[1].toInt();
+                    } else if (digitsOnly(off, 4, 4)) {
+                        oh = off.left(2).toInt();
+                        om = off.mid(2).toInt();
+                    }
+                    if (oh < 0 || oh > 14 || om > 59) return out;
+                    zone = QStringLiteral("%1%2:%3")
+                        .arg(text[i])
+                        .arg(oh, 2, 10, QLatin1Char('0'))
+                        .arg(om, 2, 10, QLatin1Char('0'));
+                    text = text.left(i);
+                    break;
+                }
+            }
+        }
+    }
+    QString datePart = text, timePart;
+    const int tAt = qMax(text.indexOf(QLatin1Char('T')),
+                         text.indexOf(QLatin1Char(' ')));
+    if (tAt >= 0) {
+        datePart = text.left(tAt);
+        timePart = text.mid(tAt + 1);
+        if (timePart.isEmpty()) return out;
+    } else if (!zone.isEmpty()) {
+        return out; // a zone without a time is not a date here
+    }
+    const QStringList d = datePart.split(QLatin1Char('-'));
+    if (d.isEmpty() || d.size() > 3 || !digitsOnly(d[0], 4, 4))
+        return out;
+    out.year = d[0].toInt();
+    if (out.year < 1) return out;
+    if (d.size() >= 2) {
+        if (!digitsOnly(d[1], 1, 2)) return out;
+        out.month = d[1].toInt();
+        if (out.month < 1 || out.month > 12) return out;
+    }
+    if (d.size() == 3) {
+        if (!digitsOnly(d[2], 1, 2)) return out;
+        out.day = d[2].toInt();
+        static const int kDays[] = {31, 28, 31, 30, 31, 30,
+                                    31, 31, 30, 31, 30, 31};
+        int maxDay = kDays[out.month - 1];
+        if (out.month == 2
+                && ((out.year % 4 == 0 && out.year % 100 != 0)
+                    || out.year % 400 == 0))
+            maxDay = 29;
+        if (out.day < 1 || out.day > maxDay) return out;
+    }
+    if (!timePart.isEmpty()) {
+        if (d.size() != 3) return out; // time needs a full date
+        const QStringList t = timePart.split(QLatin1Char(':'));
+        if (t.size() < 2 || t.size() > 3
+                || !digitsOnly(t[0], 1, 2)
+                || !digitsOnly(t[1], 2, 2))
+            return out;
+        out.hour = t[0].toInt();
+        out.minute = t[1].toInt();
+        if (out.hour > 23 || out.minute > 59) return out;
+        if (t.size() == 3) {
+            if (!digitsOnly(t[2], 2, 2)) return out;
+            out.second = t[2].toInt();
+            if (out.second > 59) return out;
+        }
+    }
+    out.zone = zone;
+    out.valid = true;
+    return out;
+}
+QString canonicalDate(const QString& raw) {
+    const QString cleaned = cleanValue(raw);
+    const DateParts d = parseDate(cleaned);
+    if (!d.valid) return cleaned; // raw, preserved as-is
+    QString out = QStringLiteral("%1")
+        .arg(d.year, 4, 10, QLatin1Char('0'));
+    if (d.month > 0)
+        out += QStringLiteral("-%1")
+            .arg(d.month, 2, 10, QLatin1Char('0'));
+    if (d.day > 0)
+        out += QStringLiteral("-%1")
+            .arg(d.day, 2, 10, QLatin1Char('0'));
+    if (d.hour >= 0) {
+        out += QStringLiteral("T%1:%2")
+            .arg(d.hour, 2, 10, QLatin1Char('0'))
+            .arg(d.minute, 2, 10, QLatin1Char('0'));
+        if (d.second >= 0)
+            out += QStringLiteral(":%1")
+                .arg(d.second, 2, 10, QLatin1Char('0'));
+        out += d.zone;
+    }
+    return out;
+}
+struct TrackParts {
+    bool valid = false;
+    int number = 0; // 0 = absent (total-only)
+    int total = 0;  // 0 = absent
+};
+TrackParts parseTrack(const QString& raw) {
+    TrackParts out;
+    const QString text = cleanValue(raw);
+    if (text.isEmpty()) return out;
+    const QStringList parts = text.split(QLatin1Char('/'));
+    if (parts.size() > 2) return out;
+    auto number = [](const QString& part, int& value) {
+        const QString p = part.trimmed();
+        if (p.isEmpty()) { value = 0; return true; }
+        if (!digitsOnly(p, 1, 5)) return false;
+        value = p.toInt();
+        return value <= 65535;
+    };
+    if (!number(parts[0], out.number)) return out;
+    if (parts.size() == 2 && !number(parts[1], out.total))
+        return out;
+    if (out.number == 0 && out.total == 0) return out;
+    if (out.total > 0 && out.number > out.total) return out;
+    out.valid = true;
+    return out;
+}
+QString canonicalTrack(const QString& raw) {
+    const QString cleaned = cleanValue(raw);
+    const TrackParts t = parseTrack(cleaned);
+    if (!t.valid) {
+        // "0" / "0/0" mean no track, not a raw value to keep.
+        const QString squashed = QString(cleaned)
+            .remove(QLatin1Char(' '));
+        if (squashed == QStringLiteral("0")
+                || squashed == QStringLiteral("0/0"))
+            return QString();
+        return cleaned;
+    }
+    QString out = t.number > 0 ? QString::number(t.number)
+                               : QString();
+    if (t.total > 0)
+        out += QLatin1Char('/') + QString::number(t.total);
+    return out;
+}
+
 quint32 be32(const QByteArray& b, int at) {
     return (quint32(quint8(b[at])) << 24)
          | (quint32(quint8(b[at + 1])) << 16)
@@ -136,7 +312,11 @@ QString targetPath(const QString& path, QString& error) {
     return canonical.isEmpty() ? path : canonical;
 }
 
-QString validateFields(const TagEditor::Fields& f) {
+// `existing` is the file's current fields: a date/track that
+// does not parse but is already in the file and unchanged is
+// kept verbatim, never a reason to refuse an unrelated edit.
+QString validateFields(const TagEditor::Fields& f,
+                       const TagEditor::Fields& existing = {}) {
     auto checkOne = [](const QString& value,
                        const char* label) -> QString {
         if (value.size() > kMaxValueChars)
@@ -168,6 +348,22 @@ QString validateFields(const TagEditor::Fields& f) {
     if (error.isEmpty()) error = checkOne(f.album, "The album");
     if (error.isEmpty()) error = checkList(f.genres, "genre");
     if (error.isEmpty()) error = checkList(f.composers, "composer");
+    if (error.isEmpty() && !f.date.isEmpty()
+            && f.date != existing.date
+            && !parseDate(f.date).valid)
+        error = QStringLiteral(
+            "\u201c%1\u201d is not a date Music can write. Use "
+            "YYYY, YYYY-MM or YYYY-MM-DD (a time may follow, "
+            "like 2020-05-01T10:30), or clear the field.")
+            .arg(f.date);
+    if (error.isEmpty() && !f.track.isEmpty()
+            && f.track != existing.track
+            && !parseTrack(f.track).valid)
+        error = QStringLiteral(
+            "\u201c%1\u201d is not a track number Music can "
+            "write. Use a number like 3, or 3/12 for track 3 "
+            "of 12 (the number cannot pass the total), or "
+            "clear the field.").arg(f.track);
     return error;
 }
 
@@ -192,6 +388,13 @@ Id3v1 readId3v1(QFile& file) {
     const QString artist = field(33);
     if (!artist.isEmpty()) out.fields.artists = {artist};
     out.fields.album = field(63);
+    const QString year = cleanValue(
+        QString::fromLatin1(trailer.mid(93, 4)));
+    if (digitsOnly(year, 4, 4) && year != QStringLiteral("0000"))
+        out.fields.date = year;
+    // ID3v1.1 track: comment byte 28 is NUL, byte 29 the track.
+    if (trailer[125] == '\0' && quint8(trailer[126]) != 0)
+        out.fields.track = QString::number(quint8(trailer[126]));
     const int genreId = quint8(trailer[127]);
     if (genreId != 255) {
         const QString genre = TrackTags::genreNameForId(genreId);
@@ -200,9 +403,12 @@ Id3v1 readId3v1(QFile& file) {
     return out;
 }
 
-// Trailer updated to match the edited fields (year/comment/track
-// bytes preserved): a cleared field must stay cleared, not be
-// refilled from the trailer on the next scan.
+// Trailer updated to match the edited fields (comment bytes
+// preserved, except the ID3v1.1 track byte when setting it
+// cannot truncate a comment): a cleared field must stay
+// cleared, not be refilled from the trailer on the next scan.
+// A raw unparseable date leaves the year bytes alone (the v2
+// value is the one shown; the trailer is not ours to guess).
 QByteArray updatedId3v1(const QByteArray& raw,
                         const TagEditor::Fields& f) {
     if (raw.size() != 128) return raw;
@@ -225,6 +431,28 @@ QByteArray updatedId3v1(const QByteArray& raw,
             }
     }
     out[127] = char(genreByte);
+    const DateParts date = parseDate(f.date);
+    if (date.valid) {
+        const QByteArray year = QStringLiteral("%1")
+            .arg(date.year, 4, 10, QLatin1Char('0')).toLatin1();
+        for (int i = 0; i < 4; ++i) out[93 + i] = year[i];
+    } else if (f.date.isEmpty()) {
+        for (int i = 0; i < 4; ++i) out[93 + i] = '\0';
+    }
+    const TrackParts track = parseTrack(f.track);
+    if (track.valid && track.number >= 1 && track.number <= 255) {
+        // Only where byte 28 is already NUL/blank: forcing the
+        // v1.1 layout would truncate a real comment.
+        if (out[125] == '\0' || out[125] == ' ') {
+            out[125] = '\0';
+            out[126] = char(track.number);
+        }
+    } else if ((f.track.isEmpty() || track.valid)
+               && out[125] == '\0') {
+        out[126] = '\0'; // cleared / too large for one byte;
+                          // only in v1.1 layout, never eating
+                          // a comment's last byte
+    }
     return out;
 }
 
@@ -236,6 +464,8 @@ void gapFillFromV1(TagEditor::Fields& fields, const Id3v1& v1) {
     if (fields.artists.isEmpty()) fields.artists = v1.fields.artists;
     if (fields.album.isEmpty()) fields.album = v1.fields.album;
     if (fields.genres.isEmpty()) fields.genres = v1.fields.genres;
+    if (fields.date.isEmpty()) fields.date = v1.fields.date;
+    if (fields.track.isEmpty()) fields.track = v1.fields.track;
 }
 
 // ---- ID3v2 -----------------------------------------------------------
@@ -260,18 +490,32 @@ struct ParsedId3 {
 
 QString editedFrameId(int major, int fieldIndex) {
     // fieldIndex: 0 title, 1 artist, 2 album artist, 3 album,
-    // 4 genre, 5 composer.
-    static const char* const v2[] = {"TT2", "TP1", "TP2",
-                                     "TAL", "TCO", "TCM"};
+    // 4 genre, 5 composer, 6 date, 7 track. Date's v2.2/v2.3
+    // entry is the year frame; TDAT/TDA + TIME/TIM ride along
+    // in editedId3Frames()/parseId3().
+    static const char* const v2[] = {"TT2", "TP1", "TP2", "TAL",
+                                     "TCO", "TCM", "TYE", "TRK"};
     static const char* const v34[] = {"TIT2", "TPE1", "TPE2",
-                                      "TALB", "TCON", "TCOM"};
+                                      "TALB", "TCON", "TCOM",
+                                      "TDRC", "TRCK"};
     return QString::fromLatin1(major == 2 ? v2[fieldIndex]
                                           : v34[fieldIndex]);
 }
+// Every frame id the editor owns, in any version: a v2.4 tag
+// carrying a stray TYER (some taggers write both) has it synced
+// into TDRC rather than left to contradict the sheet, and a
+// v2.3 tag carrying TDRC likewise. TDOR/TORY (original
+// release) are NOT owned and stay preserved.
 int editedFieldIndex(const QString& id) {
     for (int major : {2, 3})
-        for (int i = 0; i < 6; ++i)
+        for (int i = 0; i < 8; ++i)
             if (id == editedFrameId(major, i)) return i;
+    if (id == QStringLiteral("TYER")
+            || id == QStringLiteral("TDAT")
+            || id == QStringLiteral("TIME")
+            || id == QStringLiteral("TDA")
+            || id == QStringLiteral("TIM"))
+        return 6;
     return -1;
 }
 
@@ -293,6 +537,38 @@ void addDecodedValue(TagEditor::Fields& fields, int fieldIndex,
             fields.genres = cleanList(fields.genres + QStringList{genre});
         break;
     case 5: fields.composers = cleanList(fields.composers + QStringList{value}); break;
+    case 6: // date: first value wins, like title/album
+        if (fields.date.isEmpty()) fields.date = value;
+        break;
+    case 7: { // track: first wins; a total already seen (a
+              // TRACKTOTAL entry before TRACKNUMBER) merges in
+        if (fields.track.isEmpty()) {
+            fields.track = value;
+        } else {
+            const TrackParts have = parseTrack(fields.track);
+            const TrackParts got = parseTrack(value);
+            if (have.valid && have.number == 0 && got.valid
+                    && got.number > 0)
+                fields.track = QStringLiteral("%1/%2")
+                    .arg(got.number)
+                    .arg(got.total > 0 ? got.total : have.total);
+        }
+        break;
+    }
+    case 8: { // TRACKTOTAL / TOTALTRACKS (Vorbis comments)
+        const TrackParts total = parseTrack(value);
+        if (!total.valid || total.number == 0) break;
+        const TrackParts have = parseTrack(fields.track);
+        if (fields.track.isEmpty()) {
+            fields.track = QStringLiteral("/%1").arg(total.number);
+        } else if (have.valid && have.total == 0) {
+            fields.track = have.number > 0
+                ? QStringLiteral("%1/%2").arg(have.number)
+                      .arg(total.number)
+                : QStringLiteral("/%1").arg(total.number);
+        }
+        break;
+    }
     }
 }
 
@@ -391,6 +667,10 @@ ParsedId3 parseId3(QFile& file, qint64 base = 0) {
     }
 
     const int headerSize = out.major == 2 ? 6 : 10;
+    // Date frames collect separately: TDRC is a whole timestamp,
+    // TYER/TYE + TDAT/TDA (DDMM) + TIME/TIM (HHMM) are parts of
+    // one date, assembled after the loop.
+    QString dateFull, dateYear, dateDayMonth, dateTime;
     for (int frames = 0; frames < 4096 && at + headerSize <= limit;
          ++frames) {
         const QByteArray fh = readAt(at, headerSize);
@@ -481,9 +761,26 @@ ParsedId3 parseId3(QFile& file, qint64 base = 0) {
                 if (!body.isEmpty()) {
                     const QString text = decodeId3Text(
                         body.mid(1), quint8(body[0]));
-                    for (const QString& value
-                         : text.split(QChar('\0')))
-                        addDecodedValue(out.fields, fieldIndex, value);
+                    if (fieldIndex == 6) {
+                        const QString value = cleanValue(
+                            text.split(QChar('\0')).first());
+                        QString* slot = &dateFull;
+                        if (id == QStringLiteral("TYER")
+                                || id == QStringLiteral("TYE"))
+                            slot = &dateYear;
+                        else if (id == QStringLiteral("TDAT")
+                                 || id == QStringLiteral("TDA"))
+                            slot = &dateDayMonth;
+                        else if (id == QStringLiteral("TIME")
+                                 || id == QStringLiteral("TIM"))
+                            slot = &dateTime;
+                        if (slot->isEmpty()) *slot = value;
+                    } else {
+                        for (const QString& value
+                             : text.split(QChar('\0')))
+                            addDecodedValue(out.fields, fieldIndex,
+                                            value);
+                    }
                 }
             }
         } else {
@@ -496,11 +793,41 @@ ParsedId3 parseId3(QFile& file, qint64 base = 0) {
         }
         at = bodyAt + frameSize;
     }
+    // Assemble the date: a full TDRC wins; otherwise the year
+    // frame, refined by DDMM / HHMM parts when they parse. A
+    // year frame that does not parse is shown verbatim (and
+    // kept verbatim by a save that leaves it alone).
+    if (!dateFull.isEmpty()) {
+        out.fields.date = dateFull;
+    } else if (!dateYear.isEmpty()) {
+        out.fields.date = dateYear;
+        if (digitsOnly(dateYear, 4, 4)
+                && digitsOnly(dateDayMonth, 4, 4)) {
+            const int day = dateDayMonth.left(2).toInt();
+            const int month = dateDayMonth.mid(2).toInt();
+            const QString candidate = QStringLiteral("%1-%2-%3")
+                .arg(dateYear)
+                .arg(month, 2, 10, QLatin1Char('0'))
+                .arg(day, 2, 10, QLatin1Char('0'));
+            if (parseDate(candidate).valid) {
+                out.fields.date = candidate;
+                if (digitsOnly(dateTime, 4, 4)) {
+                    const int hour = dateTime.left(2).toInt();
+                    const int minute = dateTime.mid(2).toInt();
+                    if (hour <= 23 && minute <= 59)
+                        out.fields.date += QStringLiteral(
+                            "T%1:%2")
+                            .arg(hour, 2, 10, QLatin1Char('0'))
+                            .arg(minute, 2, 10, QLatin1Char('0'));
+                }
+            }
+        }
+    }
     out.ok = true;
     return out;
 }
 
-QByteArray encodeId3Frame(int major, int fieldIndex,
+QByteArray encodeId3Frame(int major, const QString& frameId,
                           const QStringList& values) {
     if (values.isEmpty()) return {};
     QByteArray body;
@@ -516,7 +843,7 @@ QByteArray encodeId3Frame(int major, int fieldIndex,
             body += char(unit >> 8);
         }
     }
-    QByteArray frame = editedFrameId(major, fieldIndex).toLatin1();
+    QByteArray frame = frameId.toLatin1();
     if (major == 2) {
         const quint32 size = quint32(body.size());
         frame += char(size >> 16); frame += char(size >> 8);
@@ -534,14 +861,63 @@ QByteArray encodeId3Frame(int major, int fieldIndex,
 
 QByteArray editedId3Frames(int major, const TagEditor::Fields& f) {
     QByteArray out;
-    out += encodeId3Frame(major, 0,
-        f.title.isEmpty() ? QStringList{} : QStringList{f.title});
-    out += encodeId3Frame(major, 1, f.artists);
-    out += encodeId3Frame(major, 2, f.albumArtists);
-    out += encodeId3Frame(major, 3,
-        f.album.isEmpty() ? QStringList{} : QStringList{f.album});
-    out += encodeId3Frame(major, 4, f.genres);
-    out += encodeId3Frame(major, 5, f.composers);
+    auto frame = [&out, major](int fieldIndex,
+                               const QStringList& values) {
+        out += encodeId3Frame(major, editedFrameId(major, fieldIndex),
+                              values);
+    };
+    frame(0, f.title.isEmpty() ? QStringList{}
+                               : QStringList{f.title});
+    frame(1, f.artists);
+    frame(2, f.albumArtists);
+    frame(3, f.album.isEmpty() ? QStringList{}
+                               : QStringList{f.album});
+    frame(4, f.genres);
+    frame(5, f.composers);
+    // Date: v2.4 one TDRC timestamp; v2.2/v2.3 the year frame
+    // plus DDMM / HHMM parts. A raw unparseable date rides in
+    // the year/TDRC frame verbatim (write() only lets it through
+    // when it is the file's own unchanged value). Seconds or a
+    // timezone on v2.2/v2.3 refuse in write() before this runs.
+    if (!f.date.isEmpty()) {
+        const DateParts date = parseDate(f.date);
+        if (major == 4) {
+            frame(6, {f.date});
+        } else if (!date.valid) {
+            out += encodeId3Frame(
+                major,
+                major == 2 ? QStringLiteral("TYE")
+                           : QStringLiteral("TYER"),
+                {f.date});
+        } else {
+            out += encodeId3Frame(
+                major,
+                major == 2 ? QStringLiteral("TYE")
+                           : QStringLiteral("TYER"),
+                {QStringLiteral("%1").arg(date.year, 4, 10,
+                                           QLatin1Char('0'))});
+            if (date.day > 0)
+                out += encodeId3Frame(
+                    major,
+                    major == 2 ? QStringLiteral("TDA")
+                               : QStringLiteral("TDAT"),
+                    {QStringLiteral("%1%2")
+                         .arg(date.day, 2, 10, QLatin1Char('0'))
+                         .arg(date.month, 2, 10,
+                              QLatin1Char('0'))});
+            if (date.hour >= 0)
+                out += encodeId3Frame(
+                    major,
+                    major == 2 ? QStringLiteral("TIM")
+                               : QStringLiteral("TIME"),
+                    {QStringLiteral("%1%2")
+                         .arg(date.hour, 2, 10, QLatin1Char('0'))
+                         .arg(date.minute, 2, 10,
+                              QLatin1Char('0'))});
+        }
+    }
+    frame(7, f.track.isEmpty() ? QStringList{}
+                               : QStringList{f.track});
     return out;
 }
 
@@ -572,6 +948,11 @@ int vorbisFieldIndex(const QString& keyUpper) {
     if (keyUpper == QStringLiteral("ALBUM")) return 3;
     if (keyUpper == QStringLiteral("GENRE")) return 4;
     if (keyUpper == QStringLiteral("COMPOSER")) return 5;
+    if (keyUpper == QStringLiteral("DATE")) return 6;
+    if (keyUpper == QStringLiteral("TRACKNUMBER")) return 7;
+    if (keyUpper == QStringLiteral("TRACKTOTAL")
+            || keyUpper == QStringLiteral("TOTALTRACKS"))
+        return 8; // folded into the track total, never rewritten
     return -1;
 }
 
@@ -650,6 +1031,10 @@ QByteArray buildCommentBody(const QByteArray& vendor,
                                    : QStringList{f.album});
     add("GENRE", f.genres);
     add("COMPOSER", f.composers);
+    add("DATE", f.date.isEmpty() ? QStringList{}
+                                 : QStringList{f.date});
+    add("TRACKNUMBER", f.track.isEmpty() ? QStringList{}
+                                         : QStringList{f.track});
     QByteArray body;
     appendLe32(body, quint32(vendor.size()));
     body += vendor;
@@ -1143,6 +1528,7 @@ ParsedWav parseWav(QFile& file) {
         const QByteArray body = file.read(
             qMin<qint64>(chunk.size - 4, kMaxTagBytes));
         qint64 sub = 0;
+        bool seenItrk = false;
         while (sub + 8 <= body.size()) {
             const QByteArray code = body.mid(int(sub), 4);
             const qint64 size = le32(body, int(sub) + 4);
@@ -1158,6 +1544,18 @@ ParsedWav parseWav(QFile& file) {
             else if (code == "IPRD"
                      && out.infoFields.album.isEmpty())
                 out.infoFields.album = value;
+            else if (code == "ICRD"
+                     && out.infoFields.date.isEmpty())
+                out.infoFields.date = value;
+            else if (code == "ITRK" && !seenItrk) {
+                seenItrk = true;
+                out.infoFields.track = value;
+            }
+            else if (code == "IPRT"
+                     && out.infoFields.track.isEmpty())
+                // ffmpeg writes the track as IPRT ("part");
+                // ITRK wins when both are present.
+                out.infoFields.track = value;
             sub += 8 + size + (size & 1);
         }
     }
@@ -1202,8 +1600,10 @@ QByteArray buildId3Tag(QFile& file, const ParsedId3& parsed,
     out += QByteArray(int(paddedSize - bodySize), '\0');
     return out;
 }
-// LIST INFO body with INAM/IART/IPRD synced to the fields
-// (other INFO entries preserved byte-for-byte).
+// LIST INFO body with INAM/IART/IPRD/ICRD/ITRK synced to the
+// fields (other INFO entries preserved byte-for-byte). ICRD
+// carries the date part only -- INFO has no time grammar --
+// the id3 chunk keeps any time; ITRK carries "n/total".
 QByteArray syncedInfoBody(QFile& file, const WavChunk& chunk,
                           const TagEditor::Fields& fields) {
     QByteArray out = QByteArrayLiteral("INFO");
@@ -1215,7 +1615,9 @@ QByteArray syncedInfoBody(QFile& file, const WavChunk& chunk,
         const QByteArray code = body.mid(int(sub), 4);
         const qint64 size = le32(body, int(sub) + 4);
         if (sub + 8 + size > body.size()) break;
-        if (code != "INAM" && code != "IART" && code != "IPRD")
+        if (code != "INAM" && code != "IART" && code != "IPRD"
+                && code != "ICRD" && code != "ITRK"
+                && code != "IPRT") // IPRT syncs into ITRK
             out += body.mid(int(sub),
                             int(8 + size + (size & 1)));
         sub += 8 + size + (size & 1);
@@ -1232,15 +1634,20 @@ QByteArray syncedInfoBody(QFile& file, const WavChunk& chunk,
     addInfo("INAM", fields.title);
     addInfo("IART", fields.artists.join(QStringLiteral("; ")));
     addInfo("IPRD", fields.album);
+    const DateParts date = parseDate(fields.date);
+    addInfo("ICRD", date.valid ? fields.date.left(10)
+                                : fields.date);
+    addInfo("ITRK", fields.track);
     return out;
 }
 
 // ---- MP4/M4A (iTunes atoms) ------------------------------------
 // Tags live in moov/udta/meta/ilst (meta directly under moov in
-// some files): each item (©nam/©ART/aART/©alb/©gen/©wrt, plus
-// the gnre genre index) carries "data" children (type flags +
-// locale + value). Editing rebuilds only the ilst items it owns
-// -- every other item (covr, ©lyr, trkn, ©day, ---- custom, ...),
+// some files): each item (©nam/©ART/aART/©alb/©gen/©wrt/©day,
+// the binary trkn, plus the gnre genre index) carries "data"
+// children (type flags + locale + value). Editing rebuilds
+// only the ilst items it owns
+// -- every other item (covr, ©lyr, disk, ---- custom, ...),
 // every other meta/udta/moov child and every other top-level
 // box (ftyp, free, mdat, ...) is copied byte-for-byte, and a
 // missing udta/meta/ilst chain is created (meta with an mdir
@@ -1342,15 +1749,17 @@ QByteArray mp4Box(const QByteArray& type, const QByteArray& body) {
 
 QByteArray mp4EditedType(int fieldIndex) {
     // fieldIndex: 0 title, 1 artist, 2 album artist, 3 album,
-    // 4 genre, 5 composer (same order as the ID3/Vorbis maps).
+    // 4 genre, 5 composer, 6 date, 7 track (same order as the
+    // ID3/Vorbis maps; track's data atom is binary, not text).
     static const QByteArray types[] = {
         QByteArray("\xA9nam", 4), QByteArray("\xA9" "ART", 4),
         QByteArrayLiteral("aART"), QByteArray("\xA9" "alb", 4),
-        QByteArray("\xA9gen", 4), QByteArray("\xA9wrt", 4)};
+        QByteArray("\xA9gen", 4), QByteArray("\xA9wrt", 4),
+        QByteArray("\xA9" "day", 4), QByteArrayLiteral("trkn")};
     return types[fieldIndex];
 }
 int mp4EditedFieldIndex(const QByteArray& type) {
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 8; ++i)
         if (type == mp4EditedType(i)) return i;
     return -1;
 }
@@ -1704,7 +2113,30 @@ ParsedMp4 parseMp4(QFile& file) {
             const QByteArray value = out.moov.mid(
                 int(child.bodyAt()) + 8,
                 int(child.bodySize()) - 8);
-            if (isGnre) {
+            if (fieldIndex == 7) {
+                // trkn data: reserved u16, track u16, total
+                // u16, reserved u16 (total/reserved may be
+                // absent in short atoms). Too short to hold a
+                // track number is corrupt: replacing it would
+                // drop bytes the sheet cannot show.
+                if (value.size() < 4)
+                    return refuse(QStringLiteral(
+                        "One of that MP4 file's tag atoms is "
+                        "corrupt, so it will not be rewritten."));
+                const int number = (quint8(value[2]) << 8)
+                                 | quint8(value[3]);
+                const int total = value.size() >= 6
+                    ? (quint8(value[4]) << 8) | quint8(value[5])
+                    : 0;
+                if (out.fields.track.isEmpty()
+                        && (number > 0 || total > 0)) {
+                    out.fields.track = number > 0
+                        ? QString::number(number) : QString();
+                    if (total > 0)
+                        out.fields.track += QLatin1Char('/')
+                            + QString::number(total);
+                }
+            } else if (isGnre) {
                 if (value.size() >= 2) {
                     const int id = ((quint8(value[0]) << 8)
                                     | quint8(value[1])) - 1;
@@ -1749,17 +2181,20 @@ QByteArray buildMp4Moov(const ParsedMp4& parsed, qint64 fileSize,
         }
         return out;
     };
-    const QStringList fieldValues[6] = {
+    const QStringList fieldValues[8] = {
         fields.title.isEmpty() ? QStringList{}
                                : QStringList{fields.title},
         fields.artists, fields.albumArtists,
         fields.album.isEmpty() ? QStringList{}
                                : QStringList{fields.album},
-        fields.genres, fields.composers};
+        fields.genres, fields.composers,
+        fields.date.isEmpty() ? QStringList{}
+                              : QStringList{fields.date},
+        {}}; // track is binary, built in editedItem below
     // Non-data children of each edited item's first occurrence
     // survive beside the new data atoms.
-    QByteArray nonData[6];
-    bool seen[6] = {};
+    QByteArray nonData[8];
+    bool seen[8] = {};
     auto memHead = [&moov](qint64 at, qint64 count) {
         return moov.mid(int(at), int(count));
     };
@@ -1776,13 +2211,32 @@ QByteArray buildMp4Moov(const ParsedMp4& parsed, qint64 fileSize,
             if (child.type != "data") nonData[fieldIndex] += raw(child);
     }
     auto editedItem = [&](int fieldIndex) {
-        const QByteArray body = nonData[fieldIndex]
-            + dataAtoms(fieldValues[fieldIndex]);
+        QByteArray atoms;
+        if (fieldIndex == 7) {
+            const TrackParts track = parseTrack(fields.track);
+            if (track.valid) {
+                QByteArray value(8, '\0');
+                value[2] = char(track.number >> 8);
+                value[3] = char(track.number);
+                value[4] = char(track.total >> 8);
+                value[5] = char(track.total);
+                QByteArray body;
+                appendBe32(body, 0); // type flags: implicit
+                appendBe32(body, 0); // locale
+                body += value;
+                atoms = mp4Box(QByteArrayLiteral("data"), body);
+            }
+            // A raw track cannot exist here (trkn is binary);
+            // write() refuses an invalid newly entered one.
+        } else {
+            atoms = dataAtoms(fieldValues[fieldIndex]);
+        }
+        const QByteArray body = nonData[fieldIndex] + atoms;
         if (body.isEmpty()) return QByteArray(); // cleared: gone
         return mp4Box(mp4EditedType(fieldIndex), body);
     };
     QByteArray ilstBody;
-    bool emitted[6] = {};
+    bool emitted[8] = {};
     for (const Mp4Box& item : parsed.ilstItems) {
         if (item.type == "gnre") continue; // synced into ©gen
         const int fieldIndex = mp4EditedFieldIndex(item.type);
@@ -1793,7 +2247,7 @@ QByteArray buildMp4Moov(const ParsedMp4& parsed, qint64 fileSize,
             ilstBody += editedItem(fieldIndex);
         } // duplicate edited items collapse into the first
     }
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 8; ++i)
         if (!emitted[i]) ilstBody += editedItem(i);
     const QByteArray ilst = mp4Box(QByteArrayLiteral("ilst"),
                                    ilstBody);
@@ -2048,6 +2502,10 @@ Fields normalize(const Fields& fields) {
         genres += TrackTags::parseGenreValue(cleanValue(genre));
     out.genres = cleanList(genres);
     out.composers = cleanList(fields.composers);
+    // Canonical when they parse; a file's own unparseable
+    // date/track stays verbatim (see validateFields).
+    out.date = canonicalDate(fields.date);
+    out.track = canonicalTrack(fields.track);
     return out;
 }
 
@@ -2123,6 +2581,10 @@ Info inspect(const QString& path) {
             info.fields.artists = parsed.infoFields.artists;
         if (info.fields.album.isEmpty())
             info.fields.album = parsed.infoFields.album;
+        if (info.fields.date.isEmpty())
+            info.fields.date = parsed.infoFields.date;
+        if (info.fields.track.isEmpty())
+            info.fields.track = parsed.infoFields.track;
         info.fields = normalize(info.fields);
         return info;
     }
@@ -2142,8 +2604,6 @@ Result write(const QString& path, const Fields& rawFields,
              qint64 expectedSize, qint64 expectedMtimeMs) {
     Result result;
     const Fields fields = normalize(rawFields);
-    const QString invalid = validateFields(fields);
-    if (!invalid.isEmpty()) { result.error = invalid; return result; }
 
     QString error;
     const QString target = targetPath(path, error);
@@ -2171,6 +2631,32 @@ Result write(const QString& path, const Fields& rawFields,
         result.error = reason;
         return result;
     }
+    // Validate against the file's current values: an unchanged
+    // unparseable date/track already in the file is kept
+    // verbatim; a newly entered invalid one refuses here,
+    // before anything is written.
+    const Info existing = inspect(target);
+    if (!existing.supported) {
+        result.error = existing.reason;
+        return result;
+    }
+    const QString invalid = validateFields(fields, existing.fields);
+    if (!invalid.isEmpty()) { result.error = invalid; return result; }
+    // ID3v2.2/v2.3 date frames hold a year, a day/month and an
+    // hour/minute -- no seconds, no timezone. Refuse a date
+    // they cannot hold rather than truncating it silently.
+    auto datePrecisionError = [&fields](int major) -> QString {
+        if (major >= 4) return {};
+        const DateParts date = parseDate(fields.date);
+        if (date.valid && (date.second >= 0 || !date.zone.isEmpty()))
+            return QStringLiteral(
+                "This file's ID3v2.%1 tag stores a date only to "
+                "the minute, with no timezone, so \u201c%2\u201d "
+                "cannot be written without losing part of it. "
+                "Drop the seconds/timezone, or clear the date.")
+                .arg(major).arg(fields.date);
+        return {};
+    };
 
     QSaveFile out(target);
     if (!out.open(QIODevice::WriteOnly)) {
@@ -2402,6 +2888,8 @@ Result write(const QString& path, const Fields& rawFields,
             id3.ok = true;
             id3.major = 4;
         }
+        const QString precision = datePrecisionError(id3.major);
+        if (!precision.isEmpty()) return fail(precision);
         const QByteArray tag = buildId3Tag(file, id3, fields);
         // Assemble the chunk list: id3 chunk replaced (or
         // inserted before data), LIST INFO synced, everything
@@ -2496,6 +2984,8 @@ Result write(const QString& path, const Fields& rawFields,
             parsed.major = 4;
             parsed.audioStart = 0;
         }
+        const QString precision = datePrecisionError(parsed.major);
+        if (!precision.isEmpty()) return fail(precision);
         const Id3v1 v1 = readId3v1(file);
         const QByteArray edited = editedId3Frames(parsed.major,
                                                   fields);

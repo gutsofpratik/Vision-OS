@@ -222,6 +222,28 @@ int main(int argc, char** argv) {
           "trim of a missing file refused with a reason");
     backend.cancelTrim(); // idle cancel is a no-op
     check(!backend.trimActive(), "cancel while idle is a no-op");
+    // Effect export refusals invent nothing either: no effect
+    // chosen and a missing file refuse in status, no export.
+    check(!backend.exportActive()
+              && backend.exportKind().isEmpty(),
+          "idle: no ffmpeg export running");
+    backend.exportVideoEffect(
+        QStringLiteral("/nonexistent/clip.mp4"), QString(), 5000);
+    check(!backend.exportActive()
+              && backend.status().contains(
+                     QStringLiteral("Choose Mono")),
+          "effect export with no effect refused with a reason");
+    backend.exportVideoEffect(
+        QStringLiteral("/nonexistent/clip.mp4"),
+        QStringLiteral("mono"), 5000);
+    check(!backend.exportActive()
+              && !backend.effectExportActive()
+              && backend.status().contains(
+                     QStringLiteral("not a video")),
+          "effect export of a missing file refused");
+    backend.cancelExport(); // idle cancel is a no-op
+    check(!backend.exportActive(),
+          "cancelExport while idle is a no-op");
     const QVariantList ts =
         backend.trimWithStart(0, 5000, 6000, 10000);
     const QVariantList te =

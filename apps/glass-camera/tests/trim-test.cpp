@@ -13,6 +13,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <cstdio>
@@ -27,6 +28,13 @@ static void check(bool ok, const char* what) {
 static int run(const QString& program, const QStringList& args,
                QString* out = nullptr) {
     QProcess p;
+    // The sandbox test binary may run against a sysroot Qt
+    // (LD_LIBRARY_PATH); a host ffmpeg must not inherit it.
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    env.remove(QStringLiteral("LD_LIBRARY_PATH"));
+    env.remove(QStringLiteral("QT_PLUGIN_PATH"));
+    p.setProcessEnvironment(env);
     p.start(program, args);
     if (!p.waitForFinished(120000)) { p.kill(); return -1; }
     if (out) *out = QString::fromUtf8(p.readAllStandardOutput());

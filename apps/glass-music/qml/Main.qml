@@ -23,7 +23,8 @@ import GlassMusic
 // backend reads at scan time (ID3/FLAC/Ogg/Opus/MP4/WAV);
 // untagged tracks stay out of those views and the empty state says where tags come from.
 // Tags are editable (right-click a track, Edit Tags): the sheet
-// shows the file's embedded values -- never the filename/folder
+// shows the file's embedded values (date and track included)
+// -- never the filename/folder
 // fallback -- and saving rewrites ID3v2 / FLAC / Ogg Vorbis+Opus
 // comments, WAV id3 chunks and MP4/M4A atoms atomically in the
 // backend, preserving everything not edited; a file that
@@ -2594,12 +2595,13 @@ GlassWindow {
         property string original: ""
         title: qsTr("Edit Tags")
         sheetWidth: 540
-        sheetHeight: 520
+        sheetHeight: 620
         function snapshot() {
             return tagTitle.text + "\u0001" + tagArtist.text
                    + "\u0001" + tagAlbumArtist.text + "\u0001"
                    + tagAlbum.text + "\u0001" + tagGenre.text
-                   + "\u0001" + tagComposer.text
+                   + "\u0001" + tagComposer.text + "\u0001"
+                   + tagDate.text + "\u0001" + tagTrack.text
         }
         function openFor(trackPath) {
             var info = Music.tagEditInfo(trackPath)
@@ -2617,6 +2619,8 @@ GlassWindow {
             tagAlbum.text = info.album
             tagGenre.text = info.genre
             tagComposer.text = info.composer
+            tagDate.text = info.date
+            tagTrack.text = info.track
             tagSheet.original = tagSheet.snapshot()
             tagSheet.open()
             tagFieldFocus.restart()
@@ -2625,8 +2629,8 @@ GlassWindow {
             var err = Music.saveTags(
                 tagSheet.path, tagTitle.text, tagArtist.text,
                 tagAlbumArtist.text, tagAlbum.text, tagGenre.text,
-                tagComposer.text, tagSheet.fileSize,
-                tagSheet.fileMtimeMs)
+                tagComposer.text, tagDate.text, tagTrack.text,
+                tagSheet.fileSize, tagSheet.fileMtimeMs)
             if (err.length > 0) tagSheet.error = err
             else tagSheet.close()
         }
@@ -2677,9 +2681,19 @@ GlassWindow {
                           fieldEnabled: tagSheet.supported
                           onAccepted: if (tagSaveBtn.enabled)
                                           tagSheet.save() }
+            TagFieldRow { id: tagDate; label: qsTr("Date")
+                          placeholder: qsTr("YYYY-MM-DD")
+                          fieldEnabled: tagSheet.supported
+                          onAccepted: if (tagSaveBtn.enabled)
+                                          tagSheet.save() }
+            TagFieldRow { id: tagTrack; label: qsTr("Track")
+                          placeholder: qsTr("e.g. 3/12")
+                          fieldEnabled: tagSheet.supported
+                          onAccepted: if (tagSaveBtn.enabled)
+                                          tagSheet.save() }
             Text { width: parent.width; wrapMode: Text.Wrap
                    visible: tagSheet.supported
-                   text: qsTr("Separate multiple artists, genres or composers with ; \u2014 clearing a field removes that tag from the file. Everything else in the file (cover art, lyrics, dates) is kept.")
+                   text: qsTr("Separate multiple artists, genres or composers with ; \u2014 clearing a field removes that tag from the file. Date is YYYY, YYYY-MM or YYYY-MM-DD; Track is a number, or 3/12 for track 3 of 12. Everything else in the file (cover art, lyrics) is kept.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35 }
             Text { width: parent.width; wrapMode: Text.Wrap
@@ -2741,7 +2755,7 @@ GlassWindow {
         property bool saved: false
         title: qsTr("Edit Tags for %1 Tracks").arg(batchSheet.paths.length)
         sheetWidth: 560
-        sheetHeight: 600
+        sheetHeight: 700
         function openFor(trackPaths) {
             var info = Music.batchTagInfo(trackPaths)
             batchSheet.paths = trackPaths
@@ -2766,6 +2780,10 @@ GlassWindow {
             batchGenre.mixed = info.mixedGenre
             batchComposer.text = info.composer
             batchComposer.mixed = info.mixedComposer
+            batchDate.text = info.date
+            batchDate.mixed = info.mixedDate
+            batchTrack.text = info.track
+            batchTrack.mixed = info.mixedTrack
             // Nothing applies until ticked: opening the sheet
             // and saving can never rewrite a library by
             // accident.
@@ -2775,12 +2793,15 @@ GlassWindow {
             batchAlbum.apply = false
             batchGenre.apply = false
             batchComposer.apply = false
+            batchDate.apply = false
+            batchTrack.apply = false
             batchSheet.open()
         }
         function anyApply() {
             return batchTitle.apply || batchArtist.apply
                 || batchAlbumArtist.apply || batchAlbum.apply
                 || batchGenre.apply || batchComposer.apply
+                || batchDate.apply || batchTrack.apply
         }
         function save() {
             var patch = {}
@@ -2792,6 +2813,8 @@ GlassWindow {
             if (batchGenre.apply) patch.genre = batchGenre.text
             if (batchComposer.apply)
                 patch.composer = batchComposer.text
+            if (batchDate.apply) patch.date = batchDate.text
+            if (batchTrack.apply) patch.track = batchTrack.text
             var report = Music.saveBatchTags(batchSheet.paths, patch)
             var lines = [report.summary]
             for (var i = 0; i < report.entries.length; i++) {
@@ -2817,8 +2840,10 @@ GlassWindow {
             BatchFieldRow { id: batchGenre; label: qsTr("Genre") }
             BatchFieldRow { id: batchComposer
                             label: qsTr("Composer") }
+            BatchFieldRow { id: batchDate; label: qsTr("Date") }
+            BatchFieldRow { id: batchTrack; label: qsTr("Track") }
             Text { width: parent.width; wrapMode: Text.Wrap
-                   text: qsTr("Tick Apply on the fields to write to every selected track; unticked fields keep each file's own values. Clearing a ticked field removes that tag everywhere. Separate multiple artists, genres or composers with ;")
+                   text: qsTr("Tick Apply on the fields to write to every selected track; unticked fields keep each file's own values. Clearing a ticked field removes that tag everywhere. Separate multiple artists, genres or composers with ; Date is YYYY-MM-DD, Track is 3 or 3/12.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35 }
             Item { width: parent.width

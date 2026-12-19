@@ -465,3 +465,38 @@ initial tile), theme switch mid-session for cached mimes;
 identification covers the signatures above only — an
 extensionless office document (a zip inside) reads Archive,
 and a misnamed known-extension file still lists by its name.
+
+Open With app icons + theme-switch invalidation (Dec 19, 2026,
+app-depth chunk): the chooser's drawn initial tile is now only
+the fallback. Each app row resolves real artwork
+(`FilesModel::iconUrlForApp`, candidates pure in
+`src/mimeicon.*`): an absolute-path Icon that exists is used
+as-is (stat-checked on every chooser open, never cached), else
+the first theme name the installed theme actually has — the
+Icon key as written, lowercased, extension stripped, spaces
+folded, then the desktop-id stem (reverse-DNS names themes
+ship, case preserved) and its lowercase, then
+application-x-executable. No artwork (or a failed load) keeps
+the initial tile, never a broken image. Theme switching
+mid-session now invalidates cleanly for app and mime icons
+alike: resolution caches were already keyed by theme name,
+and icon URLs are theme-stamped
+(`image://mimeicon/<theme>/<name>`, provider renders from the
+current theme), so QML's pixmap cache cannot serve the old
+theme's artwork under the same name; rows already on screen
+pick the new artwork up on their next reload, the chooser on
+its next open (there is no theme-changed signal to repaint
+visible rows in place). Harnesses:
+tests/run-mimeicon-test.sh ALL PASS (21 checks, incl. two
+fixture themes proving same-name re-render after a switch and
+uppercase reverse-DNS provider ids) and
+tests/run-openwith-icon-model-test.sh (11 checks, fixture
+desktop entries + themes end to end: theme name, absolute
+path, missing path -> generic, no Icon -> id stem, switch
+re-resolves app + cached mime icon on one model instance,
+empty theme -> drawn fallback). Verified against archroot
+Qt 6.12.1 via its loader (host Qt absent after a VM reboot
+mid-chunk); qmllint on Main.qml shows no syntax errors and no
+warnings on the new lines (unresolved-module class
+pre-existing). Still missing: sharing, grouped-grid
+virtualisation.

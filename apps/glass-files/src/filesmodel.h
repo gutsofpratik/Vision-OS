@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include "contentsniff.h"
+namespace OpenWith { struct App; }
 // Real directory listing (nothing seeded): folders first then name.
 // Views: list / columns (Miller) / gallery, persisted. Tags are real
 // and travel with the file: stored in the `user.glass.tags` extended
@@ -102,7 +103,8 @@ public:
     Q_INVOKABLE QString infoFor(int row) const; // Get Info text, real stat only
     Q_INVOKABLE QString fileUrl(const QString& path) const;
     // Icon-theme mimetype artwork (src/mimeicon.*): an
-    // image://mimeicon/<name> URL when the installed theme has
+    // image://mimeicon/<theme>/<name> URL when the installed
+    // theme has
     // artwork for this name's mime type, "" when it does not —
     // QML then keeps the drawn FileIcon. Extension based, except
     // that a name saying nothing ("File" / "<EXT> File" Kind) is
@@ -380,6 +382,22 @@ private:
     ContentSniff::Sniffed sniffedFor(const QFileInfo& fi) const;
     QString iconUrlForEntry(const QFileInfo& fi) const;
     QString iconUrlForMime(const QString& mime, bool isDir) const;
+    // Open With chooser rows: the app map QML consumes,
+    // including iconUrl — real artwork for the app (an
+    // absolute-path Icon that exists as a file URL, else the
+    // first MimeIcon::appCandidates name the theme has),
+    // "" when the theme has nothing and QML draws the
+    // initial tile instead.
+    QVariantMap appMap(const OpenWith::App& app) const;
+    QString iconUrlForApp(const OpenWith::App& app) const;
+    // image://mimeicon/<theme>/<name>: the theme segment
+    // makes the URL change when the icon theme switches
+    // mid-session, so QML's pixmap cache cannot keep serving
+    // the old theme's artwork under the same name. Resolution
+    // caches are keyed by theme for the same reason; rows
+    // already on screen pick the new artwork up on their
+    // next reload, the chooser on its next open.
+    static QString themeIconUrl(const QString& name);
     bool isImageEntry(const QFileInfo& fi) const;
     mutable QHash<QString, ContentSniff::Sniffed> m_sniffCache;
     // isDir: folders (and aliases) keep their whole name when
@@ -415,8 +433,11 @@ private:
     QString m_activeSavedSearch;
     bool m_savedSearchTruncated = false;
     bool m_dualPane = false;
-    // iconUrlFor cache: "theme|mime|dir" -> URL ("" = no theme
-    // artwork, drawn icon). Mutable: data() is const.
+    // Icon URL cache: "theme|mime|dir" for files,
+    // "app|theme|icon|id" for chooser apps -> URL ("" = no
+    // theme artwork, drawn icon). Keyed by theme so a
+    // mid-session theme switch re-resolves instead of serving
+    // the old theme's answer. Mutable: data() is const.
     mutable QHash<QString, QString> m_iconUrlCache;
 };
 

@@ -431,6 +431,8 @@ QVariantMap MusicBackend::tagEditInfo(const QString& path) const {
          TagEditor::joinValues(info.fields.genres)},
         {QStringLiteral("composer"),
          TagEditor::joinValues(info.fields.composers)},
+        {QStringLiteral("date"), info.fields.date},
+        {QStringLiteral("track"), info.fields.track},
         {QStringLiteral("size"), info.size},
         {QStringLiteral("mtimeMs"), info.mtimeMs},
         {QStringLiteral("playing"), path == m_currentPath
@@ -460,6 +462,8 @@ QVariantMap MusicBackend::batchTagInfo(
          TagEditor::joinValues(c.fields.genres)},
         {QStringLiteral("composer"),
          TagEditor::joinValues(c.fields.composers)},
+        {QStringLiteral("date"), c.fields.date},
+        {QStringLiteral("track"), c.fields.track},
         {QStringLiteral("mixedTitle"), c.mixedTitle},
         {QStringLiteral("mixedArtist"), c.mixedArtists},
         {QStringLiteral("mixedAlbumArtist"),
@@ -467,6 +471,8 @@ QVariantMap MusicBackend::batchTagInfo(
         {QStringLiteral("mixedAlbum"), c.mixedAlbum},
         {QStringLiteral("mixedGenre"), c.mixedGenres},
         {QStringLiteral("mixedComposer"), c.mixedComposers},
+        {QStringLiteral("mixedDate"), c.mixedDate},
+        {QStringLiteral("mixedTrack"), c.mixedTrack},
     };
 }
 QVariantMap MusicBackend::saveBatchTags(
@@ -505,6 +511,16 @@ QVariantMap MusicBackend::saveBatchTags(
         patch.values.composers = TagEditor::splitValues(
             patchMap.value(QStringLiteral("composer")).toString());
     }
+    if (patchMap.contains(QStringLiteral("date"))) {
+        patch.setDate = true;
+        patch.values.date =
+            patchMap.value(QStringLiteral("date")).toString();
+    }
+    if (patchMap.contains(QStringLiteral("track"))) {
+        patch.setTrack = true;
+        patch.values.track =
+            patchMap.value(QStringLiteral("track")).toString();
+    }
     const QStringList protectedPaths =
         m_currentPath.isEmpty() ? QStringList()
                                 : QStringList{m_currentPath};
@@ -539,6 +555,8 @@ QString MusicBackend::saveTags(const QString& path,
                                const QString& album,
                                const QString& genre,
                                const QString& composer,
+                               const QString& date,
+                               const QString& track,
                                qint64 size, qint64 mtimeMs) {
     if (!m_currentPath.isEmpty() && path == m_currentPath)
         return QStringLiteral(
@@ -551,6 +569,8 @@ QString MusicBackend::saveTags(const QString& path,
     fields.album = album;
     fields.genres = TagEditor::splitValues(genre);
     fields.composers = TagEditor::splitValues(composer);
+    fields.date = date;
+    fields.track = track;
     const TagEditor::Result result =
         TagEditor::write(path, fields, size, mtimeMs);
     if (!result.ok) return result.error;

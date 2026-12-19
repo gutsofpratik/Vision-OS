@@ -38,10 +38,13 @@ struct Patch {
     bool setAlbum = false;
     bool setGenres = false;
     bool setComposers = false;
+    bool setDate = false;
+    bool setTrack = false;
     TagEditor::Fields values;
     bool any() const {
         return setTitle || setArtists || setAlbumArtists
-            || setAlbum || setGenres || setComposers;
+            || setAlbum || setGenres || setComposers
+            || setDate || setTrack;
     }
 };
 
@@ -83,6 +86,8 @@ struct Common {
     bool mixedAlbum = false;
     bool mixedGenres = false;
     bool mixedComposers = false;
+    bool mixedDate = false;
+    bool mixedTrack = false;
 };
 Common common(const QStringList& paths,
               const QStringList& protectedPaths = {});

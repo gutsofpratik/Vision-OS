@@ -498,12 +498,50 @@ static QStringList mimeChain(const QString& mime) {
             if (!chain.contains(parent)) chain.append(parent);
     return chain;
 }
-static QVariantMap appMap(const OpenWith::App& app) {
+QString FilesModel::themeIconUrl(const QString& name) {
+    const QString theme = QIcon::themeName();
+    // "-" when no theme is named (fallback-theme artwork):
+    // still a distinct segment from any real theme, so
+    // naming one later changes the URL like a switch does.
+    const QString segment = theme.isEmpty()
+        ? QStringLiteral("-")
+        : QString::fromLatin1(QUrl::toPercentEncoding(theme));
+    return QStringLiteral("image://mimeicon/") + segment
+        + QLatin1Char('/') + name;
+}
+QString FilesModel::iconUrlForApp(const OpenWith::App& app) const {
+    // An absolute-path Icon that exists is the artwork,
+    // whatever the theme holds. Checked fresh on every
+    // chooser open (one stat per app), never cached, so an
+    // icon file installed mid-session shows up at once; a
+    // missing file falls through to the theme candidates
+    // (its basename stem among them).
+    if (app.icon.startsWith(QLatin1Char('/'))
+        && QFileInfo(app.icon).isFile())
+        return QUrl::fromLocalFile(app.icon).toString();
+    const QString key = QStringLiteral("app|")
+        + QIcon::themeName() + QLatin1Char('|') + app.icon
+        + QLatin1Char('|') + app.id;
+    const auto cached = m_iconUrlCache.constFind(key);
+    if (cached != m_iconUrlCache.constEnd()) return cached.value();
+    QString url;
+    for (const QString& candidate :
+         MimeIcon::appCandidates(app.icon, app.id)) {
+        if (QIcon::hasThemeIcon(candidate)) {
+            url = themeIconUrl(candidate);
+            break;
+        }
+    }
+    m_iconUrlCache.insert(key, url);
+    return url;
+}
+QVariantMap FilesModel::appMap(const OpenWith::App& app) const {
     QVariantMap m;
     m[QStringLiteral("id")] = app.id;
     m[QStringLiteral("name")] = app.name;
     m[QStringLiteral("comment")] = app.comment;
     m[QStringLiteral("icon")] = app.icon;
+    m[QStringLiteral("iconUrl")] = iconUrlForApp(app);
     m[QStringLiteral("terminal")] = app.terminal;
     m[QStringLiteral("isDefault")] = app.isDefault;
     return m;
@@ -977,7 +1015,7 @@ QString FilesModel::iconUrlForMime(const QString& mime,
     QString url;
     for (const QString& candidate : MimeIcon::candidates(mime, isDir)) {
         if (QIcon::hasThemeIcon(candidate)) {
-            url = QStringLiteral("image://mimeicon/") + candidate;
+            url = themeIconUrl(candidate);
             break;
         }
     }

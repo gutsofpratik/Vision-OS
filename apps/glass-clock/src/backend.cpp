@@ -219,6 +219,36 @@ QVariantList ClockBackend::zoneDetails() const {
             out << WorldClock::row(id, utcNow, localNow, true);
     return out;
 }
+QVariantMap ClockBackend::meetingTimes(const QString& date,
+                                       const QString& time,
+                                       const QString& sourceZoneId) const {
+    auto refuse = [](const QString& error) {
+        return QVariantMap{{QStringLiteral("ok"), false},
+                           {QStringLiteral("error"), error},
+                           {QStringLiteral("note"), QString()},
+                           {QStringLiteral("rows"), QVariantList()}};
+    };
+    // Strict shapes only: QDate/QTime parsing alone would accept
+    // "2026-2-3" or "7:5", which then converts a time other
+    // than the one on screen.
+    const QDate d = QDate::fromString(date, QStringLiteral("yyyy-MM-dd"));
+    if (!d.isValid()
+            || d.toString(QStringLiteral("yyyy-MM-dd")) != date)
+        return refuse(QStringLiteral(
+            "Enter the date as YYYY-MM-DD."));
+    const QTime t = QTime::fromString(time, QStringLiteral("HH:mm"));
+    if (!t.isValid() || t.toString(QStringLiteral("HH:mm")) != time)
+        return refuse(QStringLiteral(
+            "Enter the time as HH:mm (24-hour)."));
+    const QString local = localZoneName();
+    if (sourceZoneId != local && !m_zones.contains(sourceZoneId))
+        return refuse(QStringLiteral(
+            "Pick your city or a saved city as the meeting-time "
+            "source."));
+    QStringList ids{local};
+    ids += m_zones; // meetingTimes dedupes (local may be saved)
+    return WorldClock::meetingTimes(ids, sourceZoneId, d, t);
+}
 QVariantList ClockBackend::searchZones(const QString& query) const {
     const QString q = query.trimmed().toLower();
     if (q.size() < 2) return {};

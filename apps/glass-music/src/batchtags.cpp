@@ -16,6 +16,8 @@ TagEditor::Fields merged(const TagEditor::Fields& current,
     if (patch.setAlbum) out.album = patch.values.album;
     if (patch.setGenres) out.genres = patch.values.genres;
     if (patch.setComposers) out.composers = patch.values.composers;
+    if (patch.setDate) out.date = patch.values.date;
+    if (patch.setTrack) out.track = patch.values.track;
     return TagEditor::normalize(out);
 }
 
@@ -70,6 +72,8 @@ Common common(const QStringList& paths,
         if (f.genres != out.fields.genres) out.mixedGenres = true;
         if (f.composers != out.fields.composers)
             out.mixedComposers = true;
+        if (f.date != out.fields.date) out.mixedDate = true;
+        if (f.track != out.fields.track) out.mixedTrack = true;
     }
     // A mixed field prefills empty: the sheet must never show
     // one track's value as if it were everyone's.
@@ -79,6 +83,8 @@ Common common(const QStringList& paths,
     if (out.mixedAlbum) out.fields.album.clear();
     if (out.mixedGenres) out.fields.genres.clear();
     if (out.mixedComposers) out.fields.composers.clear();
+    if (out.mixedDate) out.fields.date.clear();
+    if (out.mixedTrack) out.fields.track.clear();
     return out;
 }
 

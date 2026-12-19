@@ -122,6 +122,16 @@ public:
     Q_INVOKABLE void extractEntry(const QString& path,
                                   const QString& entryName,
                                   bool intoNewFolder);
+    // Extract several listed entries at once (folder entries bring
+    // their subtrees; overlapping selections write each entry
+    // once). Same scoped probe/conflict/password path as
+    // extractEntry: an unsafe selected entry refuses the whole
+    // selection naming it, an unsafe unselected sibling neither
+    // blocks nor is written, and the password retry remembers
+    // the full selection.
+    Q_INVOKABLE void extractEntries(const QString& path,
+                                    const QStringList& entryNames,
+                                    bool intoNewFolder);
     // replace=true overwrites the conflicting items; false keeps the
     // existing items and extracts everything else (unzip -n /
     // tar --skip-old-files / 7z -aos).
@@ -187,13 +197,13 @@ private:
     QStringList conflictsIn(const QVariantList& rows,
                             const QString& dest) const;
     void extractImpl(const QString& path, bool intoNewFolder,
-                     const QString& onlyEntry);
+                     const QStringList& selection);
     void startExtract(const QString& full, const QString& dest,
                       bool intoNewFolder, int entryCount,
                       bool skipExisting, int conflictCount,
                       const QStringList& entryNames,
                       const QStringList& skipNames,
-                      const QString& onlyEntry = QString(),
+                      const QStringList& selection = QStringList(),
                       const QStringList& memberNames = QStringList());
     // Remove setuid/setgid and world-writable from the
     // just-extracted entries (m_jobExtractNames under
@@ -227,7 +237,7 @@ private:
     // Pause for a password (wrong=true after a failed attempt).
     void askPassword(PwAction action, const QString& path,
                      bool intoNewFolder, bool wrong,
-                     const QString& onlyEntry = QString());
+                     const QStringList& selection = QStringList());
     void clearPasswordPause();
     // True when tool output shows a password was needed/wrong.
     static bool passwordFailure(const QString& output);
@@ -264,11 +274,11 @@ private:
     // the exact action (extract keeps its new-folder choice).
     QString m_jobArchivePath;
     bool m_jobIntoNewFolder = false, m_jobHadPassword = false;
-    // Single-entry extract selection, carried across the probe,
+    // Selected-entry extract selection, carried across the probe,
     // the conflict pause, the password pause and the job itself
     // so a retry never widens into a whole-archive extract.
-    QString m_probeOnlyEntry, m_pendingOnlyEntry;
-    QString m_pwOnlyEntry, m_jobOnlyEntry;
+    QStringList m_probeSelection, m_pendingSelection;
+    QStringList m_pwSelection, m_jobSelection;
     // Running extract's destination + written entry names, for
     // the special/world-writable strip when the job ends.
     QString m_jobExtractDest;

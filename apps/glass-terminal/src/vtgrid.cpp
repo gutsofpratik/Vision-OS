@@ -167,6 +167,69 @@ static bool isLetter(uint cp) {
         || cat == QChar::Letter_Other;
 }
 
+// Kitty Unicode placeholders: U+10EEEE plus up to three
+// combining diacritics from kitty's row/column table (297
+// entries, index = the value encoded: tile row, tile column,
+// image-id most-significant byte). The table is part of the
+// protocol — applications encode with exactly these code
+// points, in this order — so it is reproduced verbatim.
+static constexpr uint kPlaceholderCp = 0x10eeee;
+static const uint kDiacritics[] = {
+    0x0305, 0x030d, 0x030e, 0x0310, 0x0312, 0x033d, 0x033e, 0x033f, // 0
+    0x0346, 0x034a, 0x034b, 0x034c, 0x0350, 0x0351, 0x0352, 0x0357, // 8
+    0x035b, 0x0363, 0x0364, 0x0365, 0x0366, 0x0367, 0x0368, 0x0369, // 16
+    0x036a, 0x036b, 0x036c, 0x036d, 0x036e, 0x036f, 0x0483, 0x0484, // 24
+    0x0485, 0x0486, 0x0487, 0x0592, 0x0593, 0x0594, 0x0595, 0x0597, // 32
+    0x0598, 0x0599, 0x059c, 0x059d, 0x059e, 0x059f, 0x05a0, 0x05a1, // 40
+    0x05a8, 0x05a9, 0x05ab, 0x05ac, 0x05af, 0x05c4, 0x0610, 0x0611, // 48
+    0x0612, 0x0613, 0x0614, 0x0615, 0x0616, 0x0617, 0x0657, 0x0658, // 56
+    0x0659, 0x065a, 0x065b, 0x065d, 0x065e, 0x06d6, 0x06d7, 0x06d8, // 64
+    0x06d9, 0x06da, 0x06db, 0x06dc, 0x06df, 0x06e0, 0x06e1, 0x06e2, // 72
+    0x06e4, 0x06e7, 0x06e8, 0x06eb, 0x06ec, 0x0730, 0x0732, 0x0733, // 80
+    0x0735, 0x0736, 0x073a, 0x073d, 0x073f, 0x0740, 0x0741, 0x0743, // 88
+    0x0745, 0x0747, 0x0749, 0x074a, 0x07eb, 0x07ec, 0x07ed, 0x07ee, // 96
+    0x07ef, 0x07f0, 0x07f1, 0x07f3, 0x0816, 0x0817, 0x0818, 0x0819, // 104
+    0x081b, 0x081c, 0x081d, 0x081e, 0x081f, 0x0820, 0x0821, 0x0822, // 112
+    0x0823, 0x0825, 0x0826, 0x0827, 0x0829, 0x082a, 0x082b, 0x082c, // 120
+    0x082d, 0x0951, 0x0953, 0x0954, 0x0f82, 0x0f83, 0x0f86, 0x0f87, // 128
+    0x135d, 0x135e, 0x135f, 0x17dd, 0x193a, 0x1a17, 0x1a75, 0x1a76, // 136
+    0x1a77, 0x1a78, 0x1a79, 0x1a7a, 0x1a7b, 0x1a7c, 0x1b6b, 0x1b6d, // 144
+    0x1b6e, 0x1b6f, 0x1b70, 0x1b71, 0x1b72, 0x1b73, 0x1cd0, 0x1cd1, // 152
+    0x1cd2, 0x1cda, 0x1cdb, 0x1ce0, 0x1dc0, 0x1dc1, 0x1dc3, 0x1dc4, // 160
+    0x1dc5, 0x1dc6, 0x1dc7, 0x1dc8, 0x1dc9, 0x1dcb, 0x1dcc, 0x1dd1, // 168
+    0x1dd2, 0x1dd3, 0x1dd4, 0x1dd5, 0x1dd6, 0x1dd7, 0x1dd8, 0x1dd9, // 176
+    0x1dda, 0x1ddb, 0x1ddc, 0x1ddd, 0x1dde, 0x1ddf, 0x1de0, 0x1de1, // 184
+    0x1de2, 0x1de3, 0x1de4, 0x1de5, 0x1de6, 0x1dfe, 0x20d0, 0x20d1, // 192
+    0x20d4, 0x20d5, 0x20d6, 0x20d7, 0x20db, 0x20dc, 0x20e1, 0x20e7, // 200
+    0x20e9, 0x20f0, 0x2cef, 0x2cf0, 0x2cf1, 0x2de0, 0x2de1, 0x2de2, // 208
+    0x2de3, 0x2de4, 0x2de5, 0x2de6, 0x2de7, 0x2de8, 0x2de9, 0x2dea, // 216
+    0x2deb, 0x2dec, 0x2ded, 0x2dee, 0x2def, 0x2df0, 0x2df1, 0x2df2, // 224
+    0x2df3, 0x2df4, 0x2df5, 0x2df6, 0x2df7, 0x2df8, 0x2df9, 0x2dfa, // 232
+    0x2dfb, 0x2dfc, 0x2dfd, 0x2dfe, 0x2dff, 0xa66f, 0xa67c, 0xa67d, // 240
+    0xa6f0, 0xa6f1, 0xa8e0, 0xa8e1, 0xa8e2, 0xa8e3, 0xa8e4, 0xa8e5, // 248
+    0xa8e6, 0xa8e7, 0xa8e8, 0xa8e9, 0xa8ea, 0xa8eb, 0xa8ec, 0xa8ed, // 256
+    0xa8ee, 0xa8ef, 0xa8f0, 0xa8f1, 0xaab0, 0xaab2, 0xaab3, 0xaab7, // 264
+    0xaab8, 0xaabe, 0xaabf, 0xaac1, 0xfe20, 0xfe21, 0xfe22, 0xfe23, // 272
+    0xfe24, 0xfe25, 0xfe26, 0x10a0f, 0x10a38, 0x1d185, 0x1d186,
+    0x1d187, // 280
+    0x1d188, 0x1d189, 0x1d1aa, 0x1d1ab, 0x1d1ac, 0x1d1ad, 0x1d242,
+    0x1d243, // 288
+    0x1d244, // 296
+};
+static_assert(sizeof(kDiacritics) / sizeof(kDiacritics[0]) == 297,
+              "kitty diacritic table has 297 entries");
+// Value a diacritic encodes, -1 when cp is not in the table.
+// The table is in code-point order, so binary search works.
+static int diacriticValue(uint cp) {
+    const uint* begin = kDiacritics;
+    const uint* end = begin + 297;
+    const uint* it = std::lower_bound(begin, end, cp);
+    return it != end && *it == cp ? int(it - begin) : -1;
+}
+static bool isPlaceholder(const QString& ch) {
+    return codePointOf(ch) == kPlaceholderCp;
+}
+
 VtGrid::VtGrid(int cols, int rows)
     : m_cols(qBound(20, cols, 500)), m_rows(qBound(5, rows, 200)) {
     m_screen.fill(blankLine(), m_rows);
@@ -227,9 +290,11 @@ void VtGrid::clear() {
                            // Scrollback is cleared either
                            // way; the saved main screen is
                            // not, while the alternate is up.
-                           return p.alt == m_alt
+                           // Virtual placements own no cells
+                           // and survive like stored images.
+                           return !p.virt && (p.alt == m_alt
                                || (!p.alt && p.everLine
-                                       < m_scrolledTotal);
+                                       < m_scrolledTotal));
                        }),
         m_kittyPlacements.end());
     pruneKittyOrphans(); // relative children die with parents
@@ -571,7 +636,9 @@ void VtGrid::reflow(int newCols, int newRows) {
         QVector<KittyPlacement> kept;
         kept.reserve(m_kittyPlacements.size());
         for (KittyPlacement p : m_kittyPlacements) {
-            if (p.alt) { kept.append(p); continue; }
+            // Virtual placements own no cells; placeholder
+            // text reflows like any other text.
+            if (p.virt || p.alt) { kept.append(p); continue; }
             bool ok = p.cols > 0 && p.rows > 0
                 && int(p.cells.size()) == p.cols * p.rows;
             int newX = -1, newRow = -1;
@@ -795,7 +862,9 @@ void VtGrid::adjustKittyForScroll(int n, int top, int bottom,
         p.rows -= k;
     };
     for (KittyPlacement p : m_kittyPlacements) {
-        if (p.alt != m_alt) { kept.append(p); continue; }
+        // Virtual: placeholder cells scroll as text; the
+        // record itself never shifts or tears.
+        if (p.virt || p.alt != m_alt) { kept.append(p); continue; }
         if (!m_alt && top == 0 && up) {
             if (p.everLine + p.rows <= m_trimmedTotal)
                 continue; // trimmed out of scrollback
@@ -868,6 +937,7 @@ void VtGrid::adjustKittyForResize(int newCols, int newRows,
         p.rows = rows;
     };
     for (KittyPlacement p : m_kittyPlacements) {
+        if (p.virt) { kept.append(p); continue; }
         if (p.alt) {
             // The alternate screen only exists while it is
             // up; its records while main is up point at a
@@ -1012,6 +1082,16 @@ void VtGrid::putChar(const QString& chIn) {
         return;
     }
     m_prependJoin = false;
+    // Kitty placeholder diacritics join the placeholder cell.
+    // Most are combining marks (width 0, handled below), but
+    // a few table entries are prepend-class in this grid
+    // (U+10A38, U+1D185…) and would otherwise start a cell
+    // of their own and break the row/column encoding.
+    if (m_lastValid && diacriticValue(cp) >= 0
+        && isPlaceholder(m_screen[m_lastY][m_lastX].ch)) {
+        m_screen[m_lastY][m_lastX].ch += ch;
+        return;
+    }
     const bool prepend = isPrepend(cp);
     if (prepend) w = 1; // starts a cell even when Cf
     if (w == 0) {
@@ -1165,6 +1245,10 @@ void VtGrid::eraseInDisplay(int mode) {
         std::remove_if(m_kittyPlacements.begin(),
                        m_kittyPlacements.end(),
                        [&](const KittyPlacement& p) {
+                           // Virtual records own no cells;
+                           // erasing placeholder text does
+                           // not delete the placement.
+                           if (p.virt) return false;
                            if (mode == 3) // + screen, as above
                                return kittyPlacementVisible(p)
                                    || (!p.alt && p.everLine
@@ -1195,20 +1279,41 @@ void VtGrid::applySgr(const QVector<int>& p) {
         else if (v == 24) m_pen.underline = false;
         else if (v == 27) m_pen.reverse = false;
         else if (v == 29) m_pen.strike = false;
-        else if (v >= 30 && v <= 37) m_pen.fg = kAnsi[v - 30];
-        else if (v == 39) m_pen.fg = -1;
+        else if (v >= 30 && v <= 37) {
+            m_pen.fg = kAnsi[v - 30]; m_pen.fgIndex = v - 30;
+        }
+        else if (v == 39) { m_pen.fg = -1; m_pen.fgIndex = -1; }
         else if (v >= 40 && v <= 47) m_pen.bg = kAnsi[v - 40];
         else if (v == 49) m_pen.bg = -1;
-        else if (v >= 90 && v <= 97) m_pen.fg = kAnsi[v - 90 + 8];
+        else if (v >= 90 && v <= 97) {
+            m_pen.fg = kAnsi[v - 90 + 8];
+            m_pen.fgIndex = v - 90 + 8;
+        }
         else if (v >= 100 && v <= 107) m_pen.bg = kAnsi[v - 100 + 8];
-        else if ((v == 38 || v == 48) && i + 1 < p.size()) {
-            int& target = v == 38 ? m_pen.fg : m_pen.bg;
+        else if (v == 59) { // default underline colour
+            m_pen.underlineColor = -1; m_pen.underlineIndex = -1;
+        }
+        else if ((v == 38 || v == 48 || v == 58)
+                 && i + 1 < p.size()) {
+            // 38 fg, 48 bg, 58 underline colour. Indexed
+            // provenance is kept for fg/underline: kitty
+            // placeholders encode ids there (index = id).
+            int& target = v == 38 ? m_pen.fg
+                        : v == 48 ? m_pen.bg
+                                  : m_pen.underlineColor;
+            int* index = v == 38 ? &m_pen.fgIndex
+                       : v == 58 ? &m_pen.underlineIndex
+                                 : nullptr;
             if (p[i + 1] == 5 && i + 2 < p.size()) {
-                target = color256(qBound(0, p[i + 2], 255)); i += 2;
+                const int n = qBound(0, p[i + 2], 255);
+                target = color256(n);
+                if (index) *index = n;
+                i += 2;
             } else if (p[i + 1] == 2 && i + 4 < p.size()) {
                 target = (qBound(0, p[i + 2], 255) << 16)
                        | (qBound(0, p[i + 3], 255) << 8)
                        | qBound(0, p[i + 4], 255);
+                if (index) *index = -1;
                 i += 4;
             }
         }
@@ -1796,7 +1901,7 @@ VtGrid::GraphicsRect VtGrid::placeGraphics(
 
 int VtGrid::kittyPlacementScreenRow(
         const KittyPlacement& p) const {
-    if (p.alt != m_alt) return -1;
+    if (p.virt || p.alt != m_alt) return -1;
     if (p.alt) return p.altRow;
     return int(p.everLine - m_scrolledTotal);
 }
@@ -1811,6 +1916,7 @@ bool VtGrid::kittyPlacementVisible(
 // text that replaced the image.
 void VtGrid::clearKittyPlacementCells(
         const KittyPlacement& p) {
+    if (p.virt) return; // placeholder text is not ours to blank
     for (int r = 0; r < p.rows; ++r) {
         Line* line = nullptr;
         if (p.alt) {
@@ -1851,7 +1957,7 @@ int VtGrid::kittyParentIndex(const KittyPlacement& p) const {
     int found = -1;
     for (int i = 0; i < m_kittyPlacements.size(); ++i) {
         const KittyPlacement& q = m_kittyPlacements[i];
-        if (q.imageId == p.parentImageId
+        if (!q.virt && q.imageId == p.parentImageId
                 && q.placementId == p.parentPlacementId
                 && q.alt == p.alt)
             found = i; // newest matching placement wins
@@ -2129,7 +2235,11 @@ void VtGrid::stringDispatch() {
             };
             auto matches = [&](const KittyPlacement& p) {
                 switch (lower) {
-                case 'a': return kittyPlacementVisible(p);
+                // Virtual placements have no rectangle, so
+                // cell-addressed modes (c/p/q/x/y) never match
+                // them; all/id/number/range/z-index do.
+                case 'a':
+                    return p.virt || kittyPlacementVisible(p);
                 case 'i': case 'n':
                     return targetId > 0
                         && p.imageId == targetId
@@ -2143,7 +2253,7 @@ void VtGrid::stringDispatch() {
                     return dx > 0 && dy > 0 && p.z == dz
                         && cellHit(p, dx - 1, dy - 1);
                 case 'x': // crossing column x=, scrollback too
-                    return dx > 0 && dx > p.x
+                    return !p.virt && dx > 0 && dx > p.x
                         && dx <= p.x + p.cols;
                 case 'y': { // crossing visible row y=
                     const int row = kittyPlacementScreenRow(p);
@@ -2152,7 +2262,7 @@ void VtGrid::stringDispatch() {
                         && dy > row && dy <= row + p.rows;
                 }
                 case 'z':
-                    return kittyPlacementVisible(p)
+                    return (p.virt || kittyPlacementVisible(p))
                         && p.z == dz;
                 case 'r': // image ids x=..y=
                     return dx > 0 && dy >= dx
@@ -2384,7 +2494,10 @@ void VtGrid::stringDispatch() {
         // and a=p alike; the stored image stays whole. w/h
         // of 0 mean "to the edge" and clamp there; a corner
         // outside the image (or a negative value) is EINVAL
-        // and nothing is drawn.
+        // and nothing is drawn. A virtual placement records
+        // the rectangle against the stored (whole) image.
+        int placeSrcX = 0, placeSrcY = 0;
+        int placeSrcW = 0, placeSrcH = 0;
         {
             const int srcX = kv.value("x").toInt();
             const int srcY = kv.value("y").toInt();
@@ -2404,6 +2517,8 @@ void VtGrid::stringDispatch() {
                     ? qMin(srcW, imgW - srcX) : imgW - srcX;
                 const int cropH = srcH > 0
                     ? qMin(srcH, imgH - srcY) : imgH - srcY;
+                placeSrcX = srcX; placeSrcY = srcY;
+                placeSrcW = cropW; placeSrcH = cropH;
                 if (raster.valid()) {
                     QVector<int> cropped;
                     cropped.reserve(cropW * cropH);
@@ -2441,10 +2556,52 @@ void VtGrid::stringDispatch() {
         const int relH = kv.value("H").toInt();
         const int relV = kv.value("V").toInt();
         if (kv.value("U") == "1") {
-            reply(parentId > 0
-                ? "EINVAL:virtual placement cannot be relative"
-                : "ENOTSUPPORTED:kitty virtual placements "
-                  "(Unicode placeholders) are not supported here");
+            // Virtual placement: record the placeholder grid
+            // (c/r cells over the source rectangle) and draw
+            // nothing — printed U+10EEEE cells render the
+            // tiles. The cursor never moves. An image id is
+            // required: placeholder cells name the image by
+            // id in their foreground colour, so an anonymous
+            // virtual placement could never be referenced.
+            if (parentId > 0) {
+                reply("EINVAL:virtual placement cannot be "
+                      "relative");
+                return;
+            }
+            if (id <= 0) {
+                reply("EINVAL:virtual placement needs an "
+                      "image id (i=)");
+                return;
+            }
+            if (placementId > 0) {
+                QVector<KittyPlacement> kept;
+                for (const KittyPlacement& p
+                     : m_kittyPlacements) {
+                    if (p.imageId == id
+                            && p.placementId == placementId)
+                        clearKittyPlacementCells(p);
+                    else
+                        kept.append(p);
+                }
+                m_kittyPlacements = kept;
+                pruneKittyOrphans();
+            }
+            KittyPlacement p;
+            p.virt = true;
+            p.imageId = id;
+            p.placementId = placementId;
+            p.z = kv.value("z").toInt();
+            // Diacritics address at most 297 rows/columns.
+            p.cols = qBound(1, cols, 297);
+            p.rows = qBound(1, rows, 297);
+            p.alt = m_alt;
+            p.srcX = placeSrcX; p.srcY = placeSrcY;
+            p.srcW = placeSrcW; p.srcH = placeSrcH;
+            m_kittyPlacements.append(p);
+            while (m_kittyPlacements.size() > 512)
+                m_kittyPlacements.removeFirst();
+            if (error.isEmpty()) replyOk();
+            else reply(error);
             return;
         }
         int relX = 0;
@@ -2452,7 +2609,7 @@ void VtGrid::stringDispatch() {
         if (parentId > 0) {
             const KittyPlacement* parent = nullptr;
             for (const KittyPlacement& q : m_kittyPlacements)
-                if (q.imageId == parentId
+                if (!q.virt && q.imageId == parentId
                         && q.placementId == parentPlacementId
                         && q.alt == m_alt)
                     parent = &q; // newest matching wins
@@ -2817,19 +2974,117 @@ QString VtGrid::richText(const QString& defaultFg,
         int end = line.size();
         while (end > 0 && line[end - 1].ch == QStringLiteral(" ")
                && line[end - 1].bg < 0 && !line[end - 1].reverse) end--;
+        // Effective cells: a kitty placeholder cell renders
+        // its virtual-placement tile as half-blocks (or blank
+        // when no live virtual placement backs it); every
+        // other cell renders as itself. Inference state for
+        // omitted diacritics runs left to right per line.
+        QVector<Cell> eff;
+        eff.reserve(end);
+        bool havePrev = false;
+        int prevLow = 0, prevPlacement = 0;
+        int prevRow = 0, prevCol = 0, prevMsb = 0;
+        for (int x = 0; x < end; ++x) {
+            const Cell& c = line[x];
+            if (!isPlaceholder(c.ch)) {
+                eff.append(c);
+                havePrev = false;
+                continue;
+            }
+            const int low = c.fgIndex >= 0 ? c.fgIndex
+                          : c.fg >= 0  ? c.fg
+                                       : 0;
+            const int placementId =
+                c.underlineIndex >= 0 ? c.underlineIndex
+                : c.underlineColor >= 0 ? c.underlineColor
+                                        : 0;
+            QVector<int> vals;
+            for (int i = 0; i < c.ch.size() && vals.size() < 3;) {
+                uint cp;
+                if (c.ch[i].isHighSurrogate()
+                    && i + 1 < c.ch.size()
+                    && c.ch[i + 1].isLowSurrogate()) {
+                    cp = QChar::surrogateToUcs4(c.ch[i],
+                                                c.ch[i + 1]);
+                    i += 2;
+                } else {
+                    cp = c.ch[i].unicode();
+                    i += 1;
+                }
+                const int v = diacriticValue(cp);
+                if (v >= 0) vals.append(v);
+            }
+            const bool sameRun = havePrev && prevLow == low
+                && prevPlacement == placementId;
+            const int tileRow = vals.size() >= 1 ? vals[0]
+                              : sameRun ? prevRow : 0;
+            const int tileCol = vals.size() >= 2 ? vals[1]
+                              : sameRun ? prevCol + 1 : 0;
+            const int msb = vals.size() >= 3 ? vals[2]
+                          : sameRun ? prevMsb : 0;
+            havePrev = true;
+            prevLow = low; prevPlacement = placementId;
+            prevRow = tileRow; prevCol = tileCol; prevMsb = msb;
+            const int imageId = (msb << 24) | low;
+            const KittyPlacement* virt = nullptr;
+            const KittyPlacement* firstVirt = nullptr;
+            for (const KittyPlacement& p : m_kittyPlacements) {
+                if (!p.virt || p.imageId != imageId) continue;
+                if (!firstVirt) firstVirt = &p;
+                if (p.placementId == placementId) virt = &p;
+            }
+            if (!virt && placementId == 0) virt = firstVirt;
+            const KittyImage* img = nullptr;
+            for (const KittyImage& i : m_kittyImages)
+                if (i.id == imageId) img = &i;
+            Cell tile;
+            tile.bg = c.bg;
+            if (virt && img && !img->px.isEmpty()
+                && tileRow < virt->rows && tileCol < virt->cols) {
+                const int srcW = virt->srcW > 0 ? virt->srcW
+                                                : img->w;
+                const int srcH = virt->srcH > 0 ? virt->srcH
+                                                : img->h;
+                auto sample = [&](int half) {
+                    const int sx = qBound(0,
+                        virt->srcX + (2 * tileCol + 1) * srcW
+                                         / (2 * virt->cols),
+                        img->w - 1);
+                    const int sy = qBound(0,
+                        virt->srcY
+                            + (2 * (2 * tileRow + half) + 1) * srcH
+                                  / (4 * virt->rows),
+                        img->h - 1);
+                    return img->px[sy * img->w + sx];
+                };
+                const int topPx = sample(0), botPx = sample(1);
+                if (topPx >= 0 && botPx >= 0) {
+                    tile.ch = QStringLiteral("\u2580");
+                    tile.fg = topPx; tile.bg = botPx;
+                } else if (topPx >= 0) {
+                    tile.ch = QStringLiteral("\u2580");
+                    tile.fg = topPx;
+                } else if (botPx >= 0) {
+                    tile.ch = QStringLiteral("\u2584");
+                    tile.fg = botPx;
+                }
+            }
+            eff.append(tile);
+        }
         int x = 0;
         while (x < end) {
-            const Cell& c = line[x];
+            const Cell& c = eff[x];
             int y = x + 1;
             auto same = [&](const Cell& a, const Cell& b) {
                 return a.fg == b.fg && a.bg == b.bg && a.bold == b.bold
                     && a.italic == b.italic && a.underline == b.underline
+                    && a.underlineColor == b.underlineColor
                     && a.reverse == b.reverse && a.dim == b.dim
                     && a.strike == b.strike;
             };
-            while (y < end && same(line[y], c)) y++;
+            while (y < end && same(eff[y], c)) y++;
             QString text;
-            for (int i = x; i < y; ++i) text += line[i].ch;
+            for (int i = x; i < y; ++i) text += eff[i].ch;
             QString fg = c.fg >= 0 ? css(c.fg) : defaultFg;
             QString bg = c.bg >= 0 ? css(c.bg) : defaultBg;
             if (c.reverse) std::swap(fg, bg);
@@ -2844,6 +3099,10 @@ QString VtGrid::richText(const QString& defaultFg,
             if (c.strike) deco += QStringLiteral(" line-through");
             if (!deco.isEmpty())
                 style += QStringLiteral(";text-decoration:%1").arg(deco);
+            if (c.underline && c.underlineColor >= 0)
+                style += QStringLiteral(
+                             ";text-decoration-color:%1")
+                             .arg(css(c.underlineColor));
             out += QStringLiteral("<span style=\"%1\">%2</span>")
                        .arg(style, text.toHtmlEscaped()
                                         .replace(QLatin1Char(' '),

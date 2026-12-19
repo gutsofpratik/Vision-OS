@@ -1,6 +1,8 @@
 // Harness for src/worldclock.*: abbreviation/DST state and
 // the next clock change at fixed instants (real tz database),
-// fixed-offset zones reporting no change, day/diff labels.
+// fixed-offset zones reporting no change, day/diff labels,
+// and meeting-time conversion across zones (day shifts, DST
+// gap refusal, fall-back overlap note).
 #include "worldclock.h"
 #include <QCoreApplication>
 #include <QTimeZone>
@@ -90,6 +92,118 @@ int main(int argc, char** argv) {
         city, region);
     check(city == "Buenos Aires" && region == "Argentina",
           "worldclock splitZone multi-part id");
+
+
+    // Meeting time: 17:00 in Kolkata stated in New York,
+    // London and Auckland (next day there).
+    auto meetingRow = [](const QVariantMap& result,
+                         const QString& id) {
+        for (const QVariant& v :
+             result.value(QStringLiteral("rows")).toList()) {
+            const QVariantMap row = v.toMap();
+            if (row.value(QStringLiteral("id")).toString() == id)
+                return row;
+        }
+        return QVariantMap();
+    };
+    const QStringList cities = {
+        QStringLiteral("Asia/Kolkata"),
+        QStringLiteral("America/New_York"),
+        QStringLiteral("Europe/London"),
+        QStringLiteral("Pacific/Auckland")};
+    QVariantMap meet = WorldClock::meetingTimes(
+        cities, QStringLiteral("Asia/Kolkata"),
+        QDate(2026, 1, 15), QTime(17, 0));
+    check(meet.value("ok").toBool()
+              && meet.value("note").toString().isEmpty()
+              && meetingRow(meet, "Asia/Kolkata")
+                         .value("time").toString() == "17:00"
+              && meetingRow(meet, "Asia/Kolkata")
+                         .value("source").toBool()
+              && meetingRow(meet, "America/New_York")
+                         .value("time").toString() == "06:30"
+              && meetingRow(meet, "America/New_York")
+                         .value("abbrev").toString() == "EST"
+              && meetingRow(meet, "America/New_York")
+                         .value("dayLabel").toString() == "same day"
+              && meetingRow(meet, "Europe/London")
+                         .value("time").toString() == "11:30"
+              && meetingRow(meet, "Pacific/Auckland")
+                         .value("time").toString() == "00:30"
+              && meetingRow(meet, "Pacific/Auckland")
+                         .value("dayShift").toInt() == 1
+              && meetingRow(meet, "Pacific/Auckland")
+                         .value("dayLabel").toString() == "next day"
+              && meetingRow(meet, "Pacific/Auckland")
+                         .value("date").toString() == "Fri 16 Jan",
+          "worldclock meeting Kolkata 17:00 across cities");
+    // Summer source in New York (EDT): London is on BST.
+    meet = WorldClock::meetingTimes(
+        cities, QStringLiteral("America/New_York"),
+        QDate(2026, 7, 15), QTime(9, 0));
+    check(meet.value("ok").toBool()
+              && meetingRow(meet, "Asia/Kolkata")
+                         .value("time").toString() == "18:30"
+              && meetingRow(meet, "Europe/London")
+                         .value("time").toString() == "14:00"
+              && meetingRow(meet, "Europe/London")
+                         .value("abbrev").toString() == "BST"
+              && meetingRow(meet, "Europe/London")
+                         .value("dst").toBool(),
+          "worldclock meeting New York summer EDT/BST");
+    // Previous-day shift west of the source.
+    meet = WorldClock::meetingTimes(
+        cities, QStringLiteral("Pacific/Auckland"),
+        QDate(2026, 1, 15), QTime(1, 0));
+    check(meet.value("ok").toBool()
+              && meetingRow(meet, "America/New_York")
+                         .value("time").toString() == "07:00"
+              && meetingRow(meet, "America/New_York")
+                         .value("dayShift").toInt() == -1
+              && meetingRow(meet, "America/New_York")
+                         .value("dayLabel").toString()
+                     == "previous day",
+          "worldclock meeting previous-day shift");
+    // Spring-forward gap: 02:30 never occurs in New York on
+    // 8 Mar 2026 -- refused, not silently shifted to 03:30.
+    meet = WorldClock::meetingTimes(
+        cities, QStringLiteral("America/New_York"),
+        QDate(2026, 3, 8), QTime(2, 30));
+    check(!meet.value("ok").toBool()
+              && meet.value("error").toString()
+                     .contains(QStringLiteral("does not occur"))
+              && meet.value("rows").toList().isEmpty(),
+          "worldclock meeting DST gap refused");
+    // Fall-back overlap: 01:30 occurs twice in New York on
+    // 1 Nov 2026 -- first occurrence (EDT) converts, noted.
+    meet = WorldClock::meetingTimes(
+        cities, QStringLiteral("America/New_York"),
+        QDate(2026, 11, 1), QTime(1, 30));
+    check(meet.value("ok").toBool()
+              && meet.value("note").toString()
+                     .contains(QStringLiteral("occurs twice"))
+              && meetingRow(meet, "Asia/Kolkata")
+                         .value("time").toString() == "11:00",
+          "worldclock meeting DST overlap first occurrence");
+    // Duplicates/invalid ids dropped; junk inputs refused.
+    meet = WorldClock::meetingTimes(
+        {QStringLiteral("Asia/Kolkata"),
+         QStringLiteral("Asia/Kolkata"),
+         QStringLiteral("Nowhere/Special")},
+        QStringLiteral("Asia/Kolkata"),
+        QDate(2026, 1, 15), QTime(9, 0));
+    check(meet.value("ok").toBool()
+              && meet.value("rows").toList().size() == 1,
+          "worldclock meeting dedupes and drops invalid zones");
+    check(!WorldClock::meetingTimes(
+               cities, QStringLiteral("Asia/Kolkata"),
+               QDate(2026, 2, 30), QTime(9, 0))
+               .value("ok").toBool()
+              && !WorldClock::meetingTimes(
+                      cities, QStringLiteral("Nowhere/Special"),
+                      QDate(2026, 1, 15), QTime(9, 0))
+                      .value("ok").toBool(),
+          "worldclock meeting refuses impossible date/source");
 
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);

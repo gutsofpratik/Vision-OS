@@ -157,7 +157,8 @@ public:
     // Tag editing (src/tageditor.*): tagEditInfo(path) is what
     // the Edit Tags sheet shows -- {supported, format, reason,
     // title, artist, albumArtist, album, genre, composer (multi
-    // values joined "; "), size, mtimeMs}. The fields are the
+    // values joined "; "), date, track ("3/12"), size,
+    // mtimeMs}. The fields are the
     // file's embedded values, never the filename/folder fallback,
     // so saving cannot bake a guess into the file. saveTags
     // returns "" on success (the library rescans so the row,
@@ -170,10 +171,11 @@ public:
     // Batch tag editing: batchTagInfo(paths) is the batch
     // sheet's prefill -- {total, supported, unsupported,
     // protectedCount, title/artist/albumArtist/album/genre/
-    // composer (the agreed value, "" when mixed), mixedTitle/
-    // mixedArtist/...}. saveBatchTags(paths, patch) applies
-    // only the patch keys present (title/artist/albumArtist/
-    // album/genre/composer, multi values "; "-joined; a key
+    // composer/date/track (the agreed value, "" when mixed),
+    // mixedTitle/mixedArtist/...}. saveBatchTags(paths, patch)
+    // applies only the patch keys present (title/artist/
+    // albumArtist/album/genre/composer/date/track, multi
+    // values "; "-joined; a key
     // present with "" clears that tag everywhere) and returns
     // {summary, updated, unchanged, refused, skipped,
     // entries:[{path, name, status, reason}]}. The loaded
@@ -190,6 +192,8 @@ public:
                                  const QString& album,
                                  const QString& genre,
                                  const QString& composer,
+                                 const QString& date,
+                                 const QString& track,
                                  qint64 size, qint64 mtimeMs);
     // Playlists: [{name, paths:[...]}] persisted to playlists.json.
     Q_INVOKABLE bool createPlaylist(const QString& name);

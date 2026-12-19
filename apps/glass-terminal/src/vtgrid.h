@@ -74,8 +74,26 @@
 // from the parent's top-left) are real: the cursor never
 // moves for one, chains are allowed to depth 32 (ETOODEEP
 // past it), a missing parent is ENOPARENT, a cycle ECYCLE,
-// U=1 with a parent EINVAL (virtual placements alone are
-// ENOTSUPPORTED, never drawn at the cursor as if placed).
+// and U=1 with a parent is EINVAL. Virtual placements
+// (U=1, Unicode placeholders) are real too: a=T/a=p with
+// U=1 records the image's cell grid (c/r, source rectangle)
+// without drawing or moving the cursor, and each printed
+// U+10EEEE placeholder cell renders its tile as half-blocks
+// at richText() time — the foreground colour carries the
+// image id (indexed 38;5;n is id n, truecolour 38;2;r;g;b
+// is r<<16|g<<8|b, default is 0), the underline colour
+// (SGR 58) the placement id (absent/0 = the image's first
+// virtual placement), and up to three combining diacritics
+// from kitty's 297-entry row/column table carry the tile
+// row, column and the image id's most significant byte;
+// omitted row/column/MSB are inferred from the placeholder
+// cell to the left, as kitty does. Placeholder cells are
+// ordinary text cells, so they scroll, reflow, erase and
+// copy with the text around them (plainText keeps them as
+// received); deleting the virtual placement (a=d by id /
+// all / z-index) blanks their rendering without touching
+// the text, and a placeholder with no live virtual
+// placement renders blank, never as a glyph.
 // A relative placement's lifetime is tied to its parent:
 // deleting/erasing/tearing/replacing-away the parent deletes
 // the whole descendant chain and frees a descendant image
@@ -108,6 +126,14 @@ public:
         int width = 1; // 2 = wide lead, 0 = its spacer (ch empty)
         bool wrapPad = false; // blank left by a wide/VS16 wrap
         int fg = -1, bg = -1; // -1 default, else 0xRRGGBB
+        // Indexed-colour provenance: kitty placeholder cells
+        // encode the image id in the foreground colour and
+        // the placement id in the underline colour, where an
+        // indexed colour means the index itself, not its RGB
+        // value, so the index must survive alongside the RGB.
+        int fgIndex = -1; // 0-255 when fg came from an index
+        int underlineColor = -1; // SGR 58, -1 default
+        int underlineIndex = -1; // as fgIndex, for SGR 58;5;n
         bool bold = false, italic = false, underline = false;
         bool reverse = false, dim = false, strike = false;
     };
@@ -301,6 +327,13 @@ private:
     };
     struct KittyPlacement {
         int imageId = 0, placementId = 0, z = 0;
+        // Virtual placement (U=1): no cells of its own —
+        // cols/rows are the placeholder grid, src* the source
+        // rectangle in the stored image (srcW/srcH 0 = whole
+        // image), and printed U+10EEEE cells render tiles
+        // from it. x/everLine/altRow/cells stay unused.
+        bool virt = false;
+        int srcX = 0, srcY = 0, srcW = 0, srcH = 0;
         // Relative placement: parent identity + signed cell
         // offsets from its top-left; parentImageId 0 = absolute.
         int parentImageId = 0, parentPlacementId = 0;

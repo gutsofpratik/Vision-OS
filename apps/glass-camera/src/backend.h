@@ -53,14 +53,19 @@ class QVideoSink;
 //    how many of the requested frames actually saved.
 //  * Photo effects (None/Mono/Sepia/Vivid, maths in effects.h)
 //    apply to the saved still on both routes; the live preview
-//    stays unfiltered and the panel says so.
+//    stays unfiltered and the panel says so. The same effects
+//    export onto a recorded video in the viewer
+//    (videoeffect.h): a new "… Mono/Sepia/Vivid" file beside
+//    the original via ffmpeg, re-encoded and stated as such.
 //  * Video recording is real QtMultimedia: a QMediaRecorder on
 //    the same capture session (MPEG4 into ~/Pictures, naming in
 //    videorec.h), fed by the default microphone when one exists
 //    and honestly video-only when none does. It needs the live
 //    Qt camera -- the V4L2 fallback captures stills only, and
 //    the UI/status say so instead of faking a recording. Mirror
-//    and photo effects do not apply to video. Pause/resume rides
+//    does not apply to video, and effects are not baked into a
+//    recording (they export onto it afterwards, above).
+//    Pause/resume rides
 //    QMediaRecorder::pause()/record() (recordingPaused mirrors
 //    the recorder's real state -- a platform that cannot pause
 //    leaves it false and says so), and the quality choice
@@ -82,6 +87,8 @@ class QVideoSink;
 //    The original is never touched, the export is built under
 //    a partial name and renamed only on success, and a system
 //    without ffmpeg refuses honestly instead of faking it.
+//    Effect export shares this one-ffmpeg-at-a-time machinery:
+//    exportActive/exportKind say which export is running.
 class CameraBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Camera)
@@ -126,12 +133,23 @@ class CameraBackend : public QObject {
     Q_PROPERTY(double viewerVolume READ viewerVolume
                NOTIFY changed)
     Q_PROPERTY(bool viewerMuted READ viewerMuted NOTIFY changed)
-    // Trim/export state: trimAvailable is whether ffmpeg was
+    // ffmpeg export state (trim + effect share one process):
+    // trimAvailable/exportAvailable is whether ffmpeg was
     // found on this system (checked live, not cached at
     // startup, so installing it mid-session counts).
+    // trimActive/effectExportActive are kind-specific;
+    // exportActive is either, exportKind "" | "trim" | "effect".
     Q_PROPERTY(bool trimActive READ trimActive NOTIFY changed)
+    Q_PROPERTY(bool effectExportActive READ effectExportActive
+               NOTIFY changed)
+    Q_PROPERTY(bool exportActive READ exportActive NOTIFY changed)
+    Q_PROPERTY(QString exportKind READ exportKind NOTIFY changed)
     Q_PROPERTY(double trimProgress READ trimProgress NOTIFY changed)
+    Q_PROPERTY(double exportProgress READ exportProgress
+               NOTIFY changed)
     Q_PROPERTY(bool trimAvailable READ trimAvailable NOTIFY changed)
+    Q_PROPERTY(bool exportAvailable READ exportAvailable
+               NOTIFY changed)
 public:
     explicit CameraBackend(QObject* parent = nullptr);
     QStringList devices() const { return m_devices; }
@@ -163,9 +181,22 @@ public:
     QString lastVideo() const { return m_lastVideo; }
     double viewerVolume() const { return m_viewerVolume; }
     bool viewerMuted() const { return m_viewerMuted; }
-    bool trimActive() const { return m_trimActive; }
+    bool trimActive() const {
+        return m_trimActive
+            && m_exportKind == QStringLiteral("trim");
+    }
+    bool effectExportActive() const {
+        return m_trimActive
+            && m_exportKind == QStringLiteral("effect");
+    }
+    bool exportActive() const { return m_trimActive; }
+    QString exportKind() const {
+        return m_trimActive ? m_exportKind : QString();
+    }
     double trimProgress() const { return m_trimProgress; }
+    double exportProgress() const { return m_trimProgress; }
     bool trimAvailable() const;
+    bool exportAvailable() const { return trimAvailable(); }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPictures();
     Q_INVOKABLE bool openPhoto(const QString& path);
@@ -265,6 +296,16 @@ public:
                                qint64 endMs, qint64 durationMs,
                                const QString& mode);
     Q_INVOKABLE void cancelTrim();
+    // Export the video at `path` with a Mono/Sepia/Vivid effect
+    // (videoeffect.h) into a new "… Mono" (etc.) file beside
+    // it. Always a re-encode (a filter cannot stream-copy),
+    // stated in the viewer and the status. Same refusals and
+    // cancel/progress machinery as trim; durationMs (the
+    // viewer's, 0 = unknown) only scales the progress.
+    Q_INVOKABLE void exportVideoEffect(const QString& path,
+                                       const QString& effect,
+                                       qint64 durationMs);
+    Q_INVOKABLE void cancelExport() { cancelTrim(); }
     // In/out point arithmetic for the viewer (trim.h): each
     // returns [startMs, endMs] with the range kept valid.
     Q_INVOKABLE QVariantList trimWithStart(qint64 startMs,
@@ -314,10 +355,20 @@ private:
     void queuePoster(const QString& path, const QString& key);
     void startNextPoster();
     void finishPoster(bool ok, const QImage& frame);
+    // Shared ffmpeg export start (trim + effect): refusals,
+    // deduped final name, partial name, process wiring.
+    // `outputName(n)` names the export, `ffmpegArgs(partial)`
+    // builds the argument list once the partial is known.
+    void beginExport(
+        const QString& kind, const QString& path,
+        qint64 progressTotalMs,
+        const std::function<QString(int)>& outputName,
+        const std::function<QStringList(const QString&)>&
+            ffmpegArgs);
     // ffmpeg exited (or failed to start): rename the partial
     // into place on real success, delete it otherwise, and
     // state exactly what happened in `status`.
-    void finishTrim(int exitCode, bool crashed);
+    void finishExport(int exitCode, bool crashed);
     void prunePosterCache(const QSet<QString>& keepNames);
     QStringList m_devices;
     QVariantList m_details, m_photos;
@@ -379,7 +430,9 @@ private:
     qint64 m_posterTargetMs = -1;   // -1 until duration known
     bool m_posterSeekSent = false;
     QImage m_posterLastFrame;       // latest decoded frame
-    // Trim/export state: one ffmpeg at a time.
+    // ffmpeg export state: one at a time, trim or effect
+    // (m_exportKind says which; the m_trim* names predate the
+    // sharing and now hold either export's state).
     QProcess* m_trimProcess = nullptr;
     bool m_trimActive = false;
     bool m_trimCancelled = false;
@@ -390,4 +443,7 @@ private:
     QString m_trimStderr; // capped tail for the refusal text
     qint64 m_trimStartMs = 0;
     qint64 m_trimEndMs = 0;
+    QString m_exportKind;   // "trim" | "effect" while active
+    QString m_exportEffect; // effect name, for the summary
+    qint64 m_exportTotalMs = 0; // progress denominator
 };

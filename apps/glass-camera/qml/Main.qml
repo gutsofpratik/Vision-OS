@@ -19,7 +19,10 @@ import GlassCamera
 // mute, loop, rate; Open in Default Player stays as fallback).
 // Trim/export cuts the viewed video to a new "… Trim" file
 // beside it via ffmpeg (lossless keyframe copy or accurate
-// re-encode, stated in the row; no ffmpeg = stated refusal).
+// re-encode, stated in the row; no ffmpeg = stated refusal),
+// and Effect export writes the whole video with Mono/Sepia/
+// Vivid baked in as a new "… Mono" (etc.) file, re-encoded
+// and stated as such; the recording itself stays unfiltered.
 // No camera / no preview match leaves
 // the stage dark with the reason on it instead of a fake
 // viewfinder.
@@ -121,8 +124,10 @@ GlassWindow {
     property int trimStartMs: 0
     property int trimEndMs: 0
     property string trimMode: "copy"   // copy | accurate
+    property string videoEffect: "mono" // mono | sepia | vivid
+    // Last export's status (trim or effect), shown in its row.
     property string trimNote: ""
-    property bool wasTrimActive: false
+    property bool wasExportActive: false
     function effectiveTrimEnd() {
         return win.trimEndMs > 0 ? win.trimEndMs
                                  : viewerPlayer.duration
@@ -148,6 +153,9 @@ GlassWindow {
     }
     onViewingChanged: {
         win.trimStartMs = 0; win.trimEndMs = 0; win.trimNote = ""
+        // The capture effect, when one is chosen, is the
+        // natural starting point for the video export too.
+        if (win.effect) win.videoEffect = win.effect
         win.syncViewerPlayer()
     }
     property string resolution: "1280x720"
@@ -269,9 +277,9 @@ GlassWindow {
                     && viewerPlayer.playbackState
                        === MediaPlayer.PlayingState)
                 viewerPlayer.pause()
-            if (win.wasTrimActive && !Camera.trimActive)
+            if (win.wasExportActive && !Camera.exportActive)
                 win.trimNote = Camera.status
-            win.wasTrimActive = Camera.trimActive
+            win.wasExportActive = Camera.exportActive
             if (!win.device) win.pickDefaultDevice()
             if (Camera.lastCapture.length > 0
                     && Camera.lastCapture !== win.seenCapture) {
@@ -1012,7 +1020,7 @@ GlassWindow {
                                 function() { return win.mode })
                         } }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           text: qsTr("Video records to Pictures with the microphone when one is present (video only otherwise). It needs the live preview; mirror and effects apply to photos only. Press V to switch mode, P to pause or resume a recording.")
+                           text: qsTr("Video records to Pictures with the microphone when one is present (video only otherwise). It needs the live preview; mirror applies to photos only, and an effect can be exported onto a recording from the viewer. Press V to switch mode, P to pause or resume a recording.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                     Column { width: parent.width; spacing: 6
@@ -1184,7 +1192,7 @@ GlassWindow {
                             value: win.effect
                             onChanged: v => win.effect = v } }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           text: qsTr("The effect is baked into the saved photo (burst frames too). The live preview stays unfiltered.")
+                           text: qsTr("The effect is baked into the saved photo (burst frames too). The live preview and recordings stay unfiltered — open a recorded video to export it with an effect.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                 }
@@ -1289,7 +1297,7 @@ GlassWindow {
                         onClicked: win.viewing = null } } }
             Item { width: parent.width
                    height: parent.height - 54
-                           - (win.viewingVideo ? 116 : 0)
+                           - (win.viewingVideo ? 160 : 0)
                 Image { id: viewerImage; anchors.fill: parent
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true; cache: false
@@ -1507,7 +1515,7 @@ GlassWindow {
                                   Camera.formatPlaybackTime(
                                       win.trimStartMs))
                               enabled: viewerPlayer.duration > 0
-                                       && !Camera.trimActive
+                                       && !Camera.exportActive
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: win.setTrimStart() }
@@ -1517,7 +1525,7 @@ GlassWindow {
                                             win.trimEndMs)
                                       : qsTr("end"))
                               enabled: viewerPlayer.duration > 0
-                                       && !Camera.trimActive
+                                       && !Camera.exportActive
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               onClicked: win.setTrimEnd() }
@@ -1536,8 +1544,8 @@ GlassWindow {
                                             * 100))
                                   : qsTr("Export Trim")
                               primary: true
-                              enabled: Camera.trimAvailable
-                                       && !Camera.trimActive
+                              enabled: Camera.exportAvailable
+                                       && !Camera.exportActive
                                        && viewerPlayer.duration > 0
                               anchors.verticalCenter:
                                   parent.verticalCenter
@@ -1559,13 +1567,72 @@ GlassWindow {
                 Text { width: Math.max(0, parent.width - 640)
                        anchors.verticalCenter: parent.verticalCenter
                        elide: Text.ElideRight
-                       text: !Camera.trimAvailable
+                       text: !Camera.exportAvailable
                            ? qsTr("Trimming needs ffmpeg, which is not installed on this system.")
                            : win.trimNote.length > 0
                              ? win.trimNote
                              : win.trimMode === "copy"
                                ? qsTr("Lossless copy; the cut may start at the keyframe before Start.")
                                : qsTr("Re-encodes for a frame-accurate cut; slower.")
+                       color: Qt.rgba(1, 1, 1, 0.65)
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout } }
+            // Effect export (videos only): the stills effects
+            // baked into a new copy of the whole video. Always
+            // a re-encode; the original stays untouched.
+            Row { width: parent.width; spacing: 8
+                  height: win.viewingVideo ? 44 : 0
+                  visible: win.viewingVideo
+                Text { text: qsTr("Effect")
+                       color: "white"; font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       font.weight: Font.DemiBold
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassSegmented { id: videoEffectSeg
+                    equalWidths: false
+                    anchors.verticalCenter: parent.verticalCenter
+                    options: [{ label: qsTr("Mono"),
+                                value: "mono" },
+                              { label: qsTr("Sepia"),
+                                value: "sepia" },
+                              { label: qsTr("Vivid"),
+                                value: "vivid" }]
+                    value: win.videoEffect
+                    onChanged: function(v) {
+                        win.videoEffect = v } }
+                GlassButton { label: Camera.effectExportActive
+                                  ? qsTr("Exporting %1%")
+                                        .arg(Math.round(
+                                            Camera.exportProgress
+                                            * 100))
+                                  : qsTr("Export with Effect")
+                              primary: true
+                              enabled: Camera.exportAvailable
+                                       && !Camera.exportActive
+                                       && viewerPlayer.duration > 0
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              onClicked: if (win.viewing) {
+                                  viewerPlayer.pause()
+                                  win.trimNote = ""
+                                  Camera.exportVideoEffect(
+                                      win.viewing.path,
+                                      win.videoEffect,
+                                      viewerPlayer.duration)
+                              } }
+                GlassButton { label: qsTr("Cancel")
+                              visible: Camera.effectExportActive
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              onClicked: Camera.cancelExport() }
+                Text { width: Math.max(0, parent.width - 560)
+                       anchors.verticalCenter: parent.verticalCenter
+                       elide: Text.ElideRight
+                       text: !Camera.exportAvailable
+                           ? qsTr("Effect export needs ffmpeg, which is not installed on this system.")
+                           : win.trimNote.length > 0
+                             ? win.trimNote
+                             : qsTr("Writes a new copy with the effect baked in (re-encoded); the original is unchanged.")
                        color: Qt.rgba(1, 1, 1, 0.65)
                        font.family: Theme.font
                        font.pixelSize: Theme.callout } } }

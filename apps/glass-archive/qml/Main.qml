@@ -11,6 +11,9 @@ import GlassArchive
 // Cancel). Password-protected zip/7z archives pause for their
 // password (fed to 7z on stdin by the backend, never argv/logged);
 // creating one is offered for Zip (AES-256) and 7z (headers too).
+// Several entries can be selected (Command/Control-click toggles,
+// Shift-click and Shift+arrows extend a range, Command/Control+A
+// selects all shown) and extracted together via Extract Selected.
 // Jobs show progress and can be cancelled; failures show the
 // real error. The pre-extract safety/conflict probe is async too
 // (Arc.probing): the window stays responsive, progress counts
@@ -39,6 +42,8 @@ GlassWindow {
     onMenuAction: actionId => {
         if (actionId === "mode-open") win.mode = "open"
         else if (actionId === "mode-create") win.mode = "create"
+        else if (actionId === "select-all" && win.mode === "open")
+            win.selectAllContents()
         else if (actionId === "extract" && Arc.rows.length > 0
                  && !Arc.busy && Arc.unsafeCount === 0)
             win.requestExtract()
@@ -89,6 +94,51 @@ GlassWindow {
     // default currentIndex 0 tinted row 0 on open (and a model
     // reset re-tints it), so selection is gated on a real pick.
     property bool contentsPicked: false
+    // Multi-select by entry name (visible-rows order is the range
+    // order; duplicate names in an archive select together, as
+    // the backend extracts every entry carrying a picked name).
+    property var selectedNames: []
+    property int contentsAnchor: -1
+    function isSelected(name) {
+        return win.selectedNames.indexOf(name) >= 0 }
+    function selectAllContents() {
+        const rows = win.visibleRows(), names = []
+        for (let i = 0; i < rows.length; i++)
+            if (names.indexOf(rows[i].name) < 0) names.push(rows[i].name)
+        win.selectedNames = names
+        win.contentsPicked = names.length > 0
+        win.contentsAnchor = rows.length > 0 ? 0 : -1
+    }
+    // macOS list grammar: plain click picks one (and anchors),
+    // Command/Control-click toggles one, Shift-click picks the
+    // range from the anchor (Command+Shift adds the range).
+    function pickRow(index, modifiers) {
+        const rows = win.visibleRows()
+        if (index < 0 || index >= rows.length) return
+        const cmd = (modifiers & (Qt.ControlModifier
+                                | Qt.MetaModifier)) !== 0
+        const shift = (modifiers & Qt.ShiftModifier) !== 0
+        let names
+        if (shift && win.contentsAnchor >= 0) {
+            const lo = Math.min(win.contentsAnchor, index)
+            const hi = Math.max(win.contentsAnchor, index)
+            names = cmd ? win.selectedNames.slice() : []
+            for (let i = lo; i <= hi; i++)
+                if (names.indexOf(rows[i].name) < 0)
+                    names.push(rows[i].name)
+        } else if (cmd) {
+            names = win.selectedNames.slice()
+            const at = names.indexOf(rows[index].name)
+            if (at >= 0) names.splice(at, 1)
+            else names.push(rows[index].name)
+            win.contentsAnchor = index
+        } else {
+            names = [rows[index].name]
+            win.contentsAnchor = index
+        }
+        win.selectedNames = names
+        win.contentsPicked = names.length > 0
+    }
     property bool sourcePicked: false
     property string lastArchiveName: ""
     // archiveName notifies via the shared `changed` signal, so
@@ -97,7 +147,9 @@ GlassWindow {
         function onChanged() {
             if (win.lastArchiveName !== Arc.archiveName) {
                 win.lastArchiveName = Arc.archiveName
-                win.contentsPicked = false } } }
+                win.contentsPicked = false
+                win.selectedNames = []
+                win.contentsAnchor = -1 } } }
     property bool extractNewFolder: true
     property string filter: ""
     property string format: ".zip"
@@ -316,28 +368,42 @@ GlassWindow {
                                         ? filterCount.width + 10 : 0)))
                                  placeholder: qsTr("Filter")
                                  anchors.verticalCenter: parent.verticalCenter
-                                 onTextChanged: win.filter = text }
+                                 onTextChanged: {
+                                     win.filter = text
+                                     // Selection is what you see:
+                                     // picks the filter hides are
+                                     // dropped, never extracted unseen.
+                                     const rows = win.visibleRows()
+                                     const names = []
+                                     for (let i = 0; i < rows.length; i++)
+                                         if (win.isSelected(rows[i].name)
+                                             && names.indexOf(rows[i].name) < 0)
+                                             names.push(rows[i].name)
+                                     win.selectedNames = names
+                                     win.contentsPicked = names.length > 0
+                                     win.contentsAnchor = -1 } }
                 GlassButton { id: verifyBtn
                               label: qsTr("Verify")
                               enabled: !Arc.busy && Arc.rows.length > 0
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: Arc.verify(path.text) }
                 GlassButton { id: selectedBtn
-                              label: qsTr("Extract Selected")
+                              label: win.selectedNames.length > 1
+                                  ? qsTr("Extract %1 Selected")
+                                        .arg(win.selectedNames.length)
+                                  : qsTr("Extract Selected")
                               // Deliberately not gated on
                               // unsafeCount: the backend scopes
-                              // its checks to the selected item,
-                              // so a clean item extracts even when
-                              // a sibling entry is unsafe (and an
-                              // unsafe selection is refused there).
+                              // its checks to the selection, so
+                              // clean items extract even when an
+                              // unselected sibling is unsafe (and
+                              // an unsafe pick is refused there,
+                              // naming it).
                               enabled: !Arc.busy
-                                       && contents.currentIndex >= 0
-                                       && win.visibleRows().length > 0
+                                       && win.selectedNames.length > 0
                               anchors.verticalCenter: parent.verticalCenter
-                              onClicked: Arc.extractEntry(
-                                  path.text,
-                                  win.visibleRows()
-                                      [contents.currentIndex].name,
+                              onClicked: Arc.extractEntries(
+                                  path.text, win.selectedNames,
                                   win.extractNewFolder) }
                 GlassButton { id: extractBtn
                               label: qsTr("Extract"); primary: true
@@ -415,50 +481,73 @@ GlassWindow {
                                keyNavigationEnabled: false
                                Accessible.role: Accessible.List
                                Accessible.name: qsTr("Archive contents")
-                               Accessible.description: qsTr("Arrow keys move the selection. Return extracts the selected entry.")
-                               function moveBy(delta) {
+                               Accessible.description: qsTr("Arrow keys move the selection. Shift extends it; Command or Control plus A selects all shown. Return extracts the selection.")
+                               function moveBy(delta, modifiers) {
                                    if (contents.count === 0) return
-                                   win.contentsPicked = true
+                                   var from = contents.currentIndex
                                    contents.currentIndex = Math.max(0,
                                        Math.min(contents.count - 1,
-                                           contents.currentIndex < 0
+                                           from < 0
                                                ? (delta >= 0 ? 0
                                                              : contents.count - 1)
-                                               : contents.currentIndex + delta))
+                                               : from + delta))
+                                   // Shift+arrow extends the range
+                                   // from the anchor (set on the
+                                   // first plain move); a plain move
+                                   // picks just the landed row.
+                                   if ((modifiers & Qt.ShiftModifier)
+                                           && from >= 0) {
+                                       if (win.contentsAnchor < 0)
+                                           win.contentsAnchor = from
+                                       win.pickRow(contents.currentIndex,
+                                                   Qt.ShiftModifier)
+                                   } else {
+                                       win.pickRow(contents.currentIndex, 0)
+                                   }
                                    contents.positionViewAtIndex(
                                        contents.currentIndex,
                                        ListView.Contain)
                                }
                                onCountChanged: if (currentIndex >= count)
                                                    currentIndex = count - 1
-                               Keys.onUpPressed: contents.moveBy(-1)
-                               Keys.onDownPressed: contents.moveBy(1)
-                               Keys.onReturnPressed:
-                                   if (!Arc.busy && contents.currentIndex >= 0
+                               Keys.onUpPressed: function(event) {
+                                   contents.moveBy(-1, event.modifiers) }
+                               Keys.onDownPressed: function(event) {
+                                   contents.moveBy(1, event.modifiers) }
+                               function extractSelection() {
+                                   if (Arc.busy) return
+                                   if (win.selectedNames.length > 0)
+                                       Arc.extractEntries(path.text,
+                                           win.selectedNames,
+                                           win.extractNewFolder)
+                                   else if (contents.currentIndex >= 0
                                            && win.visibleRows().length > 0)
                                        Arc.extractEntry(path.text,
                                            win.visibleRows()
                                                [contents.currentIndex].name,
-                                           win.extractNewFolder)
-                               Keys.onEnterPressed:
-                                   if (!Arc.busy && contents.currentIndex >= 0
-                                           && win.visibleRows().length > 0)
-                                       Arc.extractEntry(path.text,
-                                           win.visibleRows()
-                                               [contents.currentIndex].name,
-                                           win.extractNewFolder)
+                                           win.extractNewFolder) }
+                               Keys.onReturnPressed: contents.extractSelection()
+                               Keys.onEnterPressed: contents.extractSelection()
                                Keys.onPressed: function(event) {
                                    if (event.key === Qt.Key_PageUp) {
-                                       contents.moveBy(-10)
+                                       contents.moveBy(-10, event.modifiers)
                                        event.accepted = true }
                                    else if (event.key === Qt.Key_PageDown) {
-                                       contents.moveBy(10)
+                                       contents.moveBy(10, event.modifiers)
                                        event.accepted = true }
                                    else if (event.key === Qt.Key_Home) {
-                                       contents.moveBy(-1000000)
+                                       contents.moveBy(-1000000,
+                                                       event.modifiers)
                                        event.accepted = true }
                                    else if (event.key === Qt.Key_End) {
-                                       contents.moveBy(1000000)
+                                       contents.moveBy(1000000,
+                                                       event.modifiers)
+                                       event.accepted = true }
+                                   else if (event.key === Qt.Key_A
+                                            && (event.modifiers
+                                                & (Qt.ControlModifier
+                                                   | Qt.MetaModifier))) {
+                                       win.selectAllContents()
                                        event.accepted = true } }
                                add: Transition { NumberAnimation {
                                    property: "opacity"; from: 0; to: 1
@@ -469,12 +558,12 @@ GlassWindow {
                         delegate: Item { id: row; required property var modelData
                             required property int index
                             readonly property bool selected:
-                                win.contentsPicked
-                                && row.index === contents.currentIndex
+                                win.isSelected(row.modelData.name)
                             width: contents.width; height: 30
                             Rectangle { anchors.fill: parent
                                 border.color: Theme.accentText
-                                border.width: row.selected
+                                border.width: row.index
+                                              === contents.currentIndex
                                               && contents.activeFocus ? 2 : 0
                                 color: row.modelData.unsafe
                                        ? Qt.rgba(Theme.danger.r, Theme.danger.g,
@@ -487,11 +576,17 @@ GlassWindow {
                                     duration: Theme.fadeMs } } }
                             MouseArea { id: rowHover; anchors.fill: parent
                                         hoverEnabled: true; z: -1
-                                        onClicked: {
-                                            win.contentsPicked = true
+                                        onClicked: function(mouse) {
+                                            win.pickRow(row.index,
+                                                        mouse.modifiers)
                                             contents.currentIndex = row.index
                                             contents.forceActiveFocus() }
                                         onDoubleClicked: {
+                                            // Double-click extracts
+                                            // this one item (the
+                                            // button extracts a
+                                            // multi-selection).
+                                            win.pickRow(row.index, 0)
                                             contents.currentIndex = row.index
                                             if (!Arc.busy)
                                                 Arc.extractEntry(
@@ -544,7 +639,7 @@ GlassWindow {
                             Accessible.selectable: true
                             Accessible.selected: row.selected
                             Accessible.onPressAction: {
-                                win.contentsPicked = true
+                                win.pickRow(row.index, 0)
                                 contents.currentIndex = row.index }
                             Accessible.description: row.modelData.unsafe
                                 ? qsTr("%1, %2, unsafe path")

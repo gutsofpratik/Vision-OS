@@ -148,6 +148,16 @@ public:
     //   nextChange "Clocks go forward 1h · Sun 8 Mar"|""}]
     // (src/worldclock.* owns the row rules, incl. DST.)
     Q_INVOKABLE QVariantList zoneDetails() const;
+    // Meeting-time converter: the typed wall time ("yyyy-MM-dd"
+    // + "HH:mm") in sourceZoneId (the local zone or a saved
+    // city -- anything else is refused), stated for the local
+    // zone and every saved city. {ok, error, note, rows} from
+    // WorldClock::meetingTimes; a spring-forward gap time is
+    // refused, a fall-back overlap converts the first
+    // occurrence and notes it.
+    Q_INVOKABLE QVariantMap meetingTimes(const QString& date,
+                                         const QString& time,
+                                         const QString& sourceZoneId) const;
     // City/zone search over the real tz database, best matches first,
     // capped at 24. Rows: {id, city, region, time, added}.
     Q_INVOKABLE QVariantList searchZones(const QString& query) const;

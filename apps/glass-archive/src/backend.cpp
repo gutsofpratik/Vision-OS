@@ -38,6 +38,38 @@ QStringList rowNames(const QVariantList& rows) {
     }
     return names;
 }
+QString cleanEntryName(QString name) {
+    while (name.endsWith(QLatin1Char('/'))) name.chop(1);
+    return name;
+}
+// Selected roots with any root already covered by another
+// selected folder dropped (selection order kept, names verbatim
+// as listed): tar is named only these, because naming a folder
+// and its descendant too makes tar report the descendant "not
+// found" once the folder member has streamed its subtree past.
+QStringList minimalRoots(const QStringList& selection) {
+    QStringList roots;
+    for (const QString& name : selection) {
+        const QString clean = cleanEntryName(name);
+        bool covered = false;
+        for (const QString& other : selection) {
+            const QString otherClean = cleanEntryName(other);
+            if (otherClean != clean
+                    && clean.startsWith(otherClean
+                                        + QLatin1Char('/')))
+                covered = true;
+        }
+        if (!covered && !roots.contains(name)) roots << name;
+    }
+    return roots;
+}
+// "'a.txt'" for one selected item, "3 selected items" for
+// several -- status/job wording shared by every selection size.
+QString selectionLabel(const QStringList& selection) {
+    return selection.size() == 1
+        ? QStringLiteral("'%1'").arg(selection.first())
+        : QStringLiteral("%1 selected items").arg(selection.size());
+}
 // A path is unsafe when it is absolute (POSIX, backslash or drive
 // letter) or any component is "..". Backslashes count as separators
 // so "..\evil" cannot slip past a POSIX-only check.
@@ -204,7 +236,7 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                 }
                 askPassword(action, m_jobArchivePath,
                             m_jobIntoNewFolder, wrong,
-                            m_jobOnlyEntry);
+                            m_jobSelection);
                 emit changed();
                 return;
             }
@@ -462,7 +494,7 @@ void ArchiveBackend::clearConflict() {
     m_pendingDest.clear();
     m_pendingEntryCount = 0;
     m_pendingIntoNewFolder = false;
-    m_pendingOnlyEntry.clear();
+    m_pendingSelection.clear();
 }
 namespace {
 // 7z prompts once per encrypted entry when the password is wrong
@@ -488,11 +520,11 @@ QString ArchiveBackend::passwordArchiveName() const {
 }
 void ArchiveBackend::askPassword(PwAction action, const QString& path,
                                  bool intoNewFolder, bool wrong,
-                                 const QString& onlyEntry) {
+                                 const QStringList& selection) {
     m_pwAction = action;
     m_pwPath = path;
     m_pwIntoNewFolder = intoNewFolder;
-    m_pwOnlyEntry = onlyEntry;
+    m_pwSelection = selection;
     m_passwordPending = true;
     m_passwordError = wrong
         ? QStringLiteral("That password did not work — try again.")
@@ -507,7 +539,7 @@ void ArchiveBackend::clearPasswordPause() {
     m_passwordPending = false;
     m_pwAction = PwAction::None;
     m_pwPath.clear();
-    m_pwOnlyEntry.clear();
+    m_pwSelection.clear();
     m_passwordError.clear();
 }
 void ArchiveBackend::submitPassword(const QString& password) {
@@ -515,7 +547,7 @@ void ArchiveBackend::submitPassword(const QString& password) {
     const PwAction action = m_pwAction;
     const QString path = m_pwPath;
     const bool intoNewFolder = m_pwIntoNewFolder;
-    const QString onlyEntry = m_pwOnlyEntry;
+    const QStringList selection = m_pwSelection;
     // Session-only, in memory, keyed by archive path; forgotten on
     // cancel or when an attempt proves it wrong.
     m_passwords.insert(path, password);
@@ -523,7 +555,7 @@ void ArchiveBackend::submitPassword(const QString& password) {
     if (action == PwAction::List) list(path);
     else if (action == PwAction::Verify) verify(path);
     else if (action == PwAction::Extract)
-        extractImpl(path, intoNewFolder, onlyEntry);
+        extractImpl(path, intoNewFolder, selection);
     emit changed();
 }
 void ArchiveBackend::cancelPassword() {
@@ -539,7 +571,7 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
                                   bool skipExisting, int conflictCount,
                                   const QStringList& entryNames,
                                   const QStringList& skipNames,
-                                  const QString& onlyEntry,
+                                  const QStringList& selection,
                                   const QStringList& memberNames) {
     QString exe; QStringList la, ea;
     const bool havePassword = m_passwords.contains(full);
@@ -562,7 +594,7 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
         setStatus(QStringLiteral("No archive tool installed for this format. Nothing extracted."), true);
         emit changed(); return;
     }
-    if (!onlyEntry.isEmpty()) {
+    if (!selection.isEmpty()) {
         // Name every member that would be written (deduped:
         // duplicate entries still extract, the tool matches all
         // of them) and make each tool take the names literally.
@@ -601,13 +633,13 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
             ea << patterns
                << QStringLiteral("-d") << dest;
         } else { // tar
-            // Only the selected name: a folder member extracts
-            // its whole subtree as tar streams past it, and
-            // naming the descendants too makes tar report them
-            // "not found" once the folder has consumed them
-            // (a compressed stream cannot rewind).
+            // Only the minimal selected roots: a folder member
+            // extracts its whole subtree as tar streams past
+            // it, and naming the descendants too makes tar
+            // report them "not found" once the folder has
+            // consumed them (a compressed stream cannot rewind).
             ea << QStringLiteral("--no-wildcards")
-               << QStringLiteral("--") << onlyEntry;
+               << QStringLiteral("--") << minimalRoots(selection);
         }
     }
     if (intoNewFolder && !QDir().mkpath(dest)) {
@@ -615,18 +647,19 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
         emit changed(); return;
     }
     QString success;
-    if (!onlyEntry.isEmpty() && conflictCount == 0)
-        success = QStringLiteral("Extracted '%1' (%2 %3) into %4.")
-                      .arg(onlyEntry).arg(entryCount)
+    if (!selection.isEmpty() && conflictCount == 0)
+        success = QStringLiteral("Extracted %1 (%2 %3) into %4.")
+                      .arg(selectionLabel(selection)).arg(entryCount)
                       .arg(entryCount == 1 ? QStringLiteral("entry")
                                            : QStringLiteral("entries"))
                       .arg(dest);
-    else if (!onlyEntry.isEmpty() && skipExisting)
-        success = QStringLiteral("Extracted '%1' into %2, skipping %3 existing item(s) — they were kept as they were.")
-                      .arg(onlyEntry).arg(dest).arg(conflictCount);
-    else if (!onlyEntry.isEmpty())
-        success = QStringLiteral("Extracted '%1' (%2 %3) into %4, replacing %5 existing item(s).")
-                      .arg(onlyEntry).arg(entryCount)
+    else if (!selection.isEmpty() && skipExisting)
+        success = QStringLiteral("Extracted %1 into %2, skipping %3 existing item(s) — they were kept as they were.")
+                      .arg(selectionLabel(selection)).arg(dest)
+                      .arg(conflictCount);
+    else if (!selection.isEmpty())
+        success = QStringLiteral("Extracted %1 (%2 %3) into %4, replacing %5 existing item(s).")
+                      .arg(selectionLabel(selection)).arg(entryCount)
                       .arg(entryCount == 1 ? QStringLiteral("entry")
                                            : QStringLiteral("entries"))
                       .arg(dest).arg(conflictCount);
@@ -642,7 +675,7 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
                       .arg(entryCount).arg(dest).arg(conflictCount);
     m_jobArchivePath = full;
     m_jobIntoNewFolder = intoNewFolder;
-    m_jobOnlyEntry = onlyEntry;
+    m_jobSelection = selection;
     // Entries this job will write (skipped conflicts excluded, so
     // the special-bits strip never touches the user's own files).
     m_jobExtractDest = dest;
@@ -693,8 +726,8 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
     }
     runJob(Job::Extract, exe, ea,
            QStringLiteral("Extracting %1")
-               .arg(onlyEntry.isEmpty() ? QFileInfo(full).fileName()
-                                        : onlyEntry),
+               .arg(selection.isEmpty() ? QFileInfo(full).fileName()
+                                        : selectionLabel(selection)),
            success, QString(),
            havePassword ? passwordStdin(m_passwords.value(full))
                         : QString());
@@ -773,7 +806,7 @@ void ArchiveBackend::resolveExtractConflict(bool replace) {
     startExtract(full, dest, intoNewFolder, entries, !replace, conflicts,
                  rowNames(m_pendingRows),
                  replace ? QStringList() : m_extractConflicts,
-                 m_pendingOnlyEntry, exactNames);
+                 m_pendingSelection, exactNames);
     // Started: the pause is over. Refused (busy / no tool): keep the
     // choice pending so it can be retried or cancelled, with the
     // reason already in the status line.
@@ -1052,20 +1085,31 @@ bool ArchiveBackend::destinationExists(const QString& path) const {
     return !full.isEmpty() && QFileInfo::exists(full);
 }
 void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
-    extractImpl(path, intoNewFolder, QString());
+    extractImpl(path, intoNewFolder, QStringList());
 }
 void ArchiveBackend::extractEntry(const QString& path,
                                   const QString& entryName,
                                   bool intoNewFolder) {
-    if (entryName.isEmpty()) {
+    extractEntries(path, QStringList{entryName}, intoNewFolder);
+}
+void ArchiveBackend::extractEntries(const QString& path,
+                                    const QStringList& entryNames,
+                                    bool intoNewFolder) {
+    // Dedupe (a folder and its child may both be selected; the
+    // probe unions their rows) and refuse an empty pick by name.
+    QStringList selection;
+    for (const QString& name : entryNames)
+        if (!name.isEmpty() && !selection.contains(name))
+            selection << name;
+    if (selection.isEmpty()) {
         setStatus(QStringLiteral("Select an item in the list first — nothing extracted."), true);
         emit changed(); return;
     }
-    extractImpl(path, intoNewFolder, entryName);
+    extractImpl(path, intoNewFolder, selection);
 }
 void ArchiveBackend::extractImpl(const QString& path,
                                  bool intoNewFolder,
-                                 const QString& onlyEntry) {
+                                 const QStringList& selection) {
     if (m_busy) { // incl. a running probe: leave it undisturbed
         setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
         emit changed(); return;
@@ -1089,7 +1133,7 @@ void ArchiveBackend::extractImpl(const QString& path,
     // finishProbeChecks then apply exactly the refusals and pauses
     // the old blocking probe did. Nothing is written meanwhile.
     m_probePath = full;
-    m_probeOnlyEntry = onlyEntry;
+    m_probeSelection = selection;
     m_probeDest = dest;
     m_probeExe = exe;
     m_probeIntoNewFolder = intoNewFolder;
@@ -1162,7 +1206,7 @@ void ArchiveBackend::endProbe() {
     m_probeCancelled = false;
     m_probeTimedOut = false;
     m_probePath.clear();
-    m_probeOnlyEntry.clear();
+    m_probeSelection.clear();
     m_probeDest.clear();
     m_probeExe.clear();
     m_probeOut.clear();
@@ -1195,7 +1239,7 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
     m_probeOut += m_probeProc.readAllStandardOutput();
     m_probeErr += m_probeProc.readAllStandardError();
     const ProbeStage stage = m_probeStage;
-    const QString onlyEntry = m_probeOnlyEntry;
+    const QStringList selection = m_probeSelection;
     const QString full = m_probePath;
     const bool intoNewFolder = m_probeIntoNewFolder;
     const bool havePassword = m_probeHavePassword;
@@ -1221,7 +1265,7 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
                 // before anything is written.
                 m_passwords.remove(full);
                 askPassword(PwAction::Extract, full, intoNewFolder,
-                            havePassword, onlyEntry);
+                            havePassword, selection);
                 emit changed(); return;
             }
             if (!startError.isEmpty())
@@ -1237,32 +1281,42 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
         QStringList names; qint64 total = 0;
         parseListing(formatOf(full), QString::fromUtf8(m_probeOut),
                      m_probeRows, names, total);
-        if (!m_probeOnlyEntry.isEmpty()) {
+        if (!m_probeSelection.isEmpty()) {
             // Scope every later check (links, encryption,
-            // conflicts, strip) to what would be written: the
-            // entry itself, plus everything under it when it is
-            // a folder. Unsafe siblings stay in the archive.
-            QString root = m_probeOnlyEntry;
-            while (root.endsWith(QLatin1Char('/'))) root.chop(1);
+            // conflicts, strip) to what would be written: each
+            // selected entry, plus everything under it when it
+            // is a folder (overlapping selections union, each
+            // row kept once). Unsafe unselected siblings stay
+            // in the archive; an unsafe selected entry is in
+            // the kept rows and refuses by name downstream.
+            QStringList roots;
+            for (const QString& name : m_probeSelection)
+                roots << cleanEntryName(name);
+            QSet<QString> matched;
             QVariantList kept;
             for (const QVariant& rv : m_probeRows) {
                 const QString name = rv.toMap()
                     .value(QStringLiteral("name")).toString();
-                QString clean = name;
-                while (clean.endsWith(QLatin1Char('/')))
-                    clean.chop(1);
-                if (clean == root
-                        || name.startsWith(root + QLatin1Char('/')))
-                    kept << rv;
+                const QString clean = cleanEntryName(name);
+                bool keep = false;
+                for (const QString& root : roots)
+                    if (clean == root
+                            || name.startsWith(root
+                                               + QLatin1Char('/'))) {
+                        keep = true;
+                        matched.insert(root);
+                    }
+                if (keep) kept << rv;
             }
-            if (kept.isEmpty()) {
-                const QString wanted = m_probeOnlyEntry;
-                endProbe();
-                setStatus(QStringLiteral("Refused: '%1' is not in %2 — nothing extracted.")
-                              .arg(wanted, QFileInfo(full).fileName()),
-                          true);
-                emit changed(); return;
-            }
+            for (const QString& root : roots)
+                if (!matched.contains(root)) {
+                    endProbe();
+                    setStatus(QStringLiteral("Refused: '%1' is not in %2 — nothing extracted.")
+                                  .arg(root,
+                                       QFileInfo(full).fileName()),
+                              true);
+                    emit changed(); return;
+                }
             m_probeRows = kept;
         }
         if (m_probeRows.isEmpty()) {
@@ -1381,7 +1435,7 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
                 // the whole probe, nothing written.
                 m_passwords.remove(full);
                 askPassword(PwAction::Extract, full, intoNewFolder,
-                            havePassword, onlyEntry);
+                            havePassword, selection);
                 emit changed(); return;
             }
             QString detail = !startError.isEmpty()
@@ -1441,7 +1495,7 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
             endProbe();
             m_archiveEncrypted = true;
             askPassword(PwAction::Extract, full, intoNewFolder,
-                        false, onlyEntry);
+                        false, selection);
             emit changed(); return;
         }
     }
@@ -1452,7 +1506,7 @@ void ArchiveBackend::finishProbeChecks() {
     QString dest = m_probeDest;
     const bool intoNewFolder = m_probeIntoNewFolder;
     const bool havePassword = m_probeHavePassword;
-    const QString onlyEntry = m_probeOnlyEntry;
+    const QStringList selection = m_probeSelection;
     const QVariantList rows = m_probeRows;
     endProbe(); // busy/probing off before any pause or extract job
     // The fresh folder was resolved before the probe; if it appeared
@@ -1466,7 +1520,7 @@ void ArchiveBackend::finishProbeChecks() {
             if (rv.toMap().value(QStringLiteral("encrypted")).toBool()) {
                 m_archiveEncrypted = true;
                 askPassword(PwAction::Extract, full, intoNewFolder,
-                            false, onlyEntry);
+                            false, selection);
                 emit changed(); return;
             }
     }
@@ -1487,7 +1541,7 @@ void ArchiveBackend::finishProbeChecks() {
         m_pendingDest = dest;
         m_pendingEntryCount = rows.size();
         m_pendingIntoNewFolder = intoNewFolder;
-        m_pendingOnlyEntry = onlyEntry;
+        m_pendingSelection = selection;
         m_conflictPending = true;
         setStatus(QStringLiteral("%1 item(s) already exist in %2 — choose Replace, Skip Existing or Cancel. Nothing extracted yet.")
                       .arg(conflicts.size()).arg(dest), false);
@@ -1498,7 +1552,7 @@ void ArchiveBackend::finishProbeChecks() {
         exactNames << rv.toMap()
                           .value(QStringLiteral("name")).toString();
     startExtract(full, dest, intoNewFolder, rows.size(), false, 0,
-                 rowNames(rows), {}, onlyEntry, exactNames);
+                 rowNames(rows), {}, selection, exactNames);
 }
 void ArchiveBackend::addSources(const QStringList& paths) {
     int added = 0;

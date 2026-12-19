@@ -302,3 +302,49 @@ build (no qt6-multimedia in this sandbox), and trimming a
 real camera recording in each container. Still missing:
 nothing labelled for video; effects still apply to stills
 only and the preview stays unfiltered (stated in the panel).
+
+Video effect export (Dec 19, 2026, app-depth chunk): the
+"effects still apply to stills only" gap closes for
+recordings. The viewer gains an Effect row under Trim --
+Mono/Sepia/Vivid segmented (starting from the capture
+effect when one is chosen) and Export with Effect, which
+writes the whole video with the effect baked in as a new
+"… Mono" / "… Sepia" / "… Vivid" file beside the original
+(deduped, never overwriting), via the same one-ffmpeg-at-a-
+time machinery as trim: async with -progress and Cancel, a
+hidden ".…effect-part" partial renamed only on success and
+deleted on failure/cancel, the original byte-unchanged,
+and honest refusals (no ffmpeg stated in the row, the live
+recording, a non-video, a second concurrent export, no
+effect chosen). Rules live in pure src/videoeffect.h; the
+filter is the closest ffmpeg equivalent of the stills
+maths (Mono hue=s=0 keeping the luma, Sepia the identical
+colorchannelmixer matrix, Vivid eq saturation x1.35 +
+contrast x1.08), and because a filter cannot stream-copy
+the export always re-encodes (H.264+AAC, VP9+Opus for
+WebM, subtitle/data streams not carried) -- stated in the
+row and the summary. The live preview and the recording
+itself stay unfiltered; the panel text now says so.
+Verified: tests/run-videoeffect-test.sh VIDEOEFFECT TEST
+OK (27 checks: filters, validation, naming, both argument
+lists, plus real ffmpeg exports of a generated colour+tone
+clip in all three effects, pixel-checked -- mono grey at
+the BT.601 luma, sepia warm-shifted, vivid more saturated
+-- audio stream kept, original byte-unchanged, junk-input
+refusal), run-trim-test.sh TRIM TEST OK (54 checks),
+run-effects-test.sh ALL PASS (11), run-videorec-test.sh
+ALL PASS rules-only (28) with the backend effect-refusal
+cases compiled in only where QtMultimedia dev files link,
+backend moc + compile against the archroot Qt (one
+pre-existing QImage::mirrored deprecation warning,
+untouched code), qmllint warning classes unchanged
+(unresolved GlassUI/GlassCamera/QtMultimedia imports
+only). Still unproven: the viewer row on the Arch build
+(the archroot backend binary cannot run here -- its
+libpulsecommon is absent -- so progress/cancel/dedupe of
+the shared export engine are proven for trim and by the
+shared code path, not yet clicked through for an effect),
+and exporting a real camera recording in each container.
+Still missing: nothing labelled for video; the preview
+stays unfiltered and effects are not baked into a
+recording as it records (export afterwards instead).
