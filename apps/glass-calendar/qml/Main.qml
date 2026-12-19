@@ -73,21 +73,24 @@ GlassWindow {
     property string editorType: "event"        // event | reminder
     property string icsStatus: ""
     property bool icsFailed: false
+    // Result maps are QVariantMap: keys are dynamic by design.
+    // qmllint disable property
     function exportIcs() {
         var r = Calendar.exportIcs(icsPath.text)
-        win.icsFailed = !r.ok
-        win.icsStatus = r.ok
-            ? qsTr("Exported %1 event(s) to %2").arg(r.count).arg(r.path)
-            : r.error
+        win.icsFailed = !r["ok"]
+        win.icsStatus = r["ok"]
+            ? qsTr("Exported %1 event(s) to %2").arg(r["count"]).arg(r["path"])
+            : r["error"]
     }
     function importIcs() {
         var r = Calendar.importIcs(icsPath.text)
-        win.icsFailed = !r.ok
-        win.icsStatus = r.ok
+        win.icsFailed = !r["ok"]
+        win.icsStatus = r["ok"]
             ? qsTr("Imported %1 event(s) · %2 duplicate(s) skipped · %3 unreadable skipped")
-                  .arg(r.added).arg(r.duplicates).arg(r.skipped)
-            : r.error
+                  .arg(r["added"]).arg(r["duplicates"]).arg(r["skipped"])
+            : r["error"]
     }
+    // qmllint enable property
     property bool inspectorOpen: false
     property bool searchOpen: false
     property string ctxDate: ""; property string ctxTime: ""
