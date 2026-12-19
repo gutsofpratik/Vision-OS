@@ -236,3 +236,21 @@ world-writable) are still restored as recorded; an implicit
 parent folder the listing never named is created by the tool
 with default mode and is not stripped (it carries no recorded
 bits to strip).
+
+World-writable strip (Dec 19, 2026, app-depth chunk): the
+setuid/setgid strip now also removes world-writable
+(other-write) from extracted regular files and folders — an
+archive carrying 0666/0777 entries no longer leaves files any
+local account can modify. Same rules as the special-bits
+strip: only entries the job wrote (success, failure or
+cancel), links never followed, skipped pre-existing files
+untouched, and the status reports the count separately
+("World-writable permission was removed from N item(s)").
+Group-writable, sticky and exec bits are still restored as
+recorded (0666 -> 664, 01777 -> 01775). Harness:
+tests/run-special-bits-test.sh extended (0666 file, 0777 and
+01777 folders, group-writable preserved, skipped
+setuid+world-writable file untouched). Still missing: an
+implicit parent folder the listing never named is created by
+the tool with default mode and is not stripped (it carries no
+recorded bits to strip).

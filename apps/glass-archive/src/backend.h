@@ -12,12 +12,14 @@
 // archive; extract first lists entries and refuses absolute, drive-
 // letter, backslash or ".." component paths, device/fifo entries, and
 // link entries that point outside or that later entries write through.
-// Extracted items never keep setuid/setgid bits (tar as root would
-// restore them): after every extract — success, failure or cancel,
-// since partial files remain — the listed entries that were written
-// have those bits removed and the status says how many; items the
-// user chose to skip are not touched. Other permission bits are
-// restored as recorded.
+// Extracted items never keep setuid/setgid or world-writable
+// bits (tar as root would restore them, and a world-writable
+// extracted file/folder lets any local account modify it): after
+// every extract — success, failure or cancel, since partial files
+// remain — the listed entries that were written have those bits
+// removed and the status says how many of each; items the user
+// chose to skip are not touched. Other permission bits (group-
+// writable, sticky, exec) are restored as recorded.
 // Extract never overwrites silently either: when entries already exist
 // in the destination it pauses with the real conflict list
 // (extractConflicts) until the user picks Replace, Skip Existing or
@@ -167,10 +169,11 @@ private:
                       bool skipExisting, int conflictCount,
                       const QStringList& entryNames,
                       const QStringList& skipNames);
-    // Remove setuid/setgid from the just-extracted entries
-    // (m_jobExtractNames under m_jobExtractDest; symlinks and
-    // skipped items untouched). Returns the status-line note
-    // ("" when nothing carried the bits) and clears the job list.
+    // Remove setuid/setgid and world-writable from the
+    // just-extracted entries (m_jobExtractNames under
+    // m_jobExtractDest; symlinks and skipped items untouched).
+    // Returns the status-line note ("" when nothing carried the
+    // bits) and clears the job list.
     QString stripExtractedSpecialBits();
     // Async extract probe. startProbeStage runs one stage (30 s
     // timeout, same as the old blocking wait); finishProbeStage
@@ -232,7 +235,7 @@ private:
     QString m_jobArchivePath;
     bool m_jobIntoNewFolder = false, m_jobHadPassword = false;
     // Running extract's destination + written entry names, for
-    // the setuid/setgid strip when the job ends however it ends.
+    // the special/world-writable strip when the job ends.
     QString m_jobExtractDest;
     QStringList m_jobExtractNames;
     QString m_pwPath, m_passwordError;

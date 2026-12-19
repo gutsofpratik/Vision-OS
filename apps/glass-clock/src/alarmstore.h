@@ -34,7 +34,9 @@
 //                    wakeFromSuspend: bool (default true) -- daemon tries
 //                    to program an RTC wake for the next alarm.
 //                    sleepEnabled/sleepBedtime/sleepWakeTime/sleepDays:
-//                    the Sleep Schedule (see below); sleepPerDay may
+//                    the Sleep Schedule (see below); sleepReminder /
+//                    sleepFocus toggle its bedtime notification and
+//                    Sleep Focus driving; sleepPerDay may
 //                    override individual wake days ({ "6": {bedtime,
 //                    wakeTime} | {off: true} }). Its wake side is one
 //                    ordinary alarm record per distinct wake time (ids
@@ -322,9 +324,15 @@ struct SleepSchedule {
     QMap<int, SleepDayOverride> perDay; // keyed by wake day 1..7
     // Bedtime reminder: glass-alarmd notifies once, lead minutes
     // before bedtime (sleepReminder in settings.json, default on
-    // when a schedule exists). Notification only -- no sound, no
-    // Focus change is claimed.
+    // when a schedule exists). Notification only, no sound.
     bool reminder = true;
+    // Sleep Focus (sleepFocus in settings.json, default OFF --
+    // turning Focus on is the user's call): glass-alarmd sets the
+    // shared Focus store's active mode to "sleep" at bedtime and
+    // clears it at wake-up, per sleepFocusDecision below. The
+    // shell already honours that store (banners held, menu-bar
+    // Focus name); Clock only drives the schedule side.
+    bool focus = false;
 };
 
 // Effective times for one wake day: the override when present, else
@@ -623,6 +631,116 @@ inline QDateTime nextBedtimeReminder(const SleepSchedule& s,
     return bed.addSecs(-qint64(bedtimeReminderLeadMinutes()) * 60);
 }
 
+// --- Sleep Focus ------------------------------------------------------
+// Pure decision for driving the shared Focus store
+// (GlassOS/glass-ui.conf, read live by the shell) from the Sleep
+// Schedule. The daemon applies the writes; this function owns the
+// rules so the harness can pin them without a session:
+//
+//  * In the sleep window with no Focus on: turn "sleep" on and
+//    record ownership of this window (its bedtime, ISO).
+//  * At/after wake-up (or schedule/Focus switched off): clear
+//    "sleep" ONLY if we own it -- a Sleep Focus the user turned
+//    on by hand is theirs and is never cleared or adopted.
+//  * Another Focus mode already on at bedtime: leave it, and
+//    suppress this window so a later manual switch-off does not
+//    get overridden by Sleep starting late.
+//  * User turns our Sleep off (or switches mode) mid-window:
+//    that is an override -- suppress the rest of the window
+//    instead of fighting them on the next tick.
+//  * The shell's manualOverrideUntil (user just turned Focus
+//    off) delays enabling until it expires, mirroring how the
+//    shell treats its own scheduled modes; it does not suppress
+//    the whole night.
+// Ownership/suppression live in the same shared store
+// (focus/sleepClockOwnedWindow / focus/sleepClockSuppressedWindow)
+// so a daemon restart mid-window neither re-fights an override
+// nor forgets to clear at wake-up.
+struct SleepFocusDecision {
+    bool writeActiveMode = false;
+    QString activeMode;       // value to write when writeActiveMode
+    bool writeOwnedWindow = false;
+    QString ownedWindow;      // ISO bedtime, "" = not ours
+    bool writeSuppressedWindow = false;
+    QString suppressedWindow; // ISO bedtime, "" = none
+    QString reason;           // for the daemon log; "" = no-op
+};
+inline SleepFocusDecision sleepFocusDecision(
+        const SleepSchedule& s, const QDateTime& now,
+        const QString& activeMode, const QString& ownedWindow,
+        const QString& suppressedWindow,
+        const QDateTime& manualOverrideUntil) {
+    SleepFocusDecision d;
+    const bool inWindow = s.enabled && s.focus && inSleepWindow(s, now);
+    if (!inWindow) {
+        if (!ownedWindow.isEmpty()) {
+            if (activeMode == QStringLiteral("sleep")) {
+                d.writeActiveMode = true;
+                d.activeMode = QString();
+                d.reason = QStringLiteral(
+                    "sleep window over (or Sleep Focus off): "
+                    "clearing Sleep Focus we turned on");
+            } else {
+                d.reason = QStringLiteral(
+                    "releasing Sleep Focus ownership (mode is now "
+                    "'%1', left as the user set it)").arg(activeMode);
+            }
+            d.writeOwnedWindow = true;
+            d.ownedWindow = QString();
+        }
+        if (!suppressedWindow.isEmpty()
+                && QDateTime::fromString(suppressedWindow, Qt::ISODate)
+                       < now) {
+            d.writeSuppressedWindow = true;
+            d.suppressedWindow = QString();
+            if (d.reason.isEmpty())
+                d.reason = QStringLiteral(
+                    "clearing stale Sleep Focus suppression");
+        }
+        return d;
+    }
+    const QString window = previousSleepBedtime(s, now)
+                               .toString(Qt::ISODate);
+    if (suppressedWindow == window) return d; // user override stands
+    if (activeMode == QStringLiteral("sleep"))
+        return d; // ours already, or the user's own -- either way, on
+    if (!activeMode.isEmpty()) {
+        d.writeSuppressedWindow = true;
+        d.suppressedWindow = window;
+        if (!ownedWindow.isEmpty()) {
+            d.writeOwnedWindow = true;
+            d.ownedWindow = QString();
+        }
+        d.reason = QStringLiteral(
+            "Focus '%1' already on at bedtime; Sleep Focus "
+            "stays out of its way tonight").arg(activeMode);
+        return d;
+    }
+    if (ownedWindow == window) {
+        // We turned it on and it is off again: the user did that.
+        d.writeSuppressedWindow = true;
+        d.suppressedWindow = window;
+        d.writeOwnedWindow = true;
+        d.ownedWindow = QString();
+        d.reason = QStringLiteral(
+            "Sleep Focus turned off by hand; not re-enabling "
+            "tonight");
+        return d;
+    }
+    if (manualOverrideUntil.isValid() && now < manualOverrideUntil)
+        return d; // just turned Focus off; retry after the override
+    d.writeActiveMode = true;
+    d.activeMode = QStringLiteral("sleep");
+    d.writeOwnedWindow = true;
+    d.ownedWindow = window;
+    if (!suppressedWindow.isEmpty()) {
+        d.writeSuppressedWindow = true;
+        d.suppressedWindow = QString();
+    }
+    d.reason = QStringLiteral("bedtime: turning Sleep Focus on");
+    return d;
+}
+
 // Sleep Schedule from settings.json, for the daemon (the app loads
 // the same fields its own way and reconciles the wake alarm).
 // Malformed fields keep defaults; enabled only survives when the
@@ -650,6 +768,7 @@ inline SleepSchedule loadSleepSchedule() {
         s.days = days;
     if (o.contains(QStringLiteral("sleepReminder")))
         s.reminder = o.value(QStringLiteral("sleepReminder")).toBool(true);
+    s.focus = o.value(QStringLiteral("sleepFocus")).toBool(false);
     s.perDay = sleepPerDayFromJson(o.value(QStringLiteral("sleepPerDay")));
     if (!validSleepSchedule(s)) s.enabled = false;
     return s;

@@ -537,7 +537,7 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
     const QStringList names = m_jobExtractNames;
     m_jobExtractDest.clear();
     m_jobExtractNames.clear();
-    int stripped = 0, failed = 0;
+    int stripped = 0, worldWritable = 0, failed = 0;
     for (const QString& name : names) {
         const QString path = dest + QLatin1Char('/') + name;
         struct stat st {};
@@ -547,20 +547,30 @@ QString ArchiveBackend::stripExtractedSpecialBits() {
         // follow to the target — never touch them. Devices/fifos
         // are refused by the probe before writing.
         if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) continue;
-        if (!(st.st_mode & (S_ISUID | S_ISGID))) continue;
+        const bool special = st.st_mode & (S_ISUID | S_ISGID);
+        const bool otherWrite = st.st_mode & S_IWOTH;
+        if (!special && !otherWrite) continue;
+        // Only the dangerous bits go: group-writable, sticky and
+        // exec are restored as recorded. An item carrying both
+        // kinds counts in both tallies (one chmod removes both).
         const mode_t mode = st.st_mode & mode_t(07777)
-            & ~mode_t(S_ISUID | S_ISGID);
-        if (::chmod(QFile::encodeName(path).constData(), mode) == 0)
-            ++stripped;
-        else
+            & ~mode_t(S_ISUID | S_ISGID | S_IWOTH);
+        if (::chmod(QFile::encodeName(path).constData(), mode) == 0) {
+            if (special) ++stripped;
+            if (otherWrite) ++worldWritable;
+        } else {
             ++failed;
+        }
     }
     QString note;
     if (stripped > 0)
         note += QStringLiteral(" Setuid/setgid bits were removed from %1 item(s).")
                     .arg(stripped);
+    if (worldWritable > 0)
+        note += QStringLiteral(" World-writable permission was removed from %1 item(s).")
+                    .arg(worldWritable);
     if (failed > 0)
-        note += QStringLiteral(" Could not remove setuid/setgid bits from %1 item(s) — check them before running anything extracted.")
+        note += QStringLiteral(" Could not remove setuid/setgid/world-writable bits from %1 item(s) — check them before running anything extracted.")
                     .arg(failed);
     return note;
 }

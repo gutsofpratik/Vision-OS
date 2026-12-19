@@ -503,6 +503,78 @@ static void perDayBackendTests() {
     }
 }
 
+static void sleepFocusTests() {
+    // Sleep Focus decision rules (shared Focus store driving).
+    // Daily 23:00 -> 07:00; 2026-12-18 is a Friday.
+    SleepSchedule s = sched("23:00", "07:00", "");
+    s.focus = true;
+    const QString window = QStringLiteral("2026-12-18T23:00:00");
+    using GlassAlarm::sleepFocusDecision;
+    auto decide = [&](const char* now, const QString& active,
+                      const QString& owned, const QString& suppressed,
+                      const QDateTime& overrideUntil = QDateTime()) {
+        return sleepFocusDecision(s, dt(now), active, owned,
+                                  suppressed, overrideUntil);
+    };
+    expect(!decide("2026-12-18T22:00", QString(), QString(), QString())
+                .writeActiveMode,
+           "focus: nothing before bedtime");
+    const auto on = decide("2026-12-18T23:30", QString(), QString(),
+                           QString());
+    expect(on.writeActiveMode
+               && on.activeMode == QStringLiteral("sleep")
+               && on.writeOwnedWindow && on.ownedWindow == window,
+           "focus: bedtime turns Sleep on and records ownership");
+    const auto steady = decide("2026-12-18T23:45",
+                               QStringLiteral("sleep"), window, QString());
+    expect(!steady.writeActiveMode && !steady.writeOwnedWindow,
+           "focus: already on (ours) is a no-op");
+    const auto off = decide("2026-12-19T07:00",
+                            QStringLiteral("sleep"), window, QString());
+    expect(off.writeActiveMode && off.activeMode.isEmpty()
+               && off.writeOwnedWindow && off.ownedWindow.isEmpty(),
+           "focus: wake-up clears Sleep we turned on");
+    const auto manual = decide("2026-12-19T08:00",
+                               QStringLiteral("sleep"), QString(),
+                               QString());
+    expect(!manual.writeActiveMode,
+           "focus: manual Sleep is never cleared or adopted");
+    const auto other = decide("2026-12-18T23:30",
+                              QStringLiteral("work"), QString(), QString());
+    expect(!other.writeActiveMode && other.writeSuppressedWindow
+               && other.suppressedWindow == window,
+           "focus: another mode at bedtime wins, night suppressed");
+    expect(!decide("2026-12-18T23:45", QString(), QString(), window)
+                .writeActiveMode,
+           "focus: suppressed night stays off after manual switch-off");
+    const auto fought = decide("2026-12-18T23:45", QString(), window,
+                               QString());
+    expect(!fought.writeActiveMode && fought.writeSuppressedWindow
+               && fought.writeOwnedWindow && fought.ownedWindow.isEmpty(),
+           "focus: hand-turned-off Sleep is not re-enabled tonight");
+    expect(!decide("2026-12-18T23:30", QString(), QString(), QString(),
+                   dt("2026-12-18T23:45")).writeActiveMode,
+           "focus: fresh manual Focus-off delays enabling");
+    expect(decide("2026-12-18T23:46", QString(), QString(), QString(),
+                  dt("2026-12-18T23:45")).writeActiveMode,
+           "focus: enabling resumes after the manual override");
+    SleepSchedule noFocus = s;
+    noFocus.focus = false;
+    const auto disabled = sleepFocusDecision(
+        noFocus, dt("2026-12-18T23:30"), QStringLiteral("sleep"),
+        window, QString(), QDateTime());
+    expect(disabled.writeActiveMode && disabled.activeMode.isEmpty(),
+           "focus: switching Sleep Focus off clears ours mid-window");
+    SleepSchedule satOff = s;
+    GlassAlarm::SleepDayOverride offDay;
+    offDay.off = true;
+    satOff.perDay.insert(6, offDay); // Saturday wake day off
+    expect(!sleepFocusDecision(satOff, dt("2026-12-18T23:30"),
+                               QString(), QString(), QString(),
+                               QDateTime()).writeActiveMode,
+           "focus: per-day off night never turns Sleep on");
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     if (qgetenv("GLASS_CLOCK_DATA_DIR").isEmpty()) {
@@ -510,6 +582,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     pureTests();
+    sleepFocusTests();
     perDayPureTests();
     backendTests();
     perDayBackendTests();
@@ -530,6 +603,18 @@ int main(int argc, char** argv) {
         backend.saveSleepReminder(true);
         expect(GlassAlarm::loadSleepSchedule().reminder,
                "reminder: daemon loader reads on again");
+        // Sleep Focus toggle: default off (Focus is the user's
+        // call), persisted, daemon loader reads the same field.
+        expect(!backend.sleepFocus(), "focus: default off");
+        backend.saveSleepFocus(true);
+        expect(backend.sleepFocus()
+                   && readSettings()
+                          .value(QStringLiteral("sleepFocus")).toBool()
+                   && GlassAlarm::loadSleepSchedule().focus,
+               "focus: on persisted, daemon loader reads it");
+        backend.saveSleepFocus(false);
+        expect(!GlassAlarm::loadSleepSchedule().focus,
+               "focus: off persisted, daemon loader reads it");
     }
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

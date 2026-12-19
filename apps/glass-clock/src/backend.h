@@ -83,6 +83,11 @@ class ClockBackend : public QObject {
     // Bedtime reminder: daemon notifies 30 min before bedtime
     // (sleepReminder in settings.json, default on).
     Q_PROPERTY(bool sleepReminder READ sleepReminder NOTIFY changed)
+    // Sleep Focus: daemon turns the shared Focus mode "sleep" on
+    // at bedtime and clears it at wake-up (sleepFocus in
+    // settings.json, default off; manual Focus always wins --
+    // see sleepFocusDecision in alarmstore.h).
+    Q_PROPERTY(bool sleepFocus READ sleepFocus NOTIFY changed)
 public:
     explicit ClockBackend(QObject* parent = nullptr);
     QVariantList alarms() const { return m_alarms; }
@@ -106,7 +111,9 @@ public:
     QVariantList sleepPerDay() const;
     QString sleepSummary() const;
     bool sleepReminder() const { return m_sleepReminder; }
+    bool sleepFocus() const { return m_sleepFocus; }
     Q_INVOKABLE void saveSleepReminder(bool on);
+    Q_INVOKABLE void saveSleepFocus(bool on);
     // Validate + persist the schedule and sync the managed wake
     // alarm. Invalid input sets error and changes nothing.
     Q_INVOKABLE void saveSleepSchedule(bool enabled, const QString& bedtime,
@@ -222,6 +229,7 @@ private:
     QString m_sleepDays = QStringLiteral("1,2,3,4,5");
     QMap<int, GlassAlarm::SleepDayOverride> m_sleepPerDay;
     bool m_sleepReminder = true;
+    bool m_sleepFocus = false;
     // settings.json fields this backend does not own (e.g.
     // alarmSoundFile) -- preserved verbatim on every persist instead
     // of being silently dropped, as before.

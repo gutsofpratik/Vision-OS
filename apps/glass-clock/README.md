@@ -171,3 +171,25 @@ daemon logic test ALL PASS incl. new scenario 8 (background fire
 paused timers silent), timer-state harness 12/12, qmllint parses
 (missing-module warnings only). Still missing: per-day sleep
 schedules, Sleep Focus integration, stopwatch/timer in menu bar.
+
+Sleep Focus (Dec 19, 2026, app-depth chunk): the Sleep
+Schedule card gains a Sleep Focus toggle (sleepFocus in
+settings.json, default off — turning Focus on is the user's
+call). When on, glass-alarmd drives the shared Focus store
+the shell already honours (GlassOS/glass-ui.conf
+focus/activeMode): "sleep" at bedtime, cleared at Wake Up,
+per-day schedules included, transitions arming the daemon
+timer so they land on the minute. Manual Focus always wins:
+another mode on at bedtime suppresses Sleep for that night,
+turning Sleep off by hand mid-window is not fought, a fresh
+manual Focus-off delays enabling until the shell's override
+expires, and a Sleep Focus turned on by hand is never
+cleared or adopted — ownership/suppression markers in the
+same store survive daemon restarts. Rules are the pure
+sleepFocusDecision in src/alarmstore.h; harness:
+tests/run-sleep-schedule-test.sh extended (decision matrix
+incl. per-day-off night, toggle persistence + daemon
+loader). Also: per-day sleep schedules (landed just before
+this chunk) and drawn x/dot badges replace the last unicode
+chip glyphs (timer Recents remove, per-day custom/off).
+Still missing: stopwatch/timer in menu bar.

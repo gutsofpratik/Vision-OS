@@ -829,10 +829,6 @@ GlassWindow {
                                 border.color: Theme.hairline; border.width: 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayNames[parent.index]
-                                           + (parent.dayMode === "custom"
-                                                  ? " •"
-                                                  : parent.dayMode === "off"
-                                                        ? " ×" : "")
                                        color: win.sleepEditDay === parent.day
                                                   ? "white"
                                                   : parent.dayMode === "off"
@@ -840,6 +836,24 @@ GlassWindow {
                                                         : Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
+                                // Drawn badges, not unicode suffixes:
+                                // dot = custom times, x = off.
+                                Rectangle { visible: parent.dayMode === "custom"
+                                       width: 6; height: 6; radius: 3
+                                       anchors.right: parent.right
+                                       anchors.rightMargin: 6
+                                       anchors.top: parent.top
+                                       anchors.topMargin: 5
+                                       color: win.sleepEditDay === parent.day
+                                                  ? "white" : Theme.accent }
+                                GlassIcon { visible: parent.dayMode === "off"
+                                       name: "x"; width: 9; height: 9
+                                       anchors.right: parent.right
+                                       anchors.rightMargin: 5
+                                       anchors.top: parent.top
+                                       anchors.topMargin: 4
+                                       color: win.sleepEditDay === parent.day
+                                                  ? "white" : Theme.muted }
                                 MouseArea { id: sleepEditArea
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: win.selectSleepDay(parent.day) }
@@ -934,7 +948,33 @@ GlassWindow {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             onToggled: function(v) {
-                                Clock.saveSleepReminder(v) } } } }
+                                Clock.saveSleepReminder(v) } } }
+                    Item { width: parent.width; height: 26
+                        Row { spacing: 6
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter
+                            GlassIcon { name: "focus"; width: 15; height: 15
+                                        color: Theme.muted
+                                        anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Sleep Focus")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   anchors.verticalCenter: parent.verticalCenter } }
+                        Text { text: Clock.daemonRunning
+                                         ? qsTr("On at bedtime, off at Wake Up")
+                                         : qsTr("Needs the background daemon")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: 11
+                               anchors.right: sleepFocusToggle.left
+                               anchors.rightMargin: 10
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassToggle { id: sleepFocusToggle
+                            on: Clock.sleepFocus
+                            label: qsTr("Sleep Focus")
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            onToggled: function(v) {
+                                Clock.saveSleepFocus(v) } } }
             }
 
             GlassPanel {
@@ -1487,18 +1527,20 @@ GlassWindow {
                                             ? "  ·  " + recentChip.modelData.label : "")
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: 12 }
-                            Text { anchors.right: parent.right
-                                   anchors.rightMargin: 10
+                            GlassIcon { anchors.right: parent.right
+                                   anchors.rightMargin: 11
                                    anchors.verticalCenter: parent.verticalCenter
-                                   text: "×"; color: Theme.muted
-                                   font.family: Theme.font; font.pixelSize: 14
+                                   name: "x"; width: 12; height: 12
+                                   color: Theme.muted
                                    MouseArea { anchors.fill: parent
-                                               anchors.margins: -5
+                                               anchors.margins: -6
                                                enabled: !win.timerRunning
                                                cursorShape: Qt.PointingHandCursor
                                                onClicked: Clock.removeTimerRecent(
                                                    recentChip.modelData.seconds,
-                                                   recentChip.modelData.label) } }
+                                                   recentChip.modelData.label) }
+                                   Accessible.role: Accessible.Button
+                                   Accessible.name: qsTr("Remove recent timer") }
                             MouseArea { id: recentArea; anchors.fill: parent
                                         anchors.rightMargin: 28
                                         hoverEnabled: true

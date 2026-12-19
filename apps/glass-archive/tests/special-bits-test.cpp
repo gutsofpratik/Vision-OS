@@ -1,9 +1,10 @@
 // Backend harness: extracted items never keep setuid/setgid
-// bits. Tar as root restores them (4755 tool, 2755 folder), so
-// the backend strips them from the entries it wrote and says
-// how many; other bits (plain exec, sticky) are restored as
-// recorded, zip/7z extracts carry no special bits either, and
-// a pre-existing file the user chose to skip is not touched.
+// or world-writable bits. Tar as root restores them (4755 tool,
+// 2755 folder, 0666 file, 0777/01777 folders), so the backend
+// strips them from the entries it wrote and says how many of
+// each; other bits (plain exec, group-writable, sticky) are
+// restored as recorded, zip/7z extracts carry neither either,
+// and a pre-existing file the user chose to skip is not touched.
 // Real tools, real backend, asserted on stat() modes.
 // Run via tests/run-special-bits-test.sh.
 #include "backend.h"
@@ -58,21 +59,26 @@ int main(int argc, char* argv[]) {
     const QString root = tmp.path();
     QDir().mkpath(root + "/src/sub");
     QDir().mkpath(root + "/src/sticky");
+    QDir().mkpath(root + "/src/open");
     writeFile(root + "/src/sub/tool", "tool\n", 04755);
     writeFile(root + "/src/plain", "plain\n", 00755);
+    writeFile(root + "/src/group.txt", "group\n", 00664);
+    writeFile(root + "/src/shared.txt", "shared\n", 00666);
     writeFile(root + "/src/sticky/note.txt", "note\n", 00644);
     ::chmod(QFile::encodeName(root + "/src/sub").constData(), 02755);
-    ::chmod(QFile::encodeName(root + "/src/sticky").constData(), 01755);
+    ::chmod(QFile::encodeName(root + "/src/sticky").constData(), 01777);
+    ::chmod(QFile::encodeName(root + "/src/open").constData(), 00777);
 
     const QStringList files = {"a.tar", "a.zip", "a.7z"};
     check(makeArchive("tar", {"-cf", root + "/a.tar", "sub", "plain",
-                              "sticky"}, root + "/src"),
+                              "group.txt", "shared.txt", "sticky", "open"}, root + "/src"),
           "tar fixture created");
     check(makeArchive("zip", {"-qr", root + "/a.zip", "sub", "plain",
-                              "sticky"}, root + "/src"),
+                              "group.txt", "shared.txt", "sticky", "open"}, root + "/src"),
           "zip fixture created");
     check(makeArchive("7z", {"a", "-bd", root + "/a.7z", "sub",
-                             "plain", "sticky"}, root + "/src"),
+                             "plain", "group.txt", "shared.txt",
+                             "sticky", "open"}, root + "/src"),
           "7z fixture created");
 
     for (const QString& file : files) {
@@ -89,6 +95,10 @@ int main(int argc, char* argv[]) {
               file + ": tool carries no setuid/setgid");
         check(!(modeOf(dest + "/sub") & mode_t(06000)),
               file + ": folder carries no setgid");
+        check(!(modeOf(dest + "/shared.txt") & mode_t(00002))
+                  && !(modeOf(dest + "/open") & mode_t(00002))
+                  && !(modeOf(dest + "/sticky") & mode_t(00002)),
+              file + ": nothing extracted is world-writable");
         QFile f(dest + "/sub/tool");
         check(f.open(QIODevice::ReadOnly) && f.readAll() == "tool\n",
               file + ": contents intact");
@@ -104,8 +114,18 @@ int main(int argc, char* argv[]) {
                   "tar: status reports the strip: " + arc.status());
             check(modeOf(dest + "/plain") == mode_t(00755),
                   "tar: plain exec bit restored as recorded");
-            check(modeOf(dest + "/sticky") == mode_t(01755),
-                  "tar: sticky bit restored as recorded");
+            check(modeOf(dest + "/shared.txt") == mode_t(00664),
+                  "tar: file 0666 -> 664 (only other-write removed)");
+            check(modeOf(dest + "/open") == mode_t(00775),
+                  "tar: folder 0777 -> 775");
+            check(modeOf(dest + "/group.txt") == mode_t(00664),
+                  "tar: group-writable restored as recorded");
+            check(arc.status().contains(
+                      "World-writable permission was removed from 3 item(s)"),
+                  "tar: status reports the world-writable strip: "
+                      + arc.status());
+            check(modeOf(dest + "/sticky") == mode_t(01775),
+                  "tar: sticky kept, world-writable removed (01777 -> 01775)");
         }
     }
 
@@ -120,7 +140,7 @@ int main(int argc, char* argv[]) {
     const QString dest = root + "/skip-dest";
     QDir().mkpath(dest);
     QFile::copy(root + "/skip.tar", dest + "/skip.tar");
-    writeFile(dest + "/tool", "mine\n", 04755);
+    writeFile(dest + "/tool", "mine\n", 04777);
     ArchiveBackend arc;
     arc.extract(dest + "/skip.tar", false);
     check(waitIdle(arc) && arc.extractConflictPending(),
@@ -128,8 +148,8 @@ int main(int argc, char* argv[]) {
     arc.resolveExtractConflict(false); // Skip Existing
     check(waitIdle(arc) && !arc.isError(),
           "skip: extract completes: " + arc.status());
-    check(modeOf(dest + "/tool") == mode_t(04755),
-          "skip: pre-existing setuid file untouched");
+    check(modeOf(dest + "/tool") == mode_t(04777),
+          "skip: pre-existing setuid+world-writable file untouched");
     QFile mine(dest + "/tool");
     check(mine.open(QIODevice::ReadOnly) && mine.readAll() == "mine\n",
           "skip: pre-existing contents kept");

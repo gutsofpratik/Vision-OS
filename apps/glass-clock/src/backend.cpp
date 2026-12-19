@@ -167,6 +167,7 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
         if (s0.contains(QStringLiteral("sleepReminder")))
             m_sleepReminder =
                 s0.value(QStringLiteral("sleepReminder")).toBool();
+        m_sleepFocus = s0.value(QStringLiteral("sleepFocus")).toBool();
         sleep.perDay = GlassAlarm::sleepPerDayFromJson(
             QJsonValue::fromVariant(
                 s0.value(QStringLiteral("sleepPerDay"))));
@@ -206,6 +207,7 @@ void ClockBackend::persist() {
     settingsRecord[QStringLiteral("sleepWakeTime")] = m_wakeTime;
     settingsRecord[QStringLiteral("sleepDays")] = m_sleepDays;
     settingsRecord[QStringLiteral("sleepReminder")] = m_sleepReminder;
+    settingsRecord[QStringLiteral("sleepFocus")] = m_sleepFocus;
     {
         GlassAlarm::SleepSchedule sleep;
         sleep.perDay = m_sleepPerDay;
@@ -547,6 +549,15 @@ void ClockBackend::saveSleepReminder(bool on) {
     if (on == m_sleepReminder) return;
     m_sleepReminder = on;
     persist(); // daemon watches settings.json and re-reads it
+}
+void ClockBackend::saveSleepFocus(bool on) {
+    if (on == m_sleepFocus) return;
+    m_sleepFocus = on;
+    // Persisting re-reads in the daemon at once, so switching
+    // this off mid-window also clears a Sleep Focus it turned
+    // on (ownership rule in sleepFocusDecision), and switching
+    // it on mid-window turns Sleep Focus on tonight.
+    persist();
 }
 
 void ClockBackend::addAlarm(const QString& time, const QString& label,

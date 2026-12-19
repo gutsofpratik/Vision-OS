@@ -57,6 +57,13 @@
 //    the missed window late still rings, older is logged and left
 //    for Clock to report on relaunch, first run baselines >2 min.
 //    A running timer also arms the RTC wake like an alarm.
+//  * Sleep Focus (settings.json sleepFocus, default off): at
+//    bedtime the daemon writes the shared Focus store
+//    (GlassOS/glass-ui.conf focus/activeMode = "sleep") the shell
+//    already honours, and clears it at wake-up -- only a Sleep
+//    Focus it turned on itself; a manual Focus mode, or turning
+//    Sleep off by hand mid-window, always wins for that night
+//    (rules: sleepFocusDecision in ../src/alarmstore.h).
 //  * Honest gaps: RTC wake depends on the permissions above and on
 //    firmware honouring wakealarm (suspend-to-RAM/disk; a fully powered
 //    off machine only wakes if firmware RTC wake is enabled). No
@@ -75,6 +82,7 @@
 #include <QProcess>
 #include <QSocketNotifier>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTimer>
 #include <csignal>
@@ -190,6 +198,10 @@ public:
             s += QStringLiteral("; bedtime reminder %1")
                      .arg(remindAt.toString(
                          QStringLiteral("yyyy-MM-dd HH:mm")));
+        if (m_sleep.enabled && m_sleep.focus)
+            s += inSleepWindow(m_sleep, QDateTime::currentDateTime())
+                ? QStringLiteral("; Sleep Focus window now")
+                : QStringLiteral("; Sleep Focus at bedtime");
         if (m_rtcProgrammedFor.isValid())
             s += QStringLiteral("; wake-from-suspend programmed for %1 via %2")
                      .arg(m_rtcProgrammedFor.toString(
@@ -460,6 +472,7 @@ private:
                 notifyBedtime(bed);
             }
         }
+        applySleepFocus(now);
         for (const QString& id : spentOneTime) disableAlarm(id);
         if (stateDirty || startup) saveState();
         m_firstRun = false;
@@ -502,6 +515,16 @@ private:
             remindAt.isValid())
             ms = qMin(ms, qBound<qint64>(50, now.msecsTo(remindAt),
                                          qint64(30000)));
+        // Sleep Focus transitions arm the timer the same way (the
+        // 30 s cap already bounds lateness; this lands on the
+        // bedtime/wake minute instead of up to a tick after it).
+        if (m_sleep.enabled && m_sleep.focus) {
+            for (const QDateTime edge : {nextSleepBedtime(m_sleep, now),
+                                         nextSleepWake(m_sleep, now)})
+                if (edge.isValid() && edge > now)
+                    ms = qMin(ms, qBound<qint64>(50, now.msecsTo(edge),
+                                                 qint64(30000)));
+        }
         if (m_nextAt.isValid()) {
             ms = qMin(ms, qBound<qint64>(50, now.msecsTo(m_nextAt),
                                          qint64(30000)));
@@ -513,6 +536,43 @@ private:
         }
         m_timer.start(int(ms));
         programRtcWake(now);
+    }
+
+    // Drive the shared Focus store from the Sleep Schedule.
+    // Reading/writing GlassOS/glass-ui.conf is the same store
+    // Settings writes and the shell watches live, so banners
+    // hold and the menu bar names Sleep with no shell change.
+    void applySleepFocus(const QDateTime& now) {
+        QSettings shared(QStringLiteral("GlassOS"),
+                         QStringLiteral("glass-ui"));
+        const SleepFocusDecision d = sleepFocusDecision(
+            m_sleep, now,
+            shared.value(QStringLiteral("focus/activeMode")).toString(),
+            shared.value(QStringLiteral("focus/sleepClockOwnedWindow"))
+                .toString(),
+            shared.value(
+                QStringLiteral("focus/sleepClockSuppressedWindow"))
+                .toString(),
+            QDateTime::fromString(
+                shared.value(QStringLiteral("focus/manualOverrideUntil"))
+                    .toString(),
+                Qt::ISODate));
+        if (!d.writeActiveMode && !d.writeOwnedWindow
+                && !d.writeSuppressedWindow)
+            return;
+        if (d.writeActiveMode)
+            shared.setValue(QStringLiteral("focus/activeMode"),
+                            d.activeMode);
+        if (d.writeOwnedWindow)
+            shared.setValue(
+                QStringLiteral("focus/sleepClockOwnedWindow"),
+                d.ownedWindow);
+        if (d.writeSuppressedWindow)
+            shared.setValue(
+                QStringLiteral("focus/sleepClockSuppressedWindow"),
+                d.suppressedWindow);
+        shared.sync();
+        logLine(QStringLiteral("sleep focus: %1").arg(d.reason));
     }
 
     void disableAlarm(const QString& id) {
