@@ -28,7 +28,6 @@ import QtQuick.Window
 Row {
     id: root
     signal closeClicked(); signal minimiseClicked(); signal zoomClicked()
-    signal fullScreenClicked()
     property var win: Window.window // GlassWindow (dynamic API)
     property bool autoWindowActions: true
     property bool zoomEnabled: !root.win || root.win.resizable !== false
@@ -45,7 +44,6 @@ Row {
         else if (index === 1) root.minimiseClicked()
         else root.zoomClicked()
     }
-    property bool showFullScreenDisc: true
     readonly property bool windowActive: !root.win || root.win.active
     readonly property bool clusterHover: clusterHoverHandler.hovered
     spacing: 8
@@ -164,72 +162,6 @@ Row {
             Accessible.name: dot._name
             Accessible.onPressAction: if (dot.dotEnabled)
                 root.activate(dot.index)
-        }
-    }
-    // Fullscreen disc: drawn expand glyph (four corner brackets), not a
-    // font character, so it renders identically on every system. Glyph
-    // follows the same hover rule as the other discs; the blue disc
-    // itself is the always-visible affordance.
-    // Loader-built: surfaces with no fullscreen disc carry none of
-    // its Rectangle/MouseArea/Canvas-loader tree at all. Invisible
-    // Loader = Row skips it (no spacing), same as the old disc.
-    Loader {
-        active: root.showFullScreenDisc
-        visible: active
-        width: 12; height: 12
-        sourceComponent: Rectangle {
-        id: fsDot
-        readonly property bool _live: root.windowActive
-                                      && root.fullScreenEnabled
-        readonly property bool _glyphOn: (root.clusterHover
-                    || fsDot.activeFocus) && fsDot._live
-        width: 12; height: 12; radius: 6
-        color: fsDot._live ? "#0a84ff" : Theme.off // locked blue, never the app accent
-        border.width: 0
-        scale: fsArea.pressed && root.fullScreenEnabled
-               && !Theme.reduceMotion ? 0.88 : 1
-        Behavior on scale { enabled: !Theme.reduceMotion
-            NumberAnimation { duration: 80
-            easing.type: Easing.OutCubic } }
-        activeFocusOnTab: root.showFullScreenDisc && root.fullScreenEnabled
-        Keys.onPressed: event => {
-            if (!root.fullScreenEnabled) return
-            if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
-                    || event.key === Qt.Key_Enter) {
-                root.fullScreenClicked()
-                if (root.win) root.win.toggleFullScreen()
-                event.accepted = true
-            }
-        }
-        Rectangle { anchors.fill: parent; anchors.margins: -3
-                    visible: fsDot.activeFocus && root.fullScreenEnabled
-                             && Theme.keyboardNavigation
-                    radius: 9; color: "transparent"
-                    border.width: 2; border.color: Theme.focusRing }
-        // Expand glyph: shared cached SVG (white = shader-free),
-        // direct + name gated -- the Loader rebuilt the icon tree
-        // on every cluster hover enter/leave.
-        GlassIcon {
-            anchors.centerIn: parent; width: 8; height: 8
-            visible: fsDot._glyphOn
-            name: fsDot._glyphOn ? "expand" : ""
-            color: Qt.rgba(0, 0, 0, 0.55) }
-        MouseArea { id: fsArea; anchors.fill: parent
-            anchors.leftMargin: -4; anchors.rightMargin: -4
-            anchors.topMargin: -8; anchors.bottomMargin: -8
-            // 20x28 hit cell, same as the other discs.
-            enabled: root.fullScreenEnabled
-            onClicked: {
-                root.fullScreenClicked()
-                if (root.win) root.win.toggleFullScreen()
-            } }
-        Accessible.role: Accessible.Button
-        Accessible.focusable: root.fullScreenEnabled
-        Accessible.name: qsTr("Full Screen")
-        Accessible.onPressAction: if (root.fullScreenEnabled) {
-            root.fullScreenClicked()
-            if (root.win) root.win.toggleFullScreen()
-        }
         }
     }
 }

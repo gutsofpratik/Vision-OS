@@ -3,7 +3,7 @@
 # instantiates the REAL MenuBar/Dock/ControlCentre QML over the
 # real wallpaper asset, dark + light. Only C++ backends are data
 # stubs (generated below); GlassIcon's qrc: icon path is rewritten
-# to the vendored Phosphor files on disk (same SVGs the package
+# to the vendored MacTahoe files on disk (same SVGs the package
 # embeds). Fresh timestamped filenames, never overwrite a proof.
 #
 # Usage: sh shell/tests/run-desktop-proof.sh [output-dir]
@@ -37,8 +37,8 @@ mkdir -p "$work/GlassShell" "$work/GlassUI" "$work/home"
 cp "$shell"/qml/*.qml "$work/GlassShell/"
 cp "$root"/apps/glass-ui/qml/*.qml "$root"/apps/glass-ui/qml/*.js \
    "$work/GlassUI/"
-# Same Phosphor SVGs, file path instead of embedded qrc:.
-sed -i "s|qrc:/glass-ui/system-icons/|file://$root/assets/system-icons/phosphor/|g" \
+# Same MacTahoe SVGs, file path instead of embedded qrc:.
+sed -i "s|qrc:/glass-ui/system-icons/|file://$root/assets/system-icons/mactahoe/|g" \
     "$work/GlassUI/GlassIcon.qml"
 
 # ---- backend data stubs (values only, no UI) ----
@@ -214,6 +214,24 @@ EOF
         echo "$b 1.0 $b.qml"
     done
 } > "$work/GlassShell/qmldir"
+cat > "$work/GlassUI/IconTint.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+// Harness-only tint (production uses C++ IconTint, no XHR/env):
+// read vendored SVG, swap placeholder white, return data URI.
+QtObject {
+    property var _cache: ({})
+    function tintedSource(url, hex) {
+        var key = url + "|" + hex
+        if (_cache[key]) return _cache[key]
+        var xhr = new XMLHttpRequest()
+        xhr.open("GET", url, false); xhr.send()
+        var svg = xhr.responseText.replace(/#ffffff/gi, hex)
+        var out = "data:image/svg+xml;utf8," + encodeURIComponent(svg)
+        _cache[key] = out; return out
+    }
+}
+EOF
 cat > "$work/GlassUI/Prefs.qml" <<'EOF'
 pragma Singleton
 import QtQuick
@@ -233,9 +251,10 @@ EOF
     echo "module GlassUI"
     echo "singleton Theme 1.0 Theme.qml"
     echo "singleton Prefs 1.0 Prefs.qml"
+    echo "singleton IconTint 1.0 IconTint.qml"
     for f in "$work"/GlassUI/*.qml; do
         b=$(basename "$f" .qml)
-        case "$b" in Theme|Prefs) continue;; esac
+        case "$b" in Theme|Prefs|IconTint) continue;; esac
         echo "$b 1.0 $b.qml"
     done
 } > "$work/GlassUI/qmldir"

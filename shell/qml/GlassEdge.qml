@@ -17,7 +17,7 @@ Item {
     readonly property int _rimMargin: Math.max(6, root.radius)
     Loader { anchors.fill: parent
         active: !Theme.reduceTransparency
-        sourceComponent: Item { anchors.fill: parent
+        sourceComponent: Item {
             Rectangle { x: 1; y: 1
                 width: parent.width - 2; height: parent.height - 2
                 radius: root._r1

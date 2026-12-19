@@ -396,8 +396,7 @@ Window {
             // frames forever invisibly, and a still was held
             // at native resolution instead of display size.
             playing: Theme.autoPlayAnimated && win.visible
-            sourceSize.width: win.width
-            sourceSize.height: win.height
+            sourceSize.width: Math.ceil(Math.max(win.width, win.height) / 64) * 64
             source: win.wpSource
             visible: status === Image.Ready
                      && win.saverStyle !== "Glass Drift"

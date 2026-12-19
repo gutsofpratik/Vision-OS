@@ -25,7 +25,7 @@ Rectangle {
         active: root.edgeOverlays && Theme.edgesOn
         // Gradient rect is the content root (no wrapper Item per
         // panel); rim strips anchor to it, 1px inside the panel.
-        sourceComponent: Rectangle {
+        sourceComponent: Item { Rectangle {
             anchors.fill: parent; anchors.margins: 1
             radius: root._innerRadius
             // Inner glow ring is this rect's own border (was a
@@ -65,6 +65,6 @@ Rectangle {
                     GradientStop { position: 0.82; color: Theme.rimBottom }
                     GradientStop { position: 1.0; color: "transparent" }
                 } }
-        }
+        } }
     }
 }

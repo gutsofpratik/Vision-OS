@@ -172,7 +172,7 @@ Window {
         visible: win.editing && editKey !== ""
         z: 5; width: 21; height: 21; radius: 11
         x: -6; y: -6
-        color: Theme.glassStrong
+        color: Theme.ccGlass
         border.color: activeFocus ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
         border.width: activeFocus ? 1 : 1
         activeFocusOnTab: Theme.keyboardNavigation && visible
@@ -302,7 +302,7 @@ Window {
         // a Canvas (FBO) for the whole session to show a ring
         // for 550 ms.
         Loader { anchors.fill: parent; active: circ.holdP > 0.01
-            sourceComponent: Canvas { anchors.fill: parent
+            sourceComponent: Canvas {
                 antialiasing: true
                 property real p: circ.holdP
                 onPChanged: requestPaint()
@@ -449,7 +449,7 @@ Window {
         Loader { width: 50; height: 50
             x: 6; anchors.verticalCenter: parent.verticalCenter
             active: tile.holdP > 0.01
-            sourceComponent: Canvas { anchors.fill: parent
+            sourceComponent: Canvas {
                 antialiasing: true
                 property real p: tile.holdP
                 onPChanged: requestPaint()

@@ -200,10 +200,10 @@ Item {
         // colour, like ToggleTile/Dock).
         Loader { anchors.fill: parent
             active: root.dwellProgress > 0 && !root.dwellDone
-            sourceComponent: Rectangle { height: 2; radius: 1
+            sourceComponent: Item { Rectangle { height: 2; radius: 1
                 color: Theme.focusRing
                 y: parent.height - 3
-                width: parent.width * root.dwellProgress } }
+                width: parent.width * root.dwellProgress } } }
     }
     MouseArea { id: area; anchors.fill: parent; enabled: root.enabled
         hoverEnabled: true

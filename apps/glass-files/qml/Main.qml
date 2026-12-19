@@ -74,6 +74,7 @@ GlassWindow {
             return
         }
     }
+    width: 1120; height: 720; minimumWidth: 920; minimumHeight: 540
     visible: true; title: qsTr("Files")
     color: "transparent" // Liquid Glass body from GlassWindow
     property bool dualPane: Files.dualPane

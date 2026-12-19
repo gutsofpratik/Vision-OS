@@ -72,7 +72,7 @@ Item {
     // Click-away catcher exists only while shown (every popover
     // used to carry a full-window MouseArea from startup).
     Loader { anchors.fill: parent; active: root._shown
-             sourceComponent: MouseArea { anchors.fill: parent
+             sourceComponent: MouseArea {
                                           onClicked: root.close() } }
 
     Rectangle { // shadow (direct rect; Loader was a second object)
@@ -100,7 +100,7 @@ Item {
             easing.type: Easing.OutCubic } }
         Item { id: contentHolder; anchors.fill: parent; anchors.margins: 14 }
         Loader { anchors.fill: parent; z: -1; active: root._shown
-                 sourceComponent: MouseArea { anchors.fill: parent
+                 sourceComponent: MouseArea {
                                               onClicked: {} } } // swallow
     }
     // Arrow nub (round1 7:48 Share popover): a clean triangle

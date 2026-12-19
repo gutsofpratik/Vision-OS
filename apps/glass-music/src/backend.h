@@ -280,6 +280,7 @@ private:
     void noteLibraryChange(); // a watched directory/file changed
     void runWatchRescan();    // debounce timer fired
     bool savePlaylists();
+    bool ensurePlayer(); // lazy: no QMediaPlayer without audio device (segfault guard)
     void startPlayback(const QString& path, bool fromHistory);
     void advance(bool manual); // end-of-track (manual=false) or Next
     void setPlaybackError(const QString& error);

@@ -582,7 +582,7 @@ Window {
     Loader { anchors.fill: parent
         active: art.status !== Image.Ready
                 || win.fill === "fit" || win.fill === "centre"
-        sourceComponent: Canvas { anchors.fill: parent
+        sourceComponent: Canvas {
         property bool lightSnapshot: Theme.light
         onLightSnapshotChanged: requestPaint()
         onWidthChanged: requestPaint()
@@ -618,8 +618,7 @@ Window {
         playing: Theme.autoPlayAnimated && !ShellState.locked
         // Decode at display size, not the picture's native size:
         // a 6K photo as wallpaper otherwise holds a 6K pixmap.
-        sourceSize.width: Math.max(1, Math.round(win.width))
-        sourceSize.height: Math.max(1, Math.round(win.height))
+        sourceSize.width: Math.ceil(Math.max(win.width, win.height) / 64) * 64
         source: win.source
         fillMode: win.fill === "fit" ? Image.PreserveAspectFit
                 : win.fill === "stretch" ? Image.Stretch

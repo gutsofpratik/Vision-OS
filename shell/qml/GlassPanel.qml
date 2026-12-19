@@ -29,7 +29,7 @@ Item {
     // CC/NC ghost defence). Shadow stack Loader-built: shadow:false panels (CC/NC
     // layout containers) carried four invisible rects each.
     Loader { anchors.fill: parent; active: root.shadow && root.material
-        sourceComponent: Item { anchors.fill: parent
+        sourceComponent: Item {
             Rectangle { anchors.fill: parent
                 anchors.topMargin: 30; anchors.bottomMargin: -14
                 anchors.leftMargin: 10; anchors.rightMargin: 10
@@ -60,7 +60,7 @@ Item {
         // gradient rects (and their Gradient objects) each.
         Loader { anchors.fill: parent
             active: root.material && !Theme.reduceTransparency
-            sourceComponent: Item { anchors.fill: parent
+            sourceComponent: Item {
                 // Vertical light falloff: bright at the top edge where
                 // light enters the glass, settling to a faint shade at
                 // the bottom. Reduce Transparency = flat opaque panel

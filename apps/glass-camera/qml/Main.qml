@@ -296,7 +296,10 @@ GlassWindow {
     component DarkSeg: Rectangle {
         id: dseg
         property var options: []
+        property string label: ""
         property string value: ""
+        Accessible.role: Accessible.Grouping
+        Accessible.name: label
         signal changed(string value)
         width: dsegRow.implicitWidth + 8; height: 32; radius: 16
         implicitWidth: width; implicitHeight: 32

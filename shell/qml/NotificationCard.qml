@@ -103,7 +103,7 @@ Rectangle {
         active: !root.captionClassic
                 && Theme.captionStyle !== "Transparent background"
                 && !Theme.reduceTransparency
-        sourceComponent: Item { anchors.fill: parent
+        sourceComponent: Item {
             Rectangle { anchors.fill: parent; anchors.margins: 1
                 radius: Math.max(0, root.radius - 1)
                 gradient: Gradient {

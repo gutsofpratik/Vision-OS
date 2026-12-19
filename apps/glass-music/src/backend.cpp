@@ -81,20 +81,17 @@ bool saveList(const QString& name, const QVariantList& list) {
 }
 } // namespace
 
-MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
-    // Real playback: QMediaPlayer -> QAudioOutput (default device,
-    // re-resolved on every play). Volume/mute persist across launches.
+bool MusicBackend::ensurePlayer() {
+    if (m_player) return true;
+    // No-audio guard: constructing QMediaPlayer/QAudioOutput with
+    // no output device segfaults on some QtMultimedia backends;
+    // create lazily on first play when a device exists.
+    if (QMediaDevices::audioOutputs().isEmpty()) return false;
     m_audio = new QAudioOutput(this);
     m_player = new QMediaPlayer(this);
     m_player->setAudioOutput(m_audio);
-    QSettings settings;
-    m_volume = qBound(0.0, settings.value(QStringLiteral("music/volume"),
-                                          0.8).toDouble(), 1.0);
-    m_muted = settings.value(QStringLiteral("music/muted"), false).toBool();
     m_audio->setVolume(float(m_volume));
     m_audio->setMuted(m_muted);
-    m_rate = PlaybackRate::snap(
-        settings.value(QStringLiteral("music/rate"), 1.0).toDouble());
     m_player->setPlaybackRate(m_rate);
     connect(m_player, &QMediaPlayer::playbackStateChanged, this,
             [this] { emit playbackChanged(); publishMpris(); });
@@ -145,6 +142,15 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
                              "to open it in your default player.")
             : errorString);
     });
+    return true;
+}
+MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
+    QSettings settings;
+    m_volume = qBound(0.0, settings.value(QStringLiteral("music/volume"),
+                                          0.8).toDouble(), 1.0);
+    m_muted = settings.value(QStringLiteral("music/muted"), false).toBool();
+    m_rate = PlaybackRate::snap(
+        settings.value(QStringLiteral("music/rate"), 1.0).toDouble());
     // Publish MPRIS last: adaptors read backend state, and a missing
     // session bus simply leaves mprisAvailable false.
     m_mpris = new MprisPublisher(this);
@@ -825,6 +831,7 @@ void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
         loadLyrics(path);
         emit currentPathChanged();
     }
+    if (!ensurePlayer()) return;
     // Follow the current default output (headphones plugged in since
     // launch should win over the device captured at startup).
     m_audio->setDevice(QMediaDevices::defaultAudioOutput());
@@ -867,7 +874,10 @@ void MusicBackend::handlePlaybackFailure(const QString& error) {
     }
 }
 void MusicBackend::togglePlayPause() {
-    if (!m_player) return;
+    if (!m_player) {
+        if (!m_currentPath.isEmpty()) startPlayback(m_currentPath, true);
+        return;
+    }
     if (playing()) { m_player->pause(); return; }
     if (!m_currentPath.isEmpty()
             && m_player->mediaStatus() != QMediaPlayer::NoMedia

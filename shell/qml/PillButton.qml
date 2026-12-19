@@ -62,7 +62,7 @@ Rectangle {
     // Pressed shade: colour feedback, not scale alone.
     // Loader-built: every pill carried the invisible rect.
     Loader { anchors.fill: parent; active: area.pressed
-        sourceComponent: Rectangle { anchors.fill: parent
+        sourceComponent: Rectangle {
             radius: root.radius; color: Theme.pressedShade } }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
            Accessible.ignored: true // name lives on the pill
@@ -72,10 +72,10 @@ Rectangle {
     // width binding re-evaluated on every pill resize.
     Loader { anchors.fill: parent
         active: root.dwellProgress > 0 && !root.dwellDone
-        sourceComponent: Rectangle { height: 2; radius: 1
+        sourceComponent: Item { Rectangle { height: 2; radius: 1
             color: root.primary ? "white" : Theme.accent
             x: 10; y: parent.height - 4
-            width: (parent.width - 20) * root.dwellProgress } }
+            width: (parent.width - 20) * root.dwellProgress } } }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 onEntered: root.dwellStart(mouseX, mouseY)
                 onExited: root.dwellCancel()

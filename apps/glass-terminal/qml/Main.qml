@@ -805,7 +805,7 @@ GlassWindow {
         Rectangle { anchors.left: parent.left; anchors.right: parent.right
                     anchors.bottom: parent.bottom; height: 1
                     color: win.titlebarSep }
-        TrafficLights { showFullScreenDisc: false
+        TrafficLights {
                         anchors.left: parent.left; anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()

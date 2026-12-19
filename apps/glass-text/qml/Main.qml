@@ -1371,7 +1371,7 @@ GlassWindow {
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 10
-        TrafficLights { visible: !win.sidebarOpen; showFullScreenDisc: false
+        TrafficLights { visible: !win.sidebarOpen;
                         anchors.left: parent.left; anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
@@ -1475,7 +1475,7 @@ GlassWindow {
                             contentHeight: sideCol.implicitHeight
                     Column { id: sideCol; width: parent.width; spacing: 16
                         Item { width: parent.width; height: 28
-                            TrafficLights { showFullScreenDisc: false
+                            TrafficLights {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 2
                                 anchors.verticalCenter: parent.verticalCenter

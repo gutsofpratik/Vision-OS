@@ -149,9 +149,28 @@ Window {
         }
         var id = win._idCache
         var name = win._nameCache
-        if (win._menusRef !== win.appMenus) {
+        if (win._menusRef !== win.appMenus || win._menusJson === "") {
             win._menusRef = win.appMenus
-            win._menusJson = win.appMenus ? JSON.stringify(win.appMenus) : ""
+            // Default macOS menus for apps without appMenus
+            // (14 of 20 shipped): standard actions handled here.
+            win._menusJson = JSON.stringify(win.appMenus || [
+                { title: qsTr("File"), items: [
+                    { label: qsTr("Close Window"), action: "close" } ] },
+                { title: qsTr("Edit"), items: [
+                    { label: qsTr("Undo"), action: "undo" },
+                    { label: qsTr("Redo"), action: "redo" },
+                    { sep: true },
+                    { label: qsTr("Cut"), action: "cut" },
+                    { label: qsTr("Copy"), action: "copy" },
+                    { label: qsTr("Paste"), action: "paste" },
+                    { label: qsTr("Select All"), action: "select-all" } ] },
+                { title: qsTr("Window"), items: [
+                    { label: qsTr("Minimise"), action: "minimise" },
+                    { label: qsTr("Zoom"), action: "zoom" },
+                    { label: qsTr("Full Screen"), action: "fullscreen" } ] },
+                { title: qsTr("Help"), items: [
+                    { label: qsTr("About %1").arg(name),
+                      action: "about" } ] } ])
         }
         GlassAppMenu.publishFocused(id, name, win.title, win._menusJson,
             win.canBack, win.canUndo, win.canRedo)
@@ -469,11 +488,11 @@ Window {
     Loader { anchors.left: parent.left; anchors.right: parent.right
              anchors.top: parent.top; height: 2; z: 99989
         active: win.chromeActive && Theme.edgesOn
-        sourceComponent: Rectangle {
+        sourceComponent: Item { Rectangle {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.leftMargin: Theme.windowRadius
             anchors.rightMargin: Theme.windowRadius
-            height: 1; color: Theme.specular } }
+            height: 1; color: Theme.specular } } }
 
     // --- Fullscreen edge reveal -----------------------------------------
     // 4px strips with a 250ms dwell (2px instant strips fired on

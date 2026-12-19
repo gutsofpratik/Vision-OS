@@ -19,7 +19,7 @@ import GlassTranslate
 // Original design.
 GlassWindow {
     id: win
-    width: 1080; height: 690; minimumWidth: 820; minimumHeight: 540; visible: true; title: qsTr("Translate")
+    width: 1080; height: 690; minimumWidth: win.sideOpen ? 1116 : 820; minimumHeight: 540; visible: true; title: qsTr("Translate")
     appId: "org.glassos.Translate"; appName: qsTr("Translate")
     // Clear History already has its destructive GlassDialog confirm
     // (clearDialog below); no second surface is forced.
@@ -519,7 +519,7 @@ GlassWindow {
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
-        TrafficLights { showFullScreenDisc: false
+        TrafficLights {
                         anchors.left: parent.left; anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()

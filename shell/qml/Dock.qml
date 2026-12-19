@@ -972,7 +972,7 @@ Window {
                     // its progress bindings for the whole session.
                     Loader { anchors.fill: parent
                         active: cell.dwellTarget
-                        sourceComponent: Rectangle { radius: 1.5
+                        sourceComponent: Item { Rectangle { radius: 1.5
                             color: Theme.focusRing
                             width: win.vertical ? 3
                                    : win.iconSize * win.dwellProgress
@@ -985,7 +985,7 @@ Window {
                                ? (parent.height - height) / 2
                                : parent.height + 2
                             visible: win.dwellProgress > 0
-                                     && !win.dwellDone } }
+                                     && !win.dwellDone } } }
                 }
             }
             Rectangle { width: win.vertical ? win.iconSize : 1
@@ -1081,7 +1081,7 @@ Window {
                         // the app cells above).
                         Loader { anchors.fill: parent
                             active: stackCell.dwellTarget
-                            sourceComponent: Rectangle { radius: 1.5
+                            sourceComponent: Item { Rectangle { radius: 1.5
                                 color: Theme.focusRing
                                 width: win.vertical ? 3
                                        : win.iconSize
@@ -1097,7 +1097,7 @@ Window {
                                    ? (parent.height - height) / 2
                                    : parent.height + 2
                                 visible: win.dwellProgress > 0
-                                         && !win.dwellDone } }
+                                         && !win.dwellDone } } }
                         MouseArea { id: stackMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton

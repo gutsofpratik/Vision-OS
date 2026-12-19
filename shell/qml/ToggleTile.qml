@@ -101,10 +101,10 @@ GlassEdge { anchors.fill: parent; radius: parent.radius }
         anchors.verticalCenter: parent.verticalCenter }
     Loader { anchors.fill: parent
         active: root.dwellProgress > 0 && !root.dwellDone
-        sourceComponent: Rectangle { height: 3; radius: 1.5
+        sourceComponent: Item { Rectangle { height: 3; radius: 1.5
             color: Theme.focusRing
             x: 24; y: parent.height - 8
-            width: (parent.width - 48) * root.dwellProgress } }
+            width: (parent.width - 48) * root.dwellProgress } } }
     MouseArea { id: area; anchors.fill: parent; enabled: root.enabled
                 hoverEnabled: true
                 onEntered: root.dwellStart(mouseX, mouseY)
