@@ -203,6 +203,8 @@ firefox
 mpv
 # Secret Service provider for secret-tool + Calendar qtkeychain.
 gnome-keyring
+seahorse
+kaccounts-integration
 # NM hotspot sharing (dnsmasq), wifi regulatory domain, .local/mDNS.
 dnsmasq
 wireless-regdb
