@@ -1,14 +1,16 @@
 import QtQuick
+import GlassUI
 // Sidebar icon chip: one drawn glyph on a coloured rounded square,
-// same optical size for every pane. Glyphs are drawn locally (the
-// shared GlassIcon set has no appearance/accessibility/display/
-// users/privacy names, which rendered as empty rings). Original
-// geometry, no unicode, no copied art.
+// same optical size for every pane (Theme sidebarChip tokens).
+// Glyphs are drawn locally in white on the coloured chip. Original
+// geometry, no unicode, no copied art. Only General/Advanced use
+// the gear; every other pane has its own glyph.
 Rectangle {
     id: root
     property string pane: ""
     onPaneChanged: glyph.requestPaint()
-    width: 26; height: 26; radius: 7
+    width: Theme.sidebarChip; height: Theme.sidebarChip
+    radius: Theme.sidebarChipRadius
     readonly property color chip: ({
         "Appearance": "#5e5ce6", "Accessibility": "#0a84ff",
         "Wi-Fi": "#0a84ff", "Bluetooth": "#3a6ff7",
@@ -37,7 +39,10 @@ Rectangle {
         anchors.leftMargin: 6; anchors.rightMargin: 6
         height: 1; color: Qt.rgba(1, 1, 1, 0.45) }
     Canvas { id: glyph
-        anchors.centerIn: parent; width: 16; height: 16
+        anchors.centerIn: parent
+        // Token glyph at sidebar size; scales for the hero chip.
+        width: root.width * Theme.sidebarGlyph / Theme.sidebarChip
+        height: width
         antialiasing: true
         onPaint: {
             var ctx = getContext("2d"); ctx.reset()
@@ -103,8 +108,10 @@ Rectangle {
                 RR(5, 10.5, 14, 9.5, 2.4); A(12, 10.5, 3.8, Math.PI, Math.PI * 2)
                 L(8.2, 10.5, 8.2, 8); L(15.8, 10.5, 15.8, 8); D(12, 15.2, 1.25)
             } else if (n === "Internet Accounts") {
-                C(12, 12, 8.5); L(3.5, 12, 20.5, 12)
-                ctx.beginPath(); ctx.ellipse(12, 12, 4, 8.5, 0, 0, Math.PI * 2); ctx.stroke()
+                // @ sign, distinct from the Network globe.
+                A(12, 12, 8.2, -0.45, Math.PI * 1.62)
+                C(12, 12, 3.4); L(15.4, 8.8, 15.4, 14.6)
+                A(17.6, 14.6, 2.2, Math.PI, Math.PI * 0.45)
             } else if (n === "Keyboard") {
                 RR(2.8, 7, 18.4, 10.5, 2.2)
                 for (var kx = 0; kx < 5; ++kx) D(6 + kx * 3, 10.6, 0.8)
@@ -124,7 +131,38 @@ Rectangle {
                 ctx.quadraticCurveTo(4.5, 14, 4.5, 5.8)
                 ctx.quadraticCurveTo(6.5, 5.5, 12, 3.5); ctx.stroke()
                 P([8.8, 12, 11.2, 14.4, 15.4, 9.6])
+            } else if (n === "VPN") {
+                // Shield with keyhole (Privacy is shield + check).
+                ctx.beginPath(); ctx.moveTo(12, 3.5)
+                ctx.quadraticCurveTo(17.5, 5.5, 19.5, 5.8)
+                ctx.quadraticCurveTo(19.5, 14, 12, 20.5)
+                ctx.quadraticCurveTo(4.5, 14, 4.5, 5.8)
+                ctx.quadraticCurveTo(6.5, 5.5, 12, 3.5); ctx.stroke()
+                D(12, 10.6, 1.6); L(12, 11.8, 12, 15.2)
+            } else if (n === "Family") {
+                // Adult + child (Users is two adults).
+                C(9, 8.4, 3.2); A(9, 20.5, 5.2, Math.PI * 1.08, Math.PI * 1.92)
+                C(16.6, 11.2, 2.4); A(16.6, 20.5, 3.8, Math.PI * 1.18, Math.PI * 1.95)
+            } else if (n === "Security") {
+                // Fingerprint arcs (Lock Screen is a padlock).
+                A(12, 12.5, 2.4, Math.PI * 0.9, Math.PI * 2.15)
+                A(12, 12.5, 5.2, Math.PI * 0.85, Math.PI * 2.2)
+                A(12, 12.5, 8, Math.PI * 0.8, Math.PI * 2.05)
+                L(12, 12.5, 12, 17.5)
+            } else if (n === "Passwords & Keys") {
+                C(8, 15.5, 4.4); L(11.2, 12.3, 19.5, 4)
+                L(16.2, 7.3, 19, 10.1); L(13.8, 9.7, 16, 11.9)
+            } else if (n === "Apps") {
+                RR(4, 4, 7, 7, 2); RR(13, 4, 7, 7, 2)
+                RR(4, 13, 7, 7, 2); RR(13, 13, 7, 7, 2)
+            } else if (n === "Devices") {
+                RR(3.5, 5, 13, 10, 2); L(7, 19.5, 13, 19.5); L(10, 15, 10, 19.5)
+                RR(15.5, 10.5, 5.5, 10, 1.8); D(18.25, 18.2, 0.8)
+            } else if (n === "Trackpad") {
+                RR(3.5, 6, 17, 12.5, 3); L(3.5, 15.2, 20.5, 15.2)
+                D(12, 10.6, 1.3)
             } else {
+                // General / Advanced: gear.
                 C(12, 12, 6.4); C(12, 12, 2.6)
                 var g = [[12,3.4,12,5.6],[12,18.4,12,20.6],[3.4,12,5.6,12],[18.4,12,20.6,12],
                          [5.9,5.9,7.5,7.5],[16.5,16.5,18.1,18.1],[18.1,5.9,16.5,7.5],[7.5,16.5,5.9,18.1]]
