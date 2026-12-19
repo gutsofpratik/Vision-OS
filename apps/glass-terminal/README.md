@@ -110,3 +110,18 @@ All were declared in the menu but unhandled — now wired, plus
 Ctrl+Shift+C/V. Harness: tests/run-vtgrid-test.sh (78 checks).
 Still missing: urxvt (1015) mouse encoding, marks inside a
 shifting scroll region are not adjusted.
+
+urxvt mouse encoding (Dec 19, 2026, app-depth pass): DECSET 1015
+now encodes mouse reports as decimal `CSI Cb;Cx;Cy M` with Cb
+offset by 32 (release is button 3, modifiers and the motion bit
+ride along, as in X10) and no 223-column ceiling, so urxvt-style
+apps on wide panes get true coordinates instead of saturated
+X10 bytes. SGR (1006) and urxvt (1015) are one encoding slot:
+enabling either replaces the other, resetting the active one
+falls back to X10 (never to the encoding it replaced), and
+resetting an inactive one changes nothing — xterm grammar.
+Tracking modes (1000/1002/1003) and their motion gating are
+unchanged and shared across encodings. The profile panel no
+longer claims urxvt is missing. Harness:
+tests/run-vtgrid-test.sh (92 checks, 14 new). Still missing:
+marks inside a shifting scroll region are not adjusted.
