@@ -9,6 +9,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <string_view>
 
 namespace Glass {
@@ -178,6 +179,58 @@ inline TintColour tintColourFor(const GlassOverrides &o,
     return {1.0f, 1.0f, 1.0f};
 }
 
+// Edge light follows appearance, mirroring the QML tokens: shell /
+// glass-ui specular alpha is 0.85 in light vs 0.38 in dark (a white
+// arc needs more strength to read on bright wallpaper), rimBottom
+// shade 0.10 light vs 0.32 dark. The effect used one specular /
+// inner-shadow strength for both, so light-mode rims washed out
+// while dark-mode inner shade was comparatively faint. Dark keeps
+// the shipped preset values; light firms the arc, softens shade.
+inline float specularFor(const GlassParams &p, bool darkAppearance)
+{
+    if (!p.displaced)
+        return 0.0f;
+    return darkAppearance ? p.specular
+                          : std::min(0.95f, p.specular * 1.15f);
+}
+
+inline float innerShadowFor(const GlassParams &p, bool darkAppearance)
+{
+    if (!p.displaced || p.specular <= 0.0f)
+        return 0.0f; // Tier A / solid: no dark rim band
+    return darkAppearance ? 0.06f : 0.045f;
+}
+
+// Config sanity: kwinrc values are user-editable, and a NaN /
+// out-of-range entry must never reach a uniform (NaN light angle
+// blanks the specular arc; a negative corner radius inverts the
+// SDF). Non-finite falls back to the shipped default.
+inline float clampCornerRadiusPx(double v)
+{
+    if (!std::isfinite(v) || v <= 0.0)
+        return 0.0f; // 0 = per-kind default
+    return float(std::min(v, 64.0));
+}
+
+inline float lightAngleRadFor(double degrees)
+{
+    if (!std::isfinite(degrees))
+        degrees = -135.0; // shipped top-left light
+    double wrapped = std::fmod(degrees, 360.0);
+    if (wrapped > 180.0)
+        wrapped -= 360.0;
+    if (wrapped < -180.0)
+        wrapped += 360.0;
+    return float(wrapped * 3.141592653589793 / 180.0);
+}
+
+inline float clampTintScale(double v)
+{
+    if (!std::isfinite(v))
+        return 1.0f;
+    return float(std::clamp(v, 0.0, 2.0));
+}
+
 // Kinds whose glass shape is defined by shell-published rects
 // (panel-less pills/cards, Dock plate inside its taller surface,
 // menubar dropdowns, inset Search/Launcher plates). For these a
@@ -236,6 +289,52 @@ inline SurfaceKind surfaceKindForRole(std::string_view role)
         return SurfaceKind::Accessibility;
     if (role == "glass-banners")
         return SurfaceKind::Banners;
+    return SurfaceKind::GenericWindow;
+}
+
+// Shell-published per-pill rect file stem per kind ("" = the kind
+// publishes no rects and refracts whole-surface). One table: the
+// effect's refresh path and any test read the same names the shell
+// writes (glass-rects-<stem>.json).
+inline std::string_view rectFileStemFor(SurfaceKind kind)
+{
+    switch (kind) {
+    case SurfaceKind::Dock: return "dock";
+    case SurfaceKind::ControlCentre: return "controlcentre";
+    case SurfaceKind::Search: return "search";
+    case SurfaceKind::Launcher: return "launcher";
+    case SurfaceKind::MenuBar: return "menubar";
+    case SurfaceKind::Widgets: return "widgets";
+    case SurfaceKind::Notifications: return "notifications";
+    case SurfaceKind::Accessibility: return "accessibility";
+    case SurfaceKind::Banners: return "banners";
+    default: return {};
+    }
+}
+
+// Identity markers the shell claims in publishGlassRects. Whitelist
+// parse: a stale/foreign marker must never invent a kind.
+inline SurfaceKind overlayKindForMarker(std::string_view name)
+{
+    if (name == "controlcentre")
+        return SurfaceKind::ControlCentre;
+    if (name == "widgets")
+        return SurfaceKind::Widgets;
+    if (name == "notifications")
+        return SurfaceKind::Notifications;
+    if (name == "accessibility")
+        return SurfaceKind::Accessibility;
+    if (name == "banners")
+        return SurfaceKind::Banners;
+    return SurfaceKind::GenericWindow;
+}
+
+inline SurfaceKind centreKindForMarker(std::string_view name)
+{
+    if (name == "search")
+        return SurfaceKind::Search;
+    if (name == "launcher")
+        return SurfaceKind::Launcher;
     return SurfaceKind::GenericWindow;
 }
 

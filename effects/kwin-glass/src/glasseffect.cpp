@@ -315,12 +315,14 @@ void GlassEffect::loadConfig()
         cfg.readEntry("ReduceTransparency", false);
     m_overrides.increaseContrast = cfg.readEntry("IncreaseContrast", false);
     m_overrides.lowPower = cfg.readEntry("LowPower", false);
-    m_tintScale = std::clamp(cfg.readEntry("TintScale", 1.0), 0.0, 2.0);
+    // User-editable config: sanitise before anything reaches a
+    // uniform (NaN angle blanks the arc, negative radius inverts
+    // the SDF) -- glassparams owns the rules, logic-tested there.
+    m_tintScale = clampTintScale(cfg.readEntry("TintScale", 1.0));
     m_darkTint = cfg.readEntry("DarkTint", false);
     m_darkAppearance = cfg.readEntry("DarkAppearance", false);
-    m_lightAngleRad = float(cfg.readEntry("LightAngleDeg", -135.0))
-        * float(M_PI) / 180.0f;
-    m_cornerRadiusPx = float(cfg.readEntry("CornerRadiusPx", 0.0));
+    m_lightAngleRad = lightAngleRadFor(cfg.readEntry("LightAngleDeg", -135.0));
+    m_cornerRadiusPx = clampCornerRadiusPx(cfg.readEntry("CornerRadiusPx", 0.0));
     m_maxDisplaced = std::clamp(cfg.readEntry("MaxDisplacedSurfaces", 3), 0, 8);
     m_flipBackdropY = cfg.readEntry("FlipBackdropY", true);
     m_debugSolid = cfg.readEntry("DebugSolid", false);
@@ -418,6 +420,13 @@ SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
 {
     for (const QString &id :
          {window->windowClass(), window->windowRole(), window->tag()}) {
+        // Per-frame path: the shared "glass-shell" class is the
+        // common case and never matches a role -- skip its
+        // toStdString allocation (x3 ids x every glass surface).
+        if (!id.startsWith(QStringLiteral("glass-"))
+            || id == QStringLiteral("glass-shell")) {
+            continue;
+        }
         const SurfaceKind kind = surfaceKindForRole(id.toStdString());
         if (kind != SurfaceKind::GenericWindow) {
             return kind;
@@ -504,60 +513,53 @@ SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
     return SurfaceKind::GenericWindow;
 }
 
-SurfaceKind GlassEffect::activeOverlayKind() const
+QString GlassEffect::glassConfigDir() const
 {
-    const QString path = QStandardPaths::writableLocation(
-        QStandardPaths::ConfigLocation)
-        + QStringLiteral("/GlassOS/glass-active-overlay.txt");
+    if (m_glassConfigDir.isEmpty()) {
+        m_glassConfigDir = QStandardPaths::writableLocation(
+            QStandardPaths::ConfigLocation)
+            + QStringLiteral("/GlassOS");
+    }
+    return m_glassConfigDir;
+}
+
+namespace {
+// Marker file -> kind, mtime-cached by the caller members. The
+// whitelist parse itself is pure (glassparams) and logic-tested.
+template <typename Parse>
+SurfaceKind markerKind(const QString &path, QString &cached,
+                       QDateTime &cachedMtime, Parse parse)
+{
     const QFileInfo info(path);
     if (!info.exists()) {
-        m_activeOverlay.clear();
-        m_activeOverlayMtime = QDateTime();
+        cached.clear();
+        cachedMtime = QDateTime();
         return SurfaceKind::GenericWindow;
     }
-    if (info.lastModified() != m_activeOverlayMtime) {
-        m_activeOverlayMtime = info.lastModified();
+    if (info.lastModified() != cachedMtime) {
+        cachedMtime = info.lastModified();
         QFile f(path);
-        m_activeOverlay = f.open(QIODevice::ReadOnly | QIODevice::Text)
+        cached = f.open(QIODevice::ReadOnly | QIODevice::Text)
             ? QString::fromUtf8(f.readAll()).trimmed() : QString();
     }
-    // Whitelist: a stale/foreign marker must never invent a kind.
-    if (m_activeOverlay == QStringLiteral("controlcentre"))
-        return SurfaceKind::ControlCentre;
-    if (m_activeOverlay == QStringLiteral("widgets"))
-        return SurfaceKind::Widgets;
-    if (m_activeOverlay == QStringLiteral("notifications"))
-        return SurfaceKind::Notifications;
-    if (m_activeOverlay == QStringLiteral("accessibility"))
-        return SurfaceKind::Accessibility;
-    if (m_activeOverlay == QStringLiteral("banners"))
-        return SurfaceKind::Banners;
-    return SurfaceKind::GenericWindow;
+    return parse(cached.toStdString());
+}
+} // namespace
+
+SurfaceKind GlassEffect::activeOverlayKind() const
+{
+    return markerKind(glassConfigDir()
+                          + QStringLiteral("/glass-active-overlay.txt"),
+                      m_activeOverlay, m_activeOverlayMtime,
+                      overlayKindForMarker);
 }
 
 SurfaceKind GlassEffect::activeCentreKind() const
 {
-    const QString path = QStandardPaths::writableLocation(
-        QStandardPaths::ConfigLocation)
-        + QStringLiteral("/GlassOS/glass-active-centre.txt");
-    const QFileInfo info(path);
-    if (!info.exists()) {
-        m_activeCentre.clear();
-        m_activeCentreMtime = QDateTime();
-        return SurfaceKind::GenericWindow;
-    }
-    if (info.lastModified() != m_activeCentreMtime) {
-        m_activeCentreMtime = info.lastModified();
-        QFile f(path);
-        m_activeCentre = f.open(QIODevice::ReadOnly | QIODevice::Text)
-            ? QString::fromUtf8(f.readAll()).trimmed() : QString();
-    }
-    // Whitelist, same rule as the top-right marker.
-    if (m_activeCentre == QStringLiteral("search"))
-        return SurfaceKind::Search;
-    if (m_activeCentre == QStringLiteral("launcher"))
-        return SurfaceKind::Launcher;
-    return SurfaceKind::GenericWindow;
+    return markerKind(glassConfigDir()
+                          + QStringLiteral("/glass-active-centre.txt"),
+                      m_activeCentre, m_activeCentreMtime,
+                      centreKindForMarker);
 }
 
 bool GlassEffect::isFullscreenShellSurface(KWin::EffectWindow *window) const
@@ -893,27 +895,21 @@ const GlassEffect::RectCache &
 GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
 {
     RectCache &cache = m_rectCaches[int(kind)];
-    const char *name = kind == SurfaceKind::Dock
-        ? "dock"
-        : kind == SurfaceKind::ControlCentre
-        ? "controlcentre"
-        : kind == SurfaceKind::Search ? "search"
-        : kind == SurfaceKind::Launcher ? "launcher"
-        : kind == SurfaceKind::MenuBar ? "menubar"
-        : kind == SurfaceKind::Widgets ? "widgets"
-        : kind == SurfaceKind::Notifications ? "notifications"
-        : kind == SurfaceKind::Accessibility ? "accessibility"
-        : kind == SurfaceKind::Banners ? "banners" : nullptr;
-    if (!name) {
+    const std::string_view stem = rectFileStemFor(kind);
+    if (stem.empty()) {
         cache.rects.clear(); cache.radii.clear();
         cache.mtime = QDateTime(); cache.geo = QSizeF();
         cache.loaded = true;
         return cache;
     }
-    const QString path = QStandardPaths::writableLocation(
-        QStandardPaths::ConfigLocation)
-        + QStringLiteral("/GlassOS/glass-rects-")
-        + QLatin1String(name) + QStringLiteral(".json");
+    // Path built once per kind (refresh runs twice per render);
+    // the stem table is pure glassparams, shared with tests.
+    QString &path = m_rectPaths[int(kind)];
+    if (path.isEmpty()) {
+        path = glassConfigDir() + QStringLiteral("/glass-rects-")
+            + QLatin1String(stem.data(), qsizetype(stem.size()))
+            + QStringLiteral(".json");
+    }
     const QFileInfo info(path);
     if (!info.exists()) {
         cache.rects.clear(); cache.radii.clear();
@@ -1157,8 +1153,8 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         // required legacy DarkTint, which the profile ships off
         // for Clear, so RT in dark mode composited solid white
         // behind the pills.
-        const TintColour tc = tintColourFor(
-            m_overrides, m_darkAppearance || m_darkTint);
+        const bool darkAppearance = m_darkAppearance || m_darkTint;
+        const TintColour tc = tintColourFor(m_overrides, darkAppearance);
         const QVector4D tintColor(tc.r, tc.g, tc.b, tint);
         shader->setUniform(
             KWin::GLShader::Mat4Uniform::ModelViewProjectionMatrix,
@@ -1182,8 +1178,13 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         shader->setUniform("glassSaturation", params.saturation);
         shader->setUniform("tintColor", tintColor);
         shader->setUniform("lightAngleRad", m_lightAngleRad);
+        // Edge light follows appearance (glassparams): light mode
+        // firms the white arc, softens inner shade, mirroring the
+        // QML specular/rimBottom tokens.
         shader->setUniform("specularStrength",
-                           params.displaced ? params.specular : 0.0f);
+                           specularFor(params, darkAppearance));
+        shader->setUniform("innerShadowStrength",
+                           innerShadowFor(params, darkAppearance));
         shader->setUniform("deviceScale", float(scale));
         shader->setUniform("dispersionPx",
                            params.displaced
@@ -1204,20 +1205,42 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         // Displacement/specular/dispersion are already zeroed.
         const int pillCount = int(rectCache.rects.size());
         shader->setUniform("pillCount", pillCount);
+        // Static uniform names: QStringLiteral().arg().toUtf8()
+        // allocated twice per rect per frame on the compositor
+        // thread (24 rects = 48 allocs before the draw).
+        static const char *const pillRectNames[24] = {
+            "pillRects[0]", "pillRects[1]", "pillRects[2]",
+            "pillRects[3]", "pillRects[4]", "pillRects[5]",
+            "pillRects[6]", "pillRects[7]", "pillRects[8]",
+            "pillRects[9]", "pillRects[10]", "pillRects[11]",
+            "pillRects[12]", "pillRects[13]", "pillRects[14]",
+            "pillRects[15]", "pillRects[16]", "pillRects[17]",
+            "pillRects[18]", "pillRects[19]", "pillRects[20]",
+            "pillRects[21]", "pillRects[22]", "pillRects[23]",
+        };
+        static const char *const pillRadiusNames[24] = {
+            "pillRadii[0]", "pillRadii[1]", "pillRadii[2]",
+            "pillRadii[3]", "pillRadii[4]", "pillRadii[5]",
+            "pillRadii[6]", "pillRadii[7]", "pillRadii[8]",
+            "pillRadii[9]", "pillRadii[10]", "pillRadii[11]",
+            "pillRadii[12]", "pillRadii[13]", "pillRadii[14]",
+            "pillRadii[15]", "pillRadii[16]", "pillRadii[17]",
+            "pillRadii[18]", "pillRadii[19]", "pillRadii[20]",
+            "pillRadii[21]", "pillRadii[22]", "pillRadii[23]",
+        };
         for (int i = 0; i < pillCount; ++i) {
             const QRectF &r = rectCache.rects[i];
             // window-local logical -> capture device px
             shader->setUniform(
-                QStringLiteral("pillRects[%1]").arg(i).toUtf8().constData(),
+                pillRectNames[i],
                 QVector4D(float((windowDevice.x() - captureDevice.x())
                                 + r.x() * scale),
                           float((windowDevice.y() - captureDevice.y())
                                 + r.y() * scale),
                           float(r.width() * scale),
                           float(r.height() * scale)));
-            shader->setUniform(
-                QStringLiteral("pillRadii[%1]").arg(i).toUtf8().constData(),
-                rectCache.radii[i] * float(scale));
+            shader->setUniform(pillRadiusNames[i],
+                               rectCache.radii[i] * float(scale));
         }
 
         // Quad in logical coords; texcoords in capture space (y-down,

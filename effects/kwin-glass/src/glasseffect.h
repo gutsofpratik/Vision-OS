@@ -171,6 +171,12 @@ private:
         bool loaded = false; // file state known (even if empty)
     };
     RectCache m_rectCaches[int(SurfaceKind::Count)];
+    // Shell-published file paths, built once: marker/rect refresh
+    // runs per frame on the compositor thread and used to rebuild
+    // QStandardPaths + concatenated QStrings on every call.
+    mutable QString m_glassConfigDir; // .../GlassOS, lazy
+    mutable QString m_rectPaths[int(SurfaceKind::Count)];
+    QString glassConfigDir() const;
     // geoSize = surface size: rects that do not fit inside it are
     // another surface's stale set and are dropped, never bent.
     const RectCache &refreshPillRects(SurfaceKind kind,

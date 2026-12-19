@@ -196,3 +196,16 @@ syncs DarkAppearance into kwinrc): RT in dark mode composited
 solid white behind pills because the dark-tint gate also
 required legacy DarkTint, which ships off for Clear. VM/video
 verdict owed.
+Batch Dec 19 (next): appearance-true edge light + hue-safe
+saturation. Effect specular/inner-shadow were appearance-blind
+while QML tokens firm the white arc in light (0.85 vs 0.38) and
+soften rim shade (0.10 vs 0.32): light rims washed out on bright
+wallpaper. specularFor/innerShadowFor mirror that direction
+(dark values unchanged). Saturation lift rescaled per pixel so
+vivid channels touch the gamut edge instead of clipping hue
+(blue art under CC). Dispersion clamp is scale-true (flat 1.0
+halved the fringe at 2x). Config sanitised (NaN angle/radius/
+tint never reach uniforms), marker/rect paths + pill uniform
+names cached/static (per-frame QString allocs on the compositor
+thread gone), marker/rect-stem tables pure + logic-tested.
+VM/video verdict owed.

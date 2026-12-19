@@ -35,8 +35,9 @@ uniform float rimShiftPx;          // max rim displacement (6-14)
 uniform float glassSaturation;          // 1.50-1.75
 uniform vec4 tintColor;            // rgb tint, a = tint strength 0..1
 uniform float lightAngleRad;       // global specular light direction
-uniform float specularStrength;    // 0..1, host scales (unfocused x0.45)
-uniform float dispersionPx;        // 0..1, rim only
+uniform float specularStrength;    // 0..1, host scales per kind/appearance
+uniform float innerShadowStrength; // host: appearance-scaled, 0 = Tier A/solid
+uniform float dispersionPx;        // <=1 logical px, rim only (host scales)
 uniform float ditherAmount;        // ~1.0 = 1/255 amplitude
 uniform float opacity;             // materialize/fade, host-driven
 uniform float deviceScale;         // logical->device px (band widths)
@@ -94,13 +95,17 @@ void main()
     float saturation = clamp(glassSaturation, 1.0, 1.40); // study cap; never desaturate
     float tintA = clamp(tintColor.a, 0.0, 1.0);
     float specStrength = clamp(specularStrength, 0.0, 1.0);
-    float dispersion = clamp(dispersionPx, 0.0, 1.0);
+    float innerShadowAmp = clamp(innerShadowStrength, 0.0, 0.15);
     float dither = clamp(ditherAmount, 0.0, 4.0);
     float alpha = clamp(opacity, 0.0, 1.0);
     // Fixed band widths below are logical px; the surface rect /
     // pill rects arrive in device px, so scale the bands or a 2x
     // display gets half-width specular/inner-shadow/mask feather.
     float dscale = clamp(deviceScale, 0.5, 4.0);
+    // Dispersion arrives host-scaled to device px (<=1 logical);
+    // clamping to a flat 1.0 here halved the fringe on 2x displays
+    // -- the one band the scale-true pass missed.
+    float dispersion = clamp(dispersionPx, 0.0, dscale);
 
     float d = sdRoundRect(p, halfSize, radius);
     // Per-pill refraction: nearest pill SDF wins, so displacement,
@@ -162,27 +167,36 @@ void main()
     col.b = texture(backdropTexture, uv - dispUv).b;
 
     // Saturation before tint: glass enriches what is behind it.
+    // Hue-safe: a vivid channel near 1.0 (blue art under CC pills)
+    // pushed past 1.0 by the 1.38 lift clipped at the final clamp
+    // and shifted hue; rescale the lift per pixel so the peak /
+    // trough just touches the gamut edge instead of clipping.
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma), col, saturation);
+    float peak = max(col.r, max(col.g, col.b));
+    float trough = min(col.r, min(col.g, col.b));
+    float satEff = saturation;
+    if (peak > luma)
+        satEff = min(satEff, (1.0 - luma) / max(peak - luma, 1e-4));
+    if (trough < luma)
+        satEff = min(satEff, luma / max(luma - trough, 1e-4));
+    col = mix(vec3(luma), col, max(satEff, 1.0));
 
     // Adaptive tint (host picks light/dark + Clear/Tinted strength).
     col = mix(col, clamp(tintColor.rgb, 0.0, 1.0), tintA);
 
     // Inner shadow: soft darkening just inside the rim sells
     // thickness, stronger on the side away from the light (the
-    // slab's shaded inner wall), faint on the lit side. Gated by
-    // specular strength so Tier A frost / solid surfaces (host
-    // specular 0) get no dark rim band.
-    vec2 lightDir0 = vec2(cos(lightAngleRad), sin(lightAngleRad));
-    float shadeSide = 0.45 + 0.55 * max(dot(normal, -lightDir0), 0.0);
+    // slab's shaded inner wall), faint on the lit side. Amplitude
+    // is host-scaled by appearance (glassparams innerShadowFor);
+    // Tier A frost / solid surfaces arrive with 0, no dark band.
+    vec2 lightDir = vec2(cos(lightAngleRad), sin(lightAngleRad));
+    float shadeSide = 0.45 + 0.55 * max(dot(normal, -lightDir), 0.0);
     float innerShadow = (1.0 - smoothstep(0.0, 6.0 * dscale, inset))
-                        * 0.06 * shadeSide
-                        * min(specStrength * 1.25, 1.0);
+                        * innerShadowAmp * shadeSide;
     col *= 1.0 - innerShadow;
 
     // Specular: one arc where the rim normal faces the light, plus a
     // 35% counter-arc opposite. Band sits on the rim (inset ~1.5px).
-    vec2 lightDir = vec2(cos(lightAngleRad), sin(lightAngleRad));
     float rimBand = (1.0 - smoothstep(1.5 * dscale, 4.5 * dscale, inset))
                   * smoothstep(0.0, 1.0 * dscale, inset);
     float facing = pow(max(dot(normal, lightDir), 0.0), 3.0);
