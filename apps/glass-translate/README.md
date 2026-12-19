@@ -3,7 +3,7 @@
 macOS-first: unified toolbar + traffic lights, 13px chrome density,
 glass chrome via `glass-ui`, original icon (owned by icon team).
 
-- **Offline dictionary**: 594 hand-authored entries (words + phrases)
+- **Offline dictionary**: 717 hand-authored entries (words + phrases)
   across English / Hindi / Marathi. Longest-phrase matching first
   ("good morning", "how are you", "i do not understand"), then word by
   word. This is dictionary lookup, **not** sentence machine translation —
@@ -343,3 +343,58 @@ spoken forms and refusals, detection confidence/tie/stopwords,
 IPA/example/alternatives, list export, file IO round trip +
 missing/binary refusal, flashcard stats/queue/grading,
 clipboard watch external/own/off).
+
+Depth batch 3 (Dec 19, 2026): dictionary 594 → 717 entries
+(modal/function words had/has/could/should/would/must, colours,
+animals, home and everyday adjectives/adverbs, place names)
+and two new phrasebook categories (Home/Work, eleven total,
+every phrase harness-checked en→hi and en→mr). Contractions
+hadn't/hasn't/haven't/didn't/doesn't/couldn't/shouldn't/
+wouldn't/mustn't/let's expand; derived stems gain -ness
+(happiness → happy), -ful/-less (careful/careless → care),
+-able (readable → read) and plural possessives (friends').
+**Line breaks survive translation** (each line looked up on
+its own, results rejoin with the same breaks). Devanagari
+digits (५००) read as numbers with the typed glyphs kept in
+the result; negative numbers (-5 → ऋण पाँच / वजा पाच, only
+when the rest is in the table), ranges (5-10 → पाँच से दस),
+decimal percents (12.5%) and Indian comma grouping
+(1,00,000 → लाख) compose spoken forms the same honest way.
+Units gain h/min/sec and °f; fractions gain डेढ़/ढाई
+(3/2, 5/2); ordinals extend 1–20. URLs, emails, @mentions
+and #hashtags pass through untouched, flagged passthrough,
+never glossed; all-caps English output stays all-caps.
+**Also in the third language** (`translateAll`): the other
+target's translation shows under the panes, tap to switch.
+**Word of the day** (deterministic from the date, stored
+single-word entries only) plus a seeded shuffle-a-word for
+practice. Unknown words are deduplicated with counts
+(`unknownWords`) and tapping one prefills My glossary.
+`textStats` (characters/words/sentences/lines) feeds the
+source counter; `dictionaryStats` counts entries/phrases/
+distinct-Marathi/IPA/examples for the Dictionary header —
+counted, not claimed. Sidebar search moved into the backend
+(`searchList`, origIndex preserved). History/favourites
+export as TSV too and **import back** (`importList`, text
+blocks or TSV, duplicates skipped and reported); glossary
+import now reports added vs updated separately. Clearing
+history/favourites is **undoable** (snapshot + Undo clear /
+Ctrl+Z). Flashcards gain a **Hard** grade (same box, back
+tomorrow) and reset-progress. Pane text size (14–28,
+persisted, A−/A+ in Tools, View menu, Ctrl+=/Ctrl+-).
+Detection gains characteristic words (यह/भी vs हे/आणि/मध्ये,
+romanised too); autocomplete with no prefix hit falls back
+to did-you-mean fixes flagged fuzzy. Stored IPA +23
+headwords, stored examples +8. Still missing: sentence MT,
+live camera capture; detection is a dictionary heuristic,
+not a language model; Hindi/Marathi number forms stop where
+the table does; IPA/examples cover listed headwords only.
+Harness: tests/run-translate-test.sh now 259 checks (46 new:
+dictionary/phrasebook growth, contractions, derived stems,
+Devanagari digits/negative/range/decimal-percent/Indian
+grouping, units/fractions/ordinals, passthrough, multiline,
+caps, translateAll, word-of-day/random determinism, unknown
+counts, text/dictionary stats, detection, fuzzy suggest,
+glossary added/updated, TSV+text list round trip and
+no-duplicate re-import, undo clear, pane font clamp/persist,
+flashcard hard/reset).

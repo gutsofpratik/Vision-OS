@@ -937,7 +937,7 @@ int main(int argc, char** argv) {
           "i do not speak hindi in Marathi");
     {
         const QVariantList cats = b.phrasebookCategories().toList();
-        bool allKnown = cats.size() == 9;
+        bool allKnown = cats.size() == 11;
         int phraseTotal = 0;
         for (const QVariant& c : cats) {
             for (const QString& phrase
@@ -1001,7 +1001,7 @@ int main(int argc, char** argv) {
               == QStringLiteral("ten thousand"),
           "numberWord: ten thousand");
     check(!num(25, "hi").value("known").toBool()
-              && !num(-3, "en").value("known").toBool()
+              && !num(-25, "hi").value("known").toBool()
               && !num(5, "fr").value("known").toBool(),
           "numberWord: unknown forms are not invented");
     r = tr(b, "5 books", "en", "mr");
@@ -1231,9 +1231,9 @@ int main(int argc, char** argv) {
           "lakh/crore + English compound numbers");
     check(b.ordinalWord(3, QStringLiteral("mr")).toMap().value("word")
               .toString() == QString::fromUtf8("तिसरा")
-          && !b.ordinalWord(11, QStringLiteral("en")).toMap()
+          && !b.ordinalWord(21, QStringLiteral("en")).toMap()
                   .value("known").toBool(),
-          "ordinal table 1-10, refuses beyond");
+          "ordinal table 1-20, refuses beyond");
     check(b.decimalWord(QStringLiteral("3.5"), QStringLiteral("hi")).toMap()
               .value("word").toString()
               .contains(QString::fromUtf8("दशमलव"))
@@ -1403,6 +1403,256 @@ int main(int argc, char** argv) {
         app.processEvents();
         check(seen == 1 && !b.clipboardWatch(),
               "clipboard watch off is silent");
+    }
+
+    // ---- Depth batch 3 ----
+    check(b.entryCount() >= 700, "dictionary grew past 700 entries");
+    check(b.phrasebookCategories().toList().size() == 11,
+          "phrasebook has Home and Work categories");
+    r = tr(b, "open the window", "en", "mr");
+    check(r.value("known").toInt() == r.value("total").toInt()
+              && r.value("result").toString().contains(
+                     QString::fromUtf8("खिडकी")),
+          "home phrase translates en->mr");
+    r = tr(b, "purple star", "en", "mr");
+    check(r.value("unknown").toStringList().isEmpty(),
+          "new colour/nature words known");
+    r = tr(b, "I didn't understand", "en", "hi");
+    check(r.value("unknown").toStringList().isEmpty(),
+          "didn't expands to did + not");
+    r = tr(b, "she hasn't come", "en", "hi");
+    check(r.value("unknown").toStringList().isEmpty(),
+          "hasn't expands to has + not");
+    r = tr(b, "happiness kindness careful careless readable",
+           "en", "hi");
+    check(r.value("unknown").toStringList().isEmpty()
+              && r.value("derived").toInt() >= 4,
+          "-ness/-ful/-less/-able match via root, marked derived");
+    r = tr(b, "friends' house", "en", "hi");
+    check(r.value("unknown").toStringList().isEmpty(),
+          "plural possessive matches via root");
+    // Devanagari digits, negatives, ranges, decimal percent,
+    // Indian grouping: spoken forms compose, glyphs stay.
+    r = tr(b, "५००", "en", "hi");
+    check(r.value("known").toInt() == 1
+              && r.value("result").toString()
+                     == QString::fromUtf8("५००")
+              && r.value("numberWords").toList().size() == 1
+              && r.value("numberWords").toList()[0].toMap()
+                         .value("word").toString()
+                     == QString::fromUtf8("पाँच सौ"),
+          "Devanagari digits read as numbers, glyphs kept");
+    check(b.numberWord(-5, QStringLiteral("mr")).toMap()
+                  .value("word").toString()
+              == QString::fromUtf8("वजा पाच"),
+          "negative number spoken form");
+    r = tr(b, "5-10", "en", "hi");
+    check(r.value("numberWords").toList().size() == 1
+              && r.value("numberWords").toList()[0].toMap()
+                         .value("word").toString()
+                     == QString::fromUtf8("पाँच से दस"),
+          "range spoken form");
+    r = tr(b, "12.5%", "en", "hi");
+    check(r.value("numberWords").toList().size() == 1
+              && r.value("numberWords").toList()[0].toMap()
+                         .value("word").toString()
+                     .contains(QString::fromUtf8("प्रतिशत")),
+          "decimal percent spoken form");
+    r = tr(b, "1,00,000", "en", "hi");
+    check(r.value("numberWords").toList().size() == 1
+              && r.value("numberWords").toList()[0].toMap()
+                         .value("word").toString()
+                     == QString::fromUtf8("लाख"),
+          "Indian comma grouping spoken as lakh");
+    check(b.unitWord(QStringLiteral("2h"), QStringLiteral("hi"))
+                  .toMap().value("word").toString()
+              .contains(QString::fromUtf8("घंटे")),
+          "hour unit spoken form");
+    check(b.unitWord(QStringLiteral("30min"),
+                     QStringLiteral("mr"))
+                  .toMap().value("word").toString()
+              .contains(QString::fromUtf8("मिनिटे")),
+          "minute unit spoken form");
+    check(b.unitWord(QStringLiteral("98.6°f"),
+                     QStringLiteral("en"))
+                  .toMap().value("word").toString()
+              .contains(QStringLiteral("fahrenheit")),
+          "fahrenheit unit spoken form");
+    check(b.fractionWord(QStringLiteral("3/2"),
+                         QStringLiteral("hi"))
+                  .toMap().value("word").toString()
+              == QString::fromUtf8("डेढ़"),
+          "three-halves fraction form");
+    check(b.fractionWord(QStringLiteral("5/2"),
+                         QStringLiteral("mr"))
+                  .toMap().value("word").toString()
+              == QString::fromUtf8("अडीच"),
+          "five-halves fraction form");
+    check(b.ordinalWord(11, QStringLiteral("mr")).toMap()
+                  .value("word").toString()
+              == QString::fromUtf8("अकरावा")
+              && b.ordinalWord(20, QStringLiteral("hi")).toMap()
+                         .value("word").toString()
+                     == QString::fromUtf8("बीसवाँ"),
+          "ordinals extend to 20");
+    // Passthrough tokens, multiline, caps.
+    r = tr(b, "https://example.com a@b.co @user #tag",
+           "en", "hi");
+    check(r.value("known").toInt() == 4
+              && r.value("total").toInt() == 4,
+          "url/email/mention/hashtag pass through known");
+    r = tr(b, "hello friend\nthank you", "en", "hi");
+    check(r.value("result").toString().contains(QLatin1Char('\n'))
+              && r.value("known").toInt()
+                     == r.value("total").toInt(),
+          "line breaks survive translation");
+    r = tr(b, "HELLO friend", "en", "en");
+    check(r.value("result").toString()
+              .startsWith(QStringLiteral("HELLO")),
+          "all-caps English stays all-caps");
+    // translateAll / word of day / random / unknowns / stats.
+    {
+        const QVariantList all =
+            b.translateAll(QStringLiteral("hello"),
+                           QStringLiteral("en")).toList();
+        check(all.size() == 2
+                  && all[1].toMap().value("lang").toString()
+                         == QStringLiteral("mr"),
+              "translateAll returns both other languages");
+        const QVariantMap day =
+            b.wordOfDay().toMap();
+        check(!day.value("en").toString().isEmpty()
+                  && !day.value("en").toString()
+                          .contains(QLatin1Char(' '))
+                  && b.wordOfDay().toMap().value("en")
+                         == day.value("en"),
+              "word of day is a stable single word");
+        check(b.randomEntry(42).toMap().value("en")
+                  == b.randomEntry(42).toMap().value("en")
+                  && !b.randomEntry(42).toMap()
+                          .value("en").toString().isEmpty(),
+              "random entry is seed-deterministic");
+        const QVariantList unk = b.unknownWords(
+            QStringLiteral("flurbo friend flurbo"),
+            QStringLiteral("en")).toList();
+        check(unk.size() == 1
+                  && unk[0].toMap().value("count").toInt() == 2,
+              "unknown words deduplicated with counts");
+        const QVariantMap st = b.textStats(
+            QStringLiteral("One two. Three?\nFour")).toMap();
+        check(st.value("words").toInt() == 4
+                  && st.value("sentences").toInt() == 2
+                  && st.value("lines").toInt() == 2,
+              "text stats count words/sentences/lines");
+        const QVariantMap ds = b.dictionaryStats().toMap();
+        check(ds.value("entries").toInt() == b.entryCount()
+                  && ds.value("phrases").toInt() > 80
+                  && ds.value("ipa").toInt() >= 75
+                  && ds.value("examples").toInt() >= 25,
+              "dictionary stats counted from stored data");
+    }
+    // Detection characteristic words, fuzzy suggest.
+    check(b.detectLanguage(QString::fromUtf8("हे माझं घर आहे"))
+                  .toMap().value("lang").toString()
+              == QStringLiteral("mr"),
+          "detection: Marathi characteristic words");
+    check(b.detectLanguage(QString::fromUtf8("यह मेरा घर है"))
+                  .toMap().value("lang").toString()
+              == QStringLiteral("hi"),
+          "detection: Hindi characteristic words");
+    {
+        const QVariantList sug =
+            b.suggest(QStringLiteral("freind"),
+                      QStringLiteral("en")).toList();
+        check(!sug.isEmpty()
+                  && sug[0].toMap().value("word").toString()
+                         == QStringLiteral("friend")
+                  && sug[0].toMap().value("fuzzy").toBool(),
+              "suggest falls back to flagged fuzzy fixes");
+    }
+    check(!b.ipaFor(QStringLiteral("purple")).isEmpty()
+              && !b.exampleFor(QStringLiteral("star"))
+                      .toMap().isEmpty(),
+          "IPA and examples extended");
+    // Glossary import added vs updated.
+    {
+        b.addGlossaryEntry(QStringLiteral("zqxword"),
+                           QString::fromUtf8("शब्द"), QString(),
+                           QString(), QString());
+        const QVariantMap imp = b.importGlossary(
+            QStringLiteral("zqxword\tनया\nzqxnew\tनया\n")).toMap();
+        check(imp.value("added").toInt() == 1
+                  && imp.value("updated").toInt() == 1,
+              "glossary import splits added and updated");
+    }
+    // List export/import round trip (TSV and text), search.
+    {
+        b.recordHistory(QStringLiteral("unique phrase zqx"),
+                        QString::fromUtf8("अनोखा"),
+                        QStringLiteral("en"),
+                        QStringLiteral("hi"));
+        const QString tsv =
+            b.exportList(QStringLiteral("history"),
+                         QStringLiteral("tsv"));
+        check(tsv.contains(QStringLiteral("unique phrase zqx")),
+              "history exports as TSV");
+        const QVariantList found = b.searchList(
+            QStringLiteral("history"),
+            QStringLiteral("unique phrase")).toList();
+        check(found.size() >= 1
+                  && found[0].toMap().contains("origIndex"),
+              "searchList carries original index");
+        b.clearHistory();
+        check(b.canUndoClear(), "clear history is undoable");
+        const QVariantMap imp = b.importList(
+            QStringLiteral("history"), tsv).toMap();
+        check(imp.value("added").toInt() >= 1,
+              "history imports back from TSV");
+        const QVariantMap again = b.importList(
+            QStringLiteral("history"), tsv).toMap();
+        check(again.value("added").toInt() == 0
+                  && again.value("skipped").toInt() >= 1,
+              "re-import does not duplicate rows");
+        const QVariantMap textImp = b.importList(
+            QStringLiteral("favourites"),
+            QStringLiteral("English: zqx fav\n"
+                           "Marathi: आवडते\n")).toMap();
+        check(textImp.value("added").toInt() == 1,
+              "favourites import from text blocks");
+        check(b.undoClear() && !b.history().isEmpty(),
+              "undo clear restores the snapshot");
+        check(!b.undoClear(), "second undo has nothing to restore");
+    }
+    // Pane font size clamps and persists.
+    {
+        b.setPaneFontSize(99);
+        check(b.paneFontSize() == 28, "pane font size clamps high");
+        b.setPaneFontSize(10);
+        check(b.paneFontSize() == 14, "pane font size clamps low");
+        b.setPaneFontSize(22);
+        TranslateBackend b2;
+        check(b2.paneFontSize() == 22,
+              "pane font size persists across instances");
+        b.setPaneFontSize(20);
+    }
+    // Flashcard hard grade and reset.
+    {
+        b.toggleFavourite(QStringLiteral("zqx card"),
+                          QString::fromUtf8("कार्ड"),
+                          QStringLiteral("en"),
+                          QStringLiteral("hi"));
+        const QVariantMap hard = b.gradeFlashcardQuality(
+            QStringLiteral("zqx card"), QStringLiteral("en"),
+            QStringLiteral("hi"), 1).toMap();
+        check(hard.value("box").toInt() == 0
+                  && hard.value("due").toLongLong()
+                         > QDateTime::currentMSecsSinceEpoch(),
+              "hard grade keeps box, due tomorrow");
+        b.resetFlashcards();
+        const QVariantMap stats = b.flashcardStats().toMap();
+        check(stats.value("due").toInt()
+                  == stats.value("total").toInt(),
+              "reset flashcards makes all due again");
     }
     b.clearHistory(); b.clearFavourites(); b.clearGlossary();
 

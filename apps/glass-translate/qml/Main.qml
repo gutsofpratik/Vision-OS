@@ -36,6 +36,9 @@ GlassWindow {
             { label: qsTr("Export Favourites…"), action: "app:export-favourites" },
             { label: qsTr("Export Glossary…"), action: "app:export-glossary" },
             { label: qsTr("Clear History…"), action: "app:clear-history" },
+            { label: qsTr("Undo Clear"), action: "app:undo-clear" },
+            { label: qsTr("Import History…"), action: "app:import-history" },
+            { label: qsTr("Import Favourites…"), action: "app:import-favourites" },
             { label: qsTr("Close Window"), action: "app:close" } ] },
         { title: qsTr("Edit"), items: [
             { label: qsTr("Copy"), action: "app:copy" },
@@ -62,7 +65,11 @@ GlassWindow {
             { sep: true },
             { label: qsTr("Flashcards from Favourites"),
               action: "app:flashcards" },
-            { label: qsTr("My Glossary"), action: "app:glossary" } ] },
+            { label: qsTr("My Glossary"), action: "app:glossary" },
+            { sep: true },
+            { label: qsTr("Larger Pane Text"), action: "app:font-bigger" },
+            { label: qsTr("Smaller Pane Text"), action: "app:font-smaller" },
+            { label: qsTr("Word of the Day"), action: "app:word-day" } ] },
         { title: qsTr("Window"), items: [
             { label: qsTr("Minimise"), action: "app:minimise" },
             { label: qsTr("Zoom"), action: "app:zoom" },
@@ -99,6 +106,14 @@ GlassWindow {
             Translator.setClipboardWatch(!Translator.clipboardWatch)
         else if (actionId === "flashcards") win.startFlashcards()
         else if (actionId === "glossary") glossEn.forceActiveFocus()
+        else if (actionId === "undo-clear") Translator.undoClear()
+        else if (actionId === "import-history") win.openImport("history")
+        else if (actionId === "import-favourites") win.openImport("favourites")
+        else if (actionId === "font-bigger")
+            Translator.setPaneFontSize(Translator.paneFontSize + 2)
+        else if (actionId === "font-smaller")
+            Translator.setPaneFontSize(Translator.paneFontSize - 2)
+        else if (actionId === "word-day") win.loadEntry(win.wordDay)
     }
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -115,6 +130,7 @@ GlassWindow {
             win.fromLang = "en"; win.toLang = "hi"
             input.text = "Good morning friend, thank you very much" }
         // Cursor blink starves grabToImage in offscreen screenshot QA.
+        win.wordDay = Translator.wordOfDay()
         if (!Translator.screenshotMode()) input.forceActiveFocus()
     }
 
@@ -145,6 +161,10 @@ GlassWindow {
     property string dictQuery: ""
     property string sideTab: "history"
     property bool copied: false
+    property var alsoOther: ({}) // translation in the third language
+    property var unknowns: [] // deduplicated unknown words + counts
+    property var wordDay: ({}) // deterministic word of the day
+    property var practice: ({}) // shuffled entry for practice
     property real swapRot: 0 // swap disc spins a half-turn per swap
     readonly property var langOptions: [
         { label: qsTr("English"), value: "en" },
@@ -169,6 +189,12 @@ GlassWindow {
         var trimmed = input.text.trim()
         win.example = trimmed.length > 0 && trimmed.indexOf(" ") < 0
             ? Translator.exampleFor(trimmed) : ({})
+        var all = Translator.translateAll(input.text, win.fromLang)
+        win.alsoOther = ({})
+        for (var a = 0; a < all.length; ++a)
+            if (all[a].lang !== win.toLang) win.alsoOther = all[a]
+        win.unknowns = Translator.unknownWords(input.text,
+                                               win.fromLang)
         win.known = r.known; win.total = r.total
         win.derived = r.derived || 0
         var parts = []
@@ -333,22 +359,28 @@ GlassWindow {
     function clearInput() {
         input.text = ""; win.run(); input.forceActiveFocus()
     }
+    function loadEntry(entry) {
+        if (!entry || !entry.en) return
+        win.fromLang = "en"
+        if (win.toLang === "en") win.toLang = "hi"
+        win.persistPair()
+        input.text = entry.en; win.run(); input.forceActiveFocus()
+    }
+    function gradeFlashQuality(quality) {
+        if (win.flashIndex >= win.flashQueue.length) return
+        var card = win.flashQueue[win.flashIndex]
+        Translator.gradeFlashcardQuality(card.source, card.from,
+                                         card.to, quality)
+        win.flashIndex += 1; win.flashRevealed = false
+        if (win.flashIndex >= win.flashQueue.length)
+            win.flashActive = false
+    }
     // Sidebar rows with their original index, so removing a
     // filtered row removes the right entry.
     function filteredSide() {
-        var rows = win.sideTab === "history" ? Translator.history
-                                             : Translator.favourites
-        var q = win.sideFilter.trim().toLowerCase()
-        var out = []
-        for (var i = 0; i < rows.length; ++i) {
-            if (q.length > 0
-                && rows[i].source.toLowerCase().indexOf(q) < 0
-                && rows[i].target.toLowerCase().indexOf(q) < 0) continue
-            out.push({ source: rows[i].source, target: rows[i].target,
-                       from: rows[i].from, to: rows[i].to,
-                       at: rows[i].at || 0, origIndex: i })
-        }
-        return out
+        // Backend search keeps origIndex, so removing a filtered
+        // row still removes the right entry.
+        return Translator.searchList(win.sideTab, win.sideFilter)
     }
     Timer { id: historyTimer; interval: 1400
             onTriggered: Translator.recordHistory(input.text.trim(), win.result,
@@ -594,7 +626,7 @@ GlassWindow {
                                                height: Math.max(inputFlick.height,
                                                    implicitHeight)
                                                color: Theme.text; font.family: Theme.font
-                                               font.pixelSize: 20; wrapMode: TextEdit.Wrap
+                                               font.pixelSize: Translator.paneFontSize; wrapMode: TextEdit.Wrap
                                                lineHeight: 1.3
                                                selectByMouse: true
                                                selectionColor: Theme.selection
@@ -620,7 +652,7 @@ GlassWindow {
                                            text: win.fromLang === "en" ? qsTr("Type English words or a phrase…")
                                                : win.fromLang === "hi" ? "हिंदी शब्द लिखें… (romanised works too)"
                                                : "मराठी शब्द लिहा… (romanised works too)"
-                                           color: Theme.muted; font.family: Theme.font; font.pixelSize: 20
+                                           color: Theme.muted; font.family: Theme.font; font.pixelSize: Translator.paneFontSize
                                            lineHeight: 1.3 } }
                                 // Romanisation of the source itself
                                 // (stored forms only), when the
@@ -650,10 +682,10 @@ GlassWindow {
                                 // squeezing the buttons off the pane.
                                 Flow { width: parent.width; spacing: 8
                                     Text { id: charCount
-                                           text: qsTr("%1 characters · %2 words")
-                                               .arg(input.text.length)
-                                               .arg(input.text.trim().length === 0 ? 0
-                                                    : input.text.trim().split(/\s+/).length)
+                                           text: { var st = Translator.textStats(input.text)
+                                                   return qsTr("%1 characters · %2 words · %3 sentence(s)")
+                                                       .arg(st.characters).arg(st.words)
+                                                       .arg(st.sentences) }
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.subhead
                                            height: 30
@@ -779,12 +811,12 @@ GlassWindow {
                                                    ? win.result
                                                    : qsTr("Translation appears here")
                                                color: Theme.text; font.family: Theme.font
-                                               font.pixelSize: 20; wrapMode: TextEdit.Wrap } }
+                                               font.pixelSize: Translator.paneFontSize; wrapMode: TextEdit.Wrap } }
                                     Text { visible: win.result.length === 0
                                            width: parent.width
                                            wrapMode: Text.Wrap
                                            text: qsTr("Translation appears here")
-                                           color: Theme.muted; font.family: Theme.font; font.pixelSize: 20
+                                           color: Theme.muted; font.family: Theme.font; font.pixelSize: Translator.paneFontSize
                                            lineHeight: 1.3 } }
                                 Text { width: parent.width; elide: Text.ElideRight
                                        height: 18
@@ -935,6 +967,46 @@ GlassWindow {
                                    win.persistPair()
                                    input.text = win.example.en
                                    win.run(); input.forceActiveFocus() } } }
+                    // The third language too, from translateAll:
+                    // tap to make it the target.
+                    Flow { width: parent.width; spacing: 8
+                           visible: win.alsoOther.lang !== undefined
+                                    && input.text.trim().length > 0
+                        Text { text: qsTr("Also in %1")
+                                   .arg(win.langName(win.alsoOther.lang || ""))
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout; height: 30
+                               verticalAlignment: Text.AlignVCenter }
+                        Chip { label: win.alsoOther.result || ""
+                               sub: win.alsoOther.roman || ""
+                               Accessible.description: qsTr("%1: %2. Press to switch the target language.")
+                                   .arg(win.langName(win.alsoOther.lang || ""))
+                                   .arg(win.alsoOther.result || "")
+                               onTapped: win.setTo(win.alsoOther.lang) } }
+                    // Unknown words, deduplicated: tap one to add
+                    // it to My glossary (fields prefilled).
+                    Flow { width: parent.width; spacing: 8
+                           visible: win.unknowns.length > 0
+                        Text { text: qsTr("Not in dictionary — add to glossary")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout; height: 30
+                               verticalAlignment: Text.AlignVCenter }
+                        Repeater { model: win.unknowns
+                            Chip { required property var modelData
+                                   label: modelData.word
+                                          + (modelData.count > 1
+                                             ? " ×" + modelData.count : "")
+                                   sub: qsTr("add")
+                                   Accessible.description: qsTr("%1 is not in the dictionary. Press to add it to your glossary.")
+                                       .arg(modelData.word)
+                                   onTapped: {
+                                       if (win.fromLang === "en")
+                                           glossEn.text = modelData.word
+                                       else if (win.fromLang === "hi")
+                                           glossHi.text = modelData.word
+                                       else
+                                           glossMr.text = modelData.word
+                                       glossEn.forceActiveFocus() } } } }
                     // Tools: file import/export, clipboard watch,
                     // flashcards. All local; nothing leaves the
                     // device except into a file the user picks.
@@ -954,6 +1026,17 @@ GlassWindow {
                                 onClicked: win.openExport(
                                     Translator.exportList("history"),
                                     "translate-history.txt") }
+                            GlassButton { label: qsTr("Pane text A−")
+                                enabled: Translator.paneFontSize > 14
+                                onClicked: Translator.setPaneFontSize(
+                                    Translator.paneFontSize - 2) }
+                            GlassButton { label: qsTr("Pane text A+")
+                                enabled: Translator.paneFontSize < 28
+                                onClicked: Translator.setPaneFontSize(
+                                    Translator.paneFontSize + 2) }
+                            GlassButton { label: qsTr("Undo clear")
+                                visible: Translator.canUndoClear
+                                onClicked: Translator.undoClear() }
                             GlassButton { label: qsTr("Export favourites…")
                                 enabled: Translator.favourites.length > 0
                                 onClicked: win.openExport(
@@ -1019,11 +1102,43 @@ GlassWindow {
                                 GlassButton { label: qsTr("I knew it")
                                     visible: win.flashRevealed
                                     onClicked: win.gradeFlash(true) }
+                                GlassButton { label: qsTr("Hard")
+                                    visible: win.flashRevealed
+                                    onClicked: win.gradeFlashQuality(1) }
                                 GlassButton { label: qsTr("Not yet")
                                     visible: win.flashRevealed
                                     onClicked: win.gradeFlash(false) }
+                                GlassButton { label: qsTr("Reset progress")
+                                    onClicked: { Translator.resetFlashcards()
+                                                 win.flashActive = false } }
                                 GlassButton { label: qsTr("End review")
                                     onClicked: win.flashActive = false } } } }
+                    // Word of the day (deterministic, stored
+                    // entries only) plus a shuffled practice word.
+                    Column { width: parent.width; spacing: 8
+                        SectionLabel { text: qsTr("Word of the day") }
+                        Flow { width: parent.width; spacing: 8
+                            Chip { label: win.wordDay.en || ""
+                                   sub: (win.wordDay.hi || "")
+                                        + (win.wordDay.roman
+                                           ? " · " + win.wordDay.roman : "")
+                                        + (win.wordDay.mr
+                                           && win.wordDay.mr !== win.wordDay.hi
+                                           ? " · " + win.wordDay.mr : "")
+                                   Accessible.description: qsTr("Word of the day: %1, Hindi %2, Marathi %3. Press to translate it.")
+                                       .arg(win.wordDay.en || "")
+                                       .arg(win.wordDay.hi || "")
+                                       .arg(win.wordDay.mr || "")
+                                   onTapped: win.loadEntry(win.wordDay) }
+                            GlassButton { label: qsTr("Shuffle a word")
+                                onClicked: win.practice =
+                                    Translator.randomEntry(Date.now()) }
+                            Chip { visible: win.practice.en !== undefined
+                                   label: win.practice.en || ""
+                                   sub: win.practice.hi || ""
+                                   Accessible.description: qsTr("Practice word: %1. Press to translate it.")
+                                       .arg(win.practice.en || "")
+                                   onTapped: win.loadEntry(win.practice) } } }
                     // phrasebook, grouped by situation; every
                     // phrase is a real dictionary entry
                     Column { width: parent.width; spacing: 8
@@ -1050,6 +1165,14 @@ GlassWindow {
                     // pane (English source, current target kept).
                     Column { width: parent.width; spacing: 8
                         SectionLabel { text: qsTr("Dictionary") }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               text: { var ds = Translator.dictionaryStats()
+                                       return qsTr("%1 entries (%2 phrases), %3 with a distinct Marathi form, %4 pronunciations, %5 examples — all stored on this device.")
+                                           .arg(ds.entries).arg(ds.phrases)
+                                           .arg(ds.distinctMarathi)
+                                           .arg(ds.ipa).arg(ds.examples) } }
                         GlassTextField { id: dictField; width: parent.width
                             placeholder: qsTr("Search %1 entries — English, हिंदी, मराठी or romanised…")
                                 .arg(Translator.entryCount)
@@ -1179,6 +1302,7 @@ GlassWindow {
                                      : qsTr("Reading text from an image needs tesseract, which is not installed."))
                                  + " " + qsTr("The language pair is remembered, a likely source language is offered (never switched for you), and numbers show their spoken form where the dictionary knows it.")
                                  + " " + qsTr("Numbers, ordinals, decimals, fractions, clock times, dates, money, percents and attached units (5kg) show their spoken form where the tables know it; your glossary overrides the dictionary, and favourites can be reviewed as flashcards.")
+                                 + " " + qsTr("Line breaks are kept, Devanagari digits (५००) read as numbers, and links, emails and @mentions pass through untouched. Word of the day and shuffled words come from the stored dictionary; nothing is generated.")
                                  + " " + (Translator.dictationAvailable
                                      ? qsTr("Dictate records the microphone and transcribes on this device with whisper; Hindi and Marathi need a multilingual model, and recording stops by itself after a minute.")
                                      : qsTr("Dictation needs pw-record, whisper-cli and a ggml speech model, which are not all installed.")) }
@@ -1386,7 +1510,12 @@ GlassWindow {
                                  String(selectedFile), win.fromLang) }
     FileDialog { id: importDialog
                  title: win.importMode === "glossary"
-                     ? qsTr("Import glossary") : qsTr("Import text")
+                     ? qsTr("Import glossary")
+                     : win.importMode === "history"
+                     ? qsTr("Import history")
+                     : win.importMode === "favourites"
+                     ? qsTr("Import favourites")
+                     : qsTr("Import text")
                  nameFilters: [ qsTr("Text files (*.txt *.tsv *.csv *.md)"),
                                 qsTr("All files (*)") ]
                  onAccepted: {
@@ -1394,6 +1523,10 @@ GlassWindow {
                      if (!r.ok) return
                      if (win.importMode === "glossary") {
                          Translator.importGlossary(r.text); win.run()
+                     } else if (win.importMode === "history"
+                                || win.importMode === "favourites") {
+                         Translator.importList(win.importMode, r.text)
+                         win.sideTab = win.importMode
                      } else {
                          input.text = r.text; win.run()
                          input.forceActiveFocus()
@@ -1452,6 +1585,14 @@ GlassWindow {
                onActivated: glossEn.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+Shift+I"
                onActivated: win.openImport("text") }
+    Shortcut { sequence: "Ctrl+="
+               onActivated: Translator.setPaneFontSize(
+                                Translator.paneFontSize + 2) }
+    Shortcut { sequence: "Ctrl+-"
+               onActivated: Translator.setPaneFontSize(
+                                Translator.paneFontSize - 2) }
+    Shortcut { sequence: "Ctrl+Z"
+               onActivated: Translator.undoClear() }
     Shortcut { sequence: "Ctrl+E"
                onActivated: win.openExport(
                    Translator.exportList("favourites"),
