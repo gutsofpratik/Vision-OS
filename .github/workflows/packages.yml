@@ -97,7 +97,7 @@ jobs:
           # reinstalling deps the image already carries.
           sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf || true
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --needed --noconfirm base-devel git cmake ninja ccache qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python openssl qtkeychain-qt6 libepoxy
+          pacman -Su --needed --noconfirm base-devel git cmake ninja ccache qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python openssl qtkeychain-qt6 libepoxy
       - name: Build packages
         id: buildpkgs
         shell: bash
@@ -138,7 +138,7 @@ jobs:
             fi
           }
           export -f build_one
-          build_one glass-ui
+          ( export MAKEFLAGS="-j4" CMAKE_BUILD_PARALLEL_LEVEL=4; build_one glass-ui )
           if [ "$(cat /tmp/build-status/glass-ui)" = ok ]; then
             pacman -U --noconfirm packaging/glass-ui/*.pkg.tar.* \
               || echo install > /tmp/build-status/glass-ui
@@ -166,6 +166,11 @@ jobs:
           count=$(ls repo/x86_64/*.pkg.tar.* | wc -l)
           [ "$count" -eq "$expected" ] || { echo "::error::repo has $count packages, expected $expected"; exit 1; }
           ls -la repo/x86_64/
+      - name: Prune stale pacman cache before cache save
+        shell: bash
+        run: |
+          pacman -Sc --noconfirm || true
+          rm -f /var/cache/pacman/pkg/*.part
       - name: Create pacman repo database
         shell: bash
         run: |

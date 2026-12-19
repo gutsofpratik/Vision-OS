@@ -208,7 +208,7 @@ jobs:
           # fail -Syu on packager-key signature verification.
           sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf || true
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --needed --noconfirm archiso base-devel git cmake ninja ccache \
+          pacman -Su --needed --noconfirm archiso base-devel git cmake ninja ccache \
             qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin \
             layer-shell-qt extra-cmake-modules kconfig kcoreaddons \
             vulkan-headers pam zlib openssl qtkeychain-qt6 python libepoxy
@@ -246,7 +246,7 @@ jobs:
             fi
           }
           export -f build_one
-          build_one glass-ui
+          ( export MAKEFLAGS="-j4" CMAKE_BUILD_PARALLEL_LEVEL=4; build_one glass-ui )
           if [ "$(cat /tmp/build-status/glass-ui)" = ok ]; then
             pacman -U --noconfirm packaging/glass-ui/*.pkg.tar.* \
               || echo install > /tmp/build-status/glass-ui
@@ -359,6 +359,11 @@ jobs:
           repo-add repo/glassos/glassos.db.tar.gz repo/glassos/*.pkg.tar.*
           ls -la repo/glassos/
 
+      - name: Prune stale pacman cache before cache save
+        shell: bash
+        run: |
+          pacman -Sc --noconfirm || true
+          rm -f /var/cache/pacman/pkg/*.part
       - name: Build ISO (mkarchiso via build.sh)
         id: iso
         env:
