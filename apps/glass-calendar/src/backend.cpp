@@ -265,8 +265,11 @@ bool parseRRule(const QString& raw, RRule& rule, QString& error) {
                 return false;
             }
         } else if (key == QStringLiteral("UNTIL")) {
-            // YYYYMMDD or YYYYMMDDTHHMMSS[Z] (treated as local wall
-            // time; this calendar has no time-zone support yet).
+            // YYYYMMDD or YYYYMMDDTHHMMSS[Z]. A Z UNTIL (required
+            // by RFC 5545 when DTSTART is zone-aware) is an instant
+            // and converts to local wall time for expansion; a
+            // bare datetime is local wall time as written.
+            const bool utc = value.endsWith(QLatin1Char('Z'));
             const QString digits = QString(value).remove(QLatin1Char('-'))
                                        .remove(QLatin1Char(':'));
             rule.until = QDate::fromString(digits.left(8), QStringLiteral("yyyyMMdd"));
@@ -278,6 +281,12 @@ bool parseRRule(const QString& raw, RRule& rule, QString& error) {
                 const QString t = digits.mid(9, 6);
                 rule.untilTime = QTime::fromString(t, QStringLiteral("HHmmss"));
                 if (!rule.untilTime.isValid()) rule.untilTime = QTime();
+                else if (utc) {
+                    const QDateTime local = QDateTime(rule.until,
+                        rule.untilTime, Qt::UTC).toLocalTime();
+                    rule.until = local.date();
+                    rule.untilTime = local.time();
+                }
             }
         } else if (key == QStringLiteral("BYDAY")) {
             static const QRegularExpression re(
@@ -382,9 +391,15 @@ QString canonicalRRule(const RRule& rule) {
     }
     if (rule.count >= 0)
         parts.append(QStringLiteral("COUNT=%1").arg(rule.count));
-    else if (rule.until.isValid())
-        parts.append(QStringLiteral("UNTIL=")
-                     + rule.until.toString(QStringLiteral("yyyyMMdd")));
+    else if (rule.until.isValid()) {
+        // Keep a datetime boundary (it used to degrade to the bare
+        // date, widening the series by up to a day on re-export).
+        QString u = rule.until.toString(QStringLiteral("yyyyMMdd"));
+        if (rule.untilTime.isValid())
+            u += QLatin1Char('T')
+               + rule.untilTime.toString(QStringLiteral("HHmmss"));
+        parts.append(QStringLiteral("UNTIL=") + u);
+    }
     if (rule.wkst != 1) {
         static const QStringList codes = {QStringLiteral("MO"), QStringLiteral("TU"),
             QStringLiteral("WE"), QStringLiteral("TH"), QStringLiteral("FR"),
