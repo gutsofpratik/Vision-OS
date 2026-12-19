@@ -967,11 +967,11 @@ GlassWindow {
                             win.inspectSelected() }
                         onClicked: win.selectRow(row.modelData) } }
     }
-    Rectangle { id: tableThumb; z: 3; width: 6; radius: 3
+    Rectangle { id: tableThumb; z: 3; width: 5; radius: 2.5
         anchors.right: table.right; anchors.rightMargin: 2
         visible: table.contentHeight > table.height + 1
         opacity: table.moving || thumbArea.containsMouse
-                 || thumbArea.pressed ? 0.85 : 0.45
+                 || thumbArea.pressed ? 0.85 : 0.30
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
         color: Theme.muted
         height: Math.max(36, table.height * table.height
@@ -1010,8 +1010,8 @@ GlassWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: statusBar.top; anchors.bottomMargin: 8
         width: Math.min(820, parent.width - 40)
-        height: win.detailVisible ? 160 + detailStrip.height : 146
-        radius: Theme.radiusPanel; color: Theme.grouped
+        height: win.detailVisible ? 148 + detailStrip.height : 134
+        radius: 12; color: Theme.grouped
         border.color: Theme.hairline; border.width: 1
         Behavior on height { NumberAnimation { duration: Theme.springMs
                                                easing.type: Easing.OutCubic } }

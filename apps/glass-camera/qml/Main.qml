@@ -834,7 +834,7 @@ GlassWindow {
             DarkSeg {
                 id: timerSeg
                 label: qsTr("Timer")
-                anchors.right: shutter.left; anchors.rightMargin: 18
+                anchors.left: shutter.right; anchors.leftMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ label: qsTr("Off"), value: "0" },
                           { label: qsTr("3s"), value: "3" },

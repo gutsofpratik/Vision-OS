@@ -573,9 +573,9 @@ GlassWindow {
                 Rectangle { id: hero; visible: win.page === "discover"
                     width: parent.width; height: 186; radius: Theme.radiusPanel; clip: true
                     gradient: Gradient { orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: "#141416" }
-                        GradientStop { position: 0.55; color: "#242428" }
-                        GradientStop { position: 1; color: "#141416" } }
+                        GradientStop { position: 0; color: "#2b1055" }
+                        GradientStop { position: 0.55; color: "#93385f" }
+                        GradientStop { position: 1; color: "#e86a4e" } }
                     Rectangle { width: 340; height: 340; radius: 170
                                 x: parent.width - 210; y: -150
                                 color: Qt.rgba(1, 1, 1, 0.07) }
@@ -674,17 +674,17 @@ GlassWindow {
                                     duration: Theme.reduceMotion ? 0
                                               : Theme.pressMs
                                     easing.type: Easing.OutCubic } }
-                        Rectangle { width: 190; height: 190; radius: 95
-                                    x: parent.width - 130; y: 40
+                        Rectangle { width: 112; height: 112; radius: 56
+                                    x: parent.width - 136; y: 12
                             gradient: Gradient { orientation: Gradient.Horizontal
                                 GradientStop { position: 0; color: "#ff6482" }
                                 GradientStop { position: 1; color: "#ff9f0a" } }
                             GlassIcon { name: "edit"; width: 40; height: 40
                                         color: "white"
                                         anchors.centerIn: parent
-                                        anchors.horizontalCenterOffset: -14
-                                        anchors.verticalCenterOffset: -24 } }
-                        Column { x: 24; y: 24; width: parent.width - 150; spacing: 6
+                                        anchors.horizontalCenterOffset: 0
+                                        anchors.verticalCenterOffset: 0 } }
+                        Column { x: 24; y: 24; width: parent.width - 176; spacing: 6
                             Text { text: qsTr("CREATE"); color: Theme.accentText
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead
@@ -726,17 +726,17 @@ GlassWindow {
                                     duration: Theme.reduceMotion ? 0
                                               : Theme.pressMs
                                     easing.type: Easing.OutCubic } }
-                        Rectangle { width: 190; height: 190; radius: 95
-                                    x: parent.width - 130; y: 40
+                        Rectangle { width: 112; height: 112; radius: 56
+                                    x: parent.width - 136; y: 12
                             gradient: Gradient { orientation: Gradient.Horizontal
                                 GradientStop { position: 0; color: "#0a84ff" }
                                 GradientStop { position: 1; color: "#30d158" } }
                             GlassIcon { name: "shield"; width: 40; height: 40
                                         color: "white"
                                         anchors.centerIn: parent
-                                        anchors.horizontalCenterOffset: -14
-                                        anchors.verticalCenterOffset: -24 } }
-                        Column { x: 24; y: 24; width: parent.width - 150; spacing: 6
+                                        anchors.horizontalCenterOffset: 0
+                                        anchors.verticalCenterOffset: 0 } }
+                        Column { x: 24; y: 24; width: parent.width - 176; spacing: 6
                             Text { text: qsTr("COMPATIBILITY"); color: Theme.accentText
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead

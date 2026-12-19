@@ -192,7 +192,10 @@ QtObject {
     // pure-black slab.
     readonly property color sidebarGlass: solidGlass
         ? (dark ? "#191919" : "#ececf0")
-        : dark ? Qt.rgba(0.07, 0.07, 0.08, 0.50 + glassAlpha * 0.35)
+        // Combined A+C: C's lighter dark rgb step (0.09, closer
+        // to content, not a near-black slab) with A's Clear-clear
+        // alpha curve (0.57 at Clear, ~0.77 at Tinted like C).
+        : dark ? Qt.rgba(0.09, 0.09, 0.10, 0.50 + glassAlpha * 0.35)
                : Qt.rgba(0.93, 0.93, 0.95, 0.34 + glassAlpha * 0.50)
     readonly property color contentGlass: solidGlass ? windowBody
         : Qt.rgba(dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, Math.min(0.92, bodyAlpha + 0.10))

@@ -462,7 +462,7 @@ Flickable {
                 PersonalInput.refresh()
         }
         width: parent ? parent.width : 520
-        implicitHeight: Math.max(44, rwText.implicitHeight + 16)
+        implicitHeight: Math.max(40, rwText.implicitHeight + 12)
         readonly property bool navRow: rw.kind === "nav"
                                        || rw.kind === "action"
         activeFocusOnTab: rw.navRow

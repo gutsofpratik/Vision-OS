@@ -540,7 +540,7 @@ Window {
     // window properties so the Binding can hand them over whole.
     property Gradient _bodyGradient: Gradient {
         GradientStop { position: 0; color: Theme.windowBodyTop }
-        GradientStop { position: 0.18; color: Theme.windowBody }
+        GradientStop { position: 0.12; color: Theme.windowBody }
         GradientStop { position: 1; color: Theme.windowBody } }
     property Gradient _sheenGradient: Gradient {
         orientation: Gradient.Horizontal

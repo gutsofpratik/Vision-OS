@@ -30,8 +30,7 @@ ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
     m_available = !QStandardPaths::findExecutable(
         QStringLiteral("spectacle")).isEmpty();
     m_status = m_available
-        ? QStringLiteral("Pick a capture mode, then Capture. Saves land in %1 with a timestamp, never overwriting.")
-              .arg(saveDir())
+        ? QStringLiteral("Pick a capture mode, then Capture.")
         : QStringLiteral("Capture is unavailable on this system. You can still open an existing image or a recent capture and annotate it.");
     m_isError = !m_available;
     connect(&m_proc, &QProcess::finished, this,

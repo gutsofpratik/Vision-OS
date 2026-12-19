@@ -295,11 +295,11 @@ GlassWindow {
                      y: 4; spacing: 4
                 Rectangle { visible: win.catIndex === 0
                                      && win.childName.length === 0
-                            width: parent.width; height: 132
+                            width: parent.width; height: 108
                             radius: Theme.radiusPanel; color: Theme.grouped
                             border.color: Theme.hairline; border.width: 1
                     Row { anchors.centerIn: parent; spacing: 20
-                        Rectangle { width: 84; height: 84; radius: 20
+                        Rectangle { width: 64; height: 64; radius: 16
                                     anchors.verticalCenter: parent.verticalCenter
                                     gradient: Gradient {
                                         GradientStop { position: 0
@@ -307,7 +307,7 @@ GlassWindow {
                                         GradientStop { position: 1
                                             color: Theme.dark ? "#232329" : "#cfcfda" } }
                             GlassIcon { anchors.centerIn: parent
-                                        name: "display"; width: 42; height: 42
+                                        name: "display"; width: 32; height: 32
                                         color: Theme.muted } }
                         Column { anchors.verticalCenter: parent.verticalCenter
                                  spacing: 3

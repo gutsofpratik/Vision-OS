@@ -919,7 +919,7 @@ GlassWindow {
                         onClicked: Shot.refreshRecents() } } }
             Row { anchors.right: parent.right; spacing: 8
                   anchors.verticalCenter: parent.verticalCenter
-                GlassTextField { id: openField; width: 196
+                GlassTextField { id: openField; width: 168
                                  height: Theme.fieldH
                                  placeholder: qsTr("Open an image…")
                                  anchors.verticalCenter: parent.verticalCenter
