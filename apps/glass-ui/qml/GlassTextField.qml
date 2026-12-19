@@ -1,4 +1,11 @@
+pragma ComponentBehavior: Bound
 import QtQuick
+// Text field (video-study 29 P1-9): form fields are soft
+// rectangles with a 2px app-accent focus ring + soft glow (Notes
+// sheet 08:03), search fields keep the capsule. Leading icon slot
+// (magnifier for search), optional clear button, hover step,
+// disabled via tokens -- none of which existed before; the old
+// field was a 1px-border capsule with no enabled/hover state.
 Rectangle {
     id: root
     property alias text: input.text
@@ -8,16 +15,20 @@ Rectangle {
     property alias maximumLength: input.maximumLength
     property alias validator: input.validator
     property string placeholder: ""
-    // AT name when the placeholder is not a label (search
-    // fields announced their hint as their name).
-    property string label: ""
+    property string label: "" // Accessible name override
+    property string icon: ""          // leading GlassIcon name, "" = none
+    property bool search: false       // capsule + magnifier default
+    property bool clearButton: false
+    // enabled is Item.enabled: ancestor disable propagates.
     readonly property bool _hasPlaceholder: root.placeholder.length > 0
     readonly property bool _empty: input.text.length === 0
     readonly property bool _showPlaceholder:
         root._empty && root._hasPlaceholder
-    // Input + placeholder shared the same width expr per resize.
-    readonly property real _innerW: Math.max(0,
-        root.width - Theme.space10 * 2)
+    readonly property string _iconName: root.icon.length > 0 ? root.icon
+                                        : root.search ? "search" : ""
+    readonly property bool _hasIcon: root._iconName.length > 0
+    readonly property bool _showClear: root.clearButton && !root._empty
+                                       && root.enabled
     signal accepted()
     // Edit-menu compat (Team7 polish8): GlassWindow's Edit fallback
     // calls these on the focused item; forward to the inner input.
@@ -27,71 +38,107 @@ Rectangle {
     function selectAll() { input.selectAll() }
     function undo() { input.undo() }
     function redo() { input.redo() }
+    function clear() { input.text = "" }
     activeFocusOnTab: root.enabled
     onActiveFocusChanged: if (activeFocus && root.enabled)
                               input.forceActiveFocus()
-    Accessible.role: Accessible.EditableText
-    Accessible.name: root.label.length > 0 ? root.label
-                     : root._hasPlaceholder ? root.placeholder
-                     : qsTr("Text field")
-    Accessible.readOnly: input.readOnly
-    Accessible.focusable: root.enabled
-    implicitWidth: 220; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
-    // 1px subtle neutral focus border (no blue outline).
-    color: root.enabled ? Theme.capsule : Theme.disabledCapsule
-    // Field exception to focus-visible: the border IS the focus
-    // affordance (mac shows it on click), so no keyboardFocus gate.
-    border.color: input.activeFocus && root.enabled ? Theme.focusRing : Theme.hairline
-    border.width: Theme.hairlineWidth
-    // Padding click focuses too: only the inner input strip
-    // was clickable, so clicking the capsule edge did nothing.
-    // Under the input (declared first), so text clicks and
-    // selection still land on the TextInput itself.
-    MouseArea { width: root.width; height: root.height
-                enabled: root.enabled
-                onPressed: Theme.keyboardFocus = false
-                onClicked: input.forceActiveFocus() }
-    TextInput { id: input; x: Theme.space10; height: root.height
-                enabled: root.enabled
-                width: root._innerW
-                verticalAlignment: TextInput.AlignVCenter; clip: true
-                // TextInput defaults selectByMouse:false --
-                // drag-selecting field text did nothing.
-                selectByMouse: true
-                // Disabled text drops to disabledText (was full
-                // Theme.text: a disabled field read as editable);
-                // cursor follows text (default black vanished on
-                // the dark capsule).
-                color: root.enabled ? Theme.text : Theme.disabledText
-                // No cursorColor on QtQuick TextInput (that is a
-                // Controls TextField property): assigning it made
-                // the whole type unavailable on Qt 6.4, so every
-                // field in every app failed to load. The caret is
-                // a delegate: 1px, Theme.text so it survives the
-                // dark capsule (default black vanished there).
-                cursorDelegate: Rectangle {
-                    width: 1
-                    color: root.enabled ? Theme.text
-                                        : Theme.disabledText
-                }
-                font.family: Theme.font; font.pixelSize: Theme.fontSize
-                selectionColor: Theme.selection
-                selectedTextColor: Theme.text
-                // Typing is keyboard modality: Tabbing out of the
-                // field must ring the next control. (Tab itself is
-                // consumed by the focus chain before Keys sees it
-                // on a TextInput, so any key press counts.)
-                Keys.onPressed: Theme.keyboardFocus = true
-                onAccepted: root.accepted() }
+    implicitWidth: 220
+    implicitHeight: Theme.fieldH
+    radius: root.search ? height / 2 : Theme.radiusField
+    color: !root.enabled ? Theme.disabledCapsule
+         : input.activeFocus ? Theme.content
+         : hoverArea.containsMouse ? Theme.capsuleHover : Theme.capsule
+    border.color: input.activeFocus && root.enabled ? Theme.appAccent
+                : hoverArea.containsMouse && root.enabled
+                  ? Theme.separator : Theme.hairline
+    border.width: input.activeFocus && root.enabled ? 2 : 1
+    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+    Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
+    // Focus glow: soft accent wash outside the ring (08:03 ring
+    // reads as a glow, not a hairline swap).
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -3
+        radius: root.radius + 3
+        color: "transparent"
+        border.width: 3
+        border.color: Qt.rgba(Theme.appAccent.r, Theme.appAccent.g,
+                              Theme.appAccent.b, 0.28)
+        visible: input.activeFocus && root.enabled
+        z: -1
+    }
+    GlassIcon {
+        visible: root._hasIcon
+        anchors.left: parent.left
+        anchors.leftMargin: Theme.space10
+        anchors.verticalCenter: parent.verticalCenter
+        name: root._hasIcon ? root._iconName : ""
+        width: 14; height: 14
+        color: root.enabled ? Theme.muted : Theme.disabledText
+    }
+    TextInput {
+        id: input
+        anchors.fill: parent
+        anchors.leftMargin: root._hasIcon ? 30 : Theme.space10
+        anchors.rightMargin: root._showClear ? 28 : Theme.space10
+        verticalAlignment: TextInput.AlignVCenter
+        clip: true
+        enabled: root.enabled
+        color: root.enabled ? Theme.text : Theme.disabledText
+        font.family: Theme.font
+        font.pixelSize: Theme.fontSize
+        selectionColor: Theme.selection
+        selectedTextColor: Theme.text
+        cursorDelegate: Rectangle {
+            width: 2
+            color: Theme.appAccent
+            visible: input.activeFocus
+        }
+        onAccepted: root.accepted()
+    }
     // Placeholder is a plain Text toggled by visible: the Loader
     // version destroyed/recreated it on every empty<->typed flip
     // (search fields hit that per clear), for one Text object.
-    Text { visible: root._showPlaceholder
-           x: Theme.space10; width: root._innerW
-           y: (root.height - height) / 2
-           elide: Text.ElideRight
-           // Hidden placeholder carries no text: no layout/elide
-           // work while the field has content.
-           text: root._showPlaceholder ? root.placeholder : ""
-           color: root.enabled ? Theme.muted : Theme.disabledText; font.family: Theme.font; font.pixelSize: Theme.fontSize }
+    Text {
+        visible: root._showPlaceholder
+        x: root._hasIcon ? 30 : Theme.space10
+        width: root.width - x - Theme.space10
+        anchors.verticalCenter: parent.verticalCenter
+        elide: Text.ElideRight
+        // Hidden placeholder carries no text: no layout/elide
+        // work while the field has content.
+        text: root._showPlaceholder ? root.placeholder : ""
+        color: root.enabled ? Theme.muted : Theme.disabledText
+        font.family: Theme.font
+        font.pixelSize: Theme.fontSize
+    }
+    GlassIcon {
+        visible: root._showClear
+        anchors.right: parent.right
+        anchors.rightMargin: 8
+        anchors.verticalCenter: parent.verticalCenter
+        name: root._showClear ? "x" : ""
+        width: 12; height: 12
+        color: Theme.muted
+        MouseArea {
+            anchors.fill: parent
+            anchors.margins: -6
+            cursorShape: Qt.ArrowCursor
+            onClicked: {
+                input.text = ""
+                input.forceActiveFocus()
+            }
+        }
+    }
+    // Hover + I-beam over the whole field; press forwards focus
+    // and places the cursor via the input itself.
+    MouseArea {
+        id: hoverArea
+        anchors.fill: parent
+        hoverEnabled: true
+        acceptedButtons: Qt.NoButton
+        cursorShape: root.enabled ? Qt.IBeamCursor : Qt.ArrowCursor
+    }
+    Accessible.role: Accessible.EditableText
+    Accessible.name: root.label.length > 0 ? root.label : root.placeholder
 }

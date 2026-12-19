@@ -4,10 +4,12 @@ import "IconMap.js" as IconMap
 // subset assets/system-icons/mactahoe/, embedded as Qt resources by
 // glass-ui CMake). ONE family with the MacTahoe app icons — sidebar,
 // menu bar, Control Centre, Settings, toolbars, dialogs all draw
-// MacTahoe symbolic; no second icon set. Vision names are the API.
-// Vendored SVGs carry placeholder-white fill because Qt SVG
+// MacTahoe symbolic; no second icon set. Vision names are the API. Vendored SVGs carry placeholder-white fill because Qt SVG
 // ignores currentColor; the tint swaps that white for the exact
-// `color` in the SVG text (IconMap.tintedSource, cached). NOT a
+// `color` in the SVG text (IconTint C++ singleton, cached; the
+// old JS XHR-to-qrc read always failed and fell back to white --
+// invisible in light mode). Failure is a loud magenta "?", never
+// white. NOT a
 // MultiEffect colorization: the shader renders nothing under the
 // software RHI backend, so every non-white glyph (muted Nearby /
 // Mirroring / chevrons, Now Playing music) vanished on VM/no-GPU
@@ -17,10 +19,6 @@ import "IconMap.js" as IconMap
 // Hit areas are the parent's job (glyph box != hit box).
 Item {
     id: root
-    // Decorative: the parent control/row carries the name
-    // (icon-only buttons label themselves); an unnamed Image
-    // in the AT tree was pure noise per row.
-    Accessible.ignored: true
     property string name: "search"
     property string weight: ""
     property color color: Theme.text
@@ -29,33 +27,19 @@ Item {
     property int level: -1
     // Deprecated: old Canvas stroke width, kept for call sites.
     property real strokeWidth: 2.0
-    // Finite size: size:NaN/negative poisoned width/height
-    // (layout NaN in every parent row). Explicit width/
-    // height from callers still override these bindings.
-    width: isFinite(size) ? Math.max(0, size) : 16
-    height: isFinite(size) ? Math.max(0, size) : 16
-    // Names/weights are a lower-case API; a caller "Search" /
-    // "Fill" used to miss the map and render the magenta ?.
-    readonly property string _name: name.trim().toLowerCase()
-    // Level clamped: a caller 140 / -40 (percent math upstream)
-    // picked full/empty by accident of the comparisons, not intent.
-    readonly property int _level: isFinite(level)
-        ? Math.max(0, Math.min(100, level)) : 100
+    width: size; height: size
     readonly property string _effectiveName:
-        _name === "battery" && isFinite(level) && level >= 0
-            ? (_level <= 5 ? "battery-empty"
-               : _level <= 25 ? "battery-low"
-               : _level <= 55 ? "battery-medium"
-               : _level <= 85 ? "battery-high" : "battery-full")
-            : _name
+        name === "battery" && level >= 0
+            ? (level <= 5 ? "battery-empty"
+               : level <= 25 ? "battery-low"
+               : level <= 55 ? "battery-medium"
+               : level <= 85 ? "battery-high" : "battery-full")
+            : name
     readonly property string _glyph: IconMap.map[_effectiveName] || ""
     readonly property bool known: _glyph.length > 0
-    readonly property bool _hasName: _name.length > 0
+    readonly property bool _hasName: name.length > 0
     readonly property bool _unknown: !known && _hasName
-    // One box measure shared by weight choice + raster size (both
-    // used to re-run Math.max(width, height) per resize tick).
-    readonly property real _box: isFinite(width) && isFinite(height)
-        ? Math.max(0, width, height) : 0
+    readonly property real _box: Math.max(width, height)
     readonly property string _source: !known ? ""
         : "qrc:/glass-ui/system-icons/" + _effectiveName + ".svg"
 
@@ -74,10 +58,8 @@ Item {
     onNameChanged: if (root._unknown) root._warnUnknown()
     Component.onCompleted: if (root._unknown) root._warnUnknown()
 
-    // ceil(box/8)*16 == 2x box quantised to 16px steps.
-    // Capped: a caller passing size:4000 rasterised an 8000px SVG.
-    readonly property int _raster: Math.min(512, Math.max(32,
-        Math.ceil(root._box / 8) * 16))
+    readonly property int _raster: Math.max(32,
+        Math.ceil(root._box * 2 / 16) * 16)
     readonly property bool _white:
         color.r > 0.99 && color.g > 0.99 && color.b > 0.99
     // "#rrggbb" = last 6 of the colour's string form (opaque
@@ -88,15 +70,14 @@ Item {
         : "#" + root.color.toString().slice(-6)
     Image {
         id: glyph
-        width: parent.width; height: parent.height
+        anchors.fill: parent
         // White glyphs (blue ON chips, dark text) load the vendored
         // file directly; any other tint loads the cached recolour.
         // Alpha rides on opacity either way (Theme.muted is
         // translucent white/black).
-        // Zero-size box (collapsed row): do not decode at all.
-        source: !root.known || root._box <= 0 ? ""
+        source: !root.known ? ""
             : root._white ? root._source
-            : IconMap.tintedSource(root._source, root._hex)
+            : IconTint.tintedSource(root._source, root._hex)
         opacity: root.color.a
         fillMode: Image.PreserveAspectFit
         smooth: true
@@ -108,25 +89,22 @@ Item {
         // as its box changed by fractions of a pixel.
         sourceSize.width: root._raster
         sourceSize.height: root._raster
-        visible: root.known && root._box > 0
-        Accessible.ignored: true
+        visible: root.known
     }
     // Loud dev fallback: unknown names must never silently render as
     // a quiet ring/letter again (audit §2). Magenta ? = fix the name.
     // Loader: the fallback Rectangle+Text used to be instantiated
     // for every known icon too.
     Loader {
-        width: parent.width; height: parent.height
+        anchors.fill: parent
         active: root._unknown
         sourceComponent: Rectangle {
             color: "transparent"
             border.color: "#ff00ff"; border.width: 2
             Text {
-                x: (parent.width - width) / 2
-                y: (parent.height - height) / 2; text: "?"
+                anchors.centerIn: parent; text: "?"
                 color: "#ff00ff"; font.bold: true
-                font.pixelSize: Math.max(10,
-                    (isFinite(parent.height) ? parent.height : 0) * 0.8)
+                font.pixelSize: Math.max(10, parent.height * 0.8)
             }
         }
     }

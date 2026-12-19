@@ -1,50 +1,51 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
-// macOS-first alert/dialog: dim backdrop, centred glass panel, hairline,
-// soft shadow, optional glyph disc, blue default button (red when
-// destructive), Esc cancels, Enter confirms, Tab cycles only between
-// the dialog buttons (focus trapped while shown).
-// Motion spec (whole dialog family): `shown` drives the animation and
-// `visible` stays true until the panel has faded out, so BOTH entrance
-// and exit animate (fade + scale 0.94->1, springMs, OutCubic, no
-// bounce) and either can be interrupted/reversed mid-flight by calling
-// open()/close() again. Reduce Motion collapses durations via Theme.
-// The whole backdrop/panel/button tree is Loader-built on first open
-// and destroyed after the exit fade: every app window used to carry a
-// full dialog (texts, two GlassButtons, three Shortcuts) from startup
-// for a surface most sessions never show.
-// No Windows dialog look. Original component.
+// Alert/dialog, Tahoe grammar (video 07:34 Notes, 13:35 Activity
+// Monitor): centred floating near-opaque card over a pale grey
+// desaturating wash (dark: black dim), left-aligned title/message,
+// STACKED full-width pill buttons (primary = app accent on top,
+// then grey pills), NO "!" glyph disc -- an optional app/MacTahoe symbolic
+// icon sits plain at the top-left. Destructive is a role, not a
+// red fill: the primary stays the app accent (Quit is blue in the
+// video); a destructive secondary gets red text on grey.
+// API: legacy title/message/confirmLabel/cancelLabel/showCancel/
+// destructive + confirmed()/cancelled(), or the buttons model for
+// 3+ buttons: buttons: [{label, role:"primary"|"secondary"|
+// "destructive", id}] + buttonClicked(id). sideBySide:true is the
+// auth-dialog grammar (30:21) only. centered:true is onboarding.
+// `glyph` is deprecated and ignored (it drew the "!" disc).
+// Motion: shown drives fade+scale, visible outlives the exit fade,
+// interruptible both ways; Reduce Motion collapses via Theme.
+// The tree is Loader-built on first open, destroyed after exit.
 Item {
     id: root
     property string title: ""
     property string message: ""
-    property string glyph: ""
-    // Drawn MacTahoe symbolic glyph for the disc (GlassIcon name);
-    // wins over the text glyph when set. Alert/About used
-    // unicode "!" / "◉" text, which renders per-font.
-    property string icon: ""
-    readonly property bool _hasIcon: root.icon.length > 0
+    property string icon: ""       // GlassIcon name, plain, no disc
+    property string glyph: ""      // deprecated: ignored, never a disc
     property string confirmLabel: qsTr("OK")
     property string cancelLabel: qsTr("Cancel")
     property bool showCancel: true
     property bool destructive: false
-    // Near-opaque panel: Theme.glassStrong alpha (~0.69) lets window
-    // content ghost through dialog text; mac alerts are solid.
+    property var buttons: []
+    property bool sideBySide: false
+    property bool centered: false
     readonly property color panelColor: Theme.panelColor
     readonly property bool shown: _shown
     property bool _shown: false
-    readonly property bool _hasGlyph: root.glyph.length > 0
-                                      || root._hasIcon
     readonly property bool _hasTitle: root.title.length > 0
     readonly property bool _hasMessage: root.message.length > 0
+    readonly property bool _hasIcon: root.icon.length > 0
+    readonly property var _model: root.buttons.length > 0 ? root.buttons
+        : root.showCancel
+          ? [{ label: root.confirmLabel, role: "primary", id: "confirm" },
+             { label: root.cancelLabel, role: "secondary", id: "cancel" }]
+          : [{ label: root.confirmLabel, role: "primary", id: "confirm" }]
     signal confirmed(); signal cancelled()
-    // Panel opacity lives inside the Loader; mirror it so `visible`
-    // (and the Loader itself) outlive the exit fade, then destroy.
+    signal buttonClicked(string id)
     readonly property real _panelOpacity:
         dialogLoader.item ? dialogLoader.item.panelOpacity : 0
-    // Shared alive gate: visible + Loader active each re-ran the
-    // same shown/opacity test per fade frame.
     readonly property bool _alive: root._shown || root._panelOpacity > 0.01
     visible: root._alive
     anchors.fill: parent
@@ -52,102 +53,112 @@ Item {
 
     property var _returnFocus: null
     function open() {
-        // Re-open while shown must not steal focus back to
-        // Confirm from a user who tabbed to Cancel.
+        // Re-open while shown must not steal focus back to the
+        // primary from a user who tabbed to Cancel.
         const wasShown = root._shown
         if (!wasShown && Window.window)
             root._returnFocus = Window.window.activeFocusItem
         root._shown = true
-        // Default button takes focus without a ring (focus-
-        // visible): clear any stale keyboard modality first.
-        if (!wasShown)
-            Theme.keyboardFocus = false
-        if (wasShown)
-            return
-        // Loader activation is synchronous; focus confirm now, with a
-        // callLater fallback if the item lands a frame later.
+        if (wasShown) return
         if (dialogLoader.item)
-            dialogLoader.item.focusConfirm()
+            dialogLoader.item.focusPrimary()
         else
-            Qt.callLater(root._focusConfirmLater) // named, no closure
-    }
-    function _focusConfirmLater() {
-        if (root._shown && dialogLoader.item)
-            dialogLoader.item.focusConfirm()
+            Qt.callLater(function() {
+                if (root._shown && dialogLoader.item)
+                    dialogLoader.item.focusPrimary()
+            })
     }
     function close() {
-        if (!root._shown)
-            return // never steal focus for a dialog that is not up
         root._shown = false
-        // Restore focus to the invoker (mac grammar); guard a
-        // destroyed/hidden invoker instead of stranding focus.
         var t = root._returnFocus; root._returnFocus = null
         if (t && t.visible && t.enabled !== false)
             t.forceActiveFocus()
     }
-    // Guarded: a second confirm/cancel (double Enter, shortcut
-    // racing the button) emitted confirmed() twice.
+    function _activate(entry) {
+        const id = entry.id !== undefined ? String(entry.id)
+                                          : String(entry.label)
+        root.close()
+        root.buttonClicked(id)
+        if (entry.role === "primary")
+            root.confirmed()
+        else
+            root.cancelled()
+    }
     function doConfirm() {
-        if (!root._shown) return
+        for (let i = 0; i < root._model.length; ++i)
+            if (root._model[i].role === "primary") {
+                root._activate(root._model[i]); return
+            }
         root.close(); root.confirmed()
     }
     function doCancel() {
-        if (!root._shown) return
+        for (let i = root._model.length - 1; i >= 0; --i)
+            if (root._model[i].role !== "primary") {
+                root._activate(root._model[i]); return
+            }
         root.close(); root.cancelled()
     }
 
     Loader {
         id: dialogLoader
-        width: parent.width; height: parent.height
+        anchors.fill: parent
         active: root._alive
         sourceComponent: Item {
             id: surface
             readonly property real panelOpacity: panel.opacity
-            // Entrance from a freshly built tree: start hidden, flip
-            // _entered next frame so opacity/scale Behaviors run.
             property bool _entered: false
-            // Shared in gate for backdrop/panel opacity + scale.
             readonly property bool _in: root._shown && surface._entered
-            function _enter() { surface._entered = true }
-            Component.onCompleted: Qt.callLater(surface._enter)
-            function focusConfirm() { confirmBtn.forceActiveFocus() }
-            // Equal button width computed once (both buttons bound
-            // the identical Math.max over both implicit widths).
-            readonly property real _btnWidth: Math.max(0, Math.min(
-                Math.max(96, cancelBtn.implicitWidth,
-                         confirmBtn.implicitWidth),
-                (surface._panelW - 44 - (root.showCancel ? 10 : 0))
-                    / (root.showCancel ? 2 : 1)))
-            // Panel clamp cached (shadow + panel bindings each
-            // re-ran the same Math.min/max on window resize).
-            readonly property real _panelW: Math.max(0,
-                Math.min(400, Math.max(200, root.width - 40),
-                         Math.max(0, root.width - 40)))
-            readonly property real _panelH: Math.max(0,
+            Component.onCompleted: Qt.callLater(function() {
+                surface._entered = true
+            })
+            function _btn(i) { return btnRepeater.itemAt(i) }
+            function focusPrimary() {
+                for (let i = 0; i < root._model.length; ++i)
+                    if (root._model[i].role === "primary"
+                            && surface._btn(i)) {
+                        surface._btn(i).forceActiveFocus(); return
+                    }
+                if (surface._btn(0)) surface._btn(0).forceActiveFocus()
+            }
+            function cycleFocus(dir) {
+                const n = root._model.length
+                let cur = -1
+                for (let i = 0; i < n; ++i)
+                    if (surface._btn(i) && surface._btn(i).activeFocus)
+                        cur = i
+                const next = surface._btn((cur + dir + n) % n)
+                if (next) next.forceActiveFocus()
+            }
+            readonly property real _panelW:
+                Math.max(280, Math.min(400, root.width - 40))
+            readonly property real _panelH:
                 Math.min(col.implicitHeight + 44,
-                         Math.max(160, root.height - 40),
-                         Math.max(0, root.height - 40)))
+                         Math.max(160, root.height - 40))
 
-            Rectangle { width: parent.width; height: parent.height
-                        color: Theme.backdrop
+            Rectangle { anchors.fill: parent; color: Theme.backdrop
                         opacity: surface._in ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
-                        MouseArea { width: parent.width
-                                    height: parent.height
-                                    enabled: root._shown
-                                    onPressed: Theme.keyboardFocus = false
-                                    onClicked: confirmBtn.forceActiveFocus() } }
-            Rectangle { x: panel.x; y: panel.y + Theme.shadowCentredY
-                        width: panel.width
-                        height: panel.height; radius: Theme.radiusDialog
-                        color: Theme.shadowSoft; opacity: panel.opacity }
+                        MouseArea { anchors.fill: parent; enabled: root._shown
+                                    cursorShape: Qt.ArrowCursor
+                                    onClicked: surface.focusPrimary() } }
+            // Layered soft shadow (was one hard silhouette rect).
+            Repeater {
+                model: [{ dy: 18, a: 0.35 }, { dy: 10, a: 0.55 },
+                        { dy: 4, a: 0.8 }]
+                delegate: Rectangle {
+                    required property var modelData
+                    x: panel.x - 2; y: panel.y + modelData.dy
+                    width: panel.width + 4; height: panel.height
+                    radius: Theme.radiusDialog + 2
+                    color: Theme.shadowSoft
+                    opacity: panel.opacity * modelData.a
+                }
+            }
             Rectangle {
                 id: panel
-                x: (parent.width - width) / 2
-                y: (parent.height - height) / 2
+                anchors.centerIn: parent
                 width: surface._panelW
                 height: surface._panelH; radius: Theme.radiusDialog
-                clip: true // short window: buttons clip, not spill
                 color: root.panelColor
                 border.color: Theme.hairline; border.width: 1
                 opacity: surface._in ? 1 : 0
@@ -158,91 +169,111 @@ Item {
                             : root._shown ? Theme.dialogInMs : Theme.dialogOutMs
                     easing.type: Easing.OutCubic } }
                 Behavior on scale { enabled: !Theme.reduceMotion
-            NumberAnimation {
-                    duration: root._shown ? Theme.dialogInMs : Theme.dialogOutMs
-                    easing.type: Easing.OutCubic } }
-                Column { id: col; x: 22; y: 22
-                         width: Math.max(0, parent.width - 44)
-                         height: Math.max(0, parent.height - 44)
-                         spacing: 10
-                    // Direct parts (visible toggles; Column ignores
-                    // invisible children): the dialog tree is already
-                    // built on first open, so inner Loaders for the
-                    // almost-always-present glyph/title/message were
-                    // three extra objects per dialog.
-                    Rectangle { visible: root._hasGlyph
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 52; height: 52; radius: Theme.radiusCard
-                            color: root.destructive ? Theme.dangerFill
-                                                    : Theme.accentFill
-                            border.color: Theme.hairline; border.width: 1
-                            GlassIcon { visible: root._hasIcon
-                                   x: (parent.width - 28) / 2
-                                   y: (parent.height - 28) / 2
-                                   width: 28; height: 28
-                                   name: root._hasIcon ? root.icon : ""
-                                   weight: "fill"
-                                   color: root.destructive ? "white"
-                                                           : Theme.accentInk }
-                            Text { visible: !root._hasIcon
-                                   x: (parent.width - width) / 2
-                                   y: (parent.height - height) / 2
-                                   text: !root._hasIcon && root._hasGlyph
-                                         ? root.glyph : ""
-                                   // accentInk: white vanished on a
-                                   // pale-yellow accent disc.
-                                   color: root.destructive ? "white"
-                                                           : Theme.accentInk
-                                   font.family: Theme.font
-                                   font.pixelSize: 24; font.bold: true } }
+                    NumberAnimation {
+                        duration: root._shown ? Theme.dialogInMs
+                                              : Theme.dialogOutMs
+                        easing.type: Easing.OutCubic } }
+                Column { id: col; anchors.fill: parent; anchors.margins: 22
+                         spacing: 8
+                    GlassIcon { visible: root._hasIcon
+                                anchors.horizontalCenter: root.centered
+                                    ? parent.horizontalCenter : undefined
+                                name: root._hasIcon ? root.icon : ""
+                                width: 40; height: 40
+                                color: Theme.appAccentText }
                     Text { visible: root._hasTitle
                            width: parent.width; wrapMode: Text.Wrap
-                           // Long title/message clipped the
-                           // buttons out of the clamped panel.
-                           maximumLineCount: 2; elide: Text.ElideRight
                            text: root._hasTitle ? root.title : ""
                            color: Theme.text; font.family: Theme.font
-                           font.pixelSize: Theme.title3; font.bold: true
-                           horizontalAlignment: Text.AlignHCenter }
+                           font.pixelSize: Theme.title3
+                           font.weight: Font.DemiBold
+                           horizontalAlignment: root.centered
+                               ? Text.AlignHCenter : Text.AlignLeft }
                     Text { visible: root._hasMessage
                            width: parent.width; wrapMode: Text.Wrap
-                           maximumLineCount: 8; elide: Text.ElideRight
                            text: root._hasMessage ? root.message : ""
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            lineHeight: Theme.lineHeightBody
-                           horizontalAlignment: Text.AlignHCenter }
-                    Item { width: 1; height: 4 }
-                    // Equal-width buttons, centred as one group (mac alert grammar).
-                    Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
-                        GlassButton { id: cancelBtn
-                                      label: root.cancelLabel.length > 0
-                                             ? root.cancelLabel : qsTr("Cancel")
-                                      visible: root.showCancel
-                                      width: surface._btnWidth
-                                      KeyNavigation.tab: confirmBtn
-                                      KeyNavigation.backtab: confirmBtn
-                                      onClicked: root.doCancel() }
-                        GlassButton { id: confirmBtn
-                                      label: root.confirmLabel.length > 0
-                                             ? root.confirmLabel : qsTr("OK")
-                                      primary: !root.destructive
-                                      danger: root.destructive
-                                      width: surface._btnWidth
-                                      KeyNavigation.tab: root.showCancel ? cancelBtn : confirmBtn
-                                      KeyNavigation.backtab: root.showCancel ? cancelBtn : confirmBtn
-                                      onClicked: root.doConfirm() } } } }
+                           horizontalAlignment: root.centered
+                               ? Text.AlignHCenter : Text.AlignLeft }
+                    Item { width: 1; height: 6 }
+                    // Stacked full-width pills (default) or the
+                    // auth-style side-by-side pair. One Repeater;
+                    // geometry switches, model does not.
+                    Grid {
+                        id: btnGrid
+                        width: parent.width
+                        columns: root.sideBySide
+                                 ? Math.max(1, root._model.length) : 1
+                        // Auth grammar (round1 21:30/22:12): model
+                        // is primary-first, but the pair paints
+                        // Cancel LEFT, primary RIGHT.
+                        layoutDirection: root.sideBySide
+                                         ? Qt.RightToLeft : Qt.LeftToRight
+                        spacing: 8
+                        Repeater {
+                            id: btnRepeater
+                            model: root._model
+                            delegate: GlassButton {
+                                required property var modelData
+                                required property int index
+                                label: String(modelData.label)
+                                primary: modelData.role === "primary"
+                                // Destructive secondary: grey pill,
+                                // red text via danger=false + label
+                                // colour override below.
+                                danger: false
+                                labelColor: modelData.role === "destructive"
+                                            ? Theme.danger : "transparent"
+                                width: root.sideBySide
+                                    ? (btnGrid.width
+                                       - btnGrid.spacing
+                                         * (root._model.length - 1))
+                                      / root._model.length
+                                    : btnGrid.width
+                                height: Theme.alertButtonH
+                                radius: Theme.alertButtonH / 2
+                                onClicked: root._activate(modelData)
+                                Keys.onTabPressed: event => {
+                                    Theme.noteKeyboard()
+                                    surface.cycleFocus(1)
+                                    event.accepted = true
+                                }
+                                Keys.onBacktabPressed: event => {
+                                    Theme.noteKeyboard()
+                                    surface.cycleFocus(-1)
+                                    event.accepted = true
+                                }
+                            }
+                        }
+                    }
+                }
+                Keys.onTabPressed: event => {
+                    Theme.noteKeyboard()
+                    surface.cycleFocus(1); event.accepted = true
+                }
+                Keys.onBacktabPressed: event => {
+                    Theme.noteKeyboard()
+                    surface.cycleFocus(-1); event.accepted = true
+                }
+            }
             Shortcut { sequence: "Escape"; enabled: root._shown
                        onActivated: root.doCancel() }
-            // Focused button's own Return handler normally wins; if focus was
-            // lost, Enter confirms -- but never overrides a focused Cancel.
-            // One Shortcut, both sequences (was two objects).
             Shortcut { sequences: ["Return", "Enter"]; enabled: root._shown
-                       onActivated: root.showCancel && cancelBtn.activeFocus
-                                    ? root.doCancel() : root.doConfirm() }
+                       onActivated: {
+                           // Focused non-primary button wins over
+                           // the default action.
+                           for (let i = 0; i < root._model.length; ++i) {
+                               const b = surface._btn(i)
+                               if (b && b.activeFocus
+                                       && root._model[i].role !== "primary") {
+                                   root._activate(root._model[i]); return
+                               }
+                           }
+                           root.doConfirm()
+                       } }
         }
     }
-    Accessible.role: Accessible.Dialog
-    Accessible.name: root._hasTitle ? root.title : root.message
-    Accessible.description: root._hasTitle ? root.message : ""
+    Accessible.role: Accessible.Dialog; Accessible.name: root.title
 }

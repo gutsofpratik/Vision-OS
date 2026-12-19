@@ -19,62 +19,40 @@ import QtQuick.Window
 // Original component, no Apple/Microsoft assets.
 Item {
     id: root
-    // Each entry: { label, id?, glyph?, shortcut?, danger?, enabled?,
+    // Each entry: { label, id?, icon?, glyph?, shortcut?, danger?, enabled?,
     //               checked?, separator?, why? }
-    // (glyph = small muted symbol column; why = why-disabled explanation)
+    // (icon = GlassIcon name, drawn leading glyph on EVERY row --
+    // round2 2:22/round1 7:52; glyph = text fallback; rows with
+    // neither get a muted dot, never a blank column. why =
+    // why-disabled explanation)
     property var model: []
     property int currentIndex: -1
-    readonly property color panelColor: Theme.panelColor
+    readonly property color panelColor: Theme.menuGlass
+    property int minWidth: 0 // popup buttons: menu at least field-wide
     readonly property bool shown: _shown
     property bool _shown: false
     signal triggered(int index, string id)
     signal dismissed()
-    // Shared alive gate: visible + Loader active each re-ran the
-    // shown/opacity test per fade frame (Dialog/Sheet precedent).
-    readonly property bool _alive: root._shown || root._panelOpacity > 0.01
-    visible: root._alive
+    visible: root._shown || root._panelOpacity > 0.01
     anchors.fill: parent
     z: 20000
 
-    readonly property int rowHeight: 26
+    readonly property int rowHeight: Theme.menuRow
     // Label column x shared by every row (was a hasGlyph ternary
     // re-evaluated in each row's x + width bindings).
-    readonly property int _labelX: root.hasGlyph ? 54 : 26
+    // Check column collapses when nothing is checked (no dead
+    // gutter); glyph column adds its 28 when present.
+    // Glyph column is ALWAYS reserved for labelled menus (frames
+    // show a leading glyph on every row, not only glyph menus).
+    readonly property int _labelX: (root._metrics.hasChecked ? 26 : 12) + 28
     // Width/height/glyph-column in ONE model walk, cached until the
     // model itself is replaced: three readonly bindings used to
     // re-loop the model independently on every model change.
     property var _metrics: root._computeMetrics()
-    onModelChanged: {
-        root._metrics = root._computeMetrics()
-        // Model replaced under an open menu: a stale index past
-        // the new end highlighted nothing and Enter was dead.
-        if (root.currentIndex >= (Array.isArray(root.model)
-                                  ? root.model.length : 0)
-                || root.currentIndex < -1)
-            root.currentIndex = -1
-    }
-    // Model mutated in place (same array reference) never
-    // recomputed metrics: width/height/firsts went stale.
-    // Callers that mutate instead of replacing call this
-    // (GlassWindow.refreshMenus precedent).
-    function refresh() { root._metrics = root._computeMetrics() }
+    onModelChanged: root._metrics = root._computeMetrics()
     readonly property bool hasGlyph: root._metrics.hasGlyph
     readonly property int menuWidth: root._metrics.width
     readonly property int menuHeight: root._metrics.height
-    // Width estimate per code point: flat length*7.2 sized
-    // CJK/fullwidth labels at half their real width, so the
-    // menu elided them well under the 368 cap. Wide ranges
-    // count double; combining marks count zero.
-    function _textEst(s, per) {
-        let w = 0
-        for (let i = 0; i < s.length; ++i) {
-            const c = s.charCodeAt(i)
-            if (c >= 0x300 && c <= 0x36f) continue // combining
-            w += (c >= 0x1100 && (c <= 0x115f || c >= 0x2e80))
-                 ? per * 1.85 : per
-        }
-        return w
-    }
     function _computeMetrics() {
         // ONE walk (was two: glyph scan + measure). The glyph
         // column (28) is added once to the widest row at the end --
@@ -83,44 +61,35 @@ Item {
         // optional shortcut/why column + right padding. The old
         // 190+glyph floor made a 6-item mode menu 218px wide in a
         // 268px Calculator window (reference menu is ~60% of it).
-        let glyph = false, labelled = false
+        let glyph = false, labelled = false, checked = false
         let w = 0, h = 12
-        // Array only: a string model has a length too and opened
-        // one blank row per character.
-        const entries = Array.isArray(root.model) ? root.model : []
-        const tops = [] // row y in column space, for tall menus
         // Type-select first letters cached in the same walk: the
         // key handler used to charAt+toLowerCase every label on
         // every keystroke.
         const firsts = []
-        for (let i = 0; i < entries.length; ++i) {
-            const e = entries[i]
-            tops[i] = h - 12
+        for (let i = 0; i < model.length; ++i) {
+            const e = model[i]
             h += (e && e.separator) ? 9 : rowHeight
             if (!e) continue
-            if (e.glyph) glyph = true
-            // Label 0/false are real labels; only absent/null/
-            // empty skip (they rendered as rows but never
-            // counted toward width or type-select).
-            if (e.label === undefined || e.label === null
-                    || String(e.label).length === 0) continue
+            if (e.glyph || e.icon) glyph = true
+            if (e.checked) checked = true
+            if (!e.label) continue
             labelled = true
-            const labelText = String(e.label)
-            // Leading-space labels never type-selected.
-            firsts[i] = labelText.trim().charAt(0).toLowerCase()
-            let need = 26 + root._textEst(labelText, 7.2) + 16
+            firsts[i] = e.label.charAt(0).toLowerCase()
+            let need = (checked ? 26 : 12) + e.label.length * 7.2 + 16
             const tail = e.shortcut !== undefined ? String(e.shortcut)
                        : (e.enabled === false && e.why !== undefined
                           ? String(e.why) : "")
-            if (tail.length) need += root._textEst(tail, 6.8) + 20
+            if (tail.length) need += tail.length * 6.8 + 20
             if (need > w) w = need
         }
-        if (glyph && labelled) w += 28
+        if (labelled) w += 28 // leading-glyph column, always
         // 150 floor applies AFTER the glyph column (as before):
         // adding 28 to the floored width widened short menus.
-        w = Math.max(150, w)
-        return { hasGlyph: glyph, width: Math.min(Math.ceil(w), 368),
-                 height: h, firsts: firsts, tops: tops }
+        w = Math.max(150, root.minWidth, w)
+        return { hasGlyph: glyph, hasChecked: checked,
+                 width: Math.min(Math.ceil(w), Math.max(368, root.minWidth)),
+                 height: h, firsts: firsts }
     }
     // Panel geometry lives on root so the panel tree itself can be
     // Loader-built on first open (below) and destroyed after exit.
@@ -129,36 +98,8 @@ Item {
     property int _panelOrigin: Item.TopLeft
     readonly property real _panelOpacity:
         menuLoader.item ? menuLoader.item.panelOpacity : 0
-    // Effective window size (root may be unlaid-out at open) and
-    // panel size clamped to it: a 368px menu in a 320px window
-    // used to draw past the right edge, and a taller-than-window
-    // menu clipped rows the keyboard could still select blind.
-    readonly property real _effW: root.width > 0 ? root.width
-        : (Window.window ? Window.window.width : root.menuWidth)
-    readonly property real _effH: root.height > 0 ? root.height
-        : (Window.window ? Window.window.height : root.menuHeight)
-    readonly property real _panelW: Math.max(0,
-        Math.min(root.menuWidth, root._effW - 8))
-    readonly property real _panelH: Math.max(0,
-        Math.min(root.menuHeight, root._effH - 8))
-    // Column offset keeping the keyboard-current row on screen
-    // in a tall menu (centred where possible, clamped at ends).
-    readonly property real _colY: {
-        if (root.currentIndex < 0
-                || root.menuHeight <= root._panelH)
-            return 6
-        const top = root._metrics.tops[root.currentIndex] || 0
-        const off = Math.max(0, Math.min(
-            top - (root._panelH - 12 - root.rowHeight) / 2,
-            root.menuHeight - root._panelH))
-        return 6 - off
-    }
 
     function openAt(x, y) {
-        if (!isFinite(x) || !isFinite(y)
-                || !Array.isArray(root.model)
-                || root.model.length === 0)
-            return // empty menu used to open a blank panel + steal focus
         // root may not be laid out yet when opened from
         // Component.onCompleted (width 0 clamps every menu to x=4);
         // fall back to the window size, which is already known.
@@ -166,7 +107,7 @@ Item {
                  : (Window.window ? Window.window.width : 0)
         const rh = root.height > 0 ? root.height
                  : (Window.window ? Window.window.height : 0)
-        const mw = root._panelW, mh = root._panelH
+        const mw = root.menuWidth, mh = root.menuHeight
         root._panelX = Math.max(4, Math.min(x, rw - mw - 4))
         root._panelY = Math.max(4, Math.min(y, rh - mh - 4))
         // Scale out of the corner nearest the requested anchor point.
@@ -183,13 +124,10 @@ Item {
         if (root._shown) { root._shown = false; root.dismissed() }
     }
     function entryEnabled(i) {
-        if (!Array.isArray(root.model)) return false
         const e = root.model[i]
         return !!e && !e.separator && e.enabled !== false
     }
     function move(dir) {
-        if (!Array.isArray(root.model) || root.model.length === 0)
-            return
         const m = root.model, len = m.length
         let i = root.currentIndex
         for (let n = 0; n < len; ++n) {
@@ -201,9 +139,7 @@ Item {
         }
     }
     function activate(i) {
-        // AT press on a closed menu's rows triggered actions
-        // for a surface that was not up (Dialog precedent).
-        if (!root._shown || !root.entryEnabled(i)) return
+        if (!root.entryEnabled(i)) return
         const e = root.model[i]
         root._shown = false
         root.triggered(i, e.id !== undefined ? String(e.id) : String(e.label))
@@ -213,8 +149,6 @@ Item {
     // One key handler (was six): Space must be claimed here before
     // the type-select branch below sees its " " text.
     Keys.onPressed: event => {
-        Theme.keyboardFocus = true
-        if (!root._shown) return // focus can outlive the menu
         if (event.key === Qt.Key_Escape) {
             root.close(); event.accepted = true
         } else if (event.key === Qt.Key_Up) {
@@ -224,23 +158,15 @@ Item {
         } else if (event.key === Qt.Key_Return
                    || event.key === Qt.Key_Enter
                    || event.key === Qt.Key_Space) {
-            // Held Enter auto-repeats: activate once per press.
-            if (!event.isAutoRepeat)
-                root.activate(root.currentIndex)
-            event.accepted = true
+            root.activate(root.currentIndex); event.accepted = true
         } else if (event.key === Qt.Key_Home) {
             root.currentIndex = -1; root.move(1); event.accepted = true
         } else if (event.key === Qt.Key_End) {
             root.currentIndex = 0; root.move(-1); event.accepted = true
-        } else if (event.text.length === 1
-                   && (event.modifiers === Qt.NoModifier
-                       || event.modifiers === Qt.ShiftModifier)) {
-            // type-select (Ctrl/Cmd+letter is a shortcut, not a
-            // jump: it used to move the highlight too)
+        } else if (event.text.length === 1) { // type-select
             const ch = event.text.toLowerCase()
             const firsts = root._metrics.firsts
-            const m = Array.isArray(root.model) ? root.model : []
-            const len = m.length
+            const m = root.model, len = m.length
             for (let n = 1; n <= len; ++n) {
                 const i = (root.currentIndex + n) % len
                 const e = m[i]
@@ -260,49 +186,43 @@ Item {
     // startup for a surface most sessions never open.
     Loader {
         id: menuLoader
-        width: parent.width; height: parent.height
-        active: root._alive
+        anchors.fill: parent
+        active: root._shown || root._panelOpacity > 0.01
         sourceComponent: Item {
             id: surface
             readonly property real panelOpacity: panel.opacity
             // Entrance from a freshly built tree: start hidden, flip
             // _entered next frame so opacity/scale Behaviors run.
             property bool _entered: false
-            // Shared in gate for panel opacity + scale.
-            readonly property bool _in: root._shown && surface._entered
-            function _enter() { surface._entered = true }
-            Component.onCompleted: Qt.callLater(surface._enter)
+            Component.onCompleted: Qt.callLater(function() {
+                surface._entered = true
+            })
             // Click-away dismiss (transparent catcher, no dim).
-            MouseArea { width: parent.width; height: parent.height
-                        enabled: root._shown
+            MouseArea { anchors.fill: parent; enabled: root._shown
                         onClicked: root.close()
                         onWheel: root.close() }
             // Soft shadow: two offset translucent rounded rects
             // under the panel (compositor shadow is KWin's job
             // for windows; menus draw their own).
-            Rectangle { x: panel.x; y: panel.y + Theme.shadowAnchoredY
-                        width: panel.width
+            Rectangle { x: panel.x; y: panel.y + 5; width: panel.width
                         height: panel.height; radius: Theme.radiusMenu
                         color: Theme.shadowSoft; opacity: panel.opacity }
-            Rectangle { x: panel.x; y: panel.y + Theme.shadowContactY
-                        width: panel.width
+            Rectangle { x: panel.x; y: panel.y + 2; width: panel.width
                         height: panel.height; radius: Theme.radiusMenu
-                        color: Theme.shadowSoft
-                        opacity: panel.opacity * Theme.shadowContactOpacity }
+                        color: Theme.shadowSoft; opacity: panel.opacity * 0.7 }
             Rectangle {
                 id: panel
                 x: root._panelX; y: root._panelY
-                width: root._panelW
-                // Taller/wider than the window: clamp + clip
-                // instead of drawing past the window edge; the
-                // column follows the keyboard-current row.
-                height: root._panelH
-                clip: true
+                width: root.menuWidth
+                // Long menus scroll inside the window instead of
+                // clipping off both ends (20-item menu, small window).
+                height: Math.min(root.menuHeight,
+                                 Math.max(120, root.height - 8))
                 radius: Theme.radiusMenu
                 color: root.panelColor
                 border.color: Theme.hairline; border.width: 1
-                opacity: surface._in ? 1 : 0
-                scale: surface._in
+                opacity: root._shown && surface._entered ? 1 : 0
+                scale: (root._shown && surface._entered)
                        || Theme.reduceMotion ? 1 : 0.97
                 transformOrigin: root._panelOrigin
                 Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : root._shown ? Theme.menuInMs : Theme.menuOutMs
@@ -310,9 +230,31 @@ Item {
                 Behavior on scale { enabled: !Theme.reduceMotion
                                                      NumberAnimation { duration: root._shown ? Theme.menuInMs : Theme.menuOutMs
                                                      easing.type: Easing.OutCubic } }
+                Flickable {
+                    id: menuFlick
+                    anchors.fill: parent
+                    anchors.topMargin: 6; anchors.bottomMargin: 6
+                    clip: true
+                    contentWidth: width
+                    contentHeight: menuCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    function ensureVisible(i) {
+                        const y = i * root.rowHeight
+                        if (y < contentY)
+                            contentY = y
+                        else if (y + root.rowHeight > contentY + height)
+                            contentY = y + root.rowHeight - height
+                    }
+                    Connections {
+                        target: root
+                        function onCurrentIndexChanged() {
+                            if (root.currentIndex >= 0)
+                                menuFlick.ensureVisible(root.currentIndex)
+                        }
+                    }
                 Column {
-            x: 0; y: root._colY; width: parent.width
-            height: root.menuHeight - 12
+                    id: menuCol
+                    width: menuFlick.width
             Repeater {
                 model: root.model
                 delegate: Item {
@@ -323,37 +265,31 @@ Item {
                     // Row fields cached once: bindings below used to
                     // re-lookup modelData.separator/.label/.danger
                     // (JS object walks) on every panel resize/hover.
-                    // Null entry in the model crashed every row
-                    // binding below; metrics already skip nulls.
-                    readonly property var _md: row.modelData || ({})
-                    readonly property bool _sep: !!row._md.separator
+                    readonly property bool _sep: !!row.modelData.separator
                     readonly property string _label:
-                        row._md.label !== undefined
-                        ? String(row._md.label) : ""
-                    readonly property bool _danger: !!row._md.danger
-                    readonly property bool _checked: !!row._md.checked
-                    // Unchecked-but-checkable rows reported
-                    // checkable:false to AT (only checked
-                    // rows did), so the toggle state was
-                    // invisible until it was on.
-                    readonly property bool _checkable:
-                        row._md.checked !== undefined
+                        row.modelData.label !== undefined
+                        ? String(row.modelData.label) : ""
+                    readonly property bool _danger: !!row.modelData.danger
+                    readonly property bool _checked: !!row.modelData.checked
                     readonly property string _glyph:
-                        row._md.glyph !== undefined
-                        ? String(row._md.glyph) : ""
+                        row.modelData.glyph !== undefined
+                        ? String(row.modelData.glyph) : ""
+                    readonly property string _icon:
+                        row.modelData.icon !== undefined
+                        ? String(row.modelData.icon) : ""
                     readonly property bool _hasShortcut:
-                        row._md.shortcut !== undefined
+                        row.modelData.shortcut !== undefined
                     readonly property bool _hasWhy:
-                        row._md.why !== undefined
+                        row.modelData.why !== undefined
                     readonly property string _shortcutText: row._hasShortcut
-                        ? String(row._md.shortcut) : ""
+                        ? String(row.modelData.shortcut) : ""
                     readonly property string _whyText: row._hasWhy
-                        ? String(row._md.why) : ""
+                        ? String(row.modelData.why) : ""
                     height: row._sep ? 9 : root.rowHeight
                     // From modelData directly: entryEnabled(index)
                     // re-walked root.model[row.index] per row.
                     readonly property bool enabledRow: !row._sep
-                        && row._md.enabled !== false
+                        && row.modelData.enabled !== false
                     readonly property string tail: row.enabledRow
                         ? row._shortcutText : row._whyText
                     readonly property bool hasTail: !row._sep
@@ -372,95 +308,99 @@ Item {
                     // hidden part carries no text/icon name.
                     Rectangle { // separator
                         visible: row._sep
-                        x: 12; y: (parent.height - 1) / 2
-                        width: parent.width - 24
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 10; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
                         height: 1; color: Theme.hairline
                     }
                     Rectangle { // hover / keyboard highlight: only the
                         // current row's rect is visible at all (every
                         // row used to render a transparent rect).
                         visible: row.enabledRow && row._current
-                        x: 5; width: parent.width - 10
-                        height: parent.height
+                        anchors.fill: parent
+                        anchors.leftMargin: 5; anchors.rightMargin: 5
                         radius: 6
-                        color: Theme.accentFill
+                        color: Theme.appAccent
                     }
                     GlassIcon { // checkmark, drawn never unicode
                         visible: row._checked
                         x: 6; width: 14; height: 14
-                        y: (parent.height - 14) / 2
+                        anchors.verticalCenter: parent.verticalCenter
                         name: row._checked ? "check" : ""
-                        color: row._current ? Theme.accentInk : Theme.text
+                        color: row._current ? Theme.appAccentInk : Theme.text
                     }
-                    Text { // glyph column (optional, muted, fixed width)
-                        visible: !row._sep && root.hasGlyph
-                        x: 26; width: 24
-                        y: (parent.height - height) / 2
-                        text: !row._sep && root.hasGlyph ? row._glyph : ""
+                    GlassIcon { // leading glyph, drawn (icon entries)
+                        visible: !row._sep && row._icon.length > 0
+                        x: root._labelX - 26; width: 16; height: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: row._icon
+                        opacity: row.enabledRow ? 1 : 0.6
+                        color: row._current && row.enabledRow
+                               ? Theme.appAccentInk : Theme.muted
+                    }
+                    Rectangle { // dot fallback: glyph column never blank
+                        visible: !row._sep && row._icon.length === 0
+                                 && row._glyph.length === 0
+                        x: root._labelX - 20; width: 5; height: 5; radius: 2.5
+                        anchors.verticalCenter: parent.verticalCenter
+                        opacity: row.enabledRow ? 0.55 : 0.35
+                        color: row._current && row.enabledRow
+                               ? Theme.appAccentInk : Theme.muted
+                    }
+                    Text { // glyph column (text fallback, muted)
+                        visible: !row._sep && row._icon.length === 0
+                                 && row._glyph.length > 0
+                        x: root._labelX - 28; width: 24
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: row._glyph
                         font.family: Theme.font
                         font.pixelSize: Theme.subhead
                         opacity: row.enabledRow ? 1 : 0.6
                         color: row._current && row.enabledRow
-                               ? Theme.accentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.muted
                     }
                     Text {
                         visible: !row._sep
                         x: root._labelX
-                        y: (parent.height - height) / 2
-                        width: Math.max(0, panel.width - root._labelX
-                               - 12 - (row.hasTail
-                                  ? tailText.implicitWidth + 14 : 0))
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: panel.width - root._labelX - 12
+                               - (row.hasTail
+                                  ? tailText.implicitWidth + 14 : 0)
                         elide: Text.ElideRight
                         text: row._sep ? "" : row._label
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         opacity: row.enabledRow ? 1 : 0.6
                         color: row._current && row.enabledRow
-                               ? Theme.accentInk
-                               : (row._danger ? Theme.dangerText
-                                              : Theme.text)
+                               ? Theme.appAccentInk
+                               : (row._danger ? Theme.danger : Theme.text)
                     }
                     Text { id: tailText // shortcut / why-disabled
                         visible: row.hasTail
-                        x: parent.width - width - 12
-                        y: (parent.height - height) / 2
+                        anchors.right: parent.right; anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
                         text: row.hasTail ? row.tail : ""
                         font.family: Theme.font
                         font.pixelSize: Theme.callout
                         opacity: row.enabledRow ? 1 : 0.85
                         color: row._current && row.enabledRow
-                               ? Theme.accentInk : Theme.muted
+                               ? Theme.appAccentInk : Theme.muted
                     }
                     MouseArea {
-                        width: parent.width; height: parent.height
+                        anchors.fill: parent
                         // No hover delivery on separator/disabled rows:
                         // onEntered only ever selects enabled rows.
                         hoverEnabled: row.enabledRow
                         enabled: !row._sep
+                        cursorShape: Qt.ArrowCursor
                         onEntered: if (row.enabledRow) root.currentIndex = row.index
                         onClicked: root.activate(row.index)
-                        // Wheel over the panel moves the highlight
-                        // (the click-away catcher only sees wheel
-                        // outside the panel; tall menus need this).
-                        onWheel: wheel => {
-                            // Trackpads report pixelDelta with
-                            // angleDelta 0: that read as "down"
-                            // on every jitter event.
-                            var d = wheel.angleDelta.y !== 0
-                                  ? wheel.angleDelta.y
-                                  : wheel.pixelDelta.y
-                            if (d !== 0)
-                                root.move(d > 0 ? -1 : 1)
-                            wheel.accepted = true
-                        }
                     }
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: row._label
-                    Accessible.ignored: row._sep
-                    Accessible.checkable: row._checkable
-                    Accessible.checked: row._checked
                     Accessible.onPressAction: root.activate(row.index)
                 }
             }
+                }
                 }
             }
         }

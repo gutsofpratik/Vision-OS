@@ -1,16 +1,16 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
-// Attached sheet, macOS-first: slides down from the titlebar, dimmed
-// window behind, glass panel with hairline + shadow, bottom corners
-// rounded (top edge joins the toolbar). Esc cancels. Content in the
-// default slot; footer buttons are the caller's (GlassButton row).
+// Sheet, Tahoe grammar (video 08:03 Notes smart folder, Settings
+// sheets throughout): a CENTRED floating card with all four
+// corners rounded over a pale grey desaturating wash (dark: black
+// dim) -- not the pre-Tahoe slide-down attached to the toolbar.
+// Esc cancels, backdrop click is swallowed (modal), focus returns
+// to the invoker. Content in the default slot; footer buttons are
+// the caller's (Cancel grey + primary app-accent, bottom-right).
 //   GlassSheet { id: sheet; title: "Rename"; Column { ... } }
 //   sheet.open() / sheet.close()
-// Motion: `shown` drives slide+fade (springMs OutCubic, no bounce);
-// `visible` outlives the exit slide so closing animates too, and
-// open()/close() interrupt each other cleanly mid-flight.
-// Original component, no Apple/Microsoft assets.
+// Motion: scale+fade like GlassDialog, interruptible both ways.
 Item {
     id: root
     default property alias content: contentHolder.data
@@ -21,22 +21,11 @@ Item {
     readonly property bool shown: _shown
     property bool _shown: false
     readonly property bool _hasTitle: root.title.length > 0
-    // Finite sheet size: sheetWidth:NaN made every clamp NaN
-    // and the sheet vanished while shown.
-    readonly property real _panelW: Math.max(0,
-        Math.min(Math.max(240, isFinite(root.sheetWidth)
-                               ? root.sheetWidth : 460),
-                 Math.max(0, root.width - 32)))
-    // Short window: root.height - toolbar - 24 goes negative
-    // and Math.min carried it into a negative panel height.
-    readonly property real _panelH: Math.max(0,
-        Math.min(isFinite(root.sheetHeight)
-                     ? Math.max(0, root.sheetHeight) : 300,
-                 Math.max(0, root.height
-                             - Theme.toolbarHeight - 24)))
+    readonly property real _panelW:
+        Math.max(240, Math.min(root.sheetWidth, root.width - 32))
+    readonly property real _panelH:
+        Math.min(root.sheetHeight, Math.max(160, root.height - 48))
     signal cancelled()
-    // Shared alive gate: visible, backdrop Loader and the square
-    // strip each re-ran shown/opacity per slide frame.
     readonly property bool _alive: root._shown || panel.opacity > 0.01
     visible: root._alive
     anchors.fill: parent
@@ -47,9 +36,8 @@ Item {
         if (!root._shown && Window.window)
             root._returnFocus = Window.window.activeFocusItem
         root._shown = true
-        Theme.keyboardFocus = false // focus-visible: no ring on open
-        // Focus first focusable content, not the inert root:
-        // a rename sheet's field needed a click before typing.
+        // Focus first focusable content, not the inert root: a
+        // rename sheet's field needed a click before typing.
         const first = root._firstFocusable(contentHolder)
         if (first) first.forceActiveFocus()
         else root.forceActiveFocus()
@@ -72,81 +60,73 @@ Item {
         if (!root._shown)
             return // never steal focus for a sheet that is not up
         root._shown = false
-        // Restore focus to the invoker (mac grammar); guard a
-        // destroyed/hidden invoker instead of stranding focus.
         var t = root._returnFocus; root._returnFocus = null
         if (t && t.visible && t.enabled !== false)
             t.forceActiveFocus()
     }
 
     focus: root._shown
-    Accessible.role: Accessible.Dialog
-    Accessible.name: root.title
-    // Guarded: Esc with focus retained after close emitted a
-    // spurious cancelled() for a sheet that was not up.
     Keys.onEscapePressed: if (root._shown) {
                               root.close(); root.cancelled()
                           }
 
-    // Backdrop + shadow built only while the sheet is on screen;
-    // the panel itself stays (it hosts the caller's content slot).
     Loader {
-        width: parent.width; height: parent.height
+        anchors.fill: parent
         active: root._alive
         sourceComponent: Item {
-            Rectangle { width: parent.width; height: parent.height
-                        color: Theme.backdrop
+            Rectangle { anchors.fill: parent; color: Theme.backdrop
                         opacity: root._shown ? 1 : 0
                         Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
-                        MouseArea { width: parent.width
-                                    height: parent.height
-                                    enabled: root._shown
+                        MouseArea { anchors.fill: parent; enabled: root._shown
+                                    cursorShape: Qt.ArrowCursor
                                     onClicked: {} } }
-            Rectangle { // shadow under sheet
-                x: panel.x
-                y: panel.y + Theme.shadowCentredY
-                width: panel.width; height: panel.height
-                radius: Theme.radiusSheet; color: Theme.shadowSoft; opacity: panel.opacity }
+            // Layered soft shadow, same recipe as GlassDialog.
+            Repeater {
+                model: [{ dy: 18, a: 0.35 }, { dy: 10, a: 0.55 },
+                        { dy: 4, a: 0.8 }]
+                delegate: Rectangle {
+                    required property var modelData
+                    x: panel.x - 2; y: panel.y + modelData.dy
+                    width: panel.width + 4; height: panel.height
+                    radius: Theme.radiusSheet + 2
+                    color: Theme.shadowSoft
+                    opacity: panel.opacity * modelData.a
+                }
+            }
         }
     }
     Rectangle {
         id: panel
-        x: (parent.width - width) / 2
+        anchors.centerIn: parent
         width: root._panelW
         height: root._panelH
-        y: root._shown || Theme.reduceMotion ? Theme.toolbarHeight - 6
-                        : Theme.toolbarHeight - height - 12
         radius: Theme.radiusSheet
-        clip: true // caller content must not spill the corners
         color: root.panelColor
         border.color: Theme.hairline; border.width: 1
         opacity: root._shown ? 1 : 0
-        Behavior on y { enabled: !Theme.reduceMotion
-            NumberAnimation { duration: root._shown ? Theme.sheetInMs : Theme.sheetOutMs
-            easing.type: Easing.OutCubic } }
+        scale: root._shown || Theme.reduceMotion
+               ? 1 : Theme.dialogScaleFrom
         Behavior on opacity { NumberAnimation {
             duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
                     : root._shown ? Theme.sheetInMs : Theme.sheetOutMs } }
-        // Square off the top corners so the sheet reads as attached to
-        // the toolbar, not floating: cover strip in panel colour.
-        Rectangle { visible: root._alive
-                    x: 1; y: 1; width: Math.max(0, parent.width - 2)
-                    height: 12; color: root.panelColor }
+        Behavior on scale { enabled: !Theme.reduceMotion
+            NumberAnimation {
+                duration: root._shown ? Theme.sheetInMs : Theme.sheetOutMs
+                easing.type: Easing.OutCubic } }
         Column {
-            x: 20; y: 20; width: Math.max(0, parent.width - 40)
-            height: Math.max(0, parent.height - 40); spacing: 12
+            anchors.fill: parent; anchors.margins: 20; spacing: 12
             Text { id: sheetTitle; visible: root._hasTitle
                    width: parent.width; elide: Text.ElideRight
                    text: root._hasTitle ? root.title : ""
                    color: Theme.text; font.family: Theme.font
-                   font.pixelSize: Theme.title3; font.bold: true }
+                   font.pixelSize: Theme.fontSize
+                   font.weight: Font.DemiBold }
             Item { id: contentHolder
                    width: parent.width
-                   // Title space cached on the title itself: the
-                   // height binding re-ran the ternary per resize.
                    readonly property real _titleSpace:
                        root._hasTitle ? sheetTitle.implicitHeight + 12 : 0
-                   height: Math.max(0, parent.height - _titleSpace) }
+                   height: parent.height - _titleSpace }
         }
     }
+    Accessible.role: Accessible.Dialog; Accessible.name: root.title
 }

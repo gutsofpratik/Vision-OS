@@ -7,18 +7,12 @@ Item {
     default property alias control: controlSlot.children
     readonly property bool isSettingsRow: true
     readonly property bool _hasDetail: root.detail.length > 0
-    // Label/detail share one width expr (both re-ran it per resize
-    // in hundred-row Settings lists).
-    readonly property real _textW: Math.max(0,
-        controlSlot.x - Theme.rowInset - Theme.space12)
     // Arrow nav: Up/Down from a focused control (keys the control
     // does not consume propagate here) moves to the same control
     // slot of the neighbouring row. Rows are not Tab stops.
     function _firstFocusable(item) {
-        if (!item || !item.visible || item.opacity <= 0)
-            return null
-        if (item.activeFocusOnTab && item.enabled !== false
-                && item.width > 0 && item.height > 0)
+        if (!item) return null
+        if (item.activeFocusOnTab && item.visible && item.enabled !== false)
             return item
         var kids = item.children
         for (var i = 0; i < kids.length; ++i) {
@@ -28,75 +22,60 @@ Item {
         return null
     }
     function _moveRow(dir) {
-        if (!root.parent) return false
-        // Scan outward from self and stop at the first focusable
-        // neighbour: the old pass ran _firstFocusable (a recursive
-        // subtree walk) on EVERY row above self per arrow key --
-        // hundreds of walks in a long Settings pane. Label-only
-        // rows are still skipped, not a dead end.
+        if (!root.parent) return
+        // Single pass, no row array alloc per arrow key.
+        var prev = null, next = null, seenSelf = false
         var kids = root.parent.children
-        var self = -1
-        for (var i = 0; i < kids.length; ++i)
-            if (kids[i] === root) { self = i; break }
-        if (self < 0) return false
-        for (var j = self + dir; j >= 0 && j < kids.length; j += dir) {
-            var c = kids[j]
+        for (var i = 0; i < kids.length; ++i) {
+            var c = kids[i]
             if (!c.isSettingsRow || !c.visible) continue
-            var target = c._firstFocusable(c)
-            if (target) { target.forceActiveFocus(); return true }
+            if (c === root) seenSelf = true
+            else if (!seenSelf) prev = c
+            else if (!next) { next = c; break }
         }
-        return false
+        var row = dir < 0 ? prev : next
+        if (!row) return
+        var target = row._firstFocusable(row)
+        if (target) target.forceActiveFocus()
     }
     // One key handler (was two).
     Keys.onPressed: event => {
-        // Boundary rows leave the key unaccepted so the pane
-        // scroller still gets Up/Down at the list ends.
-        if (event.key === Qt.Key_Up) {
-            if (root._moveRow(-1)) event.accepted = true
-        } else if (event.key === Qt.Key_Down) {
-            if (root._moveRow(1)) event.accepted = true
-        }
+        if (event.key === Qt.Key_Up) root._moveRow(-1)
+        else if (event.key === Qt.Key_Down) root._moveRow(1)
+        else return
+        event.accepted = true
     }
-    width: parent && isFinite(parent.width)
-           ? Math.max(0, parent.width) : 520
-    // Row label/detail as one AT group: the control alone
-    // ("On", a picker value) carried no row context.
-    Accessible.role: Accessible.Grouping
-    Accessible.name: root._hasDetail
-        ? root.label + ". " + root.detail : root.label
+    width: parent ? parent.width : 520
     implicitHeight: root._hasDetail ? Theme.rowHeightDetail : Theme.rowHeight
     // Label/detail anchored directly (no Column layout object per
     // row -- Settings lists carry hundreds of these). With detail,
     // the pair centres as a block: label sits 8px above centre,
     // detail 8px below, matching the old Column spacing:1 layout.
-    // x/y/width, not five anchors per text in hundred-row lists.
-    Text { x: Theme.rowInset
-           width: root._textW
-           y: (root.height - height) / 2 + (root._hasDetail ? -8 : 0)
-           // Empty label carries no text (detail precedent).
-           text: root.label.length > 0 ? root.label : ""
-           color: Theme.text; font.family: Theme.font
+    Text { anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
+           anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
+           anchors.verticalCenter: parent.verticalCenter
+           anchors.verticalCenterOffset: root._hasDetail ? -8 : 0
+           text: root.label; color: Theme.text; font.family: Theme.font
            font.pixelSize: Theme.fontSize; elide: Text.ElideRight }
     // Detail direct, visible+text gated: Loader+Text was two
     // objects in every one of hundreds of Settings rows; a hidden
     // detail carries no text, so no layout/elide work.
     Text { visible: root._hasDetail
-        x: Theme.rowInset
-        width: root._textW
-        y: (root.height - height) / 2 + 8
+        anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
+        anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: 8
         text: root._hasDetail ? root.detail : ""; color: Theme.muted
         font.family: Theme.font; font.pixelSize: Theme.subhead
         elide: Text.ElideRight }
-    Row { id: controlSlot
-          // A wider-than-row control pushed x negative and
-          // spilled off the card's left edge; pin inside.
-          x: Math.max(Theme.rowInset,
-                      root.width - width - Theme.rowInset)
-          y: (root.height - height) / 2; spacing: 8 }
+    Row { id: controlSlot; anchors.right: parent.right; anchors.rightMargin: Theme.rowInset
+          anchors.verticalCenter: parent.verticalCenter; spacing: 8 }
     // Separator: direct rect (most rows show it; Loader+rect was
     // two objects per row in hundred-row Settings lists).
     Rectangle { visible: !root.last
+        // Inset BOTH sides to the label/control columns (was
+        // left-inset, right-flush -- asymmetric, 10 C13).
         x: Theme.rowInset; y: root.height - Theme.hairlineWidth
-        width: Math.max(0, root.width - Theme.rowInset)
+        width: root.width - Theme.rowInset * 2
         height: Theme.hairlineWidth; color: Theme.separator }
 }

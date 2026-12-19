@@ -27,19 +27,29 @@ hover emits `GlassWindow.edgeRevealRequested(edge)` for the shell to
 slide its menu bar/Dock in (shell integration point). Rounded corners
 (12px, square when maximised/fullscreen) + hairline + inner-edge shade;
 true outer shadow still needs compositor support. Dialog family, all
-mac glass dark+light: `GlassDialog`/`GlassAlert` (centred, glyph disc,
-blue default / red destructive, Esc/Enter, Tab focus trap),
-`GlassSheet` (attached under titlebar, slides down), `GlassPopover`
-(anchored, arrow, flips/clamps), `GlassContextMenu` (model-driven:
+mac glass dark+light: `GlassDialog`/`GlassAlert` (centred floating
+card, grey desaturating wash in light, left-aligned, stacked
+full-width pills, primary = `Theme.appAccent`, destructive is a
+role not a red fill, no "!" disc, buttons model for 3+ actions,
+Esc/Enter, Tab cycle), `GlassSheet` (centred floating card,
+scale+fade), `GlassPopover` (anchored, arrowless by default,
+flips/clamps), `GlassContextMenu` (frosted `Theme.menuGlass`,
 checkmarks, shortcuts, danger, separators, why-disabled, keyboard +
-type-select). `GlassButton` is keyboard-focusable with focus ring.
+type-select, long menus scroll), `GlassPopupButton` (double-chevron
+popup field), `GlassTooltip` (icon-button hover labels),
+`GlassScrollBar` (overlay thumb for app lists). Focus rings are
+keyboard-only (`Theme.keyboardNavigation`); segmented selection is
+a grey pill, never blue. C++ `IconTint` recolours MacTahoe symbolic glyphs
+(the old JS XHR-to-qrc tint always failed and fell back to white,
+invisible in light; failure is now a loud magenta "?"). C++
+`Leading` applies proportional line height to `TextEdit` documents
+(TextEdit has no `lineHeight` property -- assigning it was fatal
+and killed Notes/Terminal/Text/Translate at launch).
 
 Known gaps: shell still carries its own `shell/qml/Theme.qml` copy —
 migrate shell to `import GlassUI` after first compile, then delete the
-duplicate. Live theme propagation: `GlassPreferences` watches the
-conf file and reloads other processes' writes, and `Theme` mirrors
-`Prefs` via Connections, so a Settings appearance change repaints
-running apps without a restart.
+duplicate. No live cross-process theme propagation yet (D-Bus TODO in
+`glasspreferences.h`). Icon runtime (original icon set) not packaged yet.
 
 Optimization (Dec 19, 2026): hidden surfaces are Loader-built on
 demand and destroyed after use — GlassDialog's whole backdrop/panel/
@@ -80,19 +90,16 @@ hit-testing is O(1) arithmetic for equal widths, slider a11y
 text is cached, and the F11 shortcut exists only where
 fullscreen is possible.
 
-Design-system grammar (Dec 19, 2026): focus is focus-visible —
-`Theme.keyboardFocus` tracks input modality (every control sets it
-in `Keys.onPressed`, clears it on mouse press; dialog/sheet/popover
-`open()` clears it before focusing the default control), and the
-neutral 1px `Theme.focusRing` (never blue/accent) paints only under
-keyboard modality. Mouse clicks still move `activeFocus` so Space /
-arrows keep working, but leave no ring stuck on the clicked control,
-and keyboard-only tooltips no longer pop after a click. Text fields
-are the exception: the field border is the focus affordance and
-shows on click too. Floating-surface shadows are one recipe from
-Theme tokens (`shadowSoft` silhouette offset `shadowAnchoredY` for
-menu/popover, `shadowCentredY` for dialog/sheet, plus a menu contact
-layer) — no per-surface literals. `GlassButton.small` is the 24px
-sheet-footer pill; regular 30px stays for alerts/forms. Springs
-stay critically damped (`GlassSpring`, damping clamped >= 1 on
-chrome, Reduce Motion jumps to target).
+Round2 frame-direct pass (per-second frames, both videos):
+dialogs are centred floating cards over a grey desaturating wash
+(round1 8:04 sheet, 21:30/22:12 auth -- Cancel left, primary
+right; stacked accent-top pills for alerts), menus carry a drawn
+leading glyph on every row with app-accent hover (round2 2:22,
+round1 7:52), the new GlassSharePopover is the round1 7:48 Share
+grammar (arrow nub, header, hairlines, grey row hover), sidebars
+sit darker than content with grey selection + accent label
+(round2 7:41; blue slab is Settings-only, round1 2:50), dark
+surfaces are charcoal steps, and keyboard focus is a neutral
+ring everywhere (no blue focus). Round1 public tokens/APIs
+(focusRing, shadows, small button, toolTip/toolTipAbove) are
+preserved on top of the design system.

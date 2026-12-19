@@ -1,8 +1,5 @@
 pragma Singleton
 import QtQuick
-// Self-import for the C++ Prefs singleton (GlassWindow
-// precedent): Theme mirrors it live below.
-import GlassUI
 // Glass design tokens — single source for shell + apps (shell/qml/Theme.qml
 // is the pre-glass-ui copy; migrate shell to `import GlassUI` once this
 // compiles on Arch, then delete the duplicate). 13px density, hairline
@@ -10,9 +7,31 @@ import GlassUI
 // or Microsoft assets. Writable props are set from GlassPreferences at
 // app startup (see each app's main.cpp); defaults match the prototype.
 QtObject {
-    id: theme
     property bool dark: true
     property color accent: "#0a84ff" // blue ON, per Pratik Dec 16
+    // Per-app accent (video grammar: Notes yellow, Calendar red,
+    // Clock orange, Settings blue). Defaults to the system accent;
+    // an app sets Theme.appAccent once at startup and primary
+    // buttons, focus rings, menu hover and sheet pills follow it.
+    // Selection/sidebar grammar stays context-based, not this.
+    property color appAccent: accent
+    // Focus-visible state: rings show for keyboard navigation,
+    // never stuck on after a mouse click (video-study 29 P1 --
+    // the click-stuck blue border was the most Linux-y state bug).
+    // Mouse handlers call noteMouseFocus() before forceActiveFocus;
+    // focusable components call noteFocusArrival() when focus lands
+    // outside that click window (Tab / arrow arrival).
+    property bool keyboardNavigation: true
+    property double _mouseFocusStamp: 0
+    function noteMouseFocus() {
+        keyboardNavigation = false
+        _mouseFocusStamp = Date.now()
+    }
+    function noteFocusArrival() {
+        if (Date.now() - _mouseFocusStamp > 80)
+            keyboardNavigation = true
+    }
+    function noteKeyboard() { keyboardNavigation = true }
     // Accent AS TEXT (labels/links) on windowBody: the raw accent is
     // a fill colour -- pale yellow vanishes on the light body, navy
     // on the dark body. Keep hue+saturation, walk HSL lightness
@@ -29,44 +48,25 @@ QtObject {
         return v <= 0.03928 ? v / 12.92
                             : Math.pow((v + 0.055) / 1.055, 2.4)
     }
-    // Shared luminance: accentText defined its own lum() closure
-    // inside the binding, re-created on every accent/appearance flip.
-    function _lum(c) {
-        return 0.2126 * _lin(c.r) + 0.7152 * _lin(c.g)
-             + 0.0722 * _lin(c.b)
-    }
-    // Accent luminance once per accent change: accentText's walk
-    // and accentInk each linearised the same three channels.
-    // Direct Theme writes bypass Prefs normalisation: a
-    // transparent/translucent accent washed every fill and
-    // selection. Opaque-ify here (alpha 0 = unset -> blue ON);
-    // accentText/selection/luminance all read this, not raw.
-    readonly property color _accent: accent.a <= 0 ? "#0a84ff"
-        : Qt.rgba(accent.r, accent.g, accent.b, 1)
-    // Public fill form: button/toggle/slider/menu/disc fills
-    // read raw `accent` and washed out on a translucent direct
-    // write even after _accent opaque-ified text/selection.
-    readonly property color accentFill: _accent
-    readonly property real _accentLum: _lum(_accent)
     readonly property color accentText: {
+        function lum(c) {
+            return 0.2126 * _lin(c.r) + 0.7152 * _lin(c.g)
+                 + 0.0722 * _lin(c.b)
+        }
         // Nominal solid body, NOT windowBody: windowBody alpha
         // follows glassAlpha, so a Clear/Tinted slider drag
         // re-ran this whole WCAG walk (<=60 iterations, pow per
-        // channel) on every tick for an unchanged result. Its
-        // luminance is a constant per appearance (#1d1d1d /
-        // #f4f4f7): no colour parse + three pows per accent flip.
-        var bg = dark ? 0.012286488356915872 : 0.9064986415748142
+        // channel) on every tick for an unchanged result.
+        var bg = lum(dark ? "#1d1d1d" : "#f4f4f7")
         var target = increaseContrast ? 7.0 : 4.6
-        var h = _accent.hslHue
+        var h = accent.hslHue
         if (h < 0) h = 0 // achromatic: hue undefined, saturation is 0
-        var s = _accent.hslSaturation
-        var l = _accent.hslLightness
+        var s = accent.hslSaturation
+        var l = accent.hslLightness
         var step = dark ? 0.02 : -0.02
         var c = Qt.hsla(h, s, l, 1)
         for (var i = 0; i < 60; ++i) {
-            // First pass is the accent itself: _accentLum already
-            // linearised it (three pows saved per accent flip).
-            var y = i === 0 ? _accentLum : _lum(c)
+            var y = lum(c)
             var ratio = (Math.max(y, bg) + 0.05)
                       / (Math.min(y, bg) + 0.05)
             if (ratio >= target) break
@@ -81,8 +81,26 @@ QtObject {
     // is high enough that white washes out (yellow/orange/green/
     // cyan); saturated mid accents (blue/purple/pink/red) keep
     // white, matching the existing on-accent convention.
-    readonly property color accentInk:
-        _accentLum > 0.30 ? "#1c1c20" : "white"
+    readonly property color accentInk: {
+        var y = 0.2126 * _lin(accent.r) + 0.7152 * _lin(accent.g)
+              + 0.0722 * _lin(accent.b)
+        return y > 0.30 ? "#1c1c20" : "white"
+    }
+    // Ink ON an appAccent fill / appAccent AS text: same luminance
+    // rules as accentInk/accentText, on the app colour.
+    readonly property color appAccentInk: {
+        var y = 0.2126 * _lin(appAccent.r) + 0.7152 * _lin(appAccent.g)
+              + 0.0722 * _lin(appAccent.b)
+        return y > 0.30 ? "#1c1c20" : "white"
+    }
+    // Opaque app-accent fill (translucent accent over glass read
+    // washed; fills are solid, text walks for contrast).
+    readonly property color appAccentFill: Qt.rgba(appAccent.r,
+        appAccent.g, appAccent.b, 1)
+    readonly property color appAccentText: appAccent === accent
+        ? accentText
+        : (dark ? Qt.lighter(appAccent, 1.25)
+                : Qt.darker(appAccent, 1.35))
     property real glassAlpha: 0.2    // Clear default; Tinted preset is 0.78
     property bool reduceTransparency: false
     // Settings > Accessibility > Increase contrast (shared store,
@@ -101,202 +119,145 @@ QtObject {
     // accentText/accentInk above (parallel batch) own pale-accent legibility.
     // Shared glassAlpha products: a slider drag re-evaluates every
     // token below; the common factors compute once here.
-    // Clamped once: Prefs already bounds glassAlpha, but a direct
-    // Theme write (NaN / >1 from caller math) poisoned every token
-    // alpha below -- NaN alphas vanish surfaces, >1 washes them.
-    readonly property real _ga: isFinite(glassAlpha)
-        ? Math.max(0, Math.min(1, glassAlpha)) : 0.2
-    readonly property real _ga10: _ga * 0.10
-    readonly property real _ga18: _ga * 0.18
-    readonly property real _ga20: _ga * 0.20
-    readonly property real _ga40: _ga * 0.40
-    readonly property real _ga22: _ga * 0.22
-    readonly property real _ga26: _ga * 0.26
-    readonly property real _ga28: _ga * 0.28
-    readonly property real _ga30: _ga * 0.30
-    readonly property real _ga60: _ga * 0.60
+    readonly property real _ga10: glassAlpha * 0.10
+    readonly property real _ga20: glassAlpha * 0.20
+    readonly property real _ga40: glassAlpha * 0.40
     // Shared solid fills: glass/glassStrong and capsule/grouped
     // each recomputed the identical solid colour per flip.
     readonly property color _solidPanel: dark ? "#232323" : "#f2f2f5"
     readonly property color _solidCard: dark ? Qt.rgba(0.16,0.16,0.16,1)
                                              : Qt.rgba(0.94,0.94,0.95,1)
-    // CLEAR material mirror of shell Theme (video study
-    // 08/27/28 + cross-A R3): veil counted ONCE at the
-    // per-class total -- text plates 0.70, menus 0.85 at
-    // Clear; dark veils are neutral charcoal at the same
-    // totals so white ink survives bright wallpaper. Hue
-    // bleeds through the remaining alpha + effect blur.
+    // CLEAR material mirror of shell Theme: neutral white low
+    // alpha, colour comes from wallpaper behind, not own tint.
     readonly property color glass: solidGlass ? _solidPanel
-        : dark ? Qt.rgba(0.10, 0.10, 0.11, 0.64 + _ga30)
-               : Qt.rgba(1, 1, 1, 0.62 + _ga40)
+        : Qt.rgba(1, 1, 1, dark ? 0.06 + _ga20
+                                 : 0.16 + glassAlpha * 0.22)
     readonly property color glassStrong: solidGlass ? _solidPanel
-        : dark ? Qt.rgba(0.13, 0.13, 0.14,
-                         Math.min(0.97, 0.79 + _ga30))
-               : Qt.rgba(0.97, 0.97, 0.98,
-                         Math.min(0.97, 0.79 + _ga30))
-    // Shared menu material (shell menuGlass twin): app menus,
-    // context menus, popovers and shell menus are ONE class.
-    readonly property color menuGlass: glassStrong
-    readonly property color plateGlass: glass
+        : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.26
+                                 : 0.26 + glassAlpha * 0.30)
     readonly property color hairline: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45))
-        // Dark 0.16 kills the chalk outline; light 0.22 keeps
-        // the panel edge over pale bands. Shell mirror.
-        : dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.22)
-    // Keyboard-focus indicator (Pratik Dec 19 VM verdict): NO
-    // blue outline anywhere -- selection is the quiet fill,
-    // focus is only this subtle neutral 1px edge where a
-    // keyboard user genuinely needs to see where they are.
-    // Increase Contrast strengthens it, never recolours it.
-    readonly property color focusRing: increaseContrast
-        ? (dark ? Qt.rgba(1, 1, 1, 0.75) : Qt.rgba(0, 0, 0, 0.65))
-        : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.30)
-    // Focus-visible modality (mac grammar, video 24-C22/29): the
-    // neutral ring shows only when focus is being driven by the
-    // keyboard. A mouse click still moves activeFocus (Space /
-    // arrows keep working after a click) but must not leave a
-    // ring stuck on the clicked control -- macOS never paints
-    // one there. Every glass control sets this true in its
-    // Keys.onPressed (Tab reaches the previously focused item's
-    // handler before focus moves, verified Qt 6.4) and false on
-    // mouse press; dialog/sheet/popover/menu open() clears it
-    // before focusing the default control, so a stale keyboard
-    // modality never rings the default button. Text fields are
-    // the one exception: the field border is the focus
-    // affordance itself and shows on click too.
-    property bool keyboardFocus: false
-    readonly property int focusRingWidth: 1
-    // Ring stands this far outside the control bounds (toggle /
-    // segmented / slider / traffic discs); inset rows and
-    // buttons paint it on their own edge instead.
-    readonly property int focusRingOffset: 3
+        : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.16) // shell mirror
     readonly property color text: dark ? "white" : "#1c1c20"
     readonly property color muted: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
         : dark ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(0, 0, 0, 0.62) // shell mirror: 0.55/0.65 under 4.5:1 on bright art
-    readonly property color off: increaseContrast
-        ? (dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.26))
-        : dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10) // shell mirror
-    // App-window opacity (08-C6, cross-A M5): CONTENT is
-    // opaque (0.97-1.0, wallpaper bleed ~0-3% at the edge
-    // only); the SIDEBAR is the only translucent part, a
-    // faint wash. This was inverted (body 0.856 ghosted
-    // wallpaper through content, sidebar rendered flat grey).
-    // Clear/Tinted slider moves chrome/sidebar, not content.
+    readonly property color off: dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10) // shell mirror
+    // Liquid Glass material (Dec 18 overhaul): translucent body, clearer
+    // chrome, white-glass capsules, one specular hairline.
+    // V2 mac grammar: CONTENT is near-opaque (glass is chrome only);
+    // Clear/Tinted slider moves chrome, not the whole window slab.
     readonly property real bodyAlpha: solidGlass ? 1
-        : Math.min(1, 0.97 + _ga * 0.03)
-    // Body greys: each token repeated the dark ternary 3x.
-    readonly property real _bodyGrey: dark ? 0.13 : 1.0
-    readonly property real _bodyTopGrey: dark ? 0.17 : 1.0
-    readonly property real _contentGrey: dark ? 0.12 : 1.0
+        : Math.max(0.88, Math.min(0.97, 0.82 + glassAlpha * 0.18))
     readonly property color windowBody: solidGlass
         ? (dark ? "#1d1d1d" : "#f4f4f7")
-        : Qt.rgba(_bodyGrey, _bodyGrey, _bodyGrey, bodyAlpha)
-    // No sheen cap: the alpha step + lighter grey painted a
-    // horizontal band across every dark window (08-C13).
-    readonly property color windowBodyTop: windowBody
+        : Qt.rgba(dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, bodyAlpha)
+    readonly property color windowBodyTop: solidGlass ? windowBody
+        : Qt.rgba(dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, Math.max(0.4, bodyAlpha - 0.14))
     readonly property color toolbarGlass: "transparent"
-    // Sidebar standalone veil: light white 0.82 at Clear
-    // (faint colour wash at its edges over wallpaper, near-
-    // white over the opaque body); dark charcoal DARKER than
-    // content (video dark Settings sidebar <= content, 27-C4)
-    // -- white-alpha here made dark sidebars lighter slabs.
-    readonly property color sidebarGlass: solidGlass ? windowBody
-        : dark ? Qt.rgba(0.07, 0.07, 0.08, 0.82 + _ga20)
-               : Qt.rgba(1, 1, 1, 0.78 + _ga20)
+    // Sidebar sits DARKER than content in both appearances
+    // (round2 7:41 dark Finder: sidebar ~#1e201f, content
+    // ~#272924; round1 2:50 Settings: pale-grey sidebar, white
+    // content). A white-alpha fill lightened the dark sidebar
+    // above the content step -- wrong direction. Grey-tinted
+    // Clear fill keeps wallpaper colour while stepping down.
+    readonly property color sidebarGlass: solidGlass
+        ? (dark ? "#191919" : "#ececf0")
+        : dark ? Qt.rgba(0.07, 0.07, 0.08, 0.72 + glassAlpha * 0.20)
+               : Qt.rgba(0.90, 0.90, 0.93, 0.55 + glassAlpha * 0.30)
     readonly property color contentGlass: solidGlass ? windowBody
-        : Qt.rgba(_contentGrey, _contentGrey, _contentGrey, 0.99)
-    // Capsules float over OPAQUE content: a grey step, not
-    // white glass -- white 0.42 over white content was
-    // white-on-white with invisible glyphs (08-C5, the most
-    // broken light-mode read). Light black 0.06 / hover 0.10,
-    // dark white 0.10 / 0.16, hairline + shadow define them.
+        : Qt.rgba(dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, Math.min(0.92, bodyAlpha + 0.10))
+    // Capsules are the app-side card step: same slider coherence as
+    // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
+    // unchanged; Reduce Transparency / Increase Contrast go solid.
     readonly property color capsule: solidGlass ? _solidCard
-        : dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(0,0,0,0.06)
+        : Qt.rgba(1,1,1, dark ? 0.12 + _ga20
+                              : 0.34 + _ga40)
     readonly property color capsuleHover: solidGlass
         ? (dark ? Qt.rgba(0.22,0.22,0.22,1) : Qt.rgba(0.90,0.90,0.91,1))
-        : dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.10)
+        : Qt.rgba(1,1,1, dark ? 0.18 + _ga40
+                              : 0.46 + glassAlpha * 0.60)
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
     // Reduce Transparency flattens all of them (opaque panel).
     readonly property color specular: !edgesOn
         ? "transparent"
-        // Top-arc specular wrapping corners (rimSide/rimCorner
-        // falloff), never a uniform line: 0.85/0.38 -> 0.55/0.30.
-        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.45 : 0.30)
-               : Qt.rgba(1,1,1,increaseContrast ? 0.75 : 0.55)
+        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.55 : 0.38)
+               : Qt.rgba(1,1,1,increaseContrast ? 0.95 : 0.85)
     readonly property color rimTop: !edgesOn
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.32 : 0.22)
-               : Qt.rgba(1,1,1,increaseContrast ? 0.60 : 0.42)
-    readonly property color rimCorner: !edgesOn
-        ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.22) : Qt.rgba(1,1,1,0.40)
-    readonly property color rimSide: !edgesOn
-        ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(1,1,1,0.28)
+        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.42 : 0.30)
+               : Qt.rgba(1,1,1,increaseContrast ? 0.75 : 0.55)
     readonly property color rimBottom: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.32) : Qt.rgba(0,0,0,0.10)
     readonly property color innerGlow: !edgesOn
         ? "transparent"
-        // Top/side falloff only; the closed ring was half the
-        // dark chalk outline (08-C4).
-        : dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(1,1,1,0.16)
-    readonly property color innerGlowTop: !edgesOn
-        ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(1,1,1,0.22)
-    readonly property color innerGlowSide: !edgesOn
-        ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.03) : Qt.rgba(1,1,1,0.08)
+        : dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.35)
     readonly property color glassSheenTop: !edgesOn
         ? "transparent"
-        // Sheen quartered: it stacked as a second veil.
-        : dark ? Qt.rgba(1,1,1,0.02) : Qt.rgba(1,1,1,0.055)
+        : dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(1,1,1,0.22)
     readonly property color glassShadeBottom: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
     readonly property color separator: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.40))
-        : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10) // shell mirror
-    // Grouped rows: borderless fill step over opaque content
-    // (video Appearance: flat white + hairline separators, no
-    // outlined boxes, 08-C14). Light black 0.035, dark white
-    // 0.05; separators carry the structure.
+        : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.14)
+    // Light grouped was 0.66 white at Clear -- a Tinted slab on a
+    // Clear window. 0.46 at Clear, firmer only as the slider moves.
     readonly property color grouped: solidGlass ? _solidCard
-        : dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(0,0,0,0.035)
+        : Qt.rgba(1,1,1, dark ? 0.04 + _ga10
+                              : 0.38 + _ga40)
     readonly property color content: dark ? "#1e1e1e" : "#ffffff"
     readonly property color sidebarSelection: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.24) : Qt.rgba(0,0,0,0.16))
         : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
-    readonly property color sidebarSelectionHover: increaseContrast
-        ? (dark ? Qt.rgba(1,1,1,0.32) : Qt.rgba(0,0,0,0.22))
-        : dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)
+    readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)
     // Disabled controls (mac grammar): desaturate to grey, do NOT fade
     // the whole control with opacity — blanket 0.45 put a disabled
     // primary label at ~2.3:1 (dark) / ~1.8:1 (light) over the body.
     // These tokens keep the label >= 5.6:1 against its own fill in
     // both appearances (WCAG AA for normal text is 4.5:1; disabled
     // controls are exempt, but the label must stay legible).
-    readonly property color disabledText: increaseContrast
-        ? (dark ? Qt.rgba(1,1,1,0.88) : Qt.rgba(0,0,0,0.78))
-        : dark ? Qt.rgba(1,1,1,0.72) : Qt.rgba(0,0,0,0.62)
+    readonly property color disabledText: dark ? Qt.rgba(1,1,1,0.72) : Qt.rgba(0,0,0,0.62)
     // Grey fill replacing accent/danger on a disabled prominent button.
     readonly property color disabledFill: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
     // Weaker capsule for a disabled secondary button / segmented track.
-    readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(0,0,0,0.04)
-    readonly property color hover: increaseContrast
-        ? (dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10))
-        : dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(0,0,0,0.045)
-    readonly property color selection: Qt.rgba(_accent.r, _accent.g, _accent.b, 0.28)
+    readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(1,1,1,0.35)
+    readonly property color hover: dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(0,0,0,0.07)
+    readonly property color selection: Qt.rgba(accent.r, accent.g, accent.b, 0.28)
     readonly property color danger: "#e5484d"
-    // Danger AS TEXT on panelColor: the fill red is ~3.7-4.0:1
-    // there. Appearance-stepped like mac systemRed (dark lighter,
-    // light deeper) clears 5:1 on both panels. Danger FILL with a
-    // white label needs the deeper red in both appearances
-    // (white on #e5484d is 3.9:1; on dangerFill 4.8:1).
+    // Round1 tokens (a8d49db4) consumer apps already read:
+    // opaque accent fill, danger text/fill steps, neutral
+    // focus ring (NO blue focus anywhere -- round1 21:30 auth
+    // field aside, keyboard focus is a quiet neutral edge).
+    readonly property color accentFill: Qt.rgba(accent.r, accent.g, accent.b, 1)
     readonly property color dangerText: dark ? "#ff6961" : "#d70015"
     readonly property color dangerFill: "#d92d20"
+    readonly property color focusRing: increaseContrast
+        ? (dark ? Qt.rgba(1, 1, 1, 0.75) : Qt.rgba(0, 0, 0, 0.65))
+        : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.30)
+    readonly property int focusRingWidth: 1
+    readonly property int focusRingOffset: 3
+    readonly property int shadowAnchoredY: 5   // menu, popover
+    readonly property int shadowCentredY: 6    // dialog, sheet
+    readonly property int shadowContactY: 2
+    readonly property real shadowContactOpacity: 0.7
+    readonly property var shadowOpacities: [0.10, 0.16, 0.22, 0.30]
+    readonly property var pieceShadowOpacities: [0.14, 0.22, 0.32]
+    readonly property int pieceShadowOffsetY: 6
+    readonly property int pieceShadowSpread: 10
+    // Share/popover row hover is GREY, never accent (round1
+    // 7:48 Share sheet rows; accent hover is menu grammar).
+    readonly property color popoverRowHover: hover
+    readonly property color plateGlass: glass
+    readonly property color pieceShadow: shadowSoft
+    readonly property color rimSide: rimTop
+    readonly property color rimCorner: rimTop
+    readonly property color innerGlowTop: innerGlow
+    readonly property color innerGlowSide: innerGlow
+    // Round1 modality name; keyboardNavigation is the live flag.
+    readonly property bool keyboardFocus: keyboardNavigation
     // Sub-dialog panel: near-opaque glassStrong (content must not ghost
     // through dialog/menu text). One token, was recomputed identically
     // in Dialog/Sheet/Popover/ContextMenu.
@@ -304,16 +265,33 @@ QtObject {
     // modal text must never ghost over window content.
     readonly property color panelColor: dark ? Qt.rgba(0.14, 0.14, 0.14, 0.97)
                                              : Qt.rgba(0.97, 0.97, 0.97, 0.97)
-    readonly property color backdrop: Qt.rgba(0, 0, 0,
-        increaseContrast ? 0.52 : 0.34)
+    // Modal backdrop (video 07:34/08:03): light mode is a pale grey
+    // desaturating wash that LIGHTENS the parent, never a black dim;
+    // dark mode keeps a black dim (Clock sheet 16:27). One token:
+    // dialog, sheet and hand-rolled surfaces all follow.
+    readonly property color backdrop: dark ? Qt.rgba(0, 0, 0, 0.45)
+                                           : Qt.rgba(0.92, 0.92, 0.94, 0.55)
+    // Menu/popover/tooltip material: frosted near-opaque in BOTH
+    // appearances (video menus 08:10 read clean over any wallpaper).
+    // Clear glass is for chrome; text menus get this one shared
+    // token so shell and app menus stop being two materials.
+    readonly property color menuGlass: solidGlass ? _solidPanel
+        : dark ? Qt.rgba(0.16, 0.16, 0.17, 0.86)
+               : Qt.rgba(0.98, 0.98, 0.99, 0.86)
+    // Segmented selection is NEVER blue/accent (video 13:23): a
+    // grey track with a lighter pill. Light track is a grey step
+    // so the white pill reads on white content (white-on-white
+    // before); dark pill is a lighter grey than its track.
+    readonly property color segmentedTrack: solidGlass
+        ? (dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(0,0,0,0.07))
+        : dark ? Qt.rgba(1,1,1,0.08 + _ga10) : Qt.rgba(0,0,0,0.06)
     readonly property color segmentedPill: solidGlass
-        ? (dark ? Qt.rgba(0.30,0.30,0.30,1) : "white")
-        : dark ? Qt.rgba(1,1,1,0.20 + _ga20) : "white"
+        ? (dark ? Qt.rgba(0.34,0.34,0.34,1) : "white")
+        : dark ? Qt.rgba(1,1,1,0.22 + glassAlpha * 0.20) : "white"
     readonly property color segmentedPillDisabled: dark ? Qt.rgba(1,1,1,0.10)
                                                          : Qt.rgba(1,1,1,0.55)
     readonly property color windowSheen: !edgesOn ? "transparent"
-        // Window sheen quartered with the plate sheen.
-        : Qt.rgba(1,1,1,dark ? 0.015 : 0.025)
+        : Qt.rgba(1,1,1,dark ? 0.05 : 0.10)
     readonly property string font: "Inter"
     readonly property string monoFont: "JetBrains Mono"
     readonly property int fontSize: 13
@@ -330,32 +308,13 @@ QtObject {
     readonly property int radius: 18
     readonly property int radiusSmall: 10
     readonly property int sidebarWidth: 232
-    readonly property int toolbarHeight: 52
+    readonly property int toolbarHeight: 44
     // Window chrome (GlassWindow): corner radius in normal state (0 when
     // maximised/fullscreen), soft shadow colour for menus/dialogs/sheets
     // and the window inner-edge shade. Dark/light both covered.
-    readonly property int windowRadius: 24
-    readonly property color shadowSoft: dark ? Qt.rgba(0, 0, 0, 0.45)
-                                              : Qt.rgba(0, 0, 0, 0.28)
-    // Floating-surface shadow grammar (one recipe, was four
-    // hand-rolled copies): a single offset copy of the panel
-    // silhouette in shadowSoft, no blur (the compositor owns
-    // real blur for windows; in-window surfaces fake depth with
-    // offset + hairline). Anchored surfaces (menu/popover) sit
-    // closer to their anchor than centred ones (dialog/sheet);
-    // menus add a tighter contact shadow at reduced opacity.
-    readonly property int shadowAnchoredY: 5   // menu, popover
-    readonly property int shadowCentredY: 6    // dialog, sheet
-    readonly property int shadowContactY: 2    // menu contact layer
-    readonly property real shadowContactOpacity: 0.7
-    // Layered soft shadow (shell mirror): plate stack +
-    // per-piece stack for panel-less glass (CC/banner/widget
-    // pieces, popovers). Effective alpha raised ~3x (08-C7).
-    readonly property var shadowOpacities: [0.10, 0.16, 0.22, 0.30]
-    readonly property color pieceShadow: shadowSoft
-    readonly property var pieceShadowOpacities: [0.14, 0.22, 0.32]
-    readonly property int pieceShadowOffsetY: 6
-    readonly property int pieceShadowSpread: 10
+    readonly property int windowRadius: 22
+    readonly property color shadowSoft: dark ? Qt.rgba(0, 0, 0, 0.38)
+                                              : Qt.rgba(0, 0, 0, 0.20)
     readonly property color windowShade: dark ? Qt.rgba(0, 0, 0, 0.28)
                                                : Qt.rgba(0, 0, 0, 0.12)
     // ---- Canonical pixel grid (POLISH8_DESIGN.md; base unit 4) ----
@@ -383,8 +342,8 @@ QtObject {
     readonly property int sidebarLabelX: 38       // 8 pad + 22 chip + 8 gap
     readonly property int groupHeaderLeft: 10
     readonly property int searchHeight: 32
-    readonly property int rowHeight: 44           // grouped-list row
-    readonly property int rowHeightDetail: 48     // label + detail (Devanagari-safe)
+    readonly property int rowHeight: 40           // grouped-list row
+    readonly property int rowHeightDetail: 46     // label + detail (Devanagari-safe)
     readonly property int rowInset: 14            // label & control columns
     readonly property int chevronSize: 13
     readonly property int hairlineWidth: 1
@@ -394,29 +353,31 @@ QtObject {
     readonly property int radiusChip: 6
     readonly property int radiusRow: 9
     readonly property int radiusMedia: 12
-    readonly property int radiusCard: 14
-    readonly property int radiusButton: 15
+    readonly property int radiusCard: 16
+    readonly property int radiusButton: 8
     readonly property int radiusCapsule: 16
     readonly property int radiusPanel: 18
     // Control geometry.
-    readonly property int toggleW: 44
-    readonly property int toggleH: 26
-    readonly property int toggleKnob: 20
+    readonly property int toggleW: 40
+    readonly property int toggleH: 24
+    readonly property int toggleKnob: 18
     readonly property int sliderH: 28
     readonly property int sliderTrack: 6
     readonly property int sliderThumb: 20
-    readonly property int segmentedH: 32
-    readonly property int segmentedPillH: 24
-    readonly property int buttonH: 30
-    // Small button (sheet footers, video 24-C21: ~24-26px pill;
-    // alert/dialog buttons stay regular 30).
-    readonly property int buttonHSmall: 24
+    readonly property int segmentedH: 28
+    readonly property int segmentedPillH: 22
+    readonly property int buttonH: 26
+    readonly property int buttonHSmall: 24 // round1 small pill (sheet footers)
     readonly property int tooltipH: 24
     readonly property int iconButtonW: 34
     readonly property int iconButtonH: 28
     readonly property int iconGlyph: 17
-    readonly property int groupH: 36
-    readonly property int fieldH: 32
+    readonly property int groupH: 32
+    readonly property int fieldH: 28
+    readonly property int radiusField: 8   // form fields: soft rect, not capsule (search stays capsule)
+    readonly property int menuRow: 28      // one menu grammar, shell + app
+    readonly property int alertButtonH: 34 // stacked alert pill
+    readonly property int tooltipDelayMs: 700
     // Typography line-height factors (no negative tracking: matra safety).
     readonly property real lineHeightBody: 1.25
     readonly property real lineHeightTitle: 1.15
@@ -436,8 +397,8 @@ QtObject {
     readonly property int subpageTravel: 28
     readonly property int hoverMs: 80
     readonly property int pressMs: 80
-    readonly property real pressScale: 0.97
-    readonly property real pressScaleIcon: 0.92
+    readonly property real pressScale: 0.99
+    readonly property real pressScaleIcon: 0.97
     // Reduce Motion: spatial travel -> 0, 100 ms opacity fade in final
     // geometry (RM1); controls commit instantly (RM0, 80 ms colour).
     readonly property int reduceMotionFadeMs: 100
@@ -455,8 +416,8 @@ QtObject {
     readonly property int menuInMs: 140
     readonly property int menuOutMs: 90
     readonly property int backdropMs: 180
-    readonly property int radiusDialog: 18
-    readonly property int radiusSheet: 14
+    readonly property int radiusDialog: 20
+    readonly property int radiusSheet: 18
     readonly property int radiusPopover: 14
     readonly property int radiusMenu: 14
     // Back-compat duration tokens, now canonical: spring = window
@@ -474,40 +435,4 @@ QtObject {
     }
     readonly property int springMs: reduceMotion ? 0 : 320
     readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 140
-    // Live Prefs mirror: apps used to copy Prefs into Theme
-    // once at startup, so a Settings accent/dark/glass change
-    // never reached a running app. Prefs now also reloads
-    // external writes (watcher in glasspreferences.cpp), and
-    // these handlers repaint every app live. The per-app
-    // startup copies become harmless no-ops.
-    function _syncFromPrefs() {
-        theme.dark = Prefs.dark
-        theme.accent = Prefs.accent
-        theme.glassAlpha = Prefs.glassAlpha
-        theme.reduceTransparency = Prefs.reduceTransparency
-        theme.increaseContrast = Prefs.increaseContrast
-        theme.reduceMotion = Prefs.reduceMotion
-    }
-    Component.onCompleted: {
-        theme._syncFromPrefs()
-        // QtObject has no default property, so Connections
-        // cannot be a direct child; build it from a Component
-        // (springClock precedent) parented to the singleton.
-        theme._prefsConnections.createObject(theme)
-    }
-    readonly property Component _prefsConnections: Component {
-        Connections {
-            target: Prefs
-            function onDarkChanged() { theme.dark = Prefs.dark }
-            function onAccentChanged() { theme.accent = Prefs.accent }
-            function onGlassAlphaChanged() {
-                theme.glassAlpha = Prefs.glassAlpha }
-            function onReduceTransparencyChanged() {
-                theme.reduceTransparency = Prefs.reduceTransparency }
-            function onIncreaseContrastChanged() {
-                theme.increaseContrast = Prefs.increaseContrast }
-            function onReduceMotionChanged() {
-                theme.reduceMotion = Prefs.reduceMotion }
-        }
-    }
 }

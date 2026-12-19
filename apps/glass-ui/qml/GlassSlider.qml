@@ -12,27 +12,19 @@ Item {
     property bool showBubble: true
     property string suffix: "%"
     property int decimals: 0
-    // enabled is Item.enabled (no shadow property): a
-    // disabled ancestor greys + deactivates this control
-    // too; the shadow stayed true inside disabled
-    // subtrees and Tab+Space still fired.
+    // enabled is Item.enabled: ancestor disable propagates.
     property string label: ""
     property bool reduceMotion: Theme.reduceMotion
     signal moved(real value)
 
     implicitWidth: 220
     implicitHeight: 28
-    // No blanket disabled opacity (was 0.45): fill/thumb below
-    // desaturate per Theme grammar, staying legible.
+    opacity: 1 // disabled desaturates via tokens below, not blanket fade
     activeFocusOnTab: slider.enabled
     Accessible.role: Accessible.Slider
     Accessible.name: slider.label
     Accessible.focusable: slider.enabled
     Accessible.description: slider._a11yText
-    Accessible.onIncreaseAction: if (slider.enabled)
-        slider._setValue(slider.value + slider._step, false)
-    Accessible.onDecreaseAction: if (slider.enabled)
-        slider._setValue(slider.value - slider._step, false)
     onEnabledChanged: if (!slider.enabled) {
         slider._dragging = false
         slider._detentHeld = NaN
@@ -41,15 +33,8 @@ Item {
     }
 
     readonly property real _range: slider.to - slider.from
-    // Reversed ranges (from > to) are legal in Qt controls: clamp
-    // against lo/hi, not from/to, or every set pinned to `from`.
-    readonly property real _lo: Math.min(slider.from, slider.to)
-    readonly property real _hi: Math.max(slider.from, slider.to)
-    // Finite step only: step:Infinity made every key/wheel set
-    // non-finite, _setValue refused it, and keys went dead.
-    readonly property real _step: slider.step > 0
-        && isFinite(slider.step) ? slider.step
-        : Math.abs(slider._range) / 20
+    readonly property real _step: slider.step > 0 ? slider.step
+        : slider._range / 20
     // Displayed value: exact while dragging; spring tail for
     // keyboard/wheel/programmatic changes (90 ms, 27-C12).
     // Bound to the spring (drag jumpTo drives it too): was a JS
@@ -79,32 +64,23 @@ Item {
     }
     // Track width + percent-format gate cached: both were
     // recomputed in bindings / _format on every drag tick.
-    // Array only: a string detents has a length too and fed the
-    // Repeater one tick per character.
-    readonly property bool _hasDetents: Array.isArray(slider.detents)
-                                     && slider.detents.length > 0
-    // Thumb/track geometry from tokens (was literal 20/6/10
-    // duplicated in six places; a token change desynced them).
-    readonly property real _inset: Theme.sliderThumb / 2
-    readonly property real _trackW: Math.max(0,
-        slider.width - Theme.sliderThumb)
-    // abs: a reversed range (-100) read as percent by <= alone.
+    readonly property bool _hasDetents: slider.detents.length > 0
+    readonly property real _trackW: slider.width - 20
     readonly property bool _percent: slider.suffix === "%"
-                                     && Math.abs(slider._range) <= 1
+                                     && slider._range <= 1
 
     function _frac(v) {
         return slider._range === 0 ? 0
             : Math.max(0, Math.min(1, (v - slider.from) / slider._range))
     }
     function _thumbX(v) {
-        return slider._inset + slider._frac(v) * slider._trackW
+        return 10 + slider._frac(v) * slider._trackW
     }
     // One cached centre per frame, arithmetic inlined: fill width,
     // thumb x and bubble x each used to re-run _thumbX(_display)
     // (two JS calls) on every spring tick.
-    readonly property real _thumbCentre: slider._range === 0
-        ? slider._inset
-        : slider._inset + Math.max(0, Math.min(1,
+    readonly property real _thumbCentre: slider._range === 0 ? 10
+        : 10 + Math.max(0, Math.min(1,
               (slider._display - slider.from) / slider._range))
               * slider._trackW
     // Cached a11y string, gated numerically: _format (toFixed +
@@ -114,24 +90,9 @@ Item {
     // only format when it actually moves.
     property string _a11yText: ""
     property real _a11yShown: NaN
-    // toFixed throws RangeError outside 0..100; a caller decimals
-    // of 200/-1 crashed _refreshA11y on the first value change.
-    // decimals:NaN slipped through Math.min/max as NaN and
-    // poisoned the a11y cache key (refresh on every tick).
-    readonly property int _decimals: isFinite(slider.decimals)
-        ? Math.max(0, Math.min(10, slider.decimals)) : 0
-    readonly property real _decFactor: Math.pow(10, slider._decimals)
-    // Programmatic value outside [lo,hi] (or from/to moved
-    // past it): thumb already clamps via _frac, but the
-    // bubble/a11y read e.g. 140% and the spring targeted the
-    // raw value. Display clamps; `value` itself is the
-    // caller's and is not rewritten here.
-    readonly property real _shownValue: isFinite(slider.value)
-        ? Math.max(slider._lo, Math.min(slider._hi, slider.value))
-        : slider._lo
+    readonly property real _decFactor: Math.pow(10, slider.decimals)
     function _refreshA11y() {
-        var shown = slider._percent ? slider._shownValue * 100
-                                    : slider._shownValue
+        var shown = slider._percent ? slider.value * 100 : slider.value
         var rounded = (shown < 0 ? -1 : 1)
             * Math.round(Math.abs(shown) * slider._decFactor)
         // -0 formats as "-0" but === 0: sign sentinel for zero.
@@ -141,17 +102,11 @@ Item {
         slider._a11yShown = key
         // Format from the already-computed shown value: the old
         // _format() re-ran the percent multiply per refresh.
-        slider._a11yText = isFinite(shown)
-            ? shown.toFixed(slider._decimals) + slider.suffix : ""
+        slider._a11yText = shown.toFixed(slider.decimals) + slider.suffix
     }
     function _setValue(v, fromDrag) {
-        if (!isFinite(v))
-            return false // NaN caller math must not poison value
-        v = Math.max(slider._lo, Math.min(slider._hi, v))
-        if (!isFinite(v))
-            return false // NaN from/to: clamp result is NaN
-        var changed = v !== slider.value
-        if (changed) {
+        v = Math.max(slider.from, Math.min(slider.to, v))
+        if (v !== slider.value) {
             slider.value = v
             slider.moved(v)       // commits same frame as input
         }
@@ -160,7 +115,6 @@ Item {
         } else {
             slider._spring.setTarget(v)
         }
-        return changed
     }
     // Suffix/decimals are part of the cached string: refresh it
     // when they change, not only when the value moves.
@@ -173,9 +127,8 @@ Item {
     onValueChanged: {
         slider._refreshA11y()
         if (!slider._dragging
-                && Math.abs(slider._spring.target
-                            - slider._shownValue) > 1e-9)
-            slider._spring.setTarget(slider._shownValue)
+                && Math.abs(slider._spring.target - slider.value) > 1e-9)
+            slider._spring.setTarget(slider.value)
     }
     function _syncDetents() {
         var repeater = detentLoader.item
@@ -183,14 +136,8 @@ Item {
             return
         for (var i = 0; i < slider.detents.length; ++i) {
             var tick = repeater.itemAt(i)
-            if (!tick) continue
-            // NaN/out-of-range detent: hide the tick instead of
-            // parking it at x:NaN / past the track end.
-            var d = slider.detents[i]
-            var ok = isFinite(d) && d >= slider._lo && d <= slider._hi
-            tick.visible = ok
-            if (ok)
-                tick.x = slider._thumbX(d) - 1
+            if (tick)
+                tick.x = slider._thumbX(slider.detents[i]) - 1
         }
     }
     property bool _detentQueued: false
@@ -206,30 +153,27 @@ Item {
     Component.onCompleted: {
         slider._refreshA11y()
         slider._syncDetents()
-        slider._spring.jumpTo(slider._shownValue)
+        slider._spring.jumpTo(slider.value)
         slider._thumbScale.jumpTo(1)
         slider._bubbleO.jumpTo(0)
     }
 
     // Track + fill (fill ends at thumb centre, radius-capped).
     Rectangle {
-        y: (slider.height - Theme.sliderTrack) / 2
-        x: slider._inset
+        anchors.verticalCenter: parent.verticalCenter
+        x: 10
         width: slider._trackW
-        height: Theme.sliderTrack
-        radius: Theme.sliderTrack / 2
+        height: 6
+        radius: 3
         color: Theme.off
     }
     Rectangle {
-        y: (slider.height - Theme.sliderTrack) / 2
-        x: slider._inset
-        width: Math.max(Theme.sliderTrack,
-                        slider._thumbCentre - slider._inset)
-        height: Theme.sliderTrack
-        radius: Theme.sliderTrack / 2
-        // Disabled fill is muted grey, still distinct from the
-        // Theme.off track (disabledFill would match it).
-        color: slider.enabled ? Theme.accentFill : Theme.muted
+        anchors.verticalCenter: parent.verticalCenter
+        x: 10
+        width: Math.max(6, slider._thumbCentre - 10)
+        height: 6
+        radius: 3
+        color: slider.enabled ? Theme.appAccent : Theme.disabledFill
     }
     // Detent ticks (positions set imperatively in _syncDetents:
     // delegate bindings to outer ids are the Qt 6.4 unbound-inline
@@ -238,7 +182,7 @@ Item {
     // have none and carried an empty Repeater for nothing.
     Loader {
         id: detentLoader
-        width: parent.width; height: parent.height
+        anchors.fill: parent
         active: slider._hasDetents
         onLoaded: slider._syncDetents()
         sourceComponent: Repeater {
@@ -251,22 +195,20 @@ Item {
                 radius: 1
                 color: Theme.muted
                 x: 0
-                // y geometry, not an anchor: the delegate parent is
-                // the Loader, whose height is the slider's.
-                y: (parent.height - height) / 2
+                anchors.verticalCenter: parent.verticalCenter
             }
         }
     }
     Rectangle {
         id: thumb
-        width: Theme.sliderThumb
-        height: Theme.sliderThumb
-        radius: Theme.sliderThumb / 2
-        color: "white"
+        width: 20
+        height: 20
+        radius: 10
+        color: slider.enabled ? "white" : Theme.disabledCapsule
         border.width: 1
-        border.color: slider.enabled ? Theme.hairline : Theme.muted
-        y: (slider.height - Theme.sliderThumb) / 2
-        x: slider._thumbCentre - slider._inset
+        border.color: Theme.hairline
+        anchors.verticalCenter: parent.verticalCenter
+        x: slider._thumbCentre - 10
         scale: slider._thumbScale.value
         transformOrigin: Item.Center
     }
@@ -281,24 +223,17 @@ Item {
                                 slider._thumbCentre - width / 2)) : 0
         sourceComponent: Rectangle {
             opacity: slider._bubbleOpacity
-            width: Math.min(slider.width,
-                            bubbleText.implicitWidth + 16)
+            width: bubbleText.implicitWidth + 16
             height: 22
             radius: 11
-            // panelColor, not glassStrong: the bubble text
-            // ghosted over busy content (tooltip precedent).
-            color: Theme.panelColor
+            color: Theme.menuGlass
             border.width: 1
             border.color: Theme.hairline
             Text {
                 id: bubbleText
-                x: (parent.width - width) / 2
-                y: (parent.height - height) / 2
+                anchors.centerIn: parent
                 // Cached string (same text): _format ran a second
                 // time per drag tick here on top of onValueChanged.
-                width: Math.max(0, parent.width - 12)
-                elide: Text.ElideRight
-                horizontalAlignment: Text.AlignHCenter
                 text: slider._a11yText
                 color: Theme.text
                 font.family: Theme.font
@@ -310,23 +245,23 @@ Item {
     // Focus ring direct (SidebarItem precedent): Loader creation
     // on focus added a frame of latency to keyboard navigation.
     Rectangle {
-        x: -Theme.focusRingOffset; y: -Theme.focusRingOffset
-        width: slider.width + Theme.focusRingOffset * 2
-        height: slider.height + Theme.focusRingOffset * 2
+        anchors.fill: parent
+        anchors.margins: -3
         visible: slider.activeFocus && slider.enabled
-                 && Theme.keyboardFocus
-        radius: height / 2
+                 && Theme.keyboardNavigation
+        radius: 17
         color: "transparent"
-        border.width: Theme.focusRingWidth
+        border.width: 2
         border.color: Theme.focusRing
     }
 
     MouseArea {
-        width: parent.width; height: parent.height
+        anchors.fill: parent
         enabled: slider.enabled
+        cursorShape: Qt.ArrowCursor
         onPressed: mouse => {
-            Theme.keyboardFocus = false
-            if (!slider.activeFocus) slider.forceActiveFocus()
+            Theme.noteMouseFocus()
+            slider.forceActiveFocus()
             slider._dragging = true
             slider._thumbScale.setTarget(1.08)
             // Guarded: writing response re-derives the spring's
@@ -345,22 +280,8 @@ Item {
         onWheel: wheel => {
             if (!slider.enabled)
                 return
-            // Horizontal wheels report angleDelta.x; a zero delta
-            // (trackpad jitter) used to step DOWN by one.
-            var delta = wheel.angleDelta.y !== 0
-                      ? wheel.angleDelta.y : wheel.angleDelta.x
-            // Trackpads report pixelDelta with angleDelta 0: the
-            // wheel was dead over sliders on precision touchpads.
-            if (delta === 0)
-                delta = wheel.pixelDelta.y !== 0
-                      ? wheel.pixelDelta.y : wheel.pixelDelta.x
-            if (delta === 0)
-                return
-            var dir = delta > 0 ? 1 : -1
+            var dir = wheel.angleDelta.y > 0 ? 1 : -1
             slider._setValue(slider.value + dir * slider._step, false)
-            // Consumed: the page behind must not scroll while the
-            // slider under the pointer is being adjusted.
-            wheel.accepted = true
         }
     }
     // Release/cancel shared tail (was duplicated verbatim).
@@ -375,7 +296,7 @@ Item {
     function _dragTo(mx) {
         if (!slider.enabled) return
         var frac = Math.max(0, Math.min(1,
-            (mx - slider._inset) / Math.max(1, slider._trackW)))
+            (mx - 10) / Math.max(1, slider._trackW)))
         var v = slider.from + frac * slider._range
         // Magnetic detents: snap within 3 px, break free past 6 px
         // (hysteresis so hovering on a detent never flickers).
@@ -385,8 +306,7 @@ Item {
             slider._setValue(v, true)
             return
         }
-        var pxPerUnit = slider._trackW
-                      / Math.max(1e-9, Math.abs(slider._range))
+        var pxPerUnit = slider._trackW / Math.max(1e-9, slider._range)
         if (!isNaN(slider._detentHeld)) {
             if (Math.abs(v - slider._detentHeld) * pxPerUnit > 6)
                 slider._detentHeld = NaN
@@ -407,28 +327,22 @@ Item {
     }
     // One key handler (was three).
     Keys.onPressed: event => {
-        Theme.keyboardFocus = true
         if (!slider.enabled) return // focus can outlive enabled
-        // At the bound, Up/Down stay unaccepted so SettingsRow
-        // row-nav (or a scroller) still gets the key.
-        var handled = false
-        if (event.key === Qt.Key_Left || event.key === Qt.Key_Down)
-            handled = slider._setValue(slider.value - slider._step, false)
-        else if (event.key === Qt.Key_Right || event.key === Qt.Key_Up)
-            handled = slider._setValue(slider.value + slider._step, false)
+        if (event.key === Qt.Key_Left)
+            slider._setValue(slider.value - slider._step, false)
+        else if (event.key === Qt.Key_Right)
+            slider._setValue(slider.value + slider._step, false)
         else if (event.key === Qt.Key_PageUp)
-            handled = slider._setValue(slider.value + slider._step * 10, false)
+            slider._setValue(slider.value + slider._step * 10, false)
         else if (event.key === Qt.Key_PageDown)
-            handled = slider._setValue(slider.value - slider._step * 10, false)
+            slider._setValue(slider.value - slider._step * 10, false)
         else if (event.key === Qt.Key_Home)
-            // Home/End are min/max (Qt control grammar), not
-            // from/to: a reversed range inverted them.
-            handled = slider._setValue(slider._lo, false)
+            slider._setValue(slider.from, false)
         else if (event.key === Qt.Key_End)
-            handled = slider._setValue(slider._hi, false)
+            slider._setValue(slider.to, false)
         else
             return
-        if (handled) event.accepted = true
+        event.accepted = true
     }
     function stepForTest(dtMs) {
         slider._spring.stepForTest(dtMs)

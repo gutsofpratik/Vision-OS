@@ -51,11 +51,20 @@ import GlassUI
 //     current values), no bounce, Reduce Motion = instant. The genie
 //     into the Dock and the outer shadow remain compositor/shell jobs;
 //     this is the honest client-side half, not faked as either.
-//   * corners/shadow: transparent window + rounded hairline frame and
-//     inner-edge shade in normal state, square in maximise/fullscreen.
-//     True outer drop shadow needs compositor support (KWin shadow-only
-//     decoration policy unverified); inner shade + hairline is the
-//     honest client-side approximation, not faked as compositor shadow.
+//   * corners/shadow: transparent window + rounded hairline frame
+//     and a bright top rim (video: light catches the top edge; the
+//     old inner shade darkened the inside, the opposite read, and
+//     is gone). Maximised keeps the BOTTOM radius (video 07:40
+//     fill: top square against the menu bar, bottom corners still
+//     rounded, Dock visible); true fullscreen is square. The big
+//     soft outer drop shadow is compositor work: KWin 6.8 has a
+//     shadow-only decoration policy ("Only shadow" in kcm_kwinrules,
+//     "Always draw a server side drop shadow"), but its exact
+//     kwinrulesrc value could not be verified from the archroot
+//     binaries, so it is NOT guessed here -- profile kwinrulesrc
+//     still forces decorationpolicy=none until the value is read
+//     back from a VM. A client cannot paint outside its own
+//     surface, so no fake shadow is drawn inside either.
 // Original component, no Apple/Microsoft assets.
 Window {
     id: win
@@ -74,7 +83,7 @@ Window {
     readonly property int _chromeRadius: win.isFullScreen
                                         ? 0 : Theme.windowRadius
     // Maximised: top square (flush under the menu bar), bottom
-    // keeps the radius (video 07:40 fill). Fullscreen: square.
+    // keeps the radius. Fullscreen: square everywhere.
     readonly property int _topRadius: win.chromeActive
                                       ? Theme.windowRadius : 0
     readonly property int _bottomRadius: win._chromeRadius
@@ -133,11 +142,8 @@ Window {
             win._idAppId = win.appId
             win._idAppName = win.appName
             win._idTitle = win.title
-            var slug = (win.title || "app").toLowerCase()
-                .replace(/[^a-z0-9]+/g, "-")
-                .replace(/^-+|-+$/g, "")
             win._idCache = win.appId !== "" ? win.appId
-                : "org.glassos." + (slug !== "" ? slug : "app")
+                : "org.glassos." + (win.title || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
             win._nameCache = win.appName !== "" ? win.appName
                                                 : (win.title || "App")
         }
@@ -145,34 +151,12 @@ Window {
         var name = win._nameCache
         if (win._menusRef !== win.appMenus) {
             win._menusRef = win.appMenus
-            // Circular menu data must not throw out of the publish
-            // path (it runs on the typing path via canUndo flips).
-            try {
-                win._menusJson = win.appMenus
-                    ? JSON.stringify(win.appMenus) : ""
-            } catch (e) {
-                win._menusJson = ""
-            }
+            win._menusJson = win.appMenus ? JSON.stringify(win.appMenus) : ""
         }
-        GlassAppMenu.publishFocusedFrom(win, id, name, win.title,
-            win._menusJson, win.canBack, win.canUndo, win.canRedo)
+        GlassAppMenu.publishFocused(id, name, win.title, win._menusJson,
+            win.canBack, win.canUndo, win.canRedo)
     }
-    // appMenus mutated in place (same array reference) never
-    // republished: the JSON cache is keyed by reference.
-    // Callers that mutate instead of replacing call this.
-    function refreshMenus() {
-        win._menusRef = null
-        if (win.active) win._publishMenu()
-    }
-    // Deactivate/close resigns THIS window's publish (token-
-    // guarded in GlassAppMenu, so a newer same-app window that
-    // already published keeps its menus). Nobody resigned
-    // before: the menu bar kept a closed app's menus up.
-    onActiveChanged: {
-        if (win.active) win._publishMenu()
-        else GlassAppMenu.resignFocusedFrom(win)
-    }
-    Component.onDestruction: GlassAppMenu.resignFocusedFrom(win)
+    onActiveChanged: if (win.active) win._publishMenu()
     // Standard menu actions every app gets for free (compat layer):
     // window actions, back/undo/redo signals, About dialog, and the
     // Edit menu (undo/redo/cut/copy/paste/select-all fall back to the
@@ -183,25 +167,17 @@ Window {
     function _editFallback(actionId, item) {
         const f = item !== undefined ? item : win.activeFocusItem
         if (!f) return false
-        // Read-only fields: cut/paste/undo are no-ops there,
-        // but returning true swallowed the action instead of
-        // letting the app's menuAction handler see it.
-        const ro = f.readOnly === true
-        if (actionId === "undo" && f.undo && !ro) { f.undo(); return true }
-        if (actionId === "redo" && f.redo && !ro) { f.redo(); return true }
-        if (actionId === "cut" && f.cut && !ro) { f.cut(); return true }
+        if (actionId === "undo" && f.undo) { f.undo(); return true }
+        if (actionId === "redo" && f.redo) { f.redo(); return true }
+        if (actionId === "cut" && f.cut) { f.cut(); return true }
         if (actionId === "copy" && f.copy) { f.copy(); return true }
-        if (actionId === "paste" && f.paste && !ro) { f.paste(); return true }
+        if (actionId === "paste" && f.paste) { f.paste(); return true }
         if (actionId === "select-all" && f.selectAll) {
             f.selectAll(); return true }
         return false
     }
     Connections {
         target: GlassAppMenu
-        // Only the active window published itself to the menu bar;
-        // inactive windows in the same process used to wake and
-        // run close/minimise/zoom for another window's menu click.
-        enabled: win.active
         function onActionInvoked(actionId) {
             if (actionId === "close") win.closeWindow()
             else if (actionId === "minimise") win.minimiseWindow()
@@ -209,11 +185,9 @@ Window {
             else if (actionId === "fullscreen") win.toggleFullScreen()
             else if (actionId === "back") win.backRequested()
             else if (actionId === "about") aboutLoader.openAbout()
-            else if ((actionId === "undo" && win.canUndo)
-                     || (actionId === "redo" && win.canRedo)) {
-                // App declared this direction: it owns it via
-                // the signal. (Either-flag gating fired undo
-                // when only redo was live, and vice versa.)
+            else if ((actionId === "undo" || actionId === "redo")
+                     && (win.canUndo || win.canRedo)) {
+                // App declared undo: it owns it via the signals.
                 if (actionId === "undo") win.undoRequested()
                 else win.redoRequested()
             }
@@ -230,7 +204,7 @@ Window {
     // startup for a surface most sessions never open.
     Loader {
         id: aboutLoader
-        width: parent.width; height: parent.height
+        anchors.fill: parent
         function openAbout() {
             if (!aboutLoader.item) aboutLoader.active = true
             if (aboutLoader.item) aboutLoader.item.open()
@@ -238,7 +212,7 @@ Window {
         active: false
         sourceComponent: GlassDialog {
             title: win.appName !== "" ? win.appName : win.title
-            icon: "info"
+            glyph: "◉"
             message: qsTr("A Vision app. Part of the macOS-first, "
                           + "original-design Glass desktop.")
             confirmLabel: qsTr("OK")
@@ -327,37 +301,23 @@ Window {
         ParallelAnimation {
             id: exitAnim
             property string action: "" // "minimise" | "close"
-            // RM-gated durations too, not just the _exitWith entry
-            // gate: toggling Reduce Motion mid-exit must not let
-            // the spatial scale/y legs run out their 140/160 ms.
             NumberAnimation { target: win.contentItem; property: "opacity"
                               to: 0; easing.type: Easing.OutCubic
-                              duration: Theme.reduceMotion
-                                  ? Theme.reduceMotionFadeMs
-                                  : exitAnim.action === "close" ? 140 : 160 }
+                              duration: exitAnim.action === "close" ? 140 : 160 }
             NumberAnimation { target: win.contentItem; property: "scale"
                               easing.type: Easing.OutCubic
                               to: exitAnim.action === "close" ? 0.98 : 0.96
-                              duration: Theme.reduceMotion ? 0
-                                  : exitAnim.action === "close" ? 140 : 160 }
+                              duration: exitAnim.action === "close" ? 140 : 160 }
             NumberAnimation { target: win.contentItem; property: "y"
                               easing.type: Easing.OutCubic
                               to: exitAnim.action === "close" ? 0 : 28
-                              duration: Theme.reduceMotion ? 0
-                                  : exitAnim.action === "close" ? 140 : 160 }
+                              duration: exitAnim.action === "close" ? 140 : 160 }
             onFinished: win._exitFinished(exitAnim.action)
         }
     }
-    property var _deadAnims: []
-    function _destroyDead() {
-        var list = win._deadAnims; win._deadAnims = []
-        for (var i = 0; i < list.length; ++i) list[i].destroy()
-    }
     function _destroyLater(anim) {
-        if (anim) {
-            win._deadAnims.push(anim)
-            Qt.callLater(win._destroyDead) // named, no closure
-        }
+        if (anim)
+            Qt.callLater(function() { anim.destroy() })
     }
     function _startEntrance() {
         if (!win._entrance)
@@ -409,10 +369,6 @@ Window {
             win._exit.stop() // interruptible: retarget from current values
             win._exit.action = action
             win._exit.start()
-        } else {
-            // Animation creation failed: never strand the close.
-            if (action === "minimise") win.showMinimized()
-            else { win._closeApproved = true; win.close() }
         }
     }
     function minimiseWindow() { win._exitWith("minimise") }
@@ -472,7 +428,7 @@ Window {
     }
 
     // --- Liquid Glass body: translucent, wallpaper through -------------
-    Rectangle { width: parent.width; height: parent.height; z: -10
+    Rectangle { anchors.fill: parent; z: -10
         topLeftRadius: win._topRadius; topRightRadius: win._topRadius
         bottomLeftRadius: win._bottomRadius
         bottomRightRadius: win._bottomRadius
@@ -481,10 +437,9 @@ Window {
             GradientStop { position: 1; color: Theme.windowBody } } }
     // Sheen exists only with transparency on (Loader destroys it
     // under Reduce Transparency instead of an invisible gradient).
-    Loader { width: parent.width; height: parent.height; z: -9
+    Loader { anchors.fill: parent; z: -9
         active: Theme.edgesOn
         sourceComponent: Rectangle {
-            width: parent.width; height: parent.height
             topLeftRadius: win._topRadius; topRightRadius: win._topRadius
             bottomLeftRadius: win._bottomRadius
             bottomRightRadius: win._bottomRadius
@@ -497,13 +452,12 @@ Window {
         // visible:false drops the full-screen scene node there
         // instead of repainting a transparent rect per resize.
         visible: !win.isFullScreen
-        width: parent.width; height: parent.height
-        z: 99990; color: "transparent"
+        anchors.fill: parent; z: 99990; color: "transparent"
         topLeftRadius: win._topRadius; topRightRadius: win._topRadius
         bottomLeftRadius: win._bottomRadius
         bottomRightRadius: win._bottomRadius
         border.color: win.active ? Theme.hairline : Theme.separator
-        border.width: 1 // visible only in chrome state (above)
+        border.width: 1
         // No radius Behavior: border width already snaps with
         // chromeActive, and the animation object sat idle for the
         // window's whole life to fade one maximise toggle.
@@ -511,16 +465,15 @@ Window {
     // Bright top rim: light catching the glass edge (video every
     // window). No inner shade -- darkening inside the top/bottom
     // edges read as the opposite of the reference and was the
-    // fake-shadow substitute. The real outer drop shadow is
-    // compositor work (KWin 6.8 shadow-only policy exists, exact
-    // kwinrulesrc value unverified from archroot binaries, not
-    // guessed). Normal chrome state only.
-    Loader { x: Theme.windowRadius; y: 0
-             width: parent.width - Theme.windowRadius * 2; height: 2
-             z: 99989
+    // fake-shadow substitute. Normal chrome state only.
+    Loader { anchors.left: parent.left; anchors.right: parent.right
+             anchors.top: parent.top; height: 2; z: 99989
         active: win.chromeActive && Theme.edgesOn
         sourceComponent: Rectangle {
-            width: parent.width; height: 1; color: Theme.specular } }
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.leftMargin: Theme.windowRadius
+            anchors.rightMargin: Theme.windowRadius
+            height: 1; color: Theme.specular } }
 
     // --- Fullscreen edge reveal -----------------------------------------
     // 4px strips with a 250ms dwell (2px instant strips fired on
@@ -550,18 +503,19 @@ Window {
         hint.hide()
     }
     Loader {
-        width: parent.width; height: parent.height; z: 9990
+        anchors.fill: parent; z: 9990
         active: win.isFullScreen
         sourceComponent: Item {
-            MouseArea { width: parent.width; height: 4
+            MouseArea { anchors.top: parent.top; anchors.left: parent.left
+                        anchors.right: parent.right; height: 4
                         hoverEnabled: true
                         onEntered: topDwell.restart()
                         onExited: { topDwell.stop()
                                     win._edgeRevealEnd("top") }
                 Timer { id: topDwell; interval: 250
                         onTriggered: win._edgeReveal("top") } }
-            MouseArea { y: parent.height - 4
-                        width: parent.width; height: 4
+            MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
+                        anchors.right: parent.right; height: 4
                         hoverEnabled: true
                         onEntered: bottomDwell.restart()
                         onExited: { bottomDwell.stop()
@@ -574,7 +528,8 @@ Window {
     // windows carry no pill/Text/Timer at all.
     Loader {
         id: hint
-        x: (parent.width - width) / 2; y: 10; z: 99996
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top; anchors.topMargin: 10; z: 99996
         active: win.isFullScreen
         function show(t) { if (hint.item) hint.item.show(t) }
         function hide() { if (hint.item) hint.item.hide() }
@@ -582,20 +537,14 @@ Window {
             property string label: ""
             function show(t) { label = t; opacity = 1; hintTimer.restart() }
             function hide() { hintTimer.stop(); opacity = 0 }
-            width: Math.min(hintText.implicitWidth + 28,
-                            Math.max(0, win.width - 24))
-            height: 30; radius: 15
+            width: hintText.implicitWidth + 28; height: 30; radius: 15
             color: Theme.glassStrong; border.color: Theme.hairline
             border.width: 1
             opacity: 0
             Behavior on opacity { NumberAnimation {
                 duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
                                              : Theme.fadeMs } }
-            Text { id: hintText; x: (parent.width - width) / 2
-                   y: (parent.height - height) / 2; text: parent.label
-                   width: Math.max(0, parent.width - 28)
-                   elide: Text.ElideRight
-                   horizontalAlignment: Text.AlignHCenter
+            Text { id: hintText; anchors.centerIn: parent; text: parent.label
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.fontSize }
             Timer { id: hintTimer; interval: 1600
@@ -613,20 +562,20 @@ Window {
     // actually declares back/undo/redo; most windows never pay for it.
     Loader {
         active: win.glassControls && (win.canBack || win.canUndo || win.canRedo)
-        x: parent.width - width - 14
-        y: parent.height - height - 14; z: 9995
+        anchors.right: parent.right; anchors.rightMargin: 14
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 14; z: 9995
         sourceComponent: Rectangle {
         width: controlsRow.implicitWidth + 12; height: 32; radius: 16
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         // Specular strip: direct rect (Loader+rect was two objects
         // for one strip; invisible under Reduce Transparency).
         Rectangle { visible: Theme.edgesOn
-                    x: Theme.specularInset; y: 1
-                    width: Math.max(0,
-                        parent.width - Theme.specularInset * 2)
+                    anchors.top: parent.top; anchors.topMargin: 1
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: Theme.specularInset
+                    anchors.rightMargin: Theme.specularInset
                     height: 1; radius: 0.5; color: Theme.specular }
-        Row { id: controlsRow; x: (parent.width - width) / 2
-              y: (parent.height - height) / 2; spacing: 2
+        Row { id: controlsRow; anchors.centerIn: parent; spacing: 2
             Repeater {
                 // Static model: embedding win.canBack/canUndo/canRedo
                 // recreated all three delegates (+ Canvas icons) on
@@ -655,69 +604,14 @@ Window {
                            ? Theme.pressScaleIcon : 1
                     Behavior on scale { enabled: !Theme.reduceMotion
                         NumberAnimation { duration: Theme.pressMs } }
-                    // Keyboard parity (was pointer-only): Tab focus
-                    // when live, Space/Return activate, accentText
-                    // ring, tooltip on hover AND focus (450 ms
-                    // settle, Dock pattern) above the capsule.
-                    activeFocusOnTab: on
-                    Keys.onPressed: event => {
-                        Theme.keyboardFocus = true
-                        if (!on || event.isAutoRepeat) return
-                        if (event.key === Qt.Key_Space
-                                || event.key === Qt.Key_Return
-                                || event.key === Qt.Key_Enter) {
-                            activate(); event.accepted = true
-                        }
-                    }
-                    readonly property bool _tipWanted: on
-                        && (ctlArea.containsMouse
-                            || (activeFocus && Theme.keyboardFocus))
-                    property bool _tipShown: false
-                    on_TipWantedChanged: {
-                        if (_tipWanted) ctlTipTimer.restart()
-                        else { ctlTipTimer.stop(); _tipShown = false }
-                    }
-                    Timer { id: ctlTipTimer; interval: 450
-                            onTriggered: if (_tipWanted)
-                                             _tipShown = true }
-                    Rectangle { anchors.fill: parent; anchors.margins: -1
-                                visible: parent.activeFocus && on
-                                         && Theme.keyboardFocus
-                                radius: Theme.radiusRow; color: "transparent"
-                                border.width: Theme.focusRingWidth
-                                border.color: Theme.focusRing }
-                    GlassIcon { x: (28 - 17) / 2; y: (24 - 17) / 2
-                                width: 17; height: 17
+                    GlassIcon { anchors.centerIn: parent; width: 17; height: 17
                                 name: _icon
                                 color: on ? Theme.text : Theme.muted }
-                    MouseArea { id: ctlArea; width: 28; height: 24
-                                enabled: on; hoverEnabled: on
-                                onPressed: Theme.keyboardFocus = false
+                    MouseArea { id: ctlArea; anchors.fill: parent
+                                enabled: on
                                 onClicked: parent.activate() }
-                    Rectangle { id: ctlTip; z: 999
-                        visible: opacity > 0.01
-                        opacity: _tipShown ? 1 : 0
-                        Behavior on opacity { NumberAnimation {
-                            duration: Theme.fadeMs } }
-                        width: ctlTipText.implicitWidth + 20
-                        height: Theme.tooltipH
-                        radius: Theme.tooltipH / 2
-                        // Clamp at the window's right edge: the
-                        // capsule sits 14px from it, so a wide
-                        // tooltip centred on Redo spilled past.
-                        x: Math.min((parent.width - width) / 2,
-                                    44 - width)
-                        y: -height - 10
-                        color: Theme.panelColor
-                        border.color: Theme.hairline; border.width: 1
-                        Text { id: ctlTipText; anchors.centerIn: parent
-                               text: _label // carried: width/clamp
-                               // must measure the real pill
-                               color: Theme.text; font.family: Theme.font
-                               font.pixelSize: Theme.callout } }
                     Accessible.role: Accessible.Button
                     Accessible.name: _label
-                    Accessible.focusable: on
                     Accessible.onPressAction: if (on) activate()
                 }
             }
@@ -727,11 +621,10 @@ Window {
 
     // --- Titlebar drag (under toolbar content: empty space only) -------
     MouseArea {
-        width: parent.width
-        // Finite toolbar height: a caller NaN/negative made the
-        // drag strip vanish (window undraggable, no error).
-        height: isFinite(win.toolbarHeight)
-                ? Math.max(0, win.toolbarHeight) : Theme.toolbarHeight
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: win.toolbarHeight
         z: -2
         acceptedButtons: Qt.LeftButton
         onPressed: if (!win.isFullScreen) win.startSystemMove()
@@ -742,35 +635,38 @@ Window {
     // Eight MouseAreas built only while resizing is possible;
     // maximised/fullscreen/fixed-size windows carry none of them.
     Loader {
-        width: parent.width; height: parent.height; z: 9990
+        anchors.fill: parent; z: 9990
         active: win.chromeActive && win.resizable
         sourceComponent: Item {
-        // x/y/width/height, not anchor sets re-evaluated per resize
-        // frame on all eight areas while the window is dragged.
-        MouseArea { width: 6; height: parent.height; z: 9990
+        MouseArea { anchors.left: parent.left; anchors.top: parent.top
+            anchors.bottom: parent.bottom; width: 6; z: 9990
             cursorShape: Qt.SizeHorCursor
             onPressed: win.startSystemResize(Qt.LeftEdge) }
-        MouseArea { x: parent.width - 6; width: 6
-            height: parent.height; z: 9990
+        MouseArea { anchors.right: parent.right; anchors.top: parent.top
+            anchors.bottom: parent.bottom; width: 6; z: 9990
             cursorShape: Qt.SizeHorCursor
             onPressed: win.startSystemResize(Qt.RightEdge) }
-        MouseArea { width: parent.width; height: 6; z: 9990
+        MouseArea { anchors.top: parent.top; anchors.left: parent.left
+            anchors.right: parent.right; height: 6; z: 9990
             cursorShape: Qt.SizeVerCursor
             onPressed: win.startSystemResize(Qt.TopEdge) }
-        MouseArea { y: parent.height - 6; width: parent.width
-            height: 6; z: 9990
+        MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
+            anchors.right: parent.right; height: 6; z: 9990
             cursorShape: Qt.SizeVerCursor
             onPressed: win.startSystemResize(Qt.BottomEdge) }
-        MouseArea { width: 14; height: 14; z: 9991
+        MouseArea { anchors.top: parent.top; anchors.left: parent.left
+            width: 14; height: 14; z: 9991
             cursorShape: Qt.SizeFDiagCursor
             onPressed: win.startSystemResize(Qt.TopEdge | Qt.LeftEdge) }
-        MouseArea { x: parent.width - 14; width: 14; height: 14; z: 9991
+        MouseArea { anchors.top: parent.top; anchors.right: parent.right
+            width: 14; height: 14; z: 9991
             cursorShape: Qt.SizeBDiagCursor
             onPressed: win.startSystemResize(Qt.TopEdge | Qt.RightEdge) }
-        MouseArea { y: parent.height - 14; width: 14; height: 14; z: 9991
+        MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
+            width: 14; height: 14; z: 9991
             cursorShape: Qt.SizeBDiagCursor
             onPressed: win.startSystemResize(Qt.BottomEdge | Qt.LeftEdge) }
-        MouseArea { x: parent.width - 14; y: parent.height - 14
+        MouseArea { anchors.bottom: parent.bottom; anchors.right: parent.right
             width: 14; height: 14; z: 9991
             cursorShape: Qt.SizeFDiagCursor
             onPressed: win.startSystemResize(Qt.BottomEdge | Qt.RightEdge) }
