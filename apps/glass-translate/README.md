@@ -77,3 +77,15 @@ to HEAD (the +28 are the pre-existing unqualified-`Translator`
 class, module not built locally). Still needs a session with a
 real speech tool + Hindi/Marathi voice to verify live audio.
 Still missing: sentence MT, dictation/speech input, camera/OCR.
+
+Keyboard/a11y (Dec 19, 2026): the swap disc and history/favourite
+rows were mouse-only, chips missed keypad Enter and Accessible
+press, and the row remove button was hover-only yet Tabbable while
+invisible. Swap and rows now Tab with focus rings,
+Space/Return/keypad-Enter activate, Up/Down walk the list, Delete
+removes the focused entry, the remove button shows on row/button
+focus with a "Remove <source>" label, and chips/swap/rows all take
+Accessible press through the same handlers as click. Verified:
+harness 45 checks, full build clean, qmllint only the pre-existing
+unqualified-Translator class, 5 s offscreen smoke clean. Live
+keyboard traversal in a real session still owed.
