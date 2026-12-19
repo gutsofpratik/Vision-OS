@@ -14,6 +14,7 @@ mkinitcpio-nfs-utils
 nbd
 syslinux
 efibootmgr
+memtest86+-efi
 dosfstools
 e2fsprogs
 btrfs-progs
@@ -182,6 +183,7 @@ usbutils
 pciutils
 lshw
 smartmontools
+nvme-cli
 parted
 gparted
 ntfs-3g
