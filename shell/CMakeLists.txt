@@ -17,6 +17,11 @@ if(NOT TARGET LayerShellQt::Interface)
 endif()
 # Shell QML imports GlassUI.GlassIcon (MacTahoe symbolic system icons) at runtime:
 # the glass-ui package/module must be installed alongside glass-shell.
+# QUIET + import-path only (no link): makepkg clean chroots build the
+# shell without glass-ui installed, but where it exists qmllint must
+# resolve GlassUI -- without this all_qmllint reported 1175 warnings,
+# 1121 of them unresolved-GlassIcon cascade noise.
+find_package(GlassUI QUIET)
 qt_add_executable(glass-shell src/main.cpp src/appsmodel.cpp src/systemcontroller.cpp
     src/notificationserver.cpp src/focusedapp.cpp src/mpris.cpp)
 # Singleton marking must precede qt_add_qml_module (see glass-ui).
@@ -34,7 +39,12 @@ qt_add_qml_module(glass-shell
         qml/SliderLike.qml qml/LockScreen.qml qml/PillButton.qml
         qml/NotificationCard.qml qml/NotificationCentre.qml
         qml/BannerToasts.qml qml/WidgetsPanel.qml qml/GlassScrollBar.qml
-        qml/AccessibilityPanel.qml)
+        qml/AccessibilityPanel.qml
+    IMPORTS QtQml.Models Qt.labs.folderlistmodel)
+if(GlassUI_FOUND)
+    set_target_properties(glass-shell PROPERTIES
+        QT_QML_IMPORT_PATH "${GLASSUI_QML_IMPORT_PATH}")
+endif()
 target_include_directories(glass-shell PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common) # QML singleton registration includes backend header
 target_link_libraries(glass-shell PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)

@@ -1585,7 +1585,7 @@ Flickable {
                     font.weight: wpTile.selected ? Font.DemiBold
                                                : Font.Normal } } }
         // Your picture (once chosen) + choose tile.
-        Column { spacing: 5
+        Column { id: customTileCol; spacing: 5
             visible: String(root.wpGet(wpk.which + "Custom", "")) !== ""
             readonly property bool selected:
                 String(root.wpGet(wpk.which + "Id", "")) === "custom"
@@ -1593,10 +1593,10 @@ Flickable {
                 width: 152; height: 95; radius: 12; clip: true
                 color: Theme.capsule
                 border.color: customTileRect.activeFocus
-                              || parent.selected ? Theme.accentText
+                              || customTileCol.selected ? Theme.accentText
                                                  : Theme.hairline
                 border.width: customTileRect.activeFocus ? 3
-                              : parent.selected ? 2 : 1
+                              : customTileCol.selected ? 2 : 1
                 activeFocusOnTab: true
                 Keys.onSpacePressed: customTileRect.pick()
                 Keys.onReturnPressed: customTileRect.pick()
@@ -1607,9 +1607,9 @@ Flickable {
                 Accessible.name: qsTr("Your picture, %1 wallpaper")
                     .arg(wpk.which === "lock" ? qsTr("lock screen")
                                               : qsTr("desktop"))
-                Accessible.selected: parent.selected
+                Accessible.selected: customTileCol.selected
                 Accessible.checkable: true
-                Accessible.checked: parent.selected
+                Accessible.checked: customTileCol.selected
                 Accessible.onPressAction: customTileRect.pick()
                 Image { anchors.fill: parent; asynchronous: true
                     cache: false; fillMode: Image.PreserveAspectCrop
@@ -1618,9 +1618,9 @@ Flickable {
                 Rectangle { anchors.fill: parent; radius: 12
                     color: "transparent"
                     border.width: customTileRect.activeFocus ? 3
-                                  : parent.parent.selected ? 2 : 1
+                                  : customTileCol.selected ? 2 : 1
                     border.color: customTileRect.activeFocus
-                                  || parent.parent.selected
+                                  || customTileCol.selected
                                   ? Theme.focusRing
                                   : customTileArea.containsMouse
                                   ? Theme.muted : Theme.hairline
@@ -1634,7 +1634,7 @@ Flickable {
                 horizontalAlignment: Text.AlignHCenter
                 text: qsTr("Your picture"); color: Theme.text
                 font.family: Theme.font; font.pixelSize: Theme.fontSize
-                font.weight: parent.selected ? Font.DemiBold : Font.Normal } }
+                font.weight: customTileCol.selected ? Font.DemiBold : Font.Normal } }
         Column { spacing: 5
             Rectangle { id: chooseTileRect
                 width: 152; height: 95; radius: 12
@@ -1991,7 +1991,8 @@ Flickable {
         // (video 24:45), Color dots with Multicolor + name caption.
         // Auto = Light 07:00-19:00, Dark otherwise (Main.qml timer
         // re-applies every minute; Prefs.dark persists the result).
-        Column { visible: root.pane === "Appearance" && root.sub.length === 0
+        Column { id: appearanceCol
+                 visible: root.pane === "Appearance" && root.sub.length === 0
                  width: parent.width; spacing: 22
             readonly property string mode: {
                 var rev = root.prefRev
@@ -2037,7 +2038,7 @@ Flickable {
                                     required property var modelData
                                     spacing: 5
                                     readonly property bool selected:
-                                        appCol.parent.parent.mode
+                                        appearanceCol.mode
                                             === thumb.modelData.value
                                     Rectangle { width: 86; height: 62
                                         radius: 9; clip: true

@@ -1730,11 +1730,12 @@ GlassWindow {
                                horizontalAlignment: Text.AlignHCenter
                                elide: Text.ElideRight
                                visible: win.place !== null
+                                        && !!win.place.region
                                         && win.place.region.length > 0
                                text: win.place
                                    ? (win.place.nickname
                                           ? win.place.name + "  ·  " : "")
-                                     + win.place.region
+                                     + (win.place.region || "")
                                      + (win.hasData
                                         ? "  ·  " + win.placeTime(win.place)
                                               + (win.clockTick, "")
@@ -2211,7 +2212,8 @@ GlassWindow {
                                 Repeater {
                                     model: win.hasData && win.place.hourly
                                            ? win.place.hourly : []
-                                    Column { required property var modelData
+                                    Column { id: hourCol
+                                             required property var modelData
                                              required property int index
                                              width: 56; spacing: 4
                                              Accessible.role:
@@ -2276,7 +2278,7 @@ GlassWindow {
                                                         radius: 2
                                                         width: parent.width
                                                             * Weather.precipProbFraction(
-                                                                  parent.parent.modelData.precipProb)
+                                                                  hourCol.modelData.precipProb)
                                                         color: "#4da3ff"
                                                         Behavior on width {
                                                             NumberAnimation {
@@ -3410,7 +3412,7 @@ GlassWindow {
                                    + qsTr(" warmest of ")
                                    + win.place.warmRankTotal
                                  : "")
-                            : qsTr("No weekend in the forecast") } }
+                            : qsTr("No weekend in the forecast") }
                     DetailCard { width: parent.cardW
                         label: qsTr("WHY IT FEELS LIKE THAT")
                         value: win.hasData && win.place.feelsDelta !== undefined
@@ -3537,7 +3539,7 @@ GlassWindow {
                         label: qsTr("YOUR NOTE")
                         value: win.hasData && win.place.note
                             ? win.place.note : "—"
-                        sub: qsTr("Your note for this place (File ▸ Edit Place Note…)") }
+                        sub: qsTr("Your note for this place (File ▸ Edit Place Note…)") } }
 
                 // Footer
                 Row { id: footerRow; width: parent.width

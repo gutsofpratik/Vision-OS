@@ -1,7 +1,7 @@
 pkgbase = glass-shell
 	pkgdesc = Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock
 	pkgver = 0.1.0
-	pkgrel = 53
+	pkgrel = 54
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

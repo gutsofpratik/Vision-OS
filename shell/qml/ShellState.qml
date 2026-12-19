@@ -1,5 +1,8 @@
 pragma Singleton
 import QtQuick
+// Self-import: without it Theme resolves to GlassUI's Theme in
+// the linter (no mouseSwipePages there); ours is GlassShell's.
+import GlassShell
 QtObject {
     property bool searchOpen: false
     property bool launcherOpen: false

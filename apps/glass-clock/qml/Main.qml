@@ -1743,12 +1743,12 @@ GlassWindow {
                             width: lapCol.width; height: 38
                             Accessible.role: Accessible.ListItem
                             Accessible.name: qsTr("Lap %1, split %2, total %3%4")
-                                .arg(parent.modelData.n)
-                                .arg(win.fmtSw(parent.modelData.lap))
-                                .arg(win.fmtSw(parent.modelData.total))
-                                .arg(parent.modelData.n === win.lapExtreme("fast")
+                                .arg(modelData.n)
+                                .arg(win.fmtSw(modelData.lap))
+                                .arg(win.fmtSw(modelData.total))
+                                .arg(modelData.n === win.lapExtreme("fast")
                                      ? qsTr(", fastest")
-                                     : parent.modelData.n === win.lapExtreme("slow")
+                                     : modelData.n === win.lapExtreme("slow")
                                        ? qsTr(", slowest") : "")
                             Text { anchors.left: parent.left
                                    anchors.verticalCenter: parent.verticalCenter

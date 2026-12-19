@@ -708,8 +708,10 @@ Window {
                             win.deskMenuX = pt.x; win.deskMenuY = pt.y
                         } else win.deskMenuPath = "" }
                     onDoubleClicked: if (!ShellState.locked)
-                        Apps.openPath(deskItem.filePath) } } }
+                        Apps.openPath(deskItem.filePath) } } } }
         // Context menu: Open / Move to Trash (recoverable).
+        // Window child, NOT a Grid cell: inside desktopIcons the
+        // positioner overrode x/y and anchors.fill meant the grid.
         MouseArea { anchors.fill: parent; z: 40
             visible: win.deskMenuPath !== ""
             onClicked: win.deskMenuPath = "" }
@@ -761,7 +763,6 @@ Window {
                                 else if (Apps.moveToTrash(p))
                                     win.selectedDesktopItem = "" }
                             onClicked: activate() } } } } }
-    }
     // ---- Empty-desktop context menu (round 2 B A2) ----
     // Frosted menu at the cursor, glyph every row, accent
     // hover pill inverts glyph+text, separators, submenus
