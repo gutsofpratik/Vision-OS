@@ -2,13 +2,19 @@
 # Build on Arch:  cd packaging/glass-translate && makepkg -f   (glass-ui first)
 pkgname=glass-translate
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 pkgdesc="Vision OS Translate: Offline English–Hindi word dictionary"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative')
-optdepends=('speech-dispatcher: Listen spoken output' 'espeak-ng: Listen spoken output')
+optdepends=('speech-dispatcher: Listen spoken output' 'espeak-ng: Listen spoken output'
+            'tesseract: Translate-from-image OCR'
+            'tesseract-data-eng: English OCR language data'
+            'tesseract-data-hin: Hindi OCR language data'
+            'tesseract-data-mar: Marathi OCR language data'
+            'xdg-desktop-portal: native file chooser for file dialogs'
+            'xdg-desktop-portal-kde: KDE file-chooser portal backend')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()

@@ -1,7 +1,7 @@
 pkgbase = glass-translate
 	pkgdesc = Vision OS Translate: Offline English–Hindi word dictionary
 	pkgver = 0.1.0
-	pkgrel = 5
+	pkgrel = 6
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -15,5 +15,11 @@ pkgbase = glass-translate
 	depends = qt6-declarative
 	optdepends = speech-dispatcher: Listen spoken output
 	optdepends = espeak-ng: Listen spoken output
+	optdepends = tesseract: Translate-from-image OCR
+	optdepends = tesseract-data-eng: English OCR language data
+	optdepends = tesseract-data-hin: Hindi OCR language data
+	optdepends = tesseract-data-mar: Marathi OCR language data
+	optdepends = xdg-desktop-portal: native file chooser for file dialogs
+	optdepends = xdg-desktop-portal-kde: KDE file-chooser portal backend
 
 pkgname = glass-translate
