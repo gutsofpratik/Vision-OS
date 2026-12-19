@@ -653,7 +653,7 @@ Window {
                 Accessible.role: Accessible.Button
                 Accessible.name: "Log in"
                 Accessible.onPressAction: win.submit()
-                scale: submitArea.pressed ? 0.9 : 1
+                scale: submitArea.pressed ? Theme.pressScaleIcon : 1
                 Behavior on scale { enabled: !win.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
@@ -693,7 +693,7 @@ Window {
                Text { id: errText; anchors.centerIn: parent; text: win.error
                       Accessible.role: Accessible.StaticText
                       Accessible.name: text
-                      color: win.light ? "#9a5a00" : "#ffb340"
+                      color: win.light ? Theme.warningOnLight : Theme.warning
                       font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
         Text { visible: win.showHints && win.attempts > 0
                Accessible.role: Accessible.StaticText
@@ -726,7 +726,7 @@ Window {
                     easing.type: Easing.OutQuint } }
                 Row { id: capsRow; anchors.centerIn: parent; spacing: 6
                     SystemIcon { name: "capslock"; width: 14; height: 14
-                        color: win.light ? "#9a5a00" : "#ffb340"
+                        color: win.light ? Theme.warningOnLight : Theme.warning
                         anchors.verticalCenter: parent.verticalCenter
                         visible: System.capsLockKnown && System.capsLock }
                     Text { anchors.verticalCenter: parent.verticalCenter
@@ -738,7 +738,7 @@ Window {
                                    === "inferred from typing"
                                    ? " (from typing)" : "")
                               : "Caps Lock state couldn't be detected"
-                        color: win.light ? "#9a5a00" : "#ffb340"
+                        color: win.light ? Theme.warningOnLight : Theme.warning
                         font.family: Theme.font; font.pixelSize: Theme.callout
                         font.weight: Font.Medium } } } }
         Rectangle { id: prototypeUnlock
@@ -799,7 +799,7 @@ Window {
                 color: win.panelGlass; border.color: win.glassEdge; border.width: 1
                 Rectangle { anchors.left: parent.left; anchors.leftMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 34; height: 34; radius: 10; color: Theme.accent
+                    width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                     SystemIcon { anchors.centerIn: parent; name: "bell"
                         width: 17; height: 17; color: "white" } }
                 Column { anchors.left: parent.left; anchors.leftMargin: 58
@@ -833,7 +833,7 @@ Window {
                 Behavior on width { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.1 } }
-                scale: moreArea.pressed ? 0.96 : 1.0
+                scale: moreArea.pressed ? Theme.pressScale : 1.0
                 Behavior on scale { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
@@ -946,7 +946,7 @@ Window {
                 Keys.onSpacePressed: a11yCircle.activate()
                 Keys.onReturnPressed: a11yCircle.activate()
                 Keys.onEnterPressed: a11yCircle.activate() // keypad
-                scale: a11yBtnArea.pressed ? 0.92 : 1.0
+                scale: a11yBtnArea.pressed ? Theme.pressScaleIcon : 1.0
                 Behavior on scale { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
@@ -977,7 +977,7 @@ Window {
                 Keys.onSpacePressed: powerCircle.activate()
                 Keys.onReturnPressed: powerCircle.activate()
                 Keys.onEnterPressed: powerCircle.activate() // keypad
-                scale: powerBtnArea.pressed ? 0.92 : 1.0
+                scale: powerBtnArea.pressed ? Theme.pressScaleIcon : 1.0
                 Behavior on scale { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
