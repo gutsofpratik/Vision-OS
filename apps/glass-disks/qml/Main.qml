@@ -68,6 +68,51 @@ GlassWindow {
         confirmDialog.open()
     }
 
+    // Keyboard selection walks the volume rows only (headers/disks
+    // are structure, not selectable), wrapping like a sidebar list.
+    function moveSelection(dir) {
+        var vols = Array.from(Disks.mounts)
+        if (vols.length === 0) return
+        var cur = win.selected(), at = -1
+        for (var i = 0; i < vols.length; i++)
+            if (cur && win.keyOf(vols[i]) === win.keyOf(cur)) at = i
+        var next = at < 0 ? 0
+                 : (at + dir + vols.length) % vols.length
+        win.selectedKey = win.keyOf(vols[next])
+    }
+    function openVolumeMenu(vol, x, y) {
+        if (!vol) return
+        win.selectedKey = win.keyOf(vol)
+        volumeMenu.device = vol.device
+        volumeMenu.model = [
+            { label: qsTr("Open in Files"), id: "reveal",
+              enabled: vol.mounted,
+              why: vol.mounted ? undefined : qsTr("Not mounted") },
+            { label: vol.mounted ? qsTr("Unmount") : qsTr("Mount"),
+              id: vol.mounted ? "unmount" : "mount",
+              enabled: !Disks.busy
+                       && (vol.mounted ? vol.canUnmount : true),
+              why: vol.mounted && !vol.canUnmount
+                   ? qsTr("System volume") : undefined },
+            { label: qsTr("Eject"), id: "eject",
+              enabled: !Disks.busy && vol.removable
+                       && (!vol.mounted || vol.canUnmount),
+              why: !vol.removable ? qsTr("Not removable") : undefined },
+            { label: qsTr("First Aid"), id: "smart",
+              enabled: !Disks.busy },
+            { separator: true },
+            { label: qsTr("Copy Mount Point"), id: "copyMount",
+              enabled: vol.mounted && vol.mountPoint.length > 0,
+              why: vol.mounted ? undefined : qsTr("Not mounted") },
+            { label: qsTr("Copy Device"), id: "copyDevice" },
+            { label: qsTr("Copy Volume UUID"), id: "copyUuid",
+              enabled: vol.uuid.length > 0,
+              why: vol.uuid.length > 0 ? undefined
+                                       : qsTr("Not reported") },
+            { label: qsTr("Copy Volume Info"), id: "copyInfo" } ]
+        volumeMenu.openAt(x, y)
+    }
+
     component ToolAction: Item {
         id: ta
         property string icon: "info"
@@ -296,8 +341,31 @@ GlassWindow {
                         MouseArea { id: sideArea; anchors.fill: parent
                                     hoverEnabled: true
                                     enabled: srow.modelData.kind === "volume"
-                                    onClicked: win.selectedKey
-                                               = win.keyOf(srow.modelData.vol) } } } }
+                                    acceptedButtons: Qt.LeftButton
+                                                     | Qt.RightButton
+                                    onClicked: function(mouse) {
+                                        if (mouse.button === Qt.RightButton) {
+                                            var pt = sideArea.mapToItem(
+                                                null, mouse.x, mouse.y)
+                                            win.openVolumeMenu(
+                                                srow.modelData.vol,
+                                                pt.x, pt.y)
+                                        } else win.selectedKey
+                                            = win.keyOf(srow.modelData.vol)
+                                    } }
+                        Accessible.role: srow.modelData.kind === "volume"
+                                         ? Accessible.ListItem
+                                         : Accessible.NoRole
+                        Accessible.name: srow.modelData.kind === "volume"
+                            ? srow.modelData.vol.name + ", "
+                              + (srow.modelData.vol.mounted
+                                 ? srow.modelData.vol.mountPoint
+                                 : qsTr("not mounted"))
+                            : ""
+                        Accessible.selected: srow.modelData.kind === "volume"
+                            && win.selected() !== null
+                            && win.keyOf(srow.modelData.vol)
+                               === win.keyOf(win.selected()) } } }
         }
 
         // ---- Detail ----
@@ -562,6 +630,35 @@ GlassWindow {
                            cursorShape: Qt.PointingHandCursor
                            onClicked: Disks.cancelAction() } } }
 
+    Shortcut { sequence: "Down"; onActivated: win.moveSelection(1) }
+    Shortcut { sequence: "Up"; onActivated: win.moveSelection(-1) }
+    Shortcut { sequence: "Ctrl+R"; onActivated: Disks.refresh() }
+    Shortcut { sequence: "Ctrl+I"
+               onActivated: win.infoVisible = !win.infoVisible }
+    Shortcut { sequence: "Return"
+               enabled: win.selected() !== null && win.selected().mounted
+               onActivated: Disks.revealVolume(win.selected().device) }
+    GlassContextMenu { id: volumeMenu
+        property string device: ""
+        onTriggered: (index, id) => {
+            var vol = null, vols = Array.from(Disks.mounts)
+            for (var i = 0; i < vols.length; i++)
+                if (vols[i].device === volumeMenu.device) vol = vols[i]
+            if (!vol) return
+            if (id === "reveal") Disks.revealVolume(vol.device)
+            else if (id === "mount") Disks.mountVolume(vol.device)
+            else if (id === "unmount") Disks.unmountVolume(vol.device)
+            else if (id === "eject") Disks.ejectVolume(vol.device)
+            else if (id === "smart") Disks.checkSmart(vol.device)
+            else if (id === "copyMount")
+                Disks.copyText(vol.mountPoint, qsTr("mount point"))
+            else if (id === "copyDevice")
+                Disks.copyText(vol.device, qsTr("device"))
+            else if (id === "copyUuid")
+                Disks.copyText(vol.uuid, qsTr("volume UUID"))
+            else if (id === "copyInfo")
+                Disks.copyText(Disks.volumeInfoText(vol.device),
+                               qsTr("volume info")) } }
     GlassDialog { id: confirmDialog; destructive: true; glyph: "!"
                   confirmLabel: win.pendingAction.length > 0
                                 ? win.pendingAction : qsTr("Continue")
