@@ -58,9 +58,13 @@ Item {
     MouseArea { anchors.fill: parent; enabled: root._shown
                 onClicked: root.close() }
 
-    Rectangle { x: panel.x; y: panel.y + 5; width: panel.width
+    Loader { // shadow, built only while the popover is on screen
+        anchors.fill: parent
+        active: root.visible
+        sourceComponent: Rectangle { x: panel.x; y: panel.y + 5; width: panel.width
                 height: panel.height; radius: Theme.radiusPopover
                 color: Theme.shadowSoft; opacity: panel.opacity }
+    }
     Rectangle {
         id: panel
         width: Math.min(root.panelWidth, Math.max(160, root.width - 12))
@@ -86,12 +90,17 @@ Item {
     // Arrow: rotated square sharing the panel material; the half inside
     // the panel is hidden by drawing order (panel border line crosses it,
     // which reads as the hairline continuing around the arrow).
-    Rectangle {
+    Loader { // arrow, built only while the popover is on screen
         id: arrow
-        width: 14; height: 14; rotation: 45; radius: 2
-        color: root.panelColor
-        border.color: Theme.hairline; border.width: 1
-        opacity: panel.opacity
+        width: 14; height: 14
+        active: root.visible
+        sourceComponent: Rectangle {
+            anchors.fill: parent
+            rotation: 45; radius: 2
+            color: root.panelColor
+            border.color: Theme.hairline; border.width: 1
+            opacity: panel.opacity
+        }
         z: -1
     }
 }

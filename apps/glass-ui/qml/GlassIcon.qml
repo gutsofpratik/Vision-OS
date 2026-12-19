@@ -67,12 +67,17 @@ Item {
     readonly property bool _white:
         color.r > 0.99 && color.g > 0.99 && color.b > 0.99
         && color.a > 0.99
-    MultiEffect {
+    // Shader item exists only when tinting is actually needed:
+    // white glyphs and unknown names carry no MultiEffect at all
+    // (every icon in every list used to instantiate one).
+    Loader {
         anchors.fill: parent
-        source: glyph
-        visible: root.known && !root._white
-        colorization: 1.0
-        colorizationColor: root.color
+        active: root.known && !root._white
+        sourceComponent: MultiEffect {
+            source: glyph
+            colorization: 1.0
+            colorizationColor: root.color
+        }
     }
     // Loud dev fallback: unknown names must never silently render as
     // a quiet ring/letter again (audit §2). Magenta ? = fix the name.

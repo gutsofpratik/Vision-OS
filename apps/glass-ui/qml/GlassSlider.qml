@@ -53,11 +53,14 @@ Item {
         reduceMotion: slider.reduceMotion
         onValueChanged: thumb.scale = value
     }
+    // Bubble opacity as a plain property: the bubble item itself is
+    // Loader-built only while it is (fading) visible.
+    property real _bubbleOpacity: 0
     property GlassSpring _bubbleO: GlassSpring {
         response: 0.10
         epsilon: 0.002
         reduceMotion: false
-        onValueChanged: bubble.opacity = value
+        onValueChanged: slider._bubbleOpacity = value
     }
 
     function _frac(v) {
@@ -112,6 +115,7 @@ Item {
         slider._display = slider.value
         slider._thumbScale.jumpTo(1)
         slider._bubbleO.jumpTo(0)
+        slider._bubbleOpacity = 0
     }
 
     // Track + fill (fill ends at thumb centre, radius-capped).
@@ -162,37 +166,40 @@ Item {
     }
     // Value bubble: fades 100 ms in / 140 ms out, text is exact
     // every frame (never waits for the spring).
-    Rectangle {
-        id: bubble
-        visible: slider.showBubble && opacity > 0.01
-        opacity: 0
-        width: bubbleText.implicitWidth + 16
-        height: 22
-        radius: 11
-        color: Theme.glassStrong
-        border.width: 1
-        border.color: Theme.hairline
+    Loader { // value bubble, built only while (fading) visible
+        active: slider.showBubble && slider._bubbleOpacity > 0.01
+        y: -28
         x: Math.max(0, Math.min(slider.width - width,
                                 slider._thumbX(slider._display) - width / 2))
-        y: -28
-        Text {
-            id: bubbleText
-            anchors.centerIn: parent
-            text: bubble.visible ? slider._format(slider.value) : ""
-            color: Theme.text
-            font.family: Theme.font
-            font.pixelSize: Theme.subhead
-            font.weight: Font.DemiBold
+        sourceComponent: Rectangle {
+            opacity: slider._bubbleOpacity
+            width: bubbleText.implicitWidth + 16
+            height: 22
+            radius: 11
+            color: Theme.glassStrong
+            border.width: 1
+            border.color: Theme.hairline
+            Text {
+                id: bubbleText
+                anchors.centerIn: parent
+                text: slider._format(slider.value)
+                color: Theme.text
+                font.family: Theme.font
+                font.pixelSize: Theme.subhead
+                font.weight: Font.DemiBold
+            }
         }
     }
-    Rectangle {
+    Loader { // focus ring, built only while focused
         anchors.fill: parent
         anchors.margins: -3
-        radius: 17
-        color: "transparent"
-        border.width: 2
-        border.color: Theme.accent
-        visible: slider.activeFocus && slider.enabled
+        active: slider.activeFocus && slider.enabled
+        sourceComponent: Rectangle {
+            radius: 17
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.accent
+        }
     }
 
     MouseArea {
@@ -280,7 +287,7 @@ Item {
     // QA hook: show bubble without a pointer (screenshots).
     function showBubbleForTest() {
         slider._bubbleO.jumpTo(1)
-        bubble.opacity = 1
+        slider._bubbleOpacity = 1
     }
 
 }

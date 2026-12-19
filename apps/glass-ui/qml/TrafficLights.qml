@@ -104,15 +104,18 @@ Row {
             Keys.onSpacePressed: if (dot.dotEnabled) root.activate(dot.index)
             Keys.onReturnPressed: if (dot.dotEnabled) root.activate(dot.index)
             Keys.onEnterPressed: if (dot.dotEnabled) root.activate(dot.index)
-            Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 9
+            Loader { anchors.fill: parent; anchors.margins: -3
+                        active: dot.activeFocus && dot.dotEnabled
+                        sourceComponent: Rectangle { radius: 9
                         color: "transparent"; border.width: 2
-                        border.color: Theme.accent
-                        visible: dot.activeFocus && dot.dotEnabled }
-            Text { anchors.centerIn: parent; text: dot.modelData.g
-                   visible: (root.clusterHover || dot.activeFocus)
+                        border.color: Theme.accent } }
+            // Glyph text built only on cluster hover / focus.
+            Loader { anchors.centerIn: parent
+                   active: (root.clusterHover || dot.activeFocus)
                             && root.windowActive && dot.dotEnabled
+                   sourceComponent: Text { text: dot.modelData.g
                    color: Qt.rgba(0, 0, 0, 0.55)
-                   font.family: Theme.font; font.pixelSize: 9; font.bold: true }
+                   font.family: Theme.font; font.pixelSize: 9; font.bold: true } }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 enabled: dot.dotEnabled
                 property bool menuOpened: false
@@ -157,18 +160,20 @@ Row {
             root.fullScreenClicked(); if (root.win) root.win.toggleFullScreen() }
         Keys.onEnterPressed: if (root.fullScreenEnabled) {
             root.fullScreenClicked(); if (root.win) root.win.toggleFullScreen() }
-        Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 9
+        Loader { anchors.fill: parent; anchors.margins: -3
+                    active: fsDot.activeFocus && root.fullScreenEnabled
+                    sourceComponent: Rectangle { radius: 9
                     color: "transparent"; border.width: 2
-                    border.color: Theme.accent
-                    visible: fsDot.activeFocus && root.fullScreenEnabled }
-        Canvas {
-            id: fsGlyph
-            property bool _painted: false
+                    border.color: Theme.accent } }
+        // Expand glyph Canvas (own FBO) built only on hover/focus.
+        Loader {
             anchors.centerIn: parent; width: 8; height: 8
-            onVisibleChanged: if (visible && !_painted) requestPaint()
-            visible: (root.clusterHover || fsDot.activeFocus)
+            active: (root.clusterHover || fsDot.activeFocus)
                      && root.windowActive
                      && root.fullScreenEnabled
+            sourceComponent: Canvas {
+            anchors.fill: parent
+            Component.onCompleted: requestPaint()
             onPaint: {
                 const ctx = getContext("2d")
                 ctx.strokeStyle = "white"; ctx.lineWidth = 1.4
@@ -180,7 +185,7 @@ Row {
                 ctx.moveTo(b, b - l); ctx.lineTo(b, b); ctx.lineTo(b - l, b)
                 ctx.moveTo(a + l, b); ctx.lineTo(a, b); ctx.lineTo(a, b - l)
                 ctx.stroke()
-                fsGlyph._painted = true
+            }
             }
         }
         MouseArea { id: fsArea; anchors.fill: parent; hoverEnabled: true

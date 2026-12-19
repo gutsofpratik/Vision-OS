@@ -2,6 +2,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 // GlassChevron: canonical control (formerly Team8Chevron, polish8).
 // No-bounce spring, interruptible, RM0/RM1, keyboard+focus.
+// Glyph is the shared Phosphor caret (GlassIcon, cached SVG) rotated
+// by the spring -- was a per-instance Canvas with its own FBO, so a
+// list of disclosure rows paid a framebuffer + repaint per chevron.
 Item {
     id: chev
     property bool expanded: false
@@ -15,48 +18,17 @@ Item {
         reduceMotion: chev.reduceMotion
         onValueChanged: glyph.rotation = value
     }
-    onColorChanged: glyph._repaint()
     onExpandedChanged: chev._rot.setTarget(chev.expanded ? 90 : 0)
     Component.onCompleted: {
         chev._rot.jumpTo(chev.expanded ? 90 : 0)
         glyph.rotation = chev.expanded ? 90 : 0
     }
-    Canvas {
+    GlassIcon {
         id: glyph
         anchors.fill: parent
-        antialiasing: true
+        name: "chevron-right"
+        color: chev.color
         transformOrigin: Item.Center
-        onPaint: {
-            _paintedSig = chev.color + "|" + width + "x" + height
-            var ctx = getContext("2d")
-            ctx.reset()
-            ctx.strokeStyle = chev.color
-            ctx.lineWidth = 1.8
-            ctx.lineCap = "round"
-            ctx.lineJoin = "round"
-            ctx.beginPath()
-            ctx.moveTo(width * 0.38, height * 0.24)
-            ctx.lineTo(width * 0.64, height * 0.5)
-            ctx.lineTo(width * 0.38, height * 0.76)
-            ctx.stroke()
-        }
-        renderStrategy: Canvas.Cooperative
-        renderTarget: Canvas.FramebufferObject
-        property bool _queued: false
-        property string _paintedSig: ""
-        function _repaint() {
-            if (_paintedSig !== ""
-                    && _paintedSig === chev.color + "|" + width + "x" + height)
-                return
-            if (_queued || !visible || width <= 0 || height <= 0) return
-            _queued = true
-            Qt.callLater(function() { _queued = false
-                if (visible && width > 0 && height > 0) requestPaint() })
-        }
-        onWidthChanged: _repaint()
-        onHeightChanged: _repaint()
-        onVisibleChanged: _repaint()
     }
     function stepForTest(dtMs) { chev._rot.stepForTest(dtMs) }
-
 }

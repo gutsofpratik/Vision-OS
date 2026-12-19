@@ -18,8 +18,10 @@ Column {
            elide: Text.ElideRight
            text: root.title; color: Theme.text; font.family: Theme.font
            font.pixelSize: root.size; font.weight: Font.DemiBold }
-    Text { width: root.width > 0 ? root.width : implicitWidth
+    Loader { active: root.subtitle.length > 0
+           visible: active
+           sourceComponent: Text { width: root.width > 0 ? root.width : implicitWidth
            elide: Text.ElideRight
-           visible: root.subtitle.length > 0; text: root.subtitle
-           color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout }
+           text: root.subtitle
+           color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout } }
 }

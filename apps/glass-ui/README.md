@@ -38,3 +38,13 @@ Known gaps: shell still carries its own `shell/qml/Theme.qml` copy —
 migrate shell to `import GlassUI` after first compile, then delete the
 duplicate. No live cross-process theme propagation yet (D-Bus TODO in
 `glasspreferences.h`). Icon runtime (original icon set) not packaged yet.
+
+Optimization (Dec 19, 2026): hidden surfaces are Loader-built on
+demand and destroyed after use — GlassDialog's whole backdrop/panel/
+button tree (first open), GlassWindow fullscreen edge-reveal strips
+and the eight resize MouseAreas (only while resizing is possible),
+GlassSlider value bubble, sheet/popover/menu shadows, and per-control
+focus rings, badges, placeholders, detail/subtitle lines and specular
+strips. GlassIcon's MultiEffect shader exists only when tinting is
+needed (white/unknown icons carry none); GlassChevron uses the shared
+cached SVG caret instead of a per-instance Canvas FBO.

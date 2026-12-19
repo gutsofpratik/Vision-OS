@@ -386,18 +386,25 @@ Window {
         } }
 
     // --- Fullscreen edge reveal -----------------------------------------
-    MouseArea { anchors.top: parent.top; anchors.left: parent.left
-                anchors.right: parent.right; height: 2; z: 9990
-                hoverEnabled: true; enabled: win.isFullScreen
-                onEntered: { win.edgeRevealRequested("top")
-                             hint.show(qsTr("Menu bar — Esc or F11 exits full screen")) }
-                onExited: { win.edgeRevealEnded("top"); hint.hide() } }
-    MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
-                anchors.right: parent.right; height: 2; z: 9990
-                hoverEnabled: true; enabled: win.isFullScreen
-                onEntered: { win.edgeRevealRequested("bottom")
-                             hint.show(qsTr("Dock — Esc or F11 exits full screen")) }
-                onExited: { win.edgeRevealEnded("bottom"); hint.hide() } }
+    // Edge-reveal strips exist only in fullscreen (their only use).
+    Loader {
+        anchors.fill: parent; z: 9990
+        active: win.isFullScreen
+        sourceComponent: Item {
+            MouseArea { anchors.top: parent.top; anchors.left: parent.left
+                        anchors.right: parent.right; height: 2
+                        hoverEnabled: true
+                        onEntered: { win.edgeRevealRequested("top")
+                                     hint.show(qsTr("Menu bar — Esc or F11 exits full screen")) }
+                        onExited: { win.edgeRevealEnded("top"); hint.hide() } }
+            MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
+                        anchors.right: parent.right; height: 2
+                        hoverEnabled: true
+                        onEntered: { win.edgeRevealRequested("bottom")
+                                     hint.show(qsTr("Dock — Esc or F11 exits full screen")) }
+                        onExited: { win.edgeRevealEnded("bottom"); hint.hide() } }
+        }
+    }
     // Hint pill built only in fullscreen (its only use): normal
     // windows carry no pill/Text/Timer at all.
     Loader {
@@ -497,36 +504,44 @@ Window {
     }
 
     // --- Resize edges ---------------------------------------------------
-    MouseArea { anchors.left: parent.left; anchors.top: parent.top
-        anchors.bottom: parent.bottom; width: 6; z: 9990
-        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeHorCursor
-        onPressed: win.startSystemResize(Qt.LeftEdge) }
-    MouseArea { anchors.right: parent.right; anchors.top: parent.top
-        anchors.bottom: parent.bottom; width: 6; z: 9990
-        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeHorCursor
-        onPressed: win.startSystemResize(Qt.RightEdge) }
-    MouseArea { anchors.top: parent.top; anchors.left: parent.left
-        anchors.right: parent.right; height: 6; z: 9990
-        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeVerCursor
-        onPressed: win.startSystemResize(Qt.TopEdge) }
-    MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
-        anchors.right: parent.right; height: 6; z: 9990
-        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeVerCursor
-        onPressed: win.startSystemResize(Qt.BottomEdge) }
-    MouseArea { anchors.top: parent.top; anchors.left: parent.left
-        width: 14; height: 14; z: 9991
-        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeFDiagCursor
-        onPressed: win.startSystemResize(Qt.TopEdge | Qt.LeftEdge) }
-    MouseArea { anchors.top: parent.top; anchors.right: parent.right
-        width: 14; height: 14; z: 9991
-        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeBDiagCursor
-        onPressed: win.startSystemResize(Qt.TopEdge | Qt.RightEdge) }
-    MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
-        width: 14; height: 14; z: 9991
-        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeBDiagCursor
-        onPressed: win.startSystemResize(Qt.BottomEdge | Qt.LeftEdge) }
-    MouseArea { anchors.bottom: parent.bottom; anchors.right: parent.right
-        width: 14; height: 14; z: 9991
-        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeFDiagCursor
-        onPressed: win.startSystemResize(Qt.BottomEdge | Qt.RightEdge) }
+    // Eight MouseAreas built only while resizing is possible;
+    // maximised/fullscreen/fixed-size windows carry none of them.
+    Loader {
+        anchors.fill: parent; z: 9990
+        active: win.chromeActive && win.resizable
+        sourceComponent: Item {
+        MouseArea { anchors.left: parent.left; anchors.top: parent.top
+            anchors.bottom: parent.bottom; width: 6; z: 9990
+            cursorShape: Qt.SizeHorCursor
+            onPressed: win.startSystemResize(Qt.LeftEdge) }
+        MouseArea { anchors.right: parent.right; anchors.top: parent.top
+            anchors.bottom: parent.bottom; width: 6; z: 9990
+            cursorShape: Qt.SizeHorCursor
+            onPressed: win.startSystemResize(Qt.RightEdge) }
+        MouseArea { anchors.top: parent.top; anchors.left: parent.left
+            anchors.right: parent.right; height: 6; z: 9990
+            cursorShape: Qt.SizeVerCursor
+            onPressed: win.startSystemResize(Qt.TopEdge) }
+        MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
+            anchors.right: parent.right; height: 6; z: 9990
+            cursorShape: Qt.SizeVerCursor
+            onPressed: win.startSystemResize(Qt.BottomEdge) }
+        MouseArea { anchors.top: parent.top; anchors.left: parent.left
+            width: 14; height: 14; z: 9991
+            cursorShape: Qt.SizeFDiagCursor
+            onPressed: win.startSystemResize(Qt.TopEdge | Qt.LeftEdge) }
+        MouseArea { anchors.top: parent.top; anchors.right: parent.right
+            width: 14; height: 14; z: 9991
+            cursorShape: Qt.SizeBDiagCursor
+            onPressed: win.startSystemResize(Qt.TopEdge | Qt.RightEdge) }
+        MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
+            width: 14; height: 14; z: 9991
+            cursorShape: Qt.SizeBDiagCursor
+            onPressed: win.startSystemResize(Qt.BottomEdge | Qt.LeftEdge) }
+        MouseArea { anchors.bottom: parent.bottom; anchors.right: parent.right
+            width: 14; height: 14; z: 9991
+            cursorShape: Qt.SizeFDiagCursor
+            onPressed: win.startSystemResize(Qt.BottomEdge | Qt.RightEdge) }
+        }
+    }
 }

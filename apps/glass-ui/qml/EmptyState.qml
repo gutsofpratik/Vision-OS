@@ -6,17 +6,22 @@ Column {
     spacing: 8; width: 340
     Rectangle { anchors.horizontalCenter: parent.horizontalCenter
         width: 64; height: 64; radius: 32; color: Theme.grouped
-GlassIcon { visible: root.glyph.length === 0; anchors.centerIn: parent
+Loader { active: root.glyph.length === 0; anchors.centerIn: parent
+            sourceComponent: GlassIcon {
             name: root.icon.length > 0 ? root.icon : "info"; weight: "regular"
-            width: 28; height: 28; color: Theme.muted }
-        Text { visible: root.glyph.length > 0; anchors.centerIn: parent
-            text: root.glyph; color: Theme.muted; font.pixelSize: Theme.largeTitle } }
+            width: 28; height: 28; color: Theme.muted } }
+        Loader { active: root.glyph.length > 0; anchors.centerIn: parent
+            sourceComponent: Text {
+            text: root.glyph; color: Theme.muted; font.pixelSize: Theme.largeTitle } } }
     Text { width: parent.width; elide: Text.ElideRight
            horizontalAlignment: Text.AlignHCenter; text: root.title
            color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
            font.weight: Font.DemiBold }
-    Text { visible: root.detail.length > 0
-           anchors.horizontalCenter: parent.horizontalCenter; text: root.detail
+    Loader { active: root.detail.length > 0
+           visible: active
+           anchors.horizontalCenter: parent.horizontalCenter
+           width: parent.width
+           sourceComponent: Text { text: root.detail
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout
-           wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; width: parent.width }
+           wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter; width: parent.width } }
 }

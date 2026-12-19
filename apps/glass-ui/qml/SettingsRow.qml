@@ -39,8 +39,12 @@ Item {
              anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
              anchors.verticalCenter: parent.verticalCenter; spacing: 1
         Text { text: root.label; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize; elide: Text.ElideRight; width: parent.width }
-        Text { visible: root.detail.length > 0; text: root.detail; color: Theme.muted
-               font.family: Theme.font; font.pixelSize: Theme.subhead; elide: Text.ElideRight; width: parent.width } }
+        Loader { // detail line built only when present (most rows have none)
+            active: root.detail.length > 0
+            visible: active
+            width: parent.width
+            sourceComponent: Text { text: root.detail; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.subhead; elide: Text.ElideRight; width: parent.width } } }
     Row { id: controlSlot; anchors.right: parent.right; anchors.rightMargin: Theme.rowInset
           anchors.verticalCenter: parent.verticalCenter; spacing: 8 }
     Rectangle { visible: !root.last; anchors.bottom: parent.bottom; anchors.left: parent.left

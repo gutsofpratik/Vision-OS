@@ -138,12 +138,18 @@ Item {
 
     // Soft shadow: two offset translucent rounded rects under the panel
     // (compositor shadow is KWin's job for windows; menus draw their own).
-    Rectangle { visible: root.visible; x: panel.x; y: panel.y + 5; width: panel.width
-                height: panel.height; radius: Theme.radiusMenu
-                color: Theme.shadowSoft; opacity: panel.opacity }
-    Rectangle { visible: root.visible; x: panel.x; y: panel.y + 2; width: panel.width
-                height: panel.height; radius: Theme.radiusMenu
-                color: Theme.shadowSoft; opacity: panel.opacity * 0.7 }
+    Loader { // shadow pair, built only while the menu is on screen
+        anchors.fill: parent
+        active: root.visible
+        sourceComponent: Item {
+            Rectangle { x: panel.x; y: panel.y + 5; width: panel.width
+                        height: panel.height; radius: Theme.radiusMenu
+                        color: Theme.shadowSoft; opacity: panel.opacity }
+            Rectangle { x: panel.x; y: panel.y + 2; width: panel.width
+                        height: panel.height; radius: Theme.radiusMenu
+                        color: Theme.shadowSoft; opacity: panel.opacity * 0.7 }
+        }
+    }
 
     Rectangle {
         id: panel

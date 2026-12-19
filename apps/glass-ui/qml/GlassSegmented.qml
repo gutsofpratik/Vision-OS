@@ -237,14 +237,16 @@ Rectangle {
             }
         }
     }
-    Rectangle {
+    Loader { // focus ring, built only while focused
         anchors.fill: parent
         anchors.margins: -3
-        radius: Theme.radiusCapsule + 3
-        color: "transparent"
-        border.width: 2
-        border.color: Theme.accent
-        visible: seg.activeFocus && seg.enabled
+        active: seg.activeFocus && seg.enabled
+        sourceComponent: Rectangle {
+            radius: Theme.radiusCapsule + 3
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.accent
+        }
     }
 
     MouseArea {

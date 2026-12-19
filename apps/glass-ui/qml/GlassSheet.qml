@@ -43,15 +43,23 @@ Item {
     focus: root._shown
     Keys.onEscapePressed: { root.close(); root.cancelled() }
 
-    Rectangle { anchors.fill: parent; color: Theme.backdrop
-                opacity: root._shown ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
-                MouseArea { anchors.fill: parent; enabled: root._shown
-                            onClicked: {} } }
-    Rectangle { // shadow under sheet
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: panel.y + 6; width: panel.width; height: panel.height
-        radius: Theme.radiusSheet; color: Theme.shadowSoft; opacity: panel.opacity }
+    // Backdrop + shadow built only while the sheet is on screen;
+    // the panel itself stays (it hosts the caller's content slot).
+    Loader {
+        anchors.fill: parent
+        active: root.visible
+        sourceComponent: Item {
+            Rectangle { anchors.fill: parent; color: Theme.backdrop
+                        opacity: root._shown ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
+                        MouseArea { anchors.fill: parent; enabled: root._shown
+                                    onClicked: {} } }
+            Rectangle { // shadow under sheet
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: panel.y + 6; width: panel.width; height: panel.height
+                radius: Theme.radiusSheet; color: Theme.shadowSoft; opacity: panel.opacity }
+        }
+    }
     Rectangle {
         id: panel
         anchors.horizontalCenter: parent.horizontalCenter

@@ -86,14 +86,17 @@ Rectangle {
         x: 3 + toggle._pos * (toggle.width - 6 - width)
     }
     // Focus ring: instant, outside the track, never animated in.
-    Rectangle {
+    // Loader-built only while focused (Settings lists carry dozens).
+    Loader {
         anchors.fill: parent
         anchors.margins: -3
-        radius: 16
-        color: "transparent"
-        border.width: 2
-        border.color: Theme.accent
-        visible: toggle.activeFocus && toggle.enabled
+        active: toggle.activeFocus && toggle.enabled
+        sourceComponent: Rectangle {
+            radius: 16
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.accent
+        }
     }
 
     function _commit(value) {

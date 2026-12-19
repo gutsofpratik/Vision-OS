@@ -34,18 +34,24 @@ Rectangle {
     Keys.onSpacePressed: if (root.enabled) root.clicked()
     Keys.onReturnPressed: if (root.enabled) root.clicked()
     Keys.onEnterPressed: if (root.enabled) root.clicked()
-    Rectangle { // specular top rim, fades at corners via inset
-        anchors.top: parent.top; anchors.topMargin: 1
-        anchors.left: parent.left; anchors.right: parent.right
-        anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
-        height: 1; radius: 0.5; color: Theme.specular
-        visible: root.enabled && !Theme.reduceTransparency }
-    Rectangle { // bottom rim shade
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 1
-        anchors.left: parent.left; anchors.right: parent.right
-        anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
-        height: 1; radius: 0.5; color: Theme.rimBottom
-        visible: root.enabled && !Theme.reduceTransparency }
+    // Rim pair exists only when it can show (enabled + transparency
+    // on); disabled / Reduce Transparency buttons carry neither rect.
+    Loader {
+        anchors.fill: parent
+        active: root.enabled && !Theme.reduceTransparency
+        sourceComponent: Item {
+            Rectangle { // specular top rim, fades at corners via inset
+                anchors.top: parent.top; anchors.topMargin: 1
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
+                height: 1; radius: 0.5; color: Theme.specular }
+            Rectangle { // bottom rim shade
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
+                height: 1; radius: 0.5; color: Theme.rimBottom }
+        }
+    }
     Text { id: text; anchors.centerIn: parent; text: root.label
            width: Math.max(0, Math.min(implicitWidth, root.width - 16))
            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
