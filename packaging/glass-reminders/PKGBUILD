@@ -2,15 +2,15 @@
 # Build on Arch:  cd packaging/glass-reminders && makepkg -f   (glass-ui first)
 pkgname=glass-reminders
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc="Vision OS Reminders: Reminders with due dates and priorities"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative')
 install=glass-reminders.install
 optdepends=('glass-shell: notification server for daemon alerts')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
 
