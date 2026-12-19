@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Runs as KWin's --exit-with-session client, i.e. AFTER the compositor
+# socket exists. Starting glass-session.target from glass-session (before
+# kwin_wayland exec) raced xdg-autostart units (installer, polkit agent,
+# KDE Connect) against a missing WAYLAND_DISPLAY.
+set -u
+systemctl --user import-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY \
+  XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM 2>/dev/null || true
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY \
+  XAUTHORITY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM \
+  2>/dev/null || true
+systemctl --user daemon-reload 2>/dev/null || true
+systemctl --user start glass-session.target 2>/dev/null || true
+exec glass-shell
