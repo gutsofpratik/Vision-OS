@@ -48,7 +48,11 @@ bool readBool(const QSettings& s, const QString& key, bool fallback) {
 // check is not fooled by format alone.
 QString normaliseAccent(const QString& v) {
     const QColor c(v.trimmed()); // hand-edited conf padding
-    return c.isValid() ? c.name(QColor::HexRgb) : QString();
+    // Fully transparent ("transparent", #00rrggbb) is valid
+    // but HexRgb drops alpha to BLACK, not the blue default:
+    // treat as corrupt so ctor/reload keep a real accent.
+    return c.isValid() && c.alpha() > 0
+        ? c.name(QColor::HexRgb) : QString();
 }
 }
 GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),

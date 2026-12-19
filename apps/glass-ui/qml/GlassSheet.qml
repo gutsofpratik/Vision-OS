@@ -46,7 +46,26 @@ Item {
     function open() {
         if (!root._shown && Window.window)
             root._returnFocus = Window.window.activeFocusItem
-        root._shown = true; root.forceActiveFocus()
+        root._shown = true
+        // Focus first focusable content, not the inert root:
+        // a rename sheet's field needed a click before typing.
+        const first = root._firstFocusable(contentHolder)
+        if (first) first.forceActiveFocus()
+        else root.forceActiveFocus()
+    }
+    function _firstFocusable(item) {
+        if (!item || !item.visible || item.opacity <= 0)
+            return null
+        if (item !== contentHolder && item.activeFocusOnTab
+                && item.enabled !== false
+                && item.width > 0 && item.height > 0)
+            return item
+        const kids = item.children
+        for (let i = 0; i < kids.length; ++i) {
+            const hit = root._firstFocusable(kids[i])
+            if (hit) return hit
+        }
+        return null
     }
     function close() {
         if (!root._shown)

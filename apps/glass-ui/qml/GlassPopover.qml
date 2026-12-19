@@ -63,15 +63,44 @@ Item {
                                     Math.max(panel.x + 4,
                                              panel.x + pw - 18)))
         arrow.y = root.arrowAbove ? panel.y - 6 : panel.y + ph - 8
+        if (!root._shown)
+            root._returnFocus = anchor
         root._shown = true
-        root.forceActiveFocus()
+        // Focus first focusable content (a field/button in
+        // the popover), not the inert root: typing went
+        // nowhere until the user clicked inside.
+        const first = root._firstFocusable(contentHolder)
+        if (first) first.forceActiveFocus()
+        else root.forceActiveFocus()
+    }
+    property var _returnFocus: null
+    function _firstFocusable(item) {
+        if (!item || !item.visible || item.opacity <= 0)
+            return null
+        if (item !== contentHolder && item.activeFocusOnTab
+                && item.enabled !== false
+                && item.width > 0 && item.height > 0)
+            return item
+        const kids = item.children
+        for (let i = 0; i < kids.length; ++i) {
+            const hit = root._firstFocusable(kids[i])
+            if (hit) return hit
+        }
+        return null
     }
     function close() {
         // Cancel a pending deferred open too: close() during the
         // layout retry used to be undone a frame later.
         root._deferAnchor = null
         root._deferTries = 0
-        if (root._shown) { root._shown = false; root.dismissed() }
+        if (root._shown) {
+            root._shown = false; root.dismissed()
+            // Return focus to the anchor (Dialog/Sheet
+            // grammar); closing stranded it on the root.
+            const t = root._returnFocus; root._returnFocus = null
+            if (t && t.visible && t.enabled !== false)
+                t.forceActiveFocus()
+        }
     }
 
     property int _deferTries: 0

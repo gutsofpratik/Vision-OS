@@ -23,7 +23,7 @@ Rectangle {
     // the old blanket opacity 0.45 washed the accent track and
     // white knob toward the body in both appearances.
     color: !toggle.enabled ? Theme.disabledFill
-         : toggle.on ? Theme.accent : Theme.off
+         : toggle.on ? Theme.accentFill : Theme.off
     border.width: 1
     border.color: Theme.hairline
     activeFocusOnTab: toggle.enabled

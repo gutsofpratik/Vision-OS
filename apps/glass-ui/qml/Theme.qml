@@ -43,6 +43,10 @@ QtObject {
     // accentText/selection/luminance all read this, not raw.
     readonly property color _accent: accent.a <= 0 ? "#0a84ff"
         : Qt.rgba(accent.r, accent.g, accent.b, 1)
+    // Public fill form: button/toggle/slider/menu/disc fills
+    // read raw `accent` and washed out on a translucent direct
+    // write even after _accent opaque-ified text/selection.
+    readonly property color accentFill: _accent
     readonly property real _accentLum: _lum(_accent)
     readonly property color accentText: {
         // Nominal solid body, NOT windowBody: windowBody alpha
