@@ -90,7 +90,50 @@ Rectangle {
         : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
     implicitHeight: content.implicitHeight + 24
-    MouseArea { anchors.fill: parent; onClicked: root.cardClicked() }
+    // Dwell control (Theme, live): the pills dwell, the card body
+    // did not. Resting 1.2 s runs the same cardClicked() as
+    // click/Space/Accessible press (default action, or centre
+    // for a banner without one). Moving >8px restarts, leaving
+    // cancels, once per entry. Guards: never while locked, and
+    // a centre card never fires after the centre closed (hiding
+    // may not deliver onExited); an expired banner's delegate is
+    // destroyed, which stops its animation with it.
+    property real dwellProgress: 0
+    property bool dwellDone: false
+    property real dwellX: 0
+    property real dwellY: 0
+    NumberAnimation { id: cardDwellAnim; target: root
+        property: "dwellProgress"; from: 0; to: 1; duration: 1200
+        onFinished: { root.dwellDone = true
+            if (Theme.dwellControl && !ShellState.locked
+                    && (root.bannerMode
+                        || ShellState.notificationsOpen))
+                root.cardClicked() } }
+    function dwellStart(x, y) {
+        root.dwellX = x; root.dwellY = y
+        if (Theme.dwellControl && !root.dwellDone)
+            cardDwellAnim.restart()
+    }
+    function dwellCancel() {
+        cardDwellAnim.stop(); root.dwellProgress = 0
+        root.dwellDone = false
+    }
+    // Dwell pause filling along the card foot (white on the
+    // Classic caption plate, like the focus ring).
+    Rectangle { height: 2; radius: 1; z: 1
+        color: root.captionClassic ? "#ffffff" : Theme.accent
+        anchors.left: parent.left; anchors.leftMargin: 14
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 5
+        width: (parent.width - 28) * root.dwellProgress
+        visible: root.dwellProgress > 0 && !root.dwellDone }
+    MouseArea { anchors.fill: parent; hoverEnabled: true
+                onEntered: root.dwellStart(mouseX, mouseY)
+                onExited: root.dwellCancel()
+                onPositionChanged: mouse => {
+                    if (Math.abs(mouse.x - root.dwellX) > 8
+                            || Math.abs(mouse.y - root.dwellY) > 8)
+                        root.dwellStart(mouse.x, mouse.y) }
+                onClicked: root.cardClicked() }
     Row { id: content; anchors.left: parent.left; anchors.right: parent.right
           anchors.top: parent.top; anchors.margins: 12; spacing: 10
         Rectangle { width: 36; height: 36; radius: 10; color: Theme.off
