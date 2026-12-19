@@ -2031,7 +2031,7 @@ GlassWindow {
                                                 Qt.color(win.colorFor(adPill.modelData.color)).r,
                                                 Qt.color(win.colorFor(adPill.modelData.color)).g,
                                                 Qt.color(win.colorFor(adPill.modelData.color)).b,
-                                                Theme.dark ? 0.82 : 0.88)
+                                                Theme.dark ? 0.38 : 0.16)
                                             Text { anchors.fill: parent; anchors.leftMargin: 7
                                                    verticalAlignment: Text.AlignVCenter
                                                    text: (adPill.modelData.isMultiDay
@@ -2045,7 +2045,7 @@ GlassWindow {
                                                             && adPill.modelData.isSpanEnd
                                                             && adPill.modelData.endTime
                                                           ? " –" + win.compactTime(adPill.modelData.endTime) : "")
-                                                   color: "white"; font.family: Theme.font
+                                                   color: Theme.text; font.family: Theme.font
                                                    font.pixelSize: Theme.subhead; elide: Text.ElideRight }
                                             MouseArea { id: adArea; anchors.fill: parent
                                                 hoverEnabled: true
@@ -2177,11 +2177,15 @@ GlassWindow {
                                              - blk.modelData.start) / 60 * timeline.hourH - 2)
                                     radius: 7
                                     readonly property bool isReminder: blk.modelData.ev.notes.indexOf("[Reminder]") === 0
+                                    // Mac event grammar: pale tint
+                                    // fill + solid colour bar, ink
+                                    // text (was 0.86-alpha neon slab
+                                    // with white text).
                                     color: blk.isReminder ? Qt.rgba(0.55,0.55,0.58,0.35) : Qt.rgba(
                                         Qt.color(win.colorFor(blk.modelData.ev.color)).r,
                                         Qt.color(win.colorFor(blk.modelData.ev.color)).g,
                                         Qt.color(win.colorFor(blk.modelData.ev.color)).b,
-                                        Theme.dark ? 0.80 : 0.86)
+                                        Theme.dark ? 0.38 : 0.16)
                                     objectName: "eventFocus"
                                     activeFocusOnTab: win.selected
                                         === timeline.dates[blk.modelData.col]
@@ -2213,26 +2217,32 @@ GlassWindow {
                                     Accessible.onPressAction:
                                         win.openEdit(blk.modelData.ev)
                                     border.color: blk.activeFocus
-                                        ? Theme.focusRing
-                                        : blk.isReminder ? "#8e8e93"
-                                          : win.colorFor(blk.modelData.ev.color)
-                                    border.width: blk.activeFocus
-                                                  || blkArea.containsMouse ? 2 : 1
+                                        ? Theme.focusRing : "transparent"
+                                    border.width: blk.activeFocus ? 2 : 0
+                                    Rectangle { visible: !blk.isReminder
+                                        width: 3; radius: 1.5
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 3
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        anchors.topMargin: 4
+                                        anchors.bottomMargin: 4
+                                        color: win.colorFor(blk.modelData.ev.color) }
                                     Rectangle { visible: blk.isReminder; width: 13; height: 13; radius: 6.5
                                         x: 7; y: 7; color: "transparent"
                                         border.color: Theme.muted; border.width: 1.5 }
                                     Column { anchors.fill: parent; anchors.margins: 6
-                                             anchors.leftMargin: blk.isReminder ? 26 : 6
+                                             anchors.leftMargin: blk.isReminder ? 26 : 12
                                              anchors.topMargin: blk.height < 36 ? 0 : 6
                                              spacing: 1; clip: true
                                         Text { text: blk.modelData.ev.title
-                                               color: "white"; font.family: Theme.font
+                                               color: Theme.text; font.family: Theme.font
                                                font.pixelSize: Theme.callout
                                                font.weight: Font.DemiBold
                                                elide: Text.ElideRight; width: parent.width }
                                         Text { visible: blk.height >= 36
                                                text: win.timeRange(blk.modelData.ev)
-                                               color: Qt.rgba(1,1,1,0.88); font.family: Theme.font
+                                               color: Theme.muted; font.family: Theme.font
                                                font.pixelSize: Theme.subhead; elide: Text.ElideRight
                                                width: parent.width }
                                         Text { visible: blk.height >= 52
@@ -2255,7 +2265,7 @@ GlassWindow {
                                    y: win.minutes(Calendar.nowTime()) / 60 * timeline.hourH
                                    Rectangle { width: parent.width; height: 2
                                                y: -1; color: win.calRed }
-                                   Rectangle { x: -50; y: -9; width: 46; height: 17; radius: 8
+                                   Rectangle { x: -48; y: -9; width: 44; height: 17; radius: 8
                                                color: win.calRed
                                        Text { anchors.centerIn: parent
                                               text: win.fmt12(Calendar.nowTime())

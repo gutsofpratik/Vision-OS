@@ -182,7 +182,11 @@ Item {
         width: Math.max(6, slider._thumbCentre - 10)
         height: 6
         radius: 3
-        color: slider.enabled ? Theme.appAccent : Theme.disabledFill
+        // Neutral ink fill, never accent blue (mac zoom/volume
+        // sliders; blue track read as a focus/selection slab).
+        color: slider.enabled
+               ? (Theme.dark ? Qt.rgba(1,1,1,0.85) : Qt.rgba(0,0,0,0.55))
+               : Theme.disabledFill
     }
     // Detent ticks (positions set imperatively in _syncDetents:
     // delegate bindings to outer ids are the Qt 6.4 unbound-inline

@@ -24,8 +24,11 @@ Rectangle {
     // the grey capsule — no blanket opacity (0.35 put the glyph at
     // ~3.2:1 dark / ~2.2:1 light against the body).
     scale: area.pressed && root.enabled && !Theme.reduceMotion ? Theme.pressScaleIcon : 1
+    // Selected = neutral lighter pill + ink glyph, NEVER accent
+    // blue (mac toolbar grammar, same rule as GlassSegmented;
+    // accent fill read as a blue slab in Files view pill).
     color: !root.enabled ? (root.selected ? Theme.disabledCapsule : "transparent")
-         : root.selected ? Theme.selection
+         : root.selected ? Theme.segmentedPill
          : (area.containsMouse ? Theme.hover : "transparent")
     border.color: root._focused ? Theme.focusRing : "transparent"
     border.width: root._focused ? 2 : 0
@@ -46,11 +49,7 @@ Rectangle {
     GlassIcon { anchors.centerIn: parent; name: root.icon
                 weight: root.selected ? "fill" : "bold"
                 width: Theme.iconGlyph; height: Theme.iconGlyph
-                color: !root.enabled ? Theme.disabledText
-                     // appAccentText (contrast-walked), like sidebar/
-                     // menu/share: selected share/more glyphs follow
-                     // the app accent and stay readable in light.
-                     : root.selected ? Theme.appAccentText : Theme.text }
+                color: !root.enabled ? Theme.disabledText : Theme.text }
     MouseArea { id: area; anchors.fill: parent
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled

@@ -1960,7 +1960,7 @@ GlassWindow {
                                 color: cardArea.pressed
                                        ? Theme.sidebarSelectionHover
                                        : card.isHot
-                                       ? (Theme.dark ? "#a68f2e" : "#e8c33c")
+                                       ? (Theme.dark ? Qt.rgba(1, 0.84, 0.04, 0.26) : "#f3e2a0")
                                        : card.isSel ? Theme.sidebarSelection
                                        : (cardArea.containsMouse ? Theme.hover
                                           : "transparent")
@@ -1990,7 +1990,7 @@ GlassWindow {
                                         Text { text: card.modelData.title.length > 0
                                                      ? card.modelData.title
                                                      : qsTr("Untitled")
-                                               color: card.isHot ? "#1c1c20"
+                                               color: card.isHot && !Theme.dark ? "#1c1c20"
                                                       : Theme.text
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize
@@ -2006,7 +2006,7 @@ GlassWindow {
                                                   ? "   " + qsTr("Locked")
                                                   : card.modelData.preview.length > 0
                                                     ? "   " + card.modelData.preview : "")
-                                           color: card.isHot
+                                           color: card.isHot && !Theme.dark
                                                   ? Qt.rgba(0.11,0.11,0.13,0.72)
                                                   : Theme.muted
                                            font.family: Theme.font

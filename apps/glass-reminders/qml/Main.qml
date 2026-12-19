@@ -765,12 +765,6 @@ GlassWindow {
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
         // No app-title header (mac grammar: the list title below
         // is the title); overdue count only, quiet, when nonzero.
-        Text { anchors.left: parent.left; anchors.leftMargin: Theme.margin
-               anchors.verticalCenter: parent.verticalCenter
-               visible: Reminders.overdueCount > 0
-               text: qsTr("%1 overdue").arg(Reminders.overdueCount)
-               color: win.dangerText; font.family: Theme.font
-               font.pixelSize: Theme.callout; font.weight: Font.DemiBold }
         Row { anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
             GlassTextField { id: searchField; width: 180
@@ -827,25 +821,32 @@ GlassWindow {
                                     function pick() {
                                         win.mode = smartCard.modelData.id
                                         win.selectedId = "" }
+                                    // Mac smart-list card: pale
+                                    // card, colour only in the icon
+                                    // disc (was full colour slab).
                                     color: smartArea.pressed
-                                        ? Qt.darker(smartCard.modelData.color, 1.18)
-                                        : smartCard.modelData.color
-                                    opacity: win.mode === modelData.id
-                                             || smartArea.containsMouse ? 1 : 0.92
+                                        ? Theme.sidebarSelectionHover
+                                        : win.mode === modelData.id
+                                          ? Theme.sidebarSelection
+                                          : Theme.capsule
                                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                                    GlassIcon { anchors.left: parent.left
+                                    Rectangle { anchors.left: parent.left
                                                anchors.leftMargin: 10
                                                anchors.top: parent.top
-                                               anchors.topMargin: 10
+                                               anchors.topMargin: 9
+                                               width: 22; height: 22
+                                               radius: 11
+                                               color: smartCard.modelData.color
+                                        GlassIcon { anchors.centerIn: parent
                                                name: smartCard.modelData.icon
-                                               width: 17; height: 17
-                                               color: "white" }
+                                               width: 13; height: 13
+                                               color: "white" } }
                                     Text { anchors.right: parent.right
                                            anchors.rightMargin: 10
                                            anchors.top: parent.top
                                            anchors.topMargin: 8
                                            text: win.countFor(smartCard.modelData.id)
-                                           color: "white"; font.family: Theme.font
+                                           color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
                                     Text { anchors.left: parent.left
@@ -856,7 +857,7 @@ GlassWindow {
                                            anchors.bottom: parent.bottom
                                            anchors.bottomMargin: 8
                                            text: smartCard.modelData.label
-                                           color: "white"
+                                           color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout
                                            font.weight: Font.DemiBold }
@@ -1433,17 +1434,14 @@ GlassWindow {
                             border.color: win.titleColor(); border.width: 2 }
                 GlassTextField { id: quickField
                                  color: "transparent"; border.color: "transparent"
-                                 width: parent.width - 84
+                                 width: parent.width - 32
                                  anchors.verticalCenter: parent.verticalCenter
                                  placeholder: win.mode === "today"
                                      ? qsTr("New reminder due today")
                                      : win.mode === "flagged"
                                        ? qsTr("New flagged reminder")
                                        : qsTr("New reminder — try “Buy milk tomorrow 9am”")
-                                 onAccepted: win.quickAdd() }
-                GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                    GlassIconButton { icon: "plus"; label: qsTr("Add")
-                                      onClicked: win.quickAdd() } } }
+                                 onAccepted: win.quickAdd() } }
             // Live natural-language preview: exactly what Enter will
             // create, so a stripped date phrase is never a surprise.
             Item { id: quickPreview
@@ -1624,7 +1622,8 @@ GlassWindow {
                                             Row { spacing: 6; width: parent.width
                                                 Text { visible: remRow.modelData.priority > 0
                                                        text: ["", "!", "!!", "!!!"][remRow.modelData.priority]
-                                                       color: Theme.muted
+                                                       // Mac priority marks are orange.
+                                                       color: Theme.dark ? "#ff9f0a" : "#d96c00"
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.subhead
                                                        font.weight: Font.DemiBold }

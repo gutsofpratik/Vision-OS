@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-photos && makepkg -f   (glass-ui first)
 pkgname=glass-photos
 pkgver=0.1.0
-pkgrel=21
+pkgrel=22
 pkgdesc="Vision OS Photos: Your pictures, in one quiet library"
 arch=('x86_64')
 url="https://openhorizonlab.org"

@@ -168,13 +168,16 @@ QtObject {
     // chrome, white-glass capsules, one specular hairline.
     // V2 mac grammar: CONTENT is near-opaque (glass is chrome only);
     // Clear/Tinted slider moves chrome, not the whole window slab.
+    // Content body stays near-opaque in BOTH modes (mac light
+    // windows are white, dark charcoal; glass lives in chrome).
+    // 0.88 at Clear read grey/milky in light over any backdrop.
     readonly property real bodyAlpha: solidGlass ? 1
-        : Math.max(0.88, Math.min(0.97, 0.82 + glassAlpha * 0.18))
+        : Math.max(0.94, Math.min(0.98, 0.90 + glassAlpha * 0.10))
     readonly property color windowBody: solidGlass
         ? (dark ? "#1d1d1d" : "#f4f4f7")
         : Qt.rgba(dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, bodyAlpha)
     readonly property color windowBodyTop: solidGlass ? windowBody
-        : Qt.rgba(dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, Math.max(0.4, bodyAlpha - 0.14))
+        : Qt.rgba(dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, Math.max(0.4, bodyAlpha - 0.05))
     readonly property color toolbarGlass: "transparent"
     // Sidebar sits DARKER than content in both appearances
     // (round2 7:41 dark Finder: sidebar ~#1e201f, content
@@ -182,10 +185,15 @@ QtObject {
     // content). A white-alpha fill lightened the dark sidebar
     // above the content step -- wrong direction. Grey-tinted
     // Clear fill keeps wallpaper colour while stepping down.
+    // Clear = truly clear sidebar both modes (wallpaper/body
+    // carries it); milky white ONLY as glassAlpha -> Tinted in
+    // light, charcoal tint in dark (Pratik Dec 19 rule). Old
+    // 0.61 light / 0.76 dark at Clear read milky-lavender /
+    // pure-black slab.
     readonly property color sidebarGlass: solidGlass
         ? (dark ? "#191919" : "#ececf0")
-        : dark ? Qt.rgba(0.07, 0.07, 0.08, 0.72 + glassAlpha * 0.20)
-               : Qt.rgba(0.90, 0.90, 0.93, 0.55 + glassAlpha * 0.30)
+        : dark ? Qt.rgba(0.07, 0.07, 0.08, 0.50 + glassAlpha * 0.35)
+               : Qt.rgba(0.93, 0.93, 0.95, 0.34 + glassAlpha * 0.50)
     readonly property color contentGlass: solidGlass ? windowBody
         : Qt.rgba(dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, Math.min(0.92, bodyAlpha + 0.10))
     // Capsules are the app-side card step: same slider coherence as

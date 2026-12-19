@@ -1092,9 +1092,9 @@ GlassWindow {
                             font.weight: Font.DemiBold }
                         Grid { id: homeGrid; spacing: 16
                             columns: Math.max(1, Math.floor((mainArea.width - 20) / 181))
-                            readonly property real cellW:
+                            readonly property real cellW: Math.min(168,
                                 (mainArea.width - 40
-                                 - (columns - 1) * spacing) / columns
+                                 - (columns - 1) * spacing) / columns)
                             Repeater { model: win.recentAlbums
                                 delegate: Column { id: homeCard
                                     required property var modelData
@@ -1626,9 +1626,9 @@ GlassWindow {
                         id: albumGrid
                         x: 20; y: 8; spacing: 20
                         columns: Math.max(1, Math.floor((mainArea.width - 20) / 181))
-                        readonly property real cellW:
+                        readonly property real cellW: Math.min(168,
                             (mainArea.width - 40
-                             - (columns - 1) * spacing) / columns
+                             - (columns - 1) * spacing) / columns)
                         Repeater {
                             model: win.albumsCache
                             delegate: Column {

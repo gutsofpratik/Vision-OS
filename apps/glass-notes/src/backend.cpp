@@ -2663,10 +2663,9 @@ void NotesBackend::recordSmartFolderTombstone(const QString& id) {
 }
 QString NotesBackend::syncStatus() const {
     if (m_syncFolder.isEmpty())
-        return QStringLiteral(
-            "Off — notes stay on this device. Choose a folder (for "
-            "example one Syncthing, Nextcloud or a cloud drive "
-            "mirrors) to sync through it.");
+        // Short form: the sidebar footer elides at ~180px; the
+        // long explainer truncated mid-word ("this devi…").
+        return QStringLiteral("Sync off — on this device");
     QString s = QStringLiteral("Folder: %1").arg(m_syncFolder);
     if (m_lastSync.isEmpty())
         s += QStringLiteral(" · not synced yet");

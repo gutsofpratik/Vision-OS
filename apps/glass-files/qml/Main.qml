@@ -245,7 +245,11 @@ GlassWindow {
         dualPane && activePane === 1 ? pane2 : pane1
     readonly property var selectedRows: activePaneItem.selectedRows
     readonly property int selected: activePaneItem.selected
-    property bool inspectorOn: true
+    // Finder grammar: preview inspector + path/status bar are
+    // opt-in, OFF by default (empty inspector ate 264px and the
+    // breadcrumb capsule duplicated the count on first launch).
+    property bool inspectorOn: false
+    property bool pathBarOn: false
     property string lastDropSig: ""
     property double lastDropAt: 0
     property string errorText: ""
@@ -752,7 +756,7 @@ GlassWindow {
         onTrashed: win.refreshOtherPane() }
     // ---- Path bar: breadcrumbs + status ----
     GlassPanel { id: pathBar; anchors.bottom: parent.bottom
-        visible: win.height >= 500
+        visible: win.pathBarOn && win.height >= 500
         height: visible ? 32 : 0
         anchors.bottomMargin: visible ? 8 : 0
         anchors.left: sidebar.right; anchors.leftMargin: 8
@@ -2109,6 +2113,8 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+V"; onActivated: { win.activeModel.pasteHere(); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+D"; onActivated: if (win.hasSelection) { win.activeModel.duplicateIndex(win.selected); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+I"; onActivated: win.inspectorOn = true }
+    Shortcut { sequence: "Ctrl+Alt+P"
+               onActivated: win.pathBarOn = !win.pathBarOn }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.activeModel.showHidden = !win.activeModel.showHidden }
     // Bare keys yield to a focused control (Space/Return activate
     // it, arrows belong to it) and to any open sheet/dialog/Quick

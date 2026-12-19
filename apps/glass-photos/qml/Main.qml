@@ -151,7 +151,7 @@ GlassWindow {
     property var meta: ({})
     property string query: ""
     property string sortMode: "name"     // name | date | size
-    property real rowTarget: 190         // justified row height (zoom)
+    property real rowTarget: 132         // justified row height (zoom); mac All Photos default is a dense grid, 190 gave 3 huge columns
     property var rows: []                // [{height, tiles:[{item,w}]}]
     property real rowsHeight: 0
     property string panel: ""            // "" | "info" | "edit" | "livetext"
