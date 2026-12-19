@@ -52,7 +52,7 @@ class FilesModel : public QAbstractListModel {
 public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
                  ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole,
-                 GroupRole };
+                 GroupRole, GroupStartRole };
     explicit FilesModel(QObject* parent = nullptr);
     ~FilesModel() override;
     int rowCount(const QModelIndex& parent = {}) const override;
