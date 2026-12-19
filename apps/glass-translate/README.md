@@ -25,6 +25,15 @@ glass chrome via `glass-ui`, original icon (owned by icon team).
   (eng/hin/mar data) into the source pane for translation.
   Missing tool/data or a text-free image is stated and never
   wipes typed text. Live camera capture is not included.
+- **Dictate**: "Dictate…" on the source pane (Edit ▸ Dictate,
+  Ctrl+Shift+D) records the microphone with pw-record and
+  transcribes on-device with whisper-cli + a ggml model — the
+  same tools and model locations as shell dictation — appending
+  to the source pane in the source language. Missing recorder,
+  recogniser or model, an English-only model asked for
+  Hindi/Marathi, or a silent recording is stated and never
+  wipes typed text; recording stops by itself after a minute
+  and the temp audio is deleted after transcription.
 - **History + favourites** sidebar, click to restore, per-entry delete,
   clear history; both persist in QSettings (local only). No network.
 
@@ -150,3 +159,47 @@ refusal, cancel, replace). Still needs a session with real
 tesseract + hin/mar data and a real sign/page image to verify
 live recognition quality. Still missing: sentence MT,
 dictation/speech input, live camera capture.
+
+Dictation / speech input (Dec 19, 2026): the dictation half of
+the speech gap is closed; live camera capture and sentence MT
+are not. "Dictate…" on the source pane (also Edit ▸ Dictate,
+Ctrl+Shift+D) records the default microphone through
+PipeWire's pw-record at 16 kHz mono and transcribes it
+on-device with whisper.cpp's whisper-cli — the same delegate
+tools and ggml model locations shell dictation already uses
+(GLASS_DICTATION_MODEL, ~/.local/share/whisper,
+/usr/share/whisper.cpp, /usr/share/whisper; multilingual
+models preferred over English-only ones in the same
+directory), with the source language passed as `-l en/hi/mr`.
+The button label is the real backend state (Dictate… →
+Listening… Stop → Transcribing… Cancel): stopping transcribes,
+tapping while transcribing cancels, recording stops by itself
+after 60 s and transcribes what it has, and the transcript is
+appended to the source pane (typed text is kept, unlike OCR
+which replaces). Pure core in `src/dictation.*`: language
+codes, English-only model detection (ggml-*.en*.bin cannot
+serve Hindi/Marathi and is refused by name before recording,
+not after), model candidate ordering, recorder/recogniser
+commands, and transcript cleaning (whisper's [BLANK_AUDIO] /
+[MUSIC] / (silence) annotations gone, bracketed speech kept,
+wording never altered — misheard words stay for the
+dictionary to mark `[?word]` or offer did-you-mean fixes).
+The backend owns both processes like speech/OCR and deletes
+the temp wav on every exit path. No recorder, recogniser or
+model (each missing piece named), a recorder that dies on its
+own (no microphone), a silent recording, or a nonzero
+whisper-cli exit all surface in the red error line and insert
+nothing; the footer states whether dictation is available and
+that Hindi/Marathi need a multilingual model (no model is
+bundled or downloaded). Harness: tests/run-translate-test.sh
+now 117 checks (core codes/model fit/ordering/commands/
+cleaning plus backend process handling against fake
+pw-record/whisper-cli on PATH
+and a fake ggml model under the throwaway HOME: missing
+pieces named, English-only refusal, args, cleaned delivery,
+multilingual preference, silence, recogniser failure, cancel
+recording, cancel transcribing, dead recorder, temp wav
+deleted). Still needs a session with a real microphone,
+pw-record, whisper-cli and a multilingual model to verify
+live recognition quality for Hindi/Marathi. Still missing:
+sentence MT, live camera capture.
