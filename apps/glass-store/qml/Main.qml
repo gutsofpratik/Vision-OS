@@ -908,6 +908,64 @@ GlassWindow {
                                      icon: "check"; title: qsTr("Nothing installed yet")
                                      detail: qsTr("Apps you install from Discover appear here.") }
                     }
+                    // Family sharing (Settings > Family):
+                    // other accounts' shared libraries/remotes.
+                    Text { visible: Store.familyShared.length > 0
+                           width: parent.width
+                           text: qsTr("Shared by family on this computer")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.title3
+                           font.weight: Font.DemiBold }
+                    Repeater { model: Store.familyShared
+                        delegate: Item { id: famRow
+                            required property var modelData
+                            width: pageCol.width; height: 56
+                            Column { anchors.left: parent.left
+                                     anchors.leftMargin: 6
+                                     anchors.right: parent.right
+                                     anchors.rightMargin: 140
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     spacing: 2
+                                Text { width: parent.width
+                                       elide: Text.ElideRight
+                                       text: famRow.modelData.name
+                                             + (famRow.modelData.version
+                                                ? "  " + famRow.modelData.version : "")
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.title3
+                                       font.weight: Font.DemiBold }
+                                Text { width: parent.width
+                                       elide: Text.ElideRight
+                                       text: (famRow.modelData.kind === "app"
+                                              ? qsTr("App library shared by %1 · %2")
+                                              : qsTr("App source followed by %1 · %2"))
+                                             .arg(famRow.modelData.user)
+                                             .arg(famRow.modelData.kind === "app"
+                                                  ? famRow.modelData.appId
+                                                  : famRow.modelData.url)
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout } }
+                            GetPill { anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                enabled: !Store.busy
+                                label: famRow.modelData.kind === "app"
+                                       ? qsTr("Find") : qsTr("Add source")
+                                onClicked: {
+                                    if (famRow.modelData.kind === "app") {
+                                        win.page = "discover"
+                                        Store.search(famRow.modelData.appId)
+                                    } else {
+                                        Store.addRemote(famRow.modelData.name,
+                                                        famRow.modelData.url)
+                                    } } }
+                            Rectangle { anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 6
+                                        anchors.right: parent.right
+                                        height: 1
+                                        color: Theme.separator } } }
                     Row { spacing: 8
                         GlassButton { label: qsTr("Install History")
                                       enabled: !Store.busy
