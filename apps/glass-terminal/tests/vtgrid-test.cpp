@@ -369,8 +369,10 @@ int main(int argc, char** argv) {
         g.feed(QByteArray(22, 'a'));
         g.feed("\xe4\xb8\xad"); // fills cols 23-24 exactly
         g.resize(23, 5);
-        check(g.plainText() == QString(22, QLatin1Char('a')),
-              "resize truncating spacer blanks orphan lead");
+        check(g.plainText() == QString(22, QLatin1Char('a'))
+                  + QLatin1Char('\n')
+                  + QString::fromUtf8("\xe4\xb8\xad"),
+              "resize reflows wide glyph to the next line whole");
         VtGrid s(40, 5);
         for (int i = 0; i < 10; ++i)
             s.feed("\xe4\xb8\xad\xe6\x96\x87\r\n");
@@ -942,6 +944,245 @@ int main(int argc, char** argv) {
         check(g.promptMarks().size() == 5
                   && markTextIs(g, 4, "$ r4"),
               "alt-screen shrink truncates saved main marks");
+    }
+
+
+    // Resize reflow: soft-wrapped lines rejoin and re-wrap at
+    // the new width, hard lines stay separate, excess moves to
+    // scrollback instead of truncating, marks/cursor track text.
+    {
+        VtGrid g(20, 5);
+        g.feed(QByteArray(30, 'a') + "\r\nbb");
+        g.resize(40, 5);
+        check(g.plainText() == QString(30, QLatin1Char('a'))
+                  + QStringLiteral("\nbb")
+                  && g.cursorRow() == 1 && g.cursorCol() == 2,
+              "grow reflows wrapped line back together");
+        g.resize(20, 5);
+        check(g.plainText() == QString(20, QLatin1Char('a'))
+                  + QLatin1Char('\n') + QString(10, QLatin1Char('a'))
+                  + QStringLiteral("\nbb"),
+              "shrink re-wraps at the new width");
+        VtGrid h(20, 5);
+        h.feed("aaaa\r\nbbbb");
+        h.resize(40, 5);
+        check(h.plainText() == QStringLiteral("aaaa\nbbbb"),
+              "hard lines are never joined by reflow");
+        VtGrid s(40, 5);
+        for (int i = 0; i < 4; ++i)
+            s.feed(QByteArray(30, char('a' + i)) + "\r\n");
+        s.feed("end");
+        s.resize(20, 5);
+        check(s.scrollbackLines() == 4
+                  && s.plainText().split(QLatin1Char('\n')).size() == 9
+                  && s.plainText().endsWith(QStringLiteral("end")),
+              "shrink excess moves to scrollback, nothing truncated");
+        s.resize(40, 5);
+        check(s.scrollbackLines() == 0
+                  && s.plainText().split(QLatin1Char('\n')).size() == 5,
+              "grow pulls scrollback back into the screen");
+        VtGrid m(40, 6);
+        m.feed(esc("133;A"));
+        m.feed("$ " + QByteArray(30, 'x') + "\r\n");
+        m.feed(esc("133;C")); m.feed("out\r\n");
+        m.feed(esc("133;D;0")); m.feed(esc("133;A")); m.feed("$ ");
+        m.takeEvents();
+        m.resize(20, 6);
+        auto marks = m.promptMarks();
+        check(marks.size() == 2 && marks[0].line == 0
+                  && marks[0].commandLine == 2
+                  && marks[1].line == 3
+                  && m.takeEvents().marksChanged,
+              "reflow remaps prompt/command marks to their text");
+        VtGrid c(40, 5);
+        c.feed(QByteArray(30, 'a'));
+        c.feed("\x1b[1;25H"); // cursor at offset 24
+        c.resize(20, 5);
+        check(c.cursorRow() == 1 && c.cursorCol() == 4,
+              "reflow keeps the cursor on its character");
+        VtGrid w(20, 5);
+        w.feed(QByteArray(19, 'a'));
+        w.feed("\xe4\xb8\xad" "b"); // wide wraps with a pad
+        w.resize(40, 5);
+        check(w.plainText() == QString(19, QLatin1Char('a'))
+                  + QString::fromUtf8("\xe4\xb8\xad" "b")
+                  && w.cursorCol() == 22,
+              "wide wrap pad is not content after reflow");
+        w.resize(20, 5);
+        check(w.plainText() == QString(19, QLatin1Char('a'))
+                  + QLatin1Char('\n')
+                  + QString::fromUtf8("\xe4\xb8\xad" "b"),
+              "re-shrink re-pads the wide glyph wrap");
+        VtGrid t(20, 5);
+        t.feed(QByteArray(18, 'a') + "  b"); // spaces wrap too
+        t.resize(40, 5);
+        check(t.plainText() == QString(18, QLatin1Char('a'))
+                  + QStringLiteral("  b"),
+              "trailing spaces in a wrapped segment are content");
+        VtGrid p(20, 5);
+        p.feed("$ ");
+        p.resize(40, 5);
+        check(p.cursorCol() == 2,
+              "cursor stays after the prompt space on reflow");
+        VtGrid a(40, 5);
+        a.feed(QByteArray(30, 'a'));
+        a.feed("\x1b[?1049h" "alt");
+        a.resize(20, 5);
+        a.feed("\x1b[?1049l");
+        check(a.plainText() == QString(20, QLatin1Char('a'))
+                  + QLatin1Char('\n') + QString(10, QLatin1Char('a')),
+              "alt-screen resize reflows the saved main screen");
+    }
+
+    // VS16/keycap at the last column wrap the whole cluster to
+    // the next line; an occupied next cell stays one cell.
+    {
+        VtGrid g(20, 5);
+        g.feed(QByteArray(19, 'a'));
+        g.feed("\xe2\x9d\xa4\xef\xb8\x8f" "x"); // heart + VS16
+        check(g.cursorRow() == 1 && g.cursorCol() == 3
+                  && g.plainText().split(QLatin1Char('\n'))[1]
+                         == QString::fromUtf8(
+                                "\xe2\x9d\xa4\xef\xb8\x8f" "x"),
+              "VS16 in last column wraps cluster whole");
+        VtGrid k(20, 5);
+        k.feed(QByteArray(19, 'a'));
+        k.feed("1\xef\xb8\x8f\xe2\x83\xa3"); // keycap 1
+        check(k.cursorRow() == 1 && k.cursorCol() == 2,
+              "keycap in last column wraps cluster whole");
+        VtGrid o(40, 5);
+        o.feed("ab\x1b[H");
+        o.feed("\xe2\x9d\xa4\xef\xb8\x8f"); // next cell is 'b'
+        check(o.cursorCol() == 1
+                  && o.plainText().endsWith(QLatin1Char('b')),
+              "VS16 with occupied next cell stays one cell");
+        VtGrid n(20, 5);
+        n.feed("\x1b[?7l"); // autowrap off
+        n.feed(QByteArray(19, 'a'));
+        n.feed("\xe2\x9d\xa4\xef\xb8\x8f");
+        check(n.cursorRow() == 0,
+              "VS16 does not wrap when autowrap is off");
+    }
+
+    // Nerd Font icons are two cells; Powerline separators and
+    // unknown private-use stay one.
+    {
+        VtGrid g(40, 6);
+        g.feed("\xef\x80\x95"); // U+F015 Font Awesome home
+        check(g.cursorCol() == 2, "Font Awesome icon is two cells");
+        g.feed("\xee\x82\xb0"); // U+E0B0 Powerline separator
+        check(g.cursorCol() == 3, "Powerline separator is one cell");
+        g.feed("\xee\x84\xa3"); // U+E123 unknown private use
+        check(g.cursorCol() == 4, "unknown private-use is one cell");
+        g.feed("\xee\xa9\xa0"); // U+EA60 Codicon
+        check(g.cursorCol() == 6, "Codicon is two cells");
+        g.feed("\xf3\xb0\x85\x81"); // U+F0141 Material Design
+        check(g.cursorCol() == 8, "Material icon is two cells");
+    }
+
+    // Format controls take no cell; prepend and word-joiner
+    // clusters join the following character; soft hyphen keeps
+    // its cell.
+    {
+        VtGrid g(40, 6);
+        g.feed("a\xe2\x80\x8e" "b"); // LRM between letters
+        check(g.cursorCol() == 2, "LRM takes no cell");
+        g.feed("\r\n" "a\xe2\x80\xae" "b"); // bidi override
+        check(g.cursorCol() == 2, "bidi control takes no cell");
+        g.feed("\r\n" "a\xef\xbb\xbf" "b"); // BOM joins both sides
+        check(g.cursorCol() == 1, "BOM cluster is one cell");
+        g.feed("\r\n" "a\xe2\x81\xa0" "b"); // word joiner
+        check(g.cursorCol() == 1, "word-joiner cluster is one cell");
+        g.feed("\r\n\xd8\x80" "ab"); // U+0600 prepend + a, then b
+        check(g.cursorCol() == 2, "prepend joins following char");
+        g.feed("\r\n" "x\xd8\x80" "a"); // prepend starts fresh cell
+        check(g.cursorCol() == 2, "prepend does not join previous");
+        g.feed("\r\n" "a\xc2\xad"); // soft hyphen
+        check(g.cursorCol() == 2, "soft hyphen keeps its cell");
+    }
+
+    // DCS/APC/SOS/PM strings are consumed whole: sixel/kitty
+    // placements reserve a labelled placeholder area, queries
+    // are answered honestly, payloads never spew as text.
+    {
+        VtGrid g(40, 10);
+        g.setCellPixelSize(8, 16);
+        g.feed("hi\r\n");
+        g.feed("\x1bP0;0;0q\"1;1;80;32#0;2;100;0;0~~~~\x1b\\");
+        g.feed("after");
+        const QStringList ls = g.plainText().split(QLatin1Char('\n'));
+        check(ls.size() > 3 && ls[1].startsWith(
+                  QStringLiteral("[sixel 80x32]"))
+                  && ls[3] == QStringLiteral("after")
+                  && !g.plainText().contains(QStringLiteral("~~~~")),
+              "sixel reserves placeholder rows, cursor below");
+        VtGrid e(40, 10);
+        e.setCellPixelSize(8, 16);
+        e.feed(QByteArray("\x1bPq") + QByteArray(80, '~')
+               + "-" + QByteArray(80, '~') + "\x1b\\");
+        check(e.plainText().startsWith(
+                  QStringLiteral("[sixel 80x12]")),
+              "sixel size estimated without raster attributes");
+        VtGrid k(40, 10);
+        k.feed("\x1b_Gi=31,a=q,t=d,f=24;AAAA\x1b\\");
+        auto ev = k.takeEvents();
+        check(ev.responses.size() == 1
+                  && ev.responses[0].contains("i=31")
+                  && ev.responses[0].contains("ENOTSUPPORTED")
+                  && k.plainText().isEmpty(),
+              "kitty query answered ENOTSUPPORTED, nothing drawn");
+        k.feed("\x1b_Ga=T,c=5,r=2,s=40,v=32;payload\x1b\\x");
+        const QStringList kl = k.plainText().split(QLatin1Char('\n'));
+        check(kl.size() > 2
+                  && kl[0].startsWith(QStringLiteral("[image 40x32]"))
+                  && kl[2] == QStringLiteral("x"),
+              "kitty placement reserves its cell area");
+        VtGrid ch(40, 10);
+        ch.feed("\x1b_Ga=T,c=4,r=1,s=32,v=16,m=1;AAAA\x1b\\");
+        check(ch.plainText().isEmpty(),
+              "kitty first chunk places nothing yet");
+        ch.feed("\x1b_Gm=0;BBBB\x1b\\");
+        check(ch.plainText().startsWith(
+                  QStringLiteral("[image 32x16]")),
+              "kitty final chunk places with first-chunk size");
+        VtGrid s(40, 6);
+        s.feed("\x1bXgarbage\x1b\\" "ok");
+        s.feed("\x1b^more\x1b\\");
+        s.feed("\x1bP+q544e\x1b\\" "!");
+        check(s.plainText() == QStringLiteral("ok!"),
+              "SOS/PM/non-sixel DCS consumed silently");
+        VtGrid sp(40, 10);
+        sp.setCellPixelSize(8, 16);
+        sp.feed("\x1bPq\"1;1;16;16");
+        sp.feed("~~~~\x1b");
+        sp.feed("\\done");
+        check(sp.plainText().contains(QStringLiteral("[sixel 16x16]"))
+                  && sp.plainText().contains(QStringLiteral("done")),
+              "sixel split across feeds still places");
+        VtGrid ab(40, 6);
+        ab.feed("\x1bPq~~~~\x18ok"); // CAN aborts the string
+        check(ab.plainText() == QStringLiteral("ok"),
+              "CAN aborts a DCS string without placing");
+    }
+
+    // Device reports: DA (no sixel attribute), DSR cursor
+    // position, window size in chars and pixels.
+    {
+        VtGrid g(40, 6);
+        g.setCellPixelSize(8, 16);
+        g.feed("ab\x1b[c");
+        auto ev = g.takeEvents();
+        check(ev.responses.size() == 1
+                  && ev.responses[0] == QByteArray("\x1b[?62;22c"),
+              "DA1 answers VT220+colour, no sixel claim");
+        g.feed("\x1b[6n\x1b[18t\x1b[16t\x1b[14t");
+        ev = g.takeEvents();
+        check(ev.responses.size() == 4
+                  && ev.responses[0] == QByteArray("\x1b[1;3R")
+                  && ev.responses[1] == QByteArray("\x1b[8;6;40t")
+                  && ev.responses[2] == QByteArray("\x1b[6;16;8t")
+                  && ev.responses[3] == QByteArray("\x1b[4;96;320t"),
+              "DSR and window reports answer real geometry");
     }
 
     std::printf("%s: %d checks, %d failures\n",

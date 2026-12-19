@@ -1,4 +1,5 @@
 #include "vtgrid.h"
+#include <QHash>
 #include <QUrl>
 #include <algorithm>
 
@@ -25,6 +26,13 @@ static int color256(int n) {
 static int charWidth(uint cp) {
     if (cp == 0x200c || cp == 0x200d) return 0; // ZWNJ / ZWJ
     if (cp == 0x2060) return 0; // word joiner
+    // Format controls (LRM/RLM, bidi embeddings/isolates, Arabic
+    // letter mark, BOM/ZWNBSP, invisible operators, interlinear
+    // annotation anchors) render nothing and take no cell;
+    // U+00AD soft hyphen is the one Cf that keeps its cell.
+    if (cp != 0x00ad
+        && QChar::category(cp) == QChar::Other_Format)
+        return 0;
     if (cp >= 0xfe00 && cp <= 0xfe0f) return 0; // variation selectors
     if (cp >= 0xe0100 && cp <= 0xe01ef) return 0;
     // Tag characters: subdivision flags (England/Scotland/Wales)
@@ -64,7 +72,49 @@ static int charWidth(uint cp) {
     };
     for (const auto& r : kWide)
         if (cp >= r.lo && cp <= r.hi) return 2;
+    // Nerd Font icon sets live in the private-use areas and are
+    // drawn double-width; prompts that use them (starship,
+    // powerlevel10k) budget two cells. Powerline separators
+    // (U+E0A0-E0D7) are designed single-width and stay one cell,
+    // as does private-use outside the known icon ranges
+    // (wcwidth agreement for everything else).
+    static const struct { uint lo, hi; } kNerd[] = {
+        {0xe000, 0xe00a},   // Pomicons
+        {0xe200, 0xe2a9},   // Font Awesome Extension
+        {0xe300, 0xe3e3},   // Weather
+        {0xe5fa, 0xe6b7},   // Seti-UI + Custom
+        {0xe700, 0xe7c5},   // Devicons
+        {0xea60, 0xebeb},   // Codicons
+        {0xf000, 0xf2e0},   // Font Awesome
+        {0xf300, 0xf375},   // Font Logos
+        {0xf400, 0xf4a9},   // Octicons
+        {0xf0001, 0xf1af0}, // Material Design
+    };
+    for (const auto& r : kNerd)
+        if (cp >= r.lo && cp <= r.hi) return 2;
     return 1;
+}
+// Grapheme-cluster prepend characters (UAX #29 GB9b): no break
+// after them, so the following character joins their cell
+// (Arabic format signs, Brahmi/Sharada signs, musical format
+// controls). The prepend itself starts a fresh cell.
+static bool isPrepend(uint cp) {
+    if (cp >= 0x0600 && cp <= 0x0605) return true;
+    if (cp == 0x06dd || cp == 0x070f || cp == 0x08e2
+        || cp == 0x0d4e) return true;
+    if (cp >= 0x0890 && cp <= 0x0891) return true;
+    if (cp == 0x110bd || cp == 0x110cd) return true;
+    if (cp == 0x111c2 || cp == 0x111c3 || cp == 0x111c9)
+        return true;
+    if (cp >= 0x111d0 && cp <= 0x111d5) return true;
+    if (cp >= 0x10a06 && cp <= 0x10a0f) return true;
+    if (cp == 0x10a38 || (cp >= 0x10a3b && cp <= 0x10a3f))
+        return true;
+    if (cp >= 0x1bca0 && cp <= 0x1bca3) return true;
+    if (cp >= 0x1d173 && cp <= 0x1d182) return true;
+    if (cp >= 0x1d185 && cp <= 0x1d18b) return true;
+    if (cp >= 0x1d1aa && cp <= 0x1d1ad) return true;
+    return false;
 }
 static uint codePointOf(const QString& ch) {
     if (ch.size() >= 2 && ch[0].isHighSurrogate()
@@ -140,13 +190,18 @@ VtGrid& VtGrid::operator=(const VtGrid& o) {
     m_lastX = o.m_lastX; m_lastY = o.m_lastY;
     m_lastValid = o.m_lastValid; m_joinNext = o.m_joinNext;
     m_linkerJoin = o.m_linkerJoin;
+    m_prependJoin = o.m_prependJoin;
+    m_str = o.m_str; m_strKind = o.m_strKind;
+    m_kittyControl = o.m_kittyControl;
+    m_cellPxW = o.m_cellPxW; m_cellPxH = o.m_cellPxH;
     m_scrolledTotal = o.m_scrolledTotal;
     m_trimmedTotal = o.m_trimmedTotal;
     m_decoder = QStringDecoder(QStringDecoder::Utf8);
     return *this;
 }
 VtGrid::Line VtGrid::blankLine() const {
-    Line line(m_cols);
+    Line line;
+    line.cells.resize(m_cols);
     for (Cell& c : line) { c.bg = m_pen.bg; }
     return line;
 }
@@ -255,17 +310,40 @@ void VtGrid::restoreCursor() {
 void VtGrid::resize(int cols, int rows) {
     cols = qBound(20, cols, 500); rows = qBound(5, rows, 200);
     if (cols == m_cols && rows == m_rows) return;
+    invalidateLast();
+    if (cols != m_cols) {
+        // Column change: reflow the main screen + scrollback.
+        // The alternate screen (full-screen app, redraws on
+        // SIGWINCH) is truncated/padded in place.
+        if (m_alt) {
+            QVector<Line> alt = m_screen;
+            alt.resize(rows);
+            for (Line& line : alt) {
+                line.resize(cols); repairLine(line);
+            }
+            reflow(cols, rows); // saved main screen + scrollback
+            m_screen = alt;
+            m_cx = qMin(m_cx, cols - 1);
+            m_cy = qMin(m_cy, rows - 1);
+        } else {
+            reflow(cols, rows);
+        }
+        m_cols = cols; m_rows = rows;
+        m_scrollTop = 0; m_scrollBottom = rows - 1;
+        m_wrapPending = false;
+        return;
+    }
+    // Rows only: truncate/pad. Shrinking truncates the main
+    // screen's bottom lines (the saved screen while the
+    // alternate is up): a prompt mark on a truncated line is
+    // gone with its text, and a command line truncated away
+    // becomes unknown while its prompt survives — same rule as
+    // a scroll-region shift. Scrollback marks never move.
     auto fit = [&](QVector<Line>& g) {
         g.resize(rows);
         for (Line& line : g) { line.resize(cols); repairLine(line); }
+        if (!g.isEmpty()) g.last().wrapped = false;
     };
-    invalidateLast();
-    // Shrinking rows truncates the main screen's bottom lines
-    // (the saved screen while the alternate is up): a prompt
-    // mark on a truncated line is gone with its text, and a
-    // command line truncated away becomes unknown while its
-    // prompt survives — same rule as a scroll-region shift.
-    // Scrollback marks and growing resizes never move.
     if (rows < m_rows && !m_marks.isEmpty()) {
         const qint64 firstGone = m_scrolledTotal + rows;
         QVector<StoredMark> kept;
@@ -289,6 +367,230 @@ void VtGrid::resize(int cols, int rows) {
     m_cx = qMin(m_cx, cols - 1); m_cy = qMin(m_cy, rows - 1);
     m_scrollTop = 0; m_scrollBottom = rows - 1;
     m_wrapPending = false;
+}
+// Reflow scrollback + the main screen to newCols x newRows.
+// Soft-wrapped physical rows are rejoined into logical lines
+// (trailing default blanks and wide-wrap pads dropped) and
+// re-wrapped; hard lines stay separate. The last newRows
+// physical lines are the screen, the rest scrollback (capped,
+// oldest trimmed exactly as scrolling trims). Prompt marks and
+// the cursor are remapped by the text they sit on; a mark whose
+// line is trimmed away drops, a trimmed command line becomes
+// unknown. When the alternate screen is up the saved main
+// screen reflows and the saved cursor tracks it.
+void VtGrid::reflow(int newCols, int newRows) {
+    const QVector<Line>& main = m_alt ? m_savedScreen : m_screen;
+    const int curX = m_alt ? m_savedCx : m_cx;
+    const int curY = m_alt ? m_savedCy : m_cy;
+    // All physical lines in plainText order, with the cursor's
+    // index among them.
+    QVector<Line> phys = m_scrollback;
+    const int screenBase = int(phys.size());
+    for (const Line& l : main) phys.append(l);
+    const int cursorPhys = screenBase + qBound(0, curY, m_rows - 1);
+    auto isBlank = [](const Cell& c) {
+        return c.width == 1 && c.ch == QStringLiteral(" ")
+            && c.fg < 0 && c.bg < 0 && !c.bold && !c.italic
+            && !c.underline && !c.reverse && !c.dim && !c.strike;
+    };
+    // Content cells of one physical row: spacers ride with their
+    // lead (rebuilt on rewrap), wrap pads are not content, and
+    // trailing default blanks are padding, not text. A row that
+    // soft-wraps keeps everything up to its last real cell.
+    auto contentOf = [&](const Line& line, int keepWidth) {
+        QVector<Cell> cells;
+        int width = 0;
+        for (const Cell& c : line) {
+            if (c.width == 0 || c.wrapPad) continue;
+            cells.append(c);
+            width += qMax(1, c.width);
+        }
+        // Trailing blanks are padding only past keepWidth: in a
+        // soft-wrapped segment they are real spaces mid-line,
+        // and blanks up to the cursor were typed/shown there.
+        while (!cells.isEmpty() && isBlank(cells.last())
+               && width > keepWidth) {
+            width -= qMax(1, cells.last().width);
+            cells.removeLast();
+        }
+        return cells;
+    };
+    auto widthOf = [](const QVector<Cell>& cells) {
+        int w = 0;
+        for (const Cell& c : cells) w += qMax(1, c.width);
+        return w;
+    };
+    // Group into logical lines, remembering for every old
+    // physical row where its first content cell lands (logical
+    // line index + cell offset), for mark/cursor remapping.
+    struct Logical { QVector<Cell> cells; };
+    QVector<Logical> logical;
+    QVector<int> rowLogical(phys.size(), -1);
+    QVector<int> rowOffset(phys.size(), 0);
+    for (int i = 0; i < phys.size(); ++i) {
+        const bool continues = i > 0 && phys[i - 1].wrapped
+            && !logical.isEmpty();
+        if (!continues) logical.append(Logical());
+        rowLogical[i] = int(logical.size()) - 1;
+        rowOffset[i] = widthOf(logical.last().cells);
+        const int keepWidth = phys[i].wrapped
+            ? phys[i].size()
+            : (i == cursorPhys ? curX : 0);
+        logical.last().cells += contentOf(phys[i], keepWidth);
+    }
+    // Trailing empty logical lines below the cursor are screen
+    // padding, not content; the cursor's own line always stays.
+    const int cursorLogical = phys.isEmpty()
+        ? 0 : rowLogical[qMin(cursorPhys, int(phys.size()) - 1)];
+    while (logical.size() > cursorLogical + 1
+           && logical.last().cells.isEmpty())
+        logical.removeLast();
+    if (logical.isEmpty()) logical.append(Logical());
+    // Re-wrap each logical line at the new width.
+    QVector<Line> out;
+    QVector<int> logicalStart; // first physical row per logical
+    for (const Logical& lg : logical) {
+        logicalStart.append(int(out.size()));
+        Line line;
+        line.cells.resize(newCols);
+        int x = 0;
+        auto flush = [&](bool wrapped) {
+            line.wrapped = wrapped;
+            out.append(line);
+            line = Line();
+            line.cells.resize(newCols);
+            x = 0;
+        };
+        for (const Cell& c : lg.cells) {
+            const int w = qMax(1, c.width);
+            if (x + w > newCols) {
+                if (x < newCols) { // wide glyph: pad the gap
+                    Cell pad; pad.bg = c.bg; pad.wrapPad = true;
+                    line[x] = pad;
+                }
+                flush(true);
+            }
+            line[x] = c;
+            if (w == 2) {
+                Cell spacer = c;
+                spacer.ch.clear(); spacer.width = 0;
+                spacer.wrapPad = false;
+                line[x + 1] = spacer;
+            }
+            x += w;
+            if (x >= newCols) flush(true);
+        }
+        // The final segment stays even when empty (a blank
+        // logical line is one blank row), unless the content
+        // exactly filled the previous segment.
+        if (x > 0 || lg.cells.isEmpty()) flush(false);
+        else if (!out.isEmpty()) out.last().wrapped = false;
+    }
+    // Old physical row -> new physical row (where its first
+    // content cell landed; an empty row maps to its logical
+    // line's last segment).
+    auto mapRow = [&](int oldRow) {
+        if (oldRow < 0 || oldRow >= phys.size()) return -1;
+        const int li = rowLogical[oldRow];
+        if (li < 0 || li >= logical.size()) return -1;
+        const int start = logicalStart[li];
+        const int segs = (li + 1 < logical.size()
+                              ? logicalStart[li + 1]
+                              : int(out.size())) - start;
+        const int off = rowOffset[oldRow];
+        return start + qBound(0, off / newCols, qMax(0, segs - 1));
+    };
+    // Cursor: cell offset within its logical line, preserved.
+    int cursorOut = 0, cursorCol = 0;
+    if (!phys.isEmpty()) {
+        const int li = cursorLogical;
+        int off = rowOffset[qMin(cursorPhys, int(phys.size()) - 1)]
+            + qBound(0, curX, m_cols - 1)
+            + (!m_alt && m_wrapPending ? 1 : 0);
+        const int len = widthOf(logical[li].cells);
+        if (off > len && li == int(logical.size()) - 1)
+            off = len; // cursor past the text: sit at its end
+        cursorOut = logicalStart[li] + off / newCols;
+        cursorCol = off % newCols;
+        if (cursorOut >= out.size()) {
+            cursorOut = int(out.size()) - 1;
+            cursorCol = newCols - 1;
+        }
+    }
+    // Split into scrollback + screen, trimming the oldest
+    // scrollback past the cap (ever-coordinates shift with it).
+    const int screenCount = qMin(newRows, int(out.size()));
+    int scrollCount = int(out.size()) - screenCount;
+    qint64 trimmed = m_trimmedTotal;
+    if (scrollCount > 2000) {
+        trimmed += scrollCount - 2000;
+        out.erase(out.begin(), out.begin() + (scrollCount - 2000));
+        cursorOut -= scrollCount - 2000;
+        scrollCount = 2000;
+    }
+    QVector<Line> newScroll(out.begin(), out.begin() + scrollCount);
+    QVector<Line> newScreen(out.begin() + scrollCount, out.end());
+    while (newScreen.size() < newRows) {
+        Line blank;
+        blank.cells.resize(newCols);
+        newScreen.append(blank);
+    }
+    // Marks: ever line -> old physical row -> new row -> ever.
+    // Old ever coordinates: scrollback rows are
+    // [trimmed, scrolledTotal), screen row y is scrolledTotal+y;
+    // phys index = ever - trimmedTotal. New ever = trimmed +
+    // new physical index (scrollback first, then screen).
+    if (!m_marks.isEmpty()) {
+        // Rows [0, dropped) of the re-wrapped output were
+        // trimmed; a surviving row r sits at plainText index
+        // r - dropped, i.e. ever coordinate trimmed + r - dropped
+        // = m_trimmedTotal + r.
+        const qint64 dropped = trimmed - m_trimmedTotal;
+        QVector<StoredMark> kept;
+        bool changed = false;
+        for (StoredMark m : m_marks) {
+            const int newRow = mapRow(int(m.line - m_trimmedTotal));
+            if (newRow < 0 || newRow < dropped) {
+                changed = true;
+                continue; // trimmed away with its text
+            }
+            const qint64 newLine = m_trimmedTotal + newRow;
+            if (newLine != m.line) changed = true;
+            m.line = newLine;
+            if (m.commandLine >= 0) {
+                const int cmdRow = mapRow(
+                    int(m.commandLine - m_trimmedTotal));
+                if (cmdRow < 0 || cmdRow < dropped) {
+                    m.commandLine = -1;
+                    changed = true;
+                } else {
+                    const qint64 newCmd = m_trimmedTotal + cmdRow;
+                    if (newCmd != m.commandLine) changed = true;
+                    m.commandLine = newCmd;
+                }
+            }
+            kept.append(m);
+        }
+        m_marks = kept;
+        if (changed) m_events.marksChanged = true;
+    }
+    if (cursorOut >= scrollCount
+        && cursorOut - scrollCount < newScreen.size()
+        && cursorCol > 0
+        && newScreen[cursorOut - scrollCount][cursorCol].width == 0)
+        cursorCol--; // never sit on a wide glyph's spacer
+    m_scrollback = newScroll;
+    m_trimmedTotal = trimmed;
+    m_scrolledTotal = trimmed + scrollCount;
+    if (m_alt) {
+        m_savedScreen = newScreen;
+        m_savedCx = cursorCol;
+        m_savedCy = qBound(0, cursorOut - scrollCount, newRows - 1);
+    } else {
+        m_screen = newScreen;
+        m_cx = cursorCol;
+        m_cy = qBound(0, cursorOut - scrollCount, newRows - 1);
+    }
 }
 VtGrid::Events VtGrid::takeEvents() {
     Events e = m_events; m_events = Events(); return e;
@@ -398,6 +700,10 @@ void VtGrid::scrollUp(int n, int top, int bottom) {
     for (int y = top; y <= bottom - n; ++y) m_screen[y] = m_screen[y + n];
     for (int y = bottom - n + 1; y <= bottom; ++y)
         m_screen[y] = blankLine();
+    // A partial region discards its top lines: the row above no
+    // longer soft-wraps into what followed it. (Top-anchored
+    // main-screen scrolls keep the chain via scrollback.)
+    if (top > 0) m_screen[top - 1].wrapped = false;
 }
 void VtGrid::scrollDown(int n, int top, int bottom) {
     n = qMin(n, bottom - top + 1);
@@ -408,6 +714,10 @@ void VtGrid::scrollDown(int n, int top, int bottom) {
     }
     for (int y = bottom; y >= top + n; --y) m_screen[y] = m_screen[y - n];
     for (int y = top; y < top + n; ++y) m_screen[y] = blankLine();
+    // Lines pushed out of the bottom and the blank rows inserted
+    // at the top disconnect the wrapped chains at both edges.
+    m_screen[bottom].wrapped = false;
+    if (top > 0) m_screen[top - 1].wrapped = false;
 }
 void VtGrid::lineFeed() {
     m_wrapPending = false;
@@ -473,11 +783,26 @@ void VtGrid::putChar(const QString& chIn) {
         return;
     }
     m_linkerJoin = false;
+    // Prepend/format cluster: the character after a prepend
+    // joins its cell (GB9b); a space keeps its own cell, as
+    // after a ZWJ.
+    if (m_prependJoin && m_lastValid
+        && ch != QStringLiteral(" ")) {
+        m_screen[m_lastY][m_lastX].ch += ch;
+        m_prependJoin = false;
+        if (cp == 0x200d) m_joinNext = true;
+        return;
+    }
+    m_prependJoin = false;
+    const bool prepend = isPrepend(cp);
+    if (prepend) w = 1; // starts a cell even when Cf
     if (w == 0) {
         if (m_lastValid) {
             Cell& last = m_screen[m_lastY][m_lastX];
             last.ch += ch;
             if (cp == 0x200d) m_joinNext = true;
+            else if (cp == 0x2060 || cp == 0xfeff)
+                m_prependJoin = true; // no break on either side
             else if (isLinker(cp)) m_linkerJoin = true;
             else if (cp == 0x200c) m_linkerJoin = false; // ZWNJ
             // VS16 asks for emoji presentation: a one-cell symbol
@@ -489,11 +814,12 @@ void VtGrid::putChar(const QString& chIn) {
             const bool keycap = cp == 0x20e3
                 && ((base >= '0' && base <= '9') || base == '#'
                     || base == '*');
-            if (((cp == 0xfe0f
-                  && (base >= 0x2000 || base == 0x00a9
-                      || base == 0x00ae))
-                 || keycap)
-                && last.width == 1
+            const bool wantsWide =
+                (cp == 0xfe0f
+                 && (base >= 0x2000 || base == 0x00a9
+                     || base == 0x00ae))
+                || keycap;
+            if (wantsWide && last.width == 1
                 && m_lastX + 1 < m_cols && !m_wrapPending
                 && m_screen[m_lastY][m_lastX + 1].ch
                        == QStringLiteral(" ")
@@ -506,6 +832,32 @@ void VtGrid::putChar(const QString& chIn) {
                     m_cx = m_cols - 1;
                     if (m_wrapMode) m_wrapPending = true;
                 }
+            } else if (wantsWide && last.width == 1
+                       && m_lastX == m_cols - 1 && m_wrapPending
+                       && m_wrapMode
+                       && (m_lastY < m_rows - 1
+                           || m_lastY == m_scrollBottom)) {
+                // No free cell to the right: the symbol sits in
+                // the last column, so wrap the whole cluster to
+                // the next line (as a wide glyph would) instead
+                // of leaving it one cell. An occupied next cell
+                // mid-line still stays one cell — widening would
+                // clobber text that is already there.
+                Cell cluster = last;
+                cluster.width = 2;
+                Cell pad; pad.bg = last.bg; pad.wrapPad = true;
+                m_screen[m_lastY][m_lastX] = pad;
+                m_screen[m_lastY].wrapped = true;
+                m_cy = m_lastY; m_cx = 0; m_wrapPending = false;
+                lineFeed(); // scrolls when at the region bottom
+                blankPartner(0, m_cy);
+                blankPartner(1, m_cy);
+                m_screen[m_cy][0] = cluster;
+                Cell spacer = cluster;
+                spacer.ch.clear(); spacer.width = 0;
+                m_screen[m_cy][1] = spacer;
+                m_lastX = 0; m_lastY = m_cy;
+                m_cx = 2;
             }
             return;
         }
@@ -527,6 +879,7 @@ void VtGrid::putChar(const QString& chIn) {
         }
     }
     if (m_wrapPending) {
+        m_screen[m_cy].wrapped = true; // soft wrap, for reflow
         m_cx = 0;
         lineFeed();
     }
@@ -534,7 +887,9 @@ void VtGrid::putChar(const QString& chIn) {
         // No room for both halves: blank the last cell and wrap,
         // as xterm does, instead of splitting the glyph.
         blankPartner(m_cx, m_cy);
-        Cell c; c.bg = m_pen.bg; m_screen[m_cy][m_cx] = c;
+        Cell c; c.bg = m_pen.bg; c.wrapPad = true;
+        m_screen[m_cy][m_cx] = c;
+        m_screen[m_cy].wrapped = true;
         m_cx = 0;
         lineFeed();
     }
@@ -548,6 +903,7 @@ void VtGrid::putChar(const QString& chIn) {
     }
     m_lastX = m_cx; m_lastY = m_cy; m_lastValid = true;
     m_joinNext = false; m_linkerJoin = false;
+    m_prependJoin = prepend;
     m_cx += w;
     if (m_cx >= m_cols) {
         m_cx = m_cols - 1;
@@ -558,6 +914,7 @@ void VtGrid::eraseInLine(int mode) {
     const int from = mode == 0 ? m_cx : 0;
     const int to = mode == 1 ? m_cx : m_cols - 1;
     eraseRange(m_cy, from, to);
+    if (mode != 1) m_screen[m_cy].wrapped = false;
 }
 void VtGrid::eraseInDisplay(int mode) {
     if (mode == 3) { // clear scrollback; screen (and its marks) stay
@@ -688,6 +1045,36 @@ void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
     case 'S': scrollUp(arg(0, 1), m_scrollTop, m_scrollBottom); break;
     case 'T': scrollDown(arg(0, 1), m_scrollTop, m_scrollBottom); break;
     case 'm': applySgr(p); break;
+    case 'c': // DA1/DA2: VT220 + colour, honestly no sixel (4)
+        if (!raw.startsWith('='))
+            m_events.responses.append(
+                raw.startsWith('>')
+                    ? QByteArray("\x1b[>0;0;0c")
+                    : QByteArray("\x1b[?62;22c"));
+        break;
+    case 'n': // DSR: cursor position report
+        if (!priv && arg(0, 0) == 6)
+            m_events.responses.append(
+                QByteArray("\x1b[") + QByteArray::number(m_cy + 1)
+                + ';' + QByteArray::number(m_cx + 1) + 'R');
+        break;
+    case 't': // window reports graphics apps size images with
+        if (priv) break;
+        if (arg(0, 0) == 18)
+            m_events.responses.append(
+                QByteArray("\x1b[8;") + QByteArray::number(m_rows)
+                + ';' + QByteArray::number(m_cols) + 't');
+        else if (arg(0, 0) == 14)
+            m_events.responses.append(
+                QByteArray("\x1b[4;")
+                + QByteArray::number(m_rows * m_cellPxH) + ';'
+                + QByteArray::number(m_cols * m_cellPxW) + 't');
+        else if (arg(0, 0) == 16)
+            m_events.responses.append(
+                QByteArray("\x1b[6;")
+                + QByteArray::number(m_cellPxH) + ';'
+                + QByteArray::number(m_cellPxW) + 't');
+        break;
     case 'r':
         m_scrollTop = qBound(0, arg(0, 1) - 1, m_rows - 1);
         m_scrollBottom = qBound(m_scrollTop, arg(1, m_rows) - 1, m_rows - 1);
@@ -835,6 +1222,197 @@ void VtGrid::shellMark(const QString& payload) {
     }
     // B (input start) needs no record: the prompt line is the mark.
 }
+// Graphics placeholders: the rich-text renderer cannot draw
+// images yet, so a sixel/kitty placement reserves its real cell
+// area with a labelled placeholder instead of spewing payload
+// text or collapsing the layout the application budgeted for.
+// The label carries the pixel size so the user can see what was
+// placed; rendering the image itself remains the labelled gap.
+void VtGrid::placeGraphics(int cols, int rows,
+                           const QString& label) {
+    cols = qBound(1, cols, m_cols);
+    rows = qBound(1, rows, m_rows);
+    if (m_cx + cols > m_cols && m_cx > 0) {
+        m_screen[m_cy].wrapped = false;
+        m_cx = 0;
+        lineFeed();
+    }
+    const int startX = m_cx;
+    // Scroll so the whole area fits, then write it. A scroll
+    // region smaller than the image cannot make room: reserve
+    // what fits above the cursor instead of writing off-grid.
+    for (int i = 1; i < rows; ++i) lineFeed();
+    const int top = qMax(0, m_cy - rows + 1);
+    rows = m_cy - top + 1;
+    for (int r = 0; r < rows; ++r) {
+        Line& line = m_screen[top + r];
+        line.wrapped = false;
+        for (int x = startX; x < startX + cols && x < m_cols; ++x) {
+            blankPartner(x, top + r);
+            Cell c;
+            c.dim = true;
+            if (r == 0 && x - startX < label.size())
+                c.ch = label.mid(x - startX, 1);
+            line[x] = c;
+        }
+    }
+    // The label (with pixel size) is usually wider than a small
+    // image: extend it over blank cells to the right rather
+    // than truncating the dimensions away. Occupied cells stop
+    // the extension — never clobber real text for a label.
+    if (label.size() > cols) {
+        Line& line = m_screen[top];
+        for (int x = startX + cols;
+             x < m_cols && x - startX < label.size(); ++x) {
+            if (line[x].ch != QStringLiteral(" ")
+                || line[x].width != 1)
+                break;
+            Cell c;
+            c.dim = true;
+            c.ch = label.mid(x - startX, 1);
+            line[x] = c;
+        }
+    }
+    invalidateLast();
+    m_wrapPending = false;
+    m_cx = 0;
+    lineFeed(); // cursor below the image, left margin
+}
+void VtGrid::stringDispatch() {
+    const QByteArray payload = m_str;
+    m_str.clear();
+    if (m_strKind == '_') { // APC: kitty graphics protocol
+        if (!payload.startsWith('G')) return;
+        const int semi = payload.indexOf(';');
+        const QByteArray control = semi < 0 ? payload.mid(1)
+                                            : payload.mid(1, semi - 1);
+        QHash<QByteArray, QByteArray> kv;
+        for (const QByteArray& part : control.split(',')) {
+            const int eq = part.indexOf('=');
+            if (eq > 0) kv[part.left(eq)] = part.mid(eq + 1);
+        }
+        const QByteArray action = kv.value("a", "T");
+        const int id = kv.value("i").toInt();
+        const int quiet = kv.value("q").toInt();
+        auto reply = [&](const QByteArray& msg) {
+            if (id > 0 && quiet < 2)
+                m_events.responses.append(
+                    QByteArray("\x1b_Gi=") + QByteArray::number(id)
+                    + ';' + msg + "\x1b\\");
+        };
+        if (action == "q") {
+            // Honest answer: no image rendering yet, so the app
+            // falls back to text instead of sending the image.
+            reply("ENOTSUPPORTED:graphics rendering not supported");
+            return;
+        }
+        if (action == "d") return; // delete: placeholders are text
+        if (action != "T" && action != "t" && action != "p")
+            return;
+        if (kv.value("m") == "1") {
+            // Chunked transfer: keep the first chunk's control
+            // (dimensions live there) for the final chunk.
+            if (m_kittyControl.isEmpty()) m_kittyControl = control;
+            return;
+        }
+        if (!m_kittyControl.isEmpty()) {
+            for (const QByteArray& part
+                 : m_kittyControl.split(',')) {
+                const int eq = part.indexOf('=');
+                if (eq > 0 && !kv.contains(part.left(eq)))
+                    kv[part.left(eq)] = part.mid(eq + 1);
+            }
+            m_kittyControl.clear();
+        }
+        int cols = kv.value("c").toInt();
+        int rows = kv.value("r").toInt();
+        const int pxW = kv.value("s").toInt();
+        const int pxH = kv.value("v").toInt();
+        if (cols <= 0 && pxW > 0)
+            cols = (pxW + m_cellPxW - 1) / m_cellPxW;
+        if (rows <= 0 && pxH > 0)
+            rows = (pxH + m_cellPxH - 1) / m_cellPxH;
+        if (cols <= 0) cols = qMin(m_cols, 20);
+        if (rows <= 0) rows = 1;
+        const QString label = pxW > 0 && pxH > 0
+            ? QStringLiteral("[image %1x%2]").arg(pxW).arg(pxH)
+            : QStringLiteral("[image]");
+        placeGraphics(cols, rows, label);
+        reply("ENOTSUPPORTED:graphics rendering not supported");
+        return;
+    }
+    if (m_strKind != 'P') return; // SOS/PM: consumed, no meaning
+    // DCS: sixel is DCS Ps;Ps;Ps q <data>. Anything else
+    // (XTGETTCAP, DECRQSS, ...) is consumed silently.
+    int q = -1;
+    for (int i = 0; i < qMin(payload.size(), 24); ++i) {
+        const char c = payload[i];
+        if (c == 'q') { q = i; break; }
+        if (!((c >= '0' && c <= '9') || c == ';')) break;
+    }
+    if (q < 0) return;
+    const QByteArray data = payload.mid(q + 1);
+    int pxW = 0, pxH = 0;
+    // Raster attributes "Pan;Pad;Ph;Pv give the pixel size.
+    const int quote = data.indexOf('"');
+    if (quote >= 0) {
+        const QList<QByteArray> parts =
+            data.mid(quote + 1, 32).split(';');
+        auto leadingInt = [](const QByteArray& part) {
+            int n = 0;
+            for (char c : part) {
+                if (c < '0' || c > '9') break;
+                n = n * 10 + (c - '0');
+            }
+            return n;
+        };
+        if (parts.size() >= 4) {
+            pxW = leadingInt(parts[2]);
+            pxH = leadingInt(parts[3]);
+        }
+    }
+    if (pxW <= 0 || pxH <= 0) {
+        // Estimate from the data: sixel chars advance one
+        // pixel column, !nn repeats, $ returns, - starts a new
+        // six-pixel band.
+        int x = 0, maxX = 0, bands = 1;
+        for (int i = 0; i < data.size(); ++i) {
+            const char c = data[i];
+            if (c >= '?' && c <= '~') {
+                x++;
+                maxX = qMax(maxX, x);
+            } else if (c == '!') {
+                int n = 0;
+                while (i + 1 < data.size()
+                       && data[i + 1] >= '0' && data[i + 1] <= '9')
+                    n = n * 10 + (data[++i] - '0');
+                x += qMax(0, n - 1); // the char itself follows
+            } else if (c == '$') {
+                x = 0;
+            } else if (c == '-') {
+                x = 0;
+                bands++;
+            } else if (c == '#') {
+                while (i + 1 < data.size()
+                       && ((data[i + 1] >= '0' && data[i + 1] <= '9')
+                           || data[i + 1] == ';'))
+                    i++;
+            } else if (c == '"') {
+                while (i + 1 < data.size()
+                       && ((data[i + 1] >= '0' && data[i + 1] <= '9')
+                           || data[i + 1] == ';'))
+                    i++;
+            }
+        }
+        if (pxW <= 0) pxW = maxX;
+        if (pxH <= 0) pxH = bands * 6;
+    }
+    if (pxW <= 0) pxW = m_cellPxW;
+    if (pxH <= 0) pxH = m_cellPxH;
+    placeGraphics((pxW + m_cellPxW - 1) / m_cellPxW,
+                  (pxH + m_cellPxH - 1) / m_cellPxH,
+                  QStringLiteral("[sixel %1x%2]").arg(pxW).arg(pxH));
+}
 void VtGrid::feed(const QByteArray& bytes) {
     const QString text = m_decoder.decode(bytes);
     for (int i = 0; i < text.size(); ++i) {
@@ -844,6 +1422,7 @@ void VtGrid::feed(const QByteArray& bytes) {
             if (c == QLatin1Char('\x1b')) m_state = State::Esc;
             else if (c == QLatin1Char('\n') || c == QLatin1Char('\v')
                      || c == QLatin1Char('\f')) {
+                m_screen[m_cy].wrapped = false; // hard line end
                 lineFeed(); invalidateLast(); }
             else if (c == QLatin1Char('\r')) {
                 m_cx = 0; m_wrapPending = false; invalidateLast(); }
@@ -876,6 +1455,16 @@ void VtGrid::feed(const QByteArray& bytes) {
             m_state = State::Ground;
             if (c == QLatin1Char('[')) { m_csi.clear(); m_state = State::Csi; }
             else if (c == QLatin1Char(']')) { m_osc.clear(); m_state = State::Osc; }
+            else if (c == QLatin1Char('P') || c == QLatin1Char('_')
+                     || c == QLatin1Char('X')
+                     || c == QLatin1Char('^')) {
+                // DCS/APC/SOS/PM: consume the whole string to ST.
+                // Before this, a sixel/kitty payload fell through
+                // to Ground and spewed into the grid as text.
+                m_str.clear();
+                m_strKind = char(c.unicode());
+                m_state = State::Str;
+            }
             else if (c == QLatin1Char('7')) saveCursor();
             else if (c == QLatin1Char('8')) restoreCursor();
             else if (c == QLatin1Char('n')) m_charsets.gl = 2; // LS2
@@ -890,8 +1479,10 @@ void VtGrid::feed(const QByteArray& bytes) {
                 m_charsets = CharsetState();
                 m_savedCharsets = CharsetState(); }
             else if (c == QLatin1Char('D')) {
+                m_screen[m_cy].wrapped = false;
                 lineFeed(); invalidateLast(); }
             else if (c == QLatin1Char('E')) {
+                m_screen[m_cy].wrapped = false;
                 m_cx = 0; lineFeed(); invalidateLast(); }
             else if (c == QLatin1Char('M')) { // reverse index
                 if (m_cy == m_scrollTop)
@@ -915,12 +1506,14 @@ void VtGrid::feed(const QByteArray& bytes) {
             m_state = State::Ground;
             if (m_charsetTarget < 0) { // ESC # …
                 if (c == QLatin1Char('8')) { // DECALN
-                    for (Line& line : m_screen)
+                    for (Line& line : m_screen) {
+                        line.wrapped = false;
                         for (Cell& cell : line) {
                             cell = m_pen;
                             cell.ch = QStringLiteral("E");
                             cell.width = 1;
                         }
+                    }
                     m_cx = m_cy = 0; m_wrapPending = false;
                     invalidateLast();
                 }
@@ -950,10 +1543,32 @@ void VtGrid::feed(const QByteArray& bytes) {
             if (c == QLatin1Char('\\')) oscDispatch(m_osc);
             m_state = State::Ground;
             break;
+        case State::Str:
+            if (c == QLatin1Char('\x1b')) m_state = State::StrEsc;
+            else if (c.unicode() == 0x18 || c.unicode() == 0x1a)
+                m_state = State::Ground; // CAN/SUB abort the string
+            else if (m_str.size() < 4 * 1024 * 1024)
+                m_str.append(c.unicode() < 0x80
+                                 ? char(c.unicode()) : '?');
+            // Past the cap the payload is discarded but the
+            // string is still consumed to its terminator.
+            break;
+        case State::StrEsc:
+            if (c == QLatin1Char('\\')) {
+                stringDispatch();
+                m_state = State::Ground;
+            } else {
+                // Not ST: the string is aborted and this is a
+                // fresh escape sequence; reprocess its byte.
+                m_state = State::Esc;
+                i--;
+            }
+            break;
         }
     }
 }
-static QString linePlain(const QVector<VtGrid::Cell>& line) {
+template <typename LineT>
+static QString linePlain(const LineT& line) {
     QString out;
     for (const VtGrid::Cell& c : line) out += c.ch;
     while (out.endsWith(QLatin1Char(' '))) out.chop(1);

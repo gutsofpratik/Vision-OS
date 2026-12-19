@@ -11,7 +11,7 @@ set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 find_package(Qt6 REQUIRED COMPONENTS Core DBus)
 
-add_executable(glass-alarmd main.cpp)
+add_executable(glass-alarmd main.cpp ../src/menubarstate.cpp)
 target_include_directories(glass-alarmd PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 target_link_libraries(glass-alarmd PRIVATE Qt6::Core Qt6::DBus)
 

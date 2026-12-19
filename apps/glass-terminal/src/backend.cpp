@@ -183,6 +183,10 @@ void TerminalBackend::resize(int id, int cols, int rows) {
     it->grid.resize(cols, rows);
     emitScreen(id);
 }
+void TerminalBackend::setCellPixelSize(int id, int w, int h) {
+    auto it = m_sessions.find(id);
+    if (it != m_sessions.end()) it->grid.setCellPixelSize(w, h);
+}
 void TerminalBackend::closeSession(int id) {
     auto it = m_sessions.find(id);
     if (it == m_sessions.end()) return;
@@ -238,6 +242,10 @@ void TerminalBackend::drain(int id) {
     if (chunk.isEmpty()) return;
     it->grid.feed(chunk);
     const VtGrid::Events ev = it->grid.takeEvents();
+    // Grid replies (DA/DSR/window reports, kitty query answers)
+    // go back to the application on the PTY.
+    for (const QByteArray& reply : ev.responses)
+        writeBytes(id, reply);
     for (const QString& title : ev.titles) emit titleChanged(id, title);
     for (const QString& cwd : ev.cwds) emit cwdChanged(id, cwd);
     for (int i = 0; i < ev.bells; ++i) emit bell(id);

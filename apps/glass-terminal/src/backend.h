@@ -45,6 +45,9 @@ public:
     Q_INVOKABLE QString clipboardText() const;
     Q_INVOKABLE bool copyText(const QString& text);
     Q_INVOKABLE void resize(int id, int cols, int rows);
+    // Real cell size in pixels (font metrics from QML), so the
+    // grid sizes sixel/kitty placeholders and window reports.
+    Q_INVOKABLE void setCellPixelSize(int id, int w, int h);
     Q_INVOKABLE void closeSession(int id);
     Q_INVOKABLE void clearSession(int id); // grid + scrollback
     // Profile colours resolve default/reverse cells in rich text.

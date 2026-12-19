@@ -61,6 +61,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QString>
+#include <QVariantMap>
 
 namespace GlassAlarm {
 
@@ -169,6 +170,18 @@ inline PersistedTimer loadPersistedTimer() {
         && out.totalSeconds >= 1 && out.totalSeconds <= 7 * 24 * 3600
         && out.endAtMs > 0;
     return out;
+}
+
+// One settings.json record field as a map ("timer", "stopwatch"),
+// for consumers that own their own validation (menu-bar state).
+// Missing/corrupt settings read as an empty map, never junk.
+inline QVariantMap loadSettingsMap(const QString& key) {
+    QFile f(settingsPath());
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isArray() || doc.array().isEmpty()) return {};
+    return doc.array().first().toObject().value(key)
+        .toObject().toVariantMap();
 }
 
 inline QStringList alarmSoundDirs() {

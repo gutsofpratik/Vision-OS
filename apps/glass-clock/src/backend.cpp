@@ -3,6 +3,7 @@
 #include "timerrecents.h"
 #include "stopwatchstate.h"
 #include "timerstate.h"
+#include "menubarstate.h"
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDateTime>
@@ -181,6 +182,7 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
     }
     reconcileSleepAlarm();
     refreshDaemonState();
+    publishMenuBar(); // restored state / clear a stale item
 }
 
 void ClockBackend::persist() {
@@ -221,7 +223,19 @@ void ClockBackend::persist() {
                  && saveList(QStringLiteral("settings.json"), settings);
     m_error = ok ? QString()
                  : QStringLiteral("Could not write clock data in the app data folder.");
+    publishMenuBar();
     emit changed();
+}
+
+// Menu-bar presence (app side): publish the stopwatch/timer
+// snapshot to the shared glass-ui.conf store the shell watches
+// (clock/menuBar*, see menubarstate.h). The daemon republishes
+// from settings.json while Clock is closed; publish() itself
+// suppresses no-change writes, so calling it on every persist
+// never churns the store.
+void ClockBackend::publishMenuBar() {
+    MenuBarState::publish(MenuBarState::snapshot(
+        m_stopwatch, m_timer, QDateTime::currentMSecsSinceEpoch()));
 }
 
 QString ClockBackend::localTime() const {

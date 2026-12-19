@@ -212,6 +212,9 @@ GlassWindow {
         for (var i = 0; i < win.tabs.length; i++)
             for (var j = 0; j < win.tabs[i].panes.length; j++)
                 if (win.tabs[i].panes[j].alive)
+                    Term.setCellPixelSize(win.tabs[i].panes[j].sid,
+                        Math.round(win.fontSize * 0.62),
+                        Math.round(win.fontSize * 1.35))
                     Term.resize(win.tabs[i].panes[j].sid, win.paneCols(), win.paneRows()) }
     onWidthChanged: win.resizeAll()
     onHeightChanged: win.resizeAll()

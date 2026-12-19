@@ -15,8 +15,8 @@ moc=$(pkg-config --variable=libexecdir Qt6Core)/moc
 g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
     "$here/sleep-schedule-test.cpp" "$app/src/backend.cpp" \
     "$app/src/timerrecents.cpp" "$app/src/stopwatchstate.cpp" \
-    "$app/src/timerstate.cpp" \
+    "$app/src/timerstate.cpp" "$app/src/menubarstate.cpp" \
     "$work/moc_backend.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6Qml Qt6DBus) \
     -o "$work/sleep-schedule-test"
-GLASS_CLOCK_DATA_DIR="$work/data" "$work/sleep-schedule-test"
+GLASS_CLOCK_MENUBAR_OFF=1 GLASS_CLOCK_DATA_DIR="$work/data" "$work/sleep-schedule-test"

@@ -90,6 +90,7 @@
 #include <unistd.h>
 
 #include "alarmstore.h"
+#include "menubarstate.h"
 
 using namespace GlassAlarm;
 
@@ -473,6 +474,7 @@ private:
             }
         }
         applySleepFocus(now);
+        publishMenuBar(now);
         for (const QString& id : spentOneTime) disableAlarm(id);
         if (stateDirty || startup) saveState();
         m_firstRun = false;
@@ -573,6 +575,26 @@ private:
                 d.suppressedWindow);
         shared.sync();
         logLine(QStringLiteral("sleep focus: %1").arg(d.reason));
+    }
+
+    // Menu-bar presence while Clock is closed: republish the
+    // stopwatch/timer snapshot from settings.json to the shared
+    // glass-ui.conf store (clock/menuBar*, menubarstate.h) on
+    // every evaluate. publish() suppresses no-change writes, so
+    // the 30 s tick does not churn the store; the one write
+    // that matters here is a timer reaching zero (finished)
+    // with no app running. Anchors let the shell tick locally.
+    void publishMenuBar(const QDateTime& now) {
+        const MenuBarState::Snapshot snap = MenuBarState::snapshot(
+            loadSettingsMap(QStringLiteral("stopwatch")),
+            loadSettingsMap(QStringLiteral("timer")),
+            now.toMSecsSinceEpoch());
+        if (MenuBarState::publish(snap))
+            logLine(QStringLiteral("menu bar: %1")
+                        .arg(snap.visible
+                                 ? snap.kind + QLatin1Char(' ')
+                                       + snap.text
+                                 : QStringLiteral("hidden")));
     }
 
     void disableAlarm(const QString& id) {

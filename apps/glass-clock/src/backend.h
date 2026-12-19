@@ -192,6 +192,7 @@ signals:
     void changed();
 private:
     void persist();
+    void publishMenuBar(); // clock/menuBar* in the shared store
     // Reconcile the managed wake records with the schedule (one per
     // distinct wake time; created only when enabling, existing rows
     // kept disabled when the schedule is switched off, stale groups

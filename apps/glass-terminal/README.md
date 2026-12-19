@@ -210,3 +210,41 @@ Still missing: sixel/kitty graphics, a VS16 symbol with no
 free cell to its right stays one cell, private-use (Nerd
 Font) icons are one cell, the grid does not reflow on resize,
 and clustering beyond the cases above is not modelled.
+
+Resize reflow + graphics strings + width/cluster depth
+(Dec 19, 2026, app-depth chunk): a column resize now reflows
+the main screen + scrollback — soft-wrapped rows (tracked per
+row, disconnected by hard newlines, erases and partial-region
+shifts) rejoin into logical lines and re-wrap at the new
+width, hard lines stay separate, shrink excess moves into
+scrollback instead of truncating, grow pulls scrollback back
+into the screen, and prompt marks + cursor track their text
+(trimmed marks drop, trimmed command lines become unknown).
+The alternate screen truncates/pads (apps redraw on SIGWINCH);
+rows-only resizes keep the old truncate/pad rule. VS16/keycap
+clusters in the last column wrap whole to the next line
+instead of staying one cell (occupied next cell mid-line, or
+autowrap off, still stays one). Nerd Font icon ranges
+(Pomicons, Font Awesome + Extension, Weather, Seti-UI,
+Devicons, Codicons, Font Logos, Octicons, Material) are two
+cells; Powerline separators and unknown private-use stay one.
+Format controls (LRM/RLM, bidi embeddings/isolates, BOM, word
+joiner, invisible operators) take no cell, prepend characters
+(UAX #29 GB9b) join the following character, soft hyphen
+keeps its cell. DCS/APC/SOS/PM strings are consumed whole to
+ST (CAN/SUB abort, 4 MiB cap) — a sixel/kitty payload no
+longer spews into the grid as text. Sixel (raster attributes
+or data-estimated size) and kitty placements (c/r or s/v,
+chunked transfers keep first-chunk dimensions) reserve their
+real cell area with a labelled placeholder and leave the
+cursor below; kitty queries and placements with an id are
+answered ENOTSUPPORTED so applications fall back honestly.
+DA1 (VT220+colour, no sixel attribute), DSR cursor position
+and CSI 14/16/18t window reports answer real geometry (cell
+pixels from QML font metrics via the backend). Harness:
+tests/run-vtgrid-test.sh (208 checks, 39 new). Still missing:
+sixel/kitty image rendering itself (placeholder only — the
+rich-text renderer cannot draw images yet), kitty delete by
+id, a VS16 symbol with an occupied next cell stays one cell,
+and clustering beyond the cases above (e.g. Thai preposed
+vowels advance per wcwidth) is not modelled.

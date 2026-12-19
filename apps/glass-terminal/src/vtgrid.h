@@ -40,7 +40,18 @@
 // UK set (# → £); other national/ROM sets designate as ASCII.
 // Save/restore cursor (ESC 7/8, CSI s/u) carries the charset
 // state, RIS (ESC c) resets it, and ESC # 8 (DECALN) fills the
-// screen with E. Deliberately basic: no sixel/kitty graphics.
+// screen with E. DCS/APC/SOS/PM strings are consumed whole (a
+// sixel or kitty-graphics payload never spews into the grid);
+// sixel and kitty placements reserve their cell area with an
+// honest placeholder (the rich-text renderer cannot draw the
+// image yet) and kitty queries are answered ENOTSUPPORTED so
+// applications fall back instead of waiting. A column resize
+// reflows the main screen + scrollback: soft-wrapped lines are
+// rejoined and re-wrapped at the new width, hard lines stay
+// separate, excess lines move into scrollback instead of being
+// truncated, and prompt marks + cursor track their text. The
+// alternate screen is truncated/padded (full-screen apps redraw
+// on SIGWINCH); a rows-only resize truncates/pads as before.
 // Scrollback (main screen only)
 // is capped; the alternate screen never enters it. Marks stay
 // glued to their text when a scroll region shifts lines (IL/DL,
@@ -56,6 +67,7 @@ public:
     struct Cell {
         QString ch = QStringLiteral(" ");
         int width = 1; // 2 = wide lead, 0 = its spacer (ch empty)
+        bool wrapPad = false; // blank left by a wide/VS16 wrap
         int fg = -1, bg = -1; // -1 default, else 0xRRGGBB
         bool bold = false, italic = false, underline = false;
         bool reverse = false, dim = false, strike = false;
@@ -65,6 +77,9 @@ public:
         int bells = 0;
         bool marksChanged = false; // OSC 133 mark added/updated/cleared
         bool modesChanged = false; // mouse/paste/focus DECSET changed
+        // Replies for the PTY (kitty-graphics query answers),
+        // drained and written by the backend after each feed().
+        QByteArrayList responses;
     };
     // One shell prompt (OSC 133). line/commandLine index into
     // plainText() lines; commandLine is -1 until C arrives,
@@ -81,6 +96,12 @@ public:
     VtGrid(const VtGrid& o);
     VtGrid& operator=(const VtGrid& o);
     void resize(int cols, int rows);
+    // Cell size in pixels, for sizing sixel/kitty placeholders.
+    // The backend sets the real font metrics; 8x16 until then.
+    void setCellPixelSize(int w, int h) {
+        if (w > 0) m_cellPxW = w;
+        if (h > 0) m_cellPxH = h;
+    }
     void feed(const QByteArray& bytes);
     void clear(); // screen + scrollback, cursor home
     int cols() const { return m_cols; }
@@ -128,7 +149,21 @@ public:
     QString richText(const QString& defaultFg,
                      const QString& defaultBg) const;
 private:
-    using Line = QVector<Cell>;
+    // One physical row. wrapped = this row soft-wraps onto the
+    // next (no hard newline between), which is what resize
+    // reflow rejoins; every other row ends a logical line.
+    struct Line {
+        QVector<Cell> cells;
+        bool wrapped = false;
+        Cell& operator[](int i) { return cells[i]; }
+        const Cell& operator[](int i) const { return cells[i]; }
+        int size() const { return int(cells.size()); }
+        void resize(int n) { cells.resize(n); }
+        auto begin() { return cells.begin(); }
+        auto end() { return cells.end(); }
+        auto begin() const { return cells.begin(); }
+        auto end() const { return cells.end(); }
+    };
     Line blankLine() const;
     void putChar(const QString& ch);
     // Blank the other half of a wide pair touching (x, y), so an
@@ -138,6 +173,7 @@ private:
     static void repairLine(Line& line); // orphan lead/spacer -> blank
     void invalidateLast() {
         m_lastValid = false; m_joinNext = false; m_linkerJoin = false;
+        m_prependJoin = false;
     }
     void lineFeed();
     void scrollUp(int n, int top, int bottom);
@@ -173,6 +209,14 @@ private:
     void saveCursor();
     void restoreCursor();
     void shellMark(const QString& payload); // OSC 133 A/B/C/D
+    // Column resize: reflow scrollback + main screen (the saved
+    // screen while the alternate is up) to the new width.
+    void reflow(int newCols, int newRows);
+    // DCS/APC string finished: sixel / kitty-graphics handling.
+    void stringDispatch();
+    // Reserve a cols x rows cell area at the cursor for a
+    // graphics placeholder and move the cursor below it.
+    void placeGraphics(int cols, int rows, const QString& label);
     void setAlternate(bool on);
     // Marks are stored in "ever" line coordinates (every line that
     // ever entered scrollback counts); subtracting the trimmed
@@ -199,10 +243,15 @@ private:
     CharsetState m_charsets, m_savedCharsets;
     int m_charsetTarget = 0; // G-set being designated, -1 = ESC #
     QStringDecoder m_decoder{QStringDecoder::Utf8};
-    enum class State { Ground, Esc, Csi, Osc, OscEsc, Charset } m_state =
-        State::Ground;
+    enum class State {
+        Ground, Esc, Csi, Osc, OscEsc, Charset,
+        Str, StrEsc // DCS/APC/SOS/PM string, consumed whole
+    } m_state = State::Ground;
     QByteArray m_csi;
     QString m_osc; // decoded text: titles/cwds may be non-Latin-1
+    QByteArray m_str; // DCS/APC payload (capped, see feed())
+    QByteArray m_kittyControl; // first chunk of a chunked image
+    char m_strKind = 0; // 'P' DCS, '_' APC, 'X' SOS, '^' PM
     Events m_events;
     // Last cell written by putChar: combining marks / ZWJ / skin
     // tones / flag pairs attach there. Invalidated by cursor
@@ -210,7 +259,9 @@ private:
     int m_lastX = 0, m_lastY = 0;
     bool m_lastValid = false, m_joinNext = false; // after ZWJ
     bool m_linkerJoin = false; // after an Indic virama/linker
+    bool m_prependJoin = false; // after a prepend/format char
     QVector<StoredMark> m_marks;
+    int m_cellPxW = 8, m_cellPxH = 16;
     qint64 m_scrolledTotal = 0; // lines ever pushed to scrollback
     qint64 m_trimmedTotal = 0;  // of those, lines since discarded
 };

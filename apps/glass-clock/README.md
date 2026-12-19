@@ -199,3 +199,26 @@ digit fields, disabled alarms/chips/Lap/Cancel desaturate instead of
 blanket opacity, sound popup buttons are capsules with chevrons,
 recent-timer remove is a drawn glyph, empty alarms use the shared
 EmptyState. Still missing: see above.
+
+
+Menu-bar presence, app side (Dec 19, 2026, app-depth chunk):
+the stopwatch/timer now publish to the shared store the shell
+already watches live (~/.config/GlassOS/glass-ui.conf, the
+Sleep Focus store): clock/menuBar* keys carry visibility,
+kind (timer wins over stopwatch, finished stays until
+dismissed), text/label/accessible text at publish time, and
+the anchor (timer end / stopwatch start epoch ms) a reader
+ticks from locally — no per-second store churn, and anchors
+stay truthful while Clock and the daemon are both dead (a
+timer past its end reads finished). Clock publishes on launch
+and every persist; glass-alarmd republishes from settings.json
+on every evaluate, so a timer finishing while Clock is closed
+flips the published state to finished with no app running.
+publish() suppresses no-change writes, so the daemon's 30 s
+tick never rewrites the store. Rules + reader-side textAt()
+recompute live in src/menubarstate.*; harness:
+tests/run-menubar-state-test.sh (21 checks). Still missing:
+the shell menu-bar reader itself (shell scope — MenuBar.qml
+must render clock/menuBar* and tick from the anchor; until it
+lands nothing is visible in the bar, and this README does not
+claim otherwise).

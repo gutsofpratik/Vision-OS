@@ -146,6 +146,14 @@ Still needed from packaging/ISO work:
 3. `util-linux` (rtcwake) and systemd ≥ 239 (`--timer-property`) are
    assumed present on Arch; no new hard dependencies were added.
 
+- **Menu-bar state**: every evaluate republishes the
+  stopwatch/timer snapshot from `settings.json` to
+  `clock/menuBar*` in the shared `glass-ui.conf` store
+  (no-change writes suppressed), so a timer finishing while
+  Clock is closed flips the published state to finished. The
+  shell reader that renders it in the menu bar is shell scope
+  and has not landed yet.
+
 ## Honest gaps
 
 - RTC wake depends on the permission above and on firmware honouring
@@ -154,7 +162,10 @@ Still needed from packaging/ISO work:
   a fake wakealarm file + fake helpers (logic test scenario 5/6).
 - Sound needs a player binary; with none installed the notification
   still fires and the no-op is logged.
-- Stopwatch is still Clock-app-only (labelled in the UI).
+- Menu-bar stopwatch/timer: the daemon (and Clock) publish
+  `clock/menuBar*` anchors to the shared `glass-ui.conf` store
+  (`../src/menubarstate.h`); the shell menu-bar reader is still
+  to land, so nothing shows in the bar yet.
 - If Clock and the daemon write `alarms.json`/`alarmd-state.json` in
   the same instant, the last atomic replace wins (both preserve
   unknown fields/tombstones; the window is tiny and the watcher
