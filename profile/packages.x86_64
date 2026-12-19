@@ -196,6 +196,34 @@ cups
 # balooctl6: Settings Search indexing rows; ping: shell connectivity
 baloo
 iputils
+# Browser + video player: xdg-open https/mailto must not dead-end
+# (glass-browser/glass-mail were eliminated from the shipped set).
+firefox
+mpv
+# Secret Service provider for secret-tool + Calendar qtkeychain.
+gnome-keyring
+# NM hotspot sharing (dnsmasq), wifi regulatory domain, .local/mDNS.
+dnsmasq
+wireless-regdb
+avahi
+nss-mdns
+# D-Bus services Settings/shell call: location, users, WWAN.
+geoclue
+accountsservice
+modemmanager
+# Explicit tools: notify-send, clipboard, user dirs, image formats,
+# unrar, dictionary, UI sounds, temps, LVM.
+libnotify
+wl-clipboard
+xdg-user-dirs
+qt6-imageformats
+kimageformats
+unrar
+hunspell-en_gb
+mythes-en
+sound-theme-freedesktop
+lm_sensors
+lvm2
 
 # --- Accessibility ----------------------------------------------------------
 # Settings > Accessibility screen reader launches Orca (autostart +
