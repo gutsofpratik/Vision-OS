@@ -11,8 +11,10 @@
 // round-trip never silently drops server data; the backend models
 // one DISPLAY VALARM as the event's alertMinutes).
 // This is not a general iCalendar library: VTIMEZONE definitions are
-// preserved as raw blocks, TZID values are kept as names, and UTC
-// ("Z") values convert to/from local wall time in the backend.
+// preserved as raw blocks, and date/times convert to/from local wall
+// time -- UTC ("Z") values and TZID values naming a resolvable zone
+// (IANA via Qt tzdata, plus common Windows names Outlook writes).
+// An unresolvable TZID keeps its wall time and name verbatim.
 namespace ICal {
 
 struct Property {
@@ -54,9 +56,10 @@ QString serialize(const Calendar& cal);
 QString escapeText(const QString& text);
 QString unescapeText(const QString& text);
 
-// Date/time values. `kind`: date (VALUE=DATE), utc (…Z), tzid
-// (TZID= param), floating. Wall time is returned as-is except for
-// utc, which is converted to local time; `tzid` reports "UTC" then.
+// Date/time values: date (VALUE=DATE), utc (…Z), tzid (TZID=
+// param), floating. UTC and resolvable-TZID values are converted to
+// local wall time (`tzid` reports "UTC" for the Z form, else the
+// original name); floating and unknown-TZID wall times are as-is.
 struct DateTimeValue {
     bool valid = false;
     bool isDate = false;
@@ -66,9 +69,10 @@ struct DateTimeValue {
 };
 DateTimeValue parseDateTime(const Property& prop);
 // Inverse of parseDateTime for a local wall date/time. tzid "UTC"
-// converts local -> UTC and emits the Z form; a named tzid emits
-// TZID= with the wall time unchanged; "" emits floating (or DATE
-// when time is invalid).
+// converts local -> UTC and emits the Z form; a resolvable named
+// tzid emits TZID= with that zone's wall time for the same instant;
+// an unknown tzid emits TZID= with the wall time unchanged; ""
+// emits floating (or DATE when time is invalid).
 Property makeDateTime(const QString& name, const QDate& date,
                       const QTime& time, const QString& tzid);
 
