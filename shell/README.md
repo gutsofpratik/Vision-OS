@@ -296,3 +296,15 @@ the bar takes keyboard only while a menu is open and
 arrows/type-ahead own it then, as before. Not
 compositor-proven: real screen-reader traversal on Arch still
 owed, as for the rest of the shell.
+
+Search result Accessible (Dec 19, 2026): result rows were
+mouse/keyboard only — focus stays in the field (arrows + Enter),
+so a screen-reader user could not hear or run a result. Rows are
+now Accessible ListItems (label; kind/detail/Selected in the
+description; press selects and runs the same activate() as
+click/Enter, no Tab stop added), and the empty/status lines are
+StaticText. Verified: structural lint 0 errors, qmllint against
+the built GlassShell module shows only the pre-existing line-79
+join warning, consumer harness 126 checks, shell build + 6 s
+offscreen smoke clean (pre-existing Dock icon warnings). Not
+compositor-proven: real screen-reader traversal on Arch owed.
