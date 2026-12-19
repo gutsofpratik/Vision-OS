@@ -106,6 +106,11 @@ Window {
         win.cornerModifier = win.prefBool(
             "hot-corners-require-modifier-key", false)
         System.applyHotCornerModifier()
+        // Settings > Desktop & Dock > Hold Option while
+        // dragging to tile: System parks KWin edge tiling
+        // while the row is on and enables it only while
+        // Option is held (evdev watcher in System).
+        System.applyHoldOptionTiling()
         win.refreshShuffle()
     }
     property bool ncGesture: true
