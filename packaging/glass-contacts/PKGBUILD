@@ -2,15 +2,16 @@
 # Build on Arch:  cd packaging/glass-contacts && makepkg -f   (glass-ui first)
 pkgname=glass-contacts
 pkgver=0.1.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Vision OS Contacts: Address book with search"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
+options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')
 
 build() {
   cmake -S "$startdir/../../apps/glass-contacts" -B "$srcdir/build" -G Ninja \
@@ -19,4 +20,5 @@ build() {
 }
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  rm -rf "$pkgdir/usr/share/man" "$pkgdir/usr/share/info" "$pkgdir/usr/include" "$pkgdir/usr/lib/cmake" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/share/cmake"
 }

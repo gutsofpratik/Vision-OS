@@ -2,15 +2,16 @@
 # Build on Arch:  cd packaging/glass-dictionary && makepkg -f   (glass-ui first)
 pkgname=glass-dictionary
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Vision OS Dictionary: Offline word lookup plus your own words"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
+options=('strip' 'lto' '!debug' '!docs' 'zipman' 'purge' '!libtool' '!staticlibs')
 
 build() {
   cmake -S "$startdir/../../apps/glass-dictionary" -B "$srcdir/build" -G Ninja \
@@ -19,4 +20,5 @@ build() {
 }
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  rm -rf "$pkgdir/usr/share/man" "$pkgdir/usr/share/info" "$pkgdir/usr/include" "$pkgdir/usr/lib/cmake" "$pkgdir/usr/lib/pkgconfig" "$pkgdir/usr/share/cmake"
 }

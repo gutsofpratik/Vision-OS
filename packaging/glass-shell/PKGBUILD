@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=45
+pkgrel=46
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -45,8 +45,10 @@ package() {
     "$pkgdir/usr/share/kwin/scripts/glass-focus-reporter/contents/code/main.js"
   # Degraded-build asserts: LayerShellQt/PAM are QUIET finds and the
   # wallpaper glob is guarded; never ship degraded at the same pkgrel.
-  ldd "$pkgdir/usr/bin/glass-shell" | grep -qE 'libpam|LayerShellQt' \
-    || { echo "glass-shell built without PAM/LayerShellQt"; return 1; }
+  ldd "$pkgdir/usr/bin/glass-shell" | grep -q 'libpam' \
+    || { echo "glass-shell built without PAM"; return 1; }
+  ldd "$pkgdir/usr/bin/glass-shell" | grep -q 'LayerShellQt' \
+    || { echo "glass-shell built without LayerShellQt"; return 1; }
   test -f "$pkgdir/usr/share/backgrounds/glassos/wallpapers.json" \
     || { echo "glass-shell wallpapers missing from package"; return 1; }
 }

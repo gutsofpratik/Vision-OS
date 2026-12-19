@@ -2,12 +2,12 @@
 # Build on Arch:  cd packaging/glass-archive && makepkg -f   (glass-ui first)
 pkgname=glass-archive
 pkgver=0.1.0
-pkgrel=21
+pkgrel=22
 pkgdesc="Vision OS Archive: Open, extract and create archives"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
-depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'unzip' 'zip' 'p7zip' 'tar'
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'unzip' 'zip' '7zip' 'tar'
          'xz' 'bzip2' 'gzip' 'zstd' 'lz4')
 # tar compressors: -J/-j/-z plus --zstd/--lz4/--lzma (xz) filters
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
