@@ -21,6 +21,7 @@ GlassWindow {
         { title: qsTr("File"), items: [
             { label: qsTr("Refresh"), action: "app:refresh" },
             { label: qsTr("Copy Report"), action: "app:copy-report" },
+            { label: qsTr("Save Report…"), action: "app:save-report" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
         { title: qsTr("Edit"), items: [
@@ -38,6 +39,7 @@ GlassWindow {
         else if (actionId === "copy-report") {
             win.copied = About.copySummary()
             if (win.copied) copiedTimer.restart() }
+        else if (actionId === "save-report") win.saveReport()
     }
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -46,8 +48,21 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
     }
     property bool copied: false
+    property string saveStatus: ""
+    property bool saveFailed: false
     Timer { id: copiedTimer; interval: 2200
             onTriggered: win.copied = false }
+    Timer { id: saveTimer; interval: 4200
+            onTriggered: win.saveStatus = "" }
+    function saveReport() {
+        var r = About.saveSummary()
+        win.saveFailed = !r.ok
+        win.saveStatus = r.ok
+            ? qsTr("Saved to %1").arg(r.path)
+            : r.error
+        saveTimer.restart()
+    }
+    Shortcut { sequence: "Ctrl+S"; onActivated: win.saveReport() }
 
     // Selection: category index + child name ("" = category overview).
     property int catIndex: 0
@@ -120,6 +135,13 @@ GlassWindow {
                 if (gb.glyph === "check") {
                     ctx.beginPath(); ctx.moveTo(4.5, 12.8); ctx.lineTo(9.5, 17.8)
                     ctx.lineTo(19.5, 6.8); ctx.stroke()
+                } else if (gb.glyph === "save") {
+                    ctx.beginPath(); ctx.moveTo(12, 4); ctx.lineTo(12, 15)
+                    ctx.moveTo(7.5, 10.5); ctx.lineTo(12, 15)
+                    ctx.lineTo(16.5, 10.5); ctx.stroke()
+                    ctx.beginPath(); ctx.moveTo(4.5, 16.5)
+                    ctx.lineTo(4.5, 19.5); ctx.lineTo(19.5, 19.5)
+                    ctx.lineTo(19.5, 16.5); ctx.stroke()
                 } else if (gb.glyph === "copy") {
                     ctx.beginPath()
                     ctx.moveTo(9, 9); ctx.lineTo(19, 9)
@@ -263,11 +285,17 @@ GlassWindow {
                    color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.callout } }
         Text { anchors.top: parent.top; anchors.topMargin: 17
-               anchors.right: parent.right; anchors.rightMargin: 104
-               visible: opacity > 0.01; opacity: win.copied ? 1 : 0
+               anchors.right: parent.right; anchors.rightMargin: 142
+               visible: opacity > 0.01
+               opacity: (win.copied || win.saveStatus.length > 0) ? 1 : 0
                Behavior on opacity { NumberAnimation {
                    duration: Theme.fadeMs } }
-               text: qsTr("Report copied"); color: Theme.accent
+               text: win.saveStatus.length > 0 ? win.saveStatus
+                                               : qsTr("Report copied")
+               color: win.saveFailed && win.saveStatus.length > 0
+                      ? Theme.danger : Theme.accent
+               elide: Text.ElideMiddle; width: Math.min(420, win.width - 520)
+               horizontalAlignment: Text.AlignRight
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: Font.DemiBold }
         GlassGroup { anchors.top: parent.top; anchors.topMargin: 10
@@ -279,7 +307,10 @@ GlassWindow {
             GlyphButton { glyph: win.copied ? "check" : "copy"
                           label: qsTr("Copy report"); selected: win.copied
                           onClicked: { win.copied = About.copySummary()
-                                       if (win.copied) copiedTimer.restart() } } }
+                                       if (win.copied) copiedTimer.restart() } }
+            GlyphButton { glyph: "save"
+                          label: qsTr("Save report to Documents")
+                          onClicked: win.saveReport() } }
         Flickable { id: rowsFlick
                     anchors.top: parent.top; anchors.topMargin: 52
                     anchors.bottom: breadcrumb.top
