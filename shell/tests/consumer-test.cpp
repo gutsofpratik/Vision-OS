@@ -287,6 +287,42 @@ int main(int argc, char** argv) {
     expect(sys.setColourFilters(false)
                && !sys.colourFiltersEnabled(),
            "colour filters toggle off re-reads as off");
+    // Hold Option while dragging to tile: park, Option
+    // held enables, released disables, row off restores.
+    const QString tileRoot = a11yRoot + "/tile-fixture";
+    writeFile(tileRoot + "/kwinrc",
+              "[Windows]\nElectricBorderTiling=true\n");
+    qputenv("GLASS_SHELL_CONFIG_ROOT", tileRoot.toUtf8());
+    sharedSet("customize/desktop-dock-hold-option-while-"
+              "dragging-to-tile", true);
+    expect(sys.applyHoldOptionTiling(),
+           "hold-option tiling parks edge tiling");
+    expect(sys.noteOptionKey(true) == "tiling-on",
+           "Option held enables tiling");
+    QFile tileKwin(tileRoot + "/kwinrc");
+    const QString tileOn = tileKwin.open(QIODevice::ReadOnly)
+        ? QString::fromUtf8(tileKwin.readAll()) : QString();
+    expect(tileOn.contains("ElectricBorderTiling=true"),
+           "kwinrc tiling on while Option held");
+    expect(sys.noteOptionKey(false) == "tiling-off",
+           "Option released disables tiling");
+    QFile tileKwin2(tileRoot + "/kwinrc");
+    const QString tileOff =
+        tileKwin2.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(tileKwin2.readAll()) : QString();
+    expect(tileOff.contains("ElectricBorderTiling=false"),
+           "kwinrc tiling off after Option released");
+    sharedSet("customize/desktop-dock-hold-option-while-"
+              "dragging-to-tile", false);
+    expect(sys.applyHoldOptionTiling()
+               && sys.noteOptionKey(true) == "none",
+           "hold-option off restores, Option inert");
+    QFile tileKwin3(tileRoot + "/kwinrc");
+    const QString tileRestored =
+        tileKwin3.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(tileKwin3.readAll()) : QString();
+    expect(tileRestored.contains("ElectricBorderTiling=true"),
+           "parked tiling choice restored verbatim");
     qunsetenv("GLASS_SHELL_CONFIG_ROOT");
 
     // Menu-bar resolution modes: fake kscreen-doctor on PATH
