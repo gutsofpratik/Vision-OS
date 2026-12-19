@@ -257,10 +257,9 @@
 //     autofill-manager picker is respected by Open Passwords
 //     (glass-passwords when chosen and installed, honest
 //     error when absent; system keyring opens kwalletmanager /
-//     seahorse / gnome-secrets as before). Passkey/card
-//     filling still has no consumer and the rows say so;
-//     contact e-mail completion and verification-code copying
-//     are enforced by the shell (see shell consumers).
+//     seahorse / gnome-secrets as before). Contact e-mail
+//     completion and verification-code copying are enforced
+//     by the shell (see shell consumers).
 //   Share passwords              -> the vault is per-user and
 //     nothing is shared; other local accounts are counted
 //     from /etc/passwd (uid >= 1000, nobody excluded).
@@ -293,8 +292,13 @@
 //     each profile's user.js and Chromium/Chrome
 //     autofill.credit_card_enabled in Preferences. No browser
 //     profile found fails honestly; applies at next browser
-//     start (Chromium rewrites Preferences on exit). Passkeys
-//     still have no consumer and stay labelled pending.
+//     start (Chromium rewrites Preferences on exit).
+//   AutoFill passkeys            -> Firefox's WebAuthn switch
+//     (security.webauth.webauthn in each profile's user.js);
+//     off stops passkey prompts and security-key sign-in in
+//     Firefox alike, and the row says so. Chromium exposes no
+//     equivalent profile switch, so a Chromium-only computer
+//     fails honestly instead of faking coverage.
 //   Backup exclude folders       -> read-only detection: only
 //     folders on their own Btrfs subvolume are left out of a
 //     snapper root snapshot; the row lists the subvolume
@@ -312,8 +316,26 @@
 //     created once via pkexec, file world-readable) so other
 //     local accounts on this computer can read it. No cloud
 //     family service exists and the row says so; turning it
-//     off deletes the shared file. Purchase/subscription
-//     sharing still have no backend and stay pending.
+//     off deletes the shared file.
+//   Family purchase sharing      -> a daily user timer
+//     (glass-family-purchases) writing the user Flatpak app
+//     library (id/name/version) to purchases.json beside the
+//     location file; Store shows other accounts' shared
+//     libraries on Installed. Vision apps are free -- there
+//     is no payment account to share, and the row says so.
+//   Family subscription sharing  -> a daily user timer
+//     (glass-family-subscriptions) writing the user Flatpak
+//     remotes (name/url, the app sources this account
+//     follows for updates) to subscriptions.json; Store
+//     lists them beside shared libraries. No paid
+//     subscription service exists on Vision.
+//   Function (fn) modifier       -> a managed keyd config
+//     (/etc/keyd/vision-fn.conf, written via pkexec): fn as
+//     Control (leftcontrol) or No Action (noop); Function
+//     removes the managed file. keyd is enabled/restarted
+//     only when a mapping is chosen; absent keyd/pkexec
+//     fails honestly. Keyboards whose fn never reaches the
+//     OS (firmware-only) are unaffected, row says so.
 //   Accessibility Shortcut       -> how the shell panel is
 //     actually opened (Search "Open Accessibility Shortcuts",
 //     plus the menu-bar icon when that Menu Bar row is on);
@@ -533,6 +555,17 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(bool familyLocationSharing
                READ familyLocationSharing NOTIFY changed)
+    // Last pending rows, now wired (see header): Firefox
+    // WebAuthn switch, family purchase/subscription files,
+    // keyd fn remap. Hold-Option tiling is shell-enforced.
+    Q_PROPERTY(bool autofillPasskeys READ autofillPasskeys
+               NOTIFY changed)
+    Q_PROPERTY(bool familyPurchaseSharing
+               READ familyPurchaseSharing NOTIFY changed)
+    Q_PROPERTY(bool familySubscriptionSharing
+               READ familySubscriptionSharing NOTIFY changed)
+    Q_PROPERTY(QString fnKeyAction READ fnKeyAction
+               NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -665,6 +698,14 @@ public:
     bool familyLocationSharing() const {
         return m_familyLocationSharing;
     }
+    bool autofillPasskeys() const { return m_autofillPasskeys; }
+    bool familyPurchaseSharing() const {
+        return m_familyPurchaseSharing;
+    }
+    bool familySubscriptionSharing() const {
+        return m_familySubscriptionSharing;
+    }
+    QString fnKeyAction() const { return m_fnKeyAction; }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -820,6 +861,11 @@ public:
     Q_INVOKABLE void setAutofillCards(bool on);
     Q_INVOKABLE void setDiagnosticsReport(bool on);
     Q_INVOKABLE void setFamilyLocationSharing(bool on);
+    Q_INVOKABLE void setAutofillPasskeys(bool on);
+    Q_INVOKABLE void setFamilyPurchaseSharing(bool on);
+    Q_INVOKABLE void setFamilySubscriptionSharing(bool on);
+    // label: "Function" | "Control" | "No Action" (keyd).
+    Q_INVOKABLE void setFnKeyAction(const QString& label);
 signals:
     void changed();
 private:
@@ -889,6 +935,10 @@ private:
     bool m_liveCaptions = false, m_headPointer = false;
     bool m_autofillCards = false, m_diagnosticsReport = false;
     bool m_familyLocationSharing = false;
+    bool m_autofillPasskeys = false;
+    bool m_familyPurchaseSharing = false;
+    bool m_familySubscriptionSharing = false;
+    QString m_fnKeyAction;
     QString m_backupExcludeFolders;
     // Rewrite the glass-airplay unit from the current
     // allow/PIN members; false + error text on write failure.
