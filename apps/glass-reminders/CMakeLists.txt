@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
 find_package(GlassUI REQUIRED) # from glass-ui package; build that first
 qt_add_executable(glass-reminders src/main.cpp src/backend.cpp)
 qt_add_qml_module(glass-reminders
@@ -15,8 +15,10 @@ qt_add_qml_module(glass-reminders
 set_target_properties(glass-reminders PROPERTIES
     QT_QML_IMPORT_PATH "${GLASSUI_QML_IMPORT_PATH}")
 target_include_directories(glass-reminders PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../../common) # QML singleton registration includes backend header
+target_compile_definitions(glass-reminders PRIVATE GLASS_HAVE_QTDBUS)
 target_link_libraries(glass-reminders PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick GlassUI::glass-ui)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus GlassUI::glass-ui)
+add_subdirectory(daemon) # glass-remindd + systemd/D-Bus unit files
 install(TARGETS glass-reminders RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/org.glassos.Reminders.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
