@@ -54,14 +54,17 @@ GlassWindow {
             onTriggered: win.copied = false }
     Timer { id: saveTimer; interval: 4200
             onTriggered: win.saveStatus = "" }
+    // Result maps are QVariantMap: keys are dynamic by design.
+    // qmllint disable property
     function saveReport() {
         var r = About.saveSummary()
-        win.saveFailed = !r.ok
-        win.saveStatus = r.ok
-            ? qsTr("Saved to %1").arg(r.path)
-            : r.error
+        win.saveFailed = !r["ok"]
+        win.saveStatus = r["ok"]
+            ? qsTr("Saved to %1").arg(r["path"])
+            : r["error"]
         saveTimer.restart()
     }
+    // qmllint enable property
     Shortcut { sequence: "Ctrl+S"; onActivated: win.saveReport() }
 
     // Selection: category index + child name ("" = category overview).
