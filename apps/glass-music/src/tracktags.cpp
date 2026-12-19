@@ -146,9 +146,10 @@ void addTextFrame(TrackTags::Tags& tags, bool genre,
 // unsynchronisation flag cannot be seek-walked (stuffed zero bytes
 // shift every offset), so that rare case reads + de-stuffs the tag
 // in memory, capped like the lyrics parser.
-TrackTags::Tags fromId3(QFile& file) {
+// base: ID3 tag offset (0, or inside a WAV "id3 " chunk).
+TrackTags::Tags fromId3(QFile& file, qint64 base = 0) {
     TrackTags::Tags tags;
-    file.seek(0);
+    file.seek(base);
     const QByteArray head = file.read(10);
     if (head.size() < 10 || !head.startsWith("ID3")) return tags;
     const int major = quint8(head[3]);
@@ -159,10 +160,10 @@ TrackTags::Tags fromId3(QFile& file) {
         if (quint8(head[i]) & 0x80) return tags; // not syncsafe: corrupt
         tagSize = (tagSize << 7) | (quint8(head[i]) & 0x7F);
     }
-    const qint64 tagEnd = qMin<qint64>(10 + tagSize, file.size());
+    const qint64 tagEnd = qMin<qint64>(base + 10 + tagSize, file.size());
 
     QByteArray memory; // de-stuffed tag body, unsync case only
-    qint64 at = 10;
+    qint64 at = base + 10;
     if (flags & 0x80) {
         if (tagSize > kMaxTagBytes) return tags;
         const QByteArray raw = file.read(tagSize);
@@ -176,6 +177,7 @@ TrackTags::Tags fromId3(QFile& file) {
         at = 0;
     }
     const qint64 limit = memory.isEmpty() ? tagEnd : memory.size();
+    if (!memory.isEmpty()) at = 0; // offsets are into the de-stuffed tag
     auto readAt = [&](qint64 pos, qint64 count) -> QByteArray {
         if (!memory.isEmpty()) return memory.mid(int(pos), int(count));
         if (!file.seek(pos)) return {};
@@ -276,48 +278,192 @@ void addId3v1Genre(QFile& file, TrackTags::Tags& tags) {
                             TrackTags::genreNameForId(id));
 }
 
-// ---- FLAC Vorbis comments ---------------------------------------------
-TrackTags::Tags fromFlac(QFile& file) {
+// ---- Vorbis comments (FLAC block / Ogg packet) ------------------------
+// Body: vendor string + counted KEY=value entries (UTF-8). Shared by
+// the FLAC metadata block and the Ogg Vorbis/Opus comment packet.
+TrackTags::Tags fromVorbisComment(const QByteArray& body) {
     TrackTags::Tags tags;
+    if (body.size() < 8) return tags;
+    int pos = 0;
+    const quint32 vendorLen = le32(body, pos); pos += 4;
+    if (pos + qint64(vendorLen) + 4 > body.size()) return tags;
+    pos += int(vendorLen);
+    const quint32 count = le32(body, pos); pos += 4;
+    for (quint32 i = 0; i < count && pos + 4 <= body.size(); ++i) {
+        const quint32 entryLen = le32(body, pos); pos += 4;
+        if (pos + qint64(entryLen) > body.size()) break;
+        if (entryLen <= kMaxValueBytes) {
+            const QString entry = QString::fromUtf8(
+                body.mid(pos, int(entryLen)));
+            const int eq = entry.indexOf(QLatin1Char('='));
+            if (eq > 0) {
+                const QString key = entry.left(eq).toUpper();
+                if (key == QStringLiteral("GENRE"))
+                    addGenre(tags, entry.mid(eq + 1));
+                else if (key == QStringLiteral("COMPOSER"))
+                    addValue(tags.composers, entry.mid(eq + 1));
+            }
+        }
+        pos += int(entryLen);
+    }
+    return tags;
+}
+
+TrackTags::Tags fromFlac(QFile& file) {
     file.seek(4); // past "fLaC"
     for (int block = 0; block < 64; ++block) {
         const QByteArray head = file.read(4);
-        if (head.size() < 4) return tags;
+        if (head.size() < 4) return {};
         const bool last = quint8(head[0]) & 0x80;
         const int type = quint8(head[0]) & 0x7F;
         const qint64 length = (qint64(quint8(head[1])) << 16)
                             | (qint64(quint8(head[2])) << 8)
                             | quint8(head[3]);
         if (type == 4) { // Vorbis comment
-            if (length > kMaxTagBytes) return tags;
-            const QByteArray body = file.read(length);
-            if (body.size() < 8) return tags;
-            int pos = 0;
-            const quint32 vendorLen = le32(body, pos); pos += 4;
-            if (pos + qint64(vendorLen) + 4 > body.size()) return tags;
-            pos += int(vendorLen);
-            const quint32 count = le32(body, pos); pos += 4;
-            for (quint32 i = 0; i < count && pos + 4 <= body.size(); ++i) {
-                const quint32 entryLen = le32(body, pos); pos += 4;
-                if (pos + qint64(entryLen) > body.size()) break;
-                if (entryLen <= kMaxValueBytes) {
-                    const QString entry = QString::fromUtf8(
-                        body.mid(pos, int(entryLen)));
-                    const int eq = entry.indexOf(QLatin1Char('='));
-                    if (eq > 0) {
-                        const QString key = entry.left(eq).toUpper();
-                        if (key == QStringLiteral("GENRE"))
-                            addGenre(tags, entry.mid(eq + 1));
-                        else if (key == QStringLiteral("COMPOSER"))
-                            addValue(tags.composers, entry.mid(eq + 1));
-                    }
-                }
-                pos += int(entryLen);
-            }
-            return tags;
+            if (length > kMaxTagBytes) return {};
+            return fromVorbisComment(file.read(length));
         }
-        if (!file.seek(file.pos() + length) || last) return tags;
+        if (!file.seek(file.pos() + length) || last) return {};
     }
+    return {};
+}
+
+// ---- Ogg Vorbis / Opus comments ---------------------------------------
+// Pages are walked and packets reassembled (a comment packet with
+// cover art spans pages; 255-byte segments continue it). Only the
+// first logical stream is read: pages of another serial
+// (multiplexed/chained files) are skipped by seeking, and the search
+// ends at the second packet — audio is never read. Page CRCs are not
+// checked; every length is bounds-checked against the file instead.
+QByteArray oggCommentBody(QFile& file) {
+    qint64 at = 0;
+    qint64 serial = -1;
+    QByteArray packet;
+    int packets = 0;
+    for (int page = 0; page < 512; ++page) {
+        if (!file.seek(at)) return {};
+        const QByteArray head = file.read(27);
+        if (head.size() < 27 || !head.startsWith("OggS")
+                || quint8(head[4]) != 0)
+            return {};
+        const int segments = quint8(head[26]);
+        const QByteArray table = file.read(segments);
+        if (table.size() < segments) return {};
+        qint64 payload = 0;
+        for (char c : table) payload += quint8(c);
+        const qint64 pageEnd = at + 27 + segments + payload;
+        if (pageEnd > file.size()) return {};
+        const qint64 pageSerial = qint64(le32(head, 14));
+        if (serial < 0) serial = pageSerial;
+        if (pageSerial != serial) { at = pageEnd; continue; }
+        qint64 pos = at + 27 + segments;
+        for (int i = 0; i < segments; ++i) {
+            const int len = quint8(table[i]);
+            if (packet.size() + len > kMaxTagBytes) return {};
+            if (!file.seek(pos)) return {};
+            packet += file.read(len);
+            pos += len;
+            if (len < 255) { // packet complete
+                ++packets;
+                if (packets == 1) {
+                    // Identification packet: Vorbis or Opus only.
+                    // (FLAC-in-Ogg and Speex stay unread, labelled.)
+                    if (!packet.startsWith(QByteArray("\x01vorbis", 7))
+                            && !packet.startsWith("OpusHead"))
+                        return {};
+                } else if (packet.startsWith(
+                               QByteArray("\x03vorbis", 7))) {
+                    return packet.mid(7);
+                } else if (packet.startsWith("OpusTags")) {
+                    return packet.mid(8);
+                } else {
+                    return {}; // setup/audio first: no comment here
+                }
+                packet.clear();
+            }
+        }
+        at = pageEnd;
+    }
+    return {};
+}
+
+TrackTags::Tags fromOgg(QFile& file) {
+    return fromVorbisComment(oggCommentBody(file));
+}
+
+// ---- WAV (RIFF/RIFX/RF64) ---------------------------------------------
+// Genre/composer from an embedded ID3v2 "id3 " chunk (what taggers
+// write), with LIST INFO IGNR (genre) and ICOM/IMUS (composer,
+// non-standard extensions) filling whichever field the ID3 chunk
+// lacks. Chunks are seek-walked (data is skipped, incl. RF64 ds64
+// sizes), so tags after the audio are found without reading it.
+TrackTags::Tags fromWav(QFile& file) {
+    TrackTags::Tags tags;
+    file.seek(0);
+    const QByteArray head = file.read(12);
+    if (head.size() < 12 || head.mid(8, 4) != "WAVE") return tags;
+    const bool bigEndian = head.startsWith("RIFX");
+    const bool rf64 = head.startsWith("RF64");
+    if (!bigEndian && !rf64 && !head.startsWith("RIFF")) return tags;
+    auto u32 = [&](const QByteArray& b, int at) {
+        return bigEndian ? be32(b, at) : le32(b, at);
+    };
+    qint64 dataSize64 = -1;
+    qint64 id3At = -1;
+    QString infoGenre, infoComposer;
+    qint64 at = 12;
+    for (int chunk = 0; chunk < 1024 && at + 8 <= file.size(); ++chunk) {
+        if (!file.seek(at)) break;
+        const QByteArray chead = file.read(8);
+        if (chead.size() < 8) break;
+        const QByteArray type = chead.left(4);
+        qint64 size = u32(chead, 4);
+        const qint64 bodyAt = at + 8;
+        if (rf64 && size == 0xFFFFFFFF && type == "data")
+            size = dataSize64;
+        if (size < 0 || bodyAt + size > file.size()) break;
+        if (type == "ds64" && size >= 28) {
+            const QByteArray body = file.read(28);
+            if (body.size() == 28) // riffSize, dataSize, sampleCount…
+                dataSize64 = qint64(le32(body, 12)) << 32
+                           | le32(body, 8);
+        } else if ((type == "id3 " || type == "ID3 ") && id3At < 0) {
+            id3At = bodyAt;
+        } else if (type == "LIST" && size >= 4
+                   && size <= kMaxTagBytes) {
+            if (!file.seek(bodyAt)) break;
+            const QByteArray list = file.read(size);
+            if (list.size() == size && list.left(4) == "INFO") {
+                qint64 sub = 4;
+                while (sub + 8 <= list.size()) {
+                    const qint64 subSize = u32(list, int(sub) + 4);
+                    if (subSize < 0 || sub + 8 + subSize > list.size())
+                        break;
+                    const QByteArray code = list.mid(int(sub), 4);
+                    if (subSize <= kMaxValueBytes
+                            && (code == "IGNR" || code == "ICOM"
+                                || code == "IMUS")) {
+                        QString value = decodeTextBytes(
+                            list.mid(int(sub) + 8, int(subSize)));
+                        const int nul = value.indexOf(QChar('\0'));
+                        if (nul >= 0) value.truncate(nul);
+                        if (code == "IGNR" && infoGenre.isEmpty())
+                            infoGenre = value;
+                        else if (code != "IGNR"
+                                 && infoComposer.isEmpty())
+                            infoComposer = value;
+                    }
+                    sub += 8 + subSize + (subSize & 1);
+                }
+            }
+        }
+        at = bodyAt + size + (size & 1);
+    }
+    if (id3At >= 0) tags = fromId3(file, id3At);
+    if (tags.genres.isEmpty() && !infoGenre.isEmpty())
+        addGenre(tags, infoGenre);
+    if (tags.composers.isEmpty() && !infoComposer.isEmpty())
+        addValue(tags.composers, infoComposer);
     return tags;
 }
 
@@ -470,7 +616,12 @@ QStringList parseGenreValue(const QString& raw) {
 Tags fromEmbedded(const QString& trackPath) {
     QFile file(trackPath);
     if (!file.open(QIODevice::ReadOnly)) return {};
-    const QByteArray magic = file.read(8);
+    const QByteArray magic = file.read(12);
+    if (magic.startsWith("OggS")) return fromOgg(file);
+    if (magic.size() == 12 && magic.mid(8, 4) == "WAVE"
+            && (magic.startsWith("RIFF") || magic.startsWith("RIFX")
+                || magic.startsWith("RF64")))
+        return fromWav(file);
     if (magic.startsWith("ID3")) {
         Tags tags = fromId3(file);
         addId3v1Genre(file, tags);
