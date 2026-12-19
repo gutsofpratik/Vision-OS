@@ -311,6 +311,7 @@ bool hasSmartCriteria(const QVariantMap& sf) {
         || !sf.value(QStringLiteral("folder")).toString().isEmpty()
         || sf.value(QStringLiteral("pinnedOnly")).toBool()
         || sf.value(QStringLiteral("hasAttachments")).toBool()
+        || !sf.value(QStringLiteral("tagColor")).toString().isEmpty()
         || sf.value(QStringLiteral("modifiedWithinDays")).toInt() > 0;
 }
 } // namespace
@@ -1077,6 +1078,20 @@ QVariantMap NotesBackend::cleanSmartFolder(const QVariantMap& in,
             folder = canonical;
         }
     }
+    // Tag-colour rule: "" = any, "any" = has a coloured tag, else a
+    // palette name. Unknown names are refused (or, lenient load/sync,
+    // cleared like a vanished folder -- never guessed at).
+    const QString rawTagColor =
+        in.value(QStringLiteral("tagColor")).toString().trimmed().toLower();
+    QString tagColor;
+    if (rawTagColor == QStringLiteral("any"))
+        tagColor = rawTagColor;
+    else if (!rawTagColor.isEmpty()) {
+        tagColor = cleanTagColor(rawTagColor);
+        if (tagColor.isEmpty() && !lenient)
+            return fail(QStringLiteral(
+                "Tag colour must be a palette colour or any colour."));
+    }
     const int days = in.value(QStringLiteral("modifiedWithinDays")).toInt();
     if (days != 0 && days != 1 && days != 7 && days != 30 && days != 90
         && days != 365)
@@ -1093,6 +1108,7 @@ QVariantMap NotesBackend::cleanSmartFolder(const QVariantMap& in,
          in.value(QStringLiteral("pinnedOnly")).toBool()},
         {QStringLiteral("hasAttachments"),
          in.value(QStringLiteral("hasAttachments")).toBool()},
+        {QStringLiteral("tagColor"), tagColor},
         {QStringLiteral("modifiedWithinDays"), days},
         {QStringLiteral("created"),
          in.value(QStringLiteral("created")).toString()},
@@ -1152,6 +1168,20 @@ bool NotesBackend::matchesSmartFolder(const QVariantMap& sf,
         && enriched(stored).value(QStringLiteral("attachments"))
                .toList().isEmpty())
         return false; // locked-and-shut: attachments are ciphertext
+    // Tag colours are visible metadata (like tags), so a locked-and-
+    // shut note matches this rule on its tags alone.
+    const QString wantColor =
+        sf.value(QStringLiteral("tagColor")).toString();
+    if (!wantColor.isEmpty()) {
+        bool coloured = false;
+        for (const QString& t : noteTags(stored)) {
+            const QString c = tagColorName(t);
+            if (!c.isEmpty()
+                && (wantColor == QStringLiteral("any") || c == wantColor))
+                coloured = true;
+        }
+        if (!coloured) return false;
+    }
     const int days = sf.value(QStringLiteral("modifiedWithinDays")).toInt();
     if (days > 0) {
         const QDateTime updated = QDateTime::fromString(
@@ -1198,6 +1228,12 @@ QString NotesBackend::describeSmartFolder(const QString& id) const {
         parts << QStringLiteral("pinned");
     if (sf.value(QStringLiteral("hasAttachments")).toBool())
         parts << QStringLiteral("with attachments");
+    const QString tagColor =
+        sf.value(QStringLiteral("tagColor")).toString();
+    if (tagColor == QStringLiteral("any"))
+        parts << QStringLiteral("with a coloured tag");
+    else if (!tagColor.isEmpty())
+        parts << QStringLiteral("with a %1 tag").arg(tagColor);
     const int days = sf.value(QStringLiteral("modifiedWithinDays")).toInt();
     if (days == 1) parts << QStringLiteral("edited today");
     else if (days > 0)
