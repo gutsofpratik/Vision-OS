@@ -19,6 +19,12 @@ glass chrome via `glass-ui`, original icon (owned by icon team).
 - **Listen**: speaker buttons speak the source or the translation
   via the system speech tool (spd-say / espeak), language passed
   through; missing tool or failure is stated, never faked.
+- **From image (OCR)**: pick a still image (File ▸ Translate
+  Image…, Ctrl+O, source-pane button) or drop one on the source
+  pane; the system tesseract reads it in the source language
+  (eng/hin/mar data) into the source pane for translation.
+  Missing tool/data or a text-free image is stated and never
+  wipes typed text. Live camera capture is not included.
 - **History + favourites** sidebar, click to restore, per-entry delete,
   clear history; both persist in QSettings (local only). No network.
 
@@ -109,3 +115,38 @@ capital. Nothing is auto-corrected — the word stays marked
 unknown until the user picks a fix. Harness:
 tests/run-translate-test.sh now 56 checks. Still missing:
 sentence MT, dictation/speech input, camera/OCR.
+
+Image OCR (Dec 19, 2026): the OCR half of the camera/OCR gap
+is closed for still images; live camera capture is not.
+"From image…" on the source pane (also File ▸ Translate
+Image…, Ctrl+O), or dropping an image file on the source pane
+(accent ring while dragging), reads it through the system
+tesseract — the same delegate-to-system-tool pattern as
+Listen — with the source language passed as its language data
+(`-l eng` / `hin` / `mar`, `--psm 6` uniform block, text to
+stdout). Pure core in `src/ocr.*`: supported-format check
+(PNG/JPEG/WebP/BMP/TIFF/PNM family, refused up front by name
+otherwise), dash-path guard, output cleaning (form feed and
+carriage returns gone, space runs folded, blank lines
+collapsed; wording never altered — misreads stay for the
+dictionary to mark `[?word]` or offer did-you-mean fixes),
+and missing-language-data detection from tesseract's stderr.
+The backend owns the process like speech: `ocrBusy` is real,
+the button becomes "Reading image… Cancel" while reading, a
+second image replaces a running read, and success lands via
+`ocrFinished(text, lang)` so the source picker follows the
+language actually read. No tool installed, missing hin/mar
+data (named, e.g. "no “mar” language data"), a text-free
+image, a missing file, or a nonzero exit all surface in the
+red error line and emit no text — typed input is never wiped
+by a failed read; the footer states whether tesseract is
+present and that Hindi/Marathi need their data installed (no
+data is bundled or invented). Harness:
+tests/run-translate-test.sh now 81 checks (core codes/formats/
+command/cleaning/stderr parsing plus backend process handling
+against a fake `tesseract` on PATH: file:// URLs, args,
+cleaned delivery, text-free, missing-data naming, no-tool
+refusal, cancel, replace). Still needs a session with real
+tesseract + hin/mar data and a real sign/page image to verify
+live recognition quality. Still missing: sentence MT,
+dictation/speech input, live camera capture.
