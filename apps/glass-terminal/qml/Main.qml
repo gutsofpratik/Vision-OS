@@ -77,6 +77,9 @@ GlassWindow {
                                            win.profileOpen = !win.profileOpen }
         else if (actionId === "prev-prompt") win.jumpPrompt(-1)
         else if (actionId === "next-prompt") win.jumpPrompt(1)
+        else if (actionId === "copy") win.copySelection()
+        else if (actionId === "paste") win.pasteClipboard()
+        else if (actionId === "select-all") win.selectAllTranscript()
         else if (actionId === "bigger") win.setFontSize(win.fontSize + 1)
         else if (actionId === "smaller") win.setFontSize(win.fontSize - 1)
         else if (actionId === "actual-size") win.setFontSize(13)
@@ -225,6 +228,8 @@ GlassWindow {
                                        cwd || (win.tab && win.tab.cwd) || "")
         return { sid: sid, alive: sid > 0, history: [], histIdx: -1,
                  marks: [], markIdx: -1, // OSC 133 prompts; -1 = live end
+                 mouseMode: 0, bracketed: false, focusRep: false,
+                 scrollback: 0,
                  log: sid > 0 ? "" : qsTr("Could not start %1 — see error below.\n").arg(Term.shell) } }
     function newTab(cwd) {
         var p = win.makePane(cwd)
@@ -284,6 +289,38 @@ GlassWindow {
                               : qsTr("Could not save transcript")
         statusTimer.restart() }
     Timer { id: statusTimer; interval: 4000; onTriggered: win.statusText = "" }
+    // Paste-warning: multi-line clipboard into a shell that has
+    // not enabled bracketed paste runs line by line. First Paste
+    // arms and explains; a second Paste within the window sends.
+    property string pasteArmedText: ""
+    Timer { id: pasteArmTimer; interval: 6000
+            onTriggered: win.pasteArmedText = "" }
+    function copySelection() {
+        var view = win.pane ? win.paneViews[win.pane.sid] : null
+        var sel = view ? view.selectedText() : ""
+        if (sel.length > 0 && Term.copyText(sel)) {
+            win.statusText = qsTr("Copied"); statusTimer.restart() }
+        else {
+            win.statusText = qsTr("Select text first (Shift-drag while an app captures the mouse)")
+            statusTimer.restart() } }
+    function selectAllTranscript() {
+        var view = win.pane ? win.paneViews[win.pane.sid] : null
+        if (view) view.selectAll() }
+    function pasteClipboard() {
+        if (!win.pane || !win.pane.alive) return
+        var text = Term.clipboardText()
+        if (text.length === 0) {
+            win.statusText = qsTr("Clipboard is empty")
+            statusTimer.restart(); return }
+        var multiline = text.indexOf("\n") >= 0
+        if (multiline && !Term.bracketedPaste(win.pane.sid)
+                && win.pasteArmedText !== text) {
+            win.pasteArmedText = text; pasteArmTimer.restart()
+            win.statusText = qsTr("Multi-line paste will run line by line — Paste again to send")
+            statusTimer.restart(); return }
+        win.pasteArmedText = ""; pasteArmTimer.stop()
+        Term.pasteText(win.pane.sid, text)
+        win.focusActive() }
     function patchPane(sid, fn) {
         for (var i = 0; i < win.tabs.length; i++)
             for (var j = 0; j < win.tabs[i].panes.length; j++)
@@ -460,6 +497,8 @@ GlassWindow {
                     function showMatch(at, len) { out.selectAndShow(at, at + len) }
                     function showLine(line) { out.scrollToLine(line) }
                     function scrollEnd() { out.scrollToEnd() }
+                    function selectedText() { return out.selectedText }
+                    function selectAll() { out.selectAll() }
                     Component.onCompleted: {
                         win.paneViews[paneItem.modelData.sid] = paneItem
                         cmd.text = paneItem.modelData.cmdText || ""
@@ -531,8 +570,11 @@ GlassWindow {
                         clip: true; color: win.profile.fg
                         font.family: win.effectiveFont
                         font.pixelSize: win.fontSize
-                        onActiveFocusChanged: if (activeFocus)
-                            win.setActivePane(paneItem.index)
+                        onActiveFocusChanged: {
+                            if (activeFocus)
+                                win.setActivePane(paneItem.index)
+                            Term.sendFocus(paneItem.modelData.sid,
+                                           activeFocus) }
                         onTextChanged: paneItem.modelData.cmdText = cmd.text
                         onAccepted: { win.sendLine(paneItem.modelData.sid,
                                                    cmd.text); cmd.text = "" }
@@ -589,7 +631,74 @@ GlassWindow {
                            font.pixelSize: win.fontSize }
                     MouseArea { anchors.fill: parent; z: -1
                                 onClicked: { win.setActivePane(paneItem.index)
-                                    cmd.forceActiveFocus() } } } } }
+                                    cmd.forceActiveFocus() } }
+                    // Mouse reporting: while the app captured the
+                    // mouse (DECSET 1000/1002/1003) pointer events
+                    // go to the PTY; Shift bypasses to selection,
+                    // as in macOS Terminal.
+                    MouseArea { id: mouseCapture
+                        anchors.fill: parent; z: 5
+                        visible: (win.revision,
+                                  paneItem.modelData.mouseMode > 0)
+                        hoverEnabled: visible
+                        acceptedButtons: Qt.LeftButton | Qt.MiddleButton
+                                         | Qt.RightButton
+                        property int heldButton: -1
+                        function cellX(x) {
+                            return Math.max(1, Math.floor(
+                                (x - 12) / out.charWidth) + 1) }
+                        function cellY(y) {
+                            var live = win.tab
+                                ? win.tab.panes[paneItem.index] : null
+                            var sb = live ? (live.scrollback || 0) : 0
+                            var line = Math.floor(
+                                (y - 10 + out.contentY) / out.lineHeight)
+                            return Math.max(1, line - sb + 1) }
+                        function mods(m) {
+                            return (m & Qt.ShiftModifier ? 4 : 0)
+                                 | (m & Qt.AltModifier ? 8 : 0)
+                                 | (m & Qt.ControlModifier ? 16 : 0) }
+                        function btn(b) {
+                            return b === Qt.LeftButton ? 0
+                                 : b === Qt.MiddleButton ? 1 : 2 }
+                        onPressed: function(mouse) {
+                            if (mouse.modifiers & Qt.ShiftModifier) {
+                                mouse.accepted = false; return }
+                            win.setActivePane(paneItem.index)
+                            cmd.forceActiveFocus()
+                            mouseCapture.heldButton = btn(mouse.button)
+                            Term.sendMouse(paneItem.modelData.sid,
+                                mouseCapture.heldButton, true, false,
+                                cellX(mouse.x), cellY(mouse.y),
+                                mods(mouse.modifiers)) }
+                        onReleased: function(mouse) {
+                            if (mouseCapture.heldButton < 0) return
+                            Term.sendMouse(paneItem.modelData.sid,
+                                btn(mouse.button), false, false,
+                                cellX(mouse.x), cellY(mouse.y),
+                                mods(mouse.modifiers))
+                            mouseCapture.heldButton = -1 }
+                        onPositionChanged: function(mouse) {
+                            if (mouse.modifiers & Qt.ShiftModifier) return
+                            var held = mouseCapture.heldButton >= 0
+                            Term.sendMouse(paneItem.modelData.sid,
+                                held ? mouseCapture.heldButton : 3,
+                                held, true,
+                                cellX(mouse.x), cellY(mouse.y),
+                                mods(mouse.modifiers)) }
+                        onWheel: function(wheel) {
+                            if (wheel.modifiers & Qt.ShiftModifier) {
+                                wheel.accepted = false; return }
+                            var up = wheel.angleDelta.y > 0
+                            var horiz = Math.abs(wheel.angleDelta.x)
+                                        > Math.abs(wheel.angleDelta.y)
+                            Term.sendMouse(paneItem.modelData.sid,
+                                horiz ? (wheel.angleDelta.x > 0 ? 67 : 66)
+                                      : (up ? 64 : 65),
+                                true, false,
+                                cellX(wheel.x), cellY(wheel.y),
+                                mods(wheel.modifiers))
+                            wheel.accepted = true } } } } }
     }
 
     // ---- Slim titlebar: traffic left, folder + bold title centred ----
@@ -931,7 +1040,7 @@ GlassWindow {
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: win.panelMuted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35
-                   text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place, and CJK/emoji take two cells. Mouse reporting and paste-warning are not built yet. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } }
+                   text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place, and CJK/emoji take two cells. Mouse reporting (Shift-drag still selects), bracketed paste and a multi-line paste warning are built in; urxvt mouse encoding is not. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } }
     }
 
     // ---- Find: floating glass capsule under the hover capsule ----
@@ -979,11 +1088,15 @@ GlassWindow {
                               to: 0; duration: 220; easing.type: Easing.OutCubic } } }
     Connections { target: Term
         function onBell(id) { if (!Theme.reduceMotion) bellAnim.restart() }
-        function onScreenChanged(id, rich, plain, cursorLine, cursorCol, alt) {
+        function onScreenChanged(id, rich, plain, cursorLine, cursorCol, alt, scrollback) {
             win.patchPane(id, function(p) {
                 p.rich = rich; p.log = plain
                 p.cursorLine = cursorLine; p.cursorCol = cursorCol
-                p.alternate = alt }) }
+                p.alternate = alt; p.scrollback = scrollback }) }
+        function onModesChanged(id, mouseMode, bracketed, focusRep) {
+            win.patchPane(id, function(p) {
+                p.mouseMode = mouseMode; p.bracketed = bracketed
+                p.focusRep = focusRep }) }
         function onPromptMarksChanged(id, marks) {
             win.patchPane(id, function(p) { p.marks = marks
                 if (p.markIdx >= marks.length) p.markIdx = -1 }) }
@@ -1028,6 +1141,8 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+Shift+Up"; onActivated: win.jumpPrompt(-1) }
     Shortcut { sequence: "Ctrl+Shift+Down"; onActivated: win.jumpPrompt(1) }
     Shortcut { sequence: "Ctrl+Shift+T"; onActivated: win.reopenTab() }
+    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: win.copySelection() }
+    Shortcut { sequence: "Ctrl+Shift+V"; onActivated: win.pasteClipboard() }
     Shortcut { sequence: "Ctrl+1"; onActivated: if (win.tabs.length > 0) { win.current = 0; win.focusActive() } }
     Shortcut { sequence: "Ctrl+2"; onActivated: if (win.tabs.length > 1) { win.current = 1; win.focusActive() } }
     Shortcut { sequence: "Ctrl+3"; onActivated: if (win.tabs.length > 2) { win.current = 2; win.focusActive() } }
