@@ -2,10 +2,10 @@
 # Build on Arch:  cd packaging/glass-notes && makepkg -f   (glass-ui first)
 pkgname=glass-notes
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc="Vision OS Notes: Notes with search and pins"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'openssl' 'xdg-utils')  # OpenSSL REQUIRED; xdg-email mail share
 makedepends=('cmake' 'ninja' 'openssl' 'glass-ui' 'qt6-base' 'qt6-declarative')
