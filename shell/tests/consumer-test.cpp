@@ -10,6 +10,7 @@
 #include "notificationserver.h"
 #include "systemcontroller.h"
 #include "appsmodel.h"
+#include "surfaces.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -743,6 +744,36 @@ int main(int argc, char** argv) {
                && ada[0].toMap().value("email").toString()
                       == "ada@example.com",
            "contact results carry email for AutoFill");
+
+    // Surface keyboard policy (surfaces.h): menu bar / Dock hold
+    // keys only while a menu is open, wallpaper/banners never,
+    // lock exclusively, panels on demand.
+    {
+        using ShellSurfaces::KeyboardMode;
+        using ShellSurfaces::keyboardModeFor;
+        expect(keyboardModeFor(u"menubar", false) == KeyboardMode::None,
+               "menubar idle takes no keys");
+        expect(keyboardModeFor(u"menubar", true)
+                   == KeyboardMode::OnDemand,
+               "menubar menu open takes keys on demand");
+        expect(keyboardModeFor(u"dock", false) == KeyboardMode::None,
+               "dock idle takes no keys");
+        expect(keyboardModeFor(u"dock", true) == KeyboardMode::OnDemand,
+               "dock context menu open takes keys on demand");
+        expect(keyboardModeFor(u"wallpaper", true) == KeyboardMode::None
+                   && keyboardModeFor(u"banners", true)
+                          == KeyboardMode::None,
+               "wallpaper/banners never take keys");
+        expect(keyboardModeFor(u"lock", false)
+                   == KeyboardMode::Exclusive,
+               "lock takes keys exclusively");
+        for (const char16_t* panel :
+             {u"search", u"launcher", u"notifications", u"widgets",
+              u"controlcentre", u"accessibility"})
+            expect(keyboardModeFor(panel, false)
+                       == KeyboardMode::OnDemand,
+                   "panel takes keys on demand");
+    }
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
