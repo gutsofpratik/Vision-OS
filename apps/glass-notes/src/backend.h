@@ -74,8 +74,11 @@
 //
 // Smart folders (saved searches, macOS Notes grammar): a named set
 // of criteria -- query text, tag, folder, pinned-only,
-// has-attachments, modified-within-days (0 = any, else 1/7/30/90/
-// 365) -- persisted in smartfolders.json; at least one criterion is
+// has-attachments, tag colour ("" = any, "any" = has a coloured
+// tag, else a palette name; colours are visible metadata, so a
+// locked-and-shut note matches on its tags), modified-within-days
+// (0 = any, else 1/7/30/90/365) -- persisted in smartfolders.json;
+// at least one criterion is
 // required. Selecting one ("smart:<id>" in the folder grammar)
 // lists every non-deleted note matching ALL criteria, live as
 // notes change; the toolbar search narrows it further. Composing
@@ -113,7 +116,7 @@ class NotesBackend : public QObject {
     // [{name, hex}] -- the fixed tag-colour palette, in menu order.
     Q_PROPERTY(QVariantList tagPalette READ tagPalette NOTIFY changed)
     // [{id, name, count, query, tag, folder, pinnedOnly,
-    // hasAttachments, modifiedWithinDays}] in creation order.
+    // hasAttachments, tagColor, modifiedWithinDays}] in creation order.
     Q_PROPERTY(QVariantList smartFolders READ smartFolders NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     // Folder-sync state (all NOTIFY changed). syncStatus is the honest
@@ -188,7 +191,8 @@ public:
 
     // ---- smart folders --------------------------------------------------
     // criteria: {query, tag, folder, pinnedOnly, hasAttachments,
-    // modifiedWithinDays}; folder "" = every folder, tag "" = any.
+    // tagColor, modifiedWithinDays}; folder "" = every folder,
+    // tag "" = any, tagColor "" = any / "any" / a palette name.
     // create/update return {ok, error} (+id on create). Names are
     // 1-60 chars, unique case-insensitively, and may not shadow a
     // pseudo-folder. At least one criterion must be set.
