@@ -2,13 +2,14 @@
 # Build on Arch:  cd packaging/glass-disks && makepkg -f   (glass-ui first)
 pkgname=glass-disks
 pkgver=0.1.0
-pkgrel=5
+pkgrel=6
 pkgdesc="Vision OS Disks: Mounted filesystems and their real sizes"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 # udisksctl/gio mount+eject, lsblk/eject/umount (util-linux), smartctl health
-depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'udisks2' 'glib2' 'util-linux' 'smartmontools')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'udisks2' 'glib2' 'util-linux' 'smartmontools'
+         'xdg-utils')  # openUrl: open mount point in file manager
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
