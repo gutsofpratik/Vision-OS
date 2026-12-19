@@ -47,4 +47,12 @@ GlassSlider value bubble, sheet/popover/menu shadows, and per-control
 focus rings, badges, placeholders, detail/subtitle lines and specular
 strips. GlassIcon's MultiEffect shader exists only when tinting is
 needed (white/unknown icons carry none); GlassChevron uses the shared
-cached SVG caret instead of a per-instance Canvas FBO.
+cached SVG caret instead of a per-instance Canvas FBO. Next batch:
+dead Team8Motion type removed from the module (zero consumers; its
+spring lives on as GlassSpring), GlassSpring's FrameAnimation clock
+is created only while a spring runs, GlassWindow entrance/exit
+animations are built per transition and destroyed after, segmented
+selection moves restyle only the old/new cells, context-menu rows
+Loader-build separator/check/glyph/shortcut parts only when present,
+slider detent Repeater and the traffic-light fullscreen disc exist
+only when used, and GlassPreferences reuses one QSettings object.

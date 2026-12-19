@@ -140,9 +140,15 @@ Row {
     // font character, so it renders identically on every system. Glyph
     // follows the same hover rule as the other discs; the blue disc
     // itself is the always-visible affordance.
-    Rectangle {
+    // Loader-built: surfaces with no fullscreen disc carry none of
+    // its Rectangle/MouseArea/Canvas-loader tree at all. Invisible
+    // Loader = Row skips it (no spacing), same as the old disc.
+    Loader {
+        active: root.showFullScreenDisc
+        visible: active
+        width: 12; height: 12
+        sourceComponent: Rectangle {
         id: fsDot
-        visible: root.showFullScreenDisc
         width: 12; height: 12; radius: 6
         color: root.windowActive && root.fullScreenEnabled
                ? Theme.accent : Theme.off
@@ -200,6 +206,7 @@ Row {
         Accessible.onPressAction: if (root.fullScreenEnabled) {
             root.fullScreenClicked()
             if (root.win) root.win.toggleFullScreen()
+        }
         }
     }
 }

@@ -179,12 +179,27 @@ Item {
                     width: panel.width
                     height: row.modelData.separator ? 9 : root.rowHeight
                     readonly property bool enabledRow: root.entryEnabled(row.index)
-                    Rectangle { // separator
-                        visible: !!row.modelData.separator
+                    readonly property string tail: row.enabledRow
+                        ? (row.modelData.shortcut !== undefined
+                           ? String(row.modelData.shortcut) : "")
+                        : (row.modelData.why !== undefined
+                           ? String(row.modelData.why) : "")
+                    readonly property bool hasTail: !row.modelData.separator
+                        && (row.modelData.shortcut !== undefined
+                            || (!row.enabledRow
+                                && row.modelData.why !== undefined))
+                    // Row parts that most rows never show (separator,
+                    // checkmark, glyph, shortcut tail) are Loader-
+                    // built only for rows that actually have them:
+                    // a plain menu row used to instantiate all four.
+                    Loader { // separator
+                        active: !!row.modelData.separator
                         anchors.left: parent.left; anchors.right: parent.right
                         anchors.leftMargin: 12; anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        height: 1; color: Theme.hairline
+                        height: 1
+                        sourceComponent: Rectangle {
+                            anchors.fill: parent; color: Theme.hairline }
                     }
                     Rectangle { // hover / keyboard highlight
                         visible: !row.modelData.separator
@@ -194,29 +209,37 @@ Item {
                         color: (row.enabledRow && root.currentIndex === row.index)
                                ? Theme.accent : "transparent"
                     }
-                    GlassIcon { // checkmark, drawn never unicode
-                        visible: !!row.modelData.checked
+                    Loader { // checkmark, drawn never unicode
+                        active: !!row.modelData.checked
                         x: 6; width: 14; height: 14
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "check"
-                        color: root.currentIndex === row.index ? "white" : Theme.text
+                        sourceComponent: GlassIcon {
+                            anchors.fill: parent
+                            name: "check"
+                            color: root.currentIndex === row.index
+                                   ? "white" : Theme.text
+                        }
                     }
-                    Text { // glyph column (optional, muted, fixed width)
-                        visible: !row.modelData.separator && root.hasGlyph
+                    Loader { // glyph column (optional, muted, fixed width)
+                        active: !row.modelData.separator && root.hasGlyph
                         x: 26; width: 24
                         anchors.verticalCenter: parent.verticalCenter
-                        text: row.modelData.glyph !== undefined
-                              ? String(row.modelData.glyph) : ""
-                        font.family: Theme.font; font.pixelSize: Theme.subhead
-                        opacity: row.enabledRow ? 1 : 0.6
-                        color: root.currentIndex === row.index && row.enabledRow
-                               ? "white" : Theme.muted
+                        sourceComponent: Text {
+                            text: row.modelData.glyph !== undefined
+                                  ? String(row.modelData.glyph) : ""
+                            font.family: Theme.font
+                            font.pixelSize: Theme.subhead
+                            opacity: row.enabledRow ? 1 : 0.6
+                            color: root.currentIndex === row.index
+                                   && row.enabledRow ? "white" : Theme.muted
+                        }
                     }
                     Text {
                         visible: !row.modelData.separator
                         x: root.hasGlyph ? 54 : 26
                         width: panel.width - x - 12
-                               - (tailText.visible ? tailText.implicitWidth + 14 : 0)
+                               - (row.hasTail
+                                  ? tailLoader.implicitWidth + 14 : 0)
                         elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.label !== undefined ? row.modelData.label : ""
@@ -226,19 +249,18 @@ Item {
                                ? "white"
                                : (row.modelData.danger ? Theme.danger : Theme.text)
                     }
-                    Text { id: tailText // shortcut / why-disabled, right aligned
-                        visible: !row.modelData.separator
-                                 && (row.modelData.shortcut !== undefined
-                                     || (!row.enabledRow && row.modelData.why !== undefined))
+                    Loader { id: tailLoader // shortcut / why-disabled
+                        active: row.hasTail
                         anchors.right: parent.right; anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        text: row.enabledRow
-                              ? (row.modelData.shortcut !== undefined ? row.modelData.shortcut : "")
-                              : (row.modelData.why !== undefined ? row.modelData.why : "")
-                        font.family: Theme.font; font.pixelSize: Theme.callout
-                        opacity: row.enabledRow ? 1 : 0.85
-                        color: root.currentIndex === row.index && row.enabledRow
-                               ? "white" : Theme.muted
+                        sourceComponent: Text {
+                            text: row.tail
+                            font.family: Theme.font
+                            font.pixelSize: Theme.callout
+                            opacity: row.enabledRow ? 1 : 0.85
+                            color: root.currentIndex === row.index
+                                   && row.enabledRow ? "white" : Theme.muted
+                        }
                     }
                     MouseArea {
                         anchors.fill: parent; hoverEnabled: true

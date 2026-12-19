@@ -37,7 +37,7 @@ qt_add_qml_module(glass-ui
         qml/GlassToolbar.qml qml/GlassSidebar.qml qml/GlassCapsule.qml
         qml/GlassIcon.qml qml/GlassGroup.qml qml/GlassIconButton.qml
         qml/GlassSegmented.qml qml/GlassTitle.qml
-        qml/Team8Motion.qml qml/GlassSpring.qml qml/GlassChevron.qml
+        qml/GlassSpring.qml qml/GlassChevron.qml
         qml/IconMap.js)
 target_link_libraries(glass-ui PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
 # Phosphor system-icon subset (MIT, pinned; assets/system-icons/phosphor)

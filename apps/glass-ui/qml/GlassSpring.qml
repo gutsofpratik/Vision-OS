@@ -1,7 +1,7 @@
 import QtQuick
 // Critically-damped spring (no bounce on chrome), interruptible:
-// retarget preserves value+velocity (0 px jump). Extracted from
-// Team8Motion.SpringValue so qmltypes/qmllint resolve it cross-file.
+// retarget preserves value+velocity (0 px jump). Standalone type so
+// qmltypes/qmllint resolve it cross-file.
 QtObject {
     id: spring
     property real value: 0
@@ -38,6 +38,7 @@ QtObject {
             return
         }
         spring._running = true
+        spring._syncClock()
     }
 
     function jumpTo(v) {
@@ -46,6 +47,7 @@ QtObject {
         spring.velocity = 0
         if (spring._running) {
             spring._running = false
+            spring._syncClock()
             spring.settled()
         }
     }
@@ -75,6 +77,7 @@ QtObject {
             spring.velocity = 0
             spring.value = tgt   // land pixel-exact
             spring._running = false
+            spring._syncClock()
             spring.settled()
         } else {
             spring.velocity = vel
@@ -93,9 +96,33 @@ QtObject {
         }
     }
 
-    property FrameAnimation _clock: FrameAnimation {
-        running: spring._running && !spring.paused
-        onTriggered: spring.step(frameTime)
+    // Frame clock exists only while the spring is actually running:
+    // every segmented/slider/toggle/chevron carries 1-3 springs, and
+    // an idle FrameAnimation per spring was pure object overhead in
+    // list-heavy surfaces (Settings). Created on first retarget,
+    // destroyed on settle/jump/pause; stepForTest bypasses it.
+    property var _clock: null
+    onPausedChanged: spring._syncClock()
+    function _syncClock() {
+        if (spring._running && !spring.paused) {
+            if (!spring._clock)
+                spring._clock = spring._clockComponent.createObject(spring)
+            if (spring._clock)
+                spring._clock.running = true
+        } else if (spring._clock) {
+            const clock = spring._clock
+            spring._clock = null
+            clock.running = false
+            // Deferred: settle can happen inside the clock's own
+            // onTriggered, so never delete it mid-handler.
+            Qt.callLater(function() { clock.destroy() })
+        }
+    }
+    property Component _clockComponent: Component {
+        FrameAnimation {
+            id: clock
+            onTriggered: spring.step(clock.frameTime)
+        }
     }
 
 }

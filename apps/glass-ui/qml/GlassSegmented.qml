@@ -94,50 +94,89 @@ Rectangle {
             seg._syncCells(); seg._retargetPill(true)
         })
     }
+    // Last index the cells were synced for: a plain selection move
+    // only restyles the old/new cells (and their right neighbours'
+    // separators) instead of rewriting every label/measure/a11y
+    // name in the control on each click or arrow-key step.
+    property int _syncedIndex: -2
+    function _syncCell(i) {
+        var item = segRepeater.itemAt(i)
+        if (!item)
+            return -1
+        item.selected = i === seg._index
+        // Label state + a11y name are set imperatively: delegate
+        // bindings to cell.selected / cell.modelData.label
+        // corrupt the heap on Qt 6.4 unbound inline components
+        // (bisected; see DESIGN_ALIGNMENT_ALL.md §9).
+        var label = item.children[0]
+        if (label) {
+            if (label.text !== seg.options[i].label)
+                label.text = seg.options[i].label
+            label.font.weight = item.selected
+                ? Font.DemiBold : Font.Normal
+            // Measure after the weight is set: DemiBold is wider,
+            // measuring first sized the selected cell too narrow.
+            item.implicitCellWidth = label.implicitWidth + 22
+            // Disabled labels stay legible (>= ~4.3:1 unselected,
+            // >= ~5.6:1 selected) instead of a blanket 0.45 fade.
+            label.opacity = seg.enabled
+                ? (item.selected ? 1 : 0.65)
+                : item.selected ? (Theme.dark ? 0.72 : 0.62)
+                                : (Theme.dark ? 0.58 : 0.55)
+        }
+        if (item.Accessible.name !== seg.options[i].label)
+            item.Accessible.name = seg.options[i].label
+        item.Accessible.selected = item.selected
+        item.width = seg.equalWidths ? seg._cellWidth
+                                     : item.implicitCellWidth
+        if (label)
+            label.width = Math.max(0, item.width - 16)
+        // Separator on the cell's left edge, hidden next to the
+        // selected pill (mac segmented grammar).
+        var divider = item.children[1]
+        if (divider) {
+            divider.visible = i > 0 && !item.selected
+                              && i - 1 !== seg._index
+            divider.opacity = seg.enabled ? 1 : 0.5
+        }
+        return item.implicitCellWidth
+    }
     function _syncCells() {
         var natural = 92
         for (var i = 0; i < seg.options.length; ++i) {
-            var item = segRepeater.itemAt(i)
-            if (!item)
-                continue
-            item.selected = i === seg._index
-            // Label state + a11y name are set imperatively: delegate
-            // bindings to cell.selected / cell.modelData.label
-            // corrupt the heap on Qt 6.4 unbound inline components
-            // (bisected; see DESIGN_ALIGNMENT_ALL.md §9).
-            var label = item.children[0]
-            if (label) {
-                label.text = seg.options[i].label
-                label.font.weight = item.selected
-                    ? Font.DemiBold : Font.Normal
-                // Measure after the weight is set: DemiBold is wider,
-                // measuring first sized the selected cell too narrow.
-                item.implicitCellWidth = label.implicitWidth + 22
-                // Disabled labels stay legible (>= ~4.3:1 unselected,
-                // >= ~5.6:1 selected) instead of a blanket 0.45 fade.
-                label.opacity = seg.enabled
-                    ? (item.selected ? 1 : 0.65)
-                    : item.selected ? (Theme.dark ? 0.72 : 0.62)
-                                    : (Theme.dark ? 0.58 : 0.55)
-            }
-            if (item.implicitCellWidth > natural)
-                natural = item.implicitCellWidth
-            item.Accessible.name = seg.options[i].label
-            item.Accessible.selected = item.selected
-            item.width = seg.equalWidths ? seg._cellWidth
-                                         : item.implicitCellWidth
-            if (label)
-                label.width = Math.max(0, item.width - 16)
-            // Separator on the cell's left edge, hidden next to the
-            // selected pill (mac segmented grammar).
-            var divider = item.children[1]
-            if (divider) {
-                divider.visible = i > 0 && !item.selected
-                                  && i - 1 !== seg._index
-                divider.opacity = seg.enabled ? 1 : 0.5
-            }
+            var w = seg._syncCell(i)
+            if (w > natural)
+                natural = w
         }
         seg._naturalCell = natural
+        seg._syncedIndex = seg._index
+        seg._syncHover()
+    }
+    function _syncSelection() {
+        var prev = seg._syncedIndex
+        if (prev === seg._index || prev === -2) {
+            seg._syncCells()
+            return
+        }
+        // Old/new cells change weight/opacity/width; the cell right
+        // of each changes separator visibility. Nothing else moves.
+        var touched = [prev, prev + 1, seg._index, seg._index + 1]
+        for (var t = 0; t < touched.length; ++t) {
+            var i = touched[t]
+            if (i >= 0 && i < seg.options.length
+                    && touched.indexOf(i) === t)
+                seg._syncCell(i)
+        }
+        // Natural width is a max over cached cell widths: rescan
+        // the numbers only, no label rewrites or re-measures.
+        var natural = 92
+        for (var j = 0; j < seg.options.length; ++j) {
+            var item = segRepeater.itemAt(j)
+            if (item && item.implicitCellWidth > natural)
+                natural = item.implicitCellWidth
+        }
+        seg._naturalCell = natural
+        seg._syncedIndex = seg._index
         seg._syncHover()
     }
     function _syncHover() {
@@ -158,7 +197,7 @@ Rectangle {
         }
         return -1
     }
-    onValueChanged: { seg._syncCells(); seg._retargetPill(false) }
+    onValueChanged: { seg._syncSelection(); seg._retargetPill(false) }
     // Resize / option-set / mode changes are geometry swaps, not
     // selection moves: the pill stays glued (jump), never trails
     // behind the cells on its spring.
@@ -273,8 +312,13 @@ Rectangle {
         }
         onPositionChanged: mouse => {
             if (!pressed) {
-                seg._hoverIndex = seg._indexAt(mouse.x)
-                seg._syncHover()
+                // Hover moves fire per pixel; only a segment change
+                // restyles the wash.
+                var hi = seg._indexAt(mouse.x)
+                if (hi !== seg._hoverIndex) {
+                    seg._hoverIndex = hi
+                    seg._syncHover()
+                }
                 return
             }
             if (!seg._dragging && Math.abs(mouse.x - pressX) > 4

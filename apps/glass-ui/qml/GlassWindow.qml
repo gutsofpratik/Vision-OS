@@ -233,38 +233,77 @@ Window {
                onActivated: win.exitFullScreen() }
 
     // --- Entrance / minimise / close motion (see header spec) ----------
-    ParallelAnimation {
-        id: entranceAnim
-        NumberAnimation { target: win.contentItem; property: "opacity"
-                          from: 0; to: 1; duration: Theme.springMs
-                          easing.type: Easing.OutCubic }
-        NumberAnimation { target: win.contentItem; property: "scale"
-                          from: 0.985; to: 1; duration: Theme.springMs
-                          easing.type: Easing.OutCubic }
+    // Animation objects are built only while a transition runs and
+    // destroyed after it: every app window used to carry two
+    // ParallelAnimations + five NumberAnimations for its whole life
+    // to animate for ~300 ms at open/close.
+    property var _entrance: null
+    property var _exit: null
+    readonly property bool _exitRunning: win._exit !== null
+    property Component _entranceComponent: Component {
+        ParallelAnimation {
+            NumberAnimation { target: win.contentItem; property: "opacity"
+                              from: 0; to: 1; duration: Theme.springMs
+                              easing.type: Easing.OutCubic }
+            NumberAnimation { target: win.contentItem; property: "scale"
+                              from: 0.985; to: 1; duration: Theme.springMs
+                              easing.type: Easing.OutCubic }
+            onFinished: win._entranceFinished()
+        }
     }
-    ParallelAnimation {
-        id: exitAnim
-        property string action: "" // "minimise" | "close"
-        NumberAnimation { target: win.contentItem; property: "opacity"
-                          to: 0; easing.type: Easing.OutCubic
-                          duration: exitAnim.action === "close" ? 140 : 160 }
-        NumberAnimation { target: win.contentItem; property: "scale"
-                          easing.type: Easing.OutCubic
-                          to: exitAnim.action === "close" ? 0.98 : 0.96
-                          duration: exitAnim.action === "close" ? 140 : 160 }
-        NumberAnimation { target: win.contentItem; property: "y"
-                          easing.type: Easing.OutCubic
-                          to: exitAnim.action === "close" ? 0 : 28
-                          duration: exitAnim.action === "close" ? 140 : 160 }
-        onFinished: {
-            if (exitAnim.action === "minimise") {
-                win.showMinimized()
-                win._resetContentTransform()
-            } else if (exitAnim.action === "close") {
-                win._closeApproved = true
-                win.close()
-            }
-            exitAnim.action = ""
+    property Component _exitComponent: Component {
+        ParallelAnimation {
+            id: exitAnim
+            property string action: "" // "minimise" | "close"
+            NumberAnimation { target: win.contentItem; property: "opacity"
+                              to: 0; easing.type: Easing.OutCubic
+                              duration: exitAnim.action === "close" ? 140 : 160 }
+            NumberAnimation { target: win.contentItem; property: "scale"
+                              easing.type: Easing.OutCubic
+                              to: exitAnim.action === "close" ? 0.98 : 0.96
+                              duration: exitAnim.action === "close" ? 140 : 160 }
+            NumberAnimation { target: win.contentItem; property: "y"
+                              easing.type: Easing.OutCubic
+                              to: exitAnim.action === "close" ? 0 : 28
+                              duration: exitAnim.action === "close" ? 140 : 160 }
+            onFinished: win._exitFinished(exitAnim.action)
+        }
+    }
+    function _destroyLater(anim) {
+        if (anim)
+            Qt.callLater(function() { anim.destroy() })
+    }
+    function _startEntrance() {
+        if (!win._entrance)
+            win._entrance = win._entranceComponent.createObject(win)
+        if (win._entrance) {
+            win._entrance.stop()
+            win._entrance.start()
+        }
+    }
+    function _stopEntrance() {
+        if (win._entrance) {
+            const anim = win._entrance
+            win._entrance = null
+            anim.stop()
+            win._destroyLater(anim)
+        }
+    }
+    function _entranceFinished() {
+        const anim = win._entrance
+        win._entrance = null
+        win._destroyLater(anim)
+    }
+    function _exitFinished(action) {
+        const anim = win._exit
+        win._exit = null
+        win._destroyLater(anim)
+        if (action === "minimise") {
+            win.showMinimized()
+            win._resetContentTransform()
+        } else if (action === "close") {
+            win._closeApproved = true
+            win.close()
         }
     }
     function _resetContentTransform() {
@@ -277,10 +316,14 @@ Window {
             else { win._closeApproved = true; win.close() }
             return
         }
-        entranceAnim.stop()
-        exitAnim.stop() // interruptible: retarget from current values
-        exitAnim.action = action
-        exitAnim.start()
+        win._stopEntrance()
+        if (!win._exit)
+            win._exit = win._exitComponent.createObject(win)
+        if (win._exit) {
+            win._exit.stop() // interruptible: retarget from current values
+            win._exit.action = action
+            win._exit.start()
+        }
     }
     function minimiseWindow() { win._exitWith("minimise") }
     function closeWindow() { win._exitWith("close") }
@@ -302,7 +345,7 @@ Window {
         if (!win.animateTransitions || Theme.reduceMotion
                 || !win.visible
                 || win.visibility === Window.Minimized) return
-        // Animate first, then really close (exitAnim sets approved).
+        // Animate first, then really close (the exit animation sets approved).
         // A second close() during the exit just retargets it.
         close.accepted = false
         win._exitWith("close")
@@ -310,7 +353,7 @@ Window {
     Component.onCompleted: {
         win.contentItem.transformOrigin = Item.Center
         if (win.animateTransitions && !Theme.reduceMotion && win.visible)
-            entranceAnim.start()
+            win._startEntrance()
     }
     property int _prevVisibility: Window.Hidden
     onVisibilityChanged: {
@@ -322,19 +365,19 @@ Window {
         if (was === Window.Minimized
                 && win.visibility !== Window.Minimized
                 && win.animateTransitions && !Theme.reduceMotion
-                && !exitAnim.running) {
+                && !win._exitRunning) {
             win._resetContentTransform()
-            entranceAnim.start()
+            win._startEntrance()
         }
     }
     onVisibleChanged: {
         // Re-showing a window closed via closeWindow() must not come
         // back invisible (exit left contentItem at opacity 0).
         if (win.visible && win.contentItem.opacity < 1
-                && !exitAnim.running) {
+                && !win._exitRunning) {
             win._resetContentTransform()
             if (win.animateTransitions && !Theme.reduceMotion)
-                entranceAnim.start()
+                win._startEntrance()
         }
     }
 

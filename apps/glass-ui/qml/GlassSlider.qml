@@ -94,8 +94,11 @@ Item {
             slider._spring.setTarget(slider.value)
     }
     function _syncDetents() {
+        var repeater = detentLoader.item
+        if (!repeater)
+            return
         for (var i = 0; i < slider.detents.length; ++i) {
-            var tick = detentRepeater.itemAt(i)
+            var tick = repeater.itemAt(i)
             if (tick)
                 tick.x = slider._thumbX(slider.detents[i]) - 1
         }
@@ -137,19 +140,26 @@ Item {
     }
     // Detent ticks (positions set imperatively in _syncDetents:
     // delegate bindings to outer ids are the Qt 6.4 unbound-inline
-    // heap bug class, see DESIGN_ALIGNMENT_ALL.md §9).
-    Repeater {
-        id: detentRepeater
-        model: slider.detents
-        delegate: Rectangle {
-            id: detent
-            required property var modelData
-            width: 2
-            height: 10
-            radius: 1
-            color: Theme.muted
-            x: 0
-            anchors.verticalCenter: parent.verticalCenter
+    // heap bug class, see DESIGN_ALIGNMENT_ALL.md §9). The Repeater
+    // itself is Loader-built only when detents exist: most sliders
+    // have none and carried an empty Repeater for nothing.
+    Loader {
+        id: detentLoader
+        anchors.fill: parent
+        active: slider.detents.length > 0
+        onLoaded: slider._syncDetents()
+        sourceComponent: Repeater {
+            model: slider.detents
+            delegate: Rectangle {
+                id: detent
+                required property var modelData
+                width: 2
+                height: 10
+                radius: 1
+                color: Theme.muted
+                x: 0
+                anchors.verticalCenter: parent.verticalCenter
+            }
         }
     }
     Rectangle {
