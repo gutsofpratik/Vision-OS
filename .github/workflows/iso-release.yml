@@ -8,6 +8,10 @@ name: Build ISO and attach to release
 #   this workflow builds a fresh ISO from that exact tagged source and
 #   attaches ISO + sha256 to the release. Big/stable update = new ISO,
 #   generated automatically, never by hand.
+# - Token split (least privilege): preflight+build are contents:read
+#   (build runs PKGBUILD code in a privileged container); only the
+#   publish job holds contents:write, checks out nothing, and runs
+#   no repository code -- it attaches the build's parts artifact.
 # - workflow_dispatch: manual test build. With a tag input it also
 #   creates/updates that release; without one it only uploads an artifact.
 
@@ -33,19 +37,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  iso:
+  preflight:
+    # Read-only: resolve/validate the tag and fail fast if the
+    # release already carries an ISO. No build code runs here.
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
-    timeout-minutes: 180
-    container:
-      image: archlinux:latest
-      options: --privileged
-    env:
-      # Shipped set (20 apps + shell/ui/effect/icon/apps/installer).
-      # Keep in sync with packages.yml's SHIPPED; the guard step below
-      # fails on drift vs the ISO profile list at the built commit.
-      SHIPPED: "glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -105,19 +106,15 @@ jobs:
 
       - name: Check release has no ISO yet (early)
         # Fail in seconds on a tag-push + release-published double
-        # trigger, not after the ISO build. The identical check runs
-        # again before attach (manual upload during the build); both
-        # execute this one script file so they cannot drift.
+        # trigger, not after the ISO build. The publish job repeats
+        # the check at attach time (manual upload during the build)
+        # and uploads without --clobber.
         if: steps.ver.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.ver.outputs.tag }}
         shell: bash
         run: |
-          # Base archlinux container has no python3/diff yet (deps step
-          # is later); without this early check dies 127 and the shipped
-          # guard's diff fails as a false SHIPPED mismatch.
-          command -v python3 >/dev/null && command -v diff >/dev/null || pacman -Sy --noconfirm python diffutils
           cat > /tmp/check_existing_iso.py <<'PYEOF'
           import json, os, sys, time, urllib.request, urllib.error
           repo, tag = os.environ['GITHUB_REPOSITORY'], os.environ['TAG']
@@ -148,24 +145,54 @@ jobs:
               raise
           # Paginate assets_url: the assets array embedded in the release
           # object is not guaranteed complete, and a missed ISO asset
-          # here means softprops silently overwrites a published ISO.
+          # here means a published ISO could be overwritten.
           assets, page = [], 1
           while True:
               batch = get(f"{rel['assets_url']}?per_page=100&page={page}")
               if not batch: break
               assets += batch; page += 1
+          # Attached assets are split parts + sha256, never the whole
+          # .iso name -- matching only that name never fired.
           want = f'Vision-OS-{tag}-x86_64.iso'
-          if any(a['name'] == want for a in assets):
-              print(f'::error::release {tag} already has an ISO asset ({want}); refusing to overwrite a published version')
+          if any(a['name'].startswith(want) for a in assets):
+              print(f'::error::release {tag} already has ISO assets ({want}*); refusing to overwrite a published version')
               sys.exit(1)
           print('release exists without ISO asset; attaching')
           PYEOF
           python3 /tmp/check_existing_iso.py
 
+
+  build:
+    # Read-only token: this job runs PKGBUILD/build.sh code in a
+    # privileged container, so it must never hold contents:write.
+    # It only produces artifacts; publish attaches them.
+    needs: preflight
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    container:
+      image: archlinux:latest
+      options: --privileged
+    env:
+      # Shipped set (20 apps + shell/ui/effect/icon/apps/installer).
+      # Keep in sync with packages.yml's SHIPPED; the guard step below
+      # fails on drift vs the ISO profile list at the built commit.
+      SHIPPED: "glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Full history so a dispatch naming an existing tag can check it
+          # out below. Checking out inputs.tag directly here would fail the
+          # whole run when the tag does not exist yet -- exactly the
+          # dispatch-creates-a-new-release case this workflow promises.
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Check out dispatch tag if it exists
-        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        if: github.event_name == 'workflow_dispatch' && needs.preflight.outputs.tag != ''
         env:
-          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TAG: ${{ needs.preflight.outputs.tag }}
         shell: bash
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -182,6 +209,10 @@ jobs:
         # package nobody publishes, discovered by mkarchiso hours in.
         shell: bash
         run: |
+          # Base archlinux container has no python3/diff yet (deps step
+          # is later); without this the guard's diff fails as a false
+          # SHIPPED mismatch.
+          command -v python3 >/dev/null && command -v diff >/dev/null || pacman -Sy --noconfirm python diffutils
           dupes=$(echo $SHIPPED | tr ' ' '\n' | sort | uniq -d)
           [ -z "$dupes" ] || { echo "::error::duplicate SHIPPED entries:$dupes"; exit 1; }
           diff <(echo $SHIPPED | tr ' ' '\n' | sort) \
@@ -223,7 +254,7 @@ jobs:
         # unauthenticated (public repo) by design.
         env:
           EVENT_NAME: ${{ github.event_name }}
-          RELEASE_TAG: ${{ steps.ver.outputs.tag }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
         shell: bash
         run: |
           useradd -m builder || true
@@ -376,7 +407,7 @@ jobs:
       - name: Build ISO (mkarchiso via build.sh)
         id: iso
         env:
-          VERSION: ${{ steps.ver.outputs.version }}
+          VERSION: ${{ needs.preflight.outputs.version }}
         shell: bash
         run: |
           export WORK="$GITHUB_WORKSPACE/work" OUT="$GITHUB_WORKSPACE/out"
@@ -405,7 +436,7 @@ jobs:
       - name: Upload ISO artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Vision-OS-${{ steps.ver.outputs.version }}-iso
+          name: Vision-OS-${{ needs.preflight.outputs.version }}-iso
           path: |
             ${{ steps.iso.outputs.iso }}
             ${{ steps.iso.outputs.sha }}
@@ -413,37 +444,80 @@ jobs:
           compression-level: 0
           retention-days: 3  # release asset is permanent; artifact is a duplicate
 
-      - name: Check release has no ISO yet
-        id: existing
-        if: steps.ver.outputs.tag != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.ver.outputs.tag }}
-        shell: bash
-        run: |
-          # Re-run of the early check (same script file): a manual ISO
-          # upload during the build must not be overwritten either.
-          python3 /tmp/check_existing_iso.py
 
-      - name: Attach ISO to GitHub Release
-        if: steps.ver.outputs.tag != ''
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+      - name: Upload ISO parts for publish job
+        # Separate short-lived artifact: the publish job (the only
+        # contents:write job) downloads exactly these files and runs
+        # no repository code. Whole-ISO artifact above stays the
+        # human/test download.
+        if: needs.preflight.outputs.tag != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          # New tag (dispatch) must point at the commit actually built;
-          # ignored by GitHub when the tag already exists.
-          target_commitish: ${{ github.sha }}
-          name: Vision OS ${{ steps.ver.outputs.tag }}
-          # Never regenerate notes over a release a human just published.
-          generate_release_notes: ${{ github.event_name != 'release' }}
-          fail_on_unmatched_files: true
-          # Check-then-attach is TOCTOU: never overwrite an ISO a
-          # human uploaded between the check above and this attach.
-          overwrite_files: false
-          body: |
-            ISO is split for GitHub's 2 GiB asset limit. Reassemble:
-            cat Vision-OS-*.iso.part* > Vision-OS-${{ steps.ver.outputs.version }}-x86_64.iso
-            sha256sum -c Vision-OS-${{ steps.ver.outputs.version }}-x86_64.iso.sha256
-          files: |
+          name: Vision-OS-${{ needs.preflight.outputs.version }}-iso-parts
+          path: |
             ${{ steps.iso.outputs.iso }}.part*
             ${{ steps.iso.outputs.sha }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    # The ONLY job with a write token. It checks out nothing and runs
+    # no repository/build code: it downloads the parts artifact the
+    # read-only build job produced, re-verifies the sha256 over the
+    # reassembled parts, re-checks the release has no ISO yet, and
+    # attaches without clobbering.
+    needs: [preflight, build]
+    if: needs.preflight.outputs.tag != ''
+    permissions:
+      contents: write
+      actions: read # gh run download of this run's parts artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.preflight.outputs.tag }}
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - name: Download ISO parts artifact
+        shell: bash
+        run: |
+          mkdir -p dist
+          gh run download "$GITHUB_RUN_ID" \
+            -n "Vision-OS-$VERSION-iso-parts" -D dist
+          ls -lh dist/
+      - name: Verify parts reassemble to the recorded sha256
+        shell: bash
+        run: |
+          cd dist
+          sha_file="Vision-OS-$VERSION-x86_64.iso.sha256"
+          [ -f "$sha_file" ] || { echo "::error::missing $sha_file"; exit 1; }
+          ls Vision-OS-"$VERSION"-x86_64.iso.part* >/dev/null
+          want=$(awk '{print $1}' "$sha_file")
+          got=$(cat Vision-OS-"$VERSION"-x86_64.iso.part* | sha256sum | awk '{print $1}')
+          [ "$got" = "$want" ] || { echo "::error::parts sha256 $got != recorded $want"; exit 1; }
+          echo "parts verified: $got"
+      - name: Attach ISO to GitHub Release (never overwrite)
+        shell: bash
+        run: |
+          cd dist
+          files=(Vision-OS-"$VERSION"-x86_64.iso.part* Vision-OS-"$VERSION"-x86_64.iso.sha256)
+          notes=$(printf 'ISO is split for GitHub 2 GiB asset limit. Reassemble:\ncat Vision-OS-*.iso.part* > Vision-OS-%s-x86_64.iso\nsha256sum -c Vision-OS-%s-x86_64.iso.sha256\n' "$VERSION" "$VERSION")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-check at attach time (manual upload during the build
+            # must not be overwritten); upload has no --clobber.
+            existing=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            if printf '%s\n' "$existing" | grep -q "^Vision-OS-$TAG-x86_64\.iso"; then
+              echo "::error::release $TAG already has ISO assets; refusing to overwrite"
+              exit 1
+            fi
+            gh release upload "$TAG" "${files[@]}"
+          else
+            # New tag (dispatch/tag-push) points at the commit built.
+            gh release create "$TAG" "${files[@]}" \
+              --target "$GITHUB_SHA" \
+              --title "Vision OS $TAG" \
+              --notes "$notes" \
+              --generate-notes
+          fi

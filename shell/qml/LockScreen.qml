@@ -14,8 +14,9 @@ import GlassUI as GlassUI
 // wallpaper shows through, thin white hairline, no box, no OS name),
 // avatar + name + glass password capsule bottom-centre, notifications
 // bottom-left with bodies hidden, accessibility/power bottom-right.
-// Unlock is real PAM (System.authenticate); only without PAM does the
-// labelled non-authentication fallback appear. Escape never unlocks.
+// Unlock is real PAM (System.authenticate) only: without PAM,
+// locking is refused at entry (ShellState.requestLock) and there
+// is no click-to-unlock fallback. Escape never unlocks.
 Window {
     id: win
     objectName: "lock"; color: "#0d0d0f" // neutral: material holds no colour
@@ -790,30 +791,10 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                         color: win.light ? Theme.warningOnLight : Theme.warning
                         font.family: Theme.font; font.pixelSize: Theme.callout
                         font.weight: Font.Medium } } } }
-        Rectangle { id: prototypeUnlock
-            visible: !System.authAvailable && win.revealed
-            width: 292; height: 46; radius: Theme.radiusControlCard; color: win.panelGlass
-            border.color: prototypeUnlock.activeFocus ? Theme.focusRing
-                                                      : win.glassEdge
-            border.width: prototypeUnlock.activeFocus ? 1 : 1
-            anchors.horizontalCenter: parent.horizontalCenter
-            LockGlassSheen { }
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Button
-            Accessible.name: "Unlock"
-            Accessible.description:
-                "Password check isn't available in this build"
-            Accessible.onPressAction: ShellState.locked = false
-            Keys.onSpacePressed: ShellState.locked = false
-            Keys.onReturnPressed: ShellState.locked = false
-            Keys.onEnterPressed: ShellState.locked = false // keypad
-            Text { anchors.centerIn: parent; text: "Unlock"; color: win.ink
-                   font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Medium }
-            MouseArea { anchors.fill: parent; onClicked: ShellState.locked = false } }
         Text { visible: !System.authAvailable && win.revealed
                Accessible.role: Accessible.StaticText
                Accessible.name: text
-               text: "Password check isn't available in this build"
+               text: "Password check isn't available in this build, so this screen cannot be unlocked here"
                color: win.inkSoft; font.family: Theme.font; font.pixelSize: Theme.callout
                anchors.horizontalCenter: parent.horizontalCenter }
     }

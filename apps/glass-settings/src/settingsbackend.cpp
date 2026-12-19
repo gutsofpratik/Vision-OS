@@ -536,10 +536,37 @@ QStringList SettingsBackend::search(const QString& query) const {
     return first + second + third;
 }
 
+
+// Root-install without a user-writable staging file (TOCTOU): the
+// old pattern wrote content to a predictable cache path and let
+// pkexec `install` it by pathname, so any same-user process could
+// swap the file (or plant a symlink) between the write and the
+// administrator prompt and have root install attacker content --
+// systemd units and polkit rules included. Content now travels as
+// an argv value into the root shell, which writes it to a root-owned
+// mktemp sibling in the destination directory, chmods, and renames
+// atomically. No pathname in a user-writable directory is ever
+// re-opened by root. Contents are small config text (well under
+// the per-argument limit); secrets never travel this way (stdin).
+static const QString kRootInstallFn = QStringLiteral(
+    "vi(){ d=$1; m=$2; c=$3; mkdir -p \"$(dirname \"$d\")\" "
+    "|| return 1; t=$(mktemp \"$d.vision.XXXXXX\") || return 1; "
+    "printf %s \"$c\" > \"$t\" && chmod \"$m\" \"$t\" "
+    "&& mv -f \"$t\" \"$d\" || { rm -f \"$t\"; return 1; }; }; ");
+static QStringList rootInstallArgs(const QString& content,
+                                   const QString& dest,
+                                   const QString& mode
+                                   = QStringLiteral("0644")) {
+    return {QStringLiteral("sh"), QStringLiteral("-c"),
+            kRootInstallFn
+                + QStringLiteral("vi \"$2\" \"$3\" \"$1\""),
+            QStringLiteral("sh"), content, dest, mode};
+}
+
 // --- command runner -------------------------------------------------------
 void SettingsBackend::run(const QString& program, const QStringList& args,
                           int timeoutMs, const QString& missingHint,
-                          CmdCallback cb) {
+                          CmdCallback cb, const QByteArray& stdinData) {
     const QString exe = QStandardPaths::findExecutable(program);
     if (exe.isEmpty()) {
         CmdResult r;
@@ -587,8 +614,15 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
         r.error = tr("%1 could not be started.").arg(program);
         finish(r);
     });
-    proc->setStandardInputFile(QProcess::nullDevice());
+    if (stdinData.isEmpty())
+        proc->setStandardInputFile(QProcess::nullDevice());
     proc->start(exe, args);
+    if (!stdinData.isEmpty()) {
+        // Secrets (chpasswd input) travel on the pipe, never argv
+        // and never a staged file root re-opens by pathname.
+        proc->write(stdinData);
+        proc->closeWriteChannel();
+    }
 }
 
 // nmcli -t escapes ':' and '\' inside fields with a backslash.
@@ -5872,21 +5906,7 @@ void SettingsBackend::setWifiAdminCheck(const QString& key, bool on) {
     content += QStringLiteral("});\n");
     QStringList args;
     if (any) {
-        const QString dir = QStandardPaths::writableLocation(
-            QStandardPaths::CacheLocation);
-        QDir().mkpath(dir);
-        const QString tmp = dir + QStringLiteral(
-            "/vision-network.rules");
-        QFile f(tmp);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)
-                || f.write(content.toUtf8()) < 0) {
-            networkFail(tr("Could not stage the polkit rules "
-                           "file at %1.").arg(tmp));
-            return;
-        }
-        f.close();
-        args = {QStringLiteral("install"), QStringLiteral("-m"),
-                QStringLiteral("0644"), tmp, kWifiAdminRulesPath};
+        args = rootInstallArgs(content, kWifiAdminRulesPath);
     } else {
         args = {QStringLiteral("rm"), QStringLiteral("-f"),
                 kWifiAdminRulesPath};
@@ -11185,27 +11205,11 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
                         "vision_killswitch\n\n"
                         "[Install]\nWantedBy=multi-user.target\n")
                         .arg(exeOr(QStringLiteral("nft")), rulesPath);
-                    const QString dir =
-                        QStandardPaths::writableLocation(
-                            QStandardPaths::CacheLocation);
-                    QDir().mkpath(dir);
-                    const QString tmpRules = dir + QStringLiteral(
-                        "/vision-killswitch.nft");
-                    const QString tmpUnit = dir + QStringLiteral(
-                        "/glass-vpn-killswitch.service");
-                    QString error;
-                    if (!writeTextFile(tmpRules, rules, error)
-                        || !writeTextFile(tmpUnit, unit, error)) {
-                        m_networkBusy = false;
-                        m_networkError = error;
-                        emit networkChanged();
-                        return;
-                    }
                     run(QStringLiteral("pkexec"),
                         {QStringLiteral("sh"), QStringLiteral("-c"),
-                         QStringLiteral(
-                             "install -D -m 0644 \"$1\" \"$3\" && "
-                             "install -D -m 0644 \"$2\" \"$4\" && "
+                         kRootInstallFn + QStringLiteral(
+                             "vi \"$3\" 0644 \"$1\" && "
+                             "vi \"$4\" 0644 \"$2\" && "
                              "\"$5\" -c -f \"$3\" && "
                              "(\"$5\" delete table inet "
                              "vision_killswitch 2>/dev/null; true) && "
@@ -11213,7 +11217,7 @@ void SettingsBackend::setVpnKillSwitch(bool on) {
                              "systemctl daemon-reload && "
                              "systemctl enable "
                              "glass-vpn-killswitch.service"),
-                         QStringLiteral("sh"), tmpRules, tmpUnit,
+                         QStringLiteral("sh"), rules, unit,
                          rulesPath, unitPath,
                          exeOr(QStringLiteral("nft"))},
                         120000, kPkexecHint,
@@ -12011,19 +12015,6 @@ void SettingsBackend::setBackgroundUpdates(bool on) {
         "[Timer]\nOnCalendar=weekly\nPersistent=true\n"
         "RandomizedDelaySec=1h\n\n"
         "[Install]\nWantedBy=timers.target\n");
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmpService =
-        dir + QStringLiteral("/glass-background-updates.service");
-    const QString tmpTimer =
-        dir + QStringLiteral("/glass-background-updates.timer");
-    QString error;
-    if (!writeTextFile(tmpService, service, error)
-        || !writeTextFile(tmpTimer, timer, error)) {
-        wiredFail(error);
-        return;
-    }
     const QString destDir = etcRootDir()
         + QStringLiteral("/systemd/system");
     m_wiredBusy = true;
@@ -12032,15 +12023,15 @@ void SettingsBackend::setBackgroundUpdates(bool on) {
     QStringList args;
     if (on) {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
-            QStringLiteral(
-                "install -D -m 0644 \"$1\" \"$3/"
-                "glass-background-updates.service\" && "
-                "install -D -m 0644 \"$2\" \"$3/"
-                "glass-background-updates.timer\" && "
+            kRootInstallFn + QStringLiteral(
+                "vi \"$3/glass-background-updates.service\" "
+                "0644 \"$1\" && "
+                "vi \"$3/glass-background-updates.timer\" "
+                "0644 \"$2\" && "
                 "systemctl daemon-reload && "
                 "systemctl enable --now "
                 "glass-background-updates.timer"),
-            QStringLiteral("sh"), tmpService, tmpTimer, destDir};
+            QStringLiteral("sh"), service, timer, destDir};
     } else {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
             QStringLiteral(
@@ -12075,30 +12066,17 @@ void SettingsBackend::setSystemTimer(
         const QString& base, const QString& service,
         const QString& timer, bool on,
         std::function<void(const QString&)> done) {
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmpService = dir + QLatin1Char('/') + base
-        + QStringLiteral(".service");
-    const QString tmpTimer = dir + QLatin1Char('/') + base
-        + QStringLiteral(".timer");
-    QString error;
-    if (!writeTextFile(tmpService, service, error)
-        || !writeTextFile(tmpTimer, timer, error)) {
-        done(error);
-        return;
-    }
     const QString destDir = etcRootDir()
         + QStringLiteral("/systemd/system");
     QStringList args;
     if (on) {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
-            QStringLiteral(
-                "install -D -m 0644 \"$1\" \"$3/$4.service\" "
-                "&& install -D -m 0644 \"$2\" "
-                "\"$3/$4.timer\" && systemctl daemon-reload "
+            kRootInstallFn + QStringLiteral(
+                "vi \"$3/$4.service\" 0644 \"$1\" "
+                "&& vi \"$3/$4.timer\" 0644 \"$2\" "
+                "&& systemctl daemon-reload "
                 "&& systemctl enable --now \"$4.timer\""),
-            QStringLiteral("sh"), tmpService, tmpTimer, destDir,
+            QStringLiteral("sh"), service, timer, destDir,
             base};
     } else {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
@@ -12285,21 +12263,10 @@ void SettingsBackend::setBetaUpdates(const QString& label) {
                      "%1 state.").arg(label));
         return;
     }
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmp = dir + QStringLiteral("/vision-pacman.conf");
-    QString error;
-    if (!writeTextFile(tmp, edited, error)) {
-        wiredFail(error);
-        return;
-    }
     m_wiredBusy = true;
     m_wiredError.clear();
     emit wiredChanged();
-    run(QStringLiteral("pkexec"),
-        {QStringLiteral("install"), QStringLiteral("-D"),
-         QStringLiteral("-m"), QStringLiteral("0644"), tmp, path},
+    run(QStringLiteral("pkexec"), rootInstallArgs(edited, path),
         120000, kPkexecHint,
         [this, label, want](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
@@ -12370,19 +12337,7 @@ void SettingsBackend::setAdminCheck(const QString& key, bool on) {
         "/polkit-1/rules.d/49-vision-admin.rules");
     QStringList args;
     if (any) {
-        const QString dir = QStandardPaths::writableLocation(
-            QStandardPaths::CacheLocation);
-        QDir().mkpath(dir);
-        const QString tmp =
-            dir + QStringLiteral("/vision-admin.rules");
-        QString error;
-        if (!writeTextFile(tmp, content, error)) {
-            wiredFail(error);
-            return;
-        }
-        args = {QStringLiteral("install"), QStringLiteral("-D"),
-                QStringLiteral("-m"), QStringLiteral("0644"),
-                tmp, dest};
+        args = rootInstallArgs(content, dest);
     } else {
         args = {QStringLiteral("rm"), QStringLiteral("-f"), dest};
     }
@@ -12459,33 +12414,6 @@ void SettingsBackend::setUsbAccessories(const QString& label) {
     });
 }
 
-static QString stageSecretFile(const QString& content,
-                               QString& error) {
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString path = dir + QStringLiteral(
-        "/vision-secret-%1").arg(
-            QString::number(QRandomGenerator::global()->generate(),
-                            16));
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        error = QObject::tr("Could not stage the password file: %1")
-                    .arg(f.errorString());
-        return QString();
-    }
-    f.setPermissions(QFileDevice::ReadOwner
-                     | QFileDevice::WriteOwner);
-    if (f.write(content.toUtf8()) < 0) {
-        error = QObject::tr("Could not stage the password file: %1")
-                    .arg(f.errorString());
-        f.close();
-        QFile::remove(path);
-        return QString();
-    }
-    f.close();
-    return path;
-}
 void SettingsBackend::addUser(const QString& fullName,
                               const QString& account,
                               const QString& password) {
@@ -12511,37 +12439,25 @@ void SettingsBackend::addUser(const QString& fullName,
         return;
     }
     if (m_usersBusy) return;
-    QString error;
-    const QString secret = stageSecretFile(
-        account + QLatin1Char(':') + password
-            + QLatin1Char('\n'),
-        error);
-    if (secret.isEmpty()) {
-        m_usersError = error;
-        emit usersChanged();
-        return;
-    }
     m_usersBusy = true;
     m_usersError.clear();
     m_usersStatus.clear();
     emit usersChanged();
     // One pkexec: create the account, then set its password from
-    // the 0600 file (never argv). The file is removed inside the
-    // script either way, and again here in case pkexec itself
-    // was dismissed before the script ran.
+    // stdin (never argv, never a staged file root re-opens by a
+    // user-writable pathname -- the old 0600 cache file could be
+    // swapped/symlinked before the prompt and set an attacker's
+    // password). chpasswd is the only stdin reader.
     run(QStringLiteral("pkexec"),
         {QStringLiteral("sh"), QStringLiteral("-c"),
          QStringLiteral(
-             "\"$1\" -m -c \"$5\" \"$4\"; rc=$?; "
-             "if [ $rc -eq 0 ]; then \"$2\" < \"$3\"; rc=$?; fi; "
-             "rm -f \"$3\"; exit $rc"),
+             "\"$1\" -m -c \"$4\" \"$3\" && \"$2\""),
          QStringLiteral("sh"),
          exeOr(QStringLiteral("useradd")),
          exeOr(QStringLiteral("chpasswd")),
-         secret, account, fullName},
+         account, fullName},
         120000, kPkexecHint,
-        [this, account, secret](const CmdResult& r) {
-        QFile::remove(secret);
+        [this, account](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
         run(QStringLiteral("getent"),
             {QStringLiteral("passwd"), account}, 8000,
@@ -12566,7 +12482,8 @@ void SettingsBackend::addUser(const QString& fullName,
             emit usersChanged();
             refreshUsers();
         });
-    });
+    }, (account + QLatin1Char(':') + password + QLatin1Char('\n'))
+           .toUtf8());
 }
 void SettingsBackend::changePassword(const QString& password) {
     if (password.isEmpty() || password.contains(QLatin1Char('\n'))) {
@@ -12576,28 +12493,15 @@ void SettingsBackend::changePassword(const QString& password) {
     }
     if (m_usersBusy) return;
     const QString me = userName();
-    QString error;
-    const QString secret = stageSecretFile(
-        me + QLatin1Char(':') + password + QLatin1Char('\n'),
-        error);
-    if (secret.isEmpty()) {
-        m_usersError = error;
-        emit usersChanged();
-        return;
-    }
     m_usersBusy = true;
     m_usersError.clear();
     m_usersStatus.clear();
     emit usersChanged();
+    // Password on stdin only (see addUser).
     run(QStringLiteral("pkexec"),
-        {QStringLiteral("sh"), QStringLiteral("-c"),
-         QStringLiteral("\"$1\" < \"$2\"; rc=$?; rm -f \"$2\"; "
-                        "exit $rc"),
-         QStringLiteral("sh"),
-         exeOr(QStringLiteral("chpasswd")), secret},
+        {exeOr(QStringLiteral("chpasswd"))},
         120000, kPkexecHint,
-        [this, me, secret](const CmdResult& r) {
-        QFile::remove(secret);
+        [this, me](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
         run(QStringLiteral("getent"),
             {QStringLiteral("passwd"), me}, 8000,
@@ -12618,7 +12522,8 @@ void SettingsBackend::changePassword(const QString& password) {
             emit usersChanged();
             refreshUsers();
         });
-    });
+    }, (me + QLatin1Char(':') + password + QLatin1Char('\n'))
+           .toUtf8());
 }
 
 void SettingsBackend::readGuestUser(std::function<void()> done) {
@@ -12918,23 +12823,14 @@ void SettingsBackend::setGuestSharedFolders(bool on) {
         emit usersChanged();
         return;
     }
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmp = dir + QStringLiteral("/vision-guest.conf");
-    QString error;
-    if (on && !writeTextFile(tmp, QStringLiteral(
-            "# Managed by Vision Settings — guest access to\n"
-            "# shared folders. Removing this file (or its\n"
-            "# include line in smb.conf) turns guest access off.\n"
-            "[global]\n"
-            "    map to guest = Bad User\n"
-            "    guest ok = yes\n"
-            "    usershare allow guests = yes\n"), error)) {
-        m_usersError = error;
-        emit usersChanged();
-        return;
-    }
+    const QString guestContent = QStringLiteral(
+        "# Managed by Vision Settings — guest access to\n"
+        "# shared folders. Removing this file (or its\n"
+        "# include line in smb.conf) turns guest access off.\n"
+        "[global]\n"
+        "    map to guest = Bad User\n"
+        "    guest ok = yes\n"
+        "    usershare allow guests = yes\n");
     // One pkexec: install/remove the guest include, keep the
     // include line in smb.conf in step, reload smb if it runs
     // (a stopped server picks the config up at next start; the
@@ -12942,14 +12838,14 @@ void SettingsBackend::setGuestSharedFolders(bool on) {
     QStringList args;
     if (on) {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
-            QStringLiteral(
-                "install -D -m 0644 \"$1\" \"$2\" && "
+            kRootInstallFn + QStringLiteral(
+                "vi \"$2\" 0644 \"$1\" && "
                 "{ grep -q 'vision-guest.conf' \"$3\" || "
                 "printf '\\n# Vision Settings guest access\\n"
                 "include = %1\\n' >> \"$3\"; } && "
                 "{ systemctl reload smb 2>/dev/null || true; }")
                 .arg(guestConf),
-            QStringLiteral("sh"), tmp, guestConf, conf};
+            QStringLiteral("sh"), guestContent, guestConf, conf};
     } else {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
             QStringLiteral(
@@ -13223,24 +13119,12 @@ void SettingsBackend::applyRestrictions(const QVariantMap& want,
             "change-own-password\")\n"
             "        return polkit.Result.NO;\n");
     content += QStringLiteral("});\n");
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmp = dir
-        + QStringLiteral("/vision-restrictions.rules");
-    QString error;
-    if (!writeTextFile(tmp, content, error)) {
-        wiredFail(error);
-        return;
-    }
     const QString dest = etcRootDir() + QStringLiteral(
         "/polkit-1/rules.d/48-vision-restrictions.rules");
     m_wiredBusy = true;
     m_wiredError.clear();
     emit wiredChanged();
-    run(QStringLiteral("pkexec"),
-        {QStringLiteral("install"), QStringLiteral("-D"),
-         QStringLiteral("-m"), QStringLiteral("0644"), tmp, dest},
+    run(QStringLiteral("pkexec"), rootInstallArgs(content, dest),
         120000, kPkexecHint,
         [this, want, what](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
@@ -13397,40 +13281,19 @@ rm -f "$kept"
         "[Unit]\nDescription=Vision signed-software watcher\n\n"
         "[Timer]\nOnBootSec=2min\nOnUnitActiveSec=2min\n\n"
         "[Install]\nWantedBy=timers.target\n");
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmpScript =
-        dir + QStringLiteral("/signed-auto-allow.sh");
-    const QString tmpService =
-        dir + QStringLiteral("/glass-signed-auto-allow.service");
-    const QString tmpTimer =
-        dir + QStringLiteral("/glass-signed-auto-allow.timer");
-    QString error;
-    if (!writeTextFile(tmpScript, script, error)
-        || !writeTextFile(tmpService, service, error)
-        || !writeTextFile(tmpTimer, timer, error)) {
-        m_firewallError = error;
-        wiredFail(error);
-        emit connectChanged();
-        return;
-    }
     const QString destDir = etc + QStringLiteral("/systemd/system");
     QStringList args;
     if (on) {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
-            QStringLiteral(
-                "install -D -m 0755 \"$1\" "
-                "\"$4/vision/signed-auto-allow.sh\" && "
-                "install -D -m 0644 \"$2\" "
-                "\"$3/glass-signed-auto-allow.service\" && "
-                "install -D -m 0644 \"$5\" "
-                "\"$3/glass-signed-auto-allow.timer\" && "
+            kRootInstallFn + QStringLiteral(
+                "vi \"$4/vision/signed-auto-allow.sh\" 0755 \"$1\" && "
+                "vi \"$3/glass-signed-auto-allow.service\" 0644 \"$2\" && "
+                "vi \"$3/glass-signed-auto-allow.timer\" 0644 \"$5\" && "
                 "systemctl daemon-reload && "
                 "systemctl enable --now "
                 "glass-signed-auto-allow.timer"),
-            QStringLiteral("sh"), tmpScript, tmpService, destDir,
-            etc, tmpTimer};
+            QStringLiteral("sh"), script, service, destDir,
+            etc, timer};
     } else {
         // Cleanup first (closes only watcher-opened ports),
         // then remove units + script.
@@ -13566,17 +13429,6 @@ void SettingsBackend::setTrackerBlock(bool on) {
         block += QStringLiteral("0.0.0.0 ") + d
             + QLatin1Char('\n');
     block += QStringLiteral("# vision-tracker-block end\n");
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmp = dir + QStringLiteral("/vision-hosts-block");
-    QString error;
-    if (on && !writeTextFile(tmp, block, error)) {
-        m_networkError = error;
-        wiredFail(error);
-        emit networkChanged();
-        return;
-    }
     const QString hosts = etcRootDir() + QStringLiteral("/hosts");
     QStringList args;
     if (on) {
@@ -13585,8 +13437,8 @@ void SettingsBackend::setTrackerBlock(bool on) {
                 "touch \"$2\" && "
                 "sed -i '/# vision-tracker-block begin/,"
                 "/# vision-tracker-block end/d' \"$2\" && "
-                "cat \"$1\" >> \"$2\""),
-            QStringLiteral("sh"), tmp, hosts};
+                "printf %s \"$1\" >> \"$2\""),
+            QStringLiteral("sh"), block, hosts};
     } else {
         args = {QStringLiteral("sh"), QStringLiteral("-c"),
             QStringLiteral(
@@ -14193,19 +14045,7 @@ void SettingsBackend::setStoreContent(const QString& label) {
             "\"org.freedesktop.Flatpak.runtime-install\")\n"
             "        return polkit.Result.NO;\n"
             "});\n");
-        const QString dir = QStandardPaths::writableLocation(
-            QStandardPaths::CacheLocation);
-        QDir().mkpath(dir);
-        const QString tmp = dir
-            + QStringLiteral("/vision-store.rules");
-        QString error;
-        if (!writeTextFile(tmp, content, error)) {
-            wiredFail(error);
-            return;
-        }
-        args = {QStringLiteral("install"), QStringLiteral("-D"),
-                QStringLiteral("-m"), QStringLiteral("0644"),
-                tmp, dest};
+        args = rootInstallArgs(content, dest);
     } else {
         args = {QStringLiteral("rm"), QStringLiteral("-f"), dest};
     }
@@ -14677,23 +14517,14 @@ void SettingsBackend::setCpuGovernor(const QString& label) {
     if (!replaced)
         lines.append(QStringLiteral("governor='") + label
                      + QLatin1Char('\''));
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmp = dir + QStringLiteral("/vision-cpupower");
-    QString error;
-    if (!writeTextFile(tmp, lines.join(QLatin1Char('\n'))
-                           + QLatin1Char('\n'), error)) {
-        m_powerError = error;
-        emit powerChanged();
-        return;
-    }
+    const QString cpupowerContent = lines.join(QLatin1Char('\n'))
+        + QLatin1Char('\n');
     QStringList args{QStringLiteral("sh"), QStringLiteral("-c"),
-        QStringLiteral("v=$1; tmp=$2; dest=$3; shift 3; "
-                       "for f; do printf %s \"$v\" > \"$f\" "
-                       "|| exit 1; done; "
-                       "install -D -m 0644 \"$tmp\" \"$dest\""),
-        QStringLiteral("sh"), label, tmp, dest};
+        kRootInstallFn + QStringLiteral(
+            "v=$1; c=$2; dest=$3; shift 3; "
+            "for f; do printf %s \"$v\" > \"$f\" "
+            "|| exit 1; done; vi \"$dest\" 0644 \"$c\""),
+        QStringLiteral("sh"), label, cpupowerContent, dest};
     args += paths;
     m_powerBusy = true; m_powerError.clear(); emit powerChanged();
     run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
@@ -14894,19 +14725,7 @@ void SettingsBackend::setAskToBuy(bool on) {
             "         \"/usr/bin/pacman\"))\n"
             "        return polkit.Result.AUTH_ADMIN_KEEP;\n"
             "});\n");
-        const QString dir = QStandardPaths::writableLocation(
-            QStandardPaths::CacheLocation);
-        QDir().mkpath(dir);
-        const QString tmp =
-            dir + QStringLiteral("/vision-ask-to-buy.rules");
-        QString error;
-        if (!writeTextFile(tmp, content, error)) {
-            wiredFail(error);
-            return;
-        }
-        args = {QStringLiteral("install"), QStringLiteral("-D"),
-                QStringLiteral("-m"), QStringLiteral("0644"),
-                tmp, dest};
+        args = rootInstallArgs(content, dest);
     } else {
         args = {QStringLiteral("rm"), QStringLiteral("-f"), dest};
     }
@@ -14962,22 +14781,10 @@ void SettingsBackend::setCrashReports(bool on) {
         "[Coredump]\nStorage=%1\n")
         .arg(on ? QStringLiteral("external")
                 : QStringLiteral("none"));
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmp =
-        dir + QStringLiteral("/vision-crash-reports.conf");
-    QString error;
-    if (!writeTextFile(tmp, content, error)) {
-        wiredFail(error);
-        return;
-    }
     const QString dest = etcRootDir() + QStringLiteral(
         "/systemd/coredump.conf.d/49-vision-crash-reports.conf");
     m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
-    run(QStringLiteral("pkexec"),
-        {QStringLiteral("install"), QStringLiteral("-D"),
-         QStringLiteral("-m"), QStringLiteral("0644"), tmp, dest},
+    run(QStringLiteral("pkexec"), rootInstallArgs(content, dest),
         120000, kPkexecHint,
         [this, on](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
@@ -15044,27 +14851,18 @@ void SettingsBackend::setJournalStorage(const QString& label) {
     const QString content = QStringLiteral(
         "# Managed by Vision Settings \u2014 system log storage.\n"
         "[Journal]\nStorage=%1\n").arg(value);
-    const QString dir = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    QDir().mkpath(dir);
-    const QString tmp =
-        dir + QStringLiteral("/vision-journal-storage.conf");
-    QString error;
-    if (!writeTextFile(tmp, content, error)) {
-        wiredFail(error);
-        return;
-    }
     const QString dest = etcRootDir() + QStringLiteral(
         "/systemd/journald.conf.d/49-vision-journal-storage.conf");
     m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
     // One approval: install the drop-in and restart journald so
-    // it applies now, not at next boot. Paths travel as $1/$2,
-    // never interpolated into the shell string.
+    // it applies now, not at next boot. Content/dest travel as
+    // argv, never interpolated into the shell string.
     run(QStringLiteral("pkexec"),
         {QStringLiteral("sh"), QStringLiteral("-c"),
-         QStringLiteral("install -D -m 0644 \"$1\" \"$2\" && "
-                        "systemctl restart systemd-journald"),
-         QStringLiteral("vision-journal-storage"), tmp, dest},
+         kRootInstallFn + QStringLiteral(
+             "vi \"$2\" 0644 \"$1\" && "
+             "systemctl restart systemd-journald"),
+         QStringLiteral("vision-journal-storage"), content, dest},
         120000, kPkexecHint,
         [this, label](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;

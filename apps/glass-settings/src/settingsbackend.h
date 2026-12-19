@@ -1621,7 +1621,8 @@ private:
     // SSIDs/device names cannot inject). missingHint names the package
     // to install when the tool is absent.
     void run(const QString& program, const QStringList& args, int timeoutMs,
-             const QString& missingHint, CmdCallback cb);
+             const QString& missingHint, CmdCallback cb,
+             const QByteArray& stdinData = {});
     void listWifiNetworks();
     void listKnownWifi(std::function<void()> done = {});
     void readDefaultApps(std::function<void()> done);

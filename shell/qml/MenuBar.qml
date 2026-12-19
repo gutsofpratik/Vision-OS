@@ -704,7 +704,7 @@ Window {
         else if (action === "store") Apps.launchExec("glass-store")
         else if (action === "files") Apps.launchExec("glass-files")
         else if (action === "terminal") Apps.launchExec("glass-terminal")
-        else if (action === "lock") { ShellState.closeOverlays(); ShellState.locked = true }
+        else if (action === "lock") ShellState.requestLock()
         else if (action === "sleep") Apps.launchExec("systemctl suspend")
         else if (action === "restart") Apps.launchExec("systemctl reboot")
         else if (action === "shutdown") Apps.launchExec("systemctl poweroff")

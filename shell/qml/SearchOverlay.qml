@@ -780,7 +780,7 @@ Window {
         else win.status = "Settings isn't available"
     }
     function doAction(id) {
-        if (id === "lock") { ShellState.closeOverlays(); ShellState.locked = true }
+        if (id === "lock") ShellState.requestLock()
         else if (id === "launcher") { ShellState.closeOverlays(); ShellState.launcherOpen = true }
         else if (id === "controls") {
             ShellState.closeOverlays(); ShellState.controlCentreOpen = true; System.refresh()

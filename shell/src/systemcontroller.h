@@ -17,8 +17,11 @@ class QProcess;
 // "Unavailable" instead of a confident grey Off when a backend is missing.
 // Lock authentication is real PAM (pam_unix via the system-auth stack, or a
 // glass-shell service file when packaging ships one) when libpam was present
-// at build time; otherwise authAvailable is false and the lock screen must
-// show its labelled prototype fallback. authenticate() never fakes success.
+// at build time; otherwise authAvailable is false and locking is REFUSED
+// (ShellState.requestLock) -- there is no click-to-unlock fallback, and
+// authenticate() never fakes success. logind Lock / PrepareForSleep are
+// honoured via lockRequested so `loginctl lock-session`, the voice lock
+// command, and sleep-resume actually engage this lock.
 class SystemController : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(System)
@@ -323,6 +326,9 @@ private:
     void refreshBrightness();
     void refreshBattery();
     void watchColourFilters();
+private slots:
+    void onPrepareForSleep(bool sleeping);
+private:
     bool refreshColourFilters(bool force = false);
     // Search/widget JSON sources are parsed once per on-disk
     // stamp (size + mtime + birth time), not once per keystroke
@@ -369,6 +375,8 @@ private:
     bool speakText(const QString& text); // shared voice/rate/tool
     bool m_wifi=false,m_wifiAvail=false,m_bt=false,m_btAvail=false,m_muted=false;
     bool m_authenticating=false;
+    int m_authFailures=0;          // consecutive PAM failures
+    qint64 m_authCooldownUntilMs=0; // backoff gate (epoch ms)
     bool m_capsLock=false,m_capsKnown=false;
     QString m_capsSource;
     QTimer m_capsTimer;

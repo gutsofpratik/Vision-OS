@@ -16,6 +16,15 @@ QtObject {
     // swipe; toggles below refuse to OPEN while locked (closing
     // stays allowed, so Escape paths never wedge).
     onLockedChanged: if (locked) { closeOverlays(); swipeAccum = 0 }
+    // The only user/logind lock entry. Without PAM there is no
+    // honest unlock, so locking is refused outright instead of
+    // showing a click-to-unlock fallback anyone could use.
+    // (qa/surface=lock in Main.qml sets locked directly for
+    // screenshot capture only; it cannot unlock either.)
+    function requestLock() {
+        if (!System.authAvailable) return false
+        closeOverlays(); locked = true; return true
+    }
     // Look-up word handed from another panel (Launcher) to Search.
     property string pendingSearchText: ""
     function toggleSearch() { if (locked && !searchOpen) return; searchOpen = !searchOpen; if (searchOpen) { launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }

@@ -127,12 +127,22 @@ SystemController::SystemController(QObject* p):QObject(p){
     // does nothing. "session/auto" is logind's alias for the
     // caller's own session object.
     QDBusConnection sys = QDBusConnection::systemBus();
-    if (sys.isConnected())
+    if (sys.isConnected()) {
         sys.connect(QStringLiteral("org.freedesktop.login1"),
                     QStringLiteral("/org/freedesktop/login1/session/auto"),
                     QStringLiteral("org.freedesktop.login1.Session"),
                     QStringLiteral("Lock"), this,
                     SLOT(onLogindLock()));
+        // Sleep-resume: lock BEFORE suspend when the user's
+        // Require-password row (kscreenlockerrc LockOnResume)
+        // is on, so resume lands on the lock screen. Unlock is
+        // never taken from logind: only PAM success clears it.
+        sys.connect(QStringLiteral("org.freedesktop.login1"),
+                    QStringLiteral("/org/freedesktop/login1"),
+                    QStringLiteral("org.freedesktop.login1.Manager"),
+                    QStringLiteral("PrepareForSleep"), this,
+                    SLOT(onPrepareForSleep(bool)));
+    }
 }
 void SystemController::onLogindLock(){ emit lockRequested(); }
 void SystemController::setLockedHint(bool locked){
@@ -1736,6 +1746,22 @@ bool SystemController::lockSession(){
     run(QStringLiteral("loginctl"),{QStringLiteral("lock-session")});
     return true;
 }
+void SystemController::onPrepareForSleep(bool sleeping){
+    if(!sleeping) return;
+    // Settings > Lock Screen > Require password writes
+    // ~/.config/kscreenlockerrc [Daemon] LockOnResume (absent =
+    // on, matching the Settings read default). LockGrace is the
+    // post-saver window and does not apply to a sleep the user
+    // already chose: resume must ask immediately.
+    QSettings locker(QDir::homePath()
+        +QStringLiteral("/.config/kscreenlockerrc"),
+        QSettings::IniFormat);
+    const QString v=locker.value(
+        QStringLiteral("Daemon/LockOnResume"),
+        QStringLiteral("true")).toString().toLower();
+    if(v==QStringLiteral("true")||v==QStringLiteral("1"))
+        emit lockRequested();
+}
 QString SystemController::userName() const {
 #ifdef GLASS_HAVE_PAM
     if(const passwd* pw=getpwuid(getuid()); pw&&pw->pw_name)
@@ -1888,6 +1914,16 @@ void SystemController::authenticate(const QString& password){
         emit authFinished(false,QStringLiteral("PAM authentication unavailable in this build"));
         return;
     }
+    const qint64 nowMs=QDateTime::currentMSecsSinceEpoch();
+    if(nowMs<m_authCooldownUntilMs){
+        // Own backoff on top of any pam_unix delay: the stock
+        // system-auth stack is not guaranteed to impose one, and
+        // the lock must not be an unlimited guessing oracle.
+        const qint64 wait=(m_authCooldownUntilMs-nowMs+999)/1000;
+        emit authFinished(false,QStringLiteral(
+            "Too many attempts. Try again in %1 seconds").arg(wait));
+        return;
+    }
 #ifdef GLASS_HAVE_PAM
     m_authenticating=true;
     emit changed();
@@ -1919,6 +1955,14 @@ void SystemController::authenticate(const QString& password){
         ctx.password.assign(ctx.password.size(),'\0');
         QMetaObject::invokeMethod(this,[this,ok,message]{
             m_authenticating=false;
+            if(ok){ m_authFailures=0; m_authCooldownUntilMs=0; }
+            else if(++m_authFailures>=3){
+                // 2s, 4s, 8s ... capped at 30s.
+                const int shift=qMin(m_authFailures-3,4);
+                m_authCooldownUntilMs=
+                    QDateTime::currentMSecsSinceEpoch()
+                    +qMin(30000,2000<<shift);
+            }
             emit changed();
             emit authFinished(ok,message);
         },Qt::QueuedConnection);

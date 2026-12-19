@@ -180,7 +180,7 @@ Window {
         if (action === "" || action === "None") return
         win.cornerCooldownUntil = now + 1200
         if (action === "LockScreen") {
-            ShellState.closeOverlays(); ShellState.locked = true
+            ShellState.requestLock()
         } else if (action === "ShowDesktop") System.showDesktop()
         else if (action === "Overview") System.overview()
         else if (action === "KRunner"

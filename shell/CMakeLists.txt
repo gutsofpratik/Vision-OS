@@ -39,8 +39,8 @@ target_include_directories(glass-shell PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/.
 target_link_libraries(glass-shell PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
 # PAM (pam_unix) verifies the lock-screen password. Arch's pam package ships
-# the headers; without them the lock falls back to its labelled prototype
-# unlock, loudly warned here and in the UI, never presented as authentication.
+# the headers; without them authAvailable is false and locking is refused
+# outright (no click-to-unlock fallback), loudly warned here.
 find_path(PAM_INCLUDE_DIR security/pam_appl.h)
 find_library(PAM_LIBRARY pam)
 if(PAM_INCLUDE_DIR AND PAM_LIBRARY)
@@ -48,9 +48,9 @@ if(PAM_INCLUDE_DIR AND PAM_LIBRARY)
     target_link_libraries(glass-shell PRIVATE ${PAM_LIBRARY})
     target_compile_definitions(glass-shell PRIVATE GLASS_HAVE_PAM)
 else()
-    message(WARNING "libpam headers/library not found: lock screen will show "
-        "the labelled prototype unlock. This is NOT authentication; Arch "
-        "packaging must build against pam for the real lock.")
+    message(WARNING "libpam headers/library not found: locking will be "
+        "refused (authAvailable=false). Arch packaging must build "
+        "against pam for the real lock.")
 endif()
 if(TARGET LayerShellQt::Interface)
     target_link_libraries(glass-shell PRIVATE LayerShellQt::Interface)

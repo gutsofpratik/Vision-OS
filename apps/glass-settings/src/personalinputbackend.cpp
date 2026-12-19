@@ -175,6 +175,20 @@ static void kwinReconfigure() {
     p.startDetached(&pid);
 }
 
+
+// Root-install without a user-writable staging file (TOCTOU) --
+// mirrors SettingsBackend's kRootInstallFn: content travels as an
+// argv value into the pkexec shell, which writes a root-owned
+// mktemp sibling in the destination directory, chmods, and
+// renames atomically. The old predictable cache path could be
+// swapped/symlinked by any same-user process between the write
+// and the administrator prompt (systemd units included).
+static const QString kRootInstallFn = QStringLiteral(
+    "vi(){ d=$1; m=$2; c=$3; mkdir -p \"$(dirname \"$d\")\" "
+    "|| return 1; t=$(mktemp \"$d.vision.XXXXXX\") || return 1; "
+    "printf %s \"$c\" > \"$t\" && chmod \"$m\" \"$t\" "
+    "&& mv -f \"$t\" \"$d\" || { rm -f \"$t\"; return 1; }; }; ");
+
 // Run a tool capturing stdout and stderr separately (the read-only
 // secret-service / Wi-Fi / firewall probes below need stdout even
 // when the tool also warns on stderr). False on timeout/non-zero.
@@ -183,6 +197,28 @@ static bool runCapture(const QString& program, const QStringList& args,
                        int timeoutMs = 4000) {
     QProcess p;
     p.start(program, args);
+    if (!p.waitForFinished(timeoutMs)) {
+        err = QObject::tr("%1 did not finish.").arg(program);
+        p.kill();
+        return false;
+    }
+    out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    err = QString::fromUtf8(p.readAllStandardError()).trimmed();
+    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+// runCapture with stdin bytes (profile content: too large for an
+// argv value, and root must never re-open the validated file by
+// its user-writable pathname -- swap between validation and the
+// pkexec prompt would install unvalidated content).
+static bool runCaptureStdin(const QString& program,
+                            const QStringList& args,
+                            const QByteArray& stdinData,
+                            QString& out, QString& err,
+                            int timeoutMs = 4000) {
+    QProcess p;
+    p.start(program, args);
+    p.write(stdinData);
+    p.closeWriteChannel();
     if (!p.waitForFinished(timeoutMs)) {
         err = QObject::tr("%1 did not finish.").arg(program);
         p.kill();
@@ -3213,30 +3249,16 @@ void PersonalInputBackend::setBackupAuto(const QString& label) {
             "[Install]\nWantedBy=timers.target\n")
             .arg(label == tr("Hourly") ? QStringLiteral("hourly")
                                        : QStringLiteral("daily"));
-        QString cache = QStandardPaths::writableLocation(
-            QStandardPaths::CacheLocation);
-        if (cache.isEmpty()) cache = QDir::tempPath();
-        QDir().mkpath(cache);
-        const QString tmpService =
-            cache + QStringLiteral("/glass-backup.service");
-        const QString tmpTimer =
-            cache + QStringLiteral("/glass-backup.timer");
-        QString error;
-        if (!writeText(tmpService, service, error)
-            || !writeText(tmpTimer, timer, error)) {
-            fail(error); return;
-        }
         ok = runCapture(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
-             QStringLiteral("install -D -m 0644 \"$1\" "
-                            "\"$3/glass-backup.service\" && "
-                            "install -D -m 0644 \"$2\" "
-                            "\"$3/glass-backup.timer\" && "
-                            "systemctl daemon-reload && "
-                            "systemctl enable --now "
-                            "glass-backup.timer"),
-             QStringLiteral("sh"), tmpService, tmpTimer, destDir},
+             kRootInstallFn + QStringLiteral(
+                 "vi \"$3/glass-backup.service\" 0644 \"$1\" && "
+                 "vi \"$3/glass-backup.timer\" 0644 \"$2\" && "
+                 "systemctl daemon-reload && "
+                 "systemctl enable --now "
+                 "glass-backup.timer"),
+             QStringLiteral("sh"), service, timer, destDir},
             out, err, 120000);
     }
     if (!ok) {
@@ -3316,16 +3338,7 @@ void PersonalInputBackend::setBackupOnBattery(bool on) {
                 "service."));
         return;
     }
-    QString cache = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    if (cache.isEmpty()) cache = QDir::tempPath();
-    QDir().mkpath(cache);
-    const QString tmpService =
-        cache + QStringLiteral("/glass-backup.service");
-    QString error;
-    if (!writeText(tmpService, backupServiceContent(on), error)) {
-        fail(error); return;
-    }
+    const QString service = backupServiceContent(on);
     const QString destDir =
         etcRoot() + QStringLiteral("/systemd/system");
     QString out, err;
@@ -3335,10 +3348,10 @@ void PersonalInputBackend::setBackupOnBattery(bool on) {
     const bool ok = runCapture(
         QStringLiteral("pkexec"),
         {QStringLiteral("sh"), QStringLiteral("-c"),
-         QStringLiteral("install -D -m 0644 \"$1\" "
-                        "\"$2/glass-backup.service\" && "
-                        "systemctl daemon-reload"),
-         QStringLiteral("sh"), tmpService, destDir},
+         kRootInstallFn + QStringLiteral(
+             "vi \"$2/glass-backup.service\" 0644 \"$1\" && "
+             "systemctl daemon-reload"),
+         QStringLiteral("sh"), service, destDir},
         out, err, 120000);
     if (!ok) {
         fail(tr("The backup service change failed: %1")
@@ -3615,26 +3628,16 @@ void PersonalInputBackend::setFnStandardKeys(bool on) {
     }
     const QString value = on ? QStringLiteral("2")
                              : QStringLiteral("1");
-    QString cache = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    if (cache.isEmpty()) cache = QDir::tempPath();
-    QDir().mkpath(cache);
-    const QString tmpConf =
-        cache + QStringLiteral("/hid_apple.conf");
-    QString error;
-    if (!writeText(tmpConf,
-                   QStringLiteral("options hid_apple fnmode=%1\n")
-                       .arg(value),
-                   error)) {
-        fail(error); return;
-    }
+    const QString confContent =
+        QStringLiteral("options hid_apple fnmode=%1\n").arg(value);
     QString out, err;
     if (!runCapture(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
-             QStringLiteral("printf %s \"$1\" > \"$2\" && "
-                            "install -D -m 0644 \"$3\" \"$4\""),
-             QStringLiteral("sh"), value, fnmodePath, tmpConf,
+             kRootInstallFn + QStringLiteral(
+                 "printf %s \"$1\" > \"$2\" && "
+                 "vi \"$4\" 0644 \"$3\""),
+             QStringLiteral("sh"), value, fnmodePath, confContent,
              etcRoot() + QStringLiteral("/modprobe.d/hid_apple.conf")},
             out, err, 120000)) {
         fail(tr("Setting the function-key mode failed: %1")
@@ -4236,27 +4239,16 @@ void PersonalInputBackend::setDeveloperMode(bool on) {
     // restricted distro default (only descendants).
     const QString value = on ? QStringLiteral("0")
                              : QStringLiteral("1");
-    QString cache = QStandardPaths::writableLocation(
-        QStandardPaths::CacheLocation);
-    if (cache.isEmpty()) cache = QDir::tempPath();
-    QDir().mkpath(cache);
-    const QString tmpConf =
-        cache + QStringLiteral("/99-vision-developer-mode.conf");
-    QString error;
-    if (!writeText(tmpConf,
-                   QStringLiteral(
-                       "kernel.yama.ptrace_scope = %1\n")
-                       .arg(value),
-                   error)) {
-        fail(error); return;
-    }
+    const QString confContent = QStringLiteral(
+        "kernel.yama.ptrace_scope = %1\n").arg(value);
     QString out, err;
     if (!runCapture(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
-             QStringLiteral("printf %s \"$1\" > \"$2\" && "
-                            "install -D -m 0644 \"$3\" \"$4\""),
-             QStringLiteral("sh"), value, scopePath, tmpConf,
+             kRootInstallFn + QStringLiteral(
+                 "printf %s \"$1\" > \"$2\" && "
+                 "vi \"$4\" 0644 \"$3\""),
+             QStringLiteral("sh"), value, scopePath, confContent,
              etcRoot() + QStringLiteral(
                  "/sysctl.d/99-vision-developer-mode.conf")},
             out, err, 120000)) {
@@ -4552,35 +4544,19 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
             "[Timer]\nOnBootSec=2min\nOnUnitActiveSec=6h\n"
             "Persistent=true\n\n"
             "[Install]\nWantedBy=timers.target\n");
-        QString cache = QStandardPaths::writableLocation(
-            QStandardPaths::CacheLocation);
-        if (cache.isEmpty()) cache = QDir::tempPath();
-        QDir().mkpath(cache);
-        const QString tmpScript = cache + QStringLiteral("/glass-autotz.sh");
-        const QString tmpService =
-            cache + QStringLiteral("/glass-autotz.service");
-        const QString tmpTimer =
-            cache + QStringLiteral("/glass-autotz.timer");
-        QString error;
-        if (!writeText(tmpScript, script, error)
-            || !writeText(tmpService, service, error)
-            || !writeText(tmpTimer, timer, error)) {
-            fail(error); return;
-        }
         ok = runCapture(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
-             QStringLiteral("install -D -m 0755 \"$1\" \"$4\" && "
-                            "install -D -m 0644 \"$2\" "
-                            "\"$5/glass-autotz.service\" && "
-                            "install -D -m 0644 \"$3\" "
-                            "\"$5/glass-autotz.timer\" && "
-                            "systemctl daemon-reload && "
-                            "systemctl enable --now "
-                            "glass-autotz.timer && "
-                            "systemctl start glass-autotz.service"),
-             QStringLiteral("sh"), tmpScript, tmpService,
-             tmpTimer, scriptDest, destDir},
+             kRootInstallFn + QStringLiteral(
+                 "vi \"$4\" 0755 \"$1\" && "
+                 "vi \"$5/glass-autotz.service\" 0644 \"$2\" && "
+                 "vi \"$5/glass-autotz.timer\" 0644 \"$3\" && "
+                 "systemctl daemon-reload && "
+                 "systemctl enable --now "
+                 "glass-autotz.timer && "
+                 "systemctl start glass-autotz.service"),
+             QStringLiteral("sh"), script, service,
+             timer, scriptDest, destDir},
             out, err, 120000);
     }
     if (!ok) {
@@ -4765,12 +4741,19 @@ void PersonalInputBackend::installProfile(const QString& path) {
     const QString dest = etcRoot()
         + QStringLiteral("/vision/profiles/") + name;
     QString out, err;
-    if (!runCapture(
+    // The exact validated bytes travel on stdin; root writes a
+    // mktemp sibling in the destination directory and renames.
+    if (!runCaptureStdin(
             QStringLiteral("pkexec"),
-            {QStringLiteral("install"), QStringLiteral("-D"),
-             QStringLiteral("-m"), QStringLiteral("0644"),
-             local, dest},
-            out, err, 120000)) {
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral(
+                 "d=$1; mkdir -p \"$(dirname \"$d\")\" || exit 1; "
+                 "t=$(mktemp \"$d.vision.XXXXXX\") || exit 1; "
+                 "cat > \"$t\" && chmod 0644 \"$t\" "
+                 "&& mv -f \"$t\" \"$d\" "
+                 "|| { rm -f \"$t\"; exit 1; }"),
+             QStringLiteral("sh"), dest},
+            content, out, err, 120000)) {
         fail(tr("Installing the profile failed: %1")
                  .arg(err.isEmpty() ? out : err));
         return;
@@ -6503,30 +6486,18 @@ void PersonalInputBackend::setFnKeyAction(const QString& label) {
         const QString action = label == tr("Control")
             ? QStringLiteral("leftcontrol")
             : QStringLiteral("noop");
-        QString cache = QStandardPaths::writableLocation(
-            QStandardPaths::CacheLocation);
-        if (cache.isEmpty()) cache = QDir::tempPath();
-        QDir().mkpath(cache);
-        const QString tmpConf = cache
-            + QStringLiteral("/vision-fn.conf");
-        QString error;
-        if (!writeText(tmpConf,
-                       QStringLiteral(
-                           "# Vision OS fn modifier (Settings).\n"
-                           "[ids]\n*\n\n[main]\nfn = %1\n")
-                           .arg(action),
-                       error)) {
-            fail(error); return;
-        }
+        const QString confContent = QStringLiteral(
+            "# Vision OS fn modifier (Settings).\n"
+            "[ids]\n*\n\n[main]\nfn = %1\n").arg(action);
         QString out, err;
         if (!runCapture(
                 QStringLiteral("pkexec"),
                 {QStringLiteral("sh"), QStringLiteral("-c"),
-                 QStringLiteral(
-                     "install -D -m 0644 \"$1\" \"$2\" && "
+                 kRootInstallFn + QStringLiteral(
+                     "vi \"$2\" 0644 \"$1\" && "
                      "systemctl enable keyd && "
                      "systemctl restart keyd"),
-                 QStringLiteral("sh"), tmpConf, conf},
+                 QStringLiteral("sh"), confContent, conf},
                 out, err, 120000)) {
             fail(tr("Setting the fn key failed: %1")
                      .arg(err.isEmpty() ? out : err));
