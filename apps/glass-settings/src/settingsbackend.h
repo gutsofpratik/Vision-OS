@@ -90,6 +90,10 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool bluetoothPowerKnown READ bluetoothPowerKnown NOTIFY bluetoothChanged)
     Q_PROPERTY(bool bluetoothPowered READ bluetoothPowered NOTIFY bluetoothChanged)
     Q_PROPERTY(bool bluetoothDiscoverable READ bluetoothDiscoverable NOTIFY bluetoothChanged)
+    // BlueZ Pairable (bluetoothctl show); Known=false until read.
+    Q_PROPERTY(bool bluetoothPairable READ bluetoothPairable NOTIFY bluetoothChanged)
+    Q_PROPERTY(bool bluetoothPairableKnown READ bluetoothPairableKnown NOTIFY bluetoothChanged)
+    Q_PROPERTY(QString bluetoothAddress READ bluetoothAddress NOTIFY bluetoothChanged)
     Q_PROPERTY(QString bluetoothController READ bluetoothController NOTIFY bluetoothChanged)
     Q_PROPERTY(QString bluetoothError READ bluetoothError NOTIFY bluetoothChanged)
     Q_PROPERTY(QVariantList bluetoothDevices READ bluetoothDevices NOTIFY bluetoothChanged)
@@ -301,6 +305,8 @@ class SettingsBackend : public QObject {
     // CUPS _remote_admin via cupsctl, same known rules as above.
     Q_PROPERTY(bool cupsRemoteAdmin READ cupsRemoteAdmin NOTIFY networkChanged)
     Q_PROPERTY(bool cupsRemoteAdminKnown READ cupsRemoteAdminKnown NOTIFY networkChanged)
+    Q_PROPERTY(bool cupsRemoteAny READ cupsRemoteAny NOTIFY networkChanged)
+    Q_PROPERTY(bool cupsRemoteAnyKnown READ cupsRemoteAnyKnown NOTIFY networkChanged)
     Q_PROPERTY(bool bluetoothSharing READ bluetoothSharing NOTIFY networkChanged)
     Q_PROPERTY(bool bluetoothSharingKnown READ bluetoothSharingKnown NOTIFY networkChanged)
     // File sharing = Samba smb.service active; media sharing =
@@ -686,12 +692,18 @@ public:
     bool bluetoothPowerKnown() const { return m_btPowerKnown; }
     bool bluetoothPowered() const { return m_btPowered; }
     bool bluetoothDiscoverable() const { return m_btDiscoverable; }
+    bool bluetoothPairable() const {
+        return m_btPairable == QStringLiteral("yes"); }
+    bool bluetoothPairableKnown() const { return !m_btPairable.isEmpty(); }
+    QString bluetoothAddress() const { return m_btAddress; }
     QString bluetoothController() const { return m_btController; }
     QString bluetoothError() const { return m_btError; }
     QVariantList bluetoothDevices() const { return m_btDevices; }
     Q_INVOKABLE void refreshBluetooth();
     Q_INVOKABLE void setBluetoothPowered(bool on);
     Q_INVOKABLE void setBluetoothDiscoverable(bool on);
+    // bluetoothctl pairable on|off; refreshBluetooth re-read settles.
+    Q_INVOKABLE void setBluetoothPairable(bool on);
     Q_INVOKABLE void scanBluetooth(); // 10s discovery, then re-list
     // verb: connect|disconnect|pair|remove|trust|untrust. Every verb
     // is confirmed by re-reading `bluetoothctl info` afterwards; a
@@ -896,6 +908,8 @@ public:
     bool printerSharingKnown() const { return m_printerSharingKnown; }
     bool cupsRemoteAdmin() const { return m_cupsRemoteAdmin; }
     bool cupsRemoteAdminKnown() const { return m_cupsRemoteAdminKnown; }
+    bool cupsRemoteAny() const { return m_cupsRemoteAny; }
+    bool cupsRemoteAnyKnown() const { return m_cupsRemoteAnyKnown; }
     bool bluetoothSharing() const { return m_bluetoothSharing; }
     bool bluetoothSharingKnown() const { return m_bluetoothSharingKnown; }
     // Addressing on the active connection profile (networkInfo keys
@@ -922,6 +936,15 @@ public:
     Q_INVOKABLE void setReconnectRetries(const QString& label);
     Q_INVOKABLE void setWifiBand(const QString& label);
     Q_INVOKABLE void setWifiPowersave(const QString& label);
+    // Connect batch 2: hidden-SSID flag on the joined Wi-Fi
+    // profile (802-11-wireless.hidden), local-only default route
+    // (ipv4+ipv6.never-default on the active profile), hotspot
+    // client isolation (802-11-wireless.ap-isolation on the
+    // Hotspot profile). All settle on the readNetwork re-read
+    // (networkInfo wifiHidden/neverDefault/hotspotIsolation).
+    Q_INVOKABLE void setWifiHidden(bool on);
+    Q_INVOKABLE void setNeverDefault(bool on);
+    Q_INVOKABLE void setHotspotIsolation(bool on);
     // resolvectl mdns/llmnr on the primary device, like DNSSEC;
     // networkInfo mdns/llmnr (+Known) settle on the re-read.
     Q_INVOKABLE void setMdns(bool on);
@@ -937,6 +960,9 @@ public:
     // re-read confirms. Remote admin lets other machines open
     // the CUPS web interface as administrator.
     Q_INVOKABLE void setCupsRemoteAdmin(bool on);
+    // cupsctl --remote-any / --no-remote-any; _remote_any re-read
+    // confirms. Lets other machines print from the internet side.
+    Q_INVOKABLE void setCupsRemoteAny(bool on);
     // systemctl --user start/stop obex; is-active confirms.
     Q_INVOKABLE void setBluetoothSharing(bool on);
     bool fileSharing() const { return m_fileSharing; }
@@ -990,6 +1016,11 @@ public:
     // ipv4.dns + ipv4.ignore-auto-dns, reapplies the device, and
     // settles on networkInfo[manualDns] from the re-read.
     Q_INVOKABLE void setDnsServers(const QString& csv);
+    // Search domains on the active profile: comma-separated
+    // domains (validated, "" clears). Writes ipv4.dns-search,
+    // reapplies the device, settles on networkInfo
+    // [manualSearchDomains] from the re-read.
+    Q_INVOKABLE void setDnsSearchDomains(const QString& csv);
     // label: Private|Public -> connection.zone home|public on the
     // active profile (firewalld enforces the zone when it runs).
     Q_INVOKABLE void setNetworkProfile(const QString& label);
@@ -1633,7 +1664,7 @@ private:
     QVariantList m_loginItems, m_loginApps;
 
     bool m_btBusy = false, m_btPowerKnown = false, m_btPowered = false, m_btDiscoverable = false;
-    QString m_btController, m_btError;
+    QString m_btController, m_btError, m_btAddress;
     QVariantList m_btDevices;
     int m_btDiscTimeout = -1;
     QVariantMap m_btDetails;
@@ -1690,6 +1721,7 @@ private:
     int m_vpnAllTrafficCount = 0;
     bool m_printerSharing = false, m_printerSharingKnown = false;
     bool m_cupsRemoteAdmin = false, m_cupsRemoteAdminKnown = false;
+    bool m_cupsRemoteAny = false, m_cupsRemoteAnyKnown = false;
     bool m_bluetoothSharing = false, m_bluetoothSharingKnown = false;
     bool m_fileSharing = false, m_fileSharingKnown = false;
     bool m_mediaSharing = false, m_mediaSharingKnown = false;
