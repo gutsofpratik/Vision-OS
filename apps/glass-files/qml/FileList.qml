@@ -142,6 +142,21 @@ Item {
         anchors.leftMargin: 12; anchors.rightMargin: 12
         anchors.topMargin: 4; clip: true; model: root.model
         interactive: !root.dragging
+        // Finder Group by headers; groupLabel is "" when ungrouped,
+        // which collapses the single header to nothing.
+        section.property: "groupLabel"
+        section.criteria: ViewSection.FullString
+        section.delegate: Item {
+            required property string section
+            width: list.width
+            height: section.length > 0 ? 26 : 0
+            visible: section.length > 0
+            Text { anchors.left: parent.left; anchors.leftMargin: 8
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 4
+                text: parent.section; color: Theme.muted
+                font.family: Theme.font; font.pixelSize: Theme.subhead
+                font.weight: Font.DemiBold }
+        }
         delegate: Rectangle {
             id: row
             required property int index; required property string name
