@@ -159,8 +159,7 @@ jobs:
           ccache --show-stats 2>/dev/null | head -5 || true
           set -- $SHIPPED; expected=$#
           echo "built=$built expected=$expected failed:$failed"
-          [ "$built" -eq "$expected" ] || { echo "::error::built $built of $expected packages"; exit 1; }
-          [ -z "$failed" ] || { echo "::error::failed packages:$failed"; exit 1; }
+          [ "$built" -eq "$expected" ] && [ -z "$failed" ] || { echo "::error::built $built of $expected packages; failed:$failed"; exit 1; }
           # Filename check per package: catches a renamed/split pkgname or a
           # stale-version artifact that the directory count cannot see.
           for name in $SHIPPED; do
