@@ -105,7 +105,22 @@ Window {
         grid.currentIndex = grid.count > 0 ? 0 : -1
         field.forceActiveFocus()
     }
-    onOpenChanged: if (win.open) win.prepare()
+    // Per-rect refraction (glass-rects-launcher.json): plate +
+    // search capsule, same recipe as Search, own rect file.
+    function publishRects() {
+        if (!win.open) return
+        var out = []
+        var pp = panel.mapToItem(null, 0, 0)
+        out.push([pp.x, pp.y, panel.width, panel.height, panel.radius])
+        var fp = field.mapToItem(null, 0, 0)
+        out.push([fp.x, fp.y, field.width, field.height,
+                  field.height / 2])
+        ShellPrefs.publishGlassRects("launcher", out)
+    }
+    Timer { id: rectTimer; interval: 350
+            onTriggered: win.publishRects() }
+    onOpenChanged: { if (win.open) { win.prepare(); rectTimer.restart() } }
+    onHeightChanged: rectTimer.restart()
     // prepare() can run before the surface is mapped; re-assert focus
     // once visible so the first arrow/Enter is never lost.
     onVisibleChanged: if (visible && win.open) field.forceActiveFocus()

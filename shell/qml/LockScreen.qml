@@ -110,7 +110,7 @@ Window {
     readonly property color ink: light ? Qt.rgba(0.07,0.09,0.16,0.92) : Qt.rgba(1,1,1,0.95)
     readonly property color inkSoft: light ? Qt.rgba(0.07,0.09,0.16,0.58) : Qt.rgba(1,1,1,0.68)
     readonly property color panelGlass: reduceTransparency
-        ? (light ? Qt.rgba(1,1,1,0.94) : Qt.rgba(0.12,0.12,0.16,0.96))
+        ? (light ? Qt.rgba(1,1,1,0.94) : Qt.rgba(0.13,0.13,0.13,0.96))
         : Qt.rgba(1,1,1,light ? 0.42 : 0.14) // Clear veil, wallpaper colour
     readonly property color glassEdge: light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)
     // Liquid Glass capsule material for lock fields/buttons: top
@@ -361,12 +361,12 @@ Window {
     // Legibility vignettes: top for clock, bottom for login cluster.
         Rectangle { anchors.top: parent.top; width: parent.width; height: parent.height * 0.34
             gradient: Gradient {
-                GradientStop { position: 0; color: win.light ? Qt.rgba(1,1,1,0.20) : Qt.rgba(0.02,0.03,0.08,0.34) }
+                GradientStop { position: 0; color: win.light ? Qt.rgba(1,1,1,0.20) : Qt.rgba(0,0,0,0.30) }
                 GradientStop { position: 1; color: "transparent" } } }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.height * 0.36
             gradient: Gradient {
                 GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 1; color: win.light ? Qt.rgba(0.25,0.20,0.35,0.18) : Qt.rgba(0.01,0.02,0.06,0.44) } } }
+                GradientStop { position: 1; color: win.light ? Qt.rgba(0,0,0,0.14) : Qt.rgba(0,0,0,0.40) } } }
     }
     // Quiet status capsule, top-right.
     Rectangle {

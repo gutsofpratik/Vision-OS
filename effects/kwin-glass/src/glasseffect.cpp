@@ -145,14 +145,19 @@ float cornerRadiusFor(SurfaceKind kind)
 {
     switch (kind) {
     case SurfaceKind::Dock:
-        return 22.0f;
+        return 28.0f; // Theme.radiusDock
     case SurfaceKind::ToolbarCapsule:
         return 14.0f;
     case SurfaceKind::Menu:
         return 14.0f;
     case SurfaceKind::Search:
+    case SurfaceKind::Launcher:
+    case SurfaceKind::Overlay:
+        return 24.0f; // Theme.radius panel plate
     case SurfaceKind::ControlCentre:
-        return 20.0f;
+        return 26.0f; // Theme.radiusControlCard (panel-less pills)
+    case SurfaceKind::MenuBar:
+        return 14.0f; // Theme.radiusMenu dropdown
     case SurfaceKind::LockCapsule:
         return 24.0f;
     case SurfaceKind::GenericWindow:
@@ -368,7 +373,7 @@ SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
     }
     const KWin::RectF geo = window->frameGeometry();
     if (geo.height() <= 40.0 && geo.width() > geo.height() * 4.0) {
-        return SurfaceKind::ToolbarCapsule; // menubar strip
+        return SurfaceKind::MenuBar; // transparent menubar strip
     }
     // Dock plate: short wide strip low on screen (602x76 at y=724 in
     // the round-5 VM; isDock() false for layer-shell, so geometry is
@@ -694,8 +699,10 @@ void GlassEffect::postPaintScreen()
 void GlassEffect::refreshPillRects(SurfaceKind kind)
 {
     const char *name = kind == SurfaceKind::ControlCentre
-        ? "controlcentre" : kind == SurfaceKind::Search ? "search"
-                                                        : nullptr;
+        ? "controlcentre"
+        : kind == SurfaceKind::Search ? "search"
+        : kind == SurfaceKind::Launcher ? "launcher"
+        : kind == SurfaceKind::MenuBar ? "menubar" : nullptr;
     if (!name) { m_pillRects.clear(); m_pillRadii.clear(); return; }
     const QString path = QStandardPaths::writableLocation(
         QStandardPaths::ConfigLocation)
@@ -726,6 +733,14 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                       const KWin::Region &deviceRegion,
                                       float opacity)
 {
+    // Fully transparent menu bar: while the surface is just the
+    // 28px strip there is no glass to render (no blur strip, no
+    // tint) -- text sits directly on wallpaper. Dropdowns expand
+    // the surface past 40px and refract via published rects.
+    if (kind == SurfaceKind::MenuBar
+        && window->frameGeometry().height() <= 40.0) {
+        return false;
+    }
     GlassParams params = applyOverrides(presetFor(kind), m_overrides);
     if (params.displaced && m_displacedThisFrame >= m_maxDisplaced) {
         // Perf budget: beyond N displaced surfaces, degrade this one to

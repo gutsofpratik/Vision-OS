@@ -35,3 +35,14 @@ composite shader takes the nearest pill SDF (max 24), so
 displacement/specular/mask bend at each pill edge. Menu text
 carries a soft halo instead of a bar fill. VM screenshot is
 still the verdict (uniform-array + rect timing unproven live).
+
+Batch Dec 19 (next): effect kinds split so Clear recipes reach
+every shell surface -- MenuBar (strip renders NO glass while
+<=40px; dropdowns refract via glass-rects-menubar.json),
+Launcher (own rect file), Overlay (widgets/notifications/
+accessibility/banners, was GenericWindow tint). Search publishes
+panel+capsule rects. Corner radii synced QML<->effect (Dock 28,
+panel 24, CC card 26, menu 14). Notification Centre panel-less
+like CC (cards float, radius 22). Remaining blue-charcoal solids
+neutralised (shell/glass-ui Theme, lock scrim): material holds
+no colour anywhere, wallpaper is the colour. VM verdict owed.

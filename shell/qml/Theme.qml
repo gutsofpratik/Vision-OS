@@ -89,10 +89,10 @@ QtObject {
     property bool tintWithWallpaper: false
     property color tintColour: "transparent"
     readonly property color stylePlate:
-        iconWidgetStyle === "Dark" ? Qt.rgba(0.08, 0.08, 0.11, 0.92)
+        iconWidgetStyle === "Dark" ? Qt.rgba(0.09, 0.09, 0.09, 0.92)
         : iconWidgetStyle === "Clear"
           ? Qt.rgba(light ? 1 : 0.10, light ? 1 : 0.10,
-                    light ? 1 : 0.13, 0.18)
+                    light ? 1 : 0.10, 0.18)
         : iconWidgetStyle === "Tinted"
           ? Qt.tint(chrome, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
           : chrome
@@ -112,7 +112,7 @@ QtObject {
     // moves Clear (low) -> Tinted (high, firmer white veil).
     readonly property color glassBase:
         reduceTransparency || increaseContrast
-        ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.10, 0.10, 0.13, 0.97))
+        ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.11, 0.11, 0.11, 0.97))
         : Qt.rgba(1, 1, 1, light ? 0.16 + glassAlpha * 0.22
                                   : 0.06 + glassAlpha * 0.20)
     readonly property color glass: tintWithWallpaper
@@ -121,12 +121,12 @@ QtObject {
         : glassBase
     readonly property color glassStrong:
         reduceTransparency
-        ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.10, 0.10, 0.13, 0.99))
+        ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.11, 0.11, 0.11, 0.99))
         : Qt.rgba(1, 1, 1, light ? 0.34 + glassAlpha * 0.30
                                   : 0.16 + glassAlpha * 0.26)
     readonly property color chromeBase:
         reduceTransparency || increaseContrast
-        ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.08, 0.08, 0.11, 0.97))
+        ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
         : Qt.rgba(1, 1, 1, light ? 0.14 + glassAlpha * 0.20
                                   : 0.05 + glassAlpha * 0.18)
     readonly property color chrome: tintWithWallpaper
@@ -294,7 +294,7 @@ QtObject {
     readonly property color menuBarGlassBase:
         reduceTransparency || increaseContrast
         ? (light ? Qt.rgba(1, 1, 1, 0.97)
-                 : Qt.rgba(0.08, 0.08, 0.11, 0.97))
+                 : Qt.rgba(0.09, 0.09, 0.09, 0.97))
         : "transparent"
     // Wallpaper tint must never resurrect a strip over the
     // transparent bar; it only applies to the solid a11y bar.

@@ -27,10 +27,26 @@ Window {
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property bool primed: true
-    onOpenChanged: if (win.open
+    onOpenChanged: { if (win.open) rectTimer.restart()
+                     if (win.open
                           && ShellState.pendingSearchText.length > 0) {
                        field.text = ShellState.pendingSearchText
-                       ShellState.pendingSearchText = "" }
+                       ShellState.pendingSearchText = "" } }
+    // Per-rect refraction: panel plate + search capsule bend at
+    // their own edges (effect reads glass-rects-search.json).
+    function publishRects() {
+        if (!win.open) return
+        var out = []
+        var pp = panel.mapToItem(null, 0, 0)
+        out.push([pp.x, pp.y, panel.width, panel.height, panel.radius])
+        var fp = field.mapToItem(null, 0, 0)
+        out.push([fp.x, fp.y, field.width, field.height,
+                  field.height / 2])
+        ShellPrefs.publishGlassRects("search", out)
+    }
+    Timer { id: rectTimer; interval: 350
+            onTriggered: win.publishRects() }
+    onHeightChanged: rectTimer.restart()
     property bool rebuilding: false
     Timer { id: primeTimer; interval: 700
             onTriggered: win.primed = true }

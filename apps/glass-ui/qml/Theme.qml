@@ -89,8 +89,8 @@ QtObject {
     // in Dialog/Sheet/Popover/ContextMenu.
     // Dialogs stay near-opaque charcoal/white (not Clear fill):
     // modal text must never ghost over window content.
-    readonly property color panelColor: dark ? Qt.rgba(0.13, 0.13, 0.16, 0.97)
-                                             : Qt.rgba(0.97, 0.97, 0.98, 0.97)
+    readonly property color panelColor: dark ? Qt.rgba(0.14, 0.14, 0.14, 0.97)
+                                             : Qt.rgba(0.97, 0.97, 0.97, 0.97)
     readonly property color backdrop: Qt.rgba(0, 0, 0, 0.34)
     readonly property color segmentedPill: dark ? Qt.rgba(1,1,1,0.22) : "white"
     readonly property color segmentedPillDisabled: dark ? Qt.rgba(1,1,1,0.10)

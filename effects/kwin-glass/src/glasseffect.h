@@ -166,8 +166,8 @@ private:
     quint64 m_drawWindowCount = 0;
     quint64 m_drawWindowTrackedCount = 0;
     quint64 m_renderCount = 0;
-    quint64 m_renderByKind[7] = {};
-    quint64 m_bailByKind[7] = {};
+    quint64 m_renderByKind[10] = {};
+    quint64 m_bailByKind[10] = {};
 };
 
 } // namespace Glass

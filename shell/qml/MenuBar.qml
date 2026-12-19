@@ -55,6 +55,27 @@ Window {
             if (t.indexOf(menus[i].title) < 0) t.push(menus[i].title)
         return t
     }
+    // Dropdown refraction rects (glass-rects-menubar.json). The
+    // 28px strip publishes nothing and the effect renders no glass
+    // for it: fully transparent bar, text on wallpaper.
+    function publishRects() {
+        var out = []
+        if (win.openMenu !== "") {
+            var mp = menuPanel.mapToItem(null, 0, 0)
+            out.push([mp.x, mp.y, menuPanel.width, menuPanel.height,
+                      menuPanel.radius])
+            if (win.submenu.length > 0) {
+                var sp = submenuPanel.mapToItem(null, 0, 0)
+                out.push([sp.x, sp.y, submenuPanel.width,
+                          submenuPanel.height, submenuPanel.radius])
+            }
+        }
+        ShellPrefs.publishGlassRects("menubar", out)
+    }
+    Timer { id: rectTimer; interval: 120
+            onTriggered: win.publishRects() }
+    onOpenMenuChanged: rectTimer.restart()
+    onHeightChanged: rectTimer.restart()
     property string confirmAction: ""
     // Settings ▸ Menu Bar (shared customize/*, live via watcher).
     property bool showBackground: true

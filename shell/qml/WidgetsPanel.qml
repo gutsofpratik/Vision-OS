@@ -275,7 +275,7 @@ Window {
     Timer { interval: 10000; running: win.open; repeat: true
             onTriggered: { win.refreshClock(); win.refreshWeather() } }
 
-    GlassPanel { id: panel
+    GlassPanel { id: panel; radius: Theme.radiusControlCard
         // Settings > Mouse > Swipe between pages: horizontal
         // scrolling pages to the neighbouring shell panel
         // (ShellState.noteHorizontalScroll); vertical wheel is

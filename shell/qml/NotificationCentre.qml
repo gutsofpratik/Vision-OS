@@ -42,7 +42,7 @@ Window {
                   function onItemsChanged() { win.rebuild() } }
     Component.onCompleted: win.rebuild()
 
-    GlassPanel { id: panel
+    GlassPanel { id: panel; color: "transparent"; borderColor: "transparent"; shadow: false
         // Settings > Mouse > Swipe between pages: horizontal
         // scrolling pages to the neighbouring shell panel
         // (ShellState.noteHorizontalScroll); vertical wheel is

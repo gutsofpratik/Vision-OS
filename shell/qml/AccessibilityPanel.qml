@@ -143,7 +143,7 @@ Window {
               + "is installed"
     }
 
-    GlassPanel { id: panel
+    GlassPanel { id: panel; radius: Theme.radiusControlCard
         // Settings > Mouse > Swipe between pages: horizontal
         // scrolling pages to the neighbouring shell panel
         // (ShellState.noteHorizontalScroll); vertical wheel is

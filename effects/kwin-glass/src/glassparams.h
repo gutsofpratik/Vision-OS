@@ -21,6 +21,9 @@ enum class SurfaceKind {
     ControlCentre,
     LockCapsule,    // lock clock capsule (hero moment)
     GenericWindow,  // third-party / unknown: plain blur, no displacement
+    MenuBar,        // transparent strip; dropdowns refract per-rect
+    Launcher,       // app launcher plate (Search recipe, own rects)
+    Overlay,        // widgets / notifications / accessibility / banners
 };
 
 struct GlassParams {
@@ -49,6 +52,15 @@ inline GlassParams presetFor(SurfaceKind kind)
         return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true}; // Clear CC/Search pills
     case SurfaceKind::LockCapsule:
         return {12.0f, 10.0f, 2.0f, 1.32f, 0.06f, 0.8f, true}; // Clear lock capsule
+    case SurfaceKind::MenuBar:
+        // Clear bar itself: NO glass at all (fully transparent strip,
+        // text on wallpaper). Effect bails while height <= 40; when a
+        // dropdown expands the surface these Menu-like values apply to
+        // the published menu rects only.
+        return {8.0f, 7.0f, 4.0f, 1.30f, 0.12f, 0.5f, true};
+    case SurfaceKind::Launcher:
+    case SurfaceKind::Overlay:
+        return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true}; // Clear overlay
     case SurfaceKind::GenericWindow:
         // ext-background-effect-v1 carries only an integer region — no
         // radius/SDF/light metadata — so third parties get honest plain
@@ -103,9 +115,9 @@ inline SurfaceKind surfaceKindForRole(std::string_view role)
     if (role == "glass-dock")
         return SurfaceKind::Dock;
     if (role == "glass-menubar")
-        return SurfaceKind::ToolbarCapsule;
+        return SurfaceKind::MenuBar;
     if (role == "glass-launcher")
-        return SurfaceKind::Search;
+        return SurfaceKind::Launcher;
     if (role == "glass-controlcentre")
         return SurfaceKind::ControlCentre;
     if (role == "glass-menu")
@@ -118,6 +130,9 @@ inline SurfaceKind surfaceKindForRole(std::string_view role)
         return SurfaceKind::LockCapsule;
     if (role == "glass-capsule")
         return SurfaceKind::ToolbarCapsule;
+    if (role == "glass-widgets" || role == "glass-notifications"
+        || role == "glass-accessibility" || role == "glass-banners")
+        return SurfaceKind::Overlay;
     return SurfaceKind::GenericWindow;
 }
 

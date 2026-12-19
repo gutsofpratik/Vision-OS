@@ -47,7 +47,7 @@ Rectangle {
         ? Theme.onAccent : Theme.text
     readonly property color inkMuted: root.captionClassic
         ? Qt.rgba(1, 1, 1, 0.75) : Theme.muted
-    radius: Theme.radiusCapsule
+    radius: 22 // mac NC card corner, Clear glass
     // Banners float over arbitrary wallpaper: own glass backing
     // (Classic/Transparent caption styles override it above).
     color: root.captionClassic ? Qt.rgba(0, 0, 0, 0.92)
