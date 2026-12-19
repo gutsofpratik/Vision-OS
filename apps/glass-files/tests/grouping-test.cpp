@@ -44,6 +44,7 @@ int main(int argc, char** argv) {
     expect("key none", grouping::normalisedKey(""), "none");
     expect("key garbage", grouping::normalisedKey("bogus"), "none");
     expect("key tags", grouping::normalisedKey(" Tags "), "tags");
+    expect("key added", grouping::normalisedKey(" Added "), "added");
     expect("key case/space", grouping::normalisedKey(" Kind "), "kind");
     expect("none label", label("none", "a.txt", "Text", false, 1, now), "");
     expect("garbage label", label("bogus", "a.txt", "Text", false, 1, now), "");
@@ -89,6 +90,23 @@ int main(int argc, char** argv) {
     expectRank("modified", "Previous 30 Days", "This Year");
     expectRank("modified", "This Year", "Earlier");
     expectRank("modified", "Earlier", "Unknown Date");
+
+    // Added: same calendar-day ladder over the birth time the
+    // model passes in; no birth time is Unknown, never Today.
+    expect("added today", label("added", "a", "", false, 0, daysAgo(0)),
+           "Today");
+    expect("added yesterday",
+           label("added", "a", "", false, 0, daysAgo(1)), "Yesterday");
+    expect("added 8d", label("added", "a", "", false, 0, daysAgo(8)),
+           "Previous 30 Days");
+    expect("added last year",
+           label("added", "a", "", false, 0,
+                 QDateTime(QDate(2025, 12, 31), QTime(12, 0))),
+           "Earlier");
+    expect("added invalid", label("added", "a", "", false, 0, QDateTime()),
+           "Unknown Date");
+    expectRank("added", "Today", "Yesterday");
+    expectRank("added", "Earlier", "Unknown Date");
 
     // Size: folders never pretend to be 0 bytes; exact thresholds
     // fall into the next bucket up.
