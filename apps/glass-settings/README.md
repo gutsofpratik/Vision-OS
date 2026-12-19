@@ -1151,18 +1151,45 @@ states what its backend does not do.
   (shared directory created once via pkexec, file
   world-readable) so other local accounts can read it. No
   cloud family service; turning it off deletes the file.
-  Purchase/subscription sharing stay pending.
+- **Family > Purchase / Subscription sharing** are daily
+  timers writing `purchases.json` (user Flatpak app library)
+  / `subscriptions.json` (user Flatpak remotes) beside the
+  location file; Store's Installed page lists other
+  accounts' shared entries (Find / Add source). Vision apps
+  are free and no paid subscription service exists; the
+  rows say so. Off deletes the shared file; no flatpak
+  fails honestly.
+- **AutoFill > Passkeys** writes Firefox's WebAuthn switch
+  (`security.webauth.webauthn` in each profile's user.js);
+  off also stops security-key sign-in in Firefox and the
+  row says so. Chromium has no equivalent profile switch,
+  so Chromium-only fails honestly. The AutoFill summary
+  reads passkeys from the profiles now.
+- **Keyboard > Modifier Keys > Function (fn)** is a managed
+  keyd config (`/etc/keyd/vision-fn.conf` via pkexec):
+  Control = `fn = leftcontrol`, No Action = `fn = noop`,
+  Function removes the file. keyd ships in the profile and
+  is enabled only when a mapping is chosen; absent
+  keyd/pkexec fails honestly. Firmware-only fn keys are
+  unaffected and the row says so.
+- **Desktop & Dock > Hold Option while dragging to tile**
+  is shell-enforced: the user's KWin edge-tiling choice is
+  parked and `ElectricBorderTiling` follows Option held/
+  released on a readable evdev keyboard (input group);
+  row off restores the parked choice. Default changed to
+  off so edge tiling keeps working as before until chosen.
 
-Still honestly pending (5): fn-key picker, hold-Option
-tiling, AutoFill passkeys, family purchase sharing, family
-subscription sharing — no consumer/tool on Vision enforces
-any of them, so they keep their labels.
-Verification: tests/run-pending-wired-test.sh 34/34 (fixture
-profiles/mounts/camera/var tree, stateful systemctl stub,
-stub tools removed for absent-tool failures, vdirsyncer
-config + timer contents, shared location file, first
-diagnostics report); tests/run-pending-info-test.sh 30/30;
-qmllint on the three touched panes shows only baseline
-missing-import noise. Not verified on hardware with a real
-DAV server, camera, GeoClue fix or whisper model — those
-paths are stub/fixture-tested only.
+Still honestly pending: none — the last five
+"backend pending" rows are wired above.
+Verification: tests/run-pending-wired-test.sh 47/47 (fixture
+profiles/mounts/camera/var/etc tree, stateful systemctl
+stub, stub tools removed for absent-tool failures,
+vdirsyncer config + timer contents, shared family files,
+first diagnostics report, passkey/fn writes);
+tests/run-pending-info-test.sh 30/30; shell
+tests/run-consumer-test.sh 109 checks (hold-Option
+park/hold/release/restore); glass-store builds; qmllint on
+the touched panes shows only baseline missing-import
+noise. Not verified on hardware with a real DAV server,
+camera, GeoClue fix, whisper model, keyd grab or KWin
+drag — those paths are stub/fixture-tested only.
