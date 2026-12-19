@@ -1747,7 +1747,7 @@ QString expandUserPath(const QString& path) {
 }
 } // namespace
 
-QVariantMap CalendarBackend::exportIcs(const QString& path) {
+QVariant CalendarBackend::exportIcs(const QString& path) {
     auto fail = [](const QString& why) {
         return QVariantMap{{QStringLiteral("ok"), false},
                            {QStringLiteral("path"), QString()},
@@ -1817,7 +1817,7 @@ QVariantMap CalendarBackend::exportIcs(const QString& path) {
                                "move some aside first.").arg(dest));
 }
 
-QVariantMap CalendarBackend::importIcs(const QString& path) {
+QVariant CalendarBackend::importIcs(const QString& path) {
     auto fail = [](const QString& why) {
         return QVariantMap{{QStringLiteral("ok"), false},
                            {QStringLiteral("added"), 0},
