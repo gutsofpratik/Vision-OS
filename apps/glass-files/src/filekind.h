@@ -6,9 +6,10 @@
 // database on the sort-comparator path): well-known filenames
 // (Makefile, Dockerfile, LICENSE…) and a broad suffix table
 // cover the kinds people actually keep; anything else is
-// "<EXT> File", or "File" with no suffix. Icon-theme mimetype
-// artwork is a shell-resolver concern; this is the drawn-icon
-// category until that lands.
+// "<EXT> File", or "File" with no suffix. This is the Kind
+// word + drawn-icon category; icon-theme mimetype artwork
+// (src/mimeicon.*) is preferred where the theme has it, with
+// this drawn category as the fallback.
 namespace FileKind {
 
 // isDir wins ("Folder"). name is the file name only.

@@ -335,11 +335,10 @@ void VtGrid::resize(int cols, int rows) {
     cols = qBound(20, cols, 500); rows = qBound(5, rows, 200);
     if (cols == m_cols && rows == m_rows) return;
     invalidateLast();
-    // Reflow/truncation moves or drops the half-block cells
-    // under every placement; the records would point at the
-    // wrong cells, so they are dropped (stored kitty images
-    // survive and applications redraw/re-place on SIGWINCH).
-    m_kittyPlacements.clear();
+    // Placement records follow their cells: truncation clips
+    // them here, the column reflow remaps main-screen records
+    // onto their re-wrapped cells (reflow()).
+    adjustKittyForResize(cols, rows, cols != m_cols);
     if (cols != m_cols) {
         // Column change: reflow the main screen + scrollback.
         // The alternate screen (full-screen app, redraws on
@@ -551,6 +550,71 @@ void VtGrid::reflow(int newCols, int newRows) {
     const int screenCount = qMin(newRows, int(out.size()));
     int scrollCount = int(out.size()) - screenCount;
     qint64 trimmed = m_trimmedTotal;
+    // Kitty placements: remap each main-screen record onto
+    // its re-wrapped cells. A placement row's cells sit at a
+    // known offset in its logical line, so the new origin is
+    // exact — but only keep the record when every row lands
+    // consecutively at the same column, fits the new width,
+    // and the re-wrapped cells still match the snapshot
+    // (a placement the reflow wraps across rows, tears, or
+    // whose cells were overwritten/trimmed loses its record;
+    // its cells stay as ordinary text). Rows trimmed off the
+    // top clip, as in adjustKittyForScroll.
+    if (!m_kittyPlacements.isEmpty()) {
+        const qint64 droppedRows =
+            scrollCount > 2000 ? scrollCount - 2000 : 0;
+        QVector<KittyPlacement> kept;
+        kept.reserve(m_kittyPlacements.size());
+        for (KittyPlacement p : m_kittyPlacements) {
+            if (p.alt) { kept.append(p); continue; }
+            bool ok = p.cols > 0 && p.rows > 0
+                && int(p.cells.size()) == p.cols * p.rows;
+            int newX = -1, newRow = -1;
+            for (int r = 0; ok && r < p.rows; ++r) {
+                const int oldPhys =
+                    int(p.everLine - m_trimmedTotal) + r;
+                if (oldPhys < 0 || oldPhys >= phys.size()) {
+                    ok = false; break;
+                }
+                const int li = rowLogical[oldPhys];
+                if (li < 0 || li >= logical.size()) {
+                    ok = false; break;
+                }
+                const int off = rowOffset[oldPhys] + p.x;
+                const int row = logicalStart[li] + off / newCols;
+                const int x = off % newCols;
+                if (r == 0) { newRow = row; newX = x; }
+                else if (row != newRow + r || x != newX)
+                    ok = false;
+                if (x + p.cols > newCols) ok = false;
+            }
+            int clipTopRows = 0;
+            if (ok && newRow < droppedRows)
+                clipTopRows = int(droppedRows - newRow);
+            if (ok && clipTopRows >= p.rows) ok = false;
+            for (int r = clipTopRows; ok && r < p.rows; ++r)
+                for (int c = 0; c < p.cols; ++c) {
+                    const Cell& cell = out[newRow + r][newX + c];
+                    const Cell& snap = p.cells[r * p.cols + c];
+                    if (cell.ch != snap.ch || cell.fg != snap.fg
+                            || cell.bg != snap.bg
+                            || cell.width != snap.width)
+                        ok = false;
+                }
+            if (!ok) continue;
+            if (clipTopRows > 0) {
+                p.cells.erase(p.cells.begin(),
+                              p.cells.begin()
+                                  + clipTopRows * p.cols);
+                p.rows -= clipTopRows;
+                newRow += clipTopRows;
+            }
+            p.x = newX;
+            p.everLine = m_trimmedTotal + newRow;
+            kept.append(p);
+        }
+        m_kittyPlacements = kept;
+    }
     if (scrollCount > 2000) {
         trimmed += scrollCount - 2000;
         out.erase(out.begin(), out.begin() + (scrollCount - 2000));
@@ -760,6 +824,52 @@ void VtGrid::adjustKittyForScroll(int n, int top, int bottom,
         if (p.alt) p.altRow = int(row);
         else p.everLine = row + m_scrolledTotal;
         kept.append(p);
+    }
+    m_kittyPlacements = kept;
+}
+// Resize truncation: alternate-screen cells truncate/pad in
+// place, and a rows-only resize truncates the main screen's
+// bottom rows (scrollback rows never move). Clip each record
+// to the rectangle that survives, rebuilding its snapshot at
+// the new stride; a record wholly past the new edge drops.
+// Column-change main-screen records are reflow()'s to remap.
+void VtGrid::adjustKittyForResize(int newCols, int newRows,
+                                  bool mainReflows) {
+    if (m_kittyPlacements.isEmpty()) return;
+    QVector<KittyPlacement> kept;
+    kept.reserve(m_kittyPlacements.size());
+    auto clip = [](KittyPlacement& p, int cols, int rows) {
+        if (cols == p.cols && rows == p.rows) return;
+        QVector<Cell> cells;
+        cells.reserve(cols * rows);
+        for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < cols; ++c)
+                cells.append(p.cells[r * p.cols + c]);
+        p.cells = cells;
+        p.cols = cols;
+        p.rows = rows;
+    };
+    for (KittyPlacement p : m_kittyPlacements) {
+        if (p.alt) {
+            // The alternate screen only exists while it is
+            // up; its records while main is up point at a
+            // discarded screen.
+            if (!m_alt) continue;
+            if (p.altRow >= newRows || p.x >= newCols) continue;
+            clip(p, qMin(p.cols, newCols - p.x),
+                 qMin(p.rows, newRows - p.altRow));
+            kept.append(p);
+        } else if (mainReflows) {
+            kept.append(p); // reflow() remaps or drops it
+        } else {
+            // Rows only: screen rows at/past newRows truncate;
+            // scrollback (ever < scrolledTotal) is untouched.
+            const qint64 limit = m_scrolledTotal + newRows;
+            if (p.everLine >= limit) continue;
+            clip(p, p.cols,
+                 int(qMin<qint64>(p.rows, limit - p.everLine)));
+            kept.append(p);
+        }
     }
     m_kittyPlacements = kept;
 }
@@ -1636,14 +1746,32 @@ VtGrid::GraphicsRect VtGrid::placeGraphics(
     }
     invalidateLast();
     m_wrapPending = false;
+    // Snapshot + ever-line before the cursor move: moving
+    // below an image whose bottom is the scroll region's
+    // last row scrolls the image up one, and a record taken
+    // afterwards would point one row too low.
+    GraphicsRect rect;
+    rect.x = startX;
+    rect.y = top;
+    rect.cols = writtenCols;
+    rect.rows = rows;
+    rect.everLine = m_scrolledTotal + top;
+    rect.valid = true;
+    rect.cells.reserve(writtenCols * rows);
+    for (int r = 0; r < rows; ++r)
+        for (int x = 0; x < writtenCols; ++x)
+            rect.cells.append(m_screen[top + r][startX + x]);
     if (moveCursor) {
         m_cx = 0;
+        const bool willScroll = m_cy == m_scrollBottom;
+        const int regionTop = m_scrollTop;
         lineFeed(); // cursor below the image, left margin
+        if (willScroll && rect.y >= regionTop) rect.y--;
     } else { // kitty C=1: cursor stays at the origin
         m_cx = startX;
         m_cy = top;
     }
-    return {startX, top, writtenCols, rows, true};
+    return rect;
 }
 
 int VtGrid::kittyPlacementScreenRow(
@@ -2050,6 +2178,51 @@ void VtGrid::stringDispatch() {
                 return;
             }
         }
+        // Source rectangle (x/y/w/h, image pixels): only that
+        // rectangle is sampled into the cell area, for a=T
+        // and a=p alike; the stored image stays whole. w/h
+        // of 0 mean "to the edge" and clamp there; a corner
+        // outside the image (or a negative value) is EINVAL
+        // and nothing is drawn.
+        {
+            const int srcX = kv.value("x").toInt();
+            const int srcY = kv.value("y").toInt();
+            const int srcW = kv.value("w").toInt();
+            const int srcH = kv.value("h").toInt();
+            if (srcX != 0 || srcY != 0 || srcW != 0 || srcH != 0) {
+                const int imgW = raster.valid() ? raster.w : pxW;
+                const int imgH = raster.valid() ? raster.h : pxH;
+                if (srcX < 0 || srcY < 0 || srcW < 0 || srcH < 0
+                        || imgW <= 0 || imgH <= 0
+                        || srcX >= imgW || srcY >= imgH) {
+                    reply("EINVAL:kitty source rectangle "
+                          "outside the image");
+                    return;
+                }
+                const int cropW = srcW > 0
+                    ? qMin(srcW, imgW - srcX) : imgW - srcX;
+                const int cropH = srcH > 0
+                    ? qMin(srcH, imgH - srcY) : imgH - srcY;
+                if (raster.valid()) {
+                    QVector<int> cropped;
+                    cropped.reserve(cropW * cropH);
+                    for (int y = 0; y < cropH; ++y)
+                        for (int x = 0; x < cropW; ++x)
+                            cropped.append(raster.px[
+                                (srcY + y) * raster.w
+                                + srcX + x]);
+                    raster.px = cropped;
+                    raster.w = cropW;
+                    raster.h = cropH;
+                }
+                // Default cell size and the placeholder label
+                // describe the rectangle, not the whole image.
+                pxW = cropW;
+                pxH = cropH;
+                label = QStringLiteral("[image %1x%2]")
+                            .arg(cropW).arg(cropH);
+            }
+        }
         int cols = kv.value("c").toInt();
         int rows = kv.value("r").toInt();
         if (cols <= 0 && pxW > 0)
@@ -2082,12 +2255,8 @@ void VtGrid::stringDispatch() {
             p.x = rect.x; p.cols = rect.cols; p.rows = rect.rows;
             p.alt = m_alt;
             p.altRow = rect.y;
-            p.everLine = m_scrolledTotal + rect.y;
-            p.cells.reserve(rect.cols * rect.rows);
-            for (int r = 0; r < rect.rows; ++r)
-                for (int x = 0; x < rect.cols; ++x)
-                    p.cells.append(
-                        m_screen[rect.y + r][rect.x + x]);
+            p.everLine = rect.everLine;
+            p.cells = rect.cells;
             m_kittyPlacements.append(p);
             // Bound records; oldest dropped (cells stay).
             while (m_kittyPlacements.size() > 512)

@@ -174,6 +174,53 @@ int main(int argc, char* argv[]) {
           "unknown extension message lists lz4/lzma ("
               + arc.status() + ")");
 
+    // Format picker contract: the QML picker binds to
+    // createFormats(), so every format create() accepts must be
+    // offered (tar.zst/lz4/lzma, tar.bz2 and plain tar were
+    // backend-only), every offered value must be a recognised
+    // archive extension, and createExtensions() must be
+    // longest-first with aliases so format switching strips a
+    // typed suffix instead of stacking extensions.
+    {
+        const QVariantList fmts = arc.createFormats();
+        QStringList values;
+        bool labelled = true;
+        for (const QVariant& v : fmts) {
+            const QVariantMap m = v.toMap();
+            values << m.value(QStringLiteral("value")).toString();
+            labelled = labelled
+                && !m.value(QStringLiteral("label")).toString()
+                        .isEmpty()
+                && !m.value(QStringLiteral("detail")).toString()
+                        .isEmpty();
+        }
+        const QStringList want = {
+            QStringLiteral(".zip"), QStringLiteral(".tar"),
+            QStringLiteral(".tar.gz"), QStringLiteral(".tar.xz"),
+            QStringLiteral(".tar.bz2"), QStringLiteral(".tar.zst"),
+            QStringLiteral(".tar.lz4"), QStringLiteral(".tar.lzma"),
+            QStringLiteral(".7z")};
+        bool complete = values.size() == want.size();
+        for (const QString& w : want)
+            complete = complete && values.contains(w)
+                && arc.isArchivePath(root + "/x" + w);
+        check(complete && labelled,
+              "picker offers every creatable format, labelled ("
+                  + values.join(",") + ")");
+        const QStringList exts = arc.createExtensions();
+        bool longestFirst = true;
+        for (int i = 1; i < exts.size(); ++i)
+            longestFirst = longestFirst
+                && exts.at(i - 1).size() >= exts.at(i).size();
+        check(longestFirst
+                  && exts.contains(QStringLiteral(".tgz"))
+                  && exts.contains(QStringLiteral(".tzst"))
+                  && exts.contains(QStringLiteral(".tlz4"))
+                  && !exts.contains(QStringLiteral(".rar")),
+              "createExtensions longest-first with aliases, no rar ("
+                  + exts.join(",") + ")");
+    }
+
     std::printf("%s (%d failure(s))\n",
                 failures == 0 ? "ALL PASS" : "FAILURES", failures);
     return failures == 0 ? 0 : 1;

@@ -4,7 +4,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QStringDecoder>
 #include <QVector>
+#include <functional>
 
 namespace {
 // Same caps the reader applies (src/tracktags.cpp): a value past
@@ -1233,8 +1235,741 @@ QByteArray syncedInfoBody(QFile& file, const WavChunk& chunk,
     return out;
 }
 
+// ---- MP4/M4A (iTunes atoms) ------------------------------------
+// Tags live in moov/udta/meta/ilst (meta directly under moov in
+// some files): each item (©nam/©ART/aART/©alb/©gen/©wrt, plus
+// the gnre genre index) carries "data" children (type flags +
+// locale + value). Editing rebuilds only the ilst items it owns
+// -- every other item (covr, ©lyr, trkn, ©day, ---- custom, ...),
+// every other meta/udta/moov child and every other top-level
+// box (ftyp, free, mdat, ...) is copied byte-for-byte, and a
+// missing udta/meta/ilst chain is created (meta with an mdir
+// hdlr, like iTunes/ffmpeg write). gnre is always dropped: its
+// genre is shown in the sheet and written back as ©gen, so a
+// cleared genre cannot refill from the index (the ID3v1/WAV
+// INFO sync rule). Multi-values are one data atom per value,
+// which is what the reader accumulates.
+//
+// The one real hazard is absolute chunk offsets: stco/co64
+// entries point into mdat, so when moov sits before mdat and
+// changes size every later offset shifts. Entries before moov
+// are untouched, entries at/after the old moov end shift by
+// exactly the moov size delta (overflow refuses), and an entry
+// pointing inside moov or past EOF refuses -- the file is
+// already corrupt and guessing would corrupt it further.
+// Fragmented files (moof/mvex/sidx/mfra: their offsets are
+// relative to fragment bases this editor does not model),
+// encrypted/DRM files (pssh, sinf/schm, enca/encv sample
+// entries), media in another file (a dref entry that is not
+// self-contained), more than one moov/ilst, and boxes that do
+// not tile their parent exactly all refuse with the reason.
+// moov is rebuilt in memory (capped); mdat is only ever
+// stream-copied, never read.
+struct Mp4Box {
+    QByteArray type;
+    qint64 offset = 0;     // header offset (file or moov-relative)
+    qint64 size = 0;       // whole box, header included
+    qint64 headerSize = 8;
+    qint64 bodyAt() const { return offset + headerSize; }
+    qint64 bodySize() const { return size - headerSize; }
+    qint64 end() const { return offset + size; }
+};
+
+// Boxes tiling [start, end) exactly, or an error. `readHead`
+// fetches bytes at an absolute offset (file or memory).
+template <typename ReadHead>
+bool parseMp4Boxes(qint64 start, qint64 end, ReadHead readHead,
+                   QVector<Mp4Box>& boxes, QString& error) {
+    qint64 at = start;
+    while (at < end) {
+        if (end - at < 8) {
+            error = QStringLiteral(
+                "That MP4 file has trailing bytes that are not "
+                "a box, so it will not be rewritten.");
+            return false;
+        }
+        const QByteArray head = readHead(at, 16);
+        if (head.size() < 8) {
+            error = QStringLiteral(
+                "That MP4 file is truncated, so it will not be "
+                "rewritten.");
+            return false;
+        }
+        Mp4Box box;
+        box.type = head.mid(4, 4);
+        box.offset = at;
+        const quint32 size32 = be32(head, 0);
+        if (size32 == 1) { // 64-bit largesize
+            if (head.size() < 16) {
+                error = QStringLiteral(
+                    "That MP4 file is truncated, so it will "
+                    "not be rewritten.");
+                return false;
+            }
+            box.headerSize = 16;
+            box.size = (qint64(be32(head, 8)) << 32)
+                     | qint64(be32(head, 12));
+        } else if (size32 == 0) {
+            box.size = end - at; // extends to the parent's end
+        } else {
+            box.size = size32;
+        }
+        if (box.size < box.headerSize || at + box.size > end) {
+            error = QStringLiteral(
+                "An MP4 box claims more bytes than its parent "
+                "has, so the file will not be rewritten.");
+            return false;
+        }
+        boxes.append(box);
+        if (boxes.size() > 4096) {
+            error = QStringLiteral(
+                "That MP4 file has too many boxes to rewrite "
+                "safely.");
+            return false;
+        }
+        at += box.size;
+    }
+    return true;
+}
+
+QByteArray mp4Box(const QByteArray& type, const QByteArray& body) {
+    QByteArray out;
+    appendBe32(out, quint32(body.size() + 8));
+    out += type;
+    out += body;
+    return out;
+}
+
+QByteArray mp4EditedType(int fieldIndex) {
+    // fieldIndex: 0 title, 1 artist, 2 album artist, 3 album,
+    // 4 genre, 5 composer (same order as the ID3/Vorbis maps).
+    static const QByteArray types[] = {
+        QByteArray("\xA9nam", 4), QByteArray("\xA9" "ART", 4),
+        QByteArrayLiteral("aART"), QByteArray("\xA9" "alb", 4),
+        QByteArray("\xA9gen", 4), QByteArray("\xA9wrt", 4)};
+    return types[fieldIndex];
+}
+int mp4EditedFieldIndex(const QByteArray& type) {
+    for (int i = 0; i < 6; ++i)
+        if (type == mp4EditedType(i)) return i;
+    return -1;
+}
+
+QString decodeMp4Text(const QByteArray& bytes, quint32 dataType) {
+    // Reader rules (src/tracktags.cpp): type 2 is UTF-16BE,
+    // anything else is BOM-sniffed UTF-16 / UTF-8 with a
+    // Latin-1 fallback for invalid UTF-8.
+    if (dataType == 2) return decodeUtf16(bytes, true);
+    if (bytes.size() >= 2 && quint8(bytes[0]) == 0xFF
+            && quint8(bytes[1]) == 0xFE)
+        return decodeUtf16(bytes.mid(2), false);
+    if (bytes.size() >= 2 && quint8(bytes[0]) == 0xFE
+            && quint8(bytes[1]) == 0xFF)
+        return decodeUtf16(bytes.mid(2), true);
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    const QString text = decoder.decode(bytes);
+    if (decoder.hasError()) return QString::fromLatin1(bytes);
+    return text;
+}
+
+struct ParsedMp4 {
+    bool ok = false;
+    QString error;
+    QString format;
+    TagEditor::Fields fields;
+    QVector<Mp4Box> top;       // file offsets
+    int moovIndex = -1;
+    QByteArray moov;           // whole moov box, header included
+    QVector<Mp4Box> moovChildren; // moov-relative offsets
+    int udtaChild = -1;        // index into moovChildren, or -1
+    int metaChild = -1;        // meta under moov (no udta), or -1
+    QVector<Mp4Box> udtaChildren;
+    int metaInUdta = -1;       // index into udtaChildren, or -1
+    QVector<Mp4Box> metaChildren;
+    int ilstInMeta = -1;       // index into metaChildren, or -1
+    QByteArray metaVersionFlags; // 4 bytes, preserved
+    QVector<Mp4Box> ilstItems; // moov-relative
+};
+
+// Walk the moov subtree (in memory) collecting what the writer
+// must account for: the single ilst, chunk-offset boxes, and
+// the refusal shapes. Container children must tile exactly.
+struct Mp4Walk {
+    int ilstCount = 0;
+    qint64 ilstAt = -1; // moov-relative offset of the ilst box
+    QString error;
+};
+bool walkMp4Moov(const QByteArray& moov, qint64 start, qint64 end,
+                 int depth, Mp4Walk& walk) {
+    QVector<Mp4Box> boxes;
+    auto readHead = [&moov](qint64 at, qint64 count) {
+        return moov.mid(int(at), int(count));
+    };
+    if (!parseMp4Boxes(start, end, readHead, boxes, walk.error))
+        return false;
+    static const QByteArray containers[] = {
+        QByteArrayLiteral("moov"), QByteArrayLiteral("trak"),
+        QByteArrayLiteral("mdia"), QByteArrayLiteral("minf"),
+        QByteArrayLiteral("stbl"), QByteArrayLiteral("edts"),
+        QByteArrayLiteral("dinf"), QByteArrayLiteral("udta")};
+    for (const Mp4Box& box : boxes) {
+        const QByteArray& type = box.type;
+        if (type == "moof" || type == "mvex" || type == "sidx"
+                || type == "mfra") {
+            walk.error = QStringLiteral(
+                "That MP4 file is fragmented (streaming "
+                "layout), so its tags are read-only in Music "
+                "for now.");
+            return false;
+        }
+        if (type == "pssh" || type == "sinf" || type == "schm") {
+            walk.error = QStringLiteral(
+                "That MP4 file is encrypted (DRM), so it "
+                "cannot be retagged here.");
+            return false;
+        }
+        if (type == "ilst") {
+            ++walk.ilstCount;
+            walk.ilstAt = box.offset;
+            continue; // items are parsed separately
+        }
+        if (type == "meta") {
+            if (box.bodySize() < 4) {
+                walk.error = QStringLiteral(
+                    "That MP4 file's metadata box is corrupt, "
+                    "so it will not be rewritten.");
+                return false;
+            }
+            if (depth < 8 && !walkMp4Moov(moov, box.bodyAt() + 4,
+                                          box.end(), depth + 1,
+                                          walk))
+                return false;
+            continue;
+        }
+        if (type == "stsd") {
+            // version/flags + entry count + sample entries;
+            // an encrypted entry type refuses the file.
+            if (box.bodySize() < 8) {
+                walk.error = QStringLiteral(
+                    "That MP4 file's sample table is corrupt, "
+                    "so it will not be rewritten.");
+                return false;
+            }
+            const quint32 count = be32(moov, int(box.bodyAt()) + 4);
+            qint64 at = box.bodyAt() + 8;
+            for (quint32 i = 0; i < count; ++i) {
+                if (at + 8 > box.end()) {
+                    walk.error = QStringLiteral(
+                        "That MP4 file's sample table is "
+                        "corrupt, so it will not be rewritten.");
+                    return false;
+                }
+                const QByteArray entryType = moov.mid(int(at) + 4, 4);
+                if (entryType == "enca" || entryType == "encv"
+                        || entryType == "encs") {
+                    walk.error = QStringLiteral(
+                        "That MP4 file is encrypted (DRM), so "
+                        "it cannot be retagged here.");
+                    return false;
+                }
+                const quint32 entrySize = be32(moov, int(at));
+                if (entrySize < 8 || at + entrySize > box.end()) {
+                    walk.error = QStringLiteral(
+                        "That MP4 file's sample table is "
+                        "corrupt, so it will not be rewritten.");
+                    return false;
+                }
+                at += entrySize;
+            }
+            continue;
+        }
+        if (type == "dref") {
+            // version/flags + count + url/urn entries; only a
+            // self-contained reference keeps the media in
+            // this file, where the offset maths holds.
+            if (box.bodySize() < 8) {
+                walk.error = QStringLiteral(
+                    "That MP4 file's data reference is corrupt, "
+                    "so it will not be rewritten.");
+                return false;
+            }
+            const quint32 count = be32(moov, int(box.bodyAt()) + 4);
+            qint64 at = box.bodyAt() + 8;
+            for (quint32 i = 0; i < count; ++i) {
+                if (at + 12 > box.end()) {
+                    walk.error = QStringLiteral(
+                        "That MP4 file's data reference is "
+                        "corrupt, so it will not be rewritten.");
+                    return false;
+                }
+                const quint32 entrySize = be32(moov, int(at));
+                const quint32 flags = be32(moov, int(at) + 8);
+                if (entrySize < 12 || at + entrySize > box.end()) {
+                    walk.error = QStringLiteral(
+                        "That MP4 file's data reference is "
+                        "corrupt, so it will not be rewritten.");
+                    return false;
+                }
+                if (!(flags & 0x000001)) {
+                    walk.error = QStringLiteral(
+                        "That MP4 file's media lives in another "
+                        "file, so it cannot be retagged here.");
+                    return false;
+                }
+                at += entrySize;
+            }
+            continue;
+        }
+        if (type == "stco" || type == "co64") {
+            const int entrySize = type == "stco" ? 4 : 8;
+            if (box.bodySize() < 8) {
+                walk.error = QStringLiteral(
+                    "That MP4 file's chunk-offset table is "
+                    "corrupt, so it will not be rewritten.");
+                return false;
+            }
+            const quint32 count = be32(moov, int(box.bodyAt()) + 4);
+            if (box.bodySize() != 8 + qint64(count) * entrySize) {
+                walk.error = QStringLiteral(
+                    "That MP4 file's chunk-offset table is "
+                    "corrupt, so it will not be rewritten.");
+                return false;
+            }
+            continue;
+        }
+        bool container = false;
+        for (const QByteArray& c : containers)
+            if (type == c) container = true;
+        if (container && depth < 8
+                && !walkMp4Moov(moov, box.bodyAt(), box.end(),
+                                depth + 1, walk))
+            return false;
+    }
+    return true;
+}
+
+ParsedMp4 parseMp4(QFile& file) {
+    ParsedMp4 out;
+    auto refuse = [&out](const QString& message) {
+        out.error = message;
+        return out;
+    };
+    auto readHead = [&file](qint64 at, qint64 count) {
+        if (!file.seek(at)) return QByteArray();
+        return file.read(count);
+    };
+    if (!parseMp4Boxes(0, file.size(), readHead, out.top,
+                       out.error))
+        return out;
+    int moovCount = 0;
+    bool fragmented = false;
+    for (int i = 0; i < out.top.size(); ++i) {
+        const QByteArray& type = out.top[i].type;
+        if (type == "moov") { ++moovCount; out.moovIndex = i; }
+        if (type == "moof" || type == "sidx" || type == "mfra")
+            fragmented = true;
+        if (type == "pssh")
+            return refuse(QStringLiteral(
+                "That MP4 file is encrypted (DRM), so it "
+                "cannot be retagged here."));
+    }
+    if (fragmented)
+        return refuse(QStringLiteral(
+            "That MP4 file is fragmented (streaming layout), "
+            "so its tags are read-only in Music for now."));
+    if (moovCount == 0)
+        return refuse(QStringLiteral(
+            "That MP4 file has no movie box (moov), so it "
+            "will not be rewritten."));
+    if (moovCount > 1)
+        return refuse(QStringLiteral(
+            "That MP4 file has more than one movie box "
+            "(moov), so it will not be rewritten."));
+    const Mp4Box& moovBox = out.top[out.moovIndex];
+    if (moovBox.size > kMaxTagBytes)
+        return refuse(QStringLiteral(
+            "That MP4 file's metadata is too large to "
+            "rewrite safely."));
+    if (!file.seek(moovBox.offset))
+        return refuse(QStringLiteral(
+            "Could not read that MP4 file's metadata."));
+    out.moov = file.read(moovBox.size);
+    if (out.moov.size() != moovBox.size)
+        return refuse(QStringLiteral(
+            "That MP4 file is truncated, so it will not be "
+            "rewritten."));
+    // Format label from the ftyp major brand, when present.
+    out.format = QStringLiteral("MP4 atoms");
+    for (const Mp4Box& box : out.top) {
+        if (box.type != "ftyp" || box.bodySize() < 4) continue;
+        if (!file.seek(box.bodyAt())) break;
+        const QByteArray brand = file.read(4);
+        if (brand.startsWith("M4A") || brand.startsWith("M4B")
+                || brand.startsWith("M4P"))
+            out.format = QStringLiteral("MP4/M4A atoms");
+        break;
+    }
+
+    Mp4Walk walk;
+    if (!walkMp4Moov(out.moov, moovBox.headerSize, moovBox.size,
+                     0, walk))
+        return refuse(walk.error);
+    if (walk.ilstCount > 1)
+        return refuse(QStringLiteral(
+            "That MP4 file carries its tags in more than one "
+            "place, so it will not be rewritten."));
+
+    auto memHead = [&out](qint64 at, qint64 count) {
+        return out.moov.mid(int(at), int(count));
+    };
+    if (!parseMp4Boxes(moovBox.headerSize, moovBox.size, memHead,
+                       out.moovChildren, out.error))
+        return out;
+    for (int i = 0; i < out.moovChildren.size(); ++i) {
+        const QByteArray& type = out.moovChildren[i].type;
+        if (type == "udta" && out.udtaChild < 0) out.udtaChild = i;
+        if (type == "meta" && out.metaChild < 0) out.metaChild = i;
+    }
+    const Mp4Box* metaBox = nullptr;
+    if (out.udtaChild >= 0) {
+        const Mp4Box& udta = out.moovChildren[out.udtaChild];
+        if (!parseMp4Boxes(udta.bodyAt(), udta.end(), memHead,
+                           out.udtaChildren, out.error))
+            return out;
+        for (int i = 0; i < out.udtaChildren.size(); ++i)
+            if (out.udtaChildren[i].type == "meta"
+                    && out.metaInUdta < 0)
+                out.metaInUdta = i;
+        if (out.metaInUdta >= 0)
+            metaBox = &out.udtaChildren[out.metaInUdta];
+    }
+    if (!metaBox && out.metaChild >= 0)
+        metaBox = &out.moovChildren[out.metaChild];
+    if (metaBox) {
+        if (metaBox->bodySize() < 4)
+            return refuse(QStringLiteral(
+                "That MP4 file's metadata box is corrupt, so "
+                "it will not be rewritten."));
+        out.metaVersionFlags = out.moov.mid(
+            int(metaBox->bodyAt()), 4);
+        if (!parseMp4Boxes(metaBox->bodyAt() + 4, metaBox->end(),
+                           memHead, out.metaChildren, out.error))
+            return out;
+        for (int i = 0; i < out.metaChildren.size(); ++i)
+            if (out.metaChildren[i].type == "ilst"
+                    && out.ilstInMeta < 0)
+                out.ilstInMeta = i;
+    }
+    // The one ilst the walk found must be the one on the
+    // udta/meta (or moov/meta) path the rebuild rewrites;
+    // anywhere else (a second udta, inside a trak) refuses
+    // rather than leaving stale tags behind.
+    if (walk.ilstCount == 1) {
+        if (out.ilstInMeta < 0
+                || out.metaChildren[out.ilstInMeta].offset
+                       != walk.ilstAt)
+            return refuse(QStringLiteral(
+                "That MP4 file carries its tags in a place "
+                "this editor does not rewrite, so it will "
+                "not be changed."));
+        const Mp4Box& ilst = out.metaChildren[out.ilstInMeta];
+        if (!parseMp4Boxes(ilst.bodyAt(), ilst.end(), memHead,
+                           out.ilstItems, out.error))
+            return out;
+    }
+
+    // Current values, reader semantics: first title/album
+    // wins, lists accumulate deduped, ©gen beats the gnre
+    // index. An edited item whose children do not tile, or
+    // whose data atom is too small to hold flags+locale,
+    // refuses: replacing it would drop bytes the sheet
+    // cannot show.
+    QStringList indexedGenres;
+    for (const Mp4Box& item : out.ilstItems) {
+        const int fieldIndex = mp4EditedFieldIndex(item.type);
+        const bool isGnre = item.type == "gnre";
+        if (fieldIndex < 0 && !isGnre) continue; // preserved
+        QVector<Mp4Box> children;
+        if (!parseMp4Boxes(item.bodyAt(), item.end(), memHead,
+                           children, out.error))
+            return out;
+        for (const Mp4Box& child : children) {
+            if (child.type != "data") continue; // preserved
+            if (child.bodySize() < 8)
+                return refuse(QStringLiteral(
+                    "One of that MP4 file's tag atoms is "
+                    "corrupt, so it will not be rewritten."));
+            const quint32 dataType =
+                be32(out.moov, int(child.bodyAt())) & 0xFFFFFF;
+            const QByteArray value = out.moov.mid(
+                int(child.bodyAt()) + 8,
+                int(child.bodySize()) - 8);
+            if (isGnre) {
+                if (value.size() >= 2) {
+                    const int id = ((quint8(value[0]) << 8)
+                                    | quint8(value[1])) - 1;
+                    const QString genre =
+                        TrackTags::genreNameForId(id);
+                    if (!genre.isEmpty())
+                        indexedGenres = cleanList(
+                            indexedGenres + QStringList{genre});
+                }
+            } else {
+                const QString text = decodeMp4Text(value, dataType);
+                for (const QString& part : text.split(QChar('\0')))
+                    addDecodedValue(out.fields, fieldIndex, part);
+            }
+        }
+    }
+    if (out.fields.genres.isEmpty())
+        out.fields.genres = indexedGenres;
+    out.ok = true;
+    return out;
+}
+
+// The rebuilt moov, or an empty array + error. Chunk offsets
+// are patched in the rebuilt bytes (re-walked, so their
+// locations are exact wherever udta sat).
+QByteArray buildMp4Moov(const ParsedMp4& parsed, qint64 fileSize,
+                        const TagEditor::Fields& fields,
+                        QString& error) {
+    const QByteArray& moov = parsed.moov;
+    auto raw = [&moov](const Mp4Box& box) {
+        return moov.mid(int(box.offset), int(box.size));
+    };
+    // Edited values per field, one data atom each (UTF-8).
+    auto dataAtoms = [](const QStringList& values) {
+        QByteArray out;
+        for (const QString& value : values) {
+            QByteArray body;
+            appendBe32(body, 1); // type flags: UTF-8
+            appendBe32(body, 0); // locale
+            body += value.toUtf8();
+            out += mp4Box(QByteArrayLiteral("data"), body);
+        }
+        return out;
+    };
+    const QStringList fieldValues[6] = {
+        fields.title.isEmpty() ? QStringList{}
+                               : QStringList{fields.title},
+        fields.artists, fields.albumArtists,
+        fields.album.isEmpty() ? QStringList{}
+                               : QStringList{fields.album},
+        fields.genres, fields.composers};
+    // Non-data children of each edited item's first occurrence
+    // survive beside the new data atoms.
+    QByteArray nonData[6];
+    bool seen[6] = {};
+    auto memHead = [&moov](qint64 at, qint64 count) {
+        return moov.mid(int(at), int(count));
+    };
+    for (const Mp4Box& item : parsed.ilstItems) {
+        const int fieldIndex = mp4EditedFieldIndex(item.type);
+        if (fieldIndex < 0 || seen[fieldIndex]) continue;
+        seen[fieldIndex] = true;
+        QVector<Mp4Box> children;
+        QString ignored;
+        if (!parseMp4Boxes(item.bodyAt(), item.end(), memHead,
+                           children, ignored))
+            continue; // parseMp4 already refused this shape
+        for (const Mp4Box& child : children)
+            if (child.type != "data") nonData[fieldIndex] += raw(child);
+    }
+    auto editedItem = [&](int fieldIndex) {
+        const QByteArray body = nonData[fieldIndex]
+            + dataAtoms(fieldValues[fieldIndex]);
+        if (body.isEmpty()) return QByteArray(); // cleared: gone
+        return mp4Box(mp4EditedType(fieldIndex), body);
+    };
+    QByteArray ilstBody;
+    bool emitted[6] = {};
+    for (const Mp4Box& item : parsed.ilstItems) {
+        if (item.type == "gnre") continue; // synced into ©gen
+        const int fieldIndex = mp4EditedFieldIndex(item.type);
+        if (fieldIndex < 0) {
+            ilstBody += raw(item); // preserved byte-for-byte
+        } else if (!emitted[fieldIndex]) {
+            emitted[fieldIndex] = true;
+            ilstBody += editedItem(fieldIndex);
+        } // duplicate edited items collapse into the first
+    }
+    for (int i = 0; i < 6; ++i)
+        if (!emitted[i]) ilstBody += editedItem(i);
+    const QByteArray ilst = mp4Box(QByteArrayLiteral("ilst"),
+                                   ilstBody);
+
+    QByteArray metaBody = parsed.metaVersionFlags.size() == 4
+        ? parsed.metaVersionFlags : QByteArray(4, '\0');
+    if (parsed.ilstInMeta >= 0 || !parsed.metaChildren.isEmpty()) {
+        bool placed = false;
+        for (int i = 0; i < parsed.metaChildren.size(); ++i) {
+            if (i == parsed.ilstInMeta) {
+                metaBody += ilst;
+                placed = true;
+            } else {
+                metaBody += raw(parsed.metaChildren[i]);
+            }
+        }
+        if (!placed) metaBody += ilst;
+    } else {
+        // New meta: an mdir hdlr, as iTunes/ffmpeg write.
+        QByteArray hdlrBody(4, '\0');       // version/flags
+        hdlrBody += QByteArray(4, '\0');    // pre-defined
+        hdlrBody += QByteArrayLiteral("mdir");
+        hdlrBody += QByteArray(12, '\0');   // reserved
+        hdlrBody += QByteArray(1, '\0');    // empty name
+        metaBody += mp4Box(QByteArrayLiteral("hdlr"), hdlrBody);
+        metaBody += ilst;
+    }
+    const QByteArray meta = mp4Box(QByteArrayLiteral("meta"),
+                                   metaBody);
+
+    QByteArray udta;
+    if (parsed.udtaChild >= 0) {
+        QByteArray udtaBody;
+        bool placed = false;
+        for (int i = 0; i < parsed.udtaChildren.size(); ++i) {
+            if (i == parsed.metaInUdta) {
+                udtaBody += meta;
+                placed = true;
+            } else {
+                udtaBody += raw(parsed.udtaChildren[i]);
+            }
+        }
+        if (!placed) udtaBody += meta;
+        udta = mp4Box(QByteArrayLiteral("udta"), udtaBody);
+    }
+
+    QByteArray moovBody;
+    bool placed = false;
+    for (int i = 0; i < parsed.moovChildren.size(); ++i) {
+        if (i == parsed.udtaChild) {
+            moovBody += udta;
+            placed = true;
+        } else if (parsed.udtaChild < 0
+                   && i == parsed.metaChild) {
+            moovBody += meta;
+            placed = true;
+        } else {
+            moovBody += raw(parsed.moovChildren[i]);
+        }
+    }
+    if (!placed)
+        moovBody += parsed.udtaChild >= 0
+            ? udta
+            : mp4Box(QByteArrayLiteral("udta"), meta);
+    QByteArray newMoov = mp4Box(QByteArrayLiteral("moov"),
+                                moovBody);
+
+    // Patch chunk offsets for the moov size delta. The old
+    // moov's absolute span decides: before it, untouched;
+    // at/after its end, shifted; inside it, corrupt.
+    const Mp4Box& oldMoov = parsed.top[parsed.moovIndex];
+    const qint64 delta = newMoov.size() - oldMoov.size;
+    if (delta != 0) {
+        // Re-walk the rebuilt moov for stco/co64 locations.
+        struct OffsetBox { qint64 entriesAt; int count;
+                           bool is64; };
+        QVector<OffsetBox> offsetBoxes;
+        std::function<bool(qint64, qint64, int)> collect =
+            [&](qint64 start, qint64 end, int depth) {
+            QVector<Mp4Box> boxes;
+            QString ignored;
+            auto head = [&newMoov](qint64 at, qint64 count) {
+                return newMoov.mid(int(at), int(count));
+            };
+            if (!parseMp4Boxes(start, end, head, boxes, ignored))
+                return false;
+            static const QByteArray containers[] = {
+                QByteArrayLiteral("trak"),
+                QByteArrayLiteral("mdia"),
+                QByteArrayLiteral("minf"),
+                QByteArrayLiteral("stbl"),
+                QByteArrayLiteral("edts"),
+                QByteArrayLiteral("dinf"),
+                QByteArrayLiteral("udta")};
+            for (const Mp4Box& box : boxes) {
+                if (box.type == "stco" || box.type == "co64") {
+                    offsetBoxes.append(
+                        {box.bodyAt() + 8,
+                         int(be32(newMoov, int(box.bodyAt()) + 4)),
+                         box.type == "co64"});
+                } else if (box.type == "meta") {
+                    if (depth < 8
+                            && !collect(box.bodyAt() + 4,
+                                        box.end(), depth + 1))
+                        return false;
+                } else {
+                    for (const QByteArray& c : containers)
+                        if (box.type == c && depth < 8
+                                && !collect(box.bodyAt(), box.end(),
+                                            depth + 1))
+                            return false;
+                }
+            }
+            return true;
+        };
+        if (!collect(8, newMoov.size(), 0)) {
+            error = QStringLiteral(
+                "That MP4 file's metadata could not be "
+                "rebuilt safely, so nothing was changed.");
+            return {};
+        }
+        for (const OffsetBox& offsetBox : offsetBoxes) {
+            for (int i = 0; i < offsetBox.count; ++i) {
+                const qint64 at = offsetBox.entriesAt
+                    + qint64(i) * (offsetBox.is64 ? 8 : 4);
+                quint64 entry = be32(newMoov, int(at));
+                if (offsetBox.is64)
+                    entry = (entry << 32)
+                          | be32(newMoov, int(at) + 4);
+                if (entry >= quint64(oldMoov.offset)
+                        && entry < quint64(oldMoov.end())) {
+                    error = QStringLiteral(
+                        "That MP4 file has a chunk offset "
+                        "pointing inside its own metadata, so "
+                        "it is corrupt and will not be "
+                        "rewritten.");
+                    return {};
+                }
+                if (entry >= quint64(fileSize)) {
+                    error = QStringLiteral(
+                        "That MP4 file has a chunk offset "
+                        "pointing past the end of the file, so "
+                        "it is corrupt and will not be "
+                        "rewritten.");
+                    return {};
+                }
+                if (entry < quint64(oldMoov.end())) continue;
+                const qint64 shifted = qint64(entry) + delta;
+                if (shifted < 0
+                        || (!offsetBox.is64
+                            && shifted > 0xFFFFFFFFLL)) {
+                    error = QStringLiteral(
+                        "That MP4 file's chunk offsets cannot "
+                        "be shifted safely, so nothing was "
+                        "changed.");
+                    return {};
+                }
+                if (offsetBox.is64) {
+                    const quint64 v = quint64(shifted);
+                    for (int b = 0; b < 8; ++b)
+                        newMoov[int(at) + b] =
+                            char(v >> (8 * (7 - b)));
+                } else {
+                    const quint32 v = quint32(shifted);
+                    for (int b = 0; b < 4; ++b)
+                        newMoov[int(at) + b] =
+                            char(v >> (8 * (3 - b)));
+                }
+            }
+        }
+    }
+    return newMoov;
+}
+
 // ---- sniffing --------------------------------------------------------
-enum class Kind { Id3, NewId3, Flac, Ogg, Wav, Unsupported };
+enum class Kind { Id3, NewId3, Flac, Ogg, Wav, Mp4, Unsupported };
 
 bool isMpegAudioHeader(const QByteArray& h) {
     if (h.size() < 4) return false;
@@ -1262,12 +1997,14 @@ Kind sniff(QFile& file, QString& reason) {
             "retagged here.");
         return Kind::Unsupported;
     }
-    if (head.size() >= 8 && head.mid(4, 4) == "ftyp") {
-        reason = QStringLiteral(
-            "MP4/M4A tags are read-only in Music for now, so "
-            "this file cannot be retagged here.");
-        return Kind::Unsupported;
-    }
+    // MP4 family: first box is usually ftyp, but moov-first
+    // (and free/skip/mdat-first) is legal; parseMp4 validates
+    // the box structure before trusting anything.
+    if (head.size() >= 8
+            && (head.mid(4, 4) == "ftyp" || head.mid(4, 4) == "moov"
+                || head.mid(4, 4) == "free" || head.mid(4, 4) == "skip"
+                || head.mid(4, 4) == "mdat"))
+        return Kind::Mp4;
     if (isMpegAudioHeader(head)) return Kind::NewId3;
     reason = QStringLiteral(
         "Music does not recognise this file's tag format, so it "
@@ -1387,6 +2124,14 @@ Info inspect(const QString& path) {
         if (info.fields.album.isEmpty())
             info.fields.album = parsed.infoFields.album;
         info.fields = normalize(info.fields);
+        return info;
+    }
+    case Kind::Mp4: {
+        const ParsedMp4 parsed = parseMp4(file);
+        if (!parsed.ok) { info.reason = parsed.error; return info; }
+        info.supported = true;
+        info.format = parsed.format;
+        info.fields = normalize(parsed.fields);
         return info;
     }
     }
@@ -1718,6 +2463,28 @@ Result write(const QString& path, const Fields& rawFields,
         result.format = parsed.id3Index >= 0
             ? QStringLiteral("WAV ID3v2.%1").arg(id3.major)
             : QStringLiteral("WAV (new ID3 chunk)");
+    } else if (kind == Kind::Mp4) {
+        const ParsedMp4 parsed = parseMp4(file);
+        if (!parsed.ok) return fail(parsed.error);
+        QString buildError;
+        const QByteArray newMoov = buildMp4Moov(
+            parsed, file.size(), fields, buildError);
+        if (newMoov.isEmpty()) return fail(buildError);
+        // Top-level boxes in order: moov replaced, every
+        // other box (ftyp, free, mdat, ...) stream-copied
+        // byte-for-byte; chunk offsets were patched for the
+        // moov size delta inside buildMp4Moov.
+        for (int i = 0; i < parsed.top.size(); ++i) {
+            const Mp4Box& box = parsed.top[i];
+            const bool copied = i == parsed.moovIndex
+                ? writeAll(out, newMoov)
+                : copyRange(file, out, box.offset, box.end());
+            if (!copied)
+                return fail(QStringLiteral(
+                    "Could not copy the file while saving tags; "
+                    "the original is unchanged."));
+        }
+        result.format = parsed.format;
     } else {
         // ID3v2 rewrite, or a new v2.4 tag on untagged audio.
         ParsedId3 parsed;

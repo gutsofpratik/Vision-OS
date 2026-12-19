@@ -7,10 +7,11 @@
 // (QSettings "GlassOS"/"glass-ui", the same store Sleep Focus
 // drives via focus/*) and re-reads it live on change. Clock and
 // glass-alarmd publish clock/menuBar* keys there whenever the
-// stopwatch/timer state changes; the shell side only has to
-// render them (handoff: no shell reader exists yet, so nothing
-// is visible in the bar until that lands — the published state
-// is real and current either way).
+// stopwatch/timer state changes; the shell reader
+// (shell/qml/MenuBar.qml) renders them beside the clock —
+// ticking text from the anchor, plus, for a stopwatch with
+// laps, "2 laps · last 0:35 · 0:12" (count, last lap, current
+// lap ticking locally), hidden for a timer or no laps.
 //
 // Published keys (flat, focus/* style):
 //   clock/menuBarVisible       bool

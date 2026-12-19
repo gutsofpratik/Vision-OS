@@ -300,3 +300,24 @@ recognition, unknown-extension message); the sandbox has
 no lz4 program, so tar.lz4 create is proven only to fail
 honestly with nothing half-written kept — the round-trip
 case in the harness runs where lz4 is installed.
+
+Format picker (Dec 19, 2026, app-depth chunk): the picker gap
+closes — every format create() accepts is now pickable: Zip,
+Tar.zst, Tar.lz4, Tar.gz, Tar.xz, Tar.bz2, Tar.lzma, Tar, 7z
+(tar.bz2 and plain tar were missing too). The list is
+backend-owned (Arc.createFormats(), with a one-line detail
+per format shown under the picker) so QML cannot drift from
+create() again; Arc.createExtensions() (longest-first, .tgz/
+.tzst/.tlz4 aliases) makes format switching strip a typed
+suffix instead of stacking ".tar.zst.zip", typing an
+extension by hand moves the picker to match, the drop-zone
+text names the tar filters, and the desktop entry declares
+the zstd/lz4/lzma mimes. Verified: tests/run-create-test.sh
+ALL PASS incl. the picker contract (every creatable format
+offered + labelled, extensions longest-first, no .rar),
+syntax-only compile of backend.cpp, qmllint no syntax errors
+(unresolved-singleton warnings pre-existing; /tmp was full so
+no full app build this chunk). Still missing: nothing from
+the picker line; tar.lz4 create still needs the lz4 program
+installed (packaging depends on it; without it the job fails
+with tar's own error and keeps nothing).

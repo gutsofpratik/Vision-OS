@@ -97,6 +97,7 @@ Item {
                                 suffix: entry.suffix || ""
                                 kind: entry.kind || ""
                                 tags: entry.tags || []
+                                iconUrl: entry.iconUrl || ""
                                 width: root.itemWidth
                                 height: root.itemHeight
                                 thumbHeight: root.thumbHeight

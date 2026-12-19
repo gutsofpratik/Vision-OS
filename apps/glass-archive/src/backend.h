@@ -136,6 +136,16 @@ public:
     Q_INVOKABLE void removeSource(int index);
     Q_INVOKABLE void clearSources();
     Q_INVOKABLE bool isArchivePath(const QString& path) const;
+    // The create format picker, owned here so QML can never drift
+    // from what create() accepts again (tar.zst/lz4/lzma shipped
+    // in the backend while the picker still hid them):
+    // [{label, value, detail}] in picker order, value = extension.
+    Q_INVOKABLE QVariantList createFormats() const;
+    // Every extension create()/isArchivePath() recognise, longest
+    // first (aliases .tgz/.tzst/.tlz4 included, .rar excluded — it
+    // is read-only), so switching format strips the old suffix
+    // instead of stacking ".tar.zst.zip".
+    Q_INVOKABLE QStringList createExtensions() const;
     // Exact folder extract() would write into (new-folder suffix
     // resolved against the real filesystem), for an honest preview.
     Q_INVOKABLE QString extractDestination(const QString& path,

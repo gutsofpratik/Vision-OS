@@ -5,6 +5,7 @@
 #include <QQmlContext>
 #include "glassscreenshot.h"
 #include "filesmodel.h"
+#include "mimeiconprovider.h"
 #include <glasspreferences.h>
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
@@ -12,6 +13,10 @@ int main(int argc, char* argv[]) {
     app.setApplicationName(QStringLiteral("glass-files"));
     app.setDesktopFileName(QStringLiteral("org.glassos.Files"));
     QQmlApplicationEngine engine;
+    // Icon-theme mimetype artwork for file rows/Get Info;
+    // FilesModel only issues URLs for names the theme has.
+    engine.addImageProvider(QStringLiteral("mimeicon"),
+                            new MimeIconProvider);
     // Dock Trash/Downloads pass a location: trash:// or a folder path.
     engine.rootContext()->setContextProperty(QStringLiteral("initialLocation"),
         app.arguments().size() > 1 ? app.arguments().at(1) : QString());

@@ -62,11 +62,24 @@
 //     truncated files (no EOS, incomplete final packet)
 //     refuse with the reason.
 //
+//   - MP4/M4A (iTunes atoms): moov/udta/meta/ilst items
+//     ©nam/©ART/aART/©alb/©gen/©wrt are rewritten (one UTF-8
+//     data atom per value, non-data children of an edited item
+//     kept), gnre is synced into ©gen so a cleared genre does
+//     not refill from the index, and everything else -- covr,
+//     ©lyr, trkn, ---- custom items, other meta/udta/moov
+//     children, ftyp/free/mdat -- is copied byte-for-byte. A
+//     missing udta/meta/ilst chain is created. stco/co64 chunk
+//     offsets after moov shift by exactly the moov size delta;
+//     fragmented (moof/mvex/sidx/mfra), encrypted (pssh/sinf/
+//     enca/encv), external-media (non-self-contained dref),
+//     multi-moov/multi-ilst and non-tiling-box files refuse
+//     with the reason.
+//
 // Not writable, refused with the reason stated (never a silent
-// no-op): MP4/M4A tags are read-only here; a corrupt/truncated
-// tag, an unrecognised frame or a compressed/encrypted edited
-// frame refuses rather than dropping data it cannot account
-// for.
+// no-op): a corrupt/truncated tag, an unrecognised frame or a
+// compressed/encrypted edited frame refuses rather than
+// dropping data it cannot account for.
 //
 // Writes are atomic (QSaveFile: temp file in the same folder,
 // renamed over the original on commit; original permissions are

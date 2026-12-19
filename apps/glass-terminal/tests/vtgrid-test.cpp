@@ -1535,6 +1535,161 @@ int main(int argc, char** argv) {
         check(ev.responses.size() == 1
                   && ev.responses[0].contains("i=77;OK"),
               "kitty delete of unknown id answers OK");
+
+        // Source rectangle (x/y/w/h): only that rectangle of
+        // the image is sampled. 2x2 red green / blue white.
+        const QByteArray quad = QByteArray(
+            "\xff\x00\x00\x00\xff\x00"
+            "\x00\x00\xff\xff\xff\xff", 12).toBase64();
+        VtGrid sr(40, 10);
+        place(sr, "i=20,a=T,c=1,r=1,s=2,v=2,f=24,x=1,w=1",
+              quad);
+        ev = sr.takeEvents();
+        check(ev.responses.size() == 1
+                  && ev.responses[0].contains("OK")
+                  && sr.richText("#fff", "#000")
+                         .contains(QStringLiteral("#00ff00"))
+                  && sr.richText("#fff", "#000")
+                         .contains(QStringLiteral("#ffffff"))
+                  && !sr.richText("#fff", "#000")
+                          .contains(QStringLiteral("#ff0000"))
+                  && !sr.richText("#fff", "#000")
+                          .contains(QStringLiteral("#0000ff")),
+              "kitty source rect x/w samples right column only");
+        VtGrid sr2(40, 10);
+        place(sr2, "a=T,c=2,r=1,s=2,v=2,f=24,y=1,h=1", quad);
+        check(sr2.richText("#fff", "#000")
+                  .contains(QStringLiteral("#0000ff"))
+                  && !sr2.richText("#fff", "#000")
+                          .contains(QStringLiteral("#ff0000")),
+              "kitty source rect y/h samples bottom row only");
+        // w/h clamp to the image edge; a corner outside the
+        // image is EINVAL and draws nothing.
+        VtGrid sr3(40, 10);
+        place(sr3, "i=23,a=T,c=1,r=1,s=2,v=2,f=24,x=1,w=99,h=99",
+              quad);
+        ev = sr3.takeEvents();
+        check(ev.responses[0].contains("OK")
+                  && sr3.plainText().count(half) == 1,
+              "kitty source rect w/h clamp to the edge");
+        VtGrid sr4(40, 10);
+        place(sr4, "i=21,a=T,c=1,r=1,s=2,v=2,f=24,x=5", quad);
+        ev = sr4.takeEvents();
+        check(ev.responses.size() == 1
+                  && ev.responses[0].contains("EINVAL")
+                  && sr4.plainText().isEmpty(),
+              "kitty source rect outside image: EINVAL, no draw");
+        // The image was still stored whole: a=p without a
+        // rectangle shows all of it, with one shows the crop.
+        sr4.feed("\x1b_Ga=p,i=21,c=2,r=1\x1b\\");
+        check(sr4.richText("#fff", "#000")
+                  .contains(QStringLiteral("#ff0000")),
+              "kitty stored image survives a bad source rect");
+        VtGrid sr5(40, 10);
+        place(sr5, "i=22,a=t,s=2,v=2,f=24", quad);
+        sr5.feed("\x1b_Ga=p,i=22,c=1,r=1,x=0,w=1\x1b\\");
+        check(sr5.richText("#fff", "#000")
+                  .contains(QStringLiteral("#ff0000"))
+                  && !sr5.richText("#fff", "#000")
+                          .contains(QStringLiteral("#00ff00")),
+              "kitty a=p honours the source rectangle");
+        // Default cell size derives from the rectangle:
+        // 16x16 image cropped to 8 wide is one 8px cell.
+        VtGrid sr6(40, 10);
+        sr6.setCellPixelSize(8, 16);
+        const QByteArray big(16 * 16 * 3, '\x40');
+        place(sr6, "a=T,s=16,v=16,f=24,x=8,w=8",
+              big.toBase64());
+        check(sr6.plainText().count(half) == 1,
+              "kitty default size from source rectangle");
+
+        // Placement at the bottom row: the cursor-below move
+        // scrolls it up one; the record must follow (a
+        // two-colour image, so a one-row-off record would
+        // leave the top row behind on delete).
+        VtGrid bot(40, 6);
+        bot.feed("\x1b[5;1H");
+        place(bot, "i=24,a=T,c=2,r=2,s=2,v=2,f=24", quad);
+        bot.feed("\x1b_Ga=d,d=i,i=24\x1b\\");
+        check(!bot.plainText().contains(half),
+              "kitty bottom placement record follows the scroll");
+        // Placement records survive resize. Rows-only shrink
+        // clips the record; delete still clears what survived.
+        VtGrid rz(40, 10);
+        place(rz, "i=30,a=T,c=2,r=2,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        rz.resize(40, 6); // rows only, placement rows 0-1 stay
+        rz.feed("\x1b_Ga=d,d=i,i=30\x1b\\");
+        check(!rz.plainText().contains(half),
+              "kitty placement survives rows-only resize");
+        VtGrid rz2(40, 10);
+        rz2.feed("\x1b[9;1H"); // placement rows 8-9
+        place(rz2, "i=31,a=T,c=2,r=2,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        // Placement sits on rows 7-8 (the cursor-below scroll
+        // shifted it up one); shrinking to 8 rows truncates
+        // its bottom row, the top row stays.
+        rz2.resize(40, 8);
+        check(rz2.plainText().count(half) == 2,
+              "kitty rows shrink truncates placement cells");
+        rz2.feed("\x1b_Ga=d,d=i,i=31\x1b\\");
+        check(!rz2.plainText().contains(half),
+              "kitty clipped placement still deletes its cells");
+        // Column reflow remaps the record (wider and narrower,
+        // placement still fits the new width).
+        VtGrid rz3(40, 10);
+        rz3.feed("hello\r\n");
+        place(rz3, "i=32,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        rz3.resize(60, 10);
+        rz3.feed("\x1b_Ga=d,d=i,i=32\x1b\\");
+        check(!rz3.plainText().contains(half)
+                  && rz3.plainText().contains(
+                         QStringLiteral("hello")),
+              "kitty placement survives widening reflow");
+        VtGrid rz4(40, 10);
+        rz4.feed(QByteArray(30, 'a') + "\r\n");
+        place(rz4, "i=33,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        rz4.resize(20, 10); // text wraps, placement row moves
+        rz4.feed("\x1b_Ga=d,d=i,i=33\x1b\\");
+        check(!rz4.plainText().contains(half),
+              "kitty placement remapped by narrowing reflow");
+        // A placement the reflow would wrap loses its record:
+        // cells stay, delete no longer clears them.
+        VtGrid rz5(40, 10);
+        rz5.feed("\x1b[1;19H"); // cols 19-22
+        place(rz5, "i=34,a=T,c=4,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        rz5.resize(20, 10);
+        rz5.feed("\x1b_Ga=d,d=i,i=34\x1b\\");
+        check(rz5.plainText().contains(half),
+              "kitty wrapped placement drops record, cells stay");
+        // Scrollback placement survives a column resize.
+        VtGrid rz6(40, 5);
+        place(rz6, "i=35,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        lines(rz6, 8);
+        rz6.resize(60, 5);
+        rz6.feed("\x1b_Ga=d,d=i,i=35\x1b\\");
+        check(!rz6.plainText().contains(half),
+              "kitty scrollback placement survives resize");
+        // Alternate screen: truncation clips its record, and
+        // the saved main placement remaps through the reflow.
+        VtGrid rz7(40, 10);
+        place(rz7, "i=36,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(255, 0, 0));
+        rz7.feed("\x1b[?1049h");
+        place(rz7, "i=37,a=T,c=2,r=1,s=2,v=2,f=24",
+              solid(0, 255, 0));
+        rz7.resize(60, 8);
+        rz7.feed("\x1b_Ga=d,d=i,i=37\x1b\\");
+        check(!rz7.plainText().contains(half),
+              "kitty alt placement survives resize");
+        rz7.feed("\x1b[?1049l");
+        rz7.feed("\x1b_Ga=d,d=i,i=36\x1b\\");
+        check(!rz7.plainText().contains(half),
+              "kitty saved main placement survives alt resize");
     }
 
     // Device reports: DA (sixel attribute), DSR cursor

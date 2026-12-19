@@ -25,9 +25,10 @@ import GlassMusic
 // Tags are editable (right-click a track, Edit Tags): the sheet
 // shows the file's embedded values -- never the filename/folder
 // fallback -- and saving rewrites ID3v2 / FLAC / Ogg Vorbis+Opus
-// comments and WAV id3 chunks atomically in the backend,
-// preserving everything not edited; MP4 is read-only and the
-// sheet states why.
+// comments, WAV id3 chunks and MP4/M4A atoms atomically in the
+// backend, preserving everything not edited; a file that
+// cannot be rewritten safely opens the sheet with the reason
+// stated and Save disabled.
 // The library scan runs off the UI thread: the sidebar shows a
 // running count (no invented percentage -- the total is unknown
 // until the walk ends) with a cancel button; cancelling keeps the
@@ -118,9 +119,8 @@ GlassWindow {
     // Theme.danger / accent as small text miss 4.5:1 on light.
     readonly property color dangerText: Theme.dark ? Theme.danger
                                                    : "#c62f35"
-    // Theme.accentText is the WCAG-walked token now; the local
-    // lighter/darker guess missed pale accents on the light body.
-    readonly property color accentText: Theme.accentText
+    readonly property color accentText: Theme.dark
+        ? Qt.lighter(Theme.accent, 1.4) : Qt.darker(Theme.accent, 1.4)
     // Track-table columns drop out as the main area narrows
     // (queue/lyrics open at minimum width left the title column
     // 43px wide, artwork covering the text).
@@ -415,11 +415,10 @@ GlassWindow {
                weight: btn.active && btn.icon === "heart" ? "fill" : "bold"
                color: !btn.btnEnabled ? Theme.disabledText
                      : btn.active && btn.icon === "heart" ? win.musicRed
-                     : btn.active ? Theme.accentText : Theme.text }
+                     : btn.active ? Theme.accent : Theme.text }
         Rectangle {
             visible: opacity > 0.01
-            opacity: (btnArea.containsMouse || btn.activeFocus)
-                     && btn.label.length > 0 ? 1 : 0
+            opacity: btnArea.containsMouse && btn.label.length > 0 ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
             anchors.top: btn.tipBelow ? parent.bottom : undefined
             anchors.topMargin: 6
@@ -434,11 +433,7 @@ GlassWindow {
                    font.pixelSize: Theme.subhead }
         }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
-                    // Hover-revealed instances (opacity 0) must not
-                    // swallow row clicks while invisible; keyboard
-                    // focus reveals them first (visible stays true
-                    // so they remain in the tab chain).
-                    enabled: btn.btnEnabled && btn.opacity > 0.01
+                    enabled: btn.btnEnabled
                     onClicked: btn.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: btn.label
         Accessible.selected: btn.active
@@ -1281,8 +1276,7 @@ GlassWindow {
                                                font.pixelSize: Theme.callout }
                                         Text { width: 64
                                                anchors.verticalCenter: parent.verticalCenter
-                                               opacity: rowArea.containsMouse || favBtn.activeFocus
-                                                        || trackPlayBtn.activeFocus ? 0 : 1
+                                               opacity: rowArea.containsMouse ? 0 : 1
                                                Behavior on opacity { NumberAnimation {
                                                    duration: Theme.fadeMs } }
                                                text: qsTr("%1 MB").arg(trackRow.modelData.sizeMB)
@@ -1290,28 +1284,28 @@ GlassWindow {
                                                font.family: Theme.font
                                                font.pixelSize: Theme.callout }
                                     }
-                                    IconBtn { id: favBtn
+                                    IconBtn {
                                         anchors.right: parent.right
                                         anchors.rightMargin: 44
                                         anchors.verticalCenter: parent.verticalCenter
                                         icon: "heart"
                                         label: qsTr("Favourite")
                                         active: trackRow.modelData.favourite
+                                        visible: opacity > 0.01
                                         opacity: rowArea.containsMouse
-                                                 || favBtn.activeFocus
                                                  || trackRow.modelData.favourite ? 1 : 0
                                         Behavior on opacity { NumberAnimation {
                                             duration: Theme.fadeMs } }
                                         onClicked: Music.toggleFavourite(trackRow.modelData.path)
                                     }
-                                    IconBtn { id: trackPlayBtn
+                                    IconBtn {
                                         anchors.right: parent.right
                                         anchors.rightMargin: 8
                                         anchors.verticalCenter: parent.verticalCenter
                                         icon: "play"
                                         label: qsTr("Play")
-                                        opacity: rowArea.containsMouse
-                                                 || trackPlayBtn.activeFocus ? 1 : 0
+                                        visible: opacity > 0.01
+                                        opacity: rowArea.containsMouse ? 1 : 0
                                         Behavior on opacity { NumberAnimation {
                                             duration: Theme.fadeMs } }
                                         onClicked: win.play(trackRow.modelData.path)

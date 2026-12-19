@@ -9,6 +9,7 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QSet>
+#include <algorithm>
 #include <cerrno>
 #include <sys/stat.h>
 
@@ -341,6 +342,46 @@ bool ArchiveBackend::isArchivePath(const QString& path) const {
         QStringLiteral(".7z"), QStringLiteral(".rar")};
     for (const QString& e : exts) if (lower.endsWith(e)) return true;
     return false;
+}
+QVariantList ArchiveBackend::createFormats() const {
+    // Picker order: the two encryptable formats bracket the tar
+    // family; tar compressors run smallest-typical last is wrong
+    // for scanning, so they follow speed: zst/lz4 (fast), gz
+    // (universal), bz2/xz/lzma (small, slow), plain tar (none).
+    static const struct { const char* label; const char* value;
+                          const char* detail; } kFormats[] = {
+        {"Zip", ".zip", "Opens everywhere; can be password-protected."},
+        {"Tar.zst", ".tar.zst", "Fast and small; needs zstd to open."},
+        {"Tar.lz4", ".tar.lz4", "Fastest; needs lz4 to open."},
+        {"Tar.gz", ".tar.gz", "Opens on almost anything."},
+        {"Tar.xz", ".tar.xz", "Small; slower to create."},
+        {"Tar.bz2", ".tar.bz2", "Smaller than gzip; slow."},
+        {"Tar.lzma", ".tar.lzma", "Legacy xz-family compression."},
+        {"Tar", ".tar", "No compression; keeps permissions."},
+        {"7z", ".7z", "Smallest; can encrypt file names too."},
+    };
+    QVariantList out;
+    for (const auto& f : kFormats) {
+        QVariantMap m;
+        m[QStringLiteral("label")] = QString::fromLatin1(f.label);
+        m[QStringLiteral("value")] = QString::fromLatin1(f.value);
+        m[QStringLiteral("detail")] = QString::fromLatin1(f.detail);
+        out.append(m);
+    }
+    return out;
+}
+QStringList ArchiveBackend::createExtensions() const {
+    // Longest first: ".tar.gz" must win over ".tar" when the
+    // picker strips the suffix the user already typed.
+    QStringList exts;
+    for (const QVariant& v : createFormats())
+        exts << v.toMap().value(QStringLiteral("value")).toString();
+    exts << QStringLiteral(".tgz") << QStringLiteral(".tzst")
+         << QStringLiteral(".tlz4");
+    std::sort(exts.begin(), exts.end(),
+              [](const QString& a, const QString& b) {
+                  return a.size() > b.size(); });
+    return exts;
 }
 bool ArchiveBackend::toolFor(const QString& path, QString& exe,
                              QStringList& listArgs, QStringList& extractArgs,

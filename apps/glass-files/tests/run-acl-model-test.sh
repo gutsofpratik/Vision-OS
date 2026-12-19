@@ -17,7 +17,7 @@ g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
     "$app/src/filesmodel.cpp" "$app/src/openwith.cpp" \
     "$app/src/savedsearch.cpp" "$app/src/grouping.cpp" \
     "$app/src/permissions.cpp" "$app/src/filekind.cpp" \
-    "$app/src/tagscan.cpp" \
+    "$app/src/tagscan.cpp" "$app/src/mimeicon.cpp" \
     "$work/moc_filesmodel.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml) \
     -o "$work/acl-model-test"

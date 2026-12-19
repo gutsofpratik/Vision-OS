@@ -20,6 +20,7 @@ Rectangle {
     required property string suffix
     required property string kind
     required property var tags
+    required property string iconUrl
     property int thumbHeight: 56
     property int iconSize: 52
     property int contentMargin: 6
@@ -67,7 +68,8 @@ Rectangle {
                 visible: !cell.isImage || thumb.status === Image.Error
                 width: cell.iconSize; height: cell.iconSize
                 name: cell.name; suffix: cell.suffix
-                kind: cell.kind; isDir: cell.isDir } }
+                kind: cell.kind; isDir: cell.isDir
+                iconSource: cell.iconUrl } }
         Text { width: parent.width; text: cell.name
             color: Theme.text
             font.family: Theme.font; font.pixelSize: Theme.subhead

@@ -354,8 +354,7 @@ GlassWindow {
             NumberAnimation { target: flash; property: "opacity"
                               to: Theme.reduceMotion ? 0 : 0.85; duration: Theme.reduceMotion ? 0 : 60 }
             NumberAnimation { target: flash; property: "opacity"
-                              to: 0; duration: Theme.reduceMotion ? 0 : 420
-                              easing.type: Easing.OutCubic }
+                              to: 0; duration: 420; easing.type: Easing.OutCubic }
         }
         Rectangle { visible: Camera.capturing
                     anchors.top: parent.top
@@ -383,7 +382,7 @@ GlassWindow {
                        text: qsTr("Cancel")
                        color: burstCancelArea.containsMouse
                               || burstCancel.activeFocus
-                              ? Theme.text : Theme.accentText
+                              ? Theme.text : Theme.accent
                        Behavior on color { ColorAnimation {
                            duration: Theme.hoverMs } }
                        font.family: Theme.font
@@ -432,7 +431,7 @@ GlassWindow {
                              ? qsTr("Resume") : qsTr("Pause")
                        color: pauseArea.containsMouse
                               || pauseAction.activeFocus
-                              ? Theme.text : Theme.accentText
+                              ? Theme.text : Theme.accent
                        Behavior on color { ColorAnimation {
                            duration: Theme.hoverMs } }
                        font.family: Theme.font
@@ -594,13 +593,21 @@ GlassWindow {
                            ? 1.04 : 1
                     Behavior on scale { NumberAnimation {
                         duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                    // Photos show themselves; videos show their
+                    // extracted poster frame when one is cached
+                    // (backend poster.h rules), else the plain
+                    // Video badge below -- never a fake frame.
                     Image { id: recentImg; anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true; cache: false
                             sourceSize.width: 192
                             visible: recentCard.modelData.kind !== "video"
+                                     || (recentCard.modelData.poster || "") !== ""
                             source: recentCard.modelData.kind === "video"
-                                ? "" : "file://" + recentCard.modelData.path }
+                                ? ((recentCard.modelData.poster || "") !== ""
+                                   ? Camera.fileUrl(recentCard.modelData.poster)
+                                   : "")
+                                : Camera.fileUrl(recentCard.modelData.path) }
                     GlassIcon { anchors.centerIn: parent; name: "image"
                            width: 20; height: 20
                            color: Qt.rgba(1, 1, 1, 0.55)
@@ -608,6 +615,7 @@ GlassWindow {
                                     && recentImg.status === Image.Error }
                     Column { anchors.centerIn: parent; spacing: 2
                            visible: recentCard.modelData.kind === "video"
+                                    && (recentCard.modelData.poster || "") === ""
                         GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
                            name: "play"; width: 18; height: 18; color: "white" }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
@@ -615,6 +623,16 @@ GlassWindow {
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold } }
+                    Rectangle { width: 20; height: 20; radius: 10
+                           anchors.left: parent.left; anchors.leftMargin: 5
+                           anchors.bottom: parent.bottom
+                           anchors.bottomMargin: 5
+                           color: Qt.rgba(0, 0, 0, 0.55)
+                           visible: recentCard.modelData.kind === "video"
+                                    && (recentCard.modelData.poster || "") !== ""
+                        GlassIcon { anchors.centerIn: parent
+                           name: "play"; width: 11; height: 11
+                           color: "white" } }
                     MouseArea { id: recentArea; anchors.fill: parent
                         hoverEnabled: true
                         onClicked: { recentCard.forceActiveFocus()
@@ -690,14 +708,30 @@ GlassWindow {
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true; cache: false
                         visible: Camera.recentPhotos.length > 0
-                                 && Camera.recentPhotos[0].kind !== "video"
-                        source: Camera.recentPhotos.length > 0
-                                && Camera.recentPhotos[0].kind !== "video"
-                                ? "file://" + Camera.recentPhotos[0].path : "" }
+                                 && (Camera.recentPhotos[0].kind !== "video"
+                                     || (Camera.recentPhotos[0].poster || "") !== "")
+                        source: Camera.recentPhotos.length === 0 ? ""
+                                : Camera.recentPhotos[0].kind === "video"
+                                  ? ((Camera.recentPhotos[0].poster || "") !== ""
+                                     ? Camera.fileUrl(Camera.recentPhotos[0].poster)
+                                     : "")
+                                  : Camera.fileUrl(Camera.recentPhotos[0].path) }
                 GlassIcon { anchors.centerIn: parent; name: "play"
                        width: 22; height: 22; color: "white"
                        visible: Camera.recentPhotos.length > 0
-                                && Camera.recentPhotos[0].kind === "video" }
+                                && Camera.recentPhotos[0].kind === "video"
+                                && (Camera.recentPhotos[0].poster || "") === "" }
+                Rectangle { width: 18; height: 18; radius: 9
+                       anchors.left: parent.left; anchors.leftMargin: 4
+                       anchors.bottom: parent.bottom
+                       anchors.bottomMargin: 4
+                       color: Qt.rgba(0, 0, 0, 0.55)
+                       visible: Camera.recentPhotos.length > 0
+                                && Camera.recentPhotos[0].kind === "video"
+                                && (Camera.recentPhotos[0].poster || "") !== ""
+                    GlassIcon { anchors.centerIn: parent
+                       name: "play"; width: 10; height: 10
+                       color: "white" } }
                 GlassIcon { anchors.centerIn: parent; name: "camera"
                             width: 22; height: 22
                             color: Qt.rgba(1, 1, 1, 0.72)
@@ -1235,51 +1269,20 @@ GlassWindow {
                             enabled: win.viewingVideo
                             onClicked: win.toggleViewerPlayback() }
                 // Centre play/replay affordance when not playing.
-                // Focusable + Accessible: it was mouse-only, so a
-                // keyboard user tabbed past a dead circle.
-                Rectangle { id: centrePlay; objectName: "localFocus"
-                            anchors.centerIn: parent
+                Rectangle { anchors.centerIn: parent
                             width: 68; height: 68; radius: 34
                             visible: win.viewingVideo
                                      && win.viewerError.length === 0
                                      && viewerPlayer.playbackState
                                         !== MediaPlayer.PlayingState
-                            activeFocusOnTab: visible
-                            color: centrePlayArea.pressed
-                                   ? Qt.rgba(0, 0, 0, 0.62)
-                                   : centrePlayArea.containsMouse
-                                     ? Qt.rgba(0, 0, 0, 0.55)
-                                     : Qt.rgba(0, 0, 0, 0.45)
-                            Behavior on color { ColorAnimation {
-                                duration: Theme.hoverMs } }
-                            border.color: centrePlay.activeFocus
-                                          ? Theme.accent
-                                          : Qt.rgba(1, 1, 1, 0.35)
-                            border.width: centrePlay.activeFocus ? 2 : 1
-                            scale: centrePlayArea.pressed
-                                   && !Theme.reduceMotion
-                                   ? Theme.pressScale : 1
-                            Behavior on scale { NumberAnimation {
-                                duration: Theme.reduceMotion
-                                          ? 0 : Theme.pressMs
-                                easing.type: Easing.OutCubic } }
-                            Keys.onSpacePressed: win.toggleViewerPlayback()
-                            Keys.onReturnPressed: win.toggleViewerPlayback()
-                            Keys.onEnterPressed: win.toggleViewerPlayback()
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Play")
-                            Accessible.focusable: true
-                            Accessible.onPressAction:
-                                win.toggleViewerPlayback()
+                            color: Qt.rgba(0, 0, 0, 0.45)
+                            border.color: Qt.rgba(1, 1, 1, 0.35)
+                            border.width: 1
                     GlassIcon { anchors.centerIn: parent
                                 name: "play"; width: 30; height: 30
                                 color: "white" }
-                    MouseArea { id: centrePlayArea; anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    centrePlay.forceActiveFocus()
-                                    win.toggleViewerPlayback() } } }
+                    MouseArea { anchors.fill: parent
+                                onClicked: win.toggleViewerPlayback() } }
                 Column { anchors.centerIn: parent; spacing: 10
                          width: Math.min(480, parent.width - 48)
                          visible: win.viewingVideo

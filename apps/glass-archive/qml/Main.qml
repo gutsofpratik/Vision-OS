@@ -116,7 +116,10 @@ GlassWindow {
     function applyFormat(ext) {
         win.format = ext
         var t = destPath.text
-        var known = [".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".tar", ".zip", ".7z"]
+        // Backend-owned, longest first, aliases included — a typed
+        // ".tar.zst"/".tlz4" is stripped, never stacked under the
+        // newly picked extension.
+        var known = Arc.createExtensions()
         for (var i = 0; i < known.length; i++) {
             if (t.toLowerCase().endsWith(known[i])) {
                 destPath.text = t.slice(0, t.length - known[i].length) + ext
@@ -124,6 +127,36 @@ GlassWindow {
             }
         }
         destPath.text = (t.length > 0 ? t : "~/Documents/archive") + ext
+    }
+    // Detail line for the format the destination name actually
+    // carries (typed names count, aliases map to their format);
+    // "" for an extension create() would refuse.
+    function formatDetail() {
+        var t = destPath.text.toLowerCase()
+        var alias = { ".tgz": ".tar.gz", ".tzst": ".tar.zst",
+                      ".tlz4": ".tar.lz4" }
+        var fmts = Arc.createFormats()
+        for (var i = 0; i < fmts.length; i++)
+            if (t.endsWith(fmts[i].value))
+                return fmts[i].label + " — " + fmts[i].detail
+        for (var a in alias)
+            if (t.endsWith(a))
+                for (var j = 0; j < fmts.length; j++)
+                    if (fmts[j].value === alias[a])
+                        return fmts[j].label + " — " + fmts[j].detail
+        return ""
+    }
+    // Typing an extension by hand moves the picker to match, so
+    // the highlighted segment never lies about what Create makes.
+    function syncFormatFromDest() {
+        var t = destPath.text.toLowerCase()
+        var alias = { ".tgz": ".tar.gz", ".tzst": ".tar.zst",
+                      ".tlz4": ".tar.lz4" }
+        var fmts = Arc.createFormats()
+        for (var i = 0; i < fmts.length; i++)
+            if (t.endsWith(fmts[i].value)) { win.format = fmts[i].value; return }
+        for (var a in alias)
+            if (t.endsWith(a)) { win.format = alias[a]; return }
     }
     function handleDrop(urls) {
         var paths = []
@@ -213,7 +246,7 @@ GlassWindow {
                  width: Math.min(560, parent.width - 40); spacing: Theme.space16
             EmptyState { anchors.horizontalCenter: parent.horizontalCenter
                          icon: "archive"; title: qsTr("Drop an archive")
-                         detail: qsTr("Zip, tar, tar.gz, tar.xz, tar.bz2 and 7z. Contents are listed before anything is extracted, and unsafe paths are refused.") }
+                         detail: qsTr("Zip, tar (gz, xz, bz2, zst, lz4, lzma) and 7z. Contents are listed before anything is extracted, and unsafe paths are refused.") }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
                 GlassTextField { id: path
                                  width: Math.max(180, dropCol.width
@@ -639,17 +672,27 @@ GlassWindow {
                          visible: Arc.sources.length === 0
                          icon: "archive"; title: qsTr("Nothing to archive yet")
                          detail: qsTr("Drop files or folders here. Their total size is shown before you create anything.") } }
-        Row { id: formatRow; width: parent.width; spacing: 12
-            Text { text: qsTr("Format"); color: Theme.muted
-                   font.family: Theme.font; font.pixelSize: Theme.fontSize
-                   anchors.verticalCenter: parent.verticalCenter }
-            GlassSegmented { anchors.verticalCenter: parent.verticalCenter
-                value: win.format
-                options: [ { label: "Zip", value: ".zip" },
-                           { label: "Tar.gz", value: ".tar.gz" },
-                           { label: "Tar.xz", value: ".tar.xz" },
-                           { label: "7z", value: ".7z" } ]
-                onChanged: function(v) { win.applyFormat(v) } } }
+        Column { id: formatRow; width: parent.width; spacing: 4
+            Row { width: parent.width; spacing: 12
+                Text { text: qsTr("Format"); color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.fontSize
+                       anchors.verticalCenter: parent.verticalCenter }
+                // Backend-owned list (Arc.createFormats): every
+                // format create() accepts is pickable, tar.zst /
+                // tar.lz4 / tar.lzma / tar.bz2 / plain tar
+                // included. Natural widths — nine equal cells
+                // would overflow the window.
+                GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                    equalWidths: false
+                    value: win.format
+                    options: Arc.createFormats()
+                    onChanged: function(v) { win.applyFormat(v) } } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: text.length > 0
+                   text: win.formatDetail(); color: Theme.muted
+                   font.family: Theme.font
+                   font.pixelSize: Theme.callout } }
         Row { id: pwRow; width: parent.width; spacing: 12
             Text { id: pwLabel; text: qsTr("Password-protect")
                    color: Theme.muted
@@ -700,7 +743,8 @@ GlassWindow {
                                  - Theme.space8
                              text: "~/Documents/archive.zip"
                              placeholder: qsTr("~/Documents/archive.zip")
-                             anchors.verticalCenter: parent.verticalCenter }
+                             anchors.verticalCenter: parent.verticalCenter
+                             onTextChanged: win.syncFormatFromDest() }
             GlassButton { id: createBtn
                           label: qsTr("Create Archive"); primary: true
                           enabled: !Arc.busy && Arc.sources.length > 0

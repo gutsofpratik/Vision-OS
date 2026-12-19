@@ -360,7 +360,7 @@ GlassWindow {
                     duration: Theme.reduceMotion ? 0 : Theme.hoverMs } }
                 radius: 1.5
                 color: dividerDrag.active || divider.activeFocus
-                       ? Theme.accentText : Theme.separator }
+                       ? Theme.accent : Theme.separator }
             HoverHandler { id: dividerHover
                 cursorShape: Qt.SplitHCursor }
             DragHandler { id: dividerDrag; target: null
@@ -743,7 +743,9 @@ GlassWindow {
                     name: renameSheet.original
                     suffix: renameSheet.original.includes(".")
                         ? renameSheet.original.split(".").pop() : ""
-                    kind: renameSheet.kind; isDir: renameSheet.isDir }
+                    kind: renameSheet.kind; isDir: renameSheet.isDir
+                    iconSource: win.activeModel.iconUrlFor(
+                        renameSheet.original, renameSheet.isDir) }
                 Column { width: parent.width - 56; spacing: 2
                     anchors.verticalCenter: parent.verticalCenter
                     Text { width: parent.width; elide: Text.ElideMiddle
@@ -1220,7 +1222,9 @@ GlassWindow {
                 FileIcon { width: 44; height: 44
                     anchors.verticalCenter: parent.verticalCenter
                     name: openWithSheet.fileName; suffix: ""
-                    kind: openWithSheet.kindLine; isDir: false }
+                    kind: openWithSheet.kindLine; isDir: false
+                    iconSource: win.activeModel.iconUrlFor(
+                        openWithSheet.fileName, false) }
                 Column { width: parent.width - 56; spacing: 2
                     anchors.verticalCenter: parent.verticalCenter
                     Text { width: parent.width; elide: Text.ElideMiddle
@@ -1278,7 +1282,7 @@ GlassWindow {
                                 Text { anchors.centerIn: parent
                                     text: String(appRow.modelData.name || "?")
                                               .charAt(0).toUpperCase()
-                                    color: Theme.accentText
+                                    color: Theme.accent
                                     font.family: Theme.font
                                     font.pixelSize: Theme.title3
                                     font.weight: Font.DemiBold } }
@@ -1299,13 +1303,13 @@ GlassWindow {
                                              ? qsTr("Runs in a terminal")
                                              : String(appRow.modelData.comment || ""))
                                     color: appRow.modelData.isDefault
-                                           ? Theme.accentText : Theme.muted
+                                           ? Theme.accent : Theme.muted
                                     font.family: Theme.font
                                     font.pixelSize: Theme.subhead } }
                             GlassIcon { name: "check"; width: 14; height: 14
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: appRow.view.currentIndex === appRow.index
-                                color: Theme.accentText } }
+                                color: Theme.accent } }
                         MouseArea { id: appArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: { appRow.view.currentIndex = appRow.index
@@ -1447,7 +1451,8 @@ GlassWindow {
                         name: quickLook.info.name || ""
                         suffix: quickLook.info.suffix || ""
                         kind: quickLook.info.kind || ""
-                        isDir: quickLook.info.isDir === true }
+                        isDir: quickLook.info.isDir === true
+                        iconSource: quickLook.info.iconUrl || "" }
                     Flickable { anchors.fill: parent; clip: true
                         visible: quickLook.textPreview.length > 0
                         contentHeight: previewTextItem.implicitHeight

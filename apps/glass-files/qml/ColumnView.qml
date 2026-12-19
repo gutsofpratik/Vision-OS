@@ -241,7 +241,8 @@ Item {
                                    name: entryRow.modelData.name
                                    suffix: entryRow.modelData.suffix || ""
                                    kind: entryRow.modelData.kind || ""
-                                   isDir: entryRow.modelData.isDir }
+                                   isDir: entryRow.modelData.isDir
+                                   iconSource: entryRow.modelData.iconUrl || "" }
                             Text { anchors.left: parent.left; anchors.leftMargin: 31
                                    anchors.right: dots.left; anchors.rightMargin: 6
                                    anchors.verticalCenter: parent.verticalCenter
@@ -401,7 +402,9 @@ Item {
                                name: root.preview !== null ? root.preview.name : ""
                                suffix: root.preview !== null ? (root.preview.suffix || "") : ""
                                kind: root.preview !== null ? (root.preview.kind || "") : ""
-                               isDir: false } }
+                               isDir: false
+                               iconSource: root.preview !== null
+                                   ? (root.preview.iconUrl || "") : "" } }
                     Text { width: parent.width
                            text: root.preview !== null ? root.preview.name : ""
                            color: Theme.text; font.family: Theme.font

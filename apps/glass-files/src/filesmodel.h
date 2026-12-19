@@ -60,7 +60,7 @@ class FilesModel : public QAbstractListModel {
 public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
                  ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole,
-                 GroupRole, GroupStartRole };
+                 GroupRole, GroupStartRole, IconUrlRole };
     explicit FilesModel(QObject* parent = nullptr);
     ~FilesModel() override;
     int rowCount(const QModelIndex& parent = {}) const override;
@@ -100,6 +100,14 @@ public:
     Q_INVOKABLE bool trashIndex(int row);  // QFile::moveToTrash, never hard-delete
     Q_INVOKABLE QString infoFor(int row) const; // Get Info text, real stat only
     Q_INVOKABLE QString fileUrl(const QString& path) const;
+    // Icon-theme mimetype artwork (src/mimeicon.*): an
+    // image://mimeicon/<name> URL when the installed theme has
+    // artwork for this name's mime type, "" when it does not —
+    // QML then keeps the drawn FileIcon. Name/extension based
+    // (no content sniffing on the row path), cached per mime +
+    // theme name.
+    Q_INVOKABLE QString iconUrlFor(const QString& name,
+                                   bool isDir) const;
     Q_INVOKABLE bool pathExists(const QString& path) const; // incl. broken links
     // Column view: one folder's entries as maps (name/path/isDir/size/
     // modified/suffix/isImage/tags), same ordering + hidden rule as list.
@@ -390,6 +398,9 @@ private:
     QString m_activeSavedSearch;
     bool m_savedSearchTruncated = false;
     bool m_dualPane = false;
+    // iconUrlFor cache: "theme|mime|dir" -> URL ("" = no theme
+    // artwork, drawn icon). Mutable: data() is const.
+    mutable QHash<QString, QString> m_iconUrlCache;
 };
 
 class FilesSingletonModel : public FilesModel {

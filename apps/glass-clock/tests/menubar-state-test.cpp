@@ -191,6 +191,29 @@ int main(int argc, char** argv) {
         check(snap.lapCount == 1 && snap.lastLapMs == 20000
                   && snap.lapsTotalMs == 20000,
               "junk laps dropped by consistency rules");
+        // Reader-side defences the shell lap text relies on:
+        // hidden item has no current lap, a laps total past
+        // the elapsed clamps the current lap at 0 (never
+        // negative), and no laps means the whole elapsed is
+        // the current lap.
+        check(MenuBarState::currentLapMsAt(
+                  MenuBarState::storeValues(
+                      MenuBarState::snapshot({}, {}, now)),
+                  now) == -1,
+              "hidden item current lap is -1");
+        QVariantMap stale = MenuBarState::storeValues(
+            MenuBarState::snapshot(paused, {}, now));
+        stale[QStringLiteral("clock/menuBarLapsTotalMs")] =
+            999999;
+        check(MenuBarState::currentLapMsAt(stale, now) == 0,
+              "laps total past elapsed clamps current lap");
+        snap = MenuBarState::snapshot(
+            stopwatch(false, 45000, 0), {}, now);
+        check(snap.lapCount == 0
+                  && MenuBarState::currentLapMsAt(
+                         MenuBarState::storeValues(snap), now)
+                         == 45000,
+              "no laps: current lap is the whole elapsed");
     }
 
     // publish(): writes the shared store once, then no churn

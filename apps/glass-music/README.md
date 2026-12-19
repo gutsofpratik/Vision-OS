@@ -451,3 +451,41 @@ multiplexed Ogg files are refused rather than edited,
 lyrics/cover-art/date/track-number editing (preserved, not
 editable), batch editing, and APE tags are neither read nor
 written.
+
+MP4/M4A tag writing (Dec 19, 2026, app-depth chunk): the
+last read-only format is writable. moov/udta/meta/ilst items
+©nam/©ART/aART/©alb/©gen/©wrt are rewritten (one UTF-8 data
+atom per value, non-data children of an edited item kept,
+duplicate items collapsed), gnre is synced into ©gen so a
+cleared genre cannot refill from the index, and everything
+else -- covr, ©lyr, trkn, ©day, ---- custom items, other
+meta/udta/moov children, ftyp/free/mdat -- is copied
+byte-for-byte; a missing udta/meta/ilst chain is created
+(meta with an mdir hdlr). stco/co64 chunk offsets at/after
+the old moov end shift by exactly the moov size delta
+(moov-first/faststart files included), entries before moov
+are untouched, and an entry pointing inside moov or past EOF
+refuses as corrupt. Fragmented files (moof/mvex/sidx/mfra),
+encrypted files (pssh, sinf/schm, enca/encv/encs sample
+entries), external-media references (non-self-contained
+dref), more than one moov/ilst, an ilst off the udta/meta
+path, non-tiling boxes and malformed edited atoms all
+refuse with the reason in the sheet; moov is rebuilt in
+memory (64 MB cap), mdat only stream-copied. Verified:
+tests/run-tageditor-test.sh ALL PASS (MP4 inspect/write/
+clear, preservation, gnre sync, moov-first growth/shrink
+stco, co64 + largesize/size-0 mdat, chain creation,
+meta-under-moov, duplicate/UTF-16/Latin-1 inspect, 13
+refusal fixtures, each leaving the file untouched), plus
+real ffmpeg-written .m4a files (plain and +faststart)
+retagged here: ffprobe shows the new fields with
+date/comment/track/encoder preserved and ffmpeg decodes
+both cleanly. Reader suites unchanged (tracktags 185/185,
+lyrics 94/94). Still needs the Arch build + a real library
+to verify live (sheet in dark/light, a retagged .m4a
+landing in Albums/Artists, playback). Honest gaps:
+FLAC-in-Ogg/Speex tags stay read-only, chained/multiplexed
+Ogg and fragmented/encrypted MP4 are refused rather than
+edited, lyrics/cover-art/date/track-number editing
+(preserved, not editable), batch editing, and APE tags are
+neither read nor written.

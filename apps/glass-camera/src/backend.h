@@ -1,5 +1,7 @@
 #pragma once
 #include <QElapsedTimer>
+#include <QImage>
+#include <QSet>
 #include <QObject>
 #include <QPointer>
 #include <atomic>
@@ -16,7 +18,9 @@ class QImage;
 class QImageCapture;
 class QMediaCaptureSession;
 class QMediaDevices;
+class QMediaPlayer;
 class QMediaRecorder;
+class QTimer;
 class QVideoSink;
 
 // Real device state, nothing simulated:
@@ -61,6 +65,16 @@ class QVideoSink;
 //    leaves it false and says so), and the quality choice
 //    (low/normal/high/very-high, persisted, videorec.h ladder)
 //    applies to the next recording when changed mid-recording.
+//  * Filmstrip poster frames are real decoded frames: one per
+//    recent video, extracted with a silent QMediaPlayer +
+//    QVideoSink (no audio output, so a live microphone never
+//    hears it; extraction also waits out a recording), scaled
+//    and cached as JPEGs under the app cache dir keyed by
+//    path+size+mtime (rules in poster.h). A video that cannot
+//    be decoded keeps the plain Video badge and a failure
+//    marker that suppresses retries for a day; no frame is
+//    ever invented. recentPhotos entries carry the cached
+//    poster path ("" until extracted) as "poster".
 class CameraBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Camera)
@@ -221,6 +235,9 @@ public:
     Q_INVOKABLE void setViewerVolume(double volume);
     Q_INVOKABLE void setViewerMuted(bool muted);
     Q_INVOKABLE QString fileUrl(const QString& path) const;
+    // Cached poster frame for a video path, or "" when none
+    // has been extracted (yet, or extraction failed).
+    Q_INVOKABLE QString posterFor(const QString& path) const;
     // Move a recent photo to the system trash. True only if it moved.
     Q_INVOKABLE bool moveToTrash(const QString& path);
 signals: void changed();
@@ -251,6 +268,15 @@ private:
     void beginBurstState(int count, int intervalMs);
     void applyCameraFormat();
     void stopCamera();
+    // Poster extraction (poster.h rules): queue from refresh,
+    // one silent decode at a time, cache + failure markers
+    // under posterCacheDir(), stale entries pruned to the
+    // current strip.
+    QString posterCacheDir() const;
+    void queuePoster(const QString& path, const QString& key);
+    void startNextPoster();
+    void finishPoster(bool ok, const QImage& frame);
+    void prunePosterCache(const QSet<QString>& keepNames);
     QStringList m_devices;
     QVariantList m_details, m_photos;
     QString m_status, m_lastCapture;
@@ -300,4 +326,15 @@ private:
     bool m_burstWaiting = false; // Qt route: spacing wait, no frame
                                  // in flight (cancel closes at once)
     quint64 m_burstGeneration = 0; // stale spacing timers drop out
+    // Poster extraction state: one decode at a time, FIFO.
+    QMediaPlayer* m_posterPlayer = nullptr;
+    QVideoSink* m_posterSink = nullptr;
+    QTimer* m_posterTimer = nullptr;
+    QStringList m_posterQueue;      // video paths waiting
+    QSet<QString> m_posterKeys;     // queued + running keys
+    QString m_posterCurrentPath;    // "" when idle
+    QString m_posterCurrentKey;
+    qint64 m_posterTargetMs = -1;   // -1 until duration known
+    bool m_posterSeekSent = false;
+    QImage m_posterLastFrame;       // latest decoded frame
 };

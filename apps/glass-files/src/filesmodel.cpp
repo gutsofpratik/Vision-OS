@@ -1,6 +1,7 @@
 #include "filesmodel.h"
 #include "filekind.h"
 #include "grouping.h"
+#include "mimeicon.h"
 #include "openwith.h"
 #include "permissions.h"
 #include "savedsearch.h"
@@ -12,6 +13,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QGuiApplication>
+#include <QIcon>
 #include <QMimeData>
 #include <QLocale>
 #include <QSet>
@@ -218,7 +220,8 @@ QHash<int, QByteArray> FilesModel::roleNames() const {
             {SizeRole, "size"}, {ModifiedRole, "modified"},
             {SuffixRole, "suffix"}, {IsImageRole, "isImage"},
             {TagsRole, "tags"}, {KindRole, "kind"}, {SizeBytesRole, "sizeBytes"},
-            {GroupRole, "groupLabel"}, {GroupStartRole, "groupStart"}};
+            {GroupRole, "groupLabel"}, {GroupStartRole, "groupStart"},
+            {IconUrlRole, "iconUrl"}};
 }
 QVariant FilesModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() >= m_entries.size()) return {};
@@ -233,6 +236,7 @@ QVariant FilesModel::data(const QModelIndex& index, int role) const {
     case IsImageRole: return !fi.isDir() && isImageSuffix(fi.suffix());
     case TagsRole: return readTags(fi.absoluteFilePath());
     case KindRole: return kindOf(fi);
+    case IconUrlRole: return iconUrlFor(fi.fileName(), fi.isDir());
     case SizeBytesRole: return fi.isDir() ? qint64(-1) : fi.size();
     case GroupRole:
         return groupLabelFor(fi, QDateTime::currentDateTime());
@@ -705,6 +709,8 @@ QVariantMap FilesModel::entryForRow(int row) const {
         !fi.isDir() && isImageSuffix(fi.suffix());
     m[QStringLiteral("suffix")] = fi.suffix();
     m[QStringLiteral("kind")] = kindOf(fi);
+    m[QStringLiteral("iconUrl")] =
+        iconUrlFor(fi.fileName(), fi.isDir());
     m[QStringLiteral("tags")] = readTags(fi.absoluteFilePath());
     return m;
 }
@@ -913,6 +919,29 @@ QString FilesModel::infoFor(int row) const {
 QString FilesModel::fileUrl(const QString& path) const {
     return QUrl::fromLocalFile(path).toString();
 }
+QString FilesModel::iconUrlFor(const QString& name, bool isDir) const {
+    // Extension-based mime only: rows must not sniff file
+    // contents, and a renamed file honestly gets its new
+    // extension's artwork, like its Kind word.
+    const QString mime = isDir
+        ? QStringLiteral("inode/directory")
+        : QMimeDatabase()
+              .mimeTypeForFile(name, QMimeDatabase::MatchExtension)
+              .name();
+    const QString key = QIcon::themeName() + QLatin1Char('|') + mime
+        + (isDir ? QStringLiteral("|dir") : QString());
+    const auto cached = m_iconUrlCache.constFind(key);
+    if (cached != m_iconUrlCache.constEnd()) return cached.value();
+    QString url;
+    for (const QString& candidate : MimeIcon::candidates(mime, isDir)) {
+        if (QIcon::hasThemeIcon(candidate)) {
+            url = QStringLiteral("image://mimeicon/") + candidate;
+            break;
+        }
+    }
+    m_iconUrlCache.insert(key, url);
+    return url;
+}
 bool FilesModel::pathExists(const QString& path) const {
     return lexists(path);
 }
@@ -938,6 +967,8 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
         m[QStringLiteral("isImage")] = !fi.isDir() && isImageSuffix(fi.suffix());
         m[QStringLiteral("tags")] = readTags(fi.absoluteFilePath());
         m[QStringLiteral("kind")] = kindOf(fi);
+        m[QStringLiteral("iconUrl")] =
+            iconUrlFor(fi.fileName(), fi.isDir());
         rows.append(m);
     }
     return rows;
@@ -1250,6 +1281,8 @@ QVariantMap FilesModel::infoMap(int row) const {
     m[QStringLiteral("isImage")] = !fi.isDir() && isImageSuffix(fi.suffix());
     m[QStringLiteral("suffix")] = fi.suffix();
     m[QStringLiteral("kind")] = kindOf(fi);
+    m[QStringLiteral("iconUrl")] =
+        iconUrlFor(fi.fileName(), fi.isDir());
     m[QStringLiteral("size")] = humanSize(fi);
     m[QStringLiteral("modified")] = fi.lastModified().toString("d MMM yyyy, h:mm AP");
     m[QStringLiteral("created")] = fi.birthTime().isValid()

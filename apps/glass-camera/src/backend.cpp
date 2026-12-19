@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "burst.h"
+#include "poster.h"
 #include "effects.h"
 #include "videorec.h"
 #include "videoplay.h"
@@ -12,7 +13,9 @@
 #include <QMediaCaptureSession>
 #include <QMediaDevices>
 #include <QMediaFormat>
+#include <QMediaPlayer>
 #include <QMediaRecorder>
+#include <QVideoFrame>
 #include <QVideoSink>
 #include <QDateTime>
 #include <QDesktopServices>
@@ -521,28 +524,48 @@ void CameraBackend::refresh() {
          QStringLiteral("*.mkv"), QStringLiteral("*.webm"),
          QStringLiteral("*.m4v")},
         QDir::Files, QDir::Time);
+    QSet<QString> posterKeep;
     for (const QFileInfo& fi : infos) {
         if (m_photos.size() >= 24) break;
-        // Videos list beside stills (kind says which); no
-        // duration/resolution is claimed for them here -- the
-        // viewer opens them in the default player.
+        // Videos list beside stills (kind says which) with a
+        // real decoded poster frame when one is cached
+        // (poster.h); until extraction lands -- or if it
+        // fails -- "poster" is empty and the strip shows the
+        // plain Video badge. No duration/resolution is
+        // claimed for videos here.
         const bool video = VideoRec::isVideoFile(fi.fileName());
         QSize size;
+        QString poster;
         if (!video) {
             QImageReader reader(fi.absoluteFilePath());
             size = reader.size();
+        } else {
+            const qint64 mtimeMs =
+                fi.lastModified().toMSecsSinceEpoch();
+            posterKeep.insert(Poster::cacheFileName(
+                fi.absoluteFilePath(), fi.size(), mtimeMs));
+            posterKeep.insert(Poster::failureFileName(
+                fi.absoluteFilePath(), fi.size(), mtimeMs));
+            poster = posterFor(fi.absoluteFilePath());
+            if (poster.isEmpty())
+                queuePoster(fi.absoluteFilePath(),
+                            Poster::cacheKey(
+                                fi.absoluteFilePath(),
+                                fi.size(), mtimeMs));
         }
         m_photos << QVariantMap{
             {QStringLiteral("name"), fi.fileName()},
             {QStringLiteral("path"), fi.absoluteFilePath()},
             {QStringLiteral("kind"),
              video ? QStringLiteral("video") : QStringLiteral("photo")},
+            {QStringLiteral("poster"), poster},
             {QStringLiteral("width"), size.width()},
             {QStringLiteral("height"), size.height()},
             {QStringLiteral("sizeKb"), qint64(fi.size() / 1024)},
             {QStringLiteral("modified"),
              fi.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm"))}};
     }
+    prunePosterCache(posterKeep);
     emit changed();
 }
 bool CameraBackend::openPictures() {
@@ -552,11 +575,29 @@ bool CameraBackend::openPhoto(const QString& path) {
     return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 bool CameraBackend::moveToTrash(const QString& path) {
+    // The cached poster/marker belong to these exact bytes;
+    // capture their names before the file moves.
+    const QFileInfo before(path);
+    const QString posterKey = before.isFile()
+        ? Poster::cacheKey(before.absoluteFilePath(),
+                           before.size(),
+                           before.lastModified()
+                               .toMSecsSinceEpoch())
+        : QString();
     QString trashed;
     if (!QFile::moveToTrash(path, &trashed)) {
         m_status = QStringLiteral("Could not move %1 to the trash — nothing was deleted.")
                        .arg(QFileInfo(path).fileName());
         emit changed(); return false;
+    }
+    if (!posterKey.isEmpty()) {
+        QFile::remove(posterCacheDir() + QLatin1Char('/')
+                      + posterKey + QStringLiteral(".jpg"));
+        QFile::remove(posterCacheDir() + QLatin1Char('/')
+                      + posterKey + QStringLiteral(".fail"));
+        m_posterQueue.removeAll(path);
+        if (path != m_posterCurrentPath)
+            m_posterKeys.remove(posterKey);
     }
     m_status = QStringLiteral("Moved %1 to the trash.").arg(QFileInfo(path).fileName());
     if (m_lastCapture == path) m_lastCapture.clear();
@@ -1268,4 +1309,226 @@ void CameraBackend::selectDevice(const QString& devicePath,
     applyCameraFormat();
     m_camera->start();
     emit changed();
+}
+
+// ---- filmstrip poster frames (poster.h) ------------------------
+// One silent decode at a time: a QMediaPlayer with a video
+// sink and deliberately no audio output, so extraction can
+// never be heard by a live recording's microphone (it also
+// waits out a recording entirely). The frame lands in the app
+// cache keyed by path+size+mtime; failures leave a marker so
+// a corrupt file is not re-decoded on every refresh.
+QString CameraBackend::posterCacheDir() const {
+    return QStandardPaths::writableLocation(
+               QStandardPaths::CacheLocation)
+        + QStringLiteral("/posters");
+}
+QString CameraBackend::posterFor(const QString& path) const {
+    const QFileInfo fi(path);
+    if (!fi.isFile() || !VideoRec::isVideoFile(fi.fileName()))
+        return {};
+    const QString poster = posterCacheDir() + QLatin1Char('/')
+        + Poster::cacheFileName(
+              fi.absoluteFilePath(), fi.size(),
+              fi.lastModified().toMSecsSinceEpoch());
+    const QFileInfo posterInfo(poster);
+    return posterInfo.isFile() && posterInfo.size() > 0
+        ? poster : QString();
+}
+void CameraBackend::queuePoster(const QString& path,
+                                const QString& key) {
+    if (m_posterKeys.contains(key)) return;
+    // A fresh failure marker suppresses the retry (poster.h);
+    // an aged-out one allows exactly one more attempt.
+    const QString marker = posterCacheDir() + QLatin1Char('/')
+        + Poster::failureFileName(
+              path, QFileInfo(path).size(),
+              QFileInfo(path).lastModified()
+                  .toMSecsSinceEpoch());
+    const QFileInfo markerInfo(marker);
+    if (markerInfo.isFile()
+            && !Poster::failureRetryDue(
+                   markerInfo.lastModified()
+                       .toMSecsSinceEpoch(),
+                   QDateTime::currentMSecsSinceEpoch()))
+        return;
+    if (m_posterQueue.size() >= 24) return; // strip-sized cap
+    m_posterKeys.insert(key);
+    m_posterQueue.append(path);
+    QTimer::singleShot(0, this, [this] { startNextPoster(); });
+}
+void CameraBackend::prunePosterCache(
+        const QSet<QString>& keepNames) {
+    QDir cache(posterCacheDir());
+    if (!cache.exists()) return;
+    for (const QFileInfo& fi :
+         cache.entryInfoList(QDir::Files)) {
+        const QString name = fi.fileName();
+        if (!Poster::isCacheFileName(name)) continue;
+        if (keepNames.contains(name)) continue;
+        if (!m_posterCurrentKey.isEmpty()
+                && name.startsWith(m_posterCurrentKey))
+            continue; // the decode in flight owns its entry
+        QFile::remove(fi.absoluteFilePath());
+    }
+}
+void CameraBackend::startNextPoster() {
+    if (!m_posterCurrentPath.isEmpty() || m_recording)
+        return; // busy, or a recording owns the machine
+    while (!m_posterQueue.isEmpty()) {
+        const QString path = m_posterQueue.takeFirst();
+        const QFileInfo fi(path);
+        if (!fi.isFile()) continue; // vanished while queued
+        const QString key = Poster::cacheKey(
+            fi.absoluteFilePath(), fi.size(),
+            fi.lastModified().toMSecsSinceEpoch());
+        if (!posterFor(path).isEmpty()) {
+            m_posterKeys.remove(key);
+            continue; // extracted meanwhile
+        }
+        m_posterCurrentPath = path;
+        m_posterCurrentKey = key;
+        m_posterTargetMs = -1;
+        m_posterSeekSent = false;
+        m_posterLastFrame = QImage();
+        if (!m_posterPlayer) {
+            m_posterPlayer = new QMediaPlayer(this);
+            m_posterSink = new QVideoSink(this);
+            m_posterPlayer->setVideoOutput(m_posterSink);
+            // No setAudioOutput: silent by construction.
+            m_posterTimer = new QTimer(this);
+            m_posterTimer->setSingleShot(true);
+            connect(m_posterTimer, &QTimer::timeout, this,
+                    [this] {
+                // A real frame, even if the seek never
+                // landed, beats no poster; no frame at all
+                // is an honest failure.
+                finishPoster(!m_posterLastFrame.isNull(),
+                             m_posterLastFrame);
+            });
+            connect(m_posterSink, &QVideoSink::videoFrameChanged,
+                    this, [this](const QVideoFrame& frame) {
+                if (m_posterCurrentPath.isEmpty()
+                        || !frame.isValid())
+                    return;
+                const QImage image = frame.toImage();
+                if (image.isNull()) return;
+                m_posterLastFrame = image;
+                qint64 frameMs = frame.startTime() >= 0
+                    ? frame.startTime() / 1000
+                    : m_posterPlayer->position();
+                if (m_posterSeekSent
+                        && frameMs >= m_posterTargetMs - 750)
+                    finishPoster(true, image);
+                else if (!m_posterSeekSent
+                         && m_posterPlayer->duration() <= 0
+                         && (m_posterPlayer->mediaStatus()
+                                 == QMediaPlayer::LoadedMedia
+                             || m_posterPlayer->mediaStatus()
+                                 == QMediaPlayer::BufferedMedia))
+                    // No duration reported: the first real
+                    // frame is the poster, no blind seek.
+                    finishPoster(true, image);
+            });
+            connect(m_posterPlayer,
+                    &QMediaPlayer::durationChanged, this,
+                    [this](qint64 durationMs) {
+                if (m_posterCurrentPath.isEmpty()
+                        || m_posterSeekSent || durationMs <= 0)
+                    return;
+                m_posterTargetMs =
+                    Poster::seekTargetMs(durationMs);
+                m_posterSeekSent = true;
+                m_posterPlayer->setPosition(m_posterTargetMs);
+            });
+            connect(m_posterPlayer,
+                    &QMediaPlayer::mediaStatusChanged, this,
+                    [this](QMediaPlayer::MediaStatus status) {
+                if (m_posterCurrentPath.isEmpty()) return;
+                if (status == QMediaPlayer::EndOfMedia)
+                    finishPoster(!m_posterLastFrame.isNull(),
+                                 m_posterLastFrame);
+                else if (status == QMediaPlayer::InvalidMedia)
+                    finishPoster(false, QImage());
+            });
+            connect(m_posterPlayer,
+                    &QMediaPlayer::errorOccurred, this,
+                    [this](QMediaPlayer::Error,
+                           const QString&) {
+                if (!m_posterCurrentPath.isEmpty())
+                    finishPoster(false, QImage());
+            });
+        }
+        m_posterPlayer->setSource(QUrl::fromLocalFile(path));
+        m_posterPlayer->play(); // silent: no audio output
+        m_posterTimer->start(10000);
+        return;
+    }
+}
+void CameraBackend::finishPoster(bool ok, const QImage& frame) {
+    if (m_posterCurrentPath.isEmpty()) return;
+    const QString path = m_posterCurrentPath;
+    const QString key = m_posterCurrentKey;
+    m_posterCurrentPath.clear();
+    m_posterCurrentKey.clear();
+    m_posterKeys.remove(key);
+    if (m_posterTimer) m_posterTimer->stop();
+    if (m_posterPlayer) {
+        m_posterPlayer->stop();
+        m_posterPlayer->setSource(QUrl());
+    }
+    m_posterLastFrame = QImage();
+    // The file may have been trashed/replaced mid-decode:
+    // only cache against the exact bytes we decoded.
+    const QFileInfo fi(path);
+    const bool sameFile = fi.isFile()
+        && Poster::cacheKey(fi.absoluteFilePath(), fi.size(),
+                            fi.lastModified()
+                                .toMSecsSinceEpoch()) == key;
+    QString posterPath;
+    if (sameFile) {
+        QDir().mkpath(posterCacheDir());
+        const QString poster = posterCacheDir()
+            + QLatin1Char('/') + key
+            + QStringLiteral(".jpg");
+        const QString marker = posterCacheDir()
+            + QLatin1Char('/') + key
+            + QStringLiteral(".fail");
+        if (ok && !frame.isNull()) {
+            const QImage thumb = frame.scaled(
+                Poster::thumbnailSize(frame.size()),
+                Qt::IgnoreAspectRatio,
+                Qt::SmoothTransformation);
+            const QString temp = poster + QStringLiteral(".tmp");
+            if (thumb.save(temp, "JPEG", 80)) {
+                QFile::remove(poster);
+                if (QFile::rename(temp, poster))
+                    posterPath = poster;
+                else
+                    QFile::remove(temp);
+            }
+            if (!posterPath.isEmpty()) QFile::remove(marker);
+        }
+        if (posterPath.isEmpty()) {
+            // Honest failure marker: badge card stays, retry
+            // after a day or when the file changes.
+            QFile markerFile(marker);
+            if (markerFile.open(QIODevice::WriteOnly))
+                markerFile.write("no poster frame\n");
+        }
+    }
+    if (!posterPath.isEmpty()) {
+        bool updated = false;
+        for (int i = 0; i < m_photos.size(); ++i) {
+            QVariantMap entry = m_photos[i].toMap();
+            if (entry.value(QStringLiteral("path")).toString()
+                    == path) {
+                entry[QStringLiteral("poster")] = posterPath;
+                m_photos[i] = entry;
+                updated = true;
+            }
+        }
+        if (updated) emit changed();
+    }
+    QTimer::singleShot(0, this, [this] { startNextPoster(); });
 }

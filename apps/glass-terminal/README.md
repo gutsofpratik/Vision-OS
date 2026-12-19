@@ -307,3 +307,28 @@ relative placement, placement records are dropped on
 resize (stored images survive; apps redraw on SIGWINCH)
 and when a scroll region tears a placement, sixel
 scrolling-region interaction beyond cell placement.
+
+Kitty source-rectangle + resize survival (Dec 19, 2026,
+app-depth chunk): a placement may carry a source rectangle
+(x/y/w/h in image pixels, a=T and a=p alike) — only that
+rectangle is sampled into the half-block cell area, the
+default cell size and placeholder label derive from the
+rectangle, w/h of 0 mean "to the edge" and clamp there, and
+a corner outside the image (or a negative value) is EINVAL
+with nothing drawn while the transmitted image stays stored
+whole for a later a=p. Placement records now survive resize
+instead of being dropped wholesale: a column reflow remaps
+main-screen records onto their re-wrapped cells (exact
+logical-line offsets, verified against the cell snapshot,
+top rows trimmed by the scrollback cap clip), rows-only and
+alternate-screen truncation clip records to the surviving
+rectangle, and the saved main screen's records remap while
+the alternate is up. A placement the reflow wraps across
+rows or tears still loses its record (cells stay as text, a
+later delete cannot blank the wrong cells), as does one on
+the discarded alternate screen. Harness:
+tests/run-vtgrid-test.sh 265 checks, 17 new. Still missing:
+true pixel-resolution rendering (needs an image item in the
+renderer), kitty animation/virtual placements (U=1) and
+relative placement (X/Y cell offsets, parent placements),
+sixel scrolling-region interaction beyond cell placement.

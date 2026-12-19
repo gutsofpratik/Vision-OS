@@ -233,3 +233,35 @@ files, absent in this sandbox, so relaunch persistence is
 code-reviewed, not yet run — Arch build proves it. Still
 missing: trim/export of recordings, filmstrip poster
 frames.
+
+Filmstrip poster frames (Dec 19, 2026, app-depth chunk):
+the "Video badge instead of a poster frame" gap is closed.
+Each recent video gets one real decoded frame -- a silent
+QMediaPlayer + QVideoSink in the backend (no audio output
+attached, so a live recording's microphone can never hear
+extraction, and extraction waits out a recording entirely),
+seeked a tenth in (250 ms floor, 5 s cap; first frame when
+the container reports no duration), scaled to fit 320x180
+and cached as a JPEG under the app cache dir keyed by
+path+size+mtime (src/poster.h), so a replaced file never
+shows the old video's frame and unchanged files hit the
+cache across launches. The filmstrip card and the
+last-capture thumb show the poster with a small play badge;
+until extraction lands -- or if the file cannot be decoded
+-- the plain Video badge stays, a failure marker suppresses
+retries for a day (or until the file changes), and no frame
+is ever invented. Extraction is one decode at a time, FIFO,
+10 s timeout (a real frame already decoded still counts);
+stale cache entries are pruned to the current strip and
+trashing a video removes its poster. Verified:
+tests/run-poster-test.sh 22/22 (cache identity, seek
+target, thumbnail size, retry cadence, prune guard),
+burst/videorec/effects suites unchanged, backend
+syntax-compile warning-free against stub QtMultimedia
+headers (still no qt6-multimedia in this sandbox), qmllint
+warning kinds unchanged (unqualified-Camera and
+unresolved-QtMultimedia classes only). End-to-end poster
+extraction remains unproven here (no recorded file, no
+QtMultimedia) -- needs the Arch build + a real recording
+to prove the frame lands in the strip. Still missing:
+trim/export of recordings.

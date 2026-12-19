@@ -183,6 +183,24 @@ Window {
     property bool clockItemFinished: false
     property real clockItemAnchorMs: 0
     property real clockItemBaseMs: 0
+    property real clockItemUpdatedMs: 0
+    // Stopwatch laps (clock/menuBarLapCount / LastLapMs /
+    // LapsTotalMs): count + last lap are published state, the
+    // current lap ticks locally (elapsed - lapsTotal, the
+    // MenuBarState::currentLapMsAt contract) on the same 1 s
+    // tick as the elapsed text — no per-second store writes.
+    // Zeroed for a timer / hidden item whatever stale keys a
+    // previous stopwatch left behind, and junk values (last
+    // lap past the laps total, total past elapsed) hide the
+    // lap text rather than rendering nonsense.
+    property int clockItemLapCount: 0
+    property real clockItemLastLapMs: 0
+    property real clockItemLapsTotalMs: 0
+    property string clockItemLapText: ""
+    readonly property bool clockItemLapsShown:
+        win.clockItemVisible && win.clockItemKind === "stopwatch"
+        && win.clockItemLapCount > 0
+        && win.clockItemLapText !== ""
     function clockNum(key) {
         var v = Number(ShellPrefs.sharedGet("clock/" + key, 0))
         return isFinite(v) ? v : 0
@@ -223,13 +241,64 @@ Window {
                     true)
             }
         } else if (win.clockItemKind === "stopwatch") {
-            var elapsed = win.clockItemRunning
-                    && win.clockItemAnchorMs > 0
-                ? now - win.clockItemAnchorMs
-                : win.clockItemBaseMs
+            var elapsed = win.clockItemBaseMs
+            if (win.clockItemRunning
+                    && win.clockItemAnchorMs > 0)
+                elapsed = now - win.clockItemAnchorMs
+            else if (win.clockItemRunning
+                     && win.clockItemUpdatedMs > 0)
+                // Anchorless running publish (older Clock):
+                // base + time since publish, as textAt().
+                elapsed = win.clockItemBaseMs
+                    + Math.max(0, now - win.clockItemUpdatedMs)
+            if (elapsed < 0) elapsed = 0
             win.clockItemText =
                 win.formatClockDuration(elapsed, false)
+            win.tickClockLaps(elapsed)
         }
+    }
+    // Lap text beside the elapsed time: "2 laps · last 0:35 ·
+    // 0:12" (count, newest completed lap, current lap ticking
+    // — frozen while paused, since elapsed is). Hidden for a
+    // timer and for a stopwatch with no laps yet.
+    function tickClockLaps(elapsed) {
+        if (win.clockItemKind !== "stopwatch"
+                || win.clockItemLapCount <= 0
+                || win.clockItemLastLapMs <= 0
+                || win.clockItemLapsTotalMs <= 0
+                || win.clockItemLastLapMs
+                   > win.clockItemLapsTotalMs
+                || win.clockItemLapsTotalMs > elapsed) {
+            win.clockItemLapText = ""
+            return
+        }
+        var current = elapsed - win.clockItemLapsTotalMs
+        win.clockItemLapText = qsTr("%1 %2 · last %3 · %4")
+            .arg(win.clockItemLapCount)
+            .arg(win.clockItemLapCount === 1 ? qsTr("lap")
+                                             : qsTr("laps"))
+            .arg(win.formatClockDuration(
+                     win.clockItemLastLapMs, false))
+            .arg(win.formatClockDuration(current, false))
+    }
+    // Accessible name: the published spoken form already
+    // carries "2 laps, last lap …" and stays stable between
+    // publishes (a name changing every second would chatter
+    // through a screen reader); only an older publish with
+    // no spoken form gets laps composed here, from the same
+    // static count/last-lap state.
+    function clockItemAccessibleName() {
+        var base = win.clockItemAccessible !== ""
+            ? win.clockItemAccessible : win.clockItemText
+        if (win.clockItemAccessible === ""
+                && win.clockItemLapsShown)
+            base += qsTr(", %1 %2, last lap %3")
+                .arg(win.clockItemLapCount)
+                .arg(win.clockItemLapCount === 1
+                     ? qsTr("lap") : qsTr("laps"))
+                .arg(win.formatClockDuration(
+                         win.clockItemLastLapMs, false))
+        return base + qsTr(". Open Clock")
     }
     function refreshClockItem() {
         win.clockItemVisible = win.asBool(
@@ -252,6 +321,20 @@ Window {
             false)
         win.clockItemAnchorMs = win.clockNum("menuBarAnchorMs")
         win.clockItemBaseMs = win.clockNum("menuBarBaseMs")
+        win.clockItemUpdatedMs = win.clockNum("menuBarUpdatedAtMs")
+        // Laps are stopwatch-only: a timer (or hidden item)
+        // zeroes them here even if stale keys linger, so a
+        // kind switch never shows the old stopwatch's laps.
+        var laps = win.clockItemKind === "stopwatch"
+        win.clockItemLapCount = laps
+            ? Math.max(0, Math.min(100000,
+                  Math.floor(win.clockNum("menuBarLapCount"))))
+            : 0
+        win.clockItemLastLapMs = laps
+            ? Math.max(0, win.clockNum("menuBarLastLapMs")) : 0
+        win.clockItemLapsTotalMs = laps
+            ? Math.max(0, win.clockNum("menuBarLapsTotalMs")) : 0
+        if (!laps) win.clockItemLapText = ""
         win.tickClockItem()
     }
     function prefStr(key, fallback) {
@@ -1420,10 +1503,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                     ColorAnimation { duration: Theme.hoverMs } }
                 HoverHandler { id: hoverClockItem }
                 Accessible.role: Accessible.Button
-                Accessible.name: (win.clockItemAccessible !== ""
-                        ? win.clockItemAccessible
-                        : win.clockItemText)
-                    + qsTr(". Open Clock")
+                Accessible.name: win.clockItemAccessibleName()
                 Accessible.onPressAction:
                     Apps.launchExec("glass-clock")
                 DwellArea { anchors.fill: parent
@@ -1448,6 +1528,20 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            font.bold: win.clockItemFinished
+                           anchors.verticalCenter:
+                               parent.verticalCenter }
+                    // Laps, secondary to the elapsed time
+                    // (muted caption, mac grammar): count,
+                    // last lap, current lap ticking locally.
+                    // No pill/background of its own — the bar
+                    // stays transparent, text on wallpaper.
+                    Text { text: win.clockItemLapText
+                           visible: win.clockItemLapsShown
+                           color: Theme.muted
+                           style: Text.Raised
+                           styleColor: Theme.menuTextHalo
+                           font.family: Theme.font
+                           font.pixelSize: Theme.caption
                            anchors.verticalCenter:
                                parent.verticalCenter }
                     Text { text: win.clockItemLabel
@@ -1485,9 +1579,10 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                     Text { anchors.centerIn: parent; color: "white"
                            text: Notifications.badgeCount > 9 ? "9+" : Notifications.badgeCount
                            font.family: Theme.font; font.pixelSize: Theme.caption; font.bold: true } }
-                Canvas { id: analogue; width: 18; height: 18
-                       visible: win.clockStyle === "Analogue"
+                Loader { id: analogueLoader; width: 18; height: 18
+                       active: win.clockStyle === "Analogue"
                        anchors.verticalCenter: parent.verticalCenter
+                       sourceComponent: Canvas { width: 18; height: 18
                        onPaint: {
                            var ctx = getContext("2d"); ctx.reset()
                            var cx = 9, cy = 9, n = new Date()
@@ -1508,7 +1603,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            ctx.moveTo(cx, cy)
                            ctx.lineTo(cx + Math.cos(ma) * 6.5,
                                       cy + Math.sin(ma) * 6.5); ctx.stroke()
-                       } }
+                       } } }
                 Text { id: clock; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
                        style: Text.Raised; styleColor: Theme.menuTextHalo
                        font.bold: win.clockStyle === "Glass"
@@ -1526,8 +1621,8 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                   ? win.clockDateFormat + "  " : "")
                                + timeFmt
                            text = Qt.formatDateTime(new Date(), fmt)
-                           if (analogue.visible)
-                               analogue.requestPaint() }
+                           if (analogueLoader.item)
+                               analogueLoader.item.requestPaint() }
                        Component.onCompleted: tick()
                        // Wake on the minute boundary (+50ms slack):
                        // a flat 10s poll showed the old minute for

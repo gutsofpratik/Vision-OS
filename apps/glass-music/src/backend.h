@@ -57,9 +57,9 @@ class MprisPublisher;
 // pretends to play; opening in the system default player stays
 // available as the explicit fallback (openExternally). Tags are
 // editable in place (src/tageditor.*: ID3v2, FLAC and Ogg
-// Vorbis/Opus comments and WAV id3 chunks rewritten atomically,
-// everything not edited preserved; MP4 stays read-only and the
-// sheet says so).
+// Vorbis/Opus comments, WAV id3 chunks and MP4/M4A atoms
+// rewritten atomically, everything not edited preserved;
+// fragmented/encrypted MP4 refuses and the sheet says why).
 class MusicBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Music)

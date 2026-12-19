@@ -58,7 +58,19 @@
 // cursor or a cell / crossing a column or row / by z-index),
 // clearing exactly the half-block cells still showing the
 // image; the uppercase forms also free image data no
-// placement still shows. A column resize
+// placement still shows. A placement may carry a source
+// rectangle (x/y/w/h in image pixels, a=T and a=p alike):
+// only that rectangle is sampled into the cell area, the
+// default cell size derives from the rectangle, w/h clamp
+// to the image edge, and a rectangle starting outside the
+// image is EINVAL with nothing drawn (the transmitted image
+// itself is still stored whole). Placement records survive
+// a resize: a column reflow remaps main-screen records onto
+// their re-wrapped cells (verified against the snapshot —
+// a placement the reflow wraps or tears loses its record,
+// its cells stay as text), rows-only and alternate-screen
+// truncation clip records to the surviving rectangle.
+// A column resize
 // reflows the main screen + scrollback: soft-wrapped lines are
 // rejoined and re-wrapped at the new width, hard lines stay
 // separate, excess lines move into scrollback instead of being
@@ -233,11 +245,19 @@ private:
     // raster (w*h pixels, -1 = transparent, else 0xRRGGBB) the
     // area is filled with half-block cells sampled from it;
     // without one it carries the label as a placeholder.
-    // Returns the cell rectangle actually written (screen
-    // coordinates; a placeholder label may extend past cols),
-    // so kitty placements can be recorded for a=d deletes.
+    // Returns the cell rectangle actually written (a
+    // placeholder label may extend past cols), so kitty
+    // placements can be recorded for a=d deletes. y is the
+    // top screen row AFTER the cursor-below move — that move
+    // scrolls when the image bottom is the region's last row,
+    // shifting the image up one (y can be -1 on the alternate
+    // screen, its top row discarded). everLine and the cell
+    // snapshot are captured before that scroll, in the
+    // coordinates the cells were written in.
     struct GraphicsRect {
         int x = 0, y = 0, cols = 0, rows = 0;
+        qint64 everLine = 0; // main screen: top row, ever coords
+        QVector<Cell> cells; // snapshot, row-major cols*rows
         bool valid = false;
     };
     GraphicsRect placeGraphics(int cols, int rows,
@@ -254,9 +274,11 @@ private:
     // afterwards is never erased by a delete). Main-screen
     // placements use "ever" line coordinates (like marks), so
     // they follow their cells into scrollback; alternate-
-    // screen placements use plain screen rows. A resize drops
-    // placement records (cells reflow/truncate under them;
-    // stored images survive and can be re-placed).
+    // screen placements use plain screen rows. A resize
+    // remaps/clips records onto their surviving cells (see
+    // adjustKittyForResize + the reflow remap); only a
+    // placement the reflow wraps/tears, or one on the
+    // discarded alternate screen, loses its record.
     struct KittyImage {
         int id = 0, number = 0; // number = I=, 0 = none
         int w = 0, h = 0;
@@ -283,6 +305,14 @@ private:
     // region shift; called at the end of scrollUp/scrollDown.
     void adjustKittyForScroll(int n, int top, int bottom,
                               bool up);
+    // Resize, truncation side: clip alternate-screen records
+    // (while it is up) and, on a rows-only resize, main-screen
+    // records to the surviving rectangle. When mainReflows
+    // (column change) main records pass through untouched for
+    // reflow() to remap; alternate records while the main
+    // screen is up refer to a discarded screen and drop.
+    void adjustKittyForResize(int newCols, int newRows,
+                              bool mainReflows);
     void setAlternate(bool on);
     // Marks are stored in "ever" line coordinates (every line that
     // ever entered scrollback counts); subtracting the trimmed

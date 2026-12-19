@@ -5,7 +5,9 @@
 // WAV id3-chunk rewrites, Ogg Vorbis/Opus comment-packet
 // rewrites (preservation, growth/shrink across page
 // boundaries, insertion, continued packets), refusal paths
-// (MP4/RIFX/chained/corrupt/changed-on-disk).
+// MP4/M4A atom rewrites (preservation, gnre sync,
+// stco/co64 shifting, chain creation, fragmented/DRM/
+// corrupt refusals), RIFX/chained/corrupt/changed-on-disk.
 // Fixtures are crafted bytes; the audio payload is a marker the
 // tests prove survives untouched.
 #include "tageditor.h"
@@ -337,6 +339,162 @@ static QByteArray audioPacket(int size, int seed) {
         packet += char((seed + i * 31) % 253);
     if (!packet.isEmpty()) packet[0] = char(0);
     return packet;
+}
+
+
+// ---- MP4/M4A fixtures ------------------------------------------
+// Boxes are crafted and parsed back independently (stco entry
+// read straight from the bytes, payload checked at the offset
+// it points to), so preservation/offset claims are about the
+// file, not the editor's own view.
+static QByteArray mp4Box(const QByteArray& type,
+                         const QByteArray& body) {
+    return be32(quint32(body.size() + 8)) + type + body;
+}
+static QByteArray mp4Data(const QByteArray& value,
+                          quint32 dataType = 1) {
+    return mp4Box(QByteArrayLiteral("data"),
+                  be32(dataType) + be32(0) + value);
+}
+static QByteArray mp4TextItem(const QByteArray& type,
+                              const QStringList& values) {
+    QByteArray body;
+    for (const QString& v : values) body += mp4Data(v.toUtf8());
+    return mp4Box(type, body);
+}
+static const QByteArray kNam("\xA9nam", 4);
+static const QByteArray kArt("\xA9" "ART", 4);
+static const QByteArray kAlb("\xA9" "alb", 4);
+static const QByteArray kGen("\xA9gen", 4);
+static const QByteArray kWrt("\xA9wrt", 4);
+static const QByteArray kLyr("\xA9lyr", 4);
+static const QByteArray kDay("\xA9day", 4);
+static const QByteArray kToo("\xA9too", 4);
+static const QByteArray kMdatPayload =
+    QByteArrayLiteral("AUDIODATA-MARKER-") + QByteArray(400, '\x42');
+
+struct Mp4Opts {
+    QByteArray ilstItems;
+    bool moovFirst = false;
+    bool hasUdta = true;
+    bool hasMeta = true;
+    bool hasIlst = true;
+    bool metaUnderMoov = false;
+    bool co64 = false;
+    bool largesizeMdat = false;
+    bool size0Mdat = false; // only valid when mdat is last
+    qint64 stcoOverride = -1;
+    QByteArray extraTop;    // after ftyp
+    QByteArray trakExtra;   // inside trak, after mdia
+    QByteArray udtaExtra;   // inside udta, before meta
+    QByteArray metaExtra;   // inside meta, after hdlr
+    QByteArray moovExtra;   // inside moov, after trak
+    QByteArray stsdEntry = QByteArrayLiteral("mp4a");
+    QByteArray drefFlags;   // empty = no dinf; else 4 flag bytes
+};
+static QByteArray buildMp4(const Mp4Opts& opts) {
+    auto assemble = [&opts](quint64 chunkOffset) {
+        QByteArray stsdBody = be32(0) + be32(1)
+            + mp4Box(opts.stsdEntry, QByteArray(28, '\0'));
+        QByteArray offsetBody = be32(0) + be32(1);
+        if (opts.co64) {
+            offsetBody += be32(quint32(chunkOffset >> 32));
+            offsetBody += be32(quint32(chunkOffset));
+        } else {
+            offsetBody += be32(quint32(chunkOffset));
+        }
+        QByteArray stbl = mp4Box(QByteArrayLiteral("stsd"),
+                                 stsdBody)
+            + mp4Box(opts.co64 ? QByteArrayLiteral("co64")
+                               : QByteArrayLiteral("stco"),
+                     offsetBody);
+        QByteArray minfBody;
+        if (!opts.drefFlags.isEmpty()) {
+            const QByteArray url = mp4Box(
+                QByteArrayLiteral("url "), opts.drefFlags);
+            minfBody += mp4Box(QByteArrayLiteral("dinf"),
+                mp4Box(QByteArrayLiteral("dref"),
+                       be32(0) + be32(1) + url));
+        }
+        minfBody += mp4Box(QByteArrayLiteral("stbl"), stbl);
+        const QByteArray trak = mp4Box(
+            QByteArrayLiteral("trak"),
+            mp4Box(QByteArrayLiteral("mdia"),
+                   mp4Box(QByteArrayLiteral("minf"), minfBody))
+                + opts.trakExtra);
+        QByteArray hdlrBody = QByteArray(8, '\0')
+            + QByteArrayLiteral("mdir") + QByteArray(12, '\0')
+            + QByteArray(1, '\0');
+        QByteArray meta;
+        if (opts.hasMeta) {
+            QByteArray metaBody = be32(0)
+                + mp4Box(QByteArrayLiteral("hdlr"), hdlrBody)
+                + opts.metaExtra;
+            if (opts.hasIlst)
+                metaBody += mp4Box(QByteArrayLiteral("ilst"),
+                                   opts.ilstItems);
+            meta = mp4Box(QByteArrayLiteral("meta"), metaBody);
+        }
+        QByteArray moovBody = mp4Box(QByteArrayLiteral("mvhd"),
+                                     QByteArray(32, '\0'))
+            + trak + opts.moovExtra;
+        if (opts.metaUnderMoov) {
+            moovBody += meta;
+        } else if (opts.hasUdta) {
+            moovBody += mp4Box(QByteArrayLiteral("udta"),
+                               opts.udtaExtra + meta);
+        }
+        const QByteArray moov = mp4Box(
+            QByteArrayLiteral("moov"), moovBody);
+        QByteArray mdat;
+        if (opts.largesizeMdat) {
+            mdat = be32(1) + QByteArrayLiteral("mdat")
+                + be32(0) + be32(quint32(kMdatPayload.size() + 16))
+                + kMdatPayload;
+        } else if (opts.size0Mdat) {
+            mdat = be32(0) + QByteArrayLiteral("mdat")
+                + kMdatPayload;
+        } else {
+            mdat = mp4Box(QByteArrayLiteral("mdat"),
+                          kMdatPayload);
+        }
+        const QByteArray ftyp = mp4Box(
+            QByteArrayLiteral("ftyp"),
+            QByteArrayLiteral("M4A ") + be32(0)
+                + QByteArrayLiteral("M4A mp42"));
+        const QByteArray freeBox = mp4Box(
+            QByteArrayLiteral("free"), QByteArray(8, '\0'));
+        return ftyp + opts.extraTop + freeBox
+            + (opts.moovFirst ? moov + mdat : mdat + moov);
+    };
+    // Two passes: the chunk offset's size is fixed, so the
+    // first pass measures where the payload lands.
+    const QByteArray first = assemble(0);
+    const qint64 payloadAt = first.indexOf(kMdatPayload);
+    const quint64 entry = opts.stcoOverride >= 0
+        ? quint64(opts.stcoOverride) : quint64(payloadAt);
+    return assemble(entry);
+}
+// The stco/co64 entry read straight from the bytes.
+static qint64 mp4ChunkOffset(const QByteArray& bytes, bool co64) {
+    const int at = bytes.indexOf(co64 ? "co64" : "stco");
+    if (at < 0) return -1;
+    auto be = [&bytes](int pos) {
+        return (qint64(quint8(bytes[pos])) << 24)
+             | (qint64(quint8(bytes[pos + 1])) << 16)
+             | (qint64(quint8(bytes[pos + 2])) << 8)
+             | qint64(quint8(bytes[pos + 3]));
+    };
+    const int entriesAt = at + 4 + 8; // type + vf + count
+    return co64 ? (be(entriesAt) << 32) | be(entriesAt + 4)
+                : be(entriesAt);
+}
+static bool mp4OffsetPointsAtPayload(const QByteArray& bytes,
+                                     bool co64 = false) {
+    const qint64 at = mp4ChunkOffset(bytes, co64);
+    return at >= 0
+        && bytes.mid(int(at), kMdatPayload.size())
+               == kMdatPayload;
 }
 
 int main(int argc, char** argv) {
@@ -1169,13 +1327,357 @@ int main(int argc, char** argv) {
         }
     }
 
+    // ---- MP4/M4A atom writing ----
+    {
+        const QByteArray covr = mp4Box(
+            QByteArrayLiteral("covr"),
+            mp4Data(QByteArrayLiteral("\xFF\xD8COVERART\xFF\xD9"),
+                    13));
+        const QByteArray lyr = mp4TextItem(
+            kLyr, {QStringLiteral("line one\nline two")});
+        const QByteArray trkn = mp4Box(
+            QByteArrayLiteral("trkn"),
+            mp4Data(QByteArrayLiteral("\0\0\0\x03\0\x0C\0\0"), 0));
+        const QByteArray day = mp4TextItem(
+            kDay, {QStringLiteral("1956-01-27")});
+        const QByteArray custom = mp4Box(
+            QByteArrayLiteral("----"),
+            mp4Box(QByteArrayLiteral("mean"),
+                   be32(0) + QByteArrayLiteral("com.example"))
+                + mp4Box(QByteArrayLiteral("name"),
+                         be32(0) + QByteArrayLiteral("rating"))
+                + mp4Data(QByteArrayLiteral("5")));
+        const QByteArray preserved = covr + lyr + trkn + day
+            + custom;
+        auto gnreItem = [](int genreId) {
+            QByteArray value;
+            value += char((genreId + 1) >> 8);
+            value += char((genreId + 1) & 0xFF);
+            return mp4Box(QByteArrayLiteral("gnre"),
+                          mp4Data(value, 0));
+        };
+
+        // Inspect: gnre-only genre shows as its name; write
+        // syncs it to ©gen and preserves everything else.
+        {
+            Mp4Opts opts;
+            opts.ilstItems = mp4TextItem(
+                    kNam, {QStringLiteral("Old Title")})
+                + gnreItem(17) + preserved; // 17 = Rock
+            const QString path = root
+                + QStringLiteral("song.m4a");
+            writeFile(path, buildMp4(opts));
+            const TagEditor::Info info = TagEditor::inspect(path);
+            check(info.supported
+                      && info.format
+                             == QStringLiteral("MP4/M4A atoms")
+                      && info.fields.title
+                             == QStringLiteral("Old Title")
+                      && info.fields.genres
+                             == QStringList{QStringLiteral("Rock")},
+                  "MP4 inspect: fields + gnre genre name");
+            const TagEditor::Result r =
+                TagEditor::write(path, sampleFields());
+            const QByteArray after = readFile(path);
+            check(r.ok
+                      && TagEditor::inspect(path).fields
+                             == sampleFields()
+                      && TrackTags::fromEmbedded(path).title
+                             == QStringLiteral(
+                                    "Blue Suede Shoes"),
+                  "MP4 write reads back (inspect + reader)");
+            check(after.contains(covr) && after.contains(lyr)
+                      && after.contains(trkn)
+                      && after.contains(day)
+                      && after.contains(custom),
+                  "MP4 covr/lyrics/trkn/date/custom preserved");
+            check(!after.contains(QByteArrayLiteral("gnre"))
+                      && mp4OffsetPointsAtPayload(after),
+                  "MP4 gnre synced away, chunk offset intact");
+        }
+        // Moov before mdat: growth and shrink both shift the
+        // chunk offset by exactly the moov delta.
+        {
+            Mp4Opts opts;
+            opts.moovFirst = true;
+            opts.ilstItems = mp4TextItem(
+                kNam, {QStringLiteral("T")});
+            const QString path = root
+                + QStringLiteral("faststart.m4a");
+            writeFile(path, buildMp4(opts));
+            TagEditor::Fields big = sampleFields();
+            big.title = QString(180, QLatin1Char('x'));
+            big.artists = {QStringLiteral("A One"),
+                           QStringLiteral("B Two")};
+            check(TagEditor::write(path, big).ok
+                      && mp4OffsetPointsAtPayload(readFile(path))
+                      && TagEditor::inspect(path).fields == big,
+                  "MP4 moov-first growth shifts stco, "
+                  "multi-artist round-trips");
+            check(TagEditor::write(path, TagEditor::Fields()).ok
+                      && mp4OffsetPointsAtPayload(readFile(path))
+                      && TagEditor::inspect(path).fields
+                             == TagEditor::Fields(),
+                  "MP4 clear-all shrinks, stco still exact, "
+                  "nothing refills");
+        }
+        // co64, largesize mdat, size-0 mdat.
+        {
+            Mp4Opts opts;
+            opts.moovFirst = true;
+            opts.co64 = true;
+            opts.largesizeMdat = true;
+            opts.ilstItems = mp4TextItem(
+                kNam, {QStringLiteral("T")});
+            const QString path = root
+                + QStringLiteral("co64.m4a");
+            writeFile(path, buildMp4(opts));
+            check(TagEditor::write(path, sampleFields()).ok
+                      && mp4OffsetPointsAtPayload(readFile(path),
+                                                  true),
+                  "MP4 co64 + largesize mdat: offset shifted");
+            Mp4Opts opts0;
+            opts0.size0Mdat = true; // mdat last, size 0
+            opts0.ilstItems = opts.ilstItems;
+            // size-0 mdat must be last: moov first would put
+            // it last too, but then its size is the rest of
+            // the file either way; use mdat-first layout by
+            // keeping moov after -- not legal for size 0, so
+            // this fixture is moov-first.
+            opts0.moovFirst = true;
+            const QString path0 = root
+                + QStringLiteral("size0.m4a");
+            writeFile(path0, buildMp4(opts0));
+            check(TagEditor::write(path0, sampleFields()).ok
+                      && mp4OffsetPointsAtPayload(
+                             readFile(path0)),
+                  "MP4 size-0 mdat preserved, offset shifted");
+        }
+        // Missing chain pieces are created; siblings survive.
+        {
+            const QByteArray udtaSibling = mp4Box(
+                QByteArray("\xA9xyz", 4),
+                QByteArrayLiteral("keepme"));
+            struct Case { const char* name; Mp4Opts opts;
+                          QByteArray mustContain; };
+            Mp4Opts noIlst; noIlst.hasIlst = false;
+            Mp4Opts noMeta; noMeta.hasMeta = false;
+            noMeta.hasIlst = false;
+            noMeta.udtaExtra = udtaSibling;
+            Mp4Opts noUdta; noUdta.hasUdta = false;
+            noUdta.hasMeta = false; noUdta.hasIlst = false;
+            Mp4Opts metaMoov; metaMoov.metaUnderMoov = true;
+            metaMoov.hasUdta = false;
+            metaMoov.ilstItems = mp4TextItem(
+                kNam, {QStringLiteral("T")});
+            const QVector<Case> cases = {
+                {"noilst.m4a", noIlst, {}},
+                {"nometa.m4a", noMeta, udtaSibling},
+                {"noudta.m4a", noUdta, {}},
+                {"metamoov.m4a", metaMoov, {}},
+            };
+            for (const Case& c : cases) {
+                const QString path = root
+                    + QString::fromLatin1(c.name);
+                writeFile(path, buildMp4(c.opts));
+                const TagEditor::Result r =
+                    TagEditor::write(path, sampleFields());
+                const QByteArray after = readFile(path);
+                check(r.ok
+                          && TagEditor::inspect(path).fields
+                                 == sampleFields()
+                          && (c.mustContain.isEmpty()
+                              || after.contains(c.mustContain))
+                          && mp4OffsetPointsAtPayload(after),
+                      c.name);
+            }
+        }
+        // Duplicate ©nam: first wins in the sheet, write
+        // collapses to one. UTF-16 data and invalid-UTF-8
+        // (Latin-1 fallback) inspect like the reader.
+        {
+            QByteArray utf16;
+            for (char16_t u :
+                 QStringLiteral("Café").toStdU16String()) {
+                utf16 += char(u >> 8); utf16 += char(u & 0xFF);
+            }
+            Mp4Opts opts;
+            opts.ilstItems = mp4TextItem(
+                    kNam, {QStringLiteral("First")})
+                + mp4TextItem(kNam, {QStringLiteral("Second")})
+                + mp4Box(kArt, mp4Data(utf16, 2))
+                + mp4Box(kAlb, mp4Data(
+                      QByteArrayLiteral("Mot\xF6rhead")));
+            const QString path = root
+                + QStringLiteral("dup.m4a");
+            writeFile(path, buildMp4(opts));
+            const TagEditor::Info info = TagEditor::inspect(path);
+            check(info.supported
+                      && info.fields.title
+                             == QStringLiteral("First")
+                      && info.fields.artists
+                             == QStringList{
+                                    QStringLiteral("Café")}
+                      && info.fields.album
+                             == QStringLiteral("Motörhead"),
+                  "MP4 duplicate/UTF-16/Latin-1 inspect");
+            check(TagEditor::write(path, sampleFields()).ok
+                      && readFile(path).count(kNam) == 1,
+                  "MP4 duplicate title collapses on write");
+        }
+        // A non-data child of an edited item survives.
+        {
+            const QByteArray oddChild = mp4Box(
+                QByteArrayLiteral("free"),
+                QByteArrayLiteral("oddchild"));
+            Mp4Opts opts;
+            opts.ilstItems = mp4Box(
+                kNam, oddChild
+                    + mp4Data(QByteArrayLiteral("T")));
+            const QString path = root
+                + QStringLiteral("odd.m4a");
+            writeFile(path, buildMp4(opts));
+            check(TagEditor::write(path, sampleFields()).ok
+                      && readFile(path).contains(oddChild),
+                  "MP4 non-data child of edited item kept");
+        }
+        // Refusals: stated reason, file untouched.
+        {
+            struct Case { const char* name; QByteArray bytes;
+                          const char* needle; };
+            QVector<Case> cases;
+            {
+                Mp4Opts o; o.extraTop = mp4Box(
+                    QByteArrayLiteral("moof"),
+                    QByteArray(16, '\0'));
+                cases.append({"frag.m4a", buildMp4(o),
+                              "fragmented"});
+            }
+            {
+                Mp4Opts o; o.extraTop = mp4Box(
+                    QByteArrayLiteral("pssh"),
+                    QByteArray(16, '\0'));
+                cases.append({"drm.m4a", buildMp4(o),
+                              "encrypted"});
+            }
+            {
+                Mp4Opts o; o.stsdEntry =
+                    QByteArrayLiteral("enca");
+                cases.append({"enca.m4a", buildMp4(o),
+                              "encrypted"});
+            }
+            {
+                Mp4Opts o; o.trakExtra = mp4Box(
+                    QByteArrayLiteral("sinf"),
+                    QByteArray(16, '\0'));
+                cases.append({"sinf.m4a", buildMp4(o),
+                              "encrypted"});
+            }
+            {
+                Mp4Opts o; o.drefFlags = be32(0); // external
+                cases.append({"ext.m4a", buildMp4(o),
+                              "another file"});
+            }
+            {
+                Mp4Opts o; o.stcoOverride = 40; // inside moov
+                o.moovFirst = true;
+                cases.append({"stcoin.m4a", buildMp4(o),
+                              "inside its own metadata"});
+            }
+            {
+                Mp4Opts o; o.stcoOverride = 99999999;
+                cases.append({"stcopast.m4a", buildMp4(o),
+                              "past the end"});
+            }
+            {
+                // ilst inside trak, none on the meta path.
+                Mp4Opts o; o.hasIlst = false;
+                o.trakExtra = mp4Box(
+                    QByteArrayLiteral("ilst"),
+                    mp4TextItem(kNam,
+                                {QStringLiteral("T")}));
+                cases.append({"misplaced.m4a", buildMp4(o),
+                              "does not rewrite"});
+            }
+            {
+                // Two ilst: meta path + one in trak.
+                Mp4Opts o;
+                o.ilstItems = mp4TextItem(
+                    kNam, {QStringLiteral("T")});
+                o.trakExtra = mp4Box(
+                    QByteArrayLiteral("ilst"),
+                    mp4TextItem(kNam,
+                                {QStringLiteral("U")}));
+                cases.append({"twoilst.m4a", buildMp4(o),
+                              "more than one place"});
+            }
+            {
+                // Edited item with a malformed data atom.
+                Mp4Opts o;
+                o.ilstItems = mp4Box(
+                    kNam, mp4Box(QByteArrayLiteral("data"),
+                                 QByteArray(4, '\0')));
+                cases.append({"baddata.m4a", buildMp4(o),
+                              "corrupt"});
+            }
+            {
+                Mp4Opts o;
+                QByteArray bytes = buildMp4(o);
+                bytes += QByteArrayLiteral("junk");
+                cases.append({"trailing.m4a", bytes,
+                              "trailing bytes"});
+            }
+            {
+                // No moov at all.
+                const QByteArray bytes = mp4Box(
+                        QByteArrayLiteral("ftyp"),
+                        QByteArrayLiteral("M4A ") + be32(0))
+                    + mp4Box(QByteArrayLiteral("mdat"),
+                             kMdatPayload);
+                cases.append({"nomoov.m4a", bytes, "no movie box"});
+            }
+            {
+                // Two moov boxes.
+                Mp4Opts o;
+                const QByteArray one = buildMp4(o);
+                const int moovAt = one.indexOf("moov") - 4;
+                cases.append({"twomoov.m4a",
+                              one + one.mid(moovAt),
+                              "more than one movie box"});
+            }
+            for (const Case& c : cases) {
+                const QString path = root
+                    + QString::fromLatin1(c.name);
+                writeFile(path, c.bytes);
+                const TagEditor::Info info =
+                    TagEditor::inspect(path);
+                // stco-shape refusals surface at write time
+                // (inspect does not need the offsets); the
+                // rest refuse in inspect too. Either way the
+                // write must refuse with the reason and leave
+                // the file untouched.
+                const TagEditor::Result r =
+                    TagEditor::write(path, sampleFields());
+                check(!r.ok
+                          && r.error.contains(
+                                 QString::fromLatin1(c.needle))
+                          && readFile(path) == c.bytes,
+                      c.name);
+                check(info.supported
+                          || info.reason.contains(
+                                 QString::fromLatin1(c.needle)),
+                      "MP4 refusal reason stated in inspect");
+            }
+        }
+    }
+
     // ---- Refusals: read-only formats state the reason ----
     {
         struct Case { const char* name; QByteArray bytes;
                       const char* needle; };
         const QVector<Case> cases = {
             {"a.m4a", QByteArrayLiteral("\0\0\0\x18" "ftypM4A ")
-                          + QByteArray(64, '\0'), "MP4/M4A"},
+                          + QByteArray(64, '\0'), "MP4"},
             {"a.ogg", QByteArrayLiteral("OggS") + QByteArray(64, '\0'),
              "Ogg"},
             {"a.wav", QByteArrayLiteral("RIFX\x24\0\0\0WAVE")

@@ -1,7 +1,7 @@
 pkgbase = glass-files
 	pkgdesc = Vision OS Files: Finder-like file manager
 	pkgver = 0.1.0
-	pkgrel = 17
+	pkgrel = 18
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -20,6 +20,7 @@ pkgbase = glass-files
 	depends = glass-terminal
 	depends = xdg-utils
 	depends = xdg-terminal-exec
+	optdepends = glass-icon-theme: icon-theme mimetype artwork (drawn icons without it)
 	optdepends = qt6-imageformats: WebP/TIFF thumbnails
 	optdepends = kimageformats: AVIF/HEIC/JXL thumbnails
 	options = strip

@@ -411,3 +411,29 @@ default replaced then cleared, file/alias refusals).
 Non-owner skipping is unit-proven (sandbox runs as root, so
 no live non-owner item). Still missing: sharing, icon-theme
 mimetype artwork, grouped-grid virtualisation.
+
+Icon-theme mimetype artwork (Dec 19, 2026, app-depth chunk):
+the "icon-theme mimetype artwork" gap closes for file rows.
+src/mimeicon.* turns a file's extension-based mime type into
+ordered freedesktop icon-name candidates (exact name, dotted/
+flattened vnd.* spellings, de-x'd alias, package/office/script
+aliases, type generic; folders -> folder/inode-directory);
+FilesModel resolves the first candidate the installed theme
+actually has (QIcon::hasThemeIcon, cached per mime + theme)
+and exposes it as the iconUrl role / entryForRow / entriesFor
+/ infoMap value, served by the image://mimeicon/ provider
+(src/mimeiconprovider.*). FileIcon prefers that artwork in
+list, Icons, Gallery, grouped grid, columns (rows + preview),
+Get Info, Quick Look, Rename and Open With; no theme artwork
+(or a failed load) keeps the drawn kind-band icon, never a
+broken tile. Verified: tests/run-mimeicon-test.sh ALL PASS
+(candidate rules + resolve + provider refusing junk ids +
+real Adwaita folder pixmap rendered in this sandbox),
+syntax-only compile of touched C++, qmllint no syntax errors
+(unresolved-singleton warnings pre-existing; /tmp was full so
+no full app build this chunk). Still missing: sharing,
+grouped-grid virtualisation; artwork is extension-based (no
+content sniffing, so a misnamed file gets its extension's
+icon, like its Kind word), app icons in the Open With chooser
+still use the drawn initial tile, and a theme switch
+mid-session only takes effect for mime types not yet cached.

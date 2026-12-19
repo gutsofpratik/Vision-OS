@@ -240,8 +240,26 @@ semantic change that republishes (plain ticks still do not
 churn the store), and MenuBarState::currentLapMsAt() is the
 reader-side current-lap recompute from the anchor. Both
 publishers (Clock and glass-alarmd) get this for free —
-they already pass the stopwatch map; the shell reader does
-not render laps yet. Harness: tests/run-menubar-state-test.sh
-29/29. Still missing: live compositor proof of the menu-bar
-item (dark/light, bright wallpaper) on the VM, and shell
-rendering of the lap keys.
+they already pass the stopwatch map. Harness:
+tests/run-menubar-state-test.sh 29/29.
+
+Shell lap reader (Dec 19, 2026, app-depth chunk): MenuBar.qml
+now renders the lap keys beside the stopwatch item — muted
+caption text "2 laps · last 0:35 · 0:12" (lap count, newest
+completed lap, current lap ticking locally from the anchor
+on the existing 1 s tick, frozen while paused; no per-second
+store writes). Hidden for a timer and for a stopwatch with
+no laps; stale lap keys from a previous stopwatch are zeroed
+on a kind switch and junk values (last lap past the laps
+total, total past elapsed) hide the text instead of rendering
+nonsense. The accessible name carries the laps via the
+published spoken form ("2 laps, last lap …", stable between
+publishes so it does not chatter every second; an older
+publish without a spoken form gets count + last lap composed
+in the shell). The bar stays transparent — no pill or
+background behind the lap text. Harness:
+tests/run-menubar-state-test.sh 32/32 (reader-side current-lap
+defences); qmllint on MenuBar.qml clean apart from the
+pre-existing GlassShell/GlassUI import warnings. Still
+missing: live compositor proof of the menu-bar item with
+laps (dark/light, bright wallpaper) on the VM.

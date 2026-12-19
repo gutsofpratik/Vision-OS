@@ -198,6 +198,7 @@ Item {
             required property string kind; required property var tags
             required property string groupLabel
             required property bool groupStart
+            required property string iconUrl
             // Finder Group by header strip on the group's first
             // row (section delegates do not instantiate under
             // ComponentBehavior: Bound on Qt 6.4).
@@ -246,7 +247,8 @@ Item {
             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
             FileIcon { anchors.left: parent.left; anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24
-                name: row.name; suffix: row.suffix; kind: row.kind; isDir: row.isDir }
+                name: row.name; suffix: row.suffix; kind: row.kind
+                isDir: row.isDir; iconSource: row.iconUrl }
             Text { anchors.left: parent.left; anchors.leftMargin: 42
                 anchors.right: dots.left; anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
