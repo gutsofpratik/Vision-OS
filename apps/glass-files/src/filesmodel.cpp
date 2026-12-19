@@ -61,6 +61,26 @@ QString FilesModel::kindOf(const QFileInfo& fi) const {
     const QString sniffed = sniffedFor(fi).kind;
     return sniffed.isEmpty() ? named : sniffed;
 }
+OpenWith::App FilesModel::desktopAppFor(const QFileInfo& fi) const {
+    if (!fi.isFile()
+        || fi.suffix().compare(QStringLiteral("desktop"),
+                               Qt::CaseInsensitive) != 0)
+        return {};
+    const QString key = fi.absoluteFilePath()
+        + QLatin1Char('|') + QString::number(fi.size())
+        + QLatin1Char('|')
+        + QString::number(fi.lastModified().toMSecsSinceEpoch());
+    const auto cached = m_desktopCache.constFind(key);
+    if (cached != m_desktopCache.constEnd()) return cached.value();
+    OpenWith::App app = OpenWith::appForDesktopFile(fi.absoluteFilePath());
+    if (m_desktopCache.size() > 4096) m_desktopCache.clear();
+    m_desktopCache.insert(key, app);
+    return app;
+}
+QString FilesModel::displayNameFor(const QFileInfo& fi) const {
+    const QString name = desktopAppFor(fi).name;
+    return name.isEmpty() ? fi.fileName() : name;
+}
 ContentSniff::Sniffed FilesModel::sniffedFor(
         const QFileInfo& fi) const {
     if (!fi.isFile() || fi.size() <= 0) return {};
@@ -252,13 +272,14 @@ QHash<int, QByteArray> FilesModel::roleNames() const {
             {SuffixRole, "suffix"}, {IsImageRole, "isImage"},
             {TagsRole, "tags"}, {KindRole, "kind"}, {SizeBytesRole, "sizeBytes"},
             {GroupRole, "groupLabel"}, {GroupStartRole, "groupStart"},
-            {IconUrlRole, "iconUrl"}};
+            {IconUrlRole, "iconUrl"}, {DisplayNameRole, "displayName"}};
 }
 QVariant FilesModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() >= m_entries.size()) return {};
     const QFileInfo& fi = m_entries.at(index.row());
     switch (role) {
     case NameRole: return fi.fileName();
+    case DisplayNameRole: return displayNameFor(fi);
     case PathRole: return fi.absoluteFilePath();
     case IsDirRole: return fi.isDir();
     case SizeRole: return humanSize(fi);
@@ -369,7 +390,8 @@ void FilesModel::reload() {
                 if (hidden) continue;
             }
             if (!m_filter.isEmpty() &&
-                !fi.fileName().contains(m_filter, Qt::CaseInsensitive))
+                !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
+                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive))
                 continue;
             const QStringList tags = criteria.tag.isEmpty()
                 ? QStringList() : readTags(fi.absoluteFilePath());
@@ -385,7 +407,8 @@ void FilesModel::reload() {
         for (const QString& pth : s.value(QStringLiteral("recentPaths")).toStringList()) {
             QFileInfo fi(pth);
             if (!fi.exists()) continue;
-            if (!m_filter.isEmpty() && !fi.fileName().contains(m_filter, Qt::CaseInsensitive)) continue;
+            if (!m_filter.isEmpty() && !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
+                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
             m_entries.append(fi);
         }
     } else if (!m_tagFilter.isEmpty()) {
@@ -398,7 +421,8 @@ void FilesModel::reload() {
             if (!fi.exists()) continue;
             if (!readTags(p).contains(m_tagFilter)) continue;
             if (!m_filter.isEmpty() &&
-                !fi.fileName().contains(m_filter, Qt::CaseInsensitive)) continue;
+                !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
+                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
             m_entries.append(fi);
         }
         std::sort(m_entries.begin(), m_entries.end(),
@@ -414,7 +438,8 @@ void FilesModel::reload() {
             while (it.hasNext() && m_entries.size() < 2000) {
                 it.next(); const QFileInfo fi = it.fileInfo();
                 if (!m_showHidden && fi.fileName().startsWith(QLatin1Char('.'))) continue;
-                if (fi.fileName().contains(m_filter, Qt::CaseInsensitive))
+                if (fi.fileName().contains(m_filter, Qt::CaseInsensitive)
+                    || displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive))
                     m_entries.append(fi);
             }
         } else {
@@ -424,7 +449,8 @@ void FilesModel::reload() {
             for (const QFileInfo& fi : all) {
                 if (!m_showHidden && fi.fileName().startsWith(QLatin1Char('.'))) continue;
                 if (!m_filter.isEmpty() &&
-                    !fi.fileName().contains(m_filter, Qt::CaseInsensitive)) continue;
+                    !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
+                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
                 m_entries.append(fi);
             }
         }
@@ -478,6 +504,21 @@ void FilesModel::openPath(const QString& path) {
     if (!fi.exists()) { emit error(tr("That item no longer exists: %1").arg(path)); return; }
     if (fi.isDir()) navigate(fi.absoluteFilePath());
     else {
+        // A .desktop entry launches its app (Type=Link opens its
+        // URL); routing it through the default text editor showed
+        // the raw entry instead of running anything.
+        const OpenWith::App app = desktopAppFor(fi);
+        if (!app.name.isEmpty() && !app.url.isEmpty() && app.exec.isEmpty()) {
+            recordRecent(fi.absoluteFilePath());
+            if (!QDesktopServices::openUrl(QUrl(app.url)))
+                emit error(tr("No default app could open %1.").arg(app.url));
+            return;
+        }
+        if (!app.name.isEmpty() && !app.exec.isEmpty()) {
+            if (launchApp(app, {}))
+                recordRecent(fi.absoluteFilePath());
+            return;
+        }
         recordRecent(fi.absoluteFilePath());
         if (!QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath())))
             emit error(tr("No default app could open %1.").arg(fi.fileName()));
@@ -599,6 +640,22 @@ bool FilesModel::openWithPaths(const QStringList& paths,
         emit error(tr("That application is no longer installed: %1").arg(appId));
         return false;
     }
+    if (!launchApp(app, abs)) return false;
+    if (always) {
+        const QString mime = mimeOf(QFileInfo(abs.first()));
+        QString err;
+        if (OpenWith::setDefault(mime, app.id, OpenWith::systemRoots(), &err))
+            emit notice(tr("%1 will now open in %2.")
+                            .arg(QMimeDatabase().mimeTypeForName(mime).comment(),
+                                 app.name));
+        else
+            emit error(tr("Opened in %1, but the default could not be "
+                          "saved: %2").arg(app.name, err));
+    }
+    return true;
+}
+bool FilesModel::launchApp(const OpenWith::App& app,
+                           const QStringList& abs) {
     // Terminal apps need a real terminal to run in. Prefer the
     // freedesktop launcher, then $TERMINAL -e; refuse exactly
     // rather than starting an invisible process that hangs.
@@ -619,8 +676,12 @@ bool FilesModel::openWithPaths(const QStringList& paths,
             return false;
         }
     }
+    // No files = launch the app itself: still exactly one
+    // invocation, even for a %f app (expandExec drops the bare
+    // %f), or opening its .desktop entry would silently do
+    // nothing.
     const QList<QStringList> invocations =
-        OpenWith::execIsMulti(app)
+        (abs.isEmpty() || OpenWith::execIsMulti(app))
             ? QList<QStringList>{abs}
             : [&] {
                   QList<QStringList> one;
@@ -647,17 +708,6 @@ bool FilesModel::openWithPaths(const QStringList& paths,
     }
     for (const QString& f : abs)
         if (!QFileInfo(f).isDir()) recordRecent(f);
-    if (always) {
-        const QString mime = mimeOf(QFileInfo(abs.first()));
-        QString err;
-        if (OpenWith::setDefault(mime, app.id, OpenWith::systemRoots(), &err))
-            emit notice(tr("%1 will now open in %2.")
-                            .arg(QMimeDatabase().mimeTypeForName(mime).comment(),
-                                 app.name));
-        else
-            emit error(tr("Opened in %1, but the default could not be "
-                          "saved: %2").arg(app.name, err));
-    }
     return true;
 }
 void FilesModel::goUp() {
@@ -776,6 +826,7 @@ QVariantMap FilesModel::entryForRow(int row) const {
     m[QStringLiteral("isDir")] = fi.isDir();
     m[QStringLiteral("isImage")] =
         isImageEntry(fi);
+    m[QStringLiteral("displayName")] = displayNameFor(fi);
     m[QStringLiteral("suffix")] = fi.suffix();
     m[QStringLiteral("kind")] = kindOf(fi);
     m[QStringLiteral("iconUrl")] =
@@ -871,6 +922,21 @@ QString FilesModel::standardPath(const QString& kind) const {
 }
 void FilesModel::navigateStandard(const QString& kind) {
     const QString p = standardPath(kind);
+    // A fresh install may have none of the XDG user folders yet
+    // (nothing has run xdg-user-dirs): Desktop/Documents/Downloads
+    // in the sidebar must open, not error "does not exist yet".
+    // Create the user's own standard folders on first open, the
+    // same way Trash/files was already created here. System
+    // locations (home, computer, applications) are never created.
+    static const QStringList kUserKinds = {
+        QStringLiteral("desktop"), QStringLiteral("documents"),
+        QStringLiteral("downloads"), QStringLiteral("pictures"),
+        QStringLiteral("music"), QStringLiteral("movies")};
+    if (!p.isEmpty() && kUserKinds.contains(kind)
+        && !QDir(p).exists() && !QDir().mkpath(p)) {
+        emit error(tr("Could not create %1.").arg(p));
+        return;
+    }
     if (kind == QStringLiteral("trash") && !p.isEmpty()) {
         // Trash/files is only created by the first trashing; opening
         // (or dropping on) Trash before that must still work.
@@ -990,6 +1056,13 @@ QString FilesModel::fileUrl(const QString& path) const {
 }
 QString FilesModel::iconUrlForEntry(const QFileInfo& fi) const {
     if (fi.isDir()) return iconUrlFor(fi.fileName(), true);
+    // A .desktop entry wears its app's icon, not a generic
+    // document/mimetype tile.
+    const OpenWith::App app = desktopAppFor(fi);
+    if (!app.name.isEmpty()) {
+        const QString url = iconUrlForApp(app);
+        if (!url.isEmpty()) return url;
+    }
     // A name that says nothing gets its contents' artwork; a
     // known extension keeps its own, like its Kind word.
     if (ContentSniff::isGenericKind(nameKindOf(fi))) {
@@ -1035,10 +1108,12 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
     for (const QFileInfo& fi : all) {
         if (!m_showHidden && fi.fileName().startsWith(QLatin1Char('.'))) continue;
         if (!m_filter.isEmpty() &&
-            !fi.fileName().contains(m_filter, Qt::CaseInsensitive)) continue;
+            !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
+                && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
         QVariantMap m;
         m[QStringLiteral("name")] = fi.fileName();
         m[QStringLiteral("path")] = fi.absoluteFilePath();
+        m[QStringLiteral("displayName")] = displayNameFor(fi);
         m[QStringLiteral("isDir")] = fi.isDir();
         m[QStringLiteral("size")] = humanSize(fi);
         m[QStringLiteral("modified")] =
@@ -1359,6 +1434,7 @@ QVariantMap FilesModel::infoMap(int row) const {
     m[QStringLiteral("path")] = fi.absoluteFilePath();
     m[QStringLiteral("isDir")] = fi.isDir();
     m[QStringLiteral("isImage")] = isImageEntry(fi);
+    m[QStringLiteral("displayName")] = displayNameFor(fi);
     m[QStringLiteral("suffix")] = fi.suffix();
     m[QStringLiteral("kind")] = kindOf(fi);
     m[QStringLiteral("iconUrl")] =

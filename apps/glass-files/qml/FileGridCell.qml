@@ -21,6 +21,7 @@ Rectangle {
     required property string kind
     required property var tags
     required property string iconUrl
+    required property string displayName
     property int thumbHeight: 56
     property int iconSize: 52
     property int contentMargin: 6
@@ -30,7 +31,7 @@ Rectangle {
     property int sourceHeight: 112
     radius: Theme.radiusMedia
     Accessible.role: Accessible.ListItem
-    Accessible.name: cell.name
+    Accessible.name: cell.displayName.length > 0 ? cell.displayName : cell.name
     Accessible.selected: view.selectedRows.indexOf(cell.row) >= 0
     Accessible.onPressAction: view.clickRow(cell.row, 0)
     color: view.selectedRows.indexOf(cell.row) >= 0
@@ -73,7 +74,8 @@ Rectangle {
                 iconSource: cell.iconUrl } }
         // Fixed two-line name box + reserved dots row: cells in
         // a row used to ragged-align by name length/tag presence.
-        Text { width: parent.width; text: cell.name
+        Text { width: parent.width
+            text: cell.displayName.length > 0 ? cell.displayName : cell.name
             height: Math.ceil(Theme.subhead * 1.3) * 2
             verticalAlignment: Text.AlignTop
             color: Theme.text

@@ -116,6 +116,7 @@ Item {
                                 view: root.view
                                 row: sec.modelData.start + index
                                 name: entry.name || ""
+                                displayName: entry.displayName || entry.name || ""
                                 path: entry.path || ""
                                 isDir: entry.isDir || false
                                 isImage: entry.isImage || false

@@ -241,7 +241,7 @@ GlassPanel {
                     name: root.info.name || ""; suffix: root.info.suffix || ""
                     kind: root.info.kind || ""; isDir: root.info.isDir === true
                     iconSource: root.info.iconUrl || "" } }
-            Text { width: parent.width; text: root.info.name || ""
+            Text { width: parent.width; text: root.info.displayName || root.info.name || ""
                 color: Theme.text; font.family: Theme.font
                 font.pixelSize: Theme.title3; font.weight: Font.DemiBold
                 wrapMode: Text.Wrap; maximumLineCount: 3

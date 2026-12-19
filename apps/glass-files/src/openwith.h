@@ -24,6 +24,7 @@ struct App {
     QString exec;        // raw Exec line
     QString desktopPath; // .desktop file it came from
     QString workingDir;  // Path key (may be empty)
+    QString url;         // URL key (Type=Link only, may be empty)
     QStringList mimeTypes;
     bool terminal = false;
     bool isDefault = false;
@@ -51,6 +52,14 @@ QList<App> appsFor(const QString& mime, const QStringList& chain,
 
 // One app by desktop id, or an App with empty id when absent.
 App findApp(const QString& id, const Roots& roots = systemRoots());
+
+// Parse one .desktop file the user is looking at (Files browsing
+// /usr/share/applications, a launcher on the Desktop). Unlike the
+// scan above this is lenient: NoDisplay/Hidden/OnlyShowIn/TryExec
+// do not hide an entry the user explicitly opened, and Type=Link
+// entries come back with url set instead of exec. Returns an App
+// with empty name when the file is not a usable desktop entry.
+App appForDesktopFile(const QString& path);
 
 // True when one invocation takes every file (%F/%U, or no file
 // code at all, in which case files are appended). False for

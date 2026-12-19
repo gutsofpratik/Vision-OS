@@ -206,6 +206,7 @@ Item {
             required property string groupLabel
             required property bool groupStart
             required property string iconUrl
+            required property string displayName
             // Finder Group by header strip on the group's first
             // row (section delegates do not instantiate under
             // ComponentBehavior: Bound on Qt 6.4).
@@ -240,7 +241,7 @@ Item {
                                    : Qt.rgba(0, 0, 0, 0.032))
                      : "transparent"
             Accessible.role: Accessible.ListItem
-            Accessible.name: row.name
+            Accessible.name: row.displayName
             Accessible.description: row.kind
                 + (row.tags.length > 0
                    ? qsTr(", tagged %1").arg(row.tags.join(", ")) : "")
@@ -261,7 +262,7 @@ Item {
             Text { anchors.left: parent.left; anchors.leftMargin: 42
                 anchors.right: dots.left; anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
-                text: row.name; color: Theme.text; elide: Text.ElideRight
+                text: row.displayName; color: Theme.text; elide: Text.ElideRight
                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
             TagDots { id: dots; anchors.right: modText.left; anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter; tags: row.tags }

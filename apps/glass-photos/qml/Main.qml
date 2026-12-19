@@ -91,6 +91,15 @@ GlassWindow {
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         Photos.refresh()
+        // Opened with image files (Files double-click / Open With):
+        // show the first one instead of ignoring the argument and
+        // landing on the library grid.
+        var cliArgs = Qt.application.arguments
+        for (var ai = 1; ai < cliArgs.length; ai++) {
+            if (cliArgs[ai].startsWith("--")) continue
+            win.openPhoto(cliArgs[ai])
+            break
+        }
         if (Photos.qaState === "info" && Photos.items.length > 0) {
             win.openPhoto(Photos.items[0].path)
             win.panel = "info"

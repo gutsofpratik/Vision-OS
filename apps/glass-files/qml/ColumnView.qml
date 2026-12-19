@@ -269,7 +269,7 @@ Item {
                                      : (area.containsMouse ? Theme.hover
                                                            : "transparent")
                             Accessible.role: Accessible.ListItem
-                            Accessible.name: entryRow.modelData.name
+                            Accessible.name: entryRow.modelData.displayName || entryRow.modelData.name
                             Accessible.selected:
                                 root.selections[column.colIndex]
                                 === entryRow.modelData.path
@@ -295,7 +295,7 @@ Item {
                             Text { anchors.left: parent.left; anchors.leftMargin: 31
                                    anchors.right: dots.left; anchors.rightMargin: 6
                                    anchors.verticalCenter: parent.verticalCenter
-                                   text: entryRow.modelData.name
+                                   text: entryRow.modelData.displayName || entryRow.modelData.name
                                    color: Theme.text; elide: Text.ElideRight
                                    font.family: Theme.font
                                    font.pixelSize: Theme.fontSize }

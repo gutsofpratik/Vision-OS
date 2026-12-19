@@ -193,6 +193,41 @@ int main(int argc, char** argv) {
            OpenWith::expandExec(bare, {"/tmp/one"}).join(QLatin1Char('|')),
            "prog|--flag|/tmp/one");
 
+    // Launching the app itself: bare %f/%u vanish instead of
+    // becoming an empty-string filename argument.
+    OpenWith::App fileApp;
+    fileApp.name = "FileApp";
+    fileApp.exec = QStringLiteral("prog %f");
+    expect("expand %f no file",
+           OpenWith::expandExec(fileApp, {}).join(QLatin1Char('|')),
+           "prog");
+    fileApp.exec = QStringLiteral("prog %u --flag");
+    expect("expand %u no file",
+           OpenWith::expandExec(fileApp, {}).join(QLatin1Char('|')),
+           "prog|--flag");
+
+    // Explicit .desktop file (Files browsing Applications): the
+    // entry presents as its app even when NoDisplay hides it from
+    // launchers, and Type=Link carries its URL.
+    writeFile(sApps + "/nodisplay.desktop",
+              "[Desktop Entry]\nType=Application\nName=Hidden App\n"
+              "Exec=hiddenapp %f\nIcon=hidden-icon\nNoDisplay=true\n");
+    const OpenWith::App hiddenApp =
+        OpenWith::appForDesktopFile(sApps + "/nodisplay.desktop");
+    expect("explicit nodisplay name", hiddenApp.name, "Hidden App");
+    expect("explicit nodisplay icon", hiddenApp.icon, "hidden-icon");
+    writeFile(sApps + "/link.desktop",
+              "[Desktop Entry]\nType=Link\nName=Example\n"
+              "URL=https://example.org/\nIcon=web-browser\n");
+    const OpenWith::App linkApp =
+        OpenWith::appForDesktopFile(sApps + "/link.desktop");
+    expect("explicit link name", linkApp.name, "Example");
+    expect("explicit link url", linkApp.url, "https://example.org/");
+    writeFile(sApps + "/junk.desktop", "not a desktop entry\n");
+    expectTrue("explicit junk rejected",
+               OpenWith::appForDesktopFile(sApps + "/junk.desktop")
+                   .name.isEmpty());
+
     // Real launch through the expanded argv.
     const QStringList argv2 =
         OpenWith::expandExec(alpha, {"/tmp/one file.txt", "/tmp/two.txt"});

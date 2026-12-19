@@ -87,7 +87,7 @@ QString kindFor(const QString& name, const QString& suffix,
     if (in(kSlides, e)) return QStringLiteral("Presentation");
     static const QSet<QString> kApp = {
         "apk", "exe", "msi", "appimage", "deb", "rpm",
-        "flatpak", "snap"};
+        "flatpak", "snap", "desktop"};
     if (in(kApp, e)) return QStringLiteral("Application");
     return e.isEmpty() ? QStringLiteral("File")
                        : e.toUpper() + QStringLiteral(" File");

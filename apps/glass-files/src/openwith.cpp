@@ -79,27 +79,30 @@ bool desktopMatches(const QStringList& list) {
 // launchable application for this desktop; *hidden reports the
 // Hidden=true shadow case (still claims its id).
 bool parseDesktop(const QString& path, const QString& id, App* app,
-                  bool* hidden) {
+                  bool* hidden, bool explicitFile = false) {
     *hidden = false;
     const auto kv = readSection(path, QStringLiteral("Desktop Entry"));
     if (kv.isEmpty()) return false;
-    if (kv.value(QStringLiteral("Hidden")).compare(
+    if (!explicitFile && kv.value(QStringLiteral("Hidden")).compare(
             QStringLiteral("true"), Qt::CaseInsensitive) == 0) {
         *hidden = true;
         return false;
     }
     const QString type = kv.value(QStringLiteral("Type"));
-    if (!type.isEmpty() && type != QStringLiteral("Application"))
+    if (!type.isEmpty() && type != QStringLiteral("Application")
+        && !(explicitFile && type == QStringLiteral("Link")))
         return false;
-    if (kv.value(QStringLiteral("NoDisplay")).compare(
+    if (!explicitFile && kv.value(QStringLiteral("NoDisplay")).compare(
             QStringLiteral("true"), Qt::CaseInsensitive) == 0)
         return false;
     const QStringList only = splitList(kv.value(QStringLiteral("OnlyShowIn")));
-    if (!only.isEmpty() && !desktopMatches(only)) return false;
+    if (!explicitFile && !only.isEmpty() && !desktopMatches(only))
+        return false;
     const QStringList notIn = splitList(kv.value(QStringLiteral("NotShowIn")));
-    if (!notIn.isEmpty() && desktopMatches(notIn)) return false;
+    if (!explicitFile && !notIn.isEmpty() && desktopMatches(notIn))
+        return false;
     const QString tryExec = kv.value(QStringLiteral("TryExec"));
-    if (!tryExec.isEmpty()) {
+    if (!explicitFile && !tryExec.isEmpty()) {
         const bool ok = tryExec.contains(QLatin1Char('/'))
             ? QFileInfo(tryExec).isExecutable()
             : !QStandardPaths::findExecutable(tryExec).isEmpty();
@@ -110,6 +113,7 @@ bool parseDesktop(const QString& path, const QString& id, App* app,
     app->comment = localised(kv, QStringLiteral("Comment"));
     app->icon = unescapeValue(kv.value(QStringLiteral("Icon")));
     app->exec = kv.value(QStringLiteral("Exec"));
+    app->url = kv.value(QStringLiteral("URL"));
     app->desktopPath = path;
     app->workingDir = unescapeValue(kv.value(QStringLiteral("Path")));
     app->terminal = kv.value(QStringLiteral("Terminal")).compare(
@@ -118,7 +122,10 @@ bool parseDesktop(const QString& path, const QString& id, App* app,
     for (QString& m : app->mimeTypes) m = m.toLower();
     // DBusActivatable-only entries have no Exec to launch; without
     // a D-Bus activation path here they would be dead buttons.
-    return !app->name.isEmpty() && !app->exec.isEmpty();
+    // An explicit Type=Link file launches its URL instead.
+    return !app->name.isEmpty()
+        && (!app->exec.isEmpty()
+            || (explicitFile && !app->url.isEmpty()));
 }
 
 QList<App> scanApps(const Roots& roots) {
@@ -310,6 +317,15 @@ App findApp(const QString& id, const Roots& roots) {
     return {};
 }
 
+App appForDesktopFile(const QString& path) {
+    App app;
+    bool hidden = false;
+    if (!parseDesktop(path, QFileInfo(path).fileName(), &app, &hidden,
+                      /*explicitFile=*/true))
+        return {};
+    return app;
+}
+
 bool execIsMulti(const App& app) {
     return !hasCode(app.exec, QStringLiteral("fu"));
 }
@@ -324,6 +340,14 @@ QStringList expandExec(const App& app, const QStringList& files) {
     for (const QString& token : tokeniseExec(app.exec)) {
         if (token == QStringLiteral("%i")) {
             if (!app.icon.isEmpty()) argv += {QStringLiteral("--icon"), app.icon};
+            continue;
+        }
+        // Launching the app itself (no file): a bare %f/%u token
+        // must vanish, not become an empty-string argument the
+        // app then tries to open as a filename.
+        if (files.isEmpty() && (token == QStringLiteral("%f")
+                                || token == QStringLiteral("%u"))) {
+            sawFileCode = true;
             continue;
         }
         if (token == QStringLiteral("%F") || token == QStringLiteral("%U")) {

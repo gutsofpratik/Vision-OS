@@ -2,7 +2,8 @@
 Type=Application
 Name=Photos
 Comment=Your pictures, in one quiet library
-Exec=glass-photos
+Exec=glass-photos %F
 Icon=org.glassos.Photos
 Terminal=false
 Categories=Graphics;Photography;
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;image/avif;image/heic;image/heif;image/tiff;image/svg+xml;

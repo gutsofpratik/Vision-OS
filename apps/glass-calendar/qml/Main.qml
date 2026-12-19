@@ -3447,8 +3447,8 @@ GlassWindow {
     Rectangle { visible: win.ctxOpen; z: 199
         opacity: ctxPanel.opacity
         x: Math.max(6, Math.min(win.ctxX, win.width - 196))
-        y: Math.max(6, Math.min(win.ctxY, win.height - 150)) + 6
-        width: 188; height: 118; radius: Theme.radiusMenu
+        y: Math.max(6, Math.min(win.ctxY, win.height - 118)) + 6
+        width: 188; height: 86; radius: Theme.radiusMenu
         color: Theme.shadowSoft }
     GlassPanel { id: ctxPanel; visible: win.ctxOpen; z: 200
         opacity: win.ctxOpen ? 1 : 0
@@ -3462,14 +3462,13 @@ GlassWindow {
                     : win.ctxOpen ? Theme.menuInMs : Theme.menuOutMs
             easing.type: Easing.OutCubic } }
         x: Math.max(6, Math.min(win.ctxX, win.width - 196))
-        y: Math.max(6, Math.min(win.ctxY, win.height - 150))
-        width: 188; height: 118; radius: Theme.radiusMenu; color: Theme.panelColor
+        y: Math.max(6, Math.min(win.ctxY, win.height - 118))
+        width: 188; height: 86; radius: Theme.radiusMenu; color: Theme.panelColor
         border.color: Theme.hairline; border.width: 1
         Column { anchors.fill: parent; anchors.margins: 6; spacing: 2
             Repeater { model: [
                     { label: qsTr("New Event"), id: "event", icon: "calendar", enabled: true },
-                    { label: qsTr("New Reminder"), id: "reminder", icon: "list", enabled: true },
-                    { label: qsTr("Paste Here"), id: "paste", icon: "copy", enabled: false } ]
+                    { label: qsTr("New Reminder"), id: "reminder", icon: "list", enabled: true } ]
                 Rectangle { id: ctxRow; required property var modelData
                     required property int index
                     width: parent.width; height: 32; radius: Theme.radiusRow

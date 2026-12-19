@@ -1509,7 +1509,7 @@ GlassWindow {
                     Column { width: parent.width - qlOpenBtn.width
                                          - qlCloseGroup.width - 20
                              spacing: 2
-                        Text { text: quickLook.info.name || ""; color: Theme.text
+                        Text { text: quickLook.info.displayName || quickLook.info.name || ""; color: Theme.text
                             font.family: Theme.font; font.pixelSize: Theme.title3
                             font.weight: Font.DemiBold; elide: Text.ElideMiddle
                             width: parent.width }

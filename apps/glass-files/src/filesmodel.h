@@ -7,7 +7,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include "contentsniff.h"
-namespace OpenWith { struct App; }
+#include "openwith.h"
 // Real directory listing (nothing seeded): folders first then name.
 // Views: list / columns (Miller) / gallery, persisted. Tags are real
 // and travel with the file: stored in the `user.glass.tags` extended
@@ -62,7 +62,7 @@ class FilesModel : public QAbstractListModel {
 public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
                  ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole,
-                 GroupRole, GroupStartRole, IconUrlRole };
+                 GroupRole, GroupStartRole, IconUrlRole, DisplayNameRole };
     explicit FilesModel(QObject* parent = nullptr);
     ~FilesModel() override;
     int rowCount(const QModelIndex& parent = {}) const override;
@@ -376,6 +376,22 @@ private:
     // content-identified Kind when the magic bytes name one.
     // Known extensions are never overridden in listings.
     QString kindOf(const QFileInfo& fi) const;
+    // A .desktop entry the user is browsing (Applications, a
+    // launcher in a folder) presents as the app it launches --
+    // Name/Icon from the entry, Kind "Application", double-click
+    // launches it -- never as the raw "org.glassos.Files.desktop"
+    // text file. Parsed entries are cached per path+size+mtime
+    // like the sniff cache; an empty-name App means "not a usable
+    // desktop entry, treat as a plain file". The real file name
+    // stays in the name role / name map key so Rename and batch
+    // operations still act on the actual file.
+    OpenWith::App desktopAppFor(const QFileInfo& fi) const;
+    QString displayNameFor(const QFileInfo& fi) const;
+    mutable QHash<QString, OpenWith::App> m_desktopCache;
+    // Launch one app with files (terminal wrapping, %f/%F
+    // invocation splitting, recents). Shared by Open With and by
+    // opening a .desktop entry itself (files empty).
+    bool launchApp(const OpenWith::App& app, const QStringList& abs);
     // Bounded (512-byte head) content identification, cached;
     // unknown for folders, empty/unreadable files, and anything
     // without a recognised signature.
