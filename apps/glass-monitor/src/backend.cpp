@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "columns.h"
+#include "sample.h"
 #include <QSettings>
 #include <QDir>
 #include <QFile>
@@ -559,6 +560,71 @@ QVariantMap MonitorBackend::processInfo(int pid) const {
     m[QStringLiteral("cwd")] = QFileInfo(base + QStringLiteral("/cwd")).symLinkTarget();
     m[QStringLiteral("openFiles")] = int(QDir(base + QStringLiteral("/fd"))
         .entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size());
+    return m;
+}
+QVariantMap MonitorBackend::sampleProcess(int pid) const {
+    QVariantMap m;
+    const QString base = QStringLiteral("/proc/") + QString::number(pid);
+    if (pid <= 0 || !QDir(base).exists()) {
+        m[QStringLiteral("error")] =
+            QStringLiteral("pid %1 is no longer running").arg(pid);
+        return m;
+    }
+    m[QStringLiteral("pid")] = pid;
+    m[QStringLiteral("name")] = readTrim(base + QStringLiteral("/comm"));
+    m[QStringLiteral("sampledAt")] =
+        QDateTime::currentDateTime().toString(QStringLiteral("h:mm:ss AP"));
+    const long hz = ::sysconf(_SC_CLK_TCK);
+    QStringList tids = QDir(base + QStringLiteral("/task"))
+        .entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    std::sort(tids.begin(), tids.end(),
+              [](const QString& a, const QString& b) {
+                  return a.toInt() < b.toInt();
+              });
+    m[QStringLiteral("threadTotal")] = tids.size();
+    m[QStringLiteral("truncated")] = tids.size() > 256;
+    QVariantList threads;
+    for (const QString& tid : tids.mid(0, 256)) {
+        const QString tbase = base + QStringLiteral("/task/") + tid;
+        QString state;
+        qint64 ticks = 0;
+        int processor = -1;
+        QFile stat(tbase + QStringLiteral("/stat"));
+        if (stat.open(QIODevice::ReadOnly))
+            ProcSample::parseStat(stat.readAll(), &state, &ticks,
+                                  &processor);
+        const double cpuSec = hz > 0 ? double(ticks) / double(hz) : 0;
+        threads << QVariantMap{
+            {QStringLiteral("tid"), tid.toInt()},
+            {QStringLiteral("name"),
+             readTrim(tbase + QStringLiteral("/comm"))},
+            {QStringLiteral("state"), state},
+            {QStringLiteral("cpuTime"),
+             QStringLiteral("%1:%2").arg(int(cpuSec) / 60)
+                 .arg(int(cpuSec) % 60, 2, 10, QLatin1Char('0'))},
+            {QStringLiteral("processor"), processor},
+            {QStringLiteral("wchan"), ProcSample::wchanLabel(
+                 readTrim(tbase + QStringLiteral("/wchan")))},
+            {QStringLiteral("syscall"), ProcSample::syscallLabel(
+                 readTrim(tbase + QStringLiteral("/syscall")))}};
+    }
+    // Running threads first — that is what a sample is read for.
+    std::stable_sort(threads.begin(), threads.end(),
+                     [](const QVariant& a, const QVariant& b) {
+                         return a.toMap().value(QStringLiteral("state"))
+                                    .toString()
+                                == QStringLiteral("R")
+                             && b.toMap().value(QStringLiteral("state"))
+                                    .toString()
+                                != QStringLiteral("R");
+                     });
+    m[QStringLiteral("threads")] = threads;
+    m[QStringLiteral("summary")] = ProcSample::stateSummary(threads);
+    m[QStringLiteral("note")] = QStringLiteral(
+        "Per-thread state from /proc. Stack traces are not shown: "
+        "Linux exposes kernel stacks only to root/perf and user "
+        "stacks only via ptrace unwinding, so no frames are invented. "
+        "“—” means the kernel did not report it for that thread.");
     return m;
 }
 void MonitorBackend::signalProcess(int pid, const QString& verb) {
