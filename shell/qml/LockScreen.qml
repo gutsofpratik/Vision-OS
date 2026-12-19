@@ -464,7 +464,8 @@ Window {
                         && !win.nameAndPassword
                anchors.horizontalCenter: parent.horizontalCenter
             scale: win.revealed ? 1.0 : 0.97
-            Behavior on scale { SpringAnimation { spring: Theme.springGentle
+            Behavior on scale { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springGentle
                 damping: Theme.springDamping; epsilon: 0.002 } }
             Rectangle { anchors.fill: parent; radius: 46
                 color: "transparent"; border.color: win.glassEdge; border.width: 1.5 }
@@ -495,7 +496,8 @@ Window {
                              && win.nameAndPassword
             opacity: win.revealed ? 1 : 0
             height: win.revealed ? 46 : 0
-            Behavior on height { SpringAnimation { spring: Theme.springPanel
+            Behavior on height { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } }
             Behavior on opacity { NumberAnimation {
                 duration: win.reduceMotion ? 0 : 280; easing.type: Easing.OutQuint } }
@@ -522,7 +524,8 @@ Window {
         Rectangle { visible: System.authAvailable
             opacity: win.revealed ? 1 : 0
             height: win.revealed ? 46 : 0
-            Behavior on height { SpringAnimation { spring: Theme.springPanel
+            Behavior on height { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } }
             Behavior on opacity { NumberAnimation {
                 duration: win.reduceMotion ? 0 : 280; easing.type: Easing.OutQuint } }
@@ -731,7 +734,8 @@ Window {
                 Behavior on width { SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.1 } }
                 scale: moreArea.pressed ? 0.96 : 1.0
-                Behavior on scale { SpringAnimation { spring: Theme.springSnap
+                Behavior on scale { enabled: !Theme.reduceMotion
+                    SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
                 height: 36; radius: 18; color: win.panelGlass
                 border.color: win.glassEdge; border.width: 1
@@ -800,7 +804,8 @@ Window {
             Rectangle { width: 42; height: 42; radius: 21; color: win.panelGlass
                 border.color: win.glassEdge; border.width: 1
                 scale: a11yBtnArea.pressed ? 0.92 : 1.0
-                Behavior on scale { SpringAnimation { spring: Theme.springSnap
+                Behavior on scale { enabled: !Theme.reduceMotion
+                    SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
                 Accessible.role: Accessible.Button; Accessible.name: "Accessibility options"
                 Canvas { anchors.centerIn: parent; width: 20; height: 20
@@ -818,7 +823,8 @@ Window {
             Rectangle { width: 42; height: 42; radius: 21; color: win.panelGlass
                 border.color: win.glassEdge; border.width: 1
                 scale: powerBtnArea.pressed ? 0.92 : 1.0
-                Behavior on scale { SpringAnimation { spring: Theme.springSnap
+                Behavior on scale { enabled: !Theme.reduceMotion
+                    SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
                 Accessible.role: Accessible.Button
                 Accessible.name: win.moreOpen ? "Close power options" : "Power options"
