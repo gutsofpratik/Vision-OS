@@ -43,6 +43,7 @@ GlassWindow {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
+        Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         Photos.refresh()
         if (Photos.qaState === "info" && Photos.items.length > 0) {

@@ -11,20 +11,28 @@ QtObject {
     property color accent: "#0a84ff" // blue ON, per Pratik Dec 16
     property real glassAlpha: 0.2    // Clear default; Tinted preset is 0.78
     property bool reduceTransparency: false
+    // Settings > Accessibility > Increase contrast (shared store,
+    // via Prefs): solid glass + stronger rims/hairline/muted,
+    // mirroring shell Theme. Clear material otherwise.
+    property bool increaseContrast: false
     property bool reduceMotion: false
     // CLEAR material mirror of shell Theme: neutral white low
     // alpha, colour comes from wallpaper behind, not own tint.
-    readonly property color glass: reduceTransparency
+    readonly property color glass: reduceTransparency || increaseContrast
         ? (dark ? "#232323" : "#f2f2f5")
         : Qt.rgba(1, 1, 1, dark ? 0.06 + glassAlpha * 0.20
                                  : 0.16 + glassAlpha * 0.22)
-    readonly property color glassStrong: reduceTransparency
+    readonly property color glassStrong: reduceTransparency || increaseContrast
         ? (dark ? "#232323" : "#f2f2f5")
         : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.26
                                  : 0.26 + glassAlpha * 0.30)
-    readonly property color hairline: dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.16)
+    readonly property color hairline: increaseContrast
+        ? (dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45))
+        : dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.16)
     readonly property color text: dark ? "white" : "#1c1c20"
-    readonly property color muted: dark ? Qt.rgba(1, 1, 1, 0.65) : Qt.rgba(0, 0, 0, 0.55)
+    readonly property color muted: increaseContrast
+        ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
+        : dark ? Qt.rgba(1, 1, 1, 0.65) : Qt.rgba(0, 0, 0, 0.55)
     readonly property color off: dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.14)
     // Liquid Glass material (Dec 18 overhaul): translucent body, clearer
     // chrome, white-glass capsules, one specular hairline.
@@ -58,10 +66,12 @@ QtObject {
     // Reduce Transparency flattens all of them (opaque panel).
     readonly property color specular: reduceTransparency
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.38) : Qt.rgba(1,1,1,0.85)
+        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.55 : 0.38)
+               : Qt.rgba(1,1,1,increaseContrast ? 0.95 : 0.85)
     readonly property color rimTop: reduceTransparency
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.30) : Qt.rgba(1,1,1,0.55)
+        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.42 : 0.30)
+               : Qt.rgba(1,1,1,increaseContrast ? 0.75 : 0.55)
     readonly property color rimBottom: reduceTransparency
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.32) : Qt.rgba(0,0,0,0.10)

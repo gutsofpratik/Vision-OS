@@ -158,6 +158,7 @@ GlassWindow {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
+        Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         // Screenshot QA of the remove-place confirm surface.
         var args = Qt.application.arguments

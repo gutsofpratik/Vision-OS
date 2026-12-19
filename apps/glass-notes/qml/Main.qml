@@ -23,6 +23,7 @@ GlassWindow {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
+        Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         var st = Notes.initialState()
         if (st === "all") win.folder = "All Notes"

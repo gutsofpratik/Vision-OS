@@ -1,7 +1,7 @@
 pkgbase = glass-apps
 	pkgdesc = Vision OS first-party apps (metapackage)
 	pkgver = 0.1.0
-	pkgrel = 9
+	pkgrel = 10
 	url = https://openhorizonlab.org
 	arch = any
 	options = !strip

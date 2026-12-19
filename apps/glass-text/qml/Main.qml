@@ -45,6 +45,7 @@ GlassWindow {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
+        Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         win.sidebarOpen = Doc.setting("sidebar", "1") === "1"
         win.wrap = Doc.setting("wrap", "1") === "1"

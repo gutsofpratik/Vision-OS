@@ -111,6 +111,8 @@ Item {
             && String(ShellPrefs.sharedGet(
                 "customize/trackpad-swipe-between-pages",
                 "Scroll left or right with two fingers")) !== "Off"
+        ShellPrefs.syncGlassEffect(Theme.glassAlpha,
+            Theme.reduceTransparency, Theme.increaseContrast)
         Theme.tintColour = Theme.tintWithWallpaper
             ? Theme.filtered(
                   ShellPrefs.wallpaperAverageColour(Theme.light))

@@ -5,6 +5,7 @@
 #include <QStandardPaths>
 #include <QFileSystemWatcher>
 #include <QObject>
+#include <QProcess>
 #include <QtQml/qqmlregistration.h>
 #include <QSettings>
 #include <QSaveFile>
@@ -85,6 +86,115 @@ public:
             f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
             f.commit();
         }
+    }
+    // Clear<->Tinted + a11y glass flags must reach the compositor
+    // effect too, not just the QML veil: Settings writes the shared
+    // store, shell mirrors it into kwinrc [Effect-glass] and asks
+    // KWin to reconfigure. Writes only on change (applyShared runs
+    // on every shared-store poke); DarkTint stays off -- Clear
+    // material is neutral, colour is the wallpaper.
+    Q_INVOKABLE void syncGlassEffect(double glassAlpha,
+                                     bool reduceTransparency,
+                                     bool increaseContrast) {
+        const double a = qBound(0.1, glassAlpha, 0.95);
+        // Clear preset (0.2) = scale 1.0 (shipped recipe); clearer
+        // thins the veil, Tinted (0.78) firms it to the cap.
+        const double scale = a <= 0.2 ? 0.6 + 2.0 * a
+                                      : qMin(2.0, 1.0 + (a - 0.2) * 2.4);
+        const QString root = qEnvironmentVariable(
+            "GLASS_SHELL_CONFIG_ROOT");
+        const QString path = (root.isEmpty()
+            ? QStandardPaths::writableLocation(
+                  QStandardPaths::ConfigLocation) : root)
+            + QStringLiteral("/kwinrc");
+        const QMap<QString, QString> want{
+            {QStringLiteral("TintScale"),
+             QString::number(scale, 'f', 3)},
+            {QStringLiteral("ReduceTransparency"),
+             reduceTransparency ? QStringLiteral("true")
+                                : QStringLiteral("false")},
+            {QStringLiteral("IncreaseContrast"),
+             increaseContrast ? QStringLiteral("true")
+                              : QStringLiteral("false")},
+            {QStringLiteral("DarkTint"), QStringLiteral("false")}};
+        QStringList lines;
+        QFile in(path);
+        if (in.open(QIODevice::ReadOnly | QIODevice::Text))
+            lines = QString::fromUtf8(in.readAll())
+                        .split(QLatin1Char('\n'));
+        QString section;
+        QMap<QString, QString> have;
+        for (const QString& raw : lines) {
+            const QString line = raw.trimmed();
+            if (line.startsWith(QLatin1Char('['))
+                && line.endsWith(QLatin1Char(']'))) {
+                section = line.mid(1, line.size() - 2);
+                continue;
+            }
+            if (section != QLatin1String("Effect-glass")) continue;
+            const int eq = line.indexOf(QLatin1Char('='));
+            if (eq > 0)
+                have[line.left(eq).trimmed()] =
+                    line.mid(eq + 1).trimmed();
+        }
+        bool same = true;
+        for (auto it = want.cbegin(); it != want.cend(); ++it)
+            if (have.value(it.key()) != it.value()) same = false;
+        if (same) return;
+        section.clear();
+        QMap<QString, bool> done;
+        for (QString& raw : lines) {
+            const QString line = raw.trimmed();
+            if (line.startsWith(QLatin1Char('['))
+                && line.endsWith(QLatin1Char(']'))) {
+                if (section == QLatin1String("Effect-glass"))
+                    for (auto it = want.cbegin(); it != want.cend();
+                         ++it)
+                        if (!done.value(it.key())) {
+                            raw = it.key() + QLatin1Char('=')
+                                + it.value() + QStringLiteral("\n[")
+                                + line.mid(1, line.size() - 2)
+                                + QLatin1Char(']');
+                            done[it.key()] = true;
+                        }
+                section = line.mid(1, line.size() - 2);
+                continue;
+            }
+            if (section != QLatin1String("Effect-glass")) continue;
+            const int eq = line.indexOf(QLatin1Char('='));
+            if (eq <= 0) continue;
+            const QString key = line.left(eq).trimmed();
+            if (want.contains(key) && !done.value(key)) {
+                raw = key + QLatin1Char('=') + want.value(key);
+                done[key] = true;
+            }
+        }
+        bool sectionSeen = false;
+        for (const QString& raw : lines)
+            if (raw.trimmed() == QLatin1String("[Effect-glass]"))
+                sectionSeen = true;
+        if (!sectionSeen)
+            lines << QStringLiteral("[Effect-glass]");
+        for (auto it = want.cbegin(); it != want.cend(); ++it)
+            if (!done.value(it.key()))
+                lines << it.key() + QLatin1Char('=') + it.value();
+        QDir().mkpath(QFileInfo(path).absolutePath());
+        QSaveFile out(path);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Text)) return;
+        out.write(lines.join(QLatin1Char('\n')).toUtf8());
+        if (!lines.isEmpty() && !lines.last().isEmpty())
+            out.write("\n");
+        if (!out.commit()) return;
+        QProcess proc;
+        proc.setProgram(QStringLiteral("busctl"));
+        proc.setArguments({QStringLiteral("--user"),
+            QStringLiteral("call"), QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/KWin"), QStringLiteral("org.kde.KWin"),
+            QStringLiteral("reconfigure")});
+        proc.setStandardOutputFile(QProcess::nullDevice());
+        proc.setStandardErrorFile(QProcess::nullDevice());
+        qint64 pid = 0;
+        proc.startDetached(&pid);
     }
     // Shared personalisation store (glass-ui.conf). See header comment.
     Q_INVOKABLE QVariant sharedGet(const QString& key,

@@ -1,8 +1,10 @@
 #include "glasspreferences.h"
 #include <QSettings>
 #include <QTimer>
-GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent) {
-    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
+GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
+    m_settings(std::make_unique<QSettings>(QStringLiteral("GlassOS"),
+                                           QStringLiteral("glass-ui"))) {
+    QSettings& s = *m_settings;
     m_dark = s.value("appearance/dark", true).toBool();
     m_accent = s.value("appearance/accent", m_accent).toString();
     m_glassAlpha = s.value("appearance/glassAlpha", m_glassAlpha).toDouble();
@@ -14,9 +16,17 @@ GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent) {
         if (qFuzzyCompare(m_glassAlpha, 0.55)) m_glassAlpha = 0.2;
         s.setValue("appearance/glassAlpha", m_glassAlpha);
         s.setValue("appearance/glassAlphaVersion", 2);
+        s.sync(); // member outlives ctor: persist migration now
     }
     m_reduceTransparency = s.value("a11y/reduceTransparency", false).toBool();
     m_reduceMotion = s.value("a11y/reduceMotion", false).toBool();
+    // Settings writes this toggle to the shared store as a
+    // bool or "true"/"false" string depending on the row kind.
+    const QVariant ic = s.value(
+        "a11y/a11y-display-increase-contrast", false);
+    m_increaseContrast = ic.toBool()
+        || ic.toString() == QLatin1String("true")
+        || ic.toString() == QLatin1String("1");
 }
 GlassPreferences::~GlassPreferences() { if (m_dirtyKeys) writeNow(); }
 // Slider drags (glassAlpha) fire setters per tick; writing QSettings
@@ -39,15 +49,17 @@ void GlassPreferences::writeNow() {
     // rewrite all five on every coalesced flush).
     const quint32 dirty = m_dirtyKeys;
     m_dirtyKeys = 0;
-    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
+    QSettings& s = *m_settings;
     if (dirty & 1) s.setValue("appearance/dark", m_dark);
     if (dirty & 2) s.setValue("appearance/accent", m_accent);
     if (dirty & 4) s.setValue("appearance/glassAlpha", m_glassAlpha);
     if (dirty & 8) s.setValue("a11y/reduceTransparency", m_reduceTransparency);
     if (dirty & 16) s.setValue("a11y/reduceMotion", m_reduceMotion);
+    if (dirty & 32) s.setValue("a11y/a11y-display-increase-contrast", m_increaseContrast);
 }
 void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
 void GlassPreferences::setAccent(const QString& v) { if (m_accent != v) { m_accent = v; save(2); } }
 void GlassPreferences::setGlassAlpha(double v) { if (m_glassAlpha != v) { m_glassAlpha = v; save(4); } }
 void GlassPreferences::setReduceTransparency(bool v) { if (m_reduceTransparency != v) { m_reduceTransparency = v; save(8); } }
 void GlassPreferences::setReduceMotion(bool v) { if (m_reduceMotion != v) { m_reduceMotion = v; save(16); } }
+void GlassPreferences::setIncreaseContrast(bool v) { if (m_increaseContrast != v) { m_increaseContrast = v; save(32); } }

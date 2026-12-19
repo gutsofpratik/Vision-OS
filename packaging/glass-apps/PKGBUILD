@@ -4,7 +4,7 @@
 # 17 eliminated apps removed from depends (source archived, not shipped).
 pkgname=glass-apps
 pkgver=0.1.0
-pkgrel=9
+pkgrel=10
 pkgdesc="Vision OS first-party apps (metapackage)"
 arch=('any')
 url="https://openhorizonlab.org"

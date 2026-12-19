@@ -164,6 +164,7 @@ GlassWindow {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
+        Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         win.setCategory("Length"); win.doConvert(false)
         // Screenshot QA hooks: --mode= --theme=dark|light --menu --tape

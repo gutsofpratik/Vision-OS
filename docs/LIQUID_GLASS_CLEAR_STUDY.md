@@ -61,3 +61,12 @@ Clear<->Tinted slider (fixed alphas left Clear cards on Tinted
 panels) and flatten under Reduce Transparency; shell glassStrong
 honours Increase Contrast like glass/chrome. Clear (0.2) values
 unchanged. VM verdict owed.
+Batch Dec 19 (next): Clear<->Tinted slider + Reduce Transparency /
+Increase Contrast now reach the compositor, not just the QML veil.
+Shell mirrors shared prefs into kwinrc [Effect-glass] (TintScale
+from glassAlpha: Clear 0.2 = 1.0 shipped recipe, Tinted firms to
+cap; DarkTint pinned off; RT/IC bools) and asks KWin to
+reconfigure, write-on-change only. Glass-ui gains Increase
+Contrast (solid glass, stronger rims/hairline/muted, mirroring
+shell) fed from the same shared-store key via Prefs into every
+app. VM verdict owed (slider drag -> Dock/CC tint live).
