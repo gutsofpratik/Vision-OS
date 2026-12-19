@@ -16,10 +16,15 @@ import GlassShell
 // Opened from the menu-bar accessibility icon or Search actions.
 // Switch control (Settings > Accessibility, shared a11y/*): while
 // the row is on and this panel is open, focus scans the visible
-// controls one at a time; Space/Return presses the highlighted
-// control (ToggleTile/PillButton already handle those keys). The
-// scan is this panel's, stated in the Settings row -- it does not
-// claim system-wide switch access.
+// controls one at a time -- tiles, the Listen pill, the
+// type-to-speak field and its Speak pill, Settings -- and
+// Space/Return presses the highlighted control (ToggleTile/
+// PillButton already handle those keys). Landing on the field
+// holds the scan so typing is not stolen mid-sentence; Enter
+// speaks and resumes the scan at the Speak pill, and leaving the
+// field any other way resumes it too. The scan is this panel's,
+// stated in the Settings row -- it does not claim system-wide
+// switch access.
 // Voice control (Settings > Accessibility + its Shortcut
 // check, shared a11y/*): the tile writes the same key the
 // Settings row writes; while on, Listen records one command
@@ -45,6 +50,9 @@ Window {
     property bool typeToSpeak: false
     property bool switchControl: false
     property int scanIndex: -1
+    // Scan held on the type-to-speak field (see header): the
+    // timer pauses until Enter speaks or focus leaves the field.
+    property bool scanHold: false
     property bool screenReaderOn: false
     property bool zoomOn: false
     property bool colourFiltersOn: false
@@ -74,6 +82,7 @@ Window {
             "accessibility-voice-control", false)
         win.typeToSpeak = win.pref("accessibility-type-to-speak",
                                    false)
+        if (!win.typeToSpeak) win.scanHold = false
         win.switchControl = win.pref(
             "accessibility-switch-control", false)
         win.screenReaderOn = System.screenReaderEnabled()
@@ -89,25 +98,43 @@ Window {
         if (win.typeToSpeak) field.forceActiveFocus()
     }
     // Switch-control scan targets, in panel order; only visible
-    // controls take part.
+    // controls take part. The Listen pill and the type-to-speak
+    // row hide via their parent Row/Column, so their own
+    // `visible` stays true -- gate them on the same conditions
+    // that show the parents, never on the child's flag.
     function scanTargets() {
-        var all = [screenReaderTile, zoomTile, colourTile,
-                   reduceMotionTile, voiceTile, settingsButton]
+        var tiles = [screenReaderTile, zoomTile, colourTile,
+                     reduceMotionTile, voiceTile]
         var out = []
-        for (var i = 0; i < all.length; ++i)
-            if (all[i].visible) out.push(all[i])
+        for (var i = 0; i < tiles.length; ++i)
+            if (tiles[i].visible) out.push(tiles[i])
+        if (win.showVoiceControl && win.voiceControlOn)
+            out.push(listenPill)
+        if (win.typeToSpeak) {
+            out.push(field)
+            out.push(speakPill)
+        }
+        out.push(settingsButton)
         return out
     }
     function scanStep() {
         var targets = win.scanTargets()
         if (targets.length === 0) return
         win.scanIndex = (win.scanIndex + 1) % targets.length
-        targets[win.scanIndex].forceActiveFocus()
+        var target = targets[win.scanIndex]
+        // Hold on the field: typing must not lose focus to the
+        // next tick. Enter (field.onAccepted) or focus leaving
+        // the field clears the hold.
+        win.scanHold = target === field
+        target.forceActiveFocus()
     }
     Timer { id: scanTimer; interval: 1600; repeat: true
             running: win.open && win.switchControl
+                     && !win.scanHold
             onTriggered: win.scanStep() }
-    onSwitchControlChanged: if (!switchControl) scanIndex = -1
+    onSwitchControlChanged: if (!switchControl) {
+        scanIndex = -1; scanHold = false }
+    onOpenChanged: if (!open) scanHold = false
     function speak() {
         if (field.text.trim() === "") return
         win.status = System.speakTyped(field.text) ? ""
@@ -233,7 +260,22 @@ Window {
                     TextFieldLike { id: field; showIcon: false
                         width: parent.width - speakPill.width - 8
                         height: 40; placeholder: "Type, then Enter"
-                        onAccepted: win.speak() }
+                        accessibleName: "Type to speak"
+                        onAccepted: {
+                            win.speak()
+                            // Enter ends the scan hold (even on
+                            // empty text, so the field is never a
+                            // scan trap) and moves on to Speak.
+                            if (win.scanHold) {
+                                win.scanHold = false
+                                win.scanStep() } }
+                        // Leaving the field any other way (Tab,
+                        // click) also ends the hold; the accepted
+                        // path clears it first, so this is a
+                        // no-op there.
+                        onFieldFocusedChanged:
+                            if (!fieldFocused && win.scanHold)
+                                win.scanHold = false }
                     PillButton { id: speakPill; label: "Speak"
                                  primary: true
                                  anchors.verticalCenter:
