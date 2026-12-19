@@ -1,7 +1,7 @@
 pkgbase = glass-settings
 	pkgdesc = Vision OS Settings: System-Settings-like panes with search-to-row
 	pkgver = 0.1.0
-	pkgrel = 15
+	pkgrel = 16
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -54,6 +54,8 @@ pkgbase = glass-settings
 	depends = cryptsetup
 	depends = efibootmgr
 	depends = procps-ng
+	depends = util-linux
+	depends = dbus
 	optdepends = whisper-cpp: dictation/live captions (whisper-cli)
 	optdepends = eviacam: head-pointer camera tracking
 	optdepends = ufw: alternative firewall backend

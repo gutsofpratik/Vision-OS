@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-settings && makepkg -f
 pkgname=glass-settings
 pkgver=0.1.0
-pkgrel=15
+pkgrel=16
 pkgdesc="Vision OS Settings: System-Settings-like panes with search-to-row"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -25,7 +25,8 @@ depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'kscreen' 'libpulse'
          'baloo' 'iproute2' 'openssh' 'pipewire' 'pipewire-pulse' 'espeak-ng'
          'vdirsyncer' 'wtype' 'libsecret' 'udisks2' 'firewalld'
          'curl' 'python' 'avahi' 'libnotify' 'geoclue' 'samba'
-         'nftables' 'cryptsetup' 'efibootmgr' 'procps-ng')
+         'nftables' 'cryptsetup' 'efibootmgr' 'procps-ng'
+         'util-linux' 'dbus')
 optdepends=('whisper-cpp: dictation/live captions (whisper-cli)'
             'eviacam: head-pointer camera tracking'
             'ufw: alternative firewall backend'
