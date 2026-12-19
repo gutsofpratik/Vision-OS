@@ -233,3 +233,28 @@ group-by-tags/date-added, group headers in Icons/Gallery, ACLs;
 tag discovery is on-demand only (no background watcher), and
 volumes mounted outside /media, /mnt and /run/media are not
 walked.
+
+Group by Tags (Dec 19, 2026, app-depth chunk B): Sort menu >
+Group by Tags closes the "group-by-tags" gap. An item appears
+once, under its earliest tag in Finder order — preset colours
+Red → Orange → Yellow → Green → Blue → Purple → Grey (canonical
+spelling, so "red" and "Red" share a group), then custom tags
+A–Z, then "No Tags" — whatever order the tags are stored in the
+xattr. Labels come from the real `user.glass.tags` xattr, cached
+per path for the listing (never one read per sort comparison or
+header paint; cleared on reload, tag edit and tag scan). Editing
+tags while grouped reorders the rows in place instead of
+reloading: the pane captures its selected paths and remaps them
+(`rowForPath`), so the selection and inspector stay on the same
+files mid-edit; the other pane and Recents follow the same rule,
+and a finished tag scan re-orders grouped panes for externally
+tagged items. Harnesses: `tests/run-grouping-test.sh` (63 checks)
+and `tests/run-grouping-model-test.sh` (30 checks, real xattrs,
+tag-edit reorder + signals). Verified: full app build against
+`build/prefix` glass-ui, qmllint on touched QML (same 7
+pre-existing warnings, none on the new lines), offscreen smoke
+5 s clean. Still missing: sharing, spring-loaded folders,
+group-by-date-added, group headers in Icons/Gallery, ACLs; a
+multi-tag item groups under one tag only (it is not duplicated
+into every tag's group), and a custom tag literally named
+"No Tags" merges with the untagged group.
