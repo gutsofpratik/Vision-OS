@@ -47,6 +47,19 @@ Window {
     property bool autoHide: false
     property bool indicators: true
     property bool animateOpening: true
+    // Minimise windows into application icon: clicking the
+    // front app's icon minimises its window into the icon
+    // (System.minimiseFocusedWindow); clicking again launches/
+    // raises it as usual.
+    property bool minimiseIntoIcon: false
+    // Trackpad > Force click and haptic feedback + Click
+    // pressure: press-and-hold (force click) a Dock icon to
+    // open its menu; the pressure slider sets how long the
+    // press must be held (firmer = shorter). No haptic motor
+    // is claimed -- the Settings row says so.
+    property bool forceClick: true
+    property real clickPressure: 0.5
+    property bool forceClicked: false
     // Position on screen: "bottom" | "left" | "right" (picker
     // values). Unknown values fall back to bottom, never a
     // half-anchored plate.
@@ -95,6 +108,15 @@ Window {
         win.hoverTextOn = win.asBool(ShellPrefs.sharedGet(
             "a11y/accessibility-hover-text", ""), false)
         if (!win.hoverTextOn) win.hoverLarge = false
+        win.minimiseIntoIcon = win.asBool(ShellPrefs.sharedGet(
+            "customize/desktop-dock-minimise-windows-into-"
+            + "application-icon", ""), false)
+        win.forceClick = win.asBool(ShellPrefs.sharedGet(
+            "customize/trackpad-force-click-and-haptic-feedback",
+            ""), true)
+        win.clickPressure = Math.min(1, Math.max(0, Number(
+            ShellPrefs.sharedGet(
+                "customize/trackpad-click-pressure", 0.5))))
         // Recent-apps membership is read in Apps.dock(); re-read it
         // when the shared store changes (toggle flips live).
         Apps.refreshRunning()
@@ -147,6 +169,10 @@ Window {
     function activateEntry(name, exec, running) {
         win.closeContext()
         if (!exec) return
+        if (win.minimiseIntoIcon && running === true
+                && FocusedApp.appName === name
+                && System.minimiseFocusedWindow())
+            return // minimised into its icon; next click raises
         if (running !== true && win.animateOpening) {
             win.launchingName = name; launchTimer.restart() }
         Apps.launchExec(exec)
@@ -552,6 +578,23 @@ Window {
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            pressAndHoldInterval: win.forceClick
+                                ? Math.round(950 - 650
+                                             * win.clickPressure)
+                                : 800
+                            onPressAndHold: mouse => {
+                                if (!win.forceClick
+                                        || mouse.button
+                                           !== Qt.LeftButton)
+                                    return
+                                win.forceClicked = true
+                                win.openContext(cell.modelData.name,
+                                    cell.modelData.exec || "",
+                                    cell.modelData.running === true,
+                                    win.cellCentre(cell.index)
+                                    + (win.vertical ? plate.y
+                                                    : plate.x),
+                                    "app") }
                             onPositionChanged: mouse => {
                                 win.hoverLarge = win.hoverTextOn
                                     && (mouse.modifiers
@@ -581,6 +624,12 @@ Window {
                                               cell.modelData.name) === 0)
                                           win.hoverLabel = "" }
                             onClicked: mouse => {
+                                if (win.forceClicked) {
+                                    // The press-and-hold already
+                                    // opened the menu; the release
+                                    // click must not also launch.
+                                    win.forceClicked = false
+                                    return }
                                 if (mouse.button === Qt.RightButton)
                                     win.openContext(cell.modelData.name,
                                         cell.modelData.exec || "",
