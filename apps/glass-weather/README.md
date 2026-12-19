@@ -105,3 +105,18 @@ survive renames and re-locates. Pure logic in
 src/placeorder.* — harness now 47 checks. Build + offscreen
 smoke verified; qmllint shows 5 pre-existing Theme.lineHeightBody5
 warnings against the shared prefix (not from this change).
+
+Keyboard/a11y (Dec 19, 2026): sidebar place cards were mouse-only
+(Accessible name, no press/Tab; remove/reorder hover-only with no
+press action), as were search suggestions and the Current Location
+row. Cards now Tab with a focus ring, Space/Return/keypad-Enter
+select, Up/Down select and focus the neighbour, Delete opens the
+remove confirm, F2 renames; hover buttons appear on card focus too,
+and remove/move (with Already first/last at the ends), search rows
+and the location row all take Accessible press through the same
+handlers as click. Adding a search result now clears the sidebar
+field as well as the hidden toolbar field. Verified: placeorder
+harness 47 checks, full build clean, qmllint only the pre-existing
+unqualified-Weather/lineHeightBody5 classes, 5 s offscreen smoke
+(only the pre-existing lineHeightBody5 undefined warnings). Live
+keyboard traversal in a real session still owed.
