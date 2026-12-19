@@ -17,7 +17,9 @@ GenericDataLocation because its own AppDataLocation would differ):
 - `settings.json` — app settings: `alarmSound` (bundled tone name or
   `"none"`), `alarmSoundFile` (custom file, wins over the bundled
   name), `alarmVolume` 0–100 (default 80), `wakeFromSuspend` (default
-  true). Clock's Alarms pane edits these; unknown fields are preserved
+  true), and `timer` — the persisted countdown `{running, finished,
+  totalSeconds, remainingMs, endAtMs, label}` plus `timerSound`.
+  Clock's Alarms/Timer panes edit these; unknown fields are preserved
   by both writers.
 - `snooze.json` — `{alarmId, label, fireAt}`; written by the app's Snooze
   button and by the daemon's notification Snooze action (9 minutes).
@@ -73,6 +75,16 @@ Overrides for tests/debugging: `GLASS_CLOCK_DATA_DIR`,
   "none"` or volume 0 is intentional silence. No file or no player =
   logged no-op, never faked. (Clock's timer-sound *name* setting is a
   different setting and is not used here.)
+- **Countdown timer**: a running persisted timer rings here at its
+  `endAtMs` even while Clock is closed — Dismiss-only notification
+  (no snooze) plus the `timerSound` tone for up to 60 s at
+  `alarmVolume`. Same missed rules as alarms (≤ missed window late
+  rings, older is logged and left for Clock to report on relaunch,
+  first run baselines >2 min), once only via the fired ledger
+  (`timer@<endAtMs>`), and a running timer arms the RTC wake like
+  an alarm. While the daemon runs, Clock's in-app ring stays
+  silent so the timer never rings twice; the Timer pane copy
+  states which behaviour is live.
 - **RTC wake-from-suspend**: for the next alarm/snooze the daemon
   programs a wake 60 s early, trying in order: (1) direct write of
   `/sys/class/rtc/rtc0/wakealarm` (clear-then-set, readback-verified;
@@ -142,8 +154,7 @@ Still needed from packaging/ISO work:
   a fake wakealarm file + fake helpers (logic test scenario 5/6).
 - Sound needs a player binary; with none installed the notification
   still fires and the no-op is logged.
-- Timer/stopwatch are still Clock-app-only (labelled in the UI); the
-  daemon handles alarms + snooze only.
+- Stopwatch is still Clock-app-only (labelled in the UI).
 - If Clock and the daemon write `alarms.json`/`alarmd-state.json` in
   the same instant, the last atomic replace wins (both preserve
   unknown fields/tombstones; the window is tiny and the watcher
@@ -166,4 +177,5 @@ fires late, missed-old recorded + missed notification without ringing,
 no-session-bus honest log, RTC wake programmed at the exact epoch via
 fake wakealarm/systemd-run, selected tone at set volume repeating until
 Dismiss, foreign-wakealarm no-stomp, wake-off clearing, and missed
-clear-tombstone surviving restart.
+clear-tombstone surviving restart, background timer fire +
+no-refire on restart + stale/paused timers not ringing (scenario 8).
