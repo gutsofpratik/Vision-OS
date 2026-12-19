@@ -19,6 +19,10 @@
 #ifdef GLASS_HAVE_QTKEYCHAIN
 #include <qt6keychain/keychain.h>
 #endif
+#ifdef GLASS_HAVE_QTDBUS
+#include <QDBusConnection>
+#include <QDBusMessage>
+#endif
 namespace {
 QString dataFile(const QString& name) {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -93,6 +97,12 @@ QVariantMap normalize(QVariantMap m) {
             m[QLatin1String(key)] = QStringList();
     for (const char* key : {"dirty", "conflict", "forcePush"})
         if (!m.contains(QLatin1String(key))) m[QLatin1String(key)] = false;
+    // Alert offset (minutes before start, -1 = none). Older files
+    // have no field; out-of-range values are dropped to "none"
+    // rather than firing at a nonsense time.
+    const int alert = m.value(QStringLiteral("alertMinutes"), -1).toInt();
+    m[QStringLiteral("alertMinutes")] =
+        (alert >= -1 && alert <= 40320) ? alert : -1;
     for (const char* key : {"sequence", "percentComplete", "priority"})
         if (!m.contains(QLatin1String(key))) m[QLatin1String(key)] = 0;
     m[QStringLiteral("allDay")] = time.isEmpty();
@@ -981,15 +991,62 @@ bool CalendarBackend::validateRecurrenceFields(const QString& rrule,
     fields[QStringLiteral("exdates")] = cleanExdates;
     return true;
 }
+QString CalendarBackend::alertLabel(int alertMinutes) const {
+    if (alertMinutes == -1) return QStringLiteral("None");
+    if (alertMinutes == 0) return QStringLiteral("At time of event");
+    if (alertMinutes < 0 || alertMinutes > 40320) return QString();
+    if (alertMinutes == 60) return QStringLiteral("1 hour before");
+    if (alertMinutes == 1440) return QStringLiteral("1 day before");
+    if (alertMinutes % 1440 == 0)
+        return QStringLiteral("%1 days before").arg(alertMinutes / 1440);
+    if (alertMinutes % 60 == 0)
+        return QStringLiteral("%1 hours before").arg(alertMinutes / 60);
+    return QStringLiteral("%1 minutes before").arg(alertMinutes);
+}
+bool CalendarBackend::alertDaemonRunning() const {
+#ifdef GLASS_HAVE_QTDBUS
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) return false;
+    // ListNames, deliberately not isServiceRegistered: checking
+    // must never D-Bus-activate the daemon (same rule as Clock).
+    const QDBusMessage reply = bus.call(
+        QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("/org/freedesktop/DBus"),
+            QStringLiteral("org.freedesktop.DBus"),
+            QStringLiteral("ListNames")),
+        QDBus::Block, 300);
+    if (reply.type() != QDBusMessage::ReplyMessage
+        || reply.arguments().isEmpty())
+        return false;
+    return reply.arguments().first().toStringList()
+        .contains(QStringLiteral("org.glassos.CalendarDaemon"));
+#else
+    return false;
+#endif
+}
+namespace {
+bool validAlertMinutes(int alertMinutes) {
+    return alertMinutes >= -1 && alertMinutes <= 40320;
+}
+} // namespace
 QString CalendarBackend::addEventEx(const QString& title, const QString& date,
                                     const QString& time, const QString& endTime,
                                     const QString& location, const QString& notes,
                                     const QString& color, const QString& rrule,
                                     const QStringList& exdates,
-                                    const QString& endDate) {
+                                    const QString& endDate,
+                                    int alertMinutes) {
     QVariantMap m;
     if (!validate(title, date, time, endTime, endDate, m)) return QString();
     if (!validateRecurrenceFields(rrule, date, exdates, m)) return QString();
+    if (!validAlertMinutes(alertMinutes)) {
+        m_error = QStringLiteral(
+            "Alert must be none, or between at the event and 4 weeks before.");
+        emit changed();
+        return QString();
+    }
+    m[QStringLiteral("alertMinutes")] = alertMinutes;
     const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
     m[QStringLiteral("id")] = newId();
     m[QStringLiteral("location")] = location.trimmed();
@@ -1031,10 +1088,17 @@ bool CalendarBackend::updateEventEx(const QString& id, const QString& title,
                                     const QStringList& exdates,
                                     const QString& scope,
                                     const QString& occurrenceDate,
-                                    const QString& endDate) {
+                                    const QString& endDate,
+                                    int alertMinutes) {
     QVariantMap fields;
     if (!validate(title, date, time, endTime, endDate, fields)) return false;
     if (!validateRecurrenceFields(rrule, date, exdates, fields)) return false;
+    if (!validAlertMinutes(alertMinutes)) {
+        m_error = QStringLiteral(
+            "Alert must be none, or between at the event and 4 weeks before.");
+        emit changed();
+        return false;
+    }
     const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
     auto applyFields = [&](QVariantMap& m, bool withRecurrence) {
         for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
@@ -1048,6 +1112,9 @@ bool CalendarBackend::updateEventEx(const QString& id, const QString& title,
         m[QStringLiteral("notes")] = notes.trimmed();
         m[QStringLiteral("color")] =
             colors().contains(color) ? color : QStringLiteral("blue");
+        // Applies at every scope: series, single-occurrence
+        // override, and the split-off following series alike.
+        m[QStringLiteral("alertMinutes")] = alertMinutes;
         m[QStringLiteral("updated")] = now;
         markDirty(m);
     };
@@ -1205,15 +1272,18 @@ bool CalendarBackend::updateEvent(const QString& id, const QString& title,
                                   const QString& date, const QString& time,
                                   const QString& endTime, const QString& location,
                                   const QString& notes, const QString& color) {
-    // Preserve any existing recurrence and multi-day span: the
-    // legacy signature has neither to give, so it must not
+    // Preserve any existing recurrence, multi-day span and alert:
+    // the legacy signature has none of them to give, so it must not
     // silently strip them. A moved start keeps the same span.
     QString rrule; QStringList exdates; QString endDate;
+    int alertMinutes = -1;
     for (const QVariant& v : m_events) {
         const QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
             rrule = m.value(QStringLiteral("rrule")).toString();
             exdates = m.value(QStringLiteral("exdates")).toStringList();
+            alertMinutes =
+                m.value(QStringLiteral("alertMinutes"), -1).toInt();
             const int span = spanExtraDays(m);
             const QDate newStart = QDate::fromString(date, Qt::ISODate);
             if (span > 0 && newStart.isValid())
@@ -1223,7 +1293,7 @@ bool CalendarBackend::updateEvent(const QString& id, const QString& title,
     }
     return updateEventEx(id, title, date, time, endTime, location, notes,
                          color, rrule, exdates, QStringLiteral("series"),
-                         QString(), endDate);
+                         QString(), endDate, alertMinutes);
 }
 void CalendarBackend::removeEventEx(const QString& id, const QString& scope,
                                     const QString& occurrenceDate) {
@@ -1381,6 +1451,70 @@ QString nearestColorKey(const QString& hex, int fallbackIndex) {
     }
     return palette[qAbs(fallbackIndex) % palette.size()].first;
 }
+// One modelled VALARM: ACTION:DISPLAY with a relative TRIGGER at
+// or before the start (-PT15M, -P1D, PT0S), whole minutes, no
+// REPEAT. Returns minutes-before-start, or -1 when the block is
+// not modelled (audio/email action, absolute or end-related
+// trigger, sub-minute offset, repeats) — those ride through
+// verbatim in rawSubcomponents instead of being approximated.
+int parseValarmMinutes(const QString& block) {
+    QString action, trigger, related;
+    bool repeat = false;
+    for (const QString& line : block.split(QStringLiteral("\r\n"))) {
+        const int colon = line.indexOf(QLatin1Char(':'));
+        if (colon <= 0) continue;
+        const QStringList head = line.left(colon).split(QLatin1Char(';'));
+        const QString name = head.first().trimmed().toUpper();
+        const QString value = line.mid(colon + 1).trimmed();
+        if (name == QStringLiteral("ACTION")) action = value.toUpper();
+        else if (name == QStringLiteral("REPEAT")) repeat = true;
+        else if (name == QStringLiteral("TRIGGER")) {
+            trigger = value.toUpper();
+            for (int i = 1; i < head.size(); ++i) {
+                const int eq = head[i].indexOf(QLatin1Char('='));
+                if (eq > 0 && head[i].left(eq).trimmed().toUpper()
+                                  == QStringLiteral("RELATED"))
+                    related = head[i].mid(eq + 1).trimmed().toUpper();
+            }
+        }
+    }
+    if (action != QStringLiteral("DISPLAY") || repeat
+        || (!related.isEmpty() && related != QStringLiteral("START")))
+        return -1;
+    static const QRegularExpression dur(
+        QStringLiteral("^(-)?P(?:(\\d+)W)?(?:(\\d+)D)?"
+                       "(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?$"));
+    const auto match = dur.match(trigger);
+    if (!match.hasMatch()) return -1;
+    const qint64 seconds = match.captured(2).toLongLong() * 7 * 86400
+        + match.captured(3).toLongLong() * 86400
+        + match.captured(4).toLongLong() * 3600
+        + match.captured(5).toLongLong() * 60
+        + match.captured(6).toLongLong();
+    // A positive trigger fires after the start: not an alert offset
+    // this app models. Sub-minute and >4-week offsets likewise.
+    if (seconds % 60 != 0) return -1;
+    if (match.captured(1).isEmpty() && seconds != 0) return -1;
+    const qint64 minutes = seconds / 60;
+    return minutes <= 40320 ? int(minutes) : -1;
+}
+QString valarmBlock(int alertMinutes, const QString& title) {
+    QString trigger;
+    if (alertMinutes == 0) trigger = QStringLiteral("PT0S");
+    else if (alertMinutes % 1440 == 0)
+        trigger = QStringLiteral("-P%1D").arg(alertMinutes / 1440);
+    else if (alertMinutes % 60 == 0)
+        trigger = QStringLiteral("-PT%1H").arg(alertMinutes / 60);
+    else
+        trigger = QStringLiteral("-PT%1M").arg(alertMinutes);
+    return QStringList{QStringLiteral("BEGIN:VALARM"),
+                       QStringLiteral("ACTION:DISPLAY"),
+                       QStringLiteral("TRIGGER:") + trigger,
+                       QStringLiteral("DESCRIPTION:")
+                           + ICal::escapeText(title),
+                       QStringLiteral("END:VALARM")}
+        .join(QStringLiteral("\r\n"));
+}
 const QSet<QString>& managedProps() {
     static const QSet<QString> managed{
         QStringLiteral("UID"), QStringLiteral("DTSTAMP"),
@@ -1526,7 +1660,21 @@ QVariantMap componentToMap(const ICal::Component& comp,
         extra << line + QLatin1Char(':') + p.value;
     }
     m[QStringLiteral("extraProps")] = extra;
-    m[QStringLiteral("rawSubcomponents")] = comp.rawSubcomponents;
+    // The first modelled VALARM becomes alertMinutes (and leaves
+    // the raw list, so re-serializing regenerates exactly one);
+    // every other subcomponent rides through verbatim.
+    int alertMinutes = -1;
+    QStringList raw;
+    for (const QString& block : comp.rawSubcomponents) {
+        if (alertMinutes < 0
+            && block.startsWith(QStringLiteral("BEGIN:VALARM"))) {
+            const int parsed = parseValarmMinutes(block);
+            if (parsed >= 0) { alertMinutes = parsed; continue; }
+        }
+        raw << block;
+    }
+    m[QStringLiteral("alertMinutes")] = alertMinutes;
+    m[QStringLiteral("rawSubcomponents")] = raw;
     return m;
 }
 
@@ -1660,6 +1808,11 @@ ICal::Component mapToComponent(const QVariantMap& m) {
     }
     comp.rawSubcomponents =
         m.value(QStringLiteral("rawSubcomponents")).toStringList();
+    const int alertMinutes =
+        m.value(QStringLiteral("alertMinutes"), -1).toInt();
+    if (alertMinutes >= 0 && alertMinutes <= 40320)
+        comp.rawSubcomponents << valarmBlock(
+            alertMinutes, m.value(QStringLiteral("title")).toString());
     return comp;
 }
 } // namespace
