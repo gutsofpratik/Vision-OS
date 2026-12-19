@@ -249,3 +249,22 @@ identity marker back from its replacement; rect values
 quantise to half px in ShellPrefs so spring-epsilon jitter
 does not churn the effect mtime cache after settle.
 VM/video verdict owed.
+Batch Dec 19 (next): centre/transparent fast paths, small-pill
+rim clamp, hue-safe specular. The composite shader paid the
+24-pill SDF loop for every transparent pixel of panel-less
+overlays (host now publishes pill union bounds; outside them
+the mask is 0 and the shader exits), the SDF gradient (4 extra
+evals) deep in the neutral centre, and three dispersion
+fetches sampling one texel where strength is 0 -- all gated
+now, with a bbox lower-bound skip inside the pill loop (box
+SDF <= rounded SDF, numeric-proven). Rim travel clamps to the
+effective bezel: a 16px pill displaced 8px past its own centre
+and inverted the bend. Specular screen-blends instead of
+adding white, which clipped the vivid channel and shifted hue
+along the rim. Dither is off for a solid tint (Reduce
+Transparency stays a clean solid) and scales with opacity so
+fades do not sparkle. Host: rect cache refreshed once per
+render (was two stats), marker kind parsed once per file
+change (was a toStdString alloc per surface per frame), quad
+uploaded once per composite instead of per scissor rect.
+VM/video verdict owed.

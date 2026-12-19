@@ -126,6 +126,35 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     return p;
 }
 
+// Effective bezel / rim travel for a shape whose smaller
+// half-dimension is minHalfPx (winning pill or whole surface).
+// The shader mirrors these clamps; they live here so the rule
+// is logic-tested, not just GLSL. Rim travel must clamp to the
+// EFFECTIVE bezel: clamping only to the preset bezel let a
+// 16px-tall pill (effective bezel 6) displace 8px, past its
+// own centre, inverting the bend mid-pill.
+inline float bezelEffPx(float bezelPx, float minHalfPx)
+{
+    return std::min(bezelPx, std::max(minHalfPx * 0.75f, 1.0f));
+}
+
+inline float rimShiftEffPx(float rimShiftPx, float bezelPx,
+                           float minHalfPx)
+{
+    return std::min(rimShiftPx, bezelEffPx(bezelPx, minHalfPx));
+}
+
+// Dither exists to break up the tint gradient; a solid tint
+// (Reduce Transparency) has no gradient and must stay a clean
+// solid, and a fading surface's dither sparkles against the
+// wallpaper at full amplitude -- scale it with opacity.
+inline float ditherFor(bool solidTint, float opacity)
+{
+    if (solidTint || !std::isfinite(opacity))
+        return 0.0f;
+    return std::clamp(opacity, 0.0f, 1.0f);
+}
+
 // Tier A frost for ONE frame (displaced-surface budget spent, or
 // capture over the pixel cap): lens/specular/dispersion off, but
 // blur stays at the preset -- raising it to 12px (the old budget

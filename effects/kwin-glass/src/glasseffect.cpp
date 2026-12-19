@@ -418,8 +418,9 @@ bool GlassEffect::isGlassWindow(KWin::EffectWindow *window) const
 
 SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
 {
-    for (const QString &id :
-         {window->windowClass(), window->windowRole(), window->tag()}) {
+    const QString ids[3] = {window->windowClass(), window->windowRole(),
+                            window->tag()};
+    for (const QString &id : ids) {
         // Per-frame path: the shared "glass-shell" class is the
         // common case and never matches a role -- skip its
         // toStdString allocation (x3 ids x every glass surface).
@@ -528,12 +529,14 @@ namespace {
 // whitelist parse itself is pure (glassparams) and logic-tested.
 template <typename Parse>
 SurfaceKind markerKind(const QString &path, QString &cached,
+                       SurfaceKind &cachedKind,
                        QDateTime &cachedMtime, qint64 &cachedSize,
                        Parse parse)
 {
     const QFileInfo info(path);
     if (!info.exists()) {
         cached.clear();
+        cachedKind = SurfaceKind::GenericWindow;
         cachedMtime = QDateTime();
         cachedSize = -1;
         return SurfaceKind::GenericWindow;
@@ -548,8 +551,12 @@ SurfaceKind markerKind(const QString &path, QString &cached,
         QFile f(path);
         cached = f.open(QIODevice::ReadOnly | QIODevice::Text)
             ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+        // Parse once per file change: kindForWindow runs per
+        // surface per frame and used to toStdString() the cached
+        // marker (a heap alloc) on every call.
+        cachedKind = parse(cached.toStdString());
     }
-    return parse(cached.toStdString());
+    return cachedKind;
 }
 } // namespace
 
@@ -557,7 +564,7 @@ SurfaceKind GlassEffect::activeOverlayKind() const
 {
     return markerKind(glassConfigDir()
                           + QStringLiteral("/glass-active-overlay.txt"),
-                      m_activeOverlay, m_activeOverlayMtime,
+                      m_activeOverlay, m_activeOverlayKind, m_activeOverlayMtime,
                       m_activeOverlaySize, overlayKindForMarker);
 }
 
@@ -565,7 +572,7 @@ SurfaceKind GlassEffect::activeCentreKind() const
 {
     return markerKind(glassConfigDir()
                           + QStringLiteral("/glass-active-centre.txt"),
-                      m_activeCentre, m_activeCentreMtime,
+                      m_activeCentre, m_activeCentreKind, m_activeCentreMtime,
                       m_activeCentreSize, centreKindForMarker);
 }
 
@@ -1022,8 +1029,12 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     }
 
     const KWin::RectF geo = window->frameGeometry();
+    // Refresh once: the composite below used to call this again,
+    // a second QFileInfo stat per surface per frame for a cache
+    // that cannot change mid-render.
+    const RectCache &pillCache = refreshPillRects(kind, geo.size());
     if (rectDefinedKind(kind)) {
-        if (refreshPillRects(kind, geo.size()).rects.empty()) {
+        if (pillCache.rects.empty()) {
             // No valid rects (not yet published, just closed, or a
             // foreign set rejected by the fit check): whole-surface
             // glass here is a ghost slab over transparent areas.
@@ -1236,12 +1247,14 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                ? params.dispersionPx * float(scale)
                                : 0.0f); // no fringing on Tier A / solid
         // (deviceScale above scales the shader's fixed band widths)
-        shader->setUniform("ditherAmount", 1.0f);
+        // Solid tint stays a clean solid; fading scales dither
+        // down so it does not sparkle (glassparams ditherFor).
+        shader->setUniform("ditherAmount",
+                           ditherFor(solidTint, opacity));
         shader->setUniform("opacity", std::clamp(opacity, 0.0f, 1.0f));
         shader->setUniform("flipBackdropY", m_flipBackdropY ? 1.0f : 0.0f);
         shader->setUniform("debugSolid", m_debugSolid ? 1.0f : 0.0f);
-        const RectCache &rectCache =
-            refreshPillRects(kind, geo.size());
+        const RectCache &rectCache = pillCache;
         // Rects define the glass MASK even when displacement is off
         // (Tier A budget/low-power/capture cap, Reduce
         // Transparency): gating the count on displaced painted a
@@ -1273,8 +1286,10 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
             "pillRadii[18]", "pillRadii[19]", "pillRadii[20]",
             "pillRadii[21]", "pillRadii[22]", "pillRadii[23]",
         };
+        QRectF pillBounds;
         for (int i = 0; i < pillCount; ++i) {
             const QRectF &r = rectCache.rects[i];
+            pillBounds = pillBounds.isNull() ? r : pillBounds.united(r);
             // window-local logical -> capture device px
             shader->setUniform(
                 pillRectNames[i],
@@ -1287,6 +1302,16 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
             shader->setUniform(pillRadiusNames[i],
                                rectCache.radii[i] * float(scale));
         }
+        // Union bounds let the shader exit before the 24-pill
+        // SDF loop on the transparent area between pills.
+        shader->setUniform(
+            "pillBoundsPx",
+            QVector4D(float((windowDevice.x() - captureDevice.x())
+                            + pillBounds.x() * scale),
+                      float((windowDevice.y() - captureDevice.y())
+                            + pillBounds.y() * scale),
+                      float(pillBounds.width() * scale),
+                      float(pillBounds.height() * scale)));
 
         // Quad in logical coords; texcoords in capture space (y-down,
         // matching surfaceRectPx). Vertices: TL, TR, BL, BR strip order
@@ -1310,6 +1335,13 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
              QVector2D(u1, v1)},
         }};
         compositeTex->bind();
+        // Upload the quad once; only the scissor changes per
+        // repaint rect (reset+setVertices per rect re-uploaded
+        // the same four vertices).
+        KWin::GLVertexBuffer *vbo =
+            KWin::GLVertexBuffer::streamingBuffer();
+        vbo->reset();
+        vbo->setVertices(verts);
         const QSize fbSize = renderTarget.transformedSize();
         glEnable(GL_SCISSOR_TEST);
         for (const KWin::Rect &rect : deviceRegion.rects()) {
@@ -1349,10 +1381,6 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                 << "fbSize=" << fbSize.width() << fbSize.height()
                                 << "debugSolid=" << m_debugSolid;
             }
-            KWin::GLVertexBuffer *vbo =
-                KWin::GLVertexBuffer::streamingBuffer();
-            vbo->reset();
-            vbo->setVertices(verts);
             vbo->render(GL_TRIANGLE_STRIP);
         }
         glDisable(GL_SCISSOR_TEST);

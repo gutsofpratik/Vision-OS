@@ -44,6 +44,7 @@ uniform float deviceScale;         // logical->device px (band widths)
 uniform float flipBackdropY;
 uniform float debugSolid;
 uniform vec4 pillRects[24];  // xy=top-left zw=size, capture px
+uniform vec4 pillBoundsPx;   // union of pill rects, capture px (host)
 uniform float pillRadii[24];
 uniform int pillCount;        // 0 = whole-surface SDF // 1 = magenta (VM diag, config-gated)       // 1 = backdrop texture stored GL-upright
 
@@ -113,11 +114,29 @@ void main()
     // not the overlay window edge. Gradient follows the winner.
     vec2 gradP = p; vec2 gradHalf = halfSize; float gradR = radius;
     if (pillCount > 0) {
+        // Panel-less overlays are mostly transparent area between
+        // pills: outside the union bounds (+ AA feather) the mask
+        // is 0, so exit before the 24-pill SDF loop instead of
+        // paying it for every transparent pixel of a 392px-wide
+        // Notification Centre surface.
+        vec2 bMin = pillBoundsPx.xy - dscale;
+        vec2 bMax = pillBoundsPx.xy + pillBoundsPx.zw + dscale;
+        if (any(lessThan(px, bMin)) || any(greaterThan(px, bMax))) {
+            fragColor = vec4(0.0);
+            return;
+        }
         d = 1e6;
         for (int i = 0; i < 24; ++i) {
             if (i >= pillCount) break;
             vec2 hs = max(pillRects[i].zw * 0.5, vec2(1.0));
             vec2 pp = px - (pillRects[i].xy + hs);
+            // Bbox lower bound: a pill whose axis-aligned box is
+            // already farther than the current winner cannot win
+            // (rounded-rect SDF >= box distance), skip its SDF.
+            vec2 boxD = abs(pp) - hs;
+            float lower = length(max(boxD, vec2(0.0)))
+                        + min(max(boxD.x, boxD.y), 0.0);
+            if (lower >= d) continue;
             float rr = clamp(pillRadii[i], 0.0, min(hs.x, hs.y));
             float dd = sdRoundRect(pp, hs, rr);
             if (dd < d) { d = dd; gradP = pp; gradHalf = hs; gradR = rr; }
@@ -131,14 +150,30 @@ void main()
         return;
     }
 
-    vec2 normal = sdGradient(gradP, gradHalf, gradR, 0.75 * dscale);
     float inset = -d;                              // px inside the edge
     // Bezel clamps to the WINNING pill, not the surface: a small
     // pill (banner card, search capsule) under a 12px bezel never
     // reached a neutral centre, so its whole face displaced.
     float bezelEff = min(bezel, max(min(gradHalf.x, gradHalf.y) * 0.75, 1.0));
+    // Rim travel clamps to the EFFECTIVE bezel too: it was clamped
+    // only to the preset bezel, so a 16px-tall pill (bezelEff 6)
+    // displaced 8px -- past its own centre, sampling the far side
+    // of the pill and inverting the bend at the middle.
+    rimShift = min(rimShift, bezelEff);
     float t = clamp(1.0 - inset / bezelEff, 0.0, 1.0);
     float strength = pow(t, 2.2);                  // meniscus easing
+    // The SDF gradient (4 extra SDF evals) is only read by the
+    // bezel displacement and the rim arc/shade bands. Deep in the
+    // neutral centre -- most pixels of a large plate -- none of
+    // them apply, so skip it there.
+    // (arc/shade bands reach 6px, past a tiny pill's bezelEff,
+    // so the gate is the wider of the two reaches)
+    bool edgeWork = inset < max(bezelEff, 6.0 * dscale)
+        && (rimShift > 0.0 || specStrength > 0.0
+            || innerShadowAmp > 0.0);
+    vec2 normal = edgeWork
+        ? sdGradient(gradP, gradHalf, gradR, 0.75 * dscale)
+        : vec2(0.0, -1.0);
 
     // Sample toward the centre through the bezel: wallpaper lines bend at
     // the rim, centre (t=0) is untouched. Sign is an A/B visual choice
@@ -162,15 +197,23 @@ void main()
     if (flipBackdropY > 0.5)
         dispUv.y = -dispUv.y;
     vec3 col;
-    col.r = texture(backdropTexture, uv + dispUv).r;
-    col.g = texture(backdropTexture, uv).g;
-    col.b = texture(backdropTexture, uv - dispUv).b;
+    // Dispersion is rim-only: in the neutral centre (strength 0,
+    // most pixels) the three channel fetches sample the identical
+    // texel. One fetch there, three only where the fringe lives.
+    if (dispersion * strength > 0.001 && rimShift > 0.001) {
+        col.r = texture(backdropTexture, uv + dispUv).r;
+        col.g = texture(backdropTexture, uv).g;
+        col.b = texture(backdropTexture, uv - dispUv).b;
+    } else {
+        col = texture(backdropTexture, uv).rgb;
+    }
 
     // Saturation before tint: glass enriches what is behind it.
     // Hue-safe: a vivid channel near 1.0 (blue art under CC pills)
     // pushed past 1.0 by the 1.38 lift clipped at the final clamp
     // and shifted hue; rescale the lift per pixel so the peak /
     // trough just touches the gamut edge instead of clipping.
+    if (saturation > 1.001) {
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float peak = max(col.r, max(col.g, col.b));
     float trough = min(col.r, min(col.g, col.b));
@@ -180,9 +223,11 @@ void main()
     if (trough < luma)
         satEff = min(satEff, luma / max(luma - trough, 1e-4));
     col = mix(vec3(luma), col, max(satEff, 1.0));
+    }
 
     // Adaptive tint (host picks light/dark + Clear/Tinted strength).
-    col = mix(col, clamp(tintColor.rgb, 0.0, 1.0), tintA);
+    if (tintA > 0.001)
+        col = mix(col, clamp(tintColor.rgb, 0.0, 1.0), tintA);
 
     // Inner shadow: soft darkening just inside the rim sells
     // thickness, stronger on the side away from the light (the
@@ -214,11 +259,19 @@ void main()
         // peaks > 1).
         float specular = min(rimBand * (facing + counter + fresnel)
                              * specStrength, 0.75);
-        col += vec3(1.0) * specular;
+        // Screen-blend the arc instead of adding white: addition
+        // clipped the vivid channel first and shifted hue along
+        // the rim (same failure the saturation rescale fixed);
+        // (1-col)*s approaches white without ever passing it.
+        col += (vec3(1.0) - col) * specular;
     }
 
-    // Dither last, ~1/255, before masking.
-    col += (ign(px) - 0.5) * (dither / 255.0);
+    // Dither last, ~1/255, before masking. Host zeroes it for a
+    // solid tint (Reduce Transparency must be a clean solid, not
+    // a noisy one) and scales it with opacity so a fading
+    // surface does not sparkle against the wallpaper.
+    if (dither > 0.001)
+        col += (ign(px) - 0.5) * (dither / 255.0);
 
     fragColor = vec4(clamp(col, 0.0, 1.0), mask * alpha);
 }

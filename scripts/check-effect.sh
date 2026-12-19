@@ -95,6 +95,15 @@ int main() {
     assert(clampCornerRadiusPx(-3.0) == 0.0f);
     assert(std::isfinite(lightAngleRadFor(NAN)));
     assert(marginFor(dock) == dock.rimShiftPx + dock.blurPx * 2.0f + 4.0f);
+    // Small-pill rim travel never crosses the pill centre.
+    assert(bezelEffPx(12.0f, 8.0f) == 6.0f);
+    assert(rimShiftEffPx(8.0f, 12.0f, 8.0f) == 6.0f);
+    assert(rimShiftEffPx(10.0f, 12.0f, 100.0f) == 10.0f);
+    // Dither: solid stays clean, fade scales it down.
+    assert(ditherFor(true, 1.0f) == 0.0f);
+    assert(ditherFor(false, 1.0f) == 1.0f);
+    assert(ditherFor(false, 0.25f) == 0.25f);
+    assert(ditherFor(false, NAN) == 0.0f);
     auto frost = frostFallback(dock);
     assert(!frost.displaced && frost.blurPx == dock.blurPx
            && frost.specular == 0.0f);

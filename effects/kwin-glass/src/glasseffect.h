@@ -191,6 +191,7 @@ private:
     // banners share geometry, so identity comes from the marker,
     // mtime-cached like the rects. Mutable: kindForWindow is const.
     mutable QString m_activeOverlay;
+    mutable SurfaceKind m_activeOverlayKind = SurfaceKind::GenericWindow;
     mutable QDateTime m_activeOverlayMtime;
     mutable qint64 m_activeOverlaySize = -1;
     SurfaceKind activeOverlayKind() const;
@@ -202,6 +203,7 @@ private:
     // separate file so a banner (top-right family, independent)
     // cannot steal centre identity while Search is open.
     mutable QString m_activeCentre;
+    mutable SurfaceKind m_activeCentreKind = SurfaceKind::GenericWindow;
     mutable QDateTime m_activeCentreMtime;
     mutable qint64 m_activeCentreSize = -1;
     SurfaceKind activeCentreKind() const;
