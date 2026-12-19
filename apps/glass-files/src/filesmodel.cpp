@@ -1,4 +1,5 @@
 #include "filesmodel.h"
+#include "grouping.h"
 #include "openwith.h"
 #include "savedsearch.h"
 #include <QClipboard>
@@ -189,6 +190,8 @@ FilesModel::FilesModel(QObject* parent)
         m_viewMode = mode;
     m_sortKey = s.value(QStringLiteral("sortKey"), QStringLiteral("name")).toString();
     m_sortAscending = s.value(QStringLiteral("sortAscending"), true).toBool();
+    m_groupBy = grouping::normalisedKey(
+        s.value(QStringLiteral("groupBy"), QStringLiteral("none")).toString());
     m_showHidden = s.value(QStringLiteral("showHidden"), false).toBool();
     m_dualPane = s.value(QStringLiteral("dualPane"), false).toBool();
     rebuildTagIndex();
@@ -201,7 +204,8 @@ QHash<int, QByteArray> FilesModel::roleNames() const {
     return {{NameRole, "name"}, {PathRole, "path"}, {IsDirRole, "isDir"},
             {SizeRole, "size"}, {ModifiedRole, "modified"},
             {SuffixRole, "suffix"}, {IsImageRole, "isImage"},
-            {TagsRole, "tags"}, {KindRole, "kind"}, {SizeBytesRole, "sizeBytes"}};
+            {TagsRole, "tags"}, {KindRole, "kind"}, {SizeBytesRole, "sizeBytes"},
+            {GroupRole, "groupLabel"}};
 }
 QVariant FilesModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() >= m_entries.size()) return {};
@@ -217,6 +221,10 @@ QVariant FilesModel::data(const QModelIndex& index, int role) const {
     case TagsRole: return readTags(fi.absoluteFilePath());
     case KindRole: return kindOf(fi);
     case SizeBytesRole: return fi.isDir() ? qint64(-1) : fi.size();
+    case GroupRole:
+        return grouping::labelFor(m_groupBy, fi.fileName(), kindOf(fi),
+                                  fi.isDir(), fi.size(), fi.lastModified(),
+                                  QDateTime::currentDateTime());
     default: return {};
     }
 }
@@ -365,6 +373,26 @@ void FilesModel::reload() {
         }
     }
     if (m_special != QStringLiteral("recents")) sortEntries();
+    else if (m_groupBy != QStringLiteral("none")) {
+        // Recents keeps recency order within each group; only the
+        // group order is imposed (stable sort), or headers would
+        // repeat whenever the recency list crosses a bucket twice.
+        const QString key = m_groupBy;
+        const QDateTime now = QDateTime::currentDateTime();
+        auto label = [&](const QFileInfo& fi) {
+            return grouping::labelFor(key, fi.fileName(), kindOf(fi),
+                                      fi.isDir(), fi.size(),
+                                      fi.lastModified(), now);
+        };
+        std::stable_sort(m_entries.begin(), m_entries.end(),
+            [&](const QFileInfo& a, const QFileInfo& b) {
+                const QString la = label(a), lb = label(b);
+                const int ra = grouping::rankFor(key, la);
+                const int rb = grouping::rankFor(key, lb);
+                if (ra != rb) return ra < rb;
+                return la.compare(lb, Qt::CaseInsensitive) < 0;
+            });
+    }
     endResetModel();
     emit pathChanged();
 }
@@ -593,6 +621,13 @@ void FilesModel::setSortAscending(bool a) {
         .setValue(QStringLiteral("sortAscending"), a);
     emit sortChanged(); reload();
 }
+void FilesModel::setGroupBy(const QString& k) {
+    const QString key = grouping::normalisedKey(k);
+    if (m_groupBy == key) return; m_groupBy = key;
+    QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-files"))
+        .setValue(QStringLiteral("groupBy"), key);
+    emit groupChanged(); reload();
+}
 void FilesModel::setShowHidden(bool v) {
     if (m_showHidden == v) return; m_showHidden = v;
     QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-files"))
@@ -605,8 +640,26 @@ void FilesModel::setSearchRecursive(bool v) {
 }
 void FilesModel::sortEntries() {
     const QString key = m_sortKey; const bool asc = m_sortAscending;
+    const QString group = m_groupBy;
+    const QDateTime now = QDateTime::currentDateTime();
+    auto groupLabel = [&](const QFileInfo& fi) {
+        return grouping::labelFor(group, fi.fileName(), kindOf(fi),
+                                  fi.isDir(), fi.size(),
+                                  fi.lastModified(), now);
+    };
     std::stable_sort(m_entries.begin(), m_entries.end(),
         [&](const QFileInfo& a, const QFileInfo& b) {
+            if (group != QStringLiteral("none")) {
+                // Group order is fixed (Today first, A-Z, Folders
+                // first) whatever the sort direction; direction
+                // applies within the group only.
+                const QString la = groupLabel(a), lb = groupLabel(b);
+                const int ra = grouping::rankFor(group, la);
+                const int rb = grouping::rankFor(group, lb);
+                if (ra != rb) return ra < rb;
+                const int gc = la.compare(lb, Qt::CaseInsensitive);
+                if (gc != 0) return gc < 0;
+            }
             if (key == QStringLiteral("name") && a.isDir() != b.isDir())
                 return a.isDir();
             int cmp = 0;
