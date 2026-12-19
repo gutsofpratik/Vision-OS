@@ -31,7 +31,12 @@ QDBusInterface* GlassAppMenu::shell() {
 void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
                                   const QString& title, const QString& menusJson,
                                   bool canBack, bool canUndo, bool canRedo) {
-    if (m_published && appId == m_appId && appName == m_appName
+    // Identity compares once, reused below: the identical-payload
+    // check and identityChanged each re-compared both strings on
+    // every canUndo flip while typing.
+    const bool sameId = appId == m_appId;
+    const bool sameName = appName == m_appName;
+    if (m_published && sameId && sameName
             && title == m_lastTitle && menusJson == m_lastMenus
             && canBack == m_lastBack && canUndo == m_lastUndo
             && canRedo == m_lastRedo)
@@ -42,9 +47,11 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
             kService, kPath, kService, kActionInvoked, this,
             SLOT(onShellAction(QString,QString)));
     }
-    const bool identityChanged = appId != m_appId || appName != m_appName;
-    m_appId = appId; m_appName = appName;
-    m_lastTitle = title; m_lastMenus = menusJson;
+    const bool identityChanged = !sameId || !sameName;
+    if (!sameId) m_appId = appId;
+    if (!sameName) m_appName = appName;
+    if (title != m_lastTitle) m_lastTitle = title;
+    if (menusJson != m_lastMenus) m_lastMenus = menusJson;
     m_lastBack = canBack; m_lastUndo = canUndo; m_lastRedo = canRedo;
     m_published = true;
     if (identityChanged) emit changed();
@@ -55,9 +62,11 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
 }
 
 void GlassAppMenu::resignFocused(const QString& appId) {
-    if (!m_published)
-        return; // never published (or already resigned): no D-Bus
-                // interface construction, no duplicate Clear call
+    if (!m_published || appId != m_appId)
+        return; // never published / already resigned / a newer
+                // window published since: no D-Bus interface
+                // construction, no duplicate Clear, and a stale
+                // resign cannot clear the current app's menus
     m_published = false;
     QDBusInterface* s = shell();
     if (s->isValid())

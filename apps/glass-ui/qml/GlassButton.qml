@@ -47,17 +47,17 @@ Rectangle {
     // on); disabled / Reduce Transparency buttons carry neither rect.
     // Rim pair as direct rects (was Loader+Item+2 rects per button).
     readonly property bool _rims: root.enabled && Theme.edgesOn
+    // Rim geometry as x/width bindings: four anchor lines per rim
+    // re-evaluated on every button resize for the same inset math.
     Rectangle { // specular top rim, fades at corners via inset
                 visible: root._rims
-                anchors.top: parent.top; anchors.topMargin: 1
-                anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
+                x: Theme.specularInset; y: 1
+                width: root.width - Theme.specularInset * 2
                 height: 1; radius: 0.5; color: Theme.specular }
     Rectangle { // bottom rim shade
                 visible: root._rims
-                anchors.bottom: parent.bottom; anchors.bottomMargin: 1
-                anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
+                x: Theme.specularInset; y: root.height - 2
+                width: root.width - Theme.specularInset * 2
                 height: 1; radius: 0.5; color: Theme.rimBottom }
     Text { id: text; anchors.centerIn: parent; text: root.label
            width: Math.max(0, Math.min(implicitWidth, root.width - 16))
@@ -70,7 +70,7 @@ Rectangle {
     MouseArea { id: area; anchors.fill: parent
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
-                onClicked: { root.forceActiveFocus(); root.clicked() } }
+                onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button; Accessible.name: root.label
     Accessible.onPressAction: if (root.enabled) root.clicked()
 }

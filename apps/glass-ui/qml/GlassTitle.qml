@@ -23,6 +23,6 @@ Column {
     Text { visible: root._hasSubtitle
            width: root._textWidth > 0 ? root._textWidth : implicitWidth
            elide: Text.ElideRight
-           text: root.subtitle
+           text: root._hasSubtitle ? root.subtitle : ""
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout }
 }

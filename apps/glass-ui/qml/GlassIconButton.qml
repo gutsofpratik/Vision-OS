@@ -42,7 +42,7 @@ Rectangle {
     MouseArea { id: area; anchors.fill: parent
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
-                onClicked: { root.forceActiveFocus(); root.clicked() } }
+                onClicked: { if (!root.activeFocus) root.forceActiveFocus(); root.clicked() } }
     Accessible.role: Accessible.Button; Accessible.name: root.label
     Accessible.onPressAction: if (root.enabled) root.clicked()
 }

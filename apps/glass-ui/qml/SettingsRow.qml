@@ -71,7 +71,7 @@ Item {
     // Separator: direct rect (most rows show it; Loader+rect was
     // two objects per row in hundred-row Settings lists).
     Rectangle { visible: !root.last
-        anchors.bottom: parent.bottom; anchors.left: parent.left
-        anchors.leftMargin: Theme.rowInset; anchors.right: parent.right
+        x: Theme.rowInset; y: root.height - Theme.hairlineWidth
+        width: root.width - Theme.rowInset
         height: Theme.hairlineWidth; color: Theme.separator }
 }

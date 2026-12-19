@@ -30,10 +30,11 @@ Rectangle {
     // version destroyed/recreated it on every empty<->typed flip
     // (search fields hit that per clear), for one Text object.
     Text { visible: root._showPlaceholder
-           anchors.left: parent.left; anchors.leftMargin: Theme.space10
-           anchors.right: parent.right; anchors.rightMargin: Theme.space10
+           x: Theme.space10; width: root.width - Theme.space10 * 2
            anchors.verticalCenter: parent.verticalCenter
            elide: Text.ElideRight
-           text: root.placeholder
+           // Hidden placeholder carries no text: no layout/elide
+           // work while the field has content.
+           text: root._showPlaceholder ? root.placeholder : ""
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.fontSize }
 }

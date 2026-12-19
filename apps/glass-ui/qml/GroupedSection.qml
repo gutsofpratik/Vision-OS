@@ -10,11 +10,11 @@ Column {
     // for a title that is almost always present was pure overhead.
     Text { visible: root._hasTitle
            x: Theme.rowInset; width: Math.max(0, root.width - Theme.rowInset)
-           text: root.title; color: Theme.muted
+           text: root._hasTitle ? root.title : ""; color: Theme.muted
            elide: Text.ElideRight
            font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
-    GlassPanel { width: parent.width; radius: Theme.radiusCard; color: Theme.grouped; border.width: 0
+    GlassPanel { width: root.width; radius: Theme.radiusCard; color: Theme.grouped; border.width: 0
                  edgeOverlays: false
                  implicitHeight: cardColumn.implicitHeight
-        Column { id: cardColumn; width: parent.width } }
+        Column { id: cardColumn; width: root.width } }
 }

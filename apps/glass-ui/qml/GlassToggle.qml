@@ -87,17 +87,17 @@ Rectangle {
         x: 3 + toggle._pos * toggle._travel
     }
     // Focus ring: instant, outside the track, never animated in.
-    // Loader-built only while focused (Settings lists carry dozens).
-    Loader {
+    // Direct rect, visible-toggled: a Loader per toggle was an
+    // extra object in every Settings row, and building the ring
+    // on focus added a frame of latency (SidebarItem precedent).
+    Rectangle {
+        visible: toggle.activeFocus && toggle.enabled
         anchors.fill: parent
         anchors.margins: -3
-        active: toggle.activeFocus && toggle.enabled
-        sourceComponent: Rectangle {
-            radius: 16
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.accent
-        }
+        radius: 16
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.accent
     }
 
     function _commit(value) {
@@ -115,7 +115,7 @@ Rectangle {
         anchors.fill: parent
         enabled: toggle.enabled
         onPressed: mouse => {
-            toggle.forceActiveFocus()
+            if (!toggle.activeFocus) toggle.forceActiveFocus()
             toggle._pressX = mouse.x
             toggle._lastX = mouse.x
             toggle._lastT = Date.now()

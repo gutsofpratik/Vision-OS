@@ -109,7 +109,7 @@ Rectangle {
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {
-            root.forceActiveFocus()
+            if (!root.activeFocus) root.forceActiveFocus()
             if (mouse.button === Qt.RightButton) {
                 const p = root.mapToItem(null, mouse.x, mouse.y)
                 root.rightClicked(p.x, p.y)

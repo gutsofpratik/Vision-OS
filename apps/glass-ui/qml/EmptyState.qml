@@ -12,20 +12,23 @@ Column {
         width: 64; height: 64; radius: 32; color: Theme.grouped
 // Direct parts, visible-toggled: two Loaders for one icon OR
         // one glyph was pure object overhead in every empty state.
+        // Name gated too: a hidden GlassIcon still resolved and
+        // decoded its SVG on every glyph-mode empty state.
         GlassIcon { visible: !root._hasGlyph
             anchors.centerIn: parent
-            name: root._hasIcon ? root.icon : "info"; weight: "regular"
+            name: root._hasGlyph ? "" : (root._hasIcon ? root.icon : "info")
+            weight: "regular"
             width: 28; height: 28; color: Theme.muted }
         Text { visible: root._hasGlyph; anchors.centerIn: parent
-            text: root.glyph; color: Theme.muted; font.pixelSize: Theme.largeTitle } }
+            text: root._hasGlyph ? root.glyph : ""; color: Theme.muted; font.pixelSize: Theme.largeTitle } }
     Text { visible: root._hasTitle
-           width: parent.width; elide: Text.ElideRight
-           horizontalAlignment: Text.AlignHCenter; text: root.title
+           width: root.width; elide: Text.ElideRight
+           horizontalAlignment: Text.AlignHCenter
+           text: root._hasTitle ? root.title : ""
            color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
            font.weight: Font.DemiBold }
     Text { visible: root._hasDetail
-           anchors.horizontalCenter: parent.horizontalCenter
-           width: parent.width; text: root.detail
+           width: root.width; text: root._hasDetail ? root.detail : ""
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout
            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter }
 }

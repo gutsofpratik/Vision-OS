@@ -8,8 +8,7 @@ Rectangle {
     // Specular strip: direct rect, invisible under Reduce
     // Transparency (Loader+rect was two objects for one strip).
     Rectangle { visible: Theme.edgesOn
-        anchors.top: parent.top; anchors.topMargin: 1
-        anchors.left: parent.left; anchors.right: parent.right
-        anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
+        x: Theme.specularInset; y: 1
+        width: parent.width - Theme.specularInset * 2
         height: 1; color: Theme.specular; opacity: 0.5 }
 }

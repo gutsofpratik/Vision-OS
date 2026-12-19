@@ -17,7 +17,8 @@ Item {
         epsilon: 0.1
         reduceMotion: chev.reduceMotion
     }
-    onExpandedChanged: chev._rot.setTarget(chev.expanded ? 90 : 0)
+    onExpandedChanged: if (chev._rot.target !== (chev.expanded ? 90 : 0))
+                           chev._rot.setTarget(chev.expanded ? 90 : 0)
     Component.onCompleted: chev._rot.jumpTo(chev.expanded ? 90 : 0)
     GlassIcon {
         id: glyph
