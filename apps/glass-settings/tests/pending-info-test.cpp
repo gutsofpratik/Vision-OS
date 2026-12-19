@@ -121,6 +121,10 @@ int main(int argc, char* argv[]) {
                          QStringLiteral("glass-ui"));
         shared.setValue("customize/autofill-manager",
                         "System keyring");
+        // Credit cards read the browser profiles now, not the
+        // shared store: no profile in this harness, so the
+        // summary stays "credit cards off" whatever the old
+        // shared choice says.
         shared.setValue("customize/autofill-cards", true);
         shared.setValue("customize/autofill-passkeys", false);
         shared.setValue("customize/autofill-codes", "Keep");
@@ -129,7 +133,7 @@ int main(int argc, char* argv[]) {
     b.refresh();
     check(b.autofillSummary().contains("Manager: System keyring")
               && b.autofillSummary().contains("passkeys off")
-              && b.autofillSummary().contains("credit cards on")
+              && b.autofillSummary().contains("credit cards off")
               && b.autofillSummary().contains(
                      "verification codes: Keep"),
           "autofill summary: shared-store edits re-read");
