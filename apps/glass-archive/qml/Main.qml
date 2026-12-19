@@ -11,7 +11,9 @@ import GlassArchive
 // Cancel). Password-protected zip/7z archives pause for their
 // password (fed to 7z on stdin by the backend, never argv/logged).
 // Jobs show progress and can be cancelled; failures show the
-// real error.
+// real error. The pre-extract safety/conflict probe is async too
+// (Arc.probing): the window stays responsive, progress counts
+// listing lines checked, and Cancel stops it before any writing.
 GlassWindow {
     id: win
     width: 1020; height: 720; visible: true; title: qsTr("Archive")
@@ -507,8 +509,11 @@ GlassWindow {
                    text: Arc.progressPercent >= 0
                          ? qsTr("%1% · %2").arg(Arc.progressPercent)
                                .arg(Arc.jobLabel)
-                         : qsTr("%1 file(s) processed · %2")
-                               .arg(Arc.progressLines).arg(Arc.jobLabel) } } }
+                         : Arc.probing
+                           ? qsTr("%1 listing line(s) checked · %2 — nothing written yet")
+                                 .arg(Arc.progressLines).arg(Arc.jobLabel)
+                           : qsTr("%1 file(s) processed · %2")
+                                 .arg(Arc.progressLines).arg(Arc.jobLabel) } } }
 
     // ---- Extract conflict dialog ----
     // GlassDialog grammar (dim backdrop, centred near-opaque panel,
