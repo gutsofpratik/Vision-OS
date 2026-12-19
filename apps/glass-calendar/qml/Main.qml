@@ -71,6 +71,23 @@ GlassWindow {
         return qsTr("Needs reply")
     }
     property string editorType: "event"        // event | reminder
+    property string icsStatus: ""
+    property bool icsFailed: false
+    function exportIcs() {
+        var r = Calendar.exportIcs(icsPath.text)
+        win.icsFailed = !r.ok
+        win.icsStatus = r.ok
+            ? qsTr("Exported %1 event(s) to %2").arg(r.count).arg(r.path)
+            : r.error
+    }
+    function importIcs() {
+        var r = Calendar.importIcs(icsPath.text)
+        win.icsFailed = !r.ok
+        win.icsStatus = r.ok
+            ? qsTr("Imported %1 event(s) · %2 duplicate(s) skipped · %3 unreadable skipped")
+                  .arg(r.added).arg(r.duplicates).arg(r.skipped)
+            : r.error
+    }
     property bool inspectorOpen: false
     property bool searchOpen: false
     property string ctxDate: ""; property string ctxTime: ""
@@ -2560,6 +2577,22 @@ GlassWindow {
                                     GlassButton { label: qsTr("Keep Server")
                                         onClicked: Calendar.resolveConflict(
                                             conflictCard.modelData.id, false) } } } } } }
+                Column { width: parent.width; spacing: 6
+                    SectionLabel { text: qsTr("iCalendar file (.ics)") }
+                    Field { id: icsPath; width: parent.width
+                            text: "~/Documents/Vision-Calendar.ics"
+                            placeholder: "~/Documents/Vision-Calendar.ics" }
+                    Row { spacing: 8
+                        GlassButton { label: qsTr("Export…")
+                                      onClicked: win.exportIcs() }
+                        GlassButton { label: qsTr("Import…")
+                                      onClicked: win.importIcs() } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: win.icsStatus.length > 0 ? win.icsStatus
+                               : qsTr("Export writes every event (recurrence included) to the file above and never overwrites — a taken name takes the next number. Import adds the file's events as local copies; duplicates are skipped.")
+                           color: win.icsFailed ? Theme.danger : Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.caption; lineHeight: 1.3 } }
                 Row { width: parent.width; spacing: 8
                     GlassButton { label: qsTr("Remove Account"); danger: true
                                   visible: Calendar.accountConfigured
