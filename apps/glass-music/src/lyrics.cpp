@@ -133,8 +133,9 @@ quint32 le32(const QByteArray& b, int at) {
 // SYLT (synced, millisecond timestamps) beats USLT; timestamp format
 // 1 (MPEG frames) cannot be converted honestly without the frame
 // duration, so such frames are skipped and USLT still applies.
-Lyrics::Document fromId3(QFile& file) {
-    file.seek(0);
+// base: ID3 tag offset (0, or inside a WAV "id3 " chunk).
+Lyrics::Document fromId3(QFile& file, qint64 base = 0) {
+    file.seek(base);
     const QByteArray head = file.read(10);
     if (head.size() < 10 || !head.startsWith("ID3")) return {};
     const int major = quint8(head[3]);
@@ -254,7 +255,38 @@ Lyrics::Document fromId3(QFile& file) {
     return Lyrics::parseText(plain);
 }
 
-// ---- FLAC Vorbis comments ---------------------------------------------
+// ---- Vorbis comments (FLAC block / Ogg packet) ------------------------
+// Body: vendor string + counted KEY=value entries (UTF-8). Shared by
+// the FLAC metadata block and the Ogg Vorbis/Opus comment packet.
+Lyrics::Document fromVorbisComment(const QByteArray& body) {
+    if (body.size() < 8) return {};
+    int pos = 0;
+    const quint32 vendorLen = le32(body, pos); pos += 4;
+    if (pos + qint64(vendorLen) + 4 > body.size()) return {};
+    pos += int(vendorLen);
+    const quint32 count = le32(body, pos); pos += 4;
+    QString best;
+    for (quint32 i = 0; i < count && pos + 4 <= body.size(); ++i) {
+        const quint32 entryLen = le32(body, pos); pos += 4;
+        if (pos + qint64(entryLen) > body.size()) break;
+        const QString entry = QString::fromUtf8(
+            body.mid(pos, int(entryLen)));
+        pos += int(entryLen);
+        const int eq = entry.indexOf(QLatin1Char('='));
+        if (eq <= 0) continue;
+        const QString key = entry.left(eq).toUpper();
+        if (key == QStringLiteral("LYRICS")
+                || key == QStringLiteral("UNSYNCEDLYRICS")
+                || key == QStringLiteral("UNSYNCED LYRICS")) {
+            // LYRICS wins over the unsynced spellings; a
+            // value with LRC timestamps parses as synced.
+            if (key == QStringLiteral("LYRICS") || best.isEmpty())
+                best = entry.mid(eq + 1);
+        }
+    }
+    return Lyrics::parseText(best.left(kMaxTextBytes));
+}
+
 Lyrics::Document fromFlac(QFile& file) {
     file.seek(4); // past "fLaC"
     for (int block = 0; block < 64; ++block) {
@@ -267,37 +299,142 @@ Lyrics::Document fromFlac(QFile& file) {
                             | quint8(head[3]);
         if (type == 4) { // Vorbis comment
             if (length > 4 * kMaxTextBytes) return {};
-            const QByteArray body = file.read(length);
-            if (body.size() < 8) return {};
-            int pos = 0;
-            const quint32 vendorLen = le32(body, pos); pos += 4;
-            if (pos + qint64(vendorLen) + 4 > body.size()) return {};
-            pos += int(vendorLen);
-            const quint32 count = le32(body, pos); pos += 4;
-            QString best;
-            for (quint32 i = 0; i < count && pos + 4 <= body.size(); ++i) {
-                const quint32 entryLen = le32(body, pos); pos += 4;
-                if (pos + qint64(entryLen) > body.size()) break;
-                const QString entry = QString::fromUtf8(
-                    body.mid(pos, int(entryLen)));
-                pos += int(entryLen);
-                const int eq = entry.indexOf(QLatin1Char('='));
-                if (eq <= 0) continue;
-                const QString key = entry.left(eq).toUpper();
-                if (key == QStringLiteral("LYRICS")
-                        || key == QStringLiteral("UNSYNCEDLYRICS")
-                        || key == QStringLiteral("UNSYNCED LYRICS")) {
-                    // LYRICS wins over the unsynced spellings; a
-                    // value with LRC timestamps parses as synced.
-                    if (key == QStringLiteral("LYRICS") || best.isEmpty())
-                        best = entry.mid(eq + 1);
-                }
-            }
-            return Lyrics::parseText(best.left(kMaxTextBytes));
+            return fromVorbisComment(file.read(length));
         }
         if (!file.seek(file.pos() + length) || last) return {};
     }
     return {};
+}
+
+// ---- Ogg Vorbis / Opus comments ---------------------------------------
+// Pages are walked and packets reassembled (a comment packet with
+// cover art or long lyrics spans pages; 255-byte segments continue
+// it). Only the first logical stream is read: pages of another
+// serial (multiplexed/chained files) are skipped by seeking, audio
+// packets are never reached — the comment is the second packet, and
+// anything else ends the search honestly. Page CRCs are not checked;
+// every length is bounds-checked against the file instead.
+QByteArray oggCommentBody(QFile& file) {
+    qint64 at = 0;
+    qint64 serial = -1;
+    QByteArray packet;
+    int packets = 0;
+    for (int page = 0; page < 512; ++page) {
+        if (!file.seek(at)) return {};
+        const QByteArray head = file.read(27);
+        if (head.size() < 27 || !head.startsWith("OggS")
+                || quint8(head[4]) != 0)
+            return {};
+        const int segments = quint8(head[26]);
+        const QByteArray table = file.read(segments);
+        if (table.size() < segments) return {};
+        qint64 payload = 0;
+        for (char c : table) payload += quint8(c);
+        const qint64 pageEnd = at + 27 + segments + payload;
+        if (pageEnd > file.size()) return {};
+        const qint64 pageSerial = qint64(le32(head, 14));
+        if (serial < 0) serial = pageSerial;
+        if (pageSerial != serial) { at = pageEnd; continue; }
+        qint64 pos = at + 27 + segments;
+        for (int i = 0; i < segments; ++i) {
+            const int len = quint8(table[i]);
+            if (packet.size() + len > kMaxTagBytes) return {};
+            if (!file.seek(pos)) return {};
+            packet += file.read(len);
+            pos += len;
+            if (len < 255) { // packet complete
+                ++packets;
+                if (packets == 1) {
+                    // Identification packet: Vorbis or Opus only.
+                    // (FLAC-in-Ogg and Speex stay unread, labelled.)
+                    if (!packet.startsWith(QByteArray("\x01vorbis", 7))
+                            && !packet.startsWith("OpusHead"))
+                        return {};
+                } else if (packet.startsWith(
+                               QByteArray("\x03vorbis", 7))) {
+                    return packet.mid(7);
+                } else if (packet.startsWith("OpusTags")) {
+                    return packet.mid(8);
+                } else {
+                    return {}; // setup/audio first: no comment here
+                }
+                packet.clear();
+            }
+        }
+        at = pageEnd;
+    }
+    return {};
+}
+
+Lyrics::Document fromOgg(QFile& file) {
+    return fromVorbisComment(oggCommentBody(file));
+}
+
+// ---- WAV (RIFF/RIFX/RF64) ---------------------------------------------
+// Lyrics live in an embedded ID3v2 "id3 " chunk (what taggers write);
+// a LIST INFO "ILYR" entry (non-standard, some taggers) is the
+// fallback. ICMT comments are not lyrics and are never shown as such.
+// Chunks are seek-walked (data is skipped, incl. RF64 ds64 sizes), so
+// tags after the audio are found without reading it.
+Lyrics::Document fromWav(QFile& file) {
+    file.seek(0);
+    const QByteArray head = file.read(12);
+    if (head.size() < 12 || head.mid(8, 4) != "WAVE") return {};
+    const bool bigEndian = head.startsWith("RIFX");
+    const bool rf64 = head.startsWith("RF64");
+    if (!bigEndian && !rf64 && !head.startsWith("RIFF")) return {};
+    auto u32 = [&](const QByteArray& b, int at) {
+        return bigEndian ? be32(b, at) : le32(b, at);
+    };
+    qint64 dataSize64 = -1;
+    qint64 id3At = -1;
+    QString infoLyrics;
+    qint64 at = 12;
+    for (int chunk = 0; chunk < 1024 && at + 8 <= file.size(); ++chunk) {
+        if (!file.seek(at)) break;
+        const QByteArray chead = file.read(8);
+        if (chead.size() < 8) break;
+        const QByteArray type = chead.left(4);
+        qint64 size = u32(chead, 4);
+        const qint64 bodyAt = at + 8;
+        if (rf64 && size == 0xFFFFFFFF && type == "data")
+            size = dataSize64;
+        if (size < 0 || bodyAt + size > file.size()) break;
+        if (type == "ds64" && size >= 28) {
+            const QByteArray body = file.read(28);
+            if (body.size() == 28) // riffSize, dataSize, sampleCount…
+                dataSize64 = qint64(le32(body, 12)) << 32
+                           | le32(body, 8);
+        } else if ((type == "id3 " || type == "ID3 ") && id3At < 0) {
+            id3At = bodyAt;
+        } else if (type == "LIST" && size >= 4
+                   && size <= kMaxTagBytes) {
+            if (!file.seek(bodyAt)) break;
+            const QByteArray list = file.read(size);
+            if (list.size() == size && list.left(4) == "INFO") {
+                qint64 sub = 4;
+                while (sub + 8 <= list.size()) {
+                    const qint64 subSize = u32(list, int(sub) + 4);
+                    if (subSize < 0 || sub + 8 + subSize > list.size())
+                        break;
+                    if (list.mid(int(sub), 4) == "ILYR"
+                            && infoLyrics.isEmpty()
+                            && subSize <= kMaxTextBytes)
+                        infoLyrics = decodeTextBytes(
+                            list.mid(int(sub) + 8, int(subSize)));
+                    sub += 8 + subSize + (subSize & 1);
+                }
+            }
+        }
+        at = bodyAt + size + (size & 1);
+    }
+    if (id3At >= 0) {
+        Lyrics::Document doc = fromId3(file, id3At);
+        if (!doc.isEmpty()) return doc;
+    }
+    const int nul = infoLyrics.indexOf(QChar('\0'));
+    if (nul >= 0) infoLyrics.truncate(nul);
+    return Lyrics::parseText(infoLyrics);
 }
 
 // ---- MP4/M4A ©lyr ------------------------------------------------------
@@ -513,9 +650,14 @@ Document fromSidecar(const QString& trackPath, QString* foundPath) {
 Document fromEmbedded(const QString& trackPath) {
     QFile file(trackPath);
     if (!file.open(QIODevice::ReadOnly)) return {};
-    const QByteArray magic = file.read(8);
+    const QByteArray magic = file.read(12);
     if (magic.startsWith("ID3")) return fromId3(file);
     if (magic.startsWith("fLaC")) return fromFlac(file);
+    if (magic.startsWith("OggS")) return fromOgg(file);
+    if (magic.size() == 12 && magic.mid(8, 4) == "WAVE"
+            && (magic.startsWith("RIFF") || magic.startsWith("RIFX")
+                || magic.startsWith("RF64")))
+        return fromWav(file);
     // MP4 family: first box is usually ftyp (size + "ftyp"), but a
     // moov-first file is legal too; the box walk validates sizes.
     if (magic.size() == 8
