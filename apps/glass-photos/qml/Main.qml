@@ -1308,13 +1308,13 @@ GlassWindow {
                     }
                 }
 
-                // Welcome to Photos (ref empty state, honest Glass sync)
+                // Welcome to Photos (ref empty state, honest Vision sync)
                 Column { anchors.centerIn: parent; spacing: 10
                     visible: !win.current && Photos.totalCount === 0
                              && win.section === "library"
                     Text { anchors.horizontalCenter: parent.horizontalCenter
                         text: qsTr("Welcome to Photos"); color: Theme.text
-                        font.family: Theme.font; font.pixelSize: 30
+                        font.family: Theme.font; font.pixelSize: Theme.largeTitle
                         font.weight: Font.Bold }
                     Text { anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(implicitWidth, gridArea.width - 40)
@@ -1323,7 +1323,7 @@ GlassWindow {
                         text: qsTr("To get started with Photos, do any of the following:")
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.title3 }
-                    Item { width: 1; height: 26 }
+                    Item { width: 1; height: Theme.space22 }
                     Grid { anchors.horizontalCenter: parent.horizontalCenter
                            spacing: gridArea.width < 720 ? 18 : 34
                            columns: gridArea.width < 720 ? 2 : 4
@@ -1331,7 +1331,7 @@ GlassWindow {
                             { icon: "camera", label: qsTr("Connect a camera or\nmemory card.") },
                             { icon: "drag", label: qsTr("Drag pictures directly\ninto Photos.") },
                             { icon: "import", label: qsTr("Copy pictures into your\nPictures folder.") },
-                            { icon: "cloud", label: qsTr("Glass sync isn't\navailable yet.") } ]
+                            { icon: "cloud", label: qsTr("Vision sync isn't\navailable yet.") } ]
                             delegate: Item { id: welcomeOpt
                                 required property var modelData
                                 width: 138; height: 112
@@ -1339,7 +1339,7 @@ GlassWindow {
                                 Icon { anchors.horizontalCenter: parent.horizontalCenter
                                     kind: welcomeOpt.modelData.icon
                                     width: 44; height: 44; stroke: Theme.muted }
-                                Item { width: 1; height: 14 }
+                                Item { width: 1; height: Theme.space12 }
                                 Text { width: parent.width
                                     horizontalAlignment: Text.AlignHCenter
                                     wrapMode: Text.Wrap
@@ -1358,8 +1358,8 @@ GlassWindow {
                         || (win.section === "map"
                             && win.placeKey.length === 0
                             && Photos.places.length === 0))
-                    icon: win.section === "map" ? "map"
-                        : win.section === "videos" ? "video" : "trash"
+                    icon: win.section === "map" ? "globe"
+                        : win.section === "videos" ? "play" : "trash"
                     title: win.section === "map" ? qsTr("No places yet")
                          : win.section === "videos" ? qsTr("No videos")
                          : qsTr("Recently Deleted")
@@ -1370,17 +1370,17 @@ GlassWindow {
                         : qsTr("Deleted photos go to the system trash. Restore them from Files.") }
                 // People & Pets, nobody named yet: manual tagging,
                 // honestly labelled (no recognition is claimed).
-                Column { anchors.centerIn: parent; spacing: 14
+                Column { anchors.centerIn: parent; spacing: Theme.space12
                     visible: !win.current && win.section === "people"
                              && win.personId.length === 0
                              && Photos.people.length === 0
-                    EmptyState { icon: "people"
+                    EmptyState { icon: "users"
                         title: qsTr("People & Pets")
                         detail: qsTr("Name the people and pets in your photos and tag them yourself. Photos doesn't recognise faces yet — nothing is scanned or uploaded, and tags stay on this computer.") }
                     GlassButton { anchors.horizontalCenter: parent.horizontalCenter
                         label: qsTr("Add Person"); primary: true
                         onClicked: win.openNewPerson([]) } }
-                Column { anchors.centerIn: parent; spacing: 14
+                Column { anchors.centerIn: parent; spacing: Theme.space12
                     visible: !win.current && win.section === "collections"
                              && !win.hasAlbums
                     EmptyState { icon: "gallery"; title: qsTr("No albums yet")
@@ -1428,7 +1428,7 @@ GlassWindow {
                                     text: qsTr("%1 photos").arg(collCard.modelData.count)
                                     color: Theme.muted; font.family: Theme.font
                                     font.pixelSize: Theme.callout } } } } }
-                Column { anchors.centerIn: parent; spacing: 14
+                Column { anchors.centerIn: parent; spacing: Theme.space12
                     visible: !win.current && Photos.items.length === 0
                              && Photos.totalCount > 0 && !win.honestSection
                              && win.section !== "collections"
@@ -1437,7 +1437,7 @@ GlassWindow {
                                   && win.personId.length === 0)
                     EmptyState {
                         icon: Photos.album === "favourites" ? "star"
-                              : win.section === "people" ? "people"
+                              : win.section === "people" ? "users"
                               : "gallery"
                         title: Photos.album === "favourites"
                                ? qsTr("No favourites yet")
@@ -1507,7 +1507,7 @@ GlassWindow {
                         Column { width: parent.width; spacing: 14
                             visible: Photos.duplicatesState !== "scanning"
                                      && Photos.duplicateGroups.length === 0
-                            EmptyState { icon: "duplicates"
+                            EmptyState { icon: "copy"
                                 title: Photos.duplicatesState === "done"
                                        ? qsTr("No exact duplicates")
                                        : qsTr("Find exact duplicates")
@@ -1533,14 +1533,14 @@ GlassWindow {
                                 required property var modelData
                                 width: dupCol.width
                                 height: dupCardCol.implicitHeight + 24
-                                radius: 12; color: Theme.capsule
+                                radius: Theme.radiusMedia; color: Theme.capsule
                                 border.width: 1
                                 border.color: Theme.hairline
                                 Row { id: dupCardCol
                                     anchors.fill: parent
                                     anchors.margins: 12; spacing: 14
                                     Rectangle { width: 76; height: 76
-                                        radius: 8; clip: true
+                                        radius: Theme.radiusRow; clip: true
                                         color: Theme.capsule
                                         Image { anchors.fill: parent
                                             fillMode:
