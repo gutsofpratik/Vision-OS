@@ -878,7 +878,7 @@ GlassWindow {
             }
 
             // 5 Summary
-            Column { visible: win.step === 5; anchors.fill: parent; spacing: 12
+            Column { visible: win.step === 5; anchors.fill: parent; spacing: 10
                 GroupCard { width: parent.width; height: win.rowH * 4
                     Column { anchors.fill: parent
                         Repeater { model: [
@@ -910,7 +910,7 @@ GlassWindow {
                                             width: win.contentW - win.inset
                                             height: 1
                                             color: Theme.separator } } } } }
-                Column { spacing: 6; x: win.inset; visible: win.dryRun
+                Column { spacing: 4; x: win.inset; visible: win.dryRun
                     Repeater { model: Installer.planFor(win.diskPath,
                                                         win.username)
                         Row { required property string modelData; spacing: 12
@@ -958,8 +958,9 @@ GlassWindow {
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        text: Installer.percent + "%"
                        color: Theme.text; font.family: Theme.font
-                       font.pixelSize: 72; font.weight: Font.Bold
-                       font.features: { "tnum": 1 } }
+                       // No font.features tnum: Qt 6.7+ only,
+                       // fails whole component load on Qt 6.4.
+                       font.pixelSize: 72; font.weight: Font.Bold }
                 Rectangle { width: 640; height: 8; radius: 4; color: Theme.off
                             anchors.horizontalCenter: parent.horizontalCenter
                     Rectangle { height: parent.height; radius: 4

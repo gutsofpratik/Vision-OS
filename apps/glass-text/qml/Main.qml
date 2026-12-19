@@ -139,6 +139,10 @@ GlassWindow {
     property var selStatsData: null
     property string findStatus: ""
     property bool sidebarOpen: false
+    // Clean face (mac TextEdit plain-text grammar): the tools
+    // capsule is on demand, never floating over the page by
+    // default. No fake rich-text formatting is shown.
+    property bool toolsOpen: false
     property bool wrap: true
     property bool mono: false
     property int fontSize: 13
@@ -1385,7 +1389,7 @@ GlassWindow {
                    font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                    elide: Text.ElideRight
                    width: Math.min(implicitWidth, Math.max(70,
-                       win.width - sidebarItem.width - 470))
+                       win.width - sidebarItem.width - 330))
                    anchors.verticalCenter: parent.verticalCenter }
             Rectangle { visible: scale > 0.01
                         scale: win.doc && win.doc.dirty ? 1 : 0
@@ -1397,62 +1401,19 @@ GlassWindow {
                         anchors.verticalCenter: parent.verticalCenter } }
         Row { anchors.right: parent.right; anchors.rightMargin: 20
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            Rectangle { id: searchCapsule; visible: false // f-0913: no search field in titlebar; Ctrl+F opens find
-                        width: 168; height: Theme.searchHeight; radius: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        color: searchArea.containsMouse
-                               ? Theme.capsuleHover : Theme.capsule
-                        Behavior on color { ColorAnimation {
-                            duration: Theme.hoverMs } }
-                        border.color: win.findOpen
-                                      || searchCapsule.activeFocus
-                                      ? Theme.focusRing : Theme.hairline
-                        border.width: searchCapsule.activeFocus ? 1 : 1
-                        activeFocusOnTab: true
-                        Keys.onSpacePressed: { win.findOpen = true
-                                               findField.forceActiveFocus() }
-                        Keys.onReturnPressed: { win.findOpen = true
-                                                findField.forceActiveFocus() }
-                        Keys.onEnterPressed: { win.findOpen = true
-                                               findField.forceActiveFocus() }
-                        scale: searchArea.pressed && !Theme.reduceMotion
-                               ? Theme.pressScale : 1
-                        Behavior on scale { NumberAnimation {
-                            duration: Theme.reduceMotion ? 0 : Theme.pressMs
-                            easing.type: Easing.OutCubic } }
-                GlassIcon { anchors.left: parent.left; anchors.leftMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "search"; width: 15; height: 15
-                            color: Theme.muted }
-                Text { anchors.left: parent.left; anchors.leftMargin: 34
-                       anchors.right: parent.right; anchors.rightMargin: 12
-                       elide: Text.ElideRight
-                       anchors.verticalCenter: parent.verticalCenter
-                       text: qsTr("Search"); color: Theme.muted
-                       font.family: Theme.font
-                       font.pixelSize: Theme.fontSize }
-                MouseArea { id: searchArea; anchors.fill: parent
-                            hoverEnabled: true
-                    onClicked: { win.findOpen = true
-                                 findField.forceActiveFocus() } }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Find and replace")
-                Accessible.focusable: true
-                Accessible.onPressAction: { win.findOpen = true
-                                            findField.forceActiveFocus() } }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
                 GlassIconButton { icon: "sidebar"; label: qsTr("Documents")
                                   selected: win.sidebarOpen
                     onClicked: { win.sidebarOpen = !win.sidebarOpen
                         Doc.setSetting("sidebar", win.sidebarOpen ? "1" : "0") } }
                 GlassIconButton { icon: "plus"; label: qsTr("New document")
-                    onClicked: { win.stash(); win.newTab(win.untitledPath(), "") } } }
-            GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                GlassIconButton { icon: "save"; label: qsTr("Save")
-                                  selected: win.doc && win.doc.dirty
-                    onClicked: win.saveCurrent() }
-                GlassIconButton { icon: "gear"; label: qsTr("Preferences")
-                    onClicked: prefsSheet.open() } } }
+                    onClicked: { win.stash(); win.newTab(win.untitledPath(), "") } }
+                // Save (Ctrl+S, dirty dot by the title) and
+                // Preferences (Ctrl+,) live in the menus; the
+                // face keeps one quiet group, mac-style.
+                GlassIconButton { icon: "more"; label: qsTr("Tools")
+                                  selected: win.toolsOpen
+                    onClicked: win.toolsOpen = !win.toolsOpen } } }
     }
 
     Row { anchors.fill: parent; spacing: 0
@@ -1856,14 +1817,6 @@ GlassWindow {
                                onLinkActivated: function(link) {
                                    Qt.openUrlExternally(link) } } } } }
                 Row { x: 12; width: parent.width - 24; height: 20; spacing: 16
-                    Text { id: countsText; color: Theme.muted; font.family: Theme.font
-                           elide: Text.ElideRight
-                           width: Math.min(implicitWidth, parent.width * 0.42)
-                           font.pixelSize: Theme.subhead
-                           text: qsTr("%1 words · %2 characters · %3 lines")
-                               .arg(win.wordCount()).arg(editor.text.length)
-                               .arg(editor.text.length
-                                    ? editor.text.split("\n").length : 0) }
                     Text { id: selText
                            visible: editor.selectionEnd
                                         > editor.selectionStart
@@ -1902,15 +1855,6 @@ GlassWindow {
                         Accessible.name: qsTr("Go to line")
                         Accessible.focusable: true
                         Accessible.onPressAction: win.openGoTo() }
-                    Text { id: langText; visible: mainArea.width >= 760
-                           color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.subhead
-                           text: win.language }
-                    Text { id: formatText; visible: mainArea.width >= 760
-                           color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.subhead
-                           text: win.doc && win.doc.format
-                                 ? win.doc.format : "" }
                     Text { color: win.doc && win.doc.dirty
                                ? Theme.accentText : Theme.muted
                            font.family: Theme.font
@@ -1919,11 +1863,12 @@ GlassWindow {
                            // Subtract every visible sibling +
                            // its spacing, or the selection
                            // count pushed status off-row.
+                           // Counts/language/format live in
+                           // Statistics + Encoding menus; the
+                           // face keeps status + Ln/Col only.
                            width: Math.max(60, parent.width
-                               - countsText.width - lineColBtn.width
+                               - lineColBtn.width
                                - (selText.visible ? selText.width + 16 : 0)
-                               - (langText.visible ? langText.width + 16 : 0)
-                               - (formatText.visible ? formatText.width + 16 : 0)
                                - 32)
                            text: win.doc ? win.doc.status
                                          + (win.doc.dirty
@@ -2143,14 +2088,22 @@ GlassWindow {
                             onClicked: { win.gotoOpen = false
                                          editor.forceActiveFocus() } } } } }
 
-            // Format capsule — floating over the editor.
+            // Tools capsule — on demand only (toolbar "more"),
+            // floating over the editor while open.
             Rectangle { z: 19; anchors.fill: formatCapsule
+                        visible: formatCapsule.visible
                         anchors.margins: -2
                         anchors.topMargin: 4; anchors.bottomMargin: -6
                         radius: formatCapsule.radius + 2
                         color: Theme.shadowSoft
                         opacity: Theme.reduceTransparency ? 0 : 0.55 }
             Rectangle { id: formatCapsule; z: 20
+                        visible: opacity > 0.01
+                        opacity: win.toolsOpen ? 1 : 0
+                        Behavior on opacity { NumberAnimation {
+                            duration: Theme.reduceMotion ? 0
+                                      : Theme.fadeMs
+                            easing.type: Easing.OutCubic } }
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom; anchors.bottomMargin: 40
                         // Same overflow class as Find: ~482px of
@@ -2302,8 +2255,10 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+["
                onActivated: win.applyTransform("outdent",
                    qsTr("outdented"), qsTr("nothing to outdent")) }
-    Shortcut { sequence: "Escape"; enabled: win.findOpen || win.gotoOpen
+    Shortcut { sequence: "Escape"
+               enabled: win.findOpen || win.gotoOpen || win.toolsOpen
                onActivated: { win.findOpen = false; win.gotoOpen = false
+                              win.toolsOpen = false
                               editor.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+,"
                onActivated: prefsSheet.open() }

@@ -111,7 +111,8 @@ GlassWindow {
         else if (actionId === "flashcards") win.startFlashcards()
         else if (actionId === "quiz-hi") win.startQuiz("hi")
         else if (actionId === "quiz-mr") win.startQuiz("mr")
-        else if (actionId === "glossary") glossEn.forceActiveFocus()
+        else if (actionId === "glossary") { win.section = "dictionary"
+            glossEn.forceActiveFocus() }
         else if (actionId === "undo-clear") Translator.undoClear()
         else if (actionId === "import-history") win.openImport("history")
         else if (actionId === "import-favourites") win.openImport("favourites")
@@ -167,6 +168,10 @@ GlassWindow {
     property string dictQuery: ""
     property string sideTab: "history"
     property bool sideOpen: false
+    // Single-screen grammar (mac Translate): language bar +
+    // panes are the screen. Secondary sections show one at a
+    // time under the picker, never as one long stacked scroll.
+    property string section: "translate"
     property bool copied: false
     property var alsoOther: ({}) // translation in the third language
     property var unknowns: [] // deduplicated unknown words + counts
@@ -388,6 +393,7 @@ GlassWindow {
         exportDialog.open()
     }
     function startFlashcards() {
+        win.section = "practice"
         win.flashQueue = Translator.flashcardQueue()
         win.flashIndex = 0; win.flashRevealed = false
         win.flashActive = win.flashQueue.length > 0
@@ -424,6 +430,7 @@ GlassWindow {
     // gloss, the options are stored English headwords with
     // exactly one right answer (backend quizQuestion).
     function startQuiz(lang) {
+        win.section = "practice"
         win.quizLang = lang
         win.quizScore = 0; win.quizTotal = 0
         win.nextQuiz()
@@ -895,7 +902,7 @@ GlassWindow {
                                         GlassIconButton { icon: "copy-stack"
                                             label: qsTr("Copy both")
                                             enabled: win.result.length > 0
-                                            onClicked: win.copyBoth() } } } }
+                                            onClicked: win.copyBoth() } } }
                                 Item { id: resultPane
                                        width: parent.width; height: 124
                                     NumberAnimation { id: resultFade
@@ -982,6 +989,21 @@ GlassWindow {
                                     GlassButton { label: qsTr("Copy roman")
                                         visible: win.roman.length > 0 && win.toLang !== "en"
                                         onClicked: Translator.copyText(win.roman) } } } } }
+                    // Section picker: one secondary section at
+                    // a time; Translate keeps the single screen.
+                    Item { width: parent.width
+                           height: Theme.segmentedH
+                        GlassSegmented {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: qsTr("Section")
+                            options: [
+                                { label: qsTr("Translate"), value: "translate" },
+                                { label: qsTr("Tools"), value: "tools" },
+                                { label: qsTr("Practice"), value: "practice" },
+                                { label: qsTr("Dictionary"), value: "dictionary" } ]
+                            value: win.section
+                            onChanged: function(v) { win.section = v } } }
                     // Word-by-word breakdown: tap a row to copy
                     // that gloss; unknown words say so.
                     Column { width: parent.width; spacing: 8
@@ -1213,6 +1235,7 @@ GlassWindow {
                     // flashcards. All local; nothing leaves the
                     // device except into a file the user picks.
                     Column { width: parent.width; spacing: 8
+                             visible: win.section === "tools"
                         SectionLabel { text: qsTr("Tools") }
                         Flow { width: parent.width; spacing: 8
                             GlassButton { label: qsTr("Import text…")
@@ -1275,8 +1298,9 @@ GlassWindow {
                     // Flashcards: Leitner review over favourites,
                     // due first. Grading reschedules the card.
                     Column { width: parent.width; spacing: 8
-                             visible: win.flashActive
-                                      || Translator.favourites.length > 0
+                             visible: win.section === "practice"
+                                      && (win.flashActive
+                                          || Translator.favourites.length > 0)
                         SectionLabel { text: qsTr("Flashcards") }
                         Text { width: parent.width; wrapMode: Text.Wrap
                                visible: !win.flashActive
@@ -1350,7 +1374,8 @@ GlassWindow {
                     // Reverse quiz: stored gloss prompt, four
                     // stored English options, one right answer.
                     Column { width: parent.width; spacing: 8
-                             visible: win.quiz.prompt !== undefined
+                             visible: win.section === "practice"
+                                      && win.quiz.prompt !== undefined
                         SectionLabel { text: qsTr("Quiz — %1 to English")
                                            .arg(win.langName(win.quizLang)) }
                         Text { width: parent.width; wrapMode: Text.Wrap
@@ -1391,6 +1416,7 @@ GlassWindow {
                     // Word of the day (deterministic, stored
                     // entries only) plus a shuffled practice word.
                     Column { width: parent.width; spacing: 8
+                             visible: win.section === "practice"
                         SectionLabel { text: qsTr("Word of the day") }
                         Flow { width: parent.width; spacing: 8
                             Chip { label: win.wordDay.en || ""
@@ -1417,6 +1443,7 @@ GlassWindow {
                     // phrasebook, grouped by situation; every
                     // phrase is a real dictionary entry
                     Column { width: parent.width; spacing: 8
+                             visible: win.section === "practice"
                         SectionLabel { text: qsTr("Phrasebook") }
                         Repeater { model: Translator.phrasebookCategories()
                             Column { required property var modelData
@@ -1439,6 +1466,7 @@ GlassWindow {
                     // tapping a result loads it into the source
                     // pane (English source, current target kept).
                     Column { width: parent.width; spacing: 8
+                             visible: win.section === "dictionary"
                         SectionLabel { text: qsTr("Dictionary") }
                         Text { width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font
@@ -1493,6 +1521,7 @@ GlassWindow {
                     // My glossary: personal entries that override
                     // the bundled dictionary everywhere.
                     Column { width: parent.width; spacing: 8
+                             visible: win.section === "dictionary"
                         SectionLabel { text: qsTr("My glossary (%1)")
                                            .arg(Translator.glossaryCount) }
                         Flow { width: parent.width; spacing: 8
@@ -1595,6 +1624,7 @@ GlassWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             onClicked: Translator.clearError() } }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: win.section !== "translate"
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: qsTr("Phrases match whole, contractions expand (don't → do not), and derived forms match via their root word, underlined (books → book). Unknown words are marked, never guessed; a mistyped word offers did-you-mean fixes from the dictionary, applied only when you tap one. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).")
@@ -1610,7 +1640,9 @@ GlassWindow {
                                  + " " + (Translator.dictationAvailable
                                      ? qsTr("Dictate records the microphone and transcribes on this device with whisper; Hindi and Marathi need a multilingual model, and recording stops by itself after a minute.")
                                      : qsTr("Dictation needs pw-record, whisper-cli and a ggml speech model, which are not all installed.")) }
-                }
+                } // mainCol: picker + sections are Column children,
+                  // not Flickable siblings piled at y=0
+            }
             }
         }
         // ================= floating sidebar =================
