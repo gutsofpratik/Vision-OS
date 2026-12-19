@@ -72,7 +72,10 @@ systemctl enable systemd-timesyncd.service
 systemctl enable fstrim.timer
 systemctl enable paccache.timer
 # resolved stub so resolvectl rows and NM DNS agree.
-ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+# In container/CI builds /etc/resolv.conf is a bind mount (ln: Device
+# or resource busy) and set -e would kill mkarchiso; tmpfiles.d
+# creates the stub symlink at boot instead (vision-resolv.conf).
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf || true
 # First-party user daemons (Calendar alerts, Clock alarm/timer ring,
 # Reminders notifications): their packages ship user presets for new
 # accounts, but the live user is created here in the chroot, so enable
