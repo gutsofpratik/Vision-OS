@@ -61,15 +61,53 @@ _install_session_defaults() {
 # the transaction, and running processes keep their groups
 # until next login either way.
 _drop_input_group() {
-  members=$(getent group input 2>/dev/null | cut -d: -f4)
+  group_line=$(getent group input 2>/dev/null) || return 0
+  input_gid=$(printf '%s' "$group_line" | cut -d: -f3)
+  members=$(printf '%s' "$group_line" | cut -d: -f4)
+  case "$input_gid" in ''|*[!0-9]*) input_gid="" ;; esac
+  # Primary-group members are NOT in the members list, and
+  # gpasswd cannot drop a primary group -- changing it from
+  # a scriptlet would silently re-own the account's future
+  # files, so warn honestly instead of claiming the surface
+  # is closed (installer/live accounts never have input as
+  # primary; this is manual-admin residue only).
+  if [ -n "$input_gid" ]; then
+    getent passwd 2>/dev/null | while IFS=: read -r puser _ puid pgid _; do
+      [ "$pgid" = "$input_gid" ] || continue
+      case "$puid" in ''|*[!0-9]*) continue ;; esac
+      [ "$puid" -ge 1000 ] || continue
+      case "$puser" in ''|*[!a-zA-Z0-9_-]*) continue ;; esac
+      echo "glass-shell: WARNING $puser has input as PRIMARY group; change it manually (usermod -g) to close the evdev surface" >&2
+    done
+  fi
   [ -n "$members" ] || return 0
+  # Security batch31 P2: this runs as root in a pacman
+  # scriptlet. $members is word-split below, so globbing
+  # must be off (a "*" member would expand to filenames in
+  # the scriptlet cwd and act on any that match a username)
+  # and every name is validated before it reaches getent /
+  # gpasswd / echo (a leading-dash name is an option, a
+  # control-char name is terminal-escape spoofing in the
+  # transaction log).
+  case $- in *f*) had_f=1 ;; *) had_f=0; set -f ;; esac
   oldifs=$IFS; IFS=,
   for user in $members; do
     IFS=$oldifs
-    [ -n "$user" ] || continue
-    uid=$(getent passwd "$user" 2>/dev/null | cut -d: -f3)
-    case "$uid" in ''|*[!0-9]*) continue ;; esac
-    [ "$uid" -ge 1000 ] || continue
+    case "$user" in
+      [a-zA-Z_]*) ;;
+      *) IFS=,; continue ;;
+    esac
+    case "$user" in
+      *[!a-zA-Z0-9_-]*) IFS=,; continue ;;
+    esac
+    pw_line=$(getent passwd "$user" 2>/dev/null)
+    uid=$(printf '%s' "$pw_line" | cut -d: -f3)
+    pgid=$(printf '%s' "$pw_line" | cut -d: -f4)
+    case "$uid" in ''|*[!0-9]*) IFS=,; continue ;; esac
+    if [ "$uid" -lt 1000 ]; then IFS=,; continue; fi
+    if [ -n "$input_gid" ] && [ "$pgid" = "$input_gid" ]; then
+      IFS=,; continue # primary: warned above, gpasswd cannot
+    fi
     if gpasswd -d "$user" input >/dev/null 2>&1; then
       echo "glass-shell: removed $user from input group (seat ACL covers evdev; see batch29 P2)"
     else
@@ -78,6 +116,7 @@ _drop_input_group() {
     IFS=,
   done
   IFS=$oldifs
+  [ "$had_f" -eq 0 ] && set +f
   return 0
 }
 post_install() { _install_session_defaults; rc=$?; _drop_input_group; return $rc; }

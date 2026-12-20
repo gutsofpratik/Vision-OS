@@ -117,6 +117,29 @@ start_guard() {
     guard_pid=""; return; }
   "$GUARD_BIN" & guard_pid=$!
 }
+breaker_nap() { # seconds: nap while keeping the guard alive
+  # Security batch31 P2: the 300 s breaker nap used to be one
+  # bare sleep -- the guard was not monitored for the whole
+  # pause, so a guard death (OOM, crash) during a LOCKED
+  # breaker left the desktop uncovered for up to 5 minutes.
+  # Nap in 1 s chunks and restart the guard exactly like the
+  # main poll loop does.
+  local remaining="$1"
+  while [ "$remaining" -gt 0 ] && [ "$stopping" -eq 0 ]; do
+    if [ -n "$guard_pid" ] && ! alive "$guard_pid"; then
+      wait "$guard_pid" 2>/dev/null
+      guard_crashes=$((guard_crashes+1))
+      log "lockguard exited during crash-loop pause (crash $guard_crashes); restarting"
+      [ "$guard_crashes" -gt 5 ] && nap 1
+      start_guard
+    elif [ -z "$guard_pid" ] \
+        && command -v "$GUARD_BIN" >/dev/null 2>&1; then
+      start_guard
+    fi
+    nap 1
+    remaining=$((remaining-1))
+  done
+}
 start_shell() {
   # A heartbeat from the previous incarnation must not make a
   # fresh shell look hung (or a hung one look alive).
@@ -271,11 +294,20 @@ while [ "$stopping" -eq 0 ]; do
     fi
     msg="$msg If this keeps happening, restart the computer."
     if [ -n "$runtime" ]; then
-      printf '%s\n' "$msg" > "$crashloop.tmp" 2>/dev/null \
-        && mv -f "$crashloop.tmp" "$crashloop" 2>/dev/null || true
+      # mktemp (O_EXCL), never a predictable .tmp name: a
+      # planted symlink at glass-crash-loop.tmp would make
+      # the printf truncate its target and the mv install
+      # the symlink as the marker (security batch31 P2).
+      crash_tmp=$(mktemp "$runtime/.glass-crash-loop.XXXXXX" \
+                    2>/dev/null) || crash_tmp=""
+      if [ -n "$crash_tmp" ]; then
+        printf '%s\n' "$msg" > "$crash_tmp" 2>/dev/null \
+          && mv -f "$crash_tmp" "$crashloop" 2>/dev/null \
+          || rm -f "$crash_tmp" 2>/dev/null || true
+      fi
     fi
     log "CRASH LOOP: $msg"
-    nap "$BREAKER_SECS"
+    breaker_nap "$BREAKER_SECS"
     # Retry with the cover LIFTED: the marker also covers a
     # healthy retrying shell for its first 60 s (stable-clear
     # only), so a healed transient stayed black and a locked

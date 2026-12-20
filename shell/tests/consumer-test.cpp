@@ -1068,17 +1068,58 @@ int main(int argc, char** argv) {
         expect(!coverNeeded(readMarker(), QStringLiteral("sess-1"),
                             4242, false),
                "no cover when unlocked");
-        // Crash-loop marker: plain message, trimmed + capped;
-        // empty/absent = no cover message.
-        expect(parseCrashLoop("  Vision shell keeps crashing.\n")
-                   == QStringLiteral(
-                          "Vision shell keeps crashing."),
-               "crash-loop message parses trimmed");
+        // Crash-loop marker (security batch31 P2): ONLY the
+        // supervisor's exact template is accepted and the
+        // cover text is rebuilt canonically -- arbitrary
+        // same-uid marker bytes (phishing text, or a symlink
+        // to a private file) must never reach the cover.
+        const QString crashMsg = QStringLiteral(
+            "Vision shell keeps crashing (8 times, last: "
+            "rc=1). Restarting is paused for 5 minutes so "
+            "the screen stops flashing; it will retry on "
+            "its own. If this keeps happening, restart "
+            "the computer.");
+        expect(parseCrashLoop(crashMsg.toUtf8() + "\n")
+                   == crashMsg,
+               "crash-loop supervisor message parses");
+        const QString crashLocked = QStringLiteral(
+            "Vision shell keeps crashing (12 times, last: "
+            "hang (watchdog kill)). Restarting is paused "
+            "for 5 minutes so the screen stops flashing; "
+            "it will retry on its own. Your session stays "
+            "locked meanwhile. If this keeps happening, "
+            "restart the computer.");
+        expect(parseCrashLoop(crashLocked.toUtf8())
+                   == crashLocked,
+               "crash-loop locked message parses");
         expect(parseCrashLoop("").isEmpty()
                    && parseCrashLoop(" \n").isEmpty(),
                "empty crash-loop marker is no message");
-        expect(parseCrashLoop(QByteArray(900, 'x')).size() == 512,
-               "crash-loop message capped");
+        expect(parseCrashLoop(
+                   "Enter your password at evil.example")
+                   .isEmpty()
+               && parseCrashLoop(QByteArray(900, 'x'))
+                      .isEmpty()
+               && parseCrashLoop(
+                      "-----BEGIN PRIVATE KEY-----")
+                      .isEmpty(),
+               "arbitrary crash-loop bytes never displayed");
+        QString spoof = crashMsg;
+        spoof.replace(QStringLiteral("(8 times"),
+                      QStringLiteral("(3 times"));
+        expect(parseCrashLoop(spoof.toUtf8()).isEmpty(),
+               "crash-loop count below breaker rejected");
+        QString shortPause = crashMsg;
+        shortPause.replace(QStringLiteral("5 minutes"),
+                           QStringLiteral("2 seconds"));
+        expect(parseCrashLoop(shortPause.toUtf8())
+                   == shortPause,
+               "crash-loop breaker-secs wording parses");
+        expect(parseCrashLoop(
+                   (crashMsg + QStringLiteral(" Call 123."))
+                       .toUtf8())
+                   .isEmpty(),
+               "crash-loop trailing text rejected");
         // Coverage: every output, hotplug while locked included.
         expect(uncoveredOutputs({"eDP-1", "HDMI-1"}, {"eDP-1"}, true)
                    == QStringList{"HDMI-1"},

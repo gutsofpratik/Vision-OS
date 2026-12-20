@@ -33,6 +33,7 @@ check() { # name condition...
 cat > "$work/bin/fake-guard" <<'EOF'
 #!/bin/sh
 echo guard-start >> "$XDG_RUNTIME_DIR/log"
+echo $$ > "$XDG_RUNTIME_DIR/guard.pid"
 trap 'exit 0' TERM
 while :; do sleep 0.05; done
 EOF
@@ -413,5 +414,39 @@ check "breaker retry: cover marker lifted for retry" \
     test ! -f "$work/run/glass-crash-loop"
 check "breaker retry: supervisor alive" kill -0 "$sup_pid"
 kill -TERM "$sup_pid"; wait "$sup_pid" || true
+
+# Case: guard death DURING the locked breaker pause
+# (security batch31 P2). The breaker nap used to be one bare
+# sleep with no guard monitoring: a guard death then left
+# the locked desktop uncovered for the whole pause. Kill
+# the guard after the breaker trips; it must restart within
+# seconds while the shell stays paused.
+printf 'state=locked\npid=1\nsession=sess-test\n' \
+    > "$work/run/glass-lock-state"
+rm -f "$work/run/count" "$work/run/log" "$work/run/glass-crash-loop"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
+exit 1
+EOF
+chmod +x "$work/bin/fake-shell"
+bash "$sup" 2>"$work/err-loop-guard" &
+sup_pid=$!
+i=0
+while [ $i -lt 40 ] && [ ! -f "$work/run/glass-crash-loop" ]; do
+    sleep 0.5; i=$((i+1))
+done
+check "breaker guard: marker tripped" \
+    test -f "$work/run/glass-crash-loop"
+old_guard=$(cat "$work/run/guard.pid")
+kill -KILL "$old_guard" 2>/dev/null || true
+sleep 4
+check "breaker guard: restarted during pause" \
+    grep -q "during crash-loop pause" "$work/err-loop-guard"
+check "breaker guard: new guard alive, shell still paused" \
+    sh -c 'kill -0 "$(cat "$1/guard.pid")" && [ "$(cat "$1/count")" -eq 8 ]' _ "$work/run"
+kill -TERM "$sup_pid"; wait "$sup_pid" || true
+rm -f "$work/run/glass-lock-state"
 
 exit "$fail"

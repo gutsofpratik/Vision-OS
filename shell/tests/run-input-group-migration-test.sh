@@ -11,7 +11,9 @@ mkdir -p "$work/bin"
 cat > "$work/bin/getent" <<'FAKE'
 #!/bin/sh
 case "$1:$2" in
-  group:input) echo "input:x:994:pratik,glass,daemon-user,ghost" ;;
+  group:input) echo "input:x:994:pratik,glass,daemon-user,ghost,*,primuser,-evil" ;;
+  passwd:) printf '%s\n' "pratik:x:1000:1000::/home/pratik:/bin/bash" "primuser:x:1002:994::/home/primuser:/bin/bash" "primonly:x:1003:994::/home/primonly:/bin/bash" "root:x:0:994::/root:/bin/bash" ;;
+  passwd:primuser) echo "primuser:x:1002:994::/home/primuser:/bin/bash" ;;
   passwd:pratik) echo "pratik:x:1000:1000::/home/pratik:/bin/bash" ;;
   passwd:glass) echo "glass:x:1001:1001::/home/glass:/bin/bash" ;;
   passwd:daemon-user) echo "daemon-user:x:999:999::/:/usr/bin/nologin" ;;
@@ -44,6 +46,19 @@ check "unknown member skipped" \
   '! grep -q ghost "$work/calls"'
 check "failure warns honestly" \
   'grep -q "WARNING could not remove glass" "$work/err"'
+# Batch31: glob/option-shaped members never reach gpasswd;
+# primary-group input warns (incl. primary-only, not in the
+# members list) and is not gpasswd'd; root primary untouched.
+check "glob member not expanded/acted on" \
+  '! grep -q "gpasswd -d \* " "$work/calls"'
+check "leading-dash member rejected" \
+  '! grep -q evil "$work/calls"'
+check "primary-group member warned, not gpasswd" \
+  'grep -q "primuser has input as PRIMARY" "$work/err" && ! grep -q primuser "$work/calls"'
+check "primary-only user warned" \
+  'grep -q "primonly has input as PRIMARY" "$work/err"'
+check "system primary untouched" \
+  '! grep -q "root has input" "$work/err"'
 # No members: clean no-op.
 cat > "$work/bin/getent" <<'FAKE'
 #!/bin/sh

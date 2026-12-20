@@ -505,7 +505,7 @@ check("D8 live useradd has no input group",
 check("D8 existing installs drop input group",
       "_drop_input_group" in shell_install
       and 'gpasswd -d "$user" input' in shell_install
-      and '"$uid" -ge 1000' in shell_install)
+      and '"$uid" -lt 1000' in shell_install)
 check("D8 crash-loop breaker + honest marker",
       '"$crashes" -ge 8' in supervisor
       and "glass-crash-loop" in supervisor
@@ -516,6 +516,31 @@ check("D8 stable requires heartbeat tick",
       '"$ticked" -eq 1' in supervisor)
 check("D8 guard paints crash-loop message",
       "readCrashLoop" in guard and "crashMessage" in guard)
+
+
+
+# --- D9 batch31: crash-marker trust + breaker guard watch -----
+# Marker is same-uid writable: only the supervisor template may
+# reach the cover, rebuilt canonically. Breaker nap must keep
+# the guard monitored; marker write must not follow a planted
+# symlink. Scriptlet member list is root word-splitting: glob
+# off + username validation + primary-group warning.
+lockstate = read("shell/src/lockstate.h")
+check("D9 crash marker canonical template only",
+      "Vision shell keeps crashing (" in lockstate
+      and "count < 8" in lockstate
+      and "canonicalReason" in lockstate)
+check("D9 breaker nap monitors guard",
+      'breaker_nap "$BREAKER_SECS"' in supervisor
+      and "during crash-loop pause" in supervisor
+      and "\n    nap \"$BREAKER_SECS\"" not in supervisor)
+check("D9 crash marker mktemp no symlink tmp",
+      'mktemp "$runtime/.glass-crash-loop.XXXXXX"' in supervisor
+      and "crashloop.tmp" not in supervisor)
+check("D9 scriptlet glob off + username validation",
+      "set -f" in shell_install
+      and "[a-zA-Z_]*)" in shell_install
+      and "has input as PRIMARY" in shell_install)
 
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")

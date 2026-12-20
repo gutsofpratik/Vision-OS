@@ -103,8 +103,105 @@ inline QString crashLoopPath() {
     return dir.isEmpty() ? QString()
                          : dir + QStringLiteral("/glass-crash-loop");
 }
+// Security batch31 P2: the marker lives in the per-user
+// runtime dir, so ANY same-uid process can write it (or plant
+// it as a symlink to a readable file) -- painting its raw
+// bytes on the exclusive-keyboard guard cover would let a
+// same-uid process put arbitrary phishing text, or the head
+// of a private file, on the trusted cover. Accept ONLY the
+// supervisor's exact template and return a canonical message
+// rebuilt from the parsed count/reason/locked fields; raw
+// marker bytes are never displayed. A spoofed valid template
+// can still force the generic cover (same-uid DoS, the same
+// accepted residual as the lock marker itself), but it
+// cannot choose the words.
 inline QString parseCrashLoop(const QByteArray& body) {
-    return QString::fromUtf8(body.left(512)).trimmed();
+    const QString text =
+        QString::fromUtf8(body.left(512)).trimmed();
+    const QString prefix = QStringLiteral(
+        "Vision shell keeps crashing (");
+    // Pause wording: "5 minutes" at the 300 s default, or
+    // "<N> seconds" when GLASS_SHELL_BREAKER_SECS overrides
+    // (clamped 2..900 by the supervisor).
+    const QString middleHead = QStringLiteral(
+        " Restarting is paused for ");
+    const QString middleTail = QStringLiteral(
+        " so the screen stops flashing; it will retry "
+        "on its own.");
+    const QString lockedNote = QStringLiteral(
+        " Your session stays locked meanwhile.");
+    const QString suffix = QStringLiteral(
+        " If this keeps happening, restart the computer.");
+    if (!text.startsWith(prefix) || !text.endsWith(suffix))
+        return QString();
+    QString rest = text.mid(prefix.size(),
+                            text.size() - prefix.size()
+                                - suffix.size());
+    bool locked = false;
+    if (rest.endsWith(lockedNote)) {
+        locked = true;
+        rest.chop(lockedNote.size());
+    }
+    if (!rest.endsWith(middleTail)) return QString();
+    rest.chop(middleTail.size());
+    const int pauseAt = rest.lastIndexOf(middleHead);
+    if (pauseAt <= 0) return QString();
+    const QString pause = rest.mid(pauseAt + middleHead.size());
+    rest.chop(rest.size() - pauseAt);
+    QString canonicalPause;
+    if (pause == QStringLiteral("5 minutes")) {
+        canonicalPause = pause;
+    } else if (pause.endsWith(QStringLiteral(" seconds"))) {
+        bool pauseOk = false;
+        const QString numText = pause.left(pause.size() - 8);
+        const int num = numText.toInt(&pauseOk);
+        if (!pauseOk || num < 2 || num > 900 || num == 300
+            || QString::number(num) != numText)
+            return QString();
+        canonicalPause = QString::number(num)
+            + QStringLiteral(" seconds");
+    } else {
+        return QString();
+    }
+    // rest is now "<count> times, last: <reason>)."
+    const QString timesMark = QStringLiteral(" times, last: ");
+    const int at = rest.indexOf(timesMark);
+    if (at <= 0 || !rest.endsWith(QStringLiteral(").")))
+        return QString();
+    const QString countText = rest.left(at);
+    const QString reason = rest.mid(
+        at + timesMark.size(),
+        rest.size() - at - timesMark.size() - 2);
+    bool ok = false;
+    const int count = countText.toInt(&ok);
+    // The supervisor trips the breaker at 8; a smaller count
+    // is not a message it ever writes.
+    if (!ok || count < 8 || count > 999999
+        || QString::number(count) != countText)
+        return QString();
+    QString canonicalReason;
+    if (reason == QStringLiteral("hang (watchdog kill)")) {
+        canonicalReason = reason;
+    } else if (reason.startsWith(QStringLiteral("rc="))
+               || reason.startsWith(QStringLiteral("signal "))) {
+        const bool isRc =
+            reason.startsWith(QStringLiteral("rc="));
+        const QString numText =
+            reason.mid(isRc ? 3 : 7);
+        const int num = numText.toInt(&ok);
+        if (!ok || num < 1 || num > 128
+            || QString::number(num) != numText)
+            return QString();
+        canonicalReason = (isRc ? QStringLiteral("rc=")
+                                : QStringLiteral("signal "))
+            + QString::number(num);
+    } else {
+        return QString();
+    }
+    return prefix + QString::number(count) + timesMark
+        + canonicalReason + QStringLiteral(").") + middleHead
+        + canonicalPause + middleTail
+        + (locked ? lockedNote : QString()) + suffix;
 }
 inline QString readCrashLoop() {
     const QString path = crashLoopPath();
