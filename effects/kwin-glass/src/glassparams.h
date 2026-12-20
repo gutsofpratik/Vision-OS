@@ -91,7 +91,11 @@ inline GlassParams presetFor(SurfaceKind kind)
         // band edges stay traceable through the frost.
         // Same recipe as Theme.cc* in-scene (sigma 3.8 /
         // bezel 12 / rimShift 16, profile peak ~13px).
-        return {12.0f, 16.0f, 18.0f, 1.38f, 0.025f, 0.6f, true, 0.55f, 1.4f};
+        // Batch12: hatch ghosts erased inside pills vs
+        // f-0057 (in-scene root cause was stale plate
+        // sampling in GlassBackdrop); frost lowered with
+        // in-scene sigma 3.8->3.4 -- blur 18->16.
+        return {12.0f, 16.0f, 16.0f, 1.38f, 0.025f, 0.6f, true, 0.55f, 1.4f};
     case SurfaceKind::LockCapsule:
         return {12.0f, 10.0f, 14.0f, 1.32f, 0.02f, 0.8f, true, 0.65f}; // hero capsule
     case SurfaceKind::MenuBar:

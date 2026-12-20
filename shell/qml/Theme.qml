@@ -251,7 +251,17 @@ QtObject {
     // (Pratik Dec 19), like mac: light Clear = light clear
     // veil + dark ink, light Tinted = milky white + dark
     // ink, dark Clear = dark translucent + white ink, dark
-    // Tinted = dark tint + white ink. (Was a dark veil +
+    // Tinted = dark tint + white ink. Clear veil lowered
+    // batch12 (light 0.22->0.18, dark 0.28->0.22, tintT
+    // slope raised so Tinted endpoints unchanged): veil +
+    // sigma 3.8 erased hatch stripes inside every pill
+    // (inside/outside stripe std 1.05/17.5) while video
+    // f-0057 shows stripe ghosts across Display/Sound.
+    // Root cause was GlassBackdrop plate position (stale
+    // mapToItem binding sampling the wallpaper corner);
+    // veil/sigma lowered only modestly once sampling was
+    // fixed, calibrated so ghosts stay soft, not sharp.
+    // (Was a dark veil +
     // white ink in BOTH modes -- iOS grammar, and the light
     // desktop read as dark slabs on light wallpaper.)
     // On-state disc inverts with mode (white disc/dark glyph
@@ -262,13 +272,13 @@ QtObject {
     readonly property color ccGlass: _solid
         ? (light ? Qt.rgba(0.96, 0.96, 0.97, 0.97)
                  : Qt.rgba(0.16, 0.16, 0.17, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.22 + 0.60 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.28 + 0.50 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.18 + 0.64 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.22 + 0.56 * tintT)
     readonly property color ccGlassHover: _solid
         ? (light ? Qt.rgba(0.92, 0.92, 0.93, 0.97)
                  : Qt.rgba(0.20, 0.20, 0.21, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.34 + 0.54 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.38 + 0.46 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.30 + 0.58 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.32 + 0.52 * tintT)
     readonly property color ccInk: light ? "#1d1d1f" : "white"
     readonly property color ccMuted: light
         ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(1, 1, 1, 0.72)
@@ -611,10 +621,19 @@ QtObject {
     // edge, the Dock's measured +9-12px class), bezel 12
     // (bend concentrated in the outer band, centre neutral),
     // sigma 3.8 (interior still frosted, band edges stay
-    // traceable enough to see them bend). Clear rule
-    // untouched: veil tokens above decide milky/charcoal.
-    // KWin CC preset carries the same rim (16).
-    readonly property real ccBlurSigma: 3.8
+    // traceable enough to see them bend). Batch12 retest:
+    // band boundary kinked at the rim but hatch stripes
+    // fully erased inside pills (nothing left to bend) vs
+    // f-0057 ghosts bending at the rim. Root cause:
+    // GlassBackdrop effPlate was a mapToItem() binding
+    // (never re-evaluated, sampled wallpaper corner).
+    // With sampling fixed: sigma 3.8->3.4, ccGlass veil
+    // lowered (above), ccRimSharp 0.6->0.7, saturation
+    // 0.88->0.94 -- stripe ghosts survive to the rim,
+    // soft like f-0057. Clear rule intact: clearer at
+    // Clear, milky only light+Tinted, charcoal only
+    // dark+Tinted. KWin CC preset mirrors blur 18->16.
+    readonly property real ccBlurSigma: 3.4
     readonly property real ccBezel: 12
     readonly property real ccRimShift: 16
     // Gentler OverShifted exponent than the shared 2.6:
@@ -630,8 +649,8 @@ QtObject {
     // offset, batch10 follow-up) -- the video rim shows a
     // clearer displaced image at the edge with frost
     // inside, so the rim reads sharper than the centre.
-    readonly property real ccRimSharp: 0.6
-    readonly property real ccSaturation: 0.88
+    readonly property real ccRimSharp: 0.7
+    readonly property real ccSaturation: 0.94
     readonly property int gutter: 10
     readonly property int panelMargin: 14
     // Per-pill refraction rects under `root`: every glassPill

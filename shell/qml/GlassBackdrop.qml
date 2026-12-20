@@ -79,6 +79,7 @@ Item {
     Timer { interval: 400; repeat: true
             running: root.surface !== "" && root.visible
             onTriggered: {
+                root.refreshPlate()
                 var px = root.effPlateX, py = root.effPlateY
                 if (Math.abs(px - root.lastPlateX) > 1
                         || Math.abs(py - root.lastPlateY) > 1) {
@@ -114,12 +115,25 @@ Item {
             return [(root.effScreenW - ww) / 2,
                     root.effScreenH - wh]
         return [0, 0] }
-    readonly property real effPlateX: root.surface !== ""
-        ? root.surfaceOffset[0] + root.mapToItem(null, 0, 0).x
-        : root.plateX
-    readonly property real effPlateY: root.surface !== ""
-        ? root.surfaceOffset[1] + root.mapToItem(null, 0, 0).y
-        : root.plateY
+    // NOT bindings: mapToItem() is a function call, not a
+    // reactive dependency, so a binding evaluated once
+    // before layout settled (mapToItem ~0,0) and never
+    // updated -- every CC pill sampled the wallpaper's
+    // top-right corner (flat lavender, hatch stripes never
+    // inside pills at any sigma/veil, batch12). Refreshed
+    // imperatively by the movement timer + repaint().
+    property real effPlateX: 0
+    property real effPlateY: 0
+    function refreshPlate() {
+        if (root.surface !== "") {
+            var p = root.mapToItem(null, 0, 0)
+            root.effPlateX = root.surfaceOffset[0] + p.x
+            root.effPlateY = root.surfaceOffset[1] + p.y
+        } else {
+            root.effPlateX = root.plateX
+            root.effPlateY = root.plateY
+        }
+    }
     // "fill" = PreserveAspectCrop like Wallpaper.qml, else stretch.
     property string fill: "fill"
     readonly property string effFill: root.surface !== ""
@@ -190,6 +204,7 @@ Item {
     function repaint() {
         if (!root.ready || !blurCanvas.isImageLoaded(root.effSource))
             return
+        root.refreshPlate()
         blurCanvas.requestPaint()
     }
     // OverShifted exponential profile, same as
