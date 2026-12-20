@@ -10,7 +10,9 @@
 // at a non-/usr/bin path also bypasses Settings' Ask-to-buy polkit
 // rule, which matches program == "/usr/bin/pacman" only). Flatpak is
 // resolved the same way: it installs/removes software, so a shadow
-// must not stand in for it either.
+// must not stand in for it either. The AUR helper (yay/paru) too:
+// a real helper invokes sudo for installs, so a ~/.local/bin shadow
+// could present a fake sudo password prompt (security batch 9).
 //
 // Port of Settings' trustedExe()+sanitizedPkexecEnv()
 // (settingsbackend.cpp), deliberately WITHOUT Settings' temp-dir
@@ -75,6 +77,27 @@ inline QProcessEnvironment sanitizedPkexecEnv() {
         const QString v = qEnvironmentVariable(key);
         if (!v.isEmpty()) env.insert(QLatin1String(key), v);
     }
+    return env;
+}
+
+// Environment for non-privileged trusted tools (flatpak, pacman
+// queries, AUR helper, nmcli/systemctl probes, permission procs):
+// the session environment with trusted dirs first in PATH (so
+// sub-tools like fakeroot/sudo cannot be shadowed from
+// ~/.local/bin; later entries stay for user tools) and
+// loader/interpreter hooks stripped. One helper for every Store
+// process so the hygiene cannot drift per call site.
+inline QProcessEnvironment sanitizedToolEnv() {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    const QString path = env.value(QStringLiteral("PATH"));
+    env.insert(QStringLiteral("PATH"),
+               trustedPath()
+                   + (path.isEmpty() ? QString()
+                                     : QLatin1Char(':') + path));
+    for (const char* hook : {"LD_PRELOAD", "LD_LIBRARY_PATH",
+                             "LD_AUDIT", "PYTHONPATH", "PERL5LIB",
+                             "RUBYLIB", "NODE_OPTIONS"})
+        env.remove(QLatin1String(hook));
     return env;
 }
 

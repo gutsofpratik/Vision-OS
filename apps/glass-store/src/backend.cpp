@@ -27,6 +27,7 @@ static bool safeId(const QString& v) {
 // only in trusted system dirs — never PATH (see trustedexe.h).
 using StoreTrusted::isTrustedExePath;
 using StoreTrusted::sanitizedPkexecEnv;
+using StoreTrusted::sanitizedToolEnv;
 using StoreTrusted::trustedExe;
 static QString pkexecPath() { return trustedExe(QStringLiteral("pkexec")); }
 static QString humanSize(qint64 n) {
@@ -57,6 +58,7 @@ static bool sharedPrefBool(const QString& rowKey, bool fallback) {
 static bool runCaptureSync(const QString& exe, const QStringList& args,
                            QString& out, QString& err, int timeoutMs = 4000) {
     QProcess proc;
+    proc.setProcessEnvironment(sanitizedToolEnv());
     proc.start(exe, args);
     if (!proc.waitForFinished(timeoutMs)) {
         proc.kill(); proc.waitForFinished(1000);
@@ -416,9 +418,15 @@ static void parsePermissionKeyfile(const QString& text, const QString& origin,
 StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     m_exe(trustedExe(QStringLiteral("flatpak"))),
     m_pacman(trustedExe(QStringLiteral("pacman"))),
-    m_aur(!QStandardPaths::findExecutable(QStringLiteral("yay")).isEmpty()
+    // AUR helper: trusted dirs only, never PATH — a ~/.local/bin
+    // yay/paru shadow could fake the sudo prompt a real helper
+    // raises on install (security batch 9). No trusted helper
+    // means AUR is unavailable, never a PATH fallback. m_aur
+    // keeps the bare name for display; launches re-resolve via
+    // trustedExe(m_aur).
+    m_aur(!trustedExe(QStringLiteral("yay")).isEmpty()
               ? QStringLiteral("yay")
-              : (!QStandardPaths::findExecutable(QStringLiteral("paru")).isEmpty()
+              : (!trustedExe(QStringLiteral("paru")).isEmpty()
                      ? QStringLiteral("paru") : QString())),
     m_status(m_pacman.isEmpty() && m_exe.isEmpty()
         ? QStringLiteral("Neither pacman nor flatpak is installed here; search and installs are unavailable, nothing invented.")
@@ -883,7 +891,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             if (!m_aur.isEmpty()) {
                 QTimer::singleShot(0, this, [this] {
                     run({QStringLiteral("-Qua")}, QStringLiteral("aur update check"),
-                        QStandardPaths::findExecutable(m_aur));
+                        trustedExe(m_aur));
                 });
                 emit changed(); return;
             }
@@ -1326,19 +1334,9 @@ void StoreBackend::run(const QStringList& args, const QString& what,
         // Caller env additions are not honoured for pkexec.
         e = sanitizedPkexecEnv();
     } else {
-        e = QProcessEnvironment::systemEnvironment();
-        // Trusted dirs first so checkupdates/flatpak sub-tools
-        // (fakeroot, pacman) cannot be shadowed from ~/.local/bin;
-        // later PATH entries stay for user tools (AUR helper, wine).
-        const QString path = e.value(QStringLiteral("PATH"));
-        e.insert(QStringLiteral("PATH"),
-                 StoreTrusted::trustedPath()
-                     + (path.isEmpty() ? QString()
-                                       : QLatin1Char(':') + path));
-        for (const char* hook : {"LD_PRELOAD", "LD_LIBRARY_PATH",
-                                 "LD_AUDIT", "PYTHONPATH",
-                                 "PERL5LIB", "RUBYLIB", "NODE_OPTIONS"})
-            e.remove(QLatin1String(hook));
+        // Trusted dirs first in PATH, loader/interpreter hooks
+        // stripped — same sanitized env as every side process.
+        e = sanitizedToolEnv();
         for (const QString& kv : env) {
             const int eq = kv.indexOf(QLatin1Char('='));
             if (eq > 0) e.insert(kv.left(eq), kv.mid(eq + 1));
@@ -1485,7 +1483,7 @@ void StoreBackend::search(const QString& query) {
         m_chainQuery = QString();
         run(QStringList{QStringLiteral("-Ss")} + term.split(QLatin1Char(' '), Qt::SkipEmptyParts),
             QStringLiteral("aur search for %1").arg(term),
-            QStandardPaths::findExecutable(m_aur));
+            trustedExe(m_aur));
         return;
     }
     m_chainQuery = q;
@@ -1881,7 +1879,11 @@ void StoreBackend::launchApp(const QString& appId) {
             : QStringLiteral("refused: unsafe app id");
         emit changed(); return;
     }
-    const bool ok = QProcess::startDetached(m_exe, {QStringLiteral("run"), appId});
+    QProcess proc;
+    proc.setProgram(m_exe);
+    proc.setArguments({QStringLiteral("run"), appId});
+    proc.setProcessEnvironment(sanitizedToolEnv());
+    const bool ok = proc.startDetached();
     m_status = ok ? QStringLiteral("Launched %1.").arg(appId)
                   : QStringLiteral("Could not launch %1.").arg(appId);
     emit changed();
@@ -1936,7 +1938,7 @@ void StoreBackend::detailApp(const QString& source, const QString& remote, const
     if (source == QStringLiteral("AUR")) {
         if (m_aur.isEmpty()) { m_status = QStringLiteral("AUR helper not installed."); emit changed(); return; }
         run({QStringLiteral("-Si"), appId}, QStringLiteral("AUR detail for %1").arg(appId),
-            QStandardPaths::findExecutable(m_aur));
+            trustedExe(m_aur));
         return;
     }
     if (source != QStringLiteral("Arch")) {
@@ -3132,6 +3134,7 @@ void StoreBackend::runNextPermissionStep() {
     m_permStepLabels.append(args.join(QLatin1Char(' '))
         + (args.size() == 3 && args.first() == QStringLiteral("override")
                ? QStringLiteral(" (global)") : QString()));
+    m_permProc.setProcessEnvironment(sanitizedToolEnv());
     m_permProc.start(m_exe, args);
 }
 void StoreBackend::showPermissions(const QString& source, const QString& remote,
@@ -3260,5 +3263,6 @@ void StoreBackend::setPermission(const QString& key, bool on) {
     m_permBusy = true;
     m_permEditLabel = args.join(QLatin1Char(' '));
     emit changed();
+    m_permEditProc.setProcessEnvironment(sanitizedToolEnv());
     m_permEditProc.start(m_exe, args);
 }

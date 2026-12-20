@@ -41,7 +41,9 @@ int main() {
     QDir().mkpath(shadowDir);
     for (const QString& name : {QStringLiteral("pkexec"),
                                 QStringLiteral("pacman"),
-                                QStringLiteral("flatpak")}) {
+                                QStringLiteral("flatpak"),
+                                QStringLiteral("yay"),
+                                QStringLiteral("paru")}) {
         QFile f(shadowDir + QLatin1Char('/') + name);
         if (f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             f.write("#!/bin/sh\nexit 0\n");
@@ -55,7 +57,9 @@ int main() {
                      + qEnvironmentVariable("PATH")).toUtf8());
     for (const QString& name : {QStringLiteral("pkexec"),
                                 QStringLiteral("pacman"),
-                                QStringLiteral("flatpak")}) {
+                                QStringLiteral("flatpak"),
+                                QStringLiteral("yay"),
+                                QStringLiteral("paru")}) {
         const QString resolved = trustedExe(name);
         CHECK(!resolved.startsWith(shadowDir));
         CHECK(resolved.isEmpty() || isTrustedExePath(resolved));
@@ -86,6 +90,20 @@ int main() {
     CHECK(!env.contains(QStringLiteral("LD_LIBRARY_PATH")));
     CHECK(!env.contains(QStringLiteral("PYTHONPATH")));
     CHECK(!env.contains(QStringLiteral("HOME")));
+
+    // Sanitized tool env (side procs): hooks stripped, trusted
+    // dirs first in PATH, session keys like HOME preserved.
+    qputenv("LD_AUDIT", "/tmp/evil.so");
+    qputenv("NODE_OPTIONS", "--require=/tmp/evil.js");
+    const QProcessEnvironment toolEnv = sanitizedToolEnv();
+    CHECK(toolEnv.value(QStringLiteral("PATH"))
+              .startsWith(trustedPath() + QLatin1Char(':')));
+    CHECK(!toolEnv.contains(QStringLiteral("LD_PRELOAD")));
+    CHECK(!toolEnv.contains(QStringLiteral("LD_LIBRARY_PATH")));
+    CHECK(!toolEnv.contains(QStringLiteral("LD_AUDIT")));
+    CHECK(!toolEnv.contains(QStringLiteral("PYTHONPATH")));
+    CHECK(!toolEnv.contains(QStringLiteral("NODE_OPTIONS")));
+    CHECK(toolEnv.contains(QStringLiteral("HOME")));
 
     std::printf("trustedexe: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
