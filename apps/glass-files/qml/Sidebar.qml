@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import GlassUI
 import GlassFiles
-// Finder sidebar: floating glass pane (inset by the caller), quiet
+// Finder sidebar: integrated flush pane, quiet
 // section headers, 30px icon+label rows, selection pill. Real targets
 // via QStandardPaths (missing = exact error from the backend).
 // Dual pane: rows navigate the ACTIVE pane's model; favourites,

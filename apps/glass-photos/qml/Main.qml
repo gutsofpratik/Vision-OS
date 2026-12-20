@@ -26,7 +26,7 @@ import GlassPhotos
 // re-hashes each extra, so a copy edited since the scan is kept.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarOpen ? 232 : 0
+    sidebarPaneWidth: win.sidebarOpen ? 216 : 0
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -936,7 +936,7 @@ GlassWindow {
     // ---- floating sidebar (8px inset, lights inside) -------------------
     GlassSidebar { id: sidebar
         anchors.top: parent.top; anchors.bottom: parent.bottom
-        anchors.left: parent.left; anchors.margins: 8
+        anchors.left: parent.left
         width: win.sidebarOpen ? 216 : 0
         visible: width > 1; clip: true; z: 5
         Behavior on width { NumberAnimation { duration: Theme.springMs

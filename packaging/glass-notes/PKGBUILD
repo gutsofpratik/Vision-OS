@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-notes && makepkg -f   (glass-ui first)
 pkgname=glass-notes
 pkgver=0.1.0
-pkgrel=24
+pkgrel=25
 pkgdesc="Vision OS Notes: Notes with search and pins"
 arch=('x86_64')
 url="https://openhorizonlab.org"

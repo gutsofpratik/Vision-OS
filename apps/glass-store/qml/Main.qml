@@ -14,7 +14,7 @@ import GlassStore
 // copy or account. Installs are per-user; there is no store account.
 GlassWindow {
     id: win
-    sidebarPaneWidth: Theme.sidebarWidth + 16
+    sidebarPaneWidth: Theme.sidebarWidth
     width: 1120; height: 720; visible: true; title: qsTr("Store")
     minimumWidth: 900; minimumHeight: 600
     color: "transparent"
@@ -292,9 +292,9 @@ GlassWindow {
     // ---- Floating inset sidebar ----
     GlassSidebar { id: sidebar; z: 2
         color: Theme.sidebarGlass // only transparent pane (Pratik Dec 20)
-        anchors.left: parent.left; anchors.leftMargin: Theme.sidebarInset
-        anchors.top: parent.top; anchors.topMargin: Theme.sidebarInset
-        anchors.bottom: parent.bottom; anchors.bottomMargin: Theme.sidebarInset
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
         width: Theme.sidebarWidth
         Column { anchors.fill: parent; anchors.margins: 12; spacing: 2
             Item { width: parent.width; height: 30

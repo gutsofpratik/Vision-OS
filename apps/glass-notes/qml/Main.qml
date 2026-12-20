@@ -15,7 +15,7 @@ import GlassNotes
 // overwrite; locked notes sync as ciphertext only). Original design.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth + 16 : 0
+    sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth : 0
     width: 1120; height: 720
     minimumWidth: 880; minimumHeight: 540
     // Notes is yellow end-to-end (mac grammar), not system blue:
@@ -1238,11 +1238,11 @@ GlassWindow {
 
         // Floating folders sidebar (animated collapse, interruptible)
         Item {
-            width: win.sidebarOpen ? Theme.sidebarWidth + 16 : 0
+            width: win.sidebarOpen ? Theme.sidebarWidth : 0
             height: parent.height; clip: true
             Behavior on width { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
-            GlassSidebar { anchors.fill: parent; anchors.margins: 8
+            GlassSidebar { anchors.fill: parent
                 opacity: win.sidebarOpen ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
                 Flickable { anchors.fill: parent; clip: true

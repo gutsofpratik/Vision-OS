@@ -9,7 +9,7 @@ import GlassDisks
 // nothing is ever formatted, partitioned or restored from here.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarVisible ? 232 : 0
+    sidebarPaneWidth: win.sidebarVisible ? 216 : 0
     width: 1060; height: 720; visible: true; title: qsTr("Disks")
     minimumWidth: 860; minimumHeight: 580
     color: "transparent"
@@ -366,9 +366,9 @@ GlassWindow {
             visible: width > 1; clip: true
             Behavior on width { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
-            anchors.left: parent.left; anchors.leftMargin: 8
-            anchors.top: parent.top; anchors.topMargin: 8
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
             width: win.sidebarVisible ? 216 : 0
             ListView { id: sidebar; width: parent.width - 16
                        height: parent.height - 16

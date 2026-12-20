@@ -11,7 +11,7 @@ import GlassAbout
 // MAC or IP addresses are collected.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.details ? Theme.sidebarWidth + 16 : 0
+    sidebarPaneWidth: win.details ? Theme.sidebarWidth : 0
     // Video f-0205: About opens as a tall narrow card (device art,
     // name, Processor/Graphics/Memory, More Info…). The full
     // System Information tree is behind More Info, not the face.
@@ -190,7 +190,7 @@ GlassWindow {
     // Floating tree sidebar; traffic lights live inside it.
     GlassSidebar { id: sidebar; visible: win.details
                  anchors.top: parent.top; anchors.bottom: parent.bottom
-                 anchors.left: parent.left; anchors.margins: Theme.sidebarInset
+                 anchors.left: parent.left
                  width: Theme.sidebarWidth
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.top: parent.top; anchors.topMargin: 14; z: 2

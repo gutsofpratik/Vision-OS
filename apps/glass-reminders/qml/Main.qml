@@ -12,7 +12,7 @@ import GlassReminders
 // shows in-app. Original design.
 GlassWindow {
     id: win
-    sidebarPaneWidth: Theme.sidebarWidth + 16
+    sidebarPaneWidth: Theme.sidebarWidth
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -781,8 +781,8 @@ GlassWindow {
 
         // ================= Floating sidebar =================
         Item {
-            width: Theme.sidebarWidth + 16; height: parent.height
-            GlassSidebar { anchors.fill: parent; anchors.margins: 8
+            width: Theme.sidebarWidth; height: parent.height
+            GlassSidebar { anchors.fill: parent
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.implicitHeight + 24
                     Column { id: sideCol

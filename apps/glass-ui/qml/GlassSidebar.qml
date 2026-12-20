@@ -1,14 +1,18 @@
 import QtQuick
-// Floating glass sidebar pane: inset by callers (8px), concentric
-// radius, specular top, hairline. Selection pills live inside.
+// Integrated sidebar (Pratik Dec 20, video f-0232/f-0386): ONE
+// window, sidebar attached flush inside it -- no floating pane,
+// no inset, no gap. Left corners follow the window radius, right
+// edge is a hairline divider into the pure content surface.
 Rectangle {
-    radius: Theme.radiusCard
+    id: root
+    radius: Theme.windowRadius
     color: Theme.sidebarGlass
-    border.color: Theme.hairline; border.width: 1
-    // Specular strip: direct rect, invisible under Reduce
-    // Transparency (Loader+rect was two objects for one strip).
-    Rectangle { visible: Theme.edgesOn
-        x: Theme.specularInset; y: 1
-        width: parent.width - Theme.specularInset * 2
-        height: 1; color: Theme.specular; opacity: 0.5 }
+    // Square off the right corners so the pane meets content flush.
+    Rectangle { anchors.right: parent.right; anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: Theme.windowRadius; color: root.color }
+    // Hairline divider on the content edge.
+    Rectangle { anchors.right: parent.right; anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: 1; color: Theme.separator }
 }

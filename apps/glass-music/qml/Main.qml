@@ -39,7 +39,7 @@ import GlassMusic
 // previous library, and results publish all at once on completion.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.mini ? 0 : 223
+    sidebarPaneWidth: win.mini ? 0 : 207
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -818,13 +818,13 @@ GlassWindow {
             Accessible.focusable: clearBtn.visible
             Accessible.onPressAction: clearBtn.clear() }
     }
-    // ---- floating sidebar (8px inset, lights inside) -------------------
+    // ---- integrated sidebar (flush, lights inside) -------------------
     GlassSidebar { id: sidebar; visible: !win.mini
         // Dark sidebar sits DARKER than content (round2 Finder/
         // Store frames), not a lighter grey slab.
         color: Theme.sidebarGlass // only transparent pane (Pratik Dec 20)
         anchors.top: parent.top; anchors.bottom: parent.bottom
-        anchors.left: parent.left; anchors.margins: 8
+        anchors.left: parent.left
         width: 207; z: 5 }
     HoverHandler { id: winHover }
     TrafficLights { visible: true

@@ -24,7 +24,7 @@ import GlassFiles
 // once. macOS-first, no ribbon.
 GlassWindow {
     id: win
-    sidebarPaneWidth: Theme.sidebarWidth + 16
+    sidebarPaneWidth: Theme.sidebarWidth
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -517,10 +517,10 @@ GlassWindow {
             Accessible.onPressAction: { pillInput.text = ""
                                         pillInput.forceActiveFocus() } }
     }
-    // ---- Floating sidebar (8px inset, traffic lights inside it) ----
+    // ---- Integrated sidebar (flush, traffic lights inside it) ----
     Sidebar { id: sidebar
         anchors.top: parent.top; anchors.bottom: parent.bottom
-        anchors.left: parent.left; anchors.margins: 8
+        anchors.left: parent.left
         width: Theme.sidebarWidth
         model: win.activeModel; dropHandler: win.performDrop
         springLoader: springLoader

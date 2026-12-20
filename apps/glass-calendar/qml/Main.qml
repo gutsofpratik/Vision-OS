@@ -13,7 +13,7 @@ import GlassCalendar
 // Original design.
 GlassWindow {
     id: win
-    sidebarPaneWidth: win.sidebarMode === "hidden" ? 0 : 232
+    sidebarPaneWidth: win.sidebarMode === "hidden" ? 0 : 216
     width: 1120; height: 740
     minimumWidth: 880; minimumHeight: 560
     visible: true; title: qsTr("Calendar")
@@ -803,7 +803,7 @@ GlassWindow {
     // slide instead of popping; content clips inside.
     GlassSidebar { id: sidebar
         anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
-        anchors.left: parent.left; anchors.margins: 8; z: 5; clip: true
+        anchors.left: parent.left; z: 5; clip: true
         width: win.sidebarMode === "hidden" ? 0 : 216
         opacity: win.sidebarMode === "hidden" ? 0 : 1
         Behavior on width { NumberAnimation { duration: Theme.springMs

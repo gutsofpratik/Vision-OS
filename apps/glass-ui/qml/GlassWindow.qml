@@ -551,8 +551,10 @@ Window {
     property Gradient _bodyGradient: Gradient {
         GradientStop { position: 0; color: Theme.contentSurface }
         GradientStop { position: 1; color: Theme.contentSurface } }
+    // Body paints the WHOLE window (one integrated surface,
+    // Pratik Dec 20): sidebar frost sits on it flush, no seam,
+    // no wallpaper gap between sidebar and content.
     Loader { id: bodyLoader; anchors.fill: parent; z: -10
-        anchors.leftMargin: win.sidebarPaneWidth
         source: win._cornerRectSource
         Binding { target: bodyLoader.item; property: "gradient"
                   value: win._bodyGradient } }

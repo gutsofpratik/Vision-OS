@@ -212,7 +212,7 @@ QtObject {
     readonly property color sidebarGlass: solidGlass
         ? (dark ? "#191919" : "#f4f4f6")
         : dark ? Qt.rgba(0.07, 0.07, 0.08, 0.93 + glassAlpha * 0.05)
-               : Qt.rgba(0.98, 0.98, 0.99, 0.93 + glassAlpha * 0.05)
+               : Qt.rgba(0.94, 0.94, 0.96, 0.96 + glassAlpha * 0.03)
     readonly property color contentGlass: contentSurface
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
