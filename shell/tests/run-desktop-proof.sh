@@ -291,14 +291,57 @@ elif [ "$qa_focused" = collision ]; then
         { title: "Window", items: [] },
         { title: "Help", items: [] } ]'
 elif [ "$qa_focused" = files ]; then
+    # Mirror real Files appMenus (apps/glass-files/qml/Main.qml)
+    # in its no-selection state: empty items made menu:File/Edit
+    # unopenable in harness only (batch30 re-test item 4) -- a
+    # published empty title never falls through to builtin.
     qa_is_glass=true; qa_is_foreign=false
     qa_menus='[
-        { title: "File", items: [] },
-        { title: "Edit", items: [] },
-        { title: "View", items: [] },
-        { title: "Go", items: [] },
-        { title: "Window", items: [] },
-        { title: "Help", items: [] } ]'
+        { title: "File", items: [
+            { label: "New Folder\u2026", action: "app:new-folder", enabled: true, detail: "Ctrl+Shift+N" },
+            { label: "New Tab", action: "app:new-tab", enabled: true, detail: "Ctrl+T" },
+            { sep: true },
+            { label: "Open", action: "app:open", enabled: false, detail: "Select an item" },
+            { label: "Get Info", action: "app:info", enabled: false, detail: "Ctrl+I" },
+            { label: "Duplicate", action: "app:duplicate", enabled: false, detail: "Ctrl+D" },
+            { sep: true },
+            { label: "Move to Trash", action: "app:trash", enabled: false, detail: "" },
+            { sep: true },
+            { label: "Close Window", action: "app:close", enabled: true, detail: "Ctrl+W" } ] },
+        { title: "Edit", items: [
+            { label: "Cut", action: "app:cut", enabled: false, detail: "Ctrl+X" },
+            { label: "Copy", action: "app:copy", enabled: false, detail: "Ctrl+C" },
+            { label: "Paste", action: "app:paste", enabled: false, detail: "Copy a file first" },
+            { sep: true },
+            { label: "Select All", action: "app:select-all", enabled: true, detail: "Ctrl+A" } ] },
+        { title: "View", items: [
+            { label: "as Icons", action: "app:view-icons", enabled: true, checked: true, detail: "Ctrl+1" },
+            { label: "as List", action: "app:view-list", enabled: true, detail: "Ctrl+2" },
+            { label: "as Columns", action: "app:view-columns", enabled: true, detail: "Ctrl+3" },
+            { label: "as Gallery", action: "app:view-gallery", enabled: true, detail: "Ctrl+4" },
+            { sep: true },
+            { label: "Show Hidden Files", action: "app:hidden", enabled: true },
+            { label: "Show Inspector", action: "app:inspector", enabled: true },
+            { label: "Show Second Pane", action: "app:dual-pane", enabled: true } ] },
+        { title: "Go", items: [
+            { label: "Back", action: "app:go-back", enabled: false, detail: "Nowhere to go back to" },
+            { label: "Forward", action: "app:go-forward", enabled: false, detail: "Nowhere to go forward to" },
+            { sep: true },
+            { label: "Home", action: "app:go-home", enabled: true, detail: "" },
+            { label: "Desktop", action: "app:go-desktop", enabled: true, detail: "" },
+            { label: "Documents", action: "app:go-documents", enabled: true, detail: "" },
+            { label: "Downloads", action: "app:go-downloads", enabled: true, detail: "" },
+            { label: "Applications", action: "app:go-applications", enabled: true, detail: "" },
+            { label: "Computer", action: "app:go-computer", enabled: true, detail: "" },
+            { sep: true },
+            { label: "Go to Folder\u2026", action: "app:go-to-folder", enabled: true, detail: "Ctrl+Shift+G" },
+            { label: "Trash", action: "app:go-trash", enabled: true, detail: "" } ] },
+        { title: "Window", items: [
+            { label: "Minimise", action: "app:minimise", enabled: true, detail: "" },
+            { label: "Zoom", action: "app:zoom", enabled: true, detail: "" },
+            { label: "Full Screen", action: "app:fullscreen", enabled: true, detail: "" } ] },
+        { title: "Help", items: [
+            { label: "About Files", action: "app:about", enabled: true, detail: "" } ] } ]'
 else
     # Foreign app exporting no menus: honest minimum only
     # (focusedapp.cpp genericMenus) -- name + real Window menu.

@@ -72,7 +72,19 @@ SystemController::SystemController(QObject* p):QObject(p){
         connect(gui, &QGuiApplication::screenAdded, this,
                 [this](QScreen*) { reevaluateLockReady(); });
         connect(gui, &QGuiApplication::screenRemoved, this,
-                [this](QScreen*) { reevaluateLockReady(); });
+                [this](QScreen*) {
+                    reevaluateLockReady();
+                    // Security batch30 P2: Qt may still list the
+                    // removed screen during this signal, so an
+                    // unpresented removed output blocks ready
+                    // with no later trigger and the guard stays
+                    // mapped (fail-closed, availability wedge).
+                    // Re-check once the output list settles;
+                    // reevaluateLockReady is epoch-gated, so a
+                    // late tick after unlock is a no-op.
+                    QTimer::singleShot(250, this,
+                        [this] { reevaluateLockReady(); });
+                });
     }
     m_speakTimer.setSingleShot(true);
     m_speakTimer.setInterval(700);
@@ -270,10 +282,20 @@ void SystemController::reevaluateLockReady(){
     // yet, so the guard re-covers until it does. No proof =
     // marker stays locked and the guard stays mapped
     // (fail-closed, never a timed assumption).
-    if(proven != m.ready)
+    // Write on ready flip OR proven-set change: the guard
+    // checks its own outputs against the marker's outputs
+    // line (hung-shell hotplug), so the set must track the
+    // current outputs even when ready itself does not flip
+    // (output removed while ready, legacy marker w/o line).
+    QStringList provenOutputs;
+    if(proven) provenOutputs = all;
+    provenOutputs.sort();
+    QStringList markerOutputs = m.outputs;
+    markerOutputs.sort();
+    if(proven != m.ready || provenOutputs != markerOutputs)
         GlassLock::writeMarker(proven,
             QCoreApplication::applicationPid(),
-            GlassLock::currentSession());
+            GlassLock::currentSession(), provenOutputs);
 }
 bool SystemController::lockRecoveryNeeded(){
     const bool marker = GlassLock::markerApplies(

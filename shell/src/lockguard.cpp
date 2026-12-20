@@ -122,8 +122,15 @@ void evaluate(const char* why) {
     const QString crash = GlassLock::readCrashLoop();
     const bool messageChanged = crash != crashMessage;
     crashMessage = crash;
+    // Guard-side output check: a hotplug the (possibly hung)
+    // shell never downgraded for still gets covered, because
+    // the new output is outside the marker's proven set.
+    QStringList currentOutputs;
+    for (QScreen* scr : QGuiApplication::screens())
+        currentOutputs << scr->name();
     const bool want = GlassLock::coverNeeded(
-            marker, GlassLock::currentSession(), shellPid, alive)
+            marker, GlassLock::currentSession(), shellPid, alive,
+            currentOutputs)
         || !crashMessage.isEmpty();
     if (messageChanged && covering)
         for (QWindow* w : covers) w->requestUpdate();

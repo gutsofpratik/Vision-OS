@@ -1107,6 +1107,34 @@ int main(int argc, char** argv) {
         expect(!lockReadyProven({"eDP-1", "DP-1"},
                                  {"eDP-1", "HDMI-1"}),
                "lock ready: hotplugged output must present");
+        // Guard-side output check (security batch30 P2): ready
+        // is proven only for the marker's outputs; a hotplug
+        // the hung shell never downgraded for stays covered,
+        // a removed output does not wedge the rest.
+        expect(writeMarker(true, 4242,
+                           QStringLiteral("sess-1"),
+                           {"eDP-1"}),
+               "ready marker with proven outputs writes");
+        m = readMarker();
+        expect(m.outputs == QStringList{"eDP-1"},
+               "marker round-trips proven outputs");
+        expect(!coverNeeded(m, QStringLiteral("sess-1"), 4242,
+                            true, {"eDP-1"}),
+               "guard unmaps when current outputs all proven");
+        expect(coverNeeded(m, QStringLiteral("sess-1"), 4242,
+                           true, {"eDP-1", "HDMI-1"}),
+               "hotplug while shell hung stays covered");
+        expect(!coverNeeded(m, QStringLiteral("sess-1"), 4242,
+                            true, {}),
+               "removed outputs do not wedge ready");
+        expect(writeMarker(true, 4242,
+                           QStringLiteral("sess-1")),
+               "legacy ready marker writes");
+        expect(coverNeeded(readMarker(),
+                           QStringLiteral("sess-1"), 4242, true,
+                           {"eDP-1"}),
+               "legacy ready without outputs fails closed");
+        expect(clearMarker(), "marker cleared after guard cases");
         // Logout session-id resolution (Dec 20 2026 bug):
         // "self"/"auto" are not terminate-session ids and
         // must never reach logind TerminateSession.

@@ -26,6 +26,13 @@
 //                                session of the same user, whose
 //                                runtime dir outlived it, are
 //                                ignored when ids are known)
+//   outputs=<name,...>          (outputs whose lock surface
+//                                had presented when ready was
+//                                written; the guard re-checks
+//                                its own output list against
+//                                this, so a hotplug the shell
+//                                never handled -- hung-but-alive
+//                                -- still gets covered)
 #include <QByteArray>
 #include <QDir>
 #include <QFile>
@@ -45,6 +52,7 @@ struct Marker {
     bool ready = false;   // lock surfaces mapped by pid
     qint64 pid = 0;
     QString session;
+    QStringList outputs; // proven-presented outputs at ready
 };
 
 inline QString runtimeDir() {
@@ -126,6 +134,9 @@ inline Marker parseMarker(const QByteArray& body) {
             m.pid = val.toLongLong();
         } else if (key == "session") {
             m.session = QString::fromUtf8(val);
+        } else if (key == "outputs") {
+            m.outputs = QString::fromUtf8(val).split(
+                QLatin1Char(','), Qt::SkipEmptyParts);
         }
     }
     return m;
@@ -149,15 +160,25 @@ inline bool markerApplies(const Marker& m, const QString& session) {
 }
 
 inline bool writeMarker(bool ready, qint64 pid,
-                        const QString& session) {
+                        const QString& session,
+                        const QStringList& outputs = {}) {
     const QString path = markerPath();
     if (path.isEmpty()) return false;
     QSaveFile f(path); // atomic replace: guard never reads a torn state
     if (!f.open(QIODevice::WriteOnly)) return false;
+    // Connector names carry no comma/newline; strip both so a
+    // crafted name can never forge extra marker keys.
+    QStringList clean;
+    for (QString name : outputs) {
+        name.remove(QLatin1Char(',')).remove(QLatin1Char('\n'));
+        if (!name.isEmpty()) clean << name;
+    }
     const QByteArray body = QByteArray("state=")
         + (ready ? "locked-ready" : "locked")
         + "\npid=" + QByteArray::number(pid)
-        + "\nsession=" + session.toUtf8() + "\n";
+        + "\nsession=" + session.toUtf8()
+        + "\noutputs=" + clean.join(QLatin1Char(',')).toUtf8()
+        + "\n";
     return f.write(body) == body.size() && f.commit();
 }
 
@@ -187,6 +208,26 @@ inline bool coverNeeded(const Marker& m, const QString& session,
     if (!markerApplies(m, session)) return false;
     return !(m.ready && shellAlive && m.pid != 0
              && m.pid == shellPid);
+}
+// Guard-side output check (security batch30 P2): ready was
+// proven for m.outputs only. Downgrading on hotplug used to
+// depend on the shell handling screenAdded; a hung-but-alive
+// shell never downgrades, so a newly plugged output stayed
+// uncovered with no lock surface. The guard compares its OWN
+// current outputs against the proven set: any current output
+// outside it (incl. a legacy ready marker with no outputs
+// line) keeps the cover mapped until the shell re-proves.
+// Removed outputs simply leave the current set -- the rest
+// stay proven, no wedge. No auth/input path is added.
+inline bool coverNeeded(const Marker& m, const QString& session,
+                        qint64 shellPid, bool shellAlive,
+                        const QStringList& currentOutputs) {
+    if (coverNeeded(m, session, shellPid, shellAlive))
+        return true;
+    if (!markerApplies(m, session)) return false;
+    for (const QString& name : currentOutputs)
+        if (!m.outputs.contains(name)) return true;
+    return false;
 }
 
 // Lock-ready proof (security P2-2): the marker may upgrade to
