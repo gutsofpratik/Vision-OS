@@ -2151,6 +2151,10 @@ void StoreBackend::finishResults(bool cache) {
                                    "catalogues may be stale or missing.");
     if (cache) saveResultsCache();
 }
+QVariantList StoreBackend::discoverRows() {
+    m_appStream.load(); // lazy, once
+    return m_appStream.catalogRows(24);
+}
 void StoreBackend::refreshAppStream() {
     m_appStream.load(true);
     m_results = m_appStream.enrichAll(m_results);

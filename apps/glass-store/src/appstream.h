@@ -46,6 +46,13 @@ public:
     // When not found: hasAppStream=false and metadataNote explains
     // that only package data is shown. Existing row fields are never
     // overwritten with empty metadata.
+    // Real catalogue rows for Discover: components with a name
+    // and summary, catalogue (Flatpak remote) entries first,
+    // then icon-bearing, then name order. Row keys match search
+    // results (name/appId/version/remotes/description/source +
+    // the enrich() metadata keys) so Get/install routing works
+    // unchanged. Nothing is seeded: an empty index returns [].
+    QVariantList catalogRows(int limit) const;
     QVariantMap enrich(const QVariantMap& row) const;
     QVariantList enrichAll(const QVariantList& rows) const;
 

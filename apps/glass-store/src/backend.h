@@ -46,6 +46,10 @@ class StoreBackend : public QObject {
     Q_PROPERTY(QVariantList familyShared READ familyShared
                NOTIFY changed)
     Q_PROPERTY(QVariantList results READ results NOTIFY changed)
+    // Discover rows from the local AppStream catalogue, shown
+    // until a real search/category result lands (never seeded).
+    Q_PROPERTY(QVariantList discoverRows READ discoverRows
+               NOTIFY changed)
     Q_PROPERTY(QVariantList updates READ updates NOTIFY changed)
     Q_PROPERTY(QVariantList categories READ categories CONSTANT)
     Q_PROPERTY(QVariantList lanes READ lanes NOTIFY changed)
@@ -92,6 +96,7 @@ public:
     QVariantList installed() const { return m_installed; }
     QVariantList familyShared() const { return m_familyShared; }
     QVariantList results() const { return m_results; }
+    QVariantList discoverRows();
     QVariantList updates() const { return m_updates; }
     QVariantList categories() const;
     QVariantList lanes() const;

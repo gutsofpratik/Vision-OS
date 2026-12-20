@@ -3555,20 +3555,16 @@ QVariantList FilesModel::volumes() const {
         if (!v.isValid() || !v.isReady()) continue;
         const QString root = v.rootPath();
         if (!QFileInfo(root).isDir()) continue; // bind-mounted files
+        // Locations shows places, not mount plumbing: root
+        // (Computer row) plus removable media only. Bind mounts
+        // leaked as Repo/Icons/Work rows (batch5 render).
         const bool removableArea = root.startsWith(QStringLiteral("/media/"))
-            || root.startsWith(QStringLiteral("/mnt/"))
             || root.startsWith(QStringLiteral("/run/media/"));
-        if (!v.isRoot() && !removableArea
-            && (root.startsWith(QStringLiteral("/proc")) || root.startsWith(QStringLiteral("/sys"))
-                || root.startsWith(QStringLiteral("/dev")) || root.startsWith(QStringLiteral("/run"))
-                || root.startsWith(QStringLiteral("/etc/")) || root.contains(QStringLiteral("/."))))
+        if (!v.isRoot() && !removableArea)
             continue;
         const QString device = QString::fromLocal8Bit(v.device());
         if (!v.isRoot() && seenDevices.contains(device))
             continue; // bind mounts of an already-listed volume
-        if (root.startsWith(QStringLiteral("/mnt/"))
-            && !device.startsWith(QStringLiteral("/dev/")))
-            continue; // harness/bind area, not a mounted disk
         seenDevices.insert(device);
         QVariantMap m;
         m[QStringLiteral("name")] = v.displayName().isEmpty() ? root : v.displayName();
