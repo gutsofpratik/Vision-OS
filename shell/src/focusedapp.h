@@ -7,6 +7,7 @@
 #include <QString>
 #include <QDBusContext>
 #include <QDBusObjectPath>
+#include <functional>
 
 // Menu-bar compatibility layer (Pratik Dec 18): the top menu bar follows
 // the FOCUSED app like macOS -- app name + that app's File/Edit/View/
@@ -43,7 +44,23 @@
 // shows real state (windowFullScreen/windowMinimized). Glass apps
 // also self-report on activation, so menus work even before the
 // KWin script is enabled.
-class FocusedApp : public QObject {
+// SECURITY (compat menu publish auth): every D-Bus entry point
+// below is authenticated before it can move the menu bar.
+// SetFocusedWindow/ClearFocusedWindow are accepted only from
+// the compositor process itself (the KWin focus reporter runs
+// inside kwin_wayland/kwin_x11, verified via the bus daemon's
+// peer credentials + /proc/<pid>/exe), and its pid is the
+// authoritative focused-window binding. SetFocusedApp is
+// accepted only from the process that owns that focused window
+// (or, before the reporter has spoken, from the installed
+// glass-<app> binary matching the claimed appId, held pending
+// until the reporter confirms its pid is focused). Published
+// menus are sanitized to app:<verb> actions only -- no
+// recent:/shell actions, no forged dbusId -- and clicks are
+// dispatched only to the verified publisher / dbusmenu owner.
+// In-process calls (QA fixtures, tests) are trusted: they are
+// already inside the shell process.
+class FocusedApp : public QObject, protected QDBusContext {
     Q_OBJECT
     QML_NAMED_ELEMENT(FocusedApp)
     QML_SINGLETON
@@ -145,15 +162,49 @@ public:
     // Dispatch a menu item. actionId "app:<id>" goes to the focused app
     // (Glass signal or dbusmenu Event); returns false for shell actions.
     Q_INVOKABLE bool invokeAction(const QString& actionId, int dbusMenuId);
-    // com.canonical.AppMenu.Registrar target (via adaptor below)
-    void registerAppMenu(uint windowId, const QString& service, const QString& path);
-    void unregisterAppMenu(uint windowId);
+    // com.canonical.AppMenu.Registrar target (via adaptor below).
+    // senderService/senderPid are the bus-authenticated identity
+    // of the registering process; its menu is shown only while
+    // the compositor reports that pid as the focused window.
+    void registerAppMenu(uint windowId, const QString& service,
+                         const QString& path, int senderPid);
+    void unregisterAppMenu(uint windowId, const QString& senderService);
+    // Authenticate a D-Bus sender (same-user peer credentials
+    // from the bus daemon) and invoke cb(pid, exePath) on this
+    // thread; pid 0 = rejected. Async because a synchronous
+    // credential query inside a D-Bus slot deadlocks Qt's
+    // dispatch; cached senders answer immediately, in order.
+    void withAuthenticatedSender(
+        const QString& service,
+        std::function<void(int, const QString&)> cb);
     QString menuPathForWindow(uint windowId) const;
 signals:
     void changed();
     // Broadcast on the session bus; Glass apps filter by appId.
     void ActionInvoked(const QString& appId, const QString& actionId);
 private:
+    // Peer credentials for the current D-Bus call: unique sender
+    // name, pid and uid from the bus daemon (never from the
+    // message payload), plus the sender's real executable path
+    // from /proc. False when not called over D-Bus or the sender
+    // is not same-user.
+    // Current D-Bus call -> authenticated sender -> apply().
+    // Sends the (delayed) reply after apply() runs.
+    void authenticatedCall(
+        std::function<void(int, const QString&, const QString&)> apply);
+    void applySetFocusedApp(const QString& appId, const QString& appName,
+                            const QString& title, const QString& menusJson,
+                            bool canBack, bool canUndo, bool canRedo,
+                            int publisherPid, const QString& publisherService);
+    void applyClearFocusedApp(const QString& appId);
+    void applyClearFocusedWindow();
+    void applySetFocusedWindow(const QString& caption,
+                               const QString& resourceClass,
+                               const QString& resourceName, int pid,
+                               bool fullScreen, bool minimized);
+    // Swap a registered dbusmenu into the bar iff its owner pid
+    // is the compositor-reported focused window. True if shown.
+    bool applyDbusMenuForFocused();
     void applyQaFixture(const QString& which);
     QVariantList genericMenus(const QString& appId, const QString& name,
                               const QString& origin,
@@ -167,7 +218,8 @@ private:
     // (minimise/zoom/fullscreen/close). False when the script
     // file or the session bus is unavailable -- never faked.
     bool runKwinWindowAction(const QString& verb);
-    void fetchDbusMenu(const QString& service, const QString& path);
+    void fetchDbusMenu(const QString& key, const QString& service,
+                       const QString& path);
     // Desktop fallback identity (login / desktop click / last
     // window closed): Files, like Finder on macOS.
     QString m_appId = QStringLiteral("org.glassos.files");
@@ -177,11 +229,49 @@ private:
     bool m_canBack = false, m_canUndo = false, m_canRedo = false;
     QString m_dbusService, m_dbusPath;
     QVariantList m_dbusMenus;
-    // Registrar bookkeeping: windowId -> "service\npath", so
-    // UnregisterWindow can drop a dead app's menu and
-    // GetMenuForWindow answers for the window asked about,
-    // not whichever app registered last.
-    QHash<uint, QString> m_registeredMenus;
+    // Verified dbusmenu owner: only ids the owner's own
+    // GetLayout returned may be dispatched, and only while that
+    // owner pid is the focused window.
+    int m_dbusPid = 0;
+    QSet<int> m_dbusIds;
+    // Authoritative focused window (KWin reporter): pid + class.
+    // 0 = reporter has not spoken / desktop.
+    int m_windowPid = 0;
+    QString m_windowClass;
+    // Verified Glass publisher of the menus currently shown:
+    // clicks go to this exact connection, nobody else.
+    int m_publisherPid = 0;
+    QString m_publisherService;
+    // Authenticated Glass publish that arrived before the
+    // reporter confirmed its pid focused (activation race):
+    // held, never shown, until SetFocusedWindow matches it.
+    struct PendingPublish {
+        QString appId, appName, title, menusJson, service;
+        bool canBack = false, canUndo = false, canRedo = false;
+        int pid = 0;
+        qint64 atMs = 0;
+    };
+    PendingPublish m_pending;
+    bool m_havePending = false;
+    // Bus-daemon peer credentials cached by unique sender name
+    // (unique names are never reused within a bus lifetime).
+    struct SenderCred { int pid = 0; uint uid = 0; };
+    QHash<QString, SenderCred> m_senderCreds;
+    // Registrar bookkeeping: windowId -> registration, so
+    // UnregisterWindow can drop a dead app's menu (only its
+    // owner may unregister it) and GetMenuForWindow answers for
+    // the window asked about, not whichever app registered last.
+    struct RegisteredMenu {
+        QString service, path;
+        uint windowId = 0;
+        int pid = 0;
+        QVariantList menus;
+        QSet<int> ids;
+    };
+    // Keyed by owner connection + windowId: Wayland registrants
+    // may all report windowId 0, and one app must not evict
+    // another's registration by reusing its id.
+    QHash<QString, RegisteredMenu> m_registeredMenus;
     bool m_isGlass = false; // cached; desktop fallback has no window
     QString m_origin = QStringLiteral("desktop");
     bool m_windowFullScreen = false, m_windowMinimized = false;

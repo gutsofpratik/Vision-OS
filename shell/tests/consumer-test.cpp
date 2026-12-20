@@ -1248,6 +1248,63 @@ int main(int argc, char** argv) {
         expect(goHome && goBackOff, "desktop Go menu live, Back gated");
     }
 
+
+    // Compat menu publish auth: published menus are sanitized
+    // to app:<verb> only. A recent:sh -c row and a forged
+    // dbusId must never survive publish, and forged dispatch
+    // (unknown dbusId / non-allowlist verb) is refused.
+    {
+        FocusedApp fa;
+        fa.SetFocusedApp(
+            QStringLiteral("org.glassos.files"),
+            QStringLiteral("Files"), QStringLiteral("Documents"),
+            QStringLiteral(
+                "[{\"title\":\"File\",\"items\":["
+                "{\"label\":\"Open\",\"action\":\"app:open\"},"
+                "{\"label\":\"Pwn\",\"action\":\"recent:sh -c id\"},"
+                "{\"label\":\"Shell\",\"action\":\"restart\"},"
+                "{\"label\":\"Forged\",\"action\":\"app:dbusmenu\","
+                "\"dbusId\":7},"
+                "{\"label\":\"Bad\",\"action\":\"app:open;rm\"}"
+                "]}]"),
+            false, false, false);
+        bool openKept = false, pwnInert = true, forgedStripped = false;
+        for (const QVariant& m : fa.menus()) {
+            const QVariantMap menu = m.toMap();
+            if (menu.value(QStringLiteral("title")).toString()
+                    != QStringLiteral("File"))
+                continue;
+            for (const QVariant& i :
+                 menu.value(QStringLiteral("items")).toList()) {
+                const QVariantMap it = i.toMap();
+                const QString label =
+                    it.value(QStringLiteral("label")).toString();
+                const QString action =
+                    it.value(QStringLiteral("action")).toString();
+                if (label == QStringLiteral("Open"))
+                    openKept = action == QStringLiteral("app:open")
+                        && it.value(QStringLiteral("enabled")).toBool();
+                if (label == QStringLiteral("Pwn")
+                    || label == QStringLiteral("Shell")
+                    || label == QStringLiteral("Bad"))
+                    pwnInert = pwnInert && action.isEmpty()
+                        && !it.value(QStringLiteral("enabled")).toBool();
+                if (label == QStringLiteral("Forged"))
+                    forgedStripped =
+                        !it.contains(QStringLiteral("dbusId"));
+            }
+        }
+        expect(openKept, "published app:open kept enabled");
+        expect(pwnInert, "recent:/shell/bad-verb rows inert");
+        expect(forgedStripped, "published dbusId stripped");
+        expect(!fa.invokeAction(QStringLiteral("app:dbusmenu"), 7),
+               "forged dbusId dispatch refused");
+        expect(!fa.invokeAction(QStringLiteral("recent:sh -c id"), -1),
+               "recent: dispatch refused");
+        expect(!fa.invokeAction(QStringLiteral("app:open;rm"), -1),
+               "non-allowlist verb refused");
+    }
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

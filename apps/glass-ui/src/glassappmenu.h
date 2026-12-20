@@ -3,6 +3,8 @@
 #include <QPointer>
 #include <QtQml/qqmlregistration.h>
 #include <QString>
+#include <QDBusContext>
+#include <QHash>
 
 // Glass app menu API (menu-bar compatibility layer, Pratik Dec 18).
 // Every GlassWindow publishes itself to the shell menu bar on
@@ -12,10 +14,11 @@
 // and GlassWindow handles the standard ones (close/minimise/zoom/
 // fullscreen/back/undo/redo) itself, re-emitting the rest as
 // menuAction(actionId) for the app.
-class GlassAppMenu : public QObject {
+class GlassAppMenu : public QObject, protected QDBusContext {
     Q_OBJECT
     QML_NAMED_ELEMENT(GlassAppMenu)
     QML_SINGLETON
+    Q_CLASSINFO("D-Bus Interface", "org.glassos.AppMenu")
     Q_PROPERTY(QString appId READ appId NOTIFY changed)
     Q_PROPERTY(QString appName READ appName NOTIFY changed)
 public:
@@ -43,6 +46,13 @@ public:
                                         bool canBack, bool canUndo,
                                         bool canRedo);
     Q_INVOKABLE void resignFocusedFrom(QObject* publisher);
+    // org.glassos.AppMenu.MenuAction: the shell dispatches a
+    // menu click only to the verified publisher connection
+    // (this object), never as a broadcast any listener can
+    // claim by appId. Caller is authenticated as the shell
+    // process (same-user peer credentials + glass-shell exe).
+public slots:
+    void MenuAction(const QString& appId, const QString& actionId);
 signals:
     void changed();
     void actionInvoked(const QString& actionId);
@@ -73,6 +83,7 @@ private:
     QString m_lastTitle, m_lastMenus;
     bool m_lastBack = false, m_lastUndo = false, m_lastRedo = false;
     bool m_published = false;
+    QHash<QString, int> m_shellPids; // verified shell senders
     bool m_connected = false; // ActionInvoked hookup deferred to
                               // first publish (see .cpp)
 };

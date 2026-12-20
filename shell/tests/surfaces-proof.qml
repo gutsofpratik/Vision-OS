@@ -59,7 +59,7 @@ Window {
         Theme.light = root.variant === "light"
         Theme.reduceMotion = true
         var win = root.target()
-        // Native surface geometry (Search 656 wide, NC/widgets
+        // Native surface geometry (Search 512 wide, NC/widgets
         // one right column, Launcher 896x648); only the lock
         // screen is a full-desktop surface.
         if (root.surface === "lock" || root.surface === "desktop") {
@@ -105,7 +105,11 @@ Window {
         x: root.surface === "nc" || root.surface === "widgets"
            ? root.width - width - 8
            : (root.width - width) / 2
-        y: root.surface === "lock" || root.surface === "desktop" ? 0
+        // Search is layer-shell top-anchored in session (its
+        // 180 top pad is inside the surface): composite at
+        // y=0, not centred, or the proof floats it mid-screen.
+        y: root.surface === "lock" || root.surface === "desktop"
+           || root.surface === "search" ? 0
            : root.surface === "nc" || root.surface === "widgets"
              ? 36 : Math.max(36, (root.height - height) / 2) }
 

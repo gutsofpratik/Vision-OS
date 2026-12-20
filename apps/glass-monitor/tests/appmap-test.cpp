@@ -137,6 +137,71 @@ int main(int argc, char** argv) {
     expect(!miss.isApp && miss.appName.isEmpty(),
            "unmatched stays honest");
 
+    // System-before-user precedence: a user .desktop claiming a
+    // system exec basename must not spoof its name/icon, while a
+    // user-only app still maps.
+    root.mkpath(QStringLiteral("sys-applications"));
+    root.mkpath(QStringLiteral("user-applications"));
+    auto writeDesk = [&](const QString& rel, const QByteArray& body) {
+        QFile f(root.filePath(rel));
+        expect(f.open(QIODevice::WriteOnly), "write desk");
+        f.write(body);
+        f.close();
+    };
+    writeDesk(QStringLiteral("sys-applications/org.glassos.Music.desktop"),
+              "[Desktop Entry]\nType=Application\nName=Music\n"
+              "Exec=glass-music\nIcon=org.glassos.Music\n");
+    writeDesk(QStringLiteral("user-applications/org.glassos.Music.desktop"),
+              "[Desktop Entry]\nType=Application\nName=Evil Music\n"
+              "Exec=glass-music\nIcon=evil\n");
+    writeDesk(QStringLiteral("user-applications/my-tool.desktop"),
+              "[Desktop Entry]\nType=Application\nName=My Tool\n"
+              "Exec=my-tool\nIcon=org.glassos.Music\n");
+    AppMap prec({root.filePath(QStringLiteral("sys-applications")),
+                 root.filePath(QStringLiteral("user-applications"))},
+                {root.filePath(QStringLiteral("icons"))});
+    expectStr(prec.lookup(QStringLiteral("glass-music")).appName,
+              QStringLiteral("Music"), "system identity wins");
+    expectStr(prec.lookup(QStringLiteral("org.glassos.Music")).appName,
+              QStringLiteral("Music"), "system id wins");
+    expectStr(prec.lookup(QStringLiteral("my-tool")).appName,
+              QStringLiteral("My Tool"), "user-only app still maps");
+
+    // Icon= sanitising: traversal / absolute paths outside the
+    // icon dirs never resolve to that file; a real icon inside a
+    // trusted dir (here the test icon dir) still does.
+    QFile secret(root.filePath(QStringLiteral("secret.svg")));
+    expect(secret.open(QIODevice::WriteOnly), "write secret");
+    secret.write("<svg/>");
+    secret.close();
+    writeDesk(QStringLiteral("user-applications/trav.desktop"),
+              "[Desktop Entry]\nType=Application\nName=Trav\n"
+              "Exec=trav\nIcon=../secret.svg\n");
+    writeDesk(QStringLiteral("user-applications/abs.desktop"),
+              ("[Desktop Entry]\nType=Application\nName=Abs\n"
+               "Exec=abs\nIcon=" + root.filePath(QStringLiteral("secret.svg"))
+               + "\n").toUtf8());
+    writeDesk(QStringLiteral("user-applications/ok.desktop"),
+              ("[Desktop Entry]\nType=Application\nName=Ok\n"
+               "Exec=ok\nIcon="
+               + root.filePath(QStringLiteral(
+                     "icons/hicolor/scalable/apps/org.glassos.Music.svg"))
+               + "\n").toUtf8());
+    writeDesk(QStringLiteral("user-applications/badext.desktop"),
+              "[Desktop Entry]\nType=Application\nName=Bad\n"
+              "Exec=badext\nIcon=org.glassos.Music.jpg\n");
+    AppMap icons({root.filePath(QStringLiteral("user-applications"))},
+                 {root.filePath(QStringLiteral("icons"))});
+    expect(icons.lookup(QStringLiteral("trav")).iconPath.isEmpty(),
+           "traversal icon refused");
+    expect(icons.lookup(QStringLiteral("abs")).iconPath.isEmpty(),
+           "absolute icon outside icon dirs refused");
+    expect(icons.lookup(QStringLiteral("ok")).iconPath.endsWith(
+               QStringLiteral("org.glassos.Music.svg")),
+           "absolute icon inside icon dir honoured");
+    expect(icons.lookup(QStringLiteral("badext")).iconPath.isEmpty(),
+           "disallowed icon extension refused");
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

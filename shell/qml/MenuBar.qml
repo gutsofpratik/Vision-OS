@@ -854,8 +854,18 @@ Window {
             Apps.launchExec("loginctl terminate-session self")
         else if (action === "force-quit")
             Apps.launchExec("glass-monitor")
-        else if (action && action.startsWith("recent:"))
-            Apps.launchExec(action.substring(7))
+        else if (action && action.startsWith("recent:")) {
+            // Recent Items only ever launch an exec the shell
+            // itself recorded as recent (Apps.recentApps). A
+            // recent:<anything> action arriving from anywhere
+            // else -- e.g. a published menu -- is never run:
+            // no sh -c, no arbitrary command from a menu row.
+            var target = action.substring(7)
+            var recents = Apps.recentApps()
+            for (var i = 0; i < recents.length; ++i)
+                if (recents[i].exec === target) {
+                    Apps.launchExec(target); break }
+        }
         else if (action === "focus-on")
             Notifications.setFocusMode(!Notifications.focusMode)
         else if (action === "focus-1h")

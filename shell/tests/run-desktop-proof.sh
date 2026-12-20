@@ -309,7 +309,7 @@ QtObject {
         if (k === "qa/screen") return "1600x1000"
         if (k === "qa/surface-offset-controlcentre")
             return "1253,36"
-        if (k === "qa/surface-offset-search") return "472,374"
+        if (k === "qa/surface-offset-search") return "544,0"
         if (k === "qa/surface-offset-launcher") return "352,176"
         if (k === "qa/surface-offset-notifications")
             return "1220,36"
