@@ -441,7 +441,7 @@ QtObject {
     readonly property int popoverOutMs: 60
     readonly property int menuInMs: 70
     readonly property int menuOutMs: 50
-    readonly property int springMs: reduceMotion ? 0 : 240
+    readonly property int springMs: reduceMotion ? 0 : 190
     readonly property int panelInMs: reduceMotion ? 0 : 110
     readonly property int panelOutMs: reduceMotion ? 0 : 70
     readonly property int popInMs: reduceMotion ? 0 : 90
@@ -461,11 +461,23 @@ QtObject {
     readonly property real springJelly: 5.6
     readonly property real jellyDamping: 0.38
     readonly property real jellySquash: 0.035
-    readonly property int cascadeMs: reduceMotion ? 0 : 120
+    readonly property int cascadeMs: reduceMotion ? 0 : 90
+    // Row/cell entry cascade (Search f-0055, Launcher, Widgets):
+    // step x index pause + row settle; last Search row done ~204ms
+    // (was 8x14+200=312). Zero input delay: rows clickable frame 1.
+    readonly property int cascadeStepMs: reduceMotion ? 0 : 8
+    readonly property int cascadeRowMs: reduceMotion ? 0 : 140
+    // Dock label + slider apply + autohide grace (delay lane Dec 20):
+    // hover is 0 everywhere (Pratik); CC brightness/volume apply
+    // throttled while dragging, never debounced past the drag.
+    readonly property int dockTipMs: 0
+    readonly property int sliderApplyMs: 50
+    readonly property int autoHideGraceMs: 450
+    readonly property int backdropDebounceMs: 40
     // Menu tracking: submenu hover-intent (diagonal travel to a
     // submenu must not close it crossing the row below).
     readonly property int submenuOpenMs: 0
-    readonly property int submenuCloseMs: reduceMotion ? 0 : 320
+    readonly property int submenuCloseMs: reduceMotion ? 0 : 220
     // Dock magnification follows the pointer tighter than panels.
     readonly property real springDock: 6.5
     // Polishing tokens: every surface tunes through these, never

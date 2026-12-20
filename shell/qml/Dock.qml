@@ -744,14 +744,14 @@ Window {
                      && (!win.autoHide || win.revealed
                          || win.contextName !== "")
             onTriggered: Apps.refreshRunning() }
-    // Tooltip delay (video: label present <=200ms after entry,
-    // sweep switches instantly once shown; hiding re-arms).
+    // Tooltip: hover 0 (Pratik Dec 20; video label <=200ms,
+    // sweep switches instantly; hiding re-arms).
     property bool tipReady: false
-    Timer { id: tipTimer; interval: 120
+    Timer { id: tipTimer; interval: Theme.dockTipMs
             onTriggered: if (win.hoverLabel !== "") win.tipReady = true }
     onHoverLabelChanged: {
         if (win.hoverLabel === "") { win.tipReady = false; tipTimer.stop() }
-        else if (!win.tipReady) tipTimer.restart()
+        else if (!win.tipReady) { if (Theme.dockTipMs === 0) win.tipReady = true; else tipTimer.restart() }
         win.trackRects()
     }
     Rectangle { id: tooltip; visible: opacity > 0.01
@@ -907,7 +907,7 @@ Window {
                                        win.hoverLabel = ""
                                        win.hoverLarge = false
                                        hideTimer.restart() } } }
-        Timer { id: hideTimer; interval: 700
+        Timer { id: hideTimer; interval: Theme.autoHideGraceMs
                 onTriggered: if (!plateHover.hovered) win.revealed = false }
         // One column on a side edge, one row on the bottom;
         // delegates are square cells either way.

@@ -688,7 +688,7 @@ GlassWindow {
                                      win.searchOpen = false
                                  }
                              } }
-            Timer { id: searchTimer; interval: 150
+            Timer { id: searchTimer; interval: 80
                     onTriggered: Weather.searchPlaces(searchField.text) }
             // No globe/refresh capsules in the toolbar (r1
             // t=720s: sidebar toggle only); refresh is in the

@@ -27,7 +27,7 @@ Window {
     // Entry cascade plays on open only; filtering/scrolling after
     // that must not replay it (delegates are recreated per keystroke).
     property bool primed: true
-    Timer { id: primeTimer; interval: 850
+    Timer { id: primeTimer; interval: 500
             onTriggered: win.primed = true }
     // First-open prewarm (delay round 2): appEntries was empty
     // until the first prepare(), so the first open paid the
@@ -36,7 +36,7 @@ Window {
     // the window is hidden; the identity cache above keeps
     // those cells across the first real open. Never while
     // locked; one shot once entries exist.
-    Timer { id: prewarmTimer; interval: 1800; repeat: true
+    Timer { id: prewarmTimer; interval: 900; repeat: true
             running: true
         onTriggered: {
             if (ShellState.locked) return
@@ -565,10 +565,10 @@ Window {
                         SequentialAnimation {
                             PauseAnimation {
                                 duration: Theme.reduceMotion ? 0
-                                    : Math.min(cell.index, 13) * 12 }
+                                    : Math.min(cell.index, 13) * 6 }
                             NumberAnimation { target: cell
                                 property: "entered"; from: 0; to: 1
-                                duration: Theme.reduceMotion ? 0 : 220
+                                duration: Theme.reduceMotion ? 0 : 160
                                 easing.type: Easing.OutQuint }
                             running: !win.primed }
                         // Selection plate lives outside the grid

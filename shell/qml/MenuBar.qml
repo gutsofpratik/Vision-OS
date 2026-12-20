@@ -558,7 +558,7 @@ Window {
     // after a few tries if the user is living in an app menu
     // (the fallback still warms the component/icon caches).
     property int _prewarmTries: 0
-    Timer { id: prewarmTimer; interval: 1200; repeat: true
+    Timer { id: prewarmTimer; interval: 600; repeat: true
             running: true
         onTriggered: {
             if (ShellState.locked) return
@@ -1341,7 +1341,7 @@ Window {
     property bool barRevealed: false
     readonly property bool barShown: win.autoHideMode === "Never"
         || win.barRevealed || win.openMenu !== ""
-    Timer { id: barHideTimer; interval: 700
+    Timer { id: barHideTimer; interval: Theme.autoHideGraceMs
             onTriggered: if (!barHover.hovered) win.barRevealed = false }
     MouseArea { anchors.left: parent.left; anchors.right: parent.right
                 anchors.top: parent.top; height: 4; z: 10

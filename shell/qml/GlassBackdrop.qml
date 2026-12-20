@@ -210,10 +210,13 @@ Item {
     onRadiusChanged: root.schedule()
     // Debounced: auto-hide slide / resize springs move the
     // plate every frame; the blurred copy riding along for
-    // 120ms is invisible, repainting per frame is not.
-    Timer { id: debounce; interval: 120
+    // Theme.backdropDebounceMs is invisible, per-frame is not.
+    Timer { id: debounce; interval: Theme.backdropDebounceMs
             onTriggered: root.repaint() }
-    function schedule() { if (root.ready && root.winVisible) debounce.restart() }
+    function schedule() { if (!root.ready || !root.winVisible) return
+        // First paint immediate: debouncing it landed the blur
+        // ~120ms after the 110ms entrance ended (visible pop-in).
+        if (!root.painted) root.repaint(); else debounce.restart() }
     function repaint() {
         if (!root.winVisible) return
         if (!root.ready || !blurCanvas.isImageLoaded(root.effSource))

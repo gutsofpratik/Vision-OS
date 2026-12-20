@@ -90,7 +90,7 @@ Window {
                                        "search", []) } } }
     onHeightChanged: win.trackRects()
     property bool rebuilding: false
-    Timer { id: primeTimer; interval: 700
+    Timer { id: primeTimer; interval: 400
             onTriggered: win.primed = true }
     // First-open prewarm (delay round 2): appEntries was empty
     // until the first show, so first open paid the .desktop
@@ -98,7 +98,7 @@ Window {
     // anything. Load at idle (staggered after menu/launcher);
     // Apps.entries() is C++-cached, so the onVisibleChanged
     // refresh stays cheap and current. Never while locked.
-    Timer { id: prewarmTimer; interval: 2400; repeat: true
+    Timer { id: prewarmTimer; interval: 1300; repeat: true
             running: true
         onTriggered: {
             if (ShellState.locked) return
@@ -1267,10 +1267,10 @@ Window {
                         SequentialAnimation {
                             PauseAnimation {
                                 duration: Theme.reduceMotion ? 0
-                                    : Math.min(row.index, 8) * 14 }
+                                    : Math.min(row.index, 8) * Theme.cascadeStepMs }
                             NumberAnimation { target: row
                                 property: "entered"; from: 0; to: 1
-                                duration: Theme.reduceMotion ? 0 : 200
+                                duration: Theme.cascadeRowMs
                                 easing.type: Easing.OutQuint }
                             running: !win.primed }
                         Rectangle { id: tile; width: 32; height: 32; radius: Theme.radiusTile

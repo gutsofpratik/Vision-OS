@@ -429,7 +429,7 @@ QtObject {
     readonly property int radiusField: 8   // form fields: soft rect, not capsule (search stays capsule)
     readonly property int menuRow: 28      // one menu grammar, shell + app
     readonly property int alertButtonH: 34 // stacked alert pill
-    readonly property int tooltipDelayMs: 150
+    readonly property int tooltipDelayMs: 0 // hover 0 (Pratik Dec 20)
     // Typography line-height factors (no negative tracking: matra safety).
     readonly property real lineHeightBody: 1.25
     readonly property real lineHeightTitle: 1.15
@@ -444,7 +444,7 @@ QtObject {
     readonly property real responsePage: 0.42
     readonly property real dampingChrome: 1.0     // never < 1 on chrome
     readonly property real exitFactor: 0.65       // exits = 0.65 x enter
-    readonly property int paneMs: 100
+    readonly property int paneMs: 70
     readonly property int paneTravel: 12
     readonly property int subpageTravel: 28
     readonly property int hoverMs: 0 // instant hover (Pratik Dec 20)
@@ -485,6 +485,6 @@ QtObject {
             onTriggered: if (spring) spring.step(frameTime)
         }
     }
-    readonly property int springMs: reduceMotion ? 0 : 240
+    readonly property int springMs: reduceMotion ? 0 : 190
     readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 70
 }

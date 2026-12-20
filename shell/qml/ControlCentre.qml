@@ -186,10 +186,10 @@ Window {
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
                       if (win.open) win.loadPrefs() } }
-    Timer { id: brightTimer; interval: 180; property int pending: 0
+    Timer { id: brightTimer; interval: Theme.sliderApplyMs; property int pending: 0
             onTriggered: win.status = System.setBrightness(pending)
                          ? "" : "Brightness couldn't change" }
-    Timer { id: volTimer; interval: 180; property int pending: 0
+    Timer { id: volTimer; interval: Theme.sliderApplyMs; property int pending: 0
             onTriggered: {
                 var ok = System.setVolume(pending)
                 win.status = ok ? "" : "Volume couldn't change"
@@ -1138,7 +1138,7 @@ Window {
                             value: System.brightness >= 0 ? System.brightness : 0
                             // Backend set*() runs CLIs synchronously;
                             // debounce drags, commit on release.
-                            onMoved: v => { brightTimer.pending = v; brightTimer.restart() }
+                            onMoved: v => { brightTimer.pending = v; if (!brightTimer.running) brightTimer.start() }
                             whiteFill: true
                             ink: win.ccInk; fillColor: win.ccSliderFill
                             trackColor: win.ccSliderTrack
@@ -1179,7 +1179,7 @@ Window {
                             iconRight: "sound"
                             enabled: System.volume >= 0 && !win.editing
                             value: System.volume >= 0 ? System.volume : 0
-                            onMoved: v => { volTimer.pending = v; volTimer.restart() }
+                            onMoved: v => { volTimer.pending = v; if (!volTimer.running) volTimer.start() }
                             whiteFill: true
                             ink: win.ccInk; fillColor: win.ccSliderFill
                             trackColor: win.ccSliderTrack

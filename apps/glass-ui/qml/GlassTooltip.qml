@@ -16,8 +16,7 @@ Item {
     readonly property bool _wanted: root.shown && root.text.length > 0
     property bool _visible: false
     on_WantedChanged: {
-        if (root._wanted)
-            delayTimer.restart()
+        if (root._wanted) { if (root.delayMs === 0) root._visible = true; else delayTimer.restart() }
         else {
             delayTimer.stop()
             root._visible = false

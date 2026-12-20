@@ -33,7 +33,7 @@ Window {
     // Card stagger plays on open only; a dismiss/arrival while open
     // rebuilds the list and must not replay it for every card.
     property bool primed: true
-    Timer { id: primeTimer; interval: 750
+    Timer { id: primeTimer; interval: 450
             onTriggered: win.primed = true }
     function rebuild() {
         var byApp = {}, order = []

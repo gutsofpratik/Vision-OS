@@ -209,7 +209,7 @@ Item {
     property int _pendingSub: -1
     Timer {
         id: subHoverTimer
-        interval: 250
+        interval: 180
         onTriggered: {
             const p = root._pendingSub
             root._pendingSub = -1
