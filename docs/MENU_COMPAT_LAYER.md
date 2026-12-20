@@ -193,3 +193,46 @@ published them.
   (`menuGrammar: published|exported-only`, `shortcutDispatch`,
   `notifications`, `tray`, `clipboard`, `dragDrop`, `hidpi`,
   `fileAssociations`).
+
+## Foreign window chrome: traffic lights (Dec 20, Pratik VM)
+
+"Firefox foreign window me close/minimise/maximise buttons hi
+nahi, compatibility layer kaam hi nahi kar rahi." Three stacked
+causes, all fixed:
+
+1. **Config was live-ISO-only.** `/etc/xdg/kwinrc` (VisionGlass
+   decoration selection, XIA buttons, focus-reporter enable) and
+   `kwinrulesrc` existed only in `profile/airootfs`; the installer
+   pacstraps packages and never copied them, and no package
+   shipped them. Installed systems therefore ran stock KWin
+   defaults and the menu bar never followed foreign windows.
+   `glass-shell` now installs the same files (single source in
+   `profile/airootfs/etc/...`) to `/etc/xdg/` on installed
+   systems, with `backup=` so local edits survive upgrades.
+2. **CSD apps opted out.** Firefox asks for client-side
+   decoration (tabs in its own titlebar), so KWin drew no
+   server titlebar at all. `kwinrulesrc` now forces
+   `decorationpolicy=server` (KWin 6.8 "window manager draws
+   titlebar, frame, and shadows"; choices none /
+   client-preference / server / shadow per kwin 6.8.2
+   `rulesettings.kcfg`) for every normal window whose class is
+   not `org.glassos.*` — Linux, Wine, Waydroid and Darling host
+   windows alike. First-party apps keep `decorationpolicy=none`
+   (own toolbar). Fullscreen still drops the decoration.
+   Duplicate in-window buttons are removed where the platform
+   allows: `gtk-decoration-layout=:` (GTK headerbars) and a
+   Firefox policy default `browser.tabs.inTitlebar=0`
+   (`/etc/firefox/policies/policies.json`, user-overridable).
+   Electron/Chromium frames that draw their own buttons and
+   ignore both still get the three discs + shadow, possibly
+   beside their own controls — honest remaining gap.
+3. **Maximised = borderless.** `BorderlessMaximizedWindows=true`
+   removed the whole titlebar (discs included) from maximised
+   foreign windows; macOS zoom keeps them. Now `false`.
+
+Aurorae plugin id on KWin 6.8 is `org.kde.kwin.aurorae.v2`
+(KWin migrates the old id itself); kwinrc names it directly.
+If Aurorae fails to load, KWin falls back to Breeze with the
+same XIA buttons — never to no chrome. Menus are unchanged:
+real dbusmenu where exported, otherwise app name + real Window
+menu only; Firefox exports no dbusmenu, so it gets exactly that.

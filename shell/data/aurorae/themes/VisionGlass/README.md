@@ -13,7 +13,7 @@ and selected in `profile/airootfs/etc/xdg/kwinrc`:
 
 ```ini
 [org.kde.kdecoration2]
-library=org.kde.kwin.aurorae
+library=org.kde.kwin.aurorae.v2
 theme=__aurorae__svg__VisionGlass
 ButtonsOnLeft=XIA
 ButtonsOnRight=
@@ -57,10 +57,17 @@ ButtonsOnRight=
 
 ## Known limits / uncertainties (honest list)
 
-- **Not yet VM-verified.** SVG XML and element IDs are validated in
-  tree; rendering under KWin 6.8 (the ISO's version) still needs a
-  boot check with a foreign app (e.g. Firefox/Konsole): discs left,
-  glyphs on hover, grey when inactive, shadow not clipped.
+- **Harness-verified, VM proof still owed.** Dec 20 2026: real
+  Firefox 162 + xterm windows under KWin (5.27 X11 harness, the
+  sandbox has no KWin 6.8) rendered this theme with exactly three
+  12px discs left, 8px gaps, nothing right, maximised Firefox
+  keeping its titlebar (`screenshots/compat-firefox-traffic-
+  lights-20261220.png`). That run also caught the discs rendering
+  at 20px touching: each button state now carries a transparent
+  20x20 cell rect so KSvg bounds are the cell, not the disc.
+  Rendering under KWin 6.8 Wayland (the ISO's version, Aurorae
+  v2 plugin) still needs the VM boot check: glyphs on hover, grey
+  when inactive, shadow not clipped.
 - **Blur mask form.** Aurorae docs say "provide an element named
   `mask`"; whether the engine wants a single element or a
   `mask-*` 9-slice frame is not stated. This theme provides both

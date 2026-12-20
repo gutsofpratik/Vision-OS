@@ -1,31 +1,55 @@
 # Vision OS system-wide KWin window rules (XDG config cascade: /etc/xdg).
 # A user's ~/.config/kwinrulesrc merges over this per-key.
+# Shipped BOTH ways from this one file: live ISO airootfs +
+# glass-shell installs it to /etc/xdg/kwinrulesrc (Dec 20 2026:
+# live-only meant installed VMs had neither rule below).
 #
-# First-party apps draw their own unified titlebar/toolbar (traffic
-# lights top-left, macOS-first) inside a frameless GlassWindow
-# (apps/glass-ui/qml/GlassWindow.qml), which already asks KWin for no
-# server-side decoration. This rule is the belt to that braces: force
-# "never draw a server side decoration" for every org.glassos.* app-id
-# (Wayland wmclass == app_id == desktop-file basename, set via
-# QGuiApplication::setDesktopFileName in each app's main.cpp), so no
-# first-party window can ever grow the light Breeze titlebar above its
+# Rule 1 -- first-party apps draw their own unified
+# titlebar/toolbar (traffic lights top-left, macOS-first) inside a
+# frameless GlassWindow (apps/glass-ui/qml/GlassWindow.qml), which
+# already asks KWin for no server-side decoration. This rule is
+# the belt to that braces: force "never draw a server side
+# decoration" for every org.glassos.* app-id (Wayland wmclass ==
+# app_id == desktop-file basename, set via
+# QGuiApplication::setDesktopFileName in each app's main.cpp), so
+# no first-party window can ever grow a second titlebar above its
 # own toolbar again (double chrome, seen Dec 18 2026 screenshot).
 #
-# KWin 6.8 format (archroot kwin 6.8.4): rules are listed in
-# [General] Order and "no titlebar/frame" is decorationpolicy=none
-# (pre-6.8: rules=/count= + noborder=true; 6.8 migrates those on load
-# and treats a non-empty legacy rules= as authoritative, so do NOT
-# add rules=/count= here). decorationpolicyrule=2 is Force;
-# wmclassmatch=3 is regex. types=1 restricts to normal windows.
+# Rule 2 -- every OTHER normal window (the compat layer: Linux
+# Wayland/XWayland, Wine/Proton .exe, Waydroid, Darling host
+# windows) is forced to a server-side decoration: the VisionGlass
+# titlebar from kwinrc with exactly three traffic lights on the
+# left and its soft shadow. Without this, client-side-decoration
+# apps opt out of the layer entirely -- Firefox (tabs in its own
+# titlebar, browser.tabs.inTitlebar default) asks KWin for client
+# decoration, so no traffic lights ever appear (Pratik, Dec 20
+# 2026 VM: "Firefox foreign window me close/minimise/maximise
+# buttons hi nahi, compatibility layer kaam hi nahi kar rahi").
+# decorationpolicy=server is KWin 6.8's "window manager draws
+# titlebar, frame, and shadows" (rulesettings.kcfg choices:
+# none / client-preference / server / shadow, verified against
+# kwin 6.8.2 source). Fullscreen windows still get no decoration
+# (KWin drops it in fullscreen regardless of policy). The
+# negative lookahead keeps org.glassos.* out of this rule even if
+# rule order ever changes; rule 1 also runs first.
+# CSD holdouts that keep drawing their own buttons inside the
+# window (some Electron/Chromium frames) still get the three
+# discs + shadow; GTK headerbar buttons are removed system-wide
+# via gtk-decoration-layout=: in /etc/xdg/gtk-{3,4}.0/settings.ini
+# and Firefox defaults to the system title bar via
+# /etc/firefox/policies/policies.json, so the common cases show
+# exactly three discs and nothing else.
 #
-# Follow-up to verify in a VM (not guessed here): KWin 6.8 also has an
-# "always draw a server side drop shadow" policy (shadow-only Breeze
-# decoration: rounded corners + shadow, still no titlebar). Its exact
-# decorationpolicy value was not confirmable from the archroot binary;
-# set it once via kcm_kwinrules in the VM, read the value back from
-# ~/.config/kwinrulesrc, then replace none below if it looks right.
+# KWin 6.8 format (archroot kwin 6.8.4): rules are listed in
+# [General] Order (pre-6.8: rules=/count= + noborder=true; 6.8
+# migrates those on load and treats a non-empty legacy rules= as
+# authoritative, so do NOT add rules=/count= here).
+# decorationpolicyrule=2 is Force; wmclassmatch=3 is regex
+# (QRegularExpression partial match, hence the ^ anchors);
+# types=1 restricts to normal windows (dialogs/splash/popups keep
+# the client's own preference).
 [General]
-Order=de649d4a-8e17-43d8-a8a2-18bf60bf892d
+Order=de649d4a-8e17-43d8-a8a2-18bf60bf892d,vision-foreign-server-decoration
 
 [de649d4a-8e17-43d8-a8a2-18bf60bf892d]
 Description=Vision OS first-party apps: no server-side titlebar (own toolbar is the titlebar)
@@ -34,4 +58,13 @@ wmclass=^org\\.glassos\\..*
 wmclasscomplete=false
 wmclassmatch=3
 decorationpolicy=none
+decorationpolicyrule=2
+
+[vision-foreign-server-decoration]
+Description=Vision OS compat layer: foreign windows get VisionGlass titlebar (3 traffic lights + shadow)
+types=1
+wmclass=^(?!org\\.glassos\\.).+
+wmclasscomplete=false
+wmclassmatch=3
+decorationpolicy=server
 decorationpolicyrule=2

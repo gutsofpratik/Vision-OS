@@ -2,10 +2,12 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=118
+pkgrel=119
 backup=('etc/sddm.conf.d/vision-theme.conf' 'etc/xdg/kwinrc'
         'etc/xdg/kwinrulesrc' 'etc/xdg/kdeglobals'
-        'etc/xdg/kscreenlockerrc' 'etc/xdg/mimeapps.list')
+        'etc/xdg/kscreenlockerrc' 'etc/xdg/mimeapps.list'
+        'etc/xdg/gtk-3.0/settings.ini' 'etc/xdg/gtk-4.0/settings.ini'
+        'etc/firefox/policies/policies.json')
 install=glass-shell.install
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
 arch=('x86_64')
@@ -60,7 +62,7 @@ package() {
       "$pkgdir/usr/share/glassos/kwin/glass-window-action/$verb.js"
   done
   # VisionGlass Aurorae decoration for foreign windows (kwinrc
-  # [org.kde.kdecoration2] library=org.kde.kwin.aurorae,
+  # [org.kde.kdecoration2] library=org.kde.kwin.aurorae.v2,
   # theme=__aurorae__svg__VisionGlass, ButtonsOnLeft=XIA). Folder,
   # VisionGlassrc and metadata plugin name must all read VisionGlass
   # or Aurorae cannot find the theme.
@@ -111,6 +113,14 @@ package() {
   install -Dm644 \
     "$startdir/../../profile/airootfs/etc/xdg/xdg-desktop-portal/glass-portals.conf" \
     "$pkgdir/etc/xdg/xdg-desktop-portal/glass-portals.conf"
+  # Firefox compat default: system title bar (browser.tabs.
+  # inTitlebar=0, policy Status=default so the user can toggle it
+  # back) -- with tabs in its own titlebar Firefox asks KWin for
+  # client-side decoration and no traffic lights ever appear.
+  # The kwinrulesrc foreign decorationpolicy=server rule is the
+  # general CSD closure; this stops duplicate Firefox buttons.
+  install -Dm644 "$startdir/../../profile/airootfs/etc/firefox/policies/policies.json" \
+    "$pkgdir/etc/firefox/policies/policies.json"
   # Session launcher + crash supervisor + session target.
   # Same story: installer copied these from the live ISO, so a
   # supervisor fix could never reach an installed system via
@@ -147,4 +157,17 @@ package() {
     || { echo "glass-shell kwinrc traffic-light buttons missing"; return 1; }
   grep -q '^Theme=MacTahoe-dark' "$pkgdir/etc/xdg/kdeglobals" \
     || { echo "glass-shell kdeglobals icon theme missing"; return 1; }
+  # Compat chrome specifics (Dec 20 Firefox): CSD apps forced to
+  # server decoration, maximised keeps titlebar, Aurorae v2 id,
+  # no duplicate GTK CSD buttons, Firefox title-bar policy.
+  grep -q '^library=org.kde.kwin.aurorae.v2$' "$pkgdir/etc/xdg/kwinrc" \
+    || { echo "glass-shell kwinrc Aurorae v2 id missing"; return 1; }
+  grep -q '^BorderlessMaximizedWindows=false$' "$pkgdir/etc/xdg/kwinrc" \
+    || { echo "glass-shell maximised windows would lose traffic lights"; return 1; }
+  grep -q '^decorationpolicy=server$' "$pkgdir/etc/xdg/kwinrulesrc" \
+    || { echo "glass-shell foreign server-decoration rule missing"; return 1; }
+  grep -q '^gtk-decoration-layout=:$' "$pkgdir/etc/xdg/gtk-3.0/settings.ini" \
+    || { echo "glass-shell GTK CSD button layout missing"; return 1; }
+  grep -q 'browser.tabs.inTitlebar' "$pkgdir/etc/firefox/policies/policies.json" \
+    || { echo "glass-shell Firefox title-bar policy missing"; return 1; }
 }

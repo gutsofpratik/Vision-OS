@@ -1,5 +1,12 @@
 # Vision OS system-wide KWin defaults (XDG config cascade: /etc/xdg).
 # A user's ~/.config/kwinrc overrides these per-key.
+# Shipped BOTH ways from this one file: the live ISO carries it in
+# the airootfs, and glass-shell installs it to /etc/xdg/kwinrc on
+# installed systems (Dec 20 2026: it was live-only, so installed
+# VMs got stock Breeze buttons on the right, no VisionGlass
+# traffic lights, and the focus reporter never loaded -- foreign
+# windows had no compat chrome and the menu bar never followed
+# them. Same for kwinrulesrc beside this file.)
 #
 # Enable the first-party glass effect (kwin-effect-glass, metadata
 # EnabledByDefault=false so a broken build can never take a session down;
@@ -34,16 +41,26 @@ glass-focus-reporterEnabled=true
 # stays in the ISO package list for exactly this).
 # Keys/group per archroot kwindecorationsettings.kcfg (KWin 6.8.4);
 # defaults there are ButtonsOnLeft=MSE, ButtonsOnRight=HIAX.
+# Plugin id is org.kde.kwin.aurorae.v2 on KWin 6.8 (the old
+# org.kde.kwin.aurorae id is migrated to .v2 by KWin itself --
+# DecorationBridge::migrateAuroraeTheme, kwin 6.8.2 source -- but
+# that writes a user-config override; name the real id directly).
+# If the Aurorae plugin ever fails to load, KWin falls back to
+# Breeze with these same XIA buttons, never to no chrome.
 [org.kde.kdecoration2]
-library=org.kde.kwin.aurorae
+library=org.kde.kwin.aurorae.v2
 theme=__aurorae__svg__VisionGlass
 ButtonsOnLeft=XIA
 ButtonsOnRight=
 
-# Maximised windows lose the titlebar frame entirely (the shell menu
-# bar + app toolbar remain), like macOS full-height windows.
+# Maximised foreign windows KEEP their titlebar + traffic lights,
+# like a macOS zoomed window (only true fullscreen hides them).
+# BorderlessMaximizedWindows=true here made a maximised Firefox
+# lose close/minimise/maximise entirely (Pratik, Dec 20 2026 VM).
+# First-party apps are frameless either way; their own toolbar
+# carries the discs.
 [Windows]
-BorderlessMaximizedWindows=true
+BorderlessMaximizedWindows=false
 
 # No top-left hot corner (Pratik, Dec 19 2026 VM verdict):
 # KWin's default TopLeft electric border opens the grey

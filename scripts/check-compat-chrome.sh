@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Regression guard for the foreign-window compat chrome (Dec 20
+# 2026: Firefox on an installed VM had no close/minimise/maximise
+# -- config was live-ISO-only, CSD apps opted out of the server
+# decoration, and maximised windows were borderless).
+# Asserts the three layers stay wired together:
+#   1. kwinrc selects VisionGlass + XIA + focus reporter, and
+#      maximised windows keep their titlebar.
+#   2. kwinrulesrc forces decorationpolicy=none for org.glassos.*
+#      and decorationpolicy=server for every other normal window.
+#   3. glass-shell installs those exact files (plus GTK layout +
+#      Firefox policy) to /etc on installed systems, pkgrel and
+#      .SRCINFO agree.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+fail=0
+need() { # file fixed-string label
+  if ! grep -qF -- "$2" "$1"; then
+    echo "FAIL: $3 ($1 missing: $2)"; fail=1
+  fi
+}
+K=profile/airootfs/etc/xdg/kwinrc
+R=profile/airootfs/etc/xdg/kwinrulesrc
+P=packaging/glass-shell/PKGBUILD
+need "$K" 'library=org.kde.kwin.aurorae.v2' 'Aurorae v2 plugin id'
+need "$K" 'theme=__aurorae__svg__VisionGlass' 'VisionGlass theme selected'
+need "$K" 'ButtonsOnLeft=XIA' 'three traffic lights left'
+need "$K" 'ButtonsOnRight=' 'nothing on the right'
+need "$K" 'glass-focus-reporterEnabled=true' 'menu bar follows foreign windows'
+need "$K" 'BorderlessMaximizedWindows=false' 'maximised keeps traffic lights'
+need "$R" 'decorationpolicy=none' 'first-party frameless rule'
+need "$R" 'decorationpolicy=server' 'foreign server-decoration rule'
+need "$R" 'wmclass=^(?!org\\.glassos\\.).+' 'foreign rule excludes org.glassos'
+need profile/airootfs/etc/xdg/gtk-3.0/settings.ini 'gtk-decoration-layout=:' 'GTK3 no CSD buttons'
+need profile/airootfs/etc/xdg/gtk-4.0/settings.ini 'gtk-decoration-layout=:' 'GTK4 no CSD buttons'
+need profile/airootfs/etc/firefox/policies/policies.json 'browser.tabs.inTitlebar' 'Firefox system title bar'
+# kwinrc/kwinrulesrc/gtk settings install via loops over the
+# profile files; the Firefox policy installs by literal path.
+need "$P" 'for f in kwinrc kwinrulesrc' 'glass-shell installs kwinrc+kwinrulesrc'
+need "$P" 'for d in gtk-3.0 gtk-4.0' 'glass-shell installs GTK settings'
+need "$P" '"$pkgdir/etc/firefox/policies/policies.json"' 'glass-shell installs Firefox policy'
+pkgrel=$(sed -n 's/^pkgrel=//p' "$P")
+srcrel=$(sed -n 's/^\tpkgrel = //p' packaging/glass-shell/.SRCINFO)
+if [ "$pkgrel" != "$srcrel" ]; then
+  echo "FAIL: glass-shell pkgrel $pkgrel != .SRCINFO $srcrel"; fail=1
+fi
+python3 -m json.tool profile/airootfs/etc/firefox/policies/policies.json >/dev/null \
+  || { echo "FAIL: Firefox policies.json is not valid JSON"; fail=1; }
+if [ "$fail" -eq 0 ]; then
+  echo "check-compat-chrome: OK (glass-shell pkgrel $pkgrel)"
+fi
+exit "$fail"
