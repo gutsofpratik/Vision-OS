@@ -889,6 +889,13 @@ Window {
             Rectangle { anchors.fill: parent; radius: 28
                 visible: !Theme.reduceTransparency
                 color: Theme.glass }
+            // Video expanded panel: field sits in the panel
+            // top, hairline under it, results below (f-0050).
+            Rectangle { anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: 16; anchors.rightMargin: 16
+                y: morphRow.height; height: 1
+                color: Theme.separator }
             GlassEdge { anchors.fill: parent; radius: 28 } }
         Column { anchors.fill: parent
             spacing: win.expanded ? 0 : 10
