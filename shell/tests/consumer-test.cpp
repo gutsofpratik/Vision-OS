@@ -432,6 +432,35 @@ int main(int argc, char** argv) {
                    "code-exec process untouched by refused quit");
             pyVW.kill(); pyVW.waitForFinished(3000);
             pyC.kill(); pyC.waitForFinished(3000);
+            // Security batch35: joined code-exec and
+            // flag-value-then-code-exec bypassed the batch34
+            // out.isEmpty() test -- the strong arg alone then
+            // matched any interpreter carrying it.
+            const QString pyExecJoined = py
+                + " -cimport_time_sleep " + script;
+            const QString pyExecFlagC = py
+                + " -W ignore -c \"import time\" " + script;
+            writeFile(data + "/applications/pyquitj.desktop",
+                "[Desktop Entry]\nType=Application\n"
+                "Name=PyQuitTestJ\nExec=" + pyExecJoined.toUtf8()
+                + "\n");
+            writeFile(data + "/applications/pyquitfc.desktop",
+                "[Desktop Entry]\nType=Application\n"
+                "Name=PyQuitTestFC\nExec=" + pyExecFlagC.toUtf8()
+                + "\n");
+            apps.reload(); waitApps(apps);
+            QProcess pyVictim;
+            pyVictim.start(py, {script});
+            expect(pyVictim.waitForStarted(3000),
+                   "joined code-exec victim running");
+            spin(300);
+            expect(!apps.quitApp(pyExecJoined),
+                   "joined -c code-exec quit refused");
+            expect(!apps.quitApp(pyExecFlagC),
+                   "flag-value then -c quit refused");
+            expect(pyVictim.state() == QProcess::Running,
+                   "strong-arg victim untouched by code-exec quit");
+            pyVictim.kill(); pyVictim.waitForFinished(3000);
         }
 
         // Persistence is on disk, not just in memory, and a
@@ -1444,6 +1473,17 @@ int main(int argc, char** argv) {
             Marker wrongSess = mine; wrongSess.session = "sess-2";
             expect(lockMarkerNeedsRewrite(wrongSess, "sess-1", 4242),
                    "reassert: wrong-session marker rewritten locked");
+            // Security batch35: empty-session spoof applies to
+            // every session (guard covers) but batch34 never
+            // cleared it unlocked; locked it must normalise.
+            Marker noSess = spoof; noSess.session = "";
+            expect(staleUnlockedMarker(noSess, "sess-1", 4242),
+                   "reassert: empty-session spoof cleared unlocked");
+            expect(!staleUnlockedMarker(noSess, "", 4242),
+                   "reassert: unknown own session fails closed");
+            Marker mineNoSess = mine; mineNoSess.session = "";
+            expect(lockMarkerNeedsRewrite(mineNoSess, "sess-1", 4242),
+                   "reassert: empty-session marker normalised locked");
         }
         // Logout session-id resolution (Dec 20 2026 bug):
         // "self"/"auto" are not terminate-session ids and

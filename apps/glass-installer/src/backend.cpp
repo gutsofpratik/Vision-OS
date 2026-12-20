@@ -1066,6 +1066,8 @@ void InstallerBackend::runNextStep() {
                   m_proc->readAllStandardError());
         if (!rest.trimmed().isEmpty()) {
             m_stepOutput += rest;
+            if (m_stepOutput.size() > 65536)
+                m_stepOutput = m_stepOutput.right(65536);
             appendLog(rest.trimmed());
         }
         m_proc->deleteLater(); m_proc = nullptr;
@@ -1107,6 +1109,12 @@ void InstallerBackend::runNextStep() {
                         realError = outLines[i].trimmed();
                         break;
                     }
+            // Batch35: one output line can be megabytes
+            // (progress bars without newlines); the status
+            // string must stay a line, not a dump.
+            if (realError.size() > 300)
+                realError = realError.left(300)
+                    + QStringLiteral("…");
             finish(false, realError.isEmpty()
                 ? tr("Step failed: %1 (exit %2)")
                       .arg(m_steps[m_stepIndex].label)

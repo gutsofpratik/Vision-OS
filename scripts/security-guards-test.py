@@ -688,5 +688,24 @@ check("D16 quitApp code-exec interpreter refusal",
       'a==QStringLiteral("-c")' in apps
       and 'a==QStringLiteral("--eval")' in apps)
 
+# --- D17 security batch35: delta c46a67a4..3abf3698 --------
+installer = read("apps/glass-installer/src/backend.cpp")
+check("D17 empty-session lock spoof cleared + normalised",
+      "m.session.isEmpty() || m.session == session" in lockstate
+      and "return !session.isEmpty() && m.session != session"
+      in lockstate)
+check("D17 locked reassert re-evaluates ready every tick",
+      "re-evaluate EVERY tick" in sysctl)
+check("D17 Apps scan gate: no invokeMethod on dead model",
+      "ScanGate" in apps and "gate->alive" in apps
+      and "~AppsModel" in apps)
+check("D17 joined/flag-value code-exec quit refused",
+      "joinedCode" in apps and "seenStrong" in apps
+      and 'a==QStringLiteral("eval")' in apps)
+check("D17 crash-marker clear log rate-limited",
+      "crash_clear_log_mono" in supervisor)
+check("D17 installer step error line capped",
+      "realError.left(300)" in installer)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

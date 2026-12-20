@@ -312,12 +312,17 @@ void SystemController::reassertLockMarker(){
     const QString session = GlassLock::currentSession();
     const GlassLock::Marker m = GlassLock::readMarker();
     if(m_locked){
-        if(GlassLock::lockMarkerNeedsRewrite(m, session, ownPid)){
+        if(GlassLock::lockMarkerNeedsRewrite(m, session, ownPid))
             GlassLock::writeMarker(false, ownPid, session);
-            // Presented proof from this epoch re-upgrades at
-            // once; without it the guard stays mapped.
-            reevaluateLockReady();
-        }
+        // Security batch35: re-evaluate EVERY tick, not only
+        // after a rewrite. A spoof carrying our own pid +
+        // ready + all outputs needed no rewrite, so the guard
+        // unmapped before this epoch's surfaces presented and
+        // nothing ever downgraded it. reevaluateLockReady
+        // writes only on a ready/proven-set flip, so the
+        // steady state stays write-free; presented proof
+        // re-upgrades at once, no proof keeps the guard up.
+        reevaluateLockReady();
     }else if(GlassLock::staleUnlockedMarker(m, session, ownPid)){
         GlassLock::clearMarker();
     }

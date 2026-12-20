@@ -223,13 +223,16 @@ bool AppsModel::reloadIfChanged(){
 void AppsModel::reload(){
     startScan(true);
 }
+AppsModel::~AppsModel(){
+    std::lock_guard<std::mutex> lock(m_scanGate->mutex);
+    m_scanGate->alive = false;
+}
 // Async scan (Dec 20 23:20 lane A): .desktop parse + icon
 // index on a worker thread, applied on the GUI thread via
 // queued invoke. One scan at a time; a reload requested
 // mid-scan queues exactly one follow-up. The worker touches
-// only its own ScanResult -- never this -- so shell teardown
-// cannot race it (queued apply to a dead receiver is dropped
-// by Qt).
+// only its own ScanResult plus the ScanGate (batch35): the
+// gate mutex makes invokeMethod-on-dead-this impossible.
 void AppsModel::startScan(bool force){
     if (m_scanInFlight) {
         m_scanPending = true;
@@ -239,8 +242,15 @@ void AppsModel::startScan(bool force){
     m_scanInFlight = true;
     emit loadingChanged();
     const QString knownFingerprint = m_appsFingerprint;
-    std::thread([this, force, knownFingerprint] {
+    const auto gate = m_scanGate;
+    std::thread([this, gate, force, knownFingerprint] {
         auto result = scanApps(force, knownFingerprint);
+        // Gate mutex held across invokeMethod: either this
+        // runs while the model is provably alive (queued call
+        // to a later-destroyed context is dropped by Qt), or
+        // the destructor already flipped alive and we skip.
+        std::lock_guard<std::mutex> lock(gate->mutex);
+        if (!gate->alive) return;
         QMetaObject::invokeMethod(this,
             [this, result] { applyScan(result); },
             Qt::QueuedConnection);
@@ -978,23 +988,53 @@ bool AppsModel::quitApp(const QString& exec){
             if(base.startsWith(pre)) return true;
         return false;
     };
+    auto isStrongArg=[](const QString& a){
+        static const QRegularExpression appId(
+            QStringLiteral("^[A-Za-z][A-Za-z0-9_-]*"
+                           "(\\.[A-Za-z0-9_-]+){2,}$"));
+        return (a.startsWith(QLatin1Char('/'))&&a.size()>2)
+            ||a.contains(QStringLiteral("://"))
+            ||appId.match(a).hasMatch();
+    };
     auto collectIdentifying=[&]{
         QStringList out;
+        bool seenStrong=false;
         for(const QString& a:parts.mid(programIndex+1)){
-            // Code-exec in interpreter-option position
-            // (before any identifying arg): the "arg" is code
-            // text, not identity -- refuse even if a later
-            // strong arg would pass the batch34 check. After
-            // the script, -c is the app's own config flag.
-            if(out.isEmpty()
+            // Code-exec before the first STRONG identifier:
+            // the "arg" is code text, not identity -- refuse
+            // even if a later strong arg would pass the
+            // batch34 check. Batch35 closes the bypasses of
+            // the batch34 out.isEmpty() test: joined forms
+            // (python3 -cCODE /abs/x, node -eCODE, php -rCODE
+            // -- code never enters identifying, so the strong
+            // arg alone matched any interpreter carrying it),
+            // a flag value first (python3 -W ignore -c ...),
+            // and deno/bun eval. After a strong script path,
+            // -c is the app's own config flag and the code/
+            // config arg itself joins identifying (ALL-match
+            // stays specific). Joined -r also refuses
+            // pre-strong (php -rCODE; node -r<preload> loses
+            // Quit honestly rather than guess).
+            const bool joinedCode=a.size()>2
+                &&a[0]==QLatin1Char('-')
+                &&a[1]!=QLatin1Char('-')
+                &&(a[1]==QLatin1Char('c')
+                   ||a[1]==QLatin1Char('e')
+                   ||a[1]==QLatin1Char('r'));
+            if(!seenStrong
                     &&(a==QStringLiteral("-c")
                        ||a==QStringLiteral("-e")
                        ||a==QStringLiteral("--eval")
-                       ||a.startsWith(QStringLiteral("--eval="))))
+                       ||a.startsWith(QStringLiteral("--eval="))
+                       ||joinedCode
+                       ||(out.isEmpty()
+                          &&a==QStringLiteral("eval"))))
                 return QStringList();
             if(a.size()>1&&!a.startsWith(QLatin1Char('-'))
-                    &&a!=QStringLiteral("run"))
+                    &&a!=QStringLiteral("run")){
                 out<<a;
+                if(isStrongArg(a)) seenStrong=true;
+            }
         }
         return out;
     };
@@ -1037,15 +1077,9 @@ bool AppsModel::quitApp(const QString& exec){
         // reverse-DNS app id / main class with >=2 dots) and,
         // below, ALL identifying args verbatim in cmdline.
         // Weak-only entries refuse honestly (fail closed).
-        static const QRegularExpression appId(
-            QStringLiteral("^[A-Za-z][A-Za-z0-9_-]*"
-                           "(\\.[A-Za-z0-9_-]+){2,}$"));
         bool strong=false;
         for(const QString& a:identifying)
-            if((a.startsWith(QLatin1Char('/'))&&a.size()>2)
-                    ||a.contains(QStringLiteral("://"))
-                    ||appId.match(a).hasMatch())
-                strong=true;
+            if(isStrongArg(a)) strong=true;
         if(!strong) return false;
     }
     auto procExe=[](long pid){

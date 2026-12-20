@@ -384,15 +384,27 @@ inline bool staleUnlockedMarker(const Marker& m,
                                 qint64 ownPid) {
     if (!m.present) return false;
     if (ownPid != 0 && m.pid == ownPid) return true;
-    return !session.isEmpty() && m.session == session;
+    // Security batch35: an EMPTY marker session applies to
+    // every session (markerApplies), so a spoof that simply
+    // omits the session line covered this unlocked desktop
+    // forever -- the batch34 check only cleared an exact
+    // session match. When our session is known, an
+    // empty-session marker is ours to clear (a genuinely
+    // locked owner re-asserts within a second); a marker
+    // naming a DIFFERENT session is still never touched.
+    // Our session unknown: cannot tell, fail closed as before.
+    return !session.isEmpty()
+        && (m.session.isEmpty() || m.session == session);
 }
 inline bool lockMarkerNeedsRewrite(const Marker& m,
                                    const QString& session,
                                    qint64 ownPid) {
     if (!m.present) return true;
     if (m.pid != ownPid) return true;
-    return !session.isEmpty() && !m.session.isEmpty()
-        && m.session != session;
+    // Exact session when known, empty included (batch35):
+    // normalise an empty-session marker to this session so
+    // it cannot apply to (or be cleared by) another session.
+    return !session.isEmpty() && m.session != session;
 }
 
 // Multi-output coverage: outputs that still need a lock/cover

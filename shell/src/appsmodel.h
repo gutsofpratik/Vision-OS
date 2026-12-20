@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <QSettings>
 #include <memory>
+#include <mutex>
 // Integer file stamp (size/mtime/birth), compared field-wise
 // instead of building a stamp QString per dock() call.
 struct DockFileStamp { qint64 size=-1, mtime=-1, birth=-1;
@@ -40,6 +41,7 @@ public:
     enum Roles { NameRole=Qt::UserRole+1, ExecRole, IconRole, CommentRole, TerminalRole,
                  KeywordsRole, CategoriesRole };
     explicit AppsModel(QObject* parent=nullptr);
+    ~AppsModel() override;
     bool loading() const { return m_scanInFlight; }
     int trashCount() const { return m_trashCount; }
     bool trashEmpty() const { return m_trashCount <= 0; }
@@ -211,6 +213,16 @@ private:
         QString fingerprint;
         bool unchanged = false;
     };
+    // Security batch35: detached scan thread must never call
+    // QMetaObject::invokeMethod on a destroyed AppsModel
+    // (logout/teardown during the startup scan = UAF; Qt only
+    // drops a queued call when invokeMethod itself ran on a
+    // live context). The gate outlives both sides: worker
+    // holds the mutex across invokeMethod, destructor flips
+    // alive under the same mutex first.
+    struct ScanGate { std::mutex mutex; bool alive = true; };
+    std::shared_ptr<ScanGate> m_scanGate
+        = std::make_shared<ScanGate>();
     bool m_scanInFlight = false;
     bool m_scanPending = false;
     bool m_scanPendingForce = false;

@@ -260,6 +260,7 @@ trap 'cleanup; exit 0' TERM INT
 start_guard
 crashes=0
 breaker_trips=0
+crash_clear_log_mono=-100000
 guard_crashes=0
 while [ "$stopping" -eq 0 ]; do
   mono_now; started_mono=$MONO_CS
@@ -295,7 +296,15 @@ while [ "$stopping" -eq 0 ]; do
     # poll; rm only when present.
     if [ -n "$runtime" ] && [ -f "$crashloop" ]; then
       rm -f "$crashloop" 2>/dev/null || true
-      log "cleared crash-loop marker outside breaker (spoofed or leftover)"
+      # Batch35: rate-limit the log (once per 60 s monotonic).
+      # A same-uid marker-rewrite loop otherwise turns the
+      # 0.25 s poll into a 4 lines/s journal flood forever;
+      # the clear itself still runs every poll.
+      mono_now
+      if [ $((MONO_CS - crash_clear_log_mono)) -ge 6000 ]; then
+        crash_clear_log_mono=$MONO_CS
+        log "cleared crash-loop marker outside breaker (spoofed or leftover)"
+      fi
     fi
     if [ -n "$guard_pid" ] && ! alive "$guard_pid"; then
       wait "$guard_pid" 2>/dev/null
