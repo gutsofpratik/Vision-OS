@@ -99,16 +99,30 @@ ProtectedDisks protectedDisks() {
         }
         facts << fact;
     }
+    const BlockGraph g = blockGraph();
     if (installer_safety::isLiveSession(cmdline, mountpoints)) {
         // Second route to the ISO medium when the bootmnt
         // mount source did not canonicalise: the archisolabel
         // the kernel booted with names it in /dev/disk/by-label.
+        // "Resolved" must mean a real backing disk was found
+        // (security batch29): a bootmnt source that
+        // canonicalises to a loop/ram/zram leaf or a mapper
+        // with no slaves yields no protected disk, and
+        // treating it as resolved defeated this fallback --
+        // the one disk Pratik kept protected was erasable.
+        // Still never fail closed: if the label route also
+        // finds nothing, nothing is protected and nothing
+        // else is refused.
         bool bootmntResolved = false;
         for (const auto& fact : facts)
             if (fact.mountpoint
                     == QStringLiteral("/run/archiso/bootmnt")
                 && fact.sourceResolved
-                && !fact.sourceName.isEmpty())
+                && !fact.sourceName.isEmpty()
+                && !installer_safety::backingDisks(
+                        fact.sourceName, g.slaves,
+                        g.partitionParent)
+                        .disks.isEmpty())
                 bootmntResolved = true;
         if (!bootmntResolved) {
             static const QRegularExpression labelRe(
@@ -132,7 +146,6 @@ ProtectedDisks protectedDisks() {
             }
         }
     }
-    const BlockGraph g = blockGraph();
     const auto prot = installer_safety::protectedFromFacts(
         facts, g.slaves, g.partitionParent);
     for (const QString& d : prot.disks)

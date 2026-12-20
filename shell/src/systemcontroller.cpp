@@ -2005,11 +2005,30 @@ bool SystemController::logoutSession() {
     std::fprintf(stderr,
         "glass-shell: logout: falling back to clean shell "
         "exit to end the session\n");
-    GlassLock::clearMarker();
     // Tell the supervisor this clean exit is intentional:
     // without the marker it restarts the shell (crash/hang
     // recovery), with it the session ends to the greeter.
-    GlassLock::markSessionEnd();
+    // Mark FIRST and honour failure (security batch29): if
+    // the marker cannot be written (no runtime dir, full or
+    // pre-planted path), quitting anyway would restart the
+    // shell with the lock marker already cleared -- logout
+    // silently failing into an unlocked desktop. Stay locked
+    // and say so instead; the user can unlock and retry.
+    if (!GlassLock::markSessionEnd()) {
+        std::fprintf(stderr,
+            "glass-shell: logout: session-end marker "
+            "unwritable; staying locked\n");
+        m_logoutStarted = false;
+        m_sessionAction.clear();
+        m_sessionMessage = tr(
+            "Couldn't log out — you're still signed in");
+        emit changed();
+        notifyShell(m_sessionMessage, QString());
+        emit sessionActionFinished(
+            QStringLiteral("logout"), false, m_sessionMessage);
+        return false;
+    }
+    GlassLock::clearMarker();
     setLockedHint(false);
     QTimer::singleShot(0, this,
                        [] { QCoreApplication::quit(); });
