@@ -50,7 +50,8 @@ Rectangle {
                 weight: root.selected ? "fill" : "bold"
                 width: Theme.iconGlyph; height: Theme.iconGlyph
                 color: !root.enabled ? Theme.disabledText : Theme.text }
-    MouseArea { id: area; anchors.fill: parent; preventStealing: true
+    MouseArea { id: area; anchors.fill: parent
+                preventStealing: true
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
                 cursorShape: Qt.ArrowCursor

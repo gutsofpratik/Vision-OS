@@ -131,6 +131,12 @@ Rectangle {
                                  toggle._velX / 18)
     }
 
+    // preventStealing on every control MouseArea (toggle/slider/
+    // button/picker/rows): Settings panes + sidebar are Flickables,
+    // and a press with a few px of pointer travel (VMware mouse)
+    // was stolen by the Flickable -- the control got onCanceled
+    // and the click never fired ("buttons press nahi ho rahe",
+    // Dec 20; reproduced: 14px jitter click on a toggle = dead).
     MouseArea {
         id: dragArea
         anchors.fill: parent
@@ -168,7 +174,20 @@ Rectangle {
         }
         onReleased: mouse => {
             toggle._knobW.setTarget(Theme.toggleKnob)
-            if (toggle._dragging) {
+            if (toggle._dragging
+                    && Math.abs(mouse.x - toggle._pressX) < 18) {
+                // Short travel is a click with pointer jitter
+                // (VMware mouse), not a drag: flip like a click.
+                // The 4px drag threshold turned jittered clicks
+                // into position commits that kept the old state
+                // ("toggle press nahi ho raha", Dec 20).
+                toggle._dragging = false
+                toggle._velX = 0
+                if (dragArea.containsMouse)
+                    toggle._commit(!toggle.on)
+                else
+                    toggle._spring.setTarget(toggle.on ? 1 : 0)
+            } else if (toggle._dragging) {
                 toggle._dragging = false
                 // Flick velocity beats position (27-C05).
                 var value = Math.abs(toggle._velX) > 300

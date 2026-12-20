@@ -103,6 +103,30 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
         win.applyAppearance()
     }
+    readonly property var activePaneFlick:
+        (win.pane === "Wi-Fi" || win.pane === "Bluetooth"
+         || win.pane === "Network" || win.pane === "VPN"
+         || win.pane === "Energy") ? connectLoader.item
+        : (win.pane === "Sound" || win.pane === "Focus"
+           || win.pane === "Screen Time" || win.pane === "Lock Screen"
+           || win.pane === "Family" || win.pane === "Users"
+           || win.pane === "Privacy" || win.pane === "Security")
+          ? systemLoader.item
+        : (win.pane === "Internet Accounts"
+           || win.pane === "Passwords & Keys" || win.pane === "Apps"
+           || win.pane === "Devices" || win.pane === "Keyboard"
+           || win.pane === "Trackpad" || win.pane === "Mouse"
+           || win.pane === "Printers & Scanners"
+           || win.pane === "Advanced") ? inputLoader.item : personalLoader.item
+    // Re-read on pane change so Appearance picker applies without
+    // reopening Settings.
+    readonly property string scrollBarMode: {
+        var dep = win.pane
+        var v = Backend.prefGet("glass-settings-team1",
+                                "appearance-show-scroll-bars", "")
+        return v === "Always" ? "always"
+             : v === "When scrolling" ? "scrolling" : "automatic"
+    }
     function openUpdate() {
         win.goPane("General")
         if (personalLoader.item) personalLoader.item.openSub("update", qsTr("Software Update"))
@@ -123,9 +147,24 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Flickable { anchors.fill: parent; clip: true
-                    boundsBehavior: Flickable.DragAndOvershootBounds
-                    flickDeceleration: 2200
+        Flickable { id: sideFlick; anchors.fill: parent; clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickDeceleration: 6000
+                    maximumFlickVelocity: 1400
+
+                    // Direct wheel scroll, no flick momentum (see
+                    // Team1 panes): click-after-scroll must hit
+                    // the row under the pointer, not its neighbour.
+                    interactive: false
+                    WheelHandler { target: null
+                        onWheel: function(ev) {
+                            var maxY = Math.max(0,
+                                sideFlick.contentHeight - sideFlick.height)
+                            var d = ev.pixelDelta.y !== 0
+                                ? ev.pixelDelta.y : ev.angleDelta.y / 2
+                            sideFlick.contentY = Math.max(0,
+                                Math.min(maxY, sideFlick.contentY - d))
+                            ev.accepted = true } }
                     contentHeight: sideCol.y + sideCol.implicitHeight + 20
             Column { id: sideCol; anchors.left: parent.left; anchors.right: parent.right
                      anchors.leftMargin: Theme.sidebarPad
@@ -193,6 +232,7 @@ GlassWindow {
                                     width: 10; height: 10
                                     color: Theme.text }
                         MouseArea { id: clearSearchArea
+                                    preventStealing: true
                                     anchors.fill: parent
                                     anchors.margins: -6
                                     hoverEnabled: true
@@ -256,6 +296,7 @@ GlassWindow {
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter }
                 MouseArea { id: profileArea; anchors.fill: parent
+                            preventStealing: true
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: win.goPane("Users") } }
@@ -299,6 +340,7 @@ GlassWindow {
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead } }
                     MouseArea { id: updateArea; anchors.fill: parent
+                                preventStealing: true
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: win.openUpdate() } }
@@ -362,6 +404,7 @@ GlassWindow {
                                        font.weight: win.pane === item.modelData
                                                     ? Font.DemiBold : Font.Normal }
                                 MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+                                            preventStealing: true
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: { win.goPane(item.modelData); search.text = "" } }
                                 Accessible.role: Accessible.ListItem
@@ -370,7 +413,11 @@ GlassWindow {
                                     win.pane === item.modelData
                                 Accessible.onPressAction: {
                                     win.goPane(item.modelData)
-                                    search.text = "" } } } } } } } }
+                                    search.text = "" } } } } } } }
+        GlassScrollBar { target: sideFlick; mode: win.scrollBarMode
+                         anchors.right: parent.right
+                         anchors.top: parent.top
+                         anchors.bottom: parent.bottom; z: 6 } }
     Item { id: content; anchors.top: parent.top; anchors.bottom: parent.bottom
            anchors.left: sidebar.right
            anchors.right: parent.right
@@ -379,23 +426,33 @@ GlassWindow {
               anchors.left: parent.left; anchors.leftMargin: Theme.formMargin
               spacing: 12
             GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
-                              visible: win.history.length > 0
+                              enabled: win.history.length > 0
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: win.goBack() }
             GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
-                              visible: win.forwardStack.length > 0
+                              enabled: win.forwardStack.length > 0
                               anchors.verticalCenter: parent.verticalCenter
                               onClicked: win.goForward() }
             Text { text: win.displayName(win.pane); color: Theme.text
                    width: Math.min(implicitWidth, 420)
                    elide: Text.ElideRight
                    anchors.verticalCenter: parent.verticalCenter
-                   font.family: Theme.font; font.pixelSize: Theme.title3
+                   font.family: Theme.font; font.pixelSize: 14
                    font.weight: Font.DemiBold } }
         // Search-to-row results replace the pane while searching.
         Flickable { id: resFlick; visible: search.text.length > 0
                     anchors.fill: parent; clip: true
                     contentHeight: resCol.implicitHeight + 40
+                    interactive: false
+                    WheelHandler { target: null
+                        onWheel: function(ev) {
+                            var maxY = Math.max(0,
+                                resFlick.contentHeight - resFlick.height)
+                            var d = ev.pixelDelta.y !== 0
+                                ? ev.pixelDelta.y : ev.angleDelta.y / 2
+                            resFlick.contentY = Math.max(0,
+                                Math.min(maxY, resFlick.contentY - d))
+                            ev.accepted = true } }
                     // Tabbing results walked focus below the fold.
                     Connections { target: win
                         function onActiveFocusItemChanged() {
@@ -418,6 +475,7 @@ GlassWindow {
                      anchors.rightMargin: Theme.formMargin
                      y: 24; spacing: 2
                 GlassTitle { title: qsTr("Results for “%1”").arg(search.text)
+                             width: parent.width
                              size: Theme.title1 }
                 Item { width: 1; height: 12 }
                 Repeater { model: Backend.search(search.text)
@@ -457,6 +515,7 @@ GlassWindow {
                                name: "chevron-right"; width: 13; height: 13
                                color: Theme.muted }
                         MouseArea { id: hitArea; anchors.fill: parent; hoverEnabled: true
+                                    preventStealing: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: win.openResult(hit.modelData) } } }
                 EmptyState { visible: Backend.search(search.text).length === 0
@@ -478,22 +537,59 @@ GlassWindow {
                      readonly property bool wanted: ["Wi-Fi","Bluetooth","Network","VPN","Energy"].indexOf(win.pane) >= 0
                      active: wanted || parent.preload >= 1
                      visible: search.text.length === 0 && wanted
-                     sourceComponent: Component { Team1ConnectPane { pane: win.pane } } }
+                     source: "Team1ConnectPane.qml"
+                     // Bound components cannot capture win from an
+                     // inline Component (blank panes, Dec 20): load
+                     // by URL and bind pane after creation.
+                     onLoaded: { item.anchors.fill = item.parent
+                                 item.pane = Qt.binding(
+                                     function() { return win.pane }) } }
             Loader { id: personalLoader; anchors.fill: parent
                      readonly property bool wanted: ["General","Accessibility","Appearance","Menu Bar","Desktop & Dock","Displays","Search","Wallpaper","Notifications"].indexOf(win.pane) >= 0
                      active: wanted || parent.preload >= 2
                      visible: search.text.length === 0 && wanted
-                     sourceComponent: Component { Team1PersonalPane { pane: win.pane } } }
+                     source: "Team1PersonalPane.qml"
+                     // Bound components cannot capture win from an
+                     // inline Component (blank panes, Dec 20): load
+                     // by URL and bind pane after creation.
+                     onLoaded: { item.anchors.fill = item.parent
+                                 item.pane = Qt.binding(
+                                     function() { return win.pane }) } }
             Loader { id: systemLoader; anchors.fill: parent
                      readonly property bool wanted: ["Sound","Focus","Screen Time","Lock Screen","Family","Users","Privacy","Security"].indexOf(win.pane) >= 0
                      active: wanted || parent.preload >= 3
                      visible: search.text.length === 0 && wanted
-                     sourceComponent: Component { Team1SystemPane { pane: win.pane } } }
+                     source: "Team1SystemPane.qml"
+                     // Bound components cannot capture win from an
+                     // inline Component (blank panes, Dec 20): load
+                     // by URL and bind pane after creation.
+                     onLoaded: { item.anchors.fill = item.parent
+                                 item.pane = Qt.binding(
+                                     function() { return win.pane }) } }
             Loader { id: inputLoader; anchors.fill: parent
                      readonly property bool wanted: ["Internet Accounts","Passwords & Keys","Apps","Devices","Keyboard","Trackpad","Mouse","Printers & Scanners","Advanced"].indexOf(win.pane) >= 0
                      active: wanted || parent.preload >= 4
                      visible: search.text.length === 0 && wanted
-                     sourceComponent: Component { Team1InputPane { pane: win.pane } } } }
+                     source: "Team1InputPane.qml"
+                     // Bound components cannot capture win from an
+                     // inline Component (blank panes, Dec 20): load
+                     // by URL and bind pane after creation.
+                     onLoaded: { item.anchors.fill = item.parent
+                                 item.pane = Qt.binding(
+                                     function() { return win.pane }) } } }
+        // Overlay scrollbars (video: thin grey thumb, sidebar +
+        // content). Mode follows Appearance > Show scroll bars.
+        GlassScrollBar { target: win.activePaneFlick
+                         mode: win.scrollBarMode
+                         visible: search.text.length === 0
+                         anchors.right: parent.right
+                         anchors.top: parent.top; anchors.topMargin: 56
+                         anchors.bottom: parent.bottom; z: 6 }
+        GlassScrollBar { target: resFlick; mode: win.scrollBarMode
+                         visible: search.text.length > 0
+                         anchors.right: parent.right
+                         anchors.top: parent.top
+                         anchors.bottom: parent.bottom; z: 6 }
         GlassIconButton { icon: "help"; label: qsTr("Help")
                           anchors.right: parent.right
                           anchors.rightMargin: 16

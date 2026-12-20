@@ -98,7 +98,8 @@ Rectangle {
     }
     MouseArea {
         id: area
-        anchors.fill: parent; preventStealing: true
+        anchors.fill: parent
+        preventStealing: true
         hoverEnabled: root.enabled
         enabled: root.enabled
         cursorShape: Qt.ArrowCursor

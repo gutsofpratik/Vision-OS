@@ -217,13 +217,18 @@ QtObject {
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
     // unchanged; Reduce Transparency / Increase Contrast go solid.
+    // Light capsule/grouped are BLACK-alpha grey steps: content
+    // surfaces are opaque white (material law), so the old
+    // white-alpha fills were white-on-white -- cards, search
+    // pill, pickers and secondary buttons had no visible fill
+    // in light mode (video: grey step on white, f-1486).
     readonly property color capsule: solidGlass ? _solidCard
-        : Qt.rgba(1,1,1, dark ? 0.12 + _ga20
-                              : 0.34 + _ga40)
+        : dark ? Qt.rgba(1,1,1, 0.12 + _ga20)
+               : Qt.rgba(0,0,0, 0.055 + glassAlpha * 0.03)
     readonly property color capsuleHover: solidGlass
         ? (dark ? Qt.rgba(0.22,0.22,0.22,1) : Qt.rgba(0.90,0.90,0.91,1))
-        : Qt.rgba(1,1,1, dark ? 0.18 + _ga40
-                              : 0.46 + glassAlpha * 0.60)
+        : dark ? Qt.rgba(1,1,1, 0.18 + _ga40)
+               : Qt.rgba(0,0,0, 0.09 + glassAlpha * 0.04)
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
     // Reduce Transparency flattens all of them (opaque panel).
@@ -253,8 +258,8 @@ QtObject {
     // Light grouped was 0.66 white at Clear -- a Tinted slab on a
     // Clear window. 0.46 at Clear, firmer only as the slider moves.
     readonly property color grouped: solidGlass ? _solidCard
-        : Qt.rgba(1,1,1, dark ? 0.04 + _ga10
-                              : 0.38 + _ga40)
+        : dark ? Qt.rgba(1,1,1, 0.04 + _ga10)
+               : Qt.rgba(0,0,0, 0.045 + glassAlpha * 0.02)
     readonly property color content: contentSurface
     readonly property color sidebarSelection: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.24) : Qt.rgba(0,0,0,0.16))
@@ -270,7 +275,7 @@ QtObject {
     // Grey fill replacing accent/danger on a disabled prominent button.
     readonly property color disabledFill: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
     // Weaker capsule for a disabled secondary button / segmented track.
-    readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(1,1,1,0.35)
+    readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(0,0,0,0.04)
     readonly property color hover: dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(0,0,0,0.07)
     readonly property color selection: Qt.rgba(accent.r, accent.g, accent.b, 0.28)
     readonly property color danger: "#e5484d"
