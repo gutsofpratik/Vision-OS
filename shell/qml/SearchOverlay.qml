@@ -1294,10 +1294,17 @@ Window {
                                         : row.modelData.kind === "file"
                                           ? "file"
                                           : row.modelData.kind === "action"
-                                            ? "star" : "search"
+                                            ? "star"
+                                            : row.modelData.kind === "app"
+                                              ? "app-window" : "search"
                                 color: Theme.muted
-                                visible: !row.modelData.icon
-                                       || iconImg.status === Image.Error } }
+                                // Visible until the real icon is
+                                // Ready, not only on Error: while
+                                // Loading (or Null for a missing
+                                // path) the tile was blank -- the
+                                // dark typing row icon-missing P2.
+                                visible: iconImg.status
+                                         !== Image.Ready } }
                         Column { anchors.left: tile.right
                             anchors.leftMargin: 11
                             anchors.right: tagRow.left

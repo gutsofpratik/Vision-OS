@@ -155,9 +155,17 @@ Window {
     // white. Reduce Transparency / Increase Contrast go solid.
     readonly property color clockInk: {
         if (reduceTransparency || Theme.increaseContrast) return win.ink
+        // Fallback is the video's pale warm family (round2
+        // f-0003 clock/date), NOT pure white: white fallback
+        // lifted to cream (1.0/0.99/0.96) and read solid
+        // taupe-grey over the bands at alpha 0.30 in the
+        // batch19-fix shots, while the video glyphs stay
+        // pale yellow-green, hue shifting with the band
+        // behind each stroke. Warm base + same lift/alpha
+        // keeps that shift visible.
         var b = Theme.tintWithWallpaper && Theme.tintColour.a > 0
                 ? Theme.tintColour
-                : Qt.rgba(1, 1, 1, 1)
+                : Qt.rgba(0.98, 0.90, 0.52, 1)
         // Lifted close to white: the old 0.42 mix read cream/
         // yellow in both modes and washed out on pale lock
         // wallpaper (Dec 19 pixel loop, dark+light shots);
