@@ -241,6 +241,53 @@ int main(int argc, char** argv) {
     expect(!recentInDock, "recent off hides dock recents");
     sharedSet("customize/desktop-dock-show-suggested-and-recent-apps-in-dock",
               true);
+    // Dock context menu backends (batch32): Keep moves a recent
+    // into the pinned group, Remove drops it entirely (recent
+    // stripped too), unknown execs refuse, Quit SIGTERMs only
+    // the matching unique binary.
+    {
+        auto dockHas = [&apps](const QString& name, bool* recent) {
+            for (const QVariant& v : apps.dock())
+                if (v.toMap().value("name").toString() == name) {
+                    if (recent)
+                        *recent = v.toMap().value("recent").toBool();
+                    return true;
+                }
+            return false;
+        };
+        bool rec = true;
+        expect(apps.setDockPinned("/bin/false", true),
+               "keep in dock accepted");
+        expect(dockHas("Zeta", &rec) && !rec,
+               "kept app pinned, not recent");
+        expect(apps.setDockPinned("/bin/false", false),
+               "remove from dock accepted");
+        expect(!dockHas("Zeta", nullptr),
+               "removed app gone from dock");
+        expect(!apps.setDockPinned("glass-no-such-exec", true),
+               "keep unknown exec refused");
+        expect(!apps.quitApp("glass-no-such-exec"),
+               "quit unknown exec refused");
+        expect(!apps.showInFiles("glass-no-such-exec"),
+               "show unknown exec refused");
+        const QString bin = QDir::homePath()
+            + "/glass-quit-test-bin";
+        QFile::remove(bin);
+        expect(QFile::copy("/bin/sleep", bin),
+               "quit fixture binary copied");
+        QFile::setPermissions(bin, QFileDevice::ExeOwner
+            | QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        writeFile(data + "/applications/quittest.desktop",
+            "[Desktop Entry]\nType=Application\nName=QuitTest\nExec="
+            + bin.toUtf8() + "\n");
+        apps.reload();
+        QProcess sleeper;
+        sleeper.start(bin, {"30"});
+        expect(sleeper.waitForStarted(3000), "quit fixture running");
+        expect(apps.quitApp(bin), "quit signals matching app");
+        expect(sleeper.waitForFinished(3000),
+               "quit app actually exited");
+    }
     // OnlyShowIn / TryExec scoping: other desktops' entries and
     // entries whose binary is missing never list.
     writeFile(data + "/applications/onlygnome.desktop",

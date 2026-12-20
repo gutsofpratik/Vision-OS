@@ -427,13 +427,21 @@ Window {
         list.splice(pos, 0, dragged.exec)
         Apps.setDockOrder(list)
     }
-    // Right-click context menu (mac Dock grammar): Open + honest
-    // running state for apps; Open + item count + Empty Trash (with
-    // a confirm step, it is permanent) for Trash. No pin/quit fakes
-    // -- no backend for either yet.
+    // Right-click context menu (mac Dock grammar, batch32):
+    // apps get Open / Show in Files / Keep-or-Remove in Dock /
+    // Quit when running -- every row backed by AppsModel
+    // (quitApp SIGTERM, setDockPinned persistence, showInFiles
+    // .desktop folder). No Hide row: no per-app window backend
+    // exists, so it is omitted, not faked. Trash keeps its
+    // real count + Empty confirm; Downloads/Apps are Open-only
+    // (their old disabled info rows said nothing actionable).
     property string contextName: ""
     property string contextExec: ""
     property bool contextRunning: false
+    property bool contextRecent: false
+    // Name for labels, set BEFORE rebuild: contextName itself
+    // must stay last (thickness/publishRects, trail fix).
+    property string contextLabel: ""
     property real contextCentre: 0
     property string contextKind: "app" // app | downloads | trash
     property bool contextConfirmEmpty: false
@@ -515,22 +523,36 @@ Window {
                   action: win.contextConfirmEmpty ? "confirm-empty" : "empty",
                   glyph: "trash",
                   enabled: !Apps.trashEmpty } ]
-        } else if (win.contextKind === "downloads") {
+        } else if (win.contextKind === "downloads"
+                   || win.contextExec === "glass-launcher") {
             win.contextItems = [
-                { label: "Open", action: "open", glyph: "folder-open" },
-                { label: "Downloads folder", action: "", enabled: false, glyph: "info" } ]
-        } else if (win.contextExec === "glass-launcher") {
-            win.contextItems = [
-                { label: "Open", action: "open", glyph: "folder-open" },
-                { label: "App menu", action: "", enabled: false, glyph: "info" } ]
+                { label: "Open", action: "open", glyph: "folder-open" } ]
         } else {
-            win.contextItems = [
-                { label: "Open", action: "open", glyph: "folder-open" },
-                { label: win.contextRunning ? "Running" : "Not running",
-                  action: "", enabled: false, glyph: "info" } ]
+            var items = [
+                { label: "Open", action: "open", glyph: "folder-open" } ]
+            if (win.contextExec !== "") {
+                items.push({ label: "Show in Files",
+                             action: "show", glyph: "folder" })
+                // Files is fixed in the Dock like Finder.
+                if (win.contextExec !== "glass-files"
+                        && win.contextExec.indexOf("glass-files ") !== 0)
+                    items.push(win.contextRecent
+                        ? { label: "Keep in Dock", action: "keep",
+                            glyph: "plus" }
+                        : { label: "Remove from Dock",
+                            action: "remove", glyph: "minus" })
+                if (win.contextRunning)
+                    items.push({ label: "Quit " + win.contextLabel,
+                                 action: "quit", glyph: "x" })
+            }
+            if (win.contextMessage !== "")
+                items.unshift({ label: win.contextMessage,
+                                action: "", enabled: false,
+                                glyph: "info" })
+            win.contextItems = items
         }
     }
-    function openContext(name, exec, running, centre, kind) {
+    function openContext(name, exec, running, centre, kind, recent) {
         win.closeStack()
         // Geometry/items first, contextName LAST: name drives
         // dockThickness + onContextNameChanged->publishRects,
@@ -538,8 +560,9 @@ Window {
         // panel height, then rebuilt height) and published
         // the glass rect at the previous icon -- dark rect
         // trailing behind the dialog on open/switch.
-        win.contextExec = exec
+        win.contextExec = exec; win.contextLabel = name
         win.contextRunning = running; win.contextCentre = centre
+        win.contextRecent = recent === true
         win.contextKind = kind || "app"
         win.contextConfirmEmpty = false; win.contextMessage = ""
         win.contextHighlight = -1; win.typeBuffer = ""
@@ -565,8 +588,22 @@ Window {
             win.contextMessage = "Couldn't empty Trash"
             win.rebuildContext(); return
         }
-        if (action !== "open") return
         var kind = win.contextKind, exec = win.contextExec
+        if (action === "quit" || action === "keep"
+                || action === "remove" || action === "show") {
+            var ok = action === "quit" ? Apps.quitApp(exec)
+                : action === "show" ? Apps.showInFiles(exec)
+                : Apps.setDockPinned(exec, action === "keep")
+            if (ok) { win.closeContext(); return }
+            // Honest failure stays in the menu (Trash grammar),
+            // never a silent dead click.
+            win.contextMessage = action === "quit"
+                ? "Couldn't quit " + win.contextLabel
+                : action === "show" ? "Couldn't show in Files"
+                : "Couldn't update Dock"
+            win.rebuildContext(); return
+        }
+        if (action !== "open") return
         win.closeContext()
         if (kind === "trash") Apps.openTrash()
         else if (kind === "downloads") Apps.openDownloads()
@@ -1137,7 +1174,8 @@ Window {
                                     win.cellCentre(cell.index)
                                     + (win.vertical ? plate.y
                                                     : plate.x),
-                                    "app") }
+                                    "app",
+                                    cell.modelData.recent === true) }
                             property real pressAlong: 0
                             onPressed: mouse => {
                                 pressAlong = win.vertical
@@ -1232,7 +1270,8 @@ Window {
                                         win.cellCentre(cell.index)
                                         + (win.vertical ? plate.y
                                                         : plate.x),
-                                        "app")
+                                        "app",
+                                        cell.modelData.recent === true)
                                 else win.activateEntry(
                                     cell.modelData.name,
                                     cell.modelData.exec,
@@ -1786,7 +1825,8 @@ Window {
         // QA only: screenshot the context menu enlarged.
         if (ShellPrefs.getString("qa/dock-context", "") === "1"
                 && win.entries.length > 0)
-            win.openContext(win.entries[0].name, "", true,
+            win.openContext(win.entries[0].name,
+                            win.entries[0].exec || "", true,
                             win.cellCentre(0)
                             + (win.vertical ? plate.y : plate.x))
     }

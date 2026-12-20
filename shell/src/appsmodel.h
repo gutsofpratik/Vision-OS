@@ -82,6 +82,17 @@ public:
     // Dock drag-reorder (macOS/DomiLuebben dock grammar, personal
     // build): persist pinned exec order; dock() honours it.
     Q_INVOKABLE bool setDockOrder(const QStringList& execs);
+    // Dock context menu (mac grammar, real backends only):
+    // quitApp SIGTERMs this user's processes whose /proc exe
+    // basename matches the app bin (never the shell itself,
+    // never SIGKILL -- the app may prompt/save); false when
+    // nothing was signalled. setDockPinned persists Keep /
+    // Remove in Dock (dock/keptExecs + dock/removedExecs;
+    // Files is fixed like Finder). showInFiles opens the
+    // folder holding the app's .desktop file in Files.
+    Q_INVOKABLE bool quitApp(const QString& exec);
+    Q_INVOKABLE bool setDockPinned(const QString& exec, bool keep);
+    Q_INVOKABLE bool showInFiles(const QString& exec) const;
     // Downloads stack popover: newest items [{name,path,isDir}].
     Q_INVOKABLE QVariantList downloadsItems(int limit=12) const;
     Q_INVOKABLE bool openTrash() const;
@@ -139,6 +150,8 @@ private:
     mutable QString m_dockSettingsFile;
     mutable QStringList m_dockRecentExecs;
     mutable QStringList m_dockOrderExecs;
+    mutable QStringList m_dockKeptExecs;
+    mutable QStringList m_dockRemovedExecs;
     mutable QStringList m_dockPicksKey;
     mutable QSet<QString> m_dockRunning;
     mutable QVariantList m_entriesCache;

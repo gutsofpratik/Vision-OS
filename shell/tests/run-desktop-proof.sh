@@ -156,21 +156,21 @@ QtObject {
     // QA pinned set (Dock.qml qaPinned names) with icon files from
     // the installed theme dir the runner resolved (ICON_DIR).
     property var dock: [
-        { name: "Files", exec: "", running: true, recent: false,
+        { name: "Files", exec: "glass-files", running: true, recent: false,
           icon: "$ICON_DIR/apps/scalable/file-manager.svg" },
-        { name: "Settings", exec: "", running: false, recent: false,
+        { name: "Settings", exec: "glass-settings", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/preferences-system.svg" },
-        { name: "Terminal", exec: "", running: false, recent: false,
+        { name: "Terminal", exec: "glass-terminal", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/utilities-terminal.svg" },
-        { name: "Text Editor", exec: "", running: false, recent: false,
+        { name: "Text Editor", exec: "glass-text", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/text-editor.svg" },
-        { name: "Calculator", exec: "", running: false, recent: false,
+        { name: "Calculator", exec: "glass-calculator", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/accessories-calculator.svg" },
-        { name: "Photos", exec: "", running: false, recent: false,
+        { name: "Photos", exec: "glass-photos", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/photo.svg" },
-        { name: "Store", exec: "", running: false, recent: false,
+        { name: "Store", exec: "glass-store", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/softwarecenter.svg" },
-        { name: "Activity Monitor", exec: "", running: false,
+        { name: "Activity Monitor", exec: "glass-monitor", running: false,
           recent: false,
           icon: "$ICON_DIR/apps/scalable/utilities-system-monitor.svg" } ]
     property int trashCount: 0
@@ -208,6 +208,10 @@ QtObject {
     function prewarmDockApps() {}
     function downloadsItems(n) { return [] }
     function setDockOrder(list) {}
+    // Batch32 Dock menu backends (real AppsModel in product).
+    function quitApp(e) { return true }
+    function setDockPinned(e, keep) { return true }
+    function showInFiles(e) { return true }
 }
 EOF
 # Focused-app stub values mirror the C++ QA fixtures
@@ -392,6 +396,8 @@ QtObject {
         // QA icon dir so Search/Launcher render the real
         // MacTahoe app set instead of letter tiles.
         if (k === "qa/icon-dir") return "$ICON_DIR"
+        if (k === "qa/dock-context")
+            return "${GLASS_QA_DOCK_CONTEXT:-}"
         // In-scene GlassBackdrop proof geometry: same wallpaper
         // the proof composites over, 1600x1000 screen, and the
         // composite offset per surface (desktop-proof CC at

@@ -22,6 +22,9 @@
 #include <cstdio>
 #include <thread>
 #include <sched.h>
+#include <signal.h>
+#include <limits.h>
+#include <cstdlib>
 #include <QDateTime>
 AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     reload();
@@ -773,6 +776,87 @@ bool AppsModel::setDockOrder(const QStringList& execs){
     if (dock()!=before) emit countChanged();
     return true;
 }
+bool AppsModel::quitApp(const QString& exec){
+    const auto it=m_byExec.constFind(exec);
+    if(it==m_byExec.constEnd()) return false;
+    const QString bin=m_apps[it.value()].bin;
+    if(bin.isEmpty()) return false;
+    DIR* proc=::opendir("/proc");
+    if(!proc) return false;
+    bool signalled=false;
+    const uid_t uid=::getuid();
+    const pid_t self=::getpid();
+    while(const dirent* e=::readdir(proc)){
+        const char* name=e->d_name;
+        if(name[0]<'0'||name[0]>'9') continue;
+        char* end=nullptr;
+        const long pid=std::strtol(name,&end,10);
+        if(!end||*end||pid<=1||pid==self) continue;
+        char path[64];
+        std::snprintf(path,sizeof(path),"/proc/%ld",pid);
+        struct stat st{};
+        if(::stat(path,&st)!=0||st.st_uid!=uid) continue;
+        std::snprintf(path,sizeof(path),"/proc/%ld/exe",pid);
+        char target[PATH_MAX];
+        const ssize_t n=::readlink(path,target,sizeof(target)-1);
+        if(n<=0) continue;
+        target[n]='\0';
+        // Deleted-but-running binaries read "<path> (deleted)".
+        QString exe=QString::fromUtf8(target);
+        if(exe.endsWith(QStringLiteral(" (deleted)")))
+            exe.chop(10);
+        if(exe.section(QLatin1Char('/'),-1)!=bin) continue;
+        if(::kill(pid_t(pid),SIGTERM)==0) signalled=true;
+    }
+    ::closedir(proc);
+    if(signalled) refreshRunning();
+    return signalled;
+}
+bool AppsModel::setDockPinned(const QString& exec,bool keep){
+    const auto it=m_byExec.constFind(exec);
+    if(it==m_byExec.constEnd()
+            ||exec==QStringLiteral("glass-launcher")) return false;
+    // Files stays like Finder on macOS: no Remove row, and
+    // the backend refuses too so no caller can strand it.
+    if(!keep&&m_apps[it.value()].bin==QStringLiteral("glass-files"))
+        return false;
+    QSettings cur;
+    QStringList kept=cur.value(QStringLiteral("dock/keptExecs"))
+                         .toStringList();
+    QStringList removed=cur.value(
+        QStringLiteral("dock/removedExecs")).toStringList();
+    QStringList recent=cur.value(
+        QStringLiteral("dock/recentExecs")).toStringList();
+    QStringList order=cur.value(
+        QStringLiteral("dock/orderExecs")).toStringList();
+    if(keep){ if(!kept.contains(exec)) kept<<exec;
+              removed.removeAll(exec); }
+    else { kept.removeAll(exec);
+           if(!removed.contains(exec)) removed<<exec;
+           recent.removeAll(exec); order.removeAll(exec); }
+    QSettings s;
+    s.setValue(QStringLiteral("dock/keptExecs"),kept);
+    s.setValue(QStringLiteral("dock/removedExecs"),removed);
+    s.setValue(QStringLiteral("dock/recentExecs"),recent);
+    s.setValue(QStringLiteral("dock/orderExecs"),order);
+    s.sync();
+    const QVariantList before=m_dockCache;
+    m_dockKeptExecs=kept; m_dockRemovedExecs=removed;
+    m_dockRecentExecs=recent; m_dockOrderExecs=order;
+    m_dockDirty=true;
+    if(dock()!=before) emit countChanged();
+    return true;
+}
+bool AppsModel::showInFiles(const QString& exec) const {
+    const auto it=m_byExec.constFind(exec);
+    if(it==m_byExec.constEnd()) return false;
+    const QString dir=QFileInfo(m_apps[it.value()].desktopPath)
+                          .absolutePath();
+    if(dir.isEmpty()||!QFileInfo(dir).isDir()) return false;
+    if(launchProgram(QStringLiteral("glass-files"),{dir}))
+        return true;
+    return openPath(dir);
+}
 QVariantList AppsModel::downloadsItems(int limit) const {
     QVariantList out;
     const QString dir=QStandardPaths::writableLocation(
@@ -817,6 +901,10 @@ QVariantList AppsModel::dock() const {
             QStringLiteral("dock/recentExecs")).toStringList();
         m_dockOrderExecs=s.value(
             QStringLiteral("dock/orderExecs")).toStringList();
+        m_dockKeptExecs=s.value(
+            QStringLiteral("dock/keptExecs")).toStringList();
+        m_dockRemovedExecs=s.value(
+            QStringLiteral("dock/removedExecs")).toStringList();
     }
     // Pinned Dock: first-party Glass apps in macOS-like order,
     // only if installed (indices resolved in reload()).
@@ -824,9 +912,21 @@ QVariantList AppsModel::dock() const {
     QVector<Pick> picks; QSet<QString> wanted; QSet<QString> pinnedExecs;
     for (int i : m_pinnedIndices) {
         const AppEntry& a = m_apps[i];
+        if (m_dockRemovedExecs.contains(a.exec)) continue;
         const QString& bin = a.bin;
         pinnedExecs.insert(a.exec);
         picks.push_back({&a, bin, false}); wanted.insert(bin);
+    }
+    // Keep in Dock: user-kept apps join the pinned group
+    // (drag-reorderable, not recents) until removed.
+    for (const QString& exec : m_dockKeptExecs) {
+        if (pinnedExecs.contains(exec)
+                || m_dockRemovedExecs.contains(exec)) continue;
+        const auto it = m_byExec.constFind(exec);
+        if (it == m_byExec.constEnd()) continue;
+        const AppEntry& a = m_apps[it.value()];
+        pinnedExecs.insert(a.exec);
+        picks.push_back({&a, a.bin, false}); wanted.insert(a.bin);
     }
     // User drag-reorder wins over the default pinned order;
     // apps not in the saved list keep default order after it.
@@ -853,7 +953,8 @@ QVariantList AppsModel::dock() const {
         const QStringList& recent = m_dockRecentExecs;
         int added = 0;
         for (const QString& exec : recent) {
-            if (added >= 3 || pinnedExecs.contains(exec)) continue;
+            if (added >= 3 || pinnedExecs.contains(exec)
+                    || m_dockRemovedExecs.contains(exec)) continue;
             const auto it = m_byExec.constFind(exec);
             if (it == m_byExec.constEnd()) continue;
             const AppEntry& a = m_apps[it.value()];
