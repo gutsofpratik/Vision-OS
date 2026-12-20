@@ -175,6 +175,16 @@ GlassWindow {
                     if (same) {
                         win.diskObj = d
                         win.diskLabel = d.identityText
+                        // A disk that became unselectable
+                        // (protected after refresh) must not
+                        // keep Continue lit.
+                        if (!d.selectable) {
+                            win.diskPath = ""; win.partPath = ""
+                            win.partLabel = ""
+                            win.expectedSerial = ""
+                            win.expectedWwn = ""
+                            win.expectedById = ""
+                        }
                     }
                 }
         }
@@ -580,7 +590,8 @@ GlassWindow {
                         Column { id: diskCol; x: win.inset; y: win.gap
                                  width: 740; spacing: 12
                             Repeater { model: Installer.disks
-                                Column { required property var modelData
+                                Column { id: diskDelegate
+                                         required property var modelData
                                          spacing: 8; width: 740
                                     Rectangle { width: 740; height: 96
                                         radius: 16
@@ -722,8 +733,24 @@ GlassWindow {
                                                     anchors.fill: parent
                                                     hoverEnabled: true
                                                     cursorShape: Qt.PointingHandCursor
-                                                    onClicked: { win.partPath = modelData.path
-                                                 win.partLabel = modelData.name } } } } }
+                                                    onClicked: {
+                                                        win.partPath = modelData.path
+                                                        win.partLabel = modelData.name
+                                                        // Clicking a partition
+                                                        // (VISION_ROOT) also
+                                                        // selects its parent
+                                                        // disk: Continue keys
+                                                        // off diskPath, and a
+                                                        // partition-only click
+                                                        // left it dead.
+                                                        if (diskDelegate.modelData.selectable) {
+                                                            win.diskPath = diskDelegate.modelData.path
+                                                            win.diskLabel = diskDelegate.modelData.identityText
+                                                            win.diskObj = diskDelegate.modelData
+                                                            win.expectedSerial = diskDelegate.modelData.serial || ""
+                                                            win.expectedWwn = diskDelegate.modelData.wwn || ""
+                                                            win.expectedById = diskDelegate.modelData.byId || ""
+                                                        } } } } } }
                                     Repeater { model: modelData.partitions
                                         Text { required property var modelData
                                                x: 8; color: Theme.muted

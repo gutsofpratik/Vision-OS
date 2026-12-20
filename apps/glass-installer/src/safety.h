@@ -178,36 +178,172 @@ inline BackingDisks backingDisks(
     return out;
 }
 
-// A mountpoint that blocks erasing/partitioning its disk. Every
-// real mount blocks, including active swap ("[SWAP]" in lsblk):
-// wipefs/sgdisk on a disk with a live filesystem or swap area is
-// exactly the wrong-disk accident the refusal list exists to
-// stop. The one exception is the installer's own target tree
-// (/mnt, /mnt/*): a previous attempt may have left it mounted,
-// and the installer unmounts it before any destructive step (and
-// on cancel/failure), so it must not make the disk unselectable
-// forever. A disk with mounts both inside and outside /mnt
-// still blocks via the outside mount.
-inline bool mountBlocksInstall(const QString& mountpoint) {
+// Pseudo-disks lsblk reports with TYPE=disk that are not disks
+// at all: zram/ram (compressed-RAM swap, Pratik VMware Dec 20:
+// /dev/zram0 4 GB listed as a "Protected" install target) and
+// loop devices. They never belong in the disk list, whatever
+// lsblk calls them.
+inline bool isPseudoDisk(const QString& nameOrPath) {
+    const QString name = nameOrPath.section(QLatin1Char('/'), -1);
+    static const QRegularExpression pseudo(
+        R"(^(zram|ram|loop)\d+$)");
+    return pseudo.match(name).hasMatch();
+}
+
+inline bool isListableDisk(const QString& type, const QString& name) {
+    return type == QStringLiteral("disk") && !isPseudoDisk(name);
+}
+
+// Live ISO session? The kernel cmdline archiso boots with
+// (archisolabel=/archisobasedir=, profile/efiboot entries) or
+// the archiso mount tree itself. This distinction is the whole
+// protected-disk rule:
+//  - LIVE: the running system is the ISO medium + RAM overlay.
+//    ONLY the actual ISO medium (/run/archiso/bootmnt backing
+//    disk) is protected. A stale target disk from a failed
+//    attempt is a valid erase target even when the desktop or
+//    systemd-gpt-auto has automounted its partitions (ESP at
+//    /efi, VISION_ROOT under /run/media/<user>/, swap active):
+//    the installer unmounts/swapoffs the target before any
+//    destructive step. Protecting /efi in live mode is what
+//    kept Pratik's 40 GB /dev/sda "Protected: Live / system
+//    disk" after 30c9b51b, which only exempted /run/archiso/*
+//    and /run/media VISION_* mounts.
+//  - INSTALLED (installer run from a real system): /, /boot,
+//    the ESP and real-disk swap protect their disks and fail
+//    closed when unresolvable, exactly as before.
+inline bool isLiveSession(const QString& cmdline,
+                          const QStringList& mountpoints) {
+    if (cmdline.contains(QStringLiteral("archisolabel="))
+        || cmdline.contains(QStringLiteral("archisobasedir=")))
+        return true;
+    for (const QString& mp : mountpoints)
+        if (mp == QStringLiteral("/run/archiso")
+            || mp.startsWith(QStringLiteral("/run/archiso/")))
+            return true;
+    return false;
+}
+
+// Does a mount at this mountpoint protect its backing disk?
+inline bool mountProtectsDisk(const QString& mountpoint, bool live) {
+    if (live)
+        return mountpoint == QStringLiteral("/run/archiso/bootmnt")
+            || mountpoint.startsWith(
+                   QStringLiteral("/run/archiso/bootmnt/"));
+    return mountpoint == QStringLiteral("/")
+        || mountpoint == QStringLiteral("/boot")
+        || mountpoint == QStringLiteral("/boot/efi")
+        || mountpoint == QStringLiteral("/efi");
+}
+
+// Does an active swap area protect its backing disk? Live: no
+// (zram swap is RAM; a stale swap partition on the target is
+// swapoff'd before erasing). Installed: real disks yes,
+// pseudo-disks have no disk to protect.
+inline bool swapProtectsDisk(const QString& sourceName, bool live) {
+    return !live && !sourceName.isEmpty()
+        && !isPseudoDisk(sourceName);
+}
+
+// One /proc/mounts fact, already canonicalised by the backend:
+// sourceName is the bare kernel name ("sda1", "sr0", "dm-0") or
+// "" for a non-device source (overlay/tmpfs); sourceResolved is
+// false when a /dev source could not be canonicalised.
+struct MountFact {
+    QString sourceName;
+    QString mountpoint;
+    bool sourceResolved = true;
+};
+
+struct ProtectedFacts {
+    QSet<QString> disks; // bare whole-disk names
+    bool unresolved = false;
+};
+
+// The protected set, pure over mount/swap facts + the block
+// graph so the exact VMware layout (sda1 VISION_EFI at /efi,
+// sda2 VISION_ROOT automounted, sr0 ISO at bootmnt, zram0 swap)
+// is a unit fixture, not a hope. Unresolved only when a mount
+// that protects (per above) cannot be accounted for: in live
+// mode that is the ISO medium alone, never a stale target.
+inline ProtectedFacts protectedFromFacts(
+    const QList<MountFact>& mounts,
+    const QStringList& swapSourceNames,
+    const QMap<QString, QStringList>& slaves,
+    const QMap<QString, QString>& partitionParent, bool live) {
+    ProtectedFacts out;
+    auto protect = [&](const QString& name) {
+        const BackingDisks backing =
+            backingDisks(name, slaves, partitionParent);
+        if (!backing.resolved) out.unresolved = true;
+        out.disks.unite(backing.disks);
+    };
+    for (const MountFact& m : mounts) {
+        if (!mountProtectsDisk(m.mountpoint, live)) continue;
+        if (!m.sourceResolved) {
+            out.unresolved = true;
+            continue;
+        }
+        if (m.sourceName.isEmpty()) continue; // overlay/tmpfs
+        protect(m.sourceName);
+    }
+    for (const QString& name : swapSourceNames)
+        if (swapProtectsDisk(name, live)) protect(name);
+    return out;
+}
+
+// A previous attempt's VISION_EFI/VISION_ROOT partitions
+// automounted by the desktop (/run/media/<user>/, /media/<user>/,
+// udisks appends a digit on label collision: VISION_ROOT1).
+inline bool isStaleVisionMount(const QString& mountpoint) {
+    static const QRegularExpression staleVision(
+        R"(^/(run/)?media/[^/]+/VISION_(EFI|ROOT)\d*(/.*)?$)");
+    return staleVision.match(mountpoint).hasMatch();
+}
+
+// A mountpoint that blocks erasing/partitioning its disk.
+// Live: only the ISO medium mount blocks (its disk is also in
+// the protected set; this is the second line if resolution
+// missed it). Every other mount on a target — stale /efi ESP,
+// /run/media VISION_*, /mnt tree, active [SWAP] — is unmounted
+// or swapoff'd before the destructive steps, never a refusal.
+// Installed: every real mount blocks, including active swap
+// ("[SWAP]" in lsblk), except the installer's own /mnt target
+// tree and stale VISION automounts, which are unmounted first.
+inline bool mountBlocksInstall(const QString& mountpoint, bool live) {
     if (mountpoint.isEmpty()) return false;
+    if (live)
+        return mountpoint == QStringLiteral("/run/archiso/bootmnt")
+            || mountpoint.startsWith(
+                   QStringLiteral("/run/archiso/bootmnt/"));
     if (mountpoint == QStringLiteral("/mnt")
         || mountpoint.startsWith(QStringLiteral("/mnt/")))
         return false;
-    // A previous attempt's VISION_EFI/VISION_ROOT partitions
-    // automounted by the desktop under /run/media/<user>/ are
-    // stale target mounts, not user data: the installer
-    // unmounts them before any destructive step, so they must
-    // not make the target disk unselectable on retry.
-    static const QRegularExpression staleVision(
-        R"(^/run/media/[^/]+/VISION_(EFI|ROOT)(/.*)?$)");
-    if (staleVision.match(mountpoint).hasMatch()) return false;
+    if (isStaleVisionMount(mountpoint)) return false;
     return true;
 }
 
-inline bool isStaleVisionMount(const QString& mountpoint) {
-    static const QRegularExpression staleVision(
-        R"(^/run/media/[^/]+/VISION_(EFI|ROOT)(/.*)?$)");
-    return staleVision.match(mountpoint).hasMatch();
+inline bool mountBlocksInstall(const QString& mountpoint) {
+    return mountBlocksInstall(mountpoint, false);
+}
+
+// Why a listed disk cannot be selected, as a stable key the
+// backend maps to a translated string; "" = selectable.
+// mountpoints is every mountpoint in the disk's lsblk tree.
+inline QString diskRefusalReason(
+    const QString& path, bool readOnly, qint64 sizeBytes,
+    const QStringList& mountpoints, const ProtectedFacts& prot,
+    bool live) {
+    const QString name = path.section(QLatin1Char('/'), -1);
+    if (prot.unresolved || prot.disks.contains(name))
+        return QStringLiteral("live");
+    if (readOnly) return QStringLiteral("readonly");
+    for (const QString& mp : mountpoints)
+        if (mountBlocksInstall(mp, live))
+            return QStringLiteral("inuse");
+    if (sizeBytes < (qint64(16) << 30))
+        return QStringLiteral("small");
+    return {};
 }
 
 inline bool isMntMount(const QString& mountpoint) {

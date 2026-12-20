@@ -12,17 +12,20 @@
 //  - No dry-run/preview and no typed confirmation (Pratik,
 //    Dec 20): the Summary "Erase and Install" button is the
 //    confirmation. Safety is root + protected-disk checks.
-//  - A real install requires: root, an explicitly selected whole disk,
-//    and a fresh re-check that the disk
-//    is not the live/system disk (resolved through LUKS/LVM mapper
-//    layers to the physical disk), has no mounted partition or
-//    active swap outside the installer's own /mnt tree, is not
-//    read-only, and >= 16 GiB. The strong identity frozen at
-//    selection (serial/WWN/by-id) is re-verified fail-closed at
-//    entry and again immediately before the first destructive
-//    step (batch22 P1-1): a renamed/swapped device is refused
-//    before anything is touched. Cancel/failure unmounts /mnt so a
-//    retry never wipefs a still-mounted disk.
+//  - A real install requires: root, an explicitly selected whole
+//    disk, and a fresh re-check of the protected-disk rule
+//    (safety.h): live ISO session protects ONLY the ISO medium
+//    disk — stale target mounts/swap (/efi ESP, VISION_*
+//    automounts, /mnt tree) are detached before erasing, never
+//    a refusal; installed session protects /, /boot, ESP and
+//    real-disk swap. Disk must not be read-only and >= 16 GiB.
+//    zram/ram/loop are never listed as disks. The strong
+//    identity frozen at selection (serial/WWN/by-id) is
+//    re-verified fail-closed at entry and again immediately
+//    before the first destructive step (batch22 P1-1): a
+//    renamed/swapped device is refused before anything is
+//    touched. Cancel/failure unmounts /mnt so a retry never
+//    wipefs a still-mounted disk.
 //  - Every command is an argv list (no shell anywhere), logged
 //    before it runs; file contents and the password travel on
 //    stdin only. Input validation lives in safety.h.
@@ -144,10 +147,10 @@ private:
     void appendLog(const QString& line);
     void runNextStep();
     void finish(bool ok, const QString& message);
-    // Prepend "umount -R /mnt" when a previous attempt left the
-    // target tree mounted; runs before any destructive step and
-    // aborts the run if the tree is busy.
-    void prependMntUnmount();
+    // Detach the target disk before any destructive step:
+    // /mnt tree, stale VISION automounts, ESP at /efi, other
+    // target mounts, target swap. Aborts the run if busy.
+    void prependMntUnmount(const QString& diskPath);
     bool diskMntMounted(const QString& diskPath) const;
     QVariantList m_disks;
     QList<Step> m_steps;

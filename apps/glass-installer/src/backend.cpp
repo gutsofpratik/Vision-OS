@@ -22,90 +22,140 @@ QString partPath(const QString& disk, int n) {
                 || disk.contains(QStringLiteral("mmcblk"));
     return disk + (p ? QStringLiteral("p") : QString()) + QString::number(n);
 }
-// Disks backing /, /boot, the ESP, active swap, or the archiso
-// live medium must never be erased. The mount source is often
-// /dev/mapper/* (LUKS/LVM root), which never equals an lsblk
-// whole-disk path, so resolve it through the /sys/class/block
-// slaves graph to the physical disk(s) underneath (safety.h
-// backingDisks). unresolved=true when a protected mount's device
-// cannot be accounted for: refuse every disk rather than guess
-// which one is live.
+// Protected disks (safety.h protectedFromFacts has the rule):
+// in a live ISO session ONLY the actual ISO medium
+// (/run/archiso/bootmnt) is protected — a stale target disk
+// whose VISION_EFI ESP systemd-gpt-auto mounted at /efi and
+// whose VISION_ROOT the desktop automounted stays selectable
+// and is unmounted before erasing. Run from an installed
+// system, /, /boot, the ESP and real-disk swap protect their
+// disks. Mount sources are often /dev/mapper/* (LUKS/LVM),
+// which never equals an lsblk whole-disk path, so facts carry
+// canonical bare names and resolution walks the
+// /sys/class/block slaves graph to the physical disk(s).
 struct ProtectedDisks {
     QSet<QString> disks; // /dev paths
     bool unresolved = false;
+    bool live = false;
 };
 
-ProtectedDisks protectedDisks() {
-    ProtectedDisks out;
-    // Build the block graph: every device, its slaves (dm/md
-    // underlayers), and each partition's parent disk (the
-    // canonical sysfs path is .../block/<disk>/<partition>).
+struct BlockGraph {
     QMap<QString, QStringList> slaves;
     QMap<QString, QString> partitionParent;
+};
+
+BlockGraph blockGraph() {
+    BlockGraph g;
     const QDir blockDir(QStringLiteral("/sys/class/block"));
     const QStringList names = blockDir.entryList(
         QDir::Dirs | QDir::NoDotAndDotDot);
     const QSet<QString> known(names.begin(), names.end());
     for (const QString& name : names) {
         const QString base = blockDir.filePath(name);
-        slaves.insert(name, QDir(base + QStringLiteral("/slaves"))
-                                .entryList(QDir::Dirs
-                                           | QDir::NoDotAndDotDot));
+        g.slaves.insert(name, QDir(base + QStringLiteral("/slaves"))
+                                  .entryList(QDir::Dirs
+                                             | QDir::NoDotAndDotDot));
         const QString canon = QFileInfo(base).canonicalFilePath();
         const QString parent = QFileInfo(canon).dir().dirName();
         if (known.contains(parent) && parent != name
             && QFileInfo(canon).fileName() == name)
-            partitionParent.insert(name, parent);
+            g.partitionParent.insert(name, parent);
     }
-    auto protect = [&](const QString& source, bool failClosed = true) {
-        // /dev/mapper/vg-root, /dev/disk/by-uuid/*, /dev/root all
-        // canonicalise to the real device (/dev/dm-0, /dev/sda2).
-        const QString canon = QFileInfo(source).canonicalFilePath();
-        if (canon.isEmpty()) {
-            if (failClosed) out.unresolved = true;
-            return;
-        }
-        const auto backing = installer_safety::backingDisks(
-            QFileInfo(canon).fileName(), slaves, partitionParent);
-        // Archiso mounts (/run/archiso/*) never fail closed: the
-        // squashfs loop device and the ISO medium itself are not
-        // erasable targets, and one unaccountable archiso mount
-        // must not refuse EVERY disk (Pratik VMware Dec 20: the
-        // 40 GB target and the ISO both read "Protected: Live /
-        // system disk", Continue dead). Resolved archiso backing
-        // disks are still protected below; only /, /boot, /efi
-        // and real swap fail closed.
-        if (!backing.resolved && failClosed) out.unresolved = true;
-        for (const QString& d : backing.disks)
-            out.disks.insert(QStringLiteral("/dev/") + d);
-    };
+    return g;
+}
+
+// /dev/mapper/vg-root, /dev/disk/by-uuid/*, /dev/root all
+// canonicalise to the real device (/dev/dm-0, /dev/sda2).
+// Returns the bare kernel name, or "" when unresolvable.
+QString canonicalDeviceName(const QString& source) {
+    const QString canon = QFileInfo(source).canonicalFilePath();
+    return canon.isEmpty() ? QString()
+                           : QFileInfo(canon).fileName();
+}
+
+ProtectedDisks protectedDisks() {
+    ProtectedDisks out;
+    QString cmdline;
+    QFile cmd(QStringLiteral("/proc/cmdline"));
+    if (cmd.open(QIODevice::ReadOnly))
+        cmdline = QString::fromUtf8(cmd.readAll());
+    QList<installer_safety::MountFact> facts;
+    QStringList mountpoints;
     QFile mounts(QStringLiteral("/proc/mounts"));
     if (!mounts.open(QIODevice::ReadOnly)) {
         out.unresolved = true;
+        out.live = installer_safety::isLiveSession(cmdline, {});
         return out;
     }
     for (const QByteArray& line : mounts.readAll().split('\n')) {
         const QList<QByteArray> f = line.split(' ');
-        if (f.size() < 2 || !f[0].startsWith("/dev/")) continue;
-        const QString mp = QString::fromUtf8(f[1]);
-        if (mp == "/" || mp == "/boot" || mp == "/boot/efi"
-            || mp == "/efi")
-            protect(QString::fromUtf8(f[0]));
-        else if (mp.startsWith("/run/archiso"))
-            protect(QString::fromUtf8(f[0]), false);
+        if (f.size() < 2) continue;
+        const QString mp = QString::fromUtf8(f[1])
+                               .replace(QStringLiteral("\\040"),
+                                        QStringLiteral(" "));
+        mountpoints << mp;
+        installer_safety::MountFact fact;
+        fact.mountpoint = mp;
+        const QString source = QString::fromUtf8(f[0]);
+        if (source.startsWith(QStringLiteral("/dev/"))) {
+            fact.sourceName = canonicalDeviceName(source);
+            fact.sourceResolved = !fact.sourceName.isEmpty();
+        }
+        facts << fact;
     }
-    // Active swap areas: erasing the disk under live swap is the
-    // same accident. (Swap files are not /dev and sit on an
-    // already-protected filesystem.)
+    out.live = installer_safety::isLiveSession(cmdline, mountpoints);
+    if (out.live) {
+        // Second route to the ISO medium when the bootmnt
+        // mount source did not canonicalise: the archisolabel
+        // the kernel booted with names it in /dev/disk/by-label.
+        bool bootmntResolved = false;
+        for (const auto& fact : facts)
+            if (fact.mountpoint
+                    == QStringLiteral("/run/archiso/bootmnt")
+                && fact.sourceResolved
+                && !fact.sourceName.isEmpty())
+                bootmntResolved = true;
+        if (!bootmntResolved) {
+            static const QRegularExpression labelRe(
+                R"(archisolabel=([A-Za-z0-9_.\-]+))");
+            const auto m = labelRe.match(cmdline);
+            if (m.hasMatch()) {
+                const QString name = canonicalDeviceName(
+                    QStringLiteral("/dev/disk/by-label/")
+                    + m.captured(1));
+                if (!name.isEmpty()) {
+                    facts.removeIf([](const auto& fact) {
+                        return fact.mountpoint
+                            == QStringLiteral(
+                                   "/run/archiso/bootmnt");
+                    });
+                    facts << installer_safety::MountFact{
+                        name,
+                        QStringLiteral("/run/archiso/bootmnt"),
+                        true};
+                }
+            }
+        }
+    }
+    QStringList swapNames;
     QFile swaps(QStringLiteral("/proc/swaps"));
     if (swaps.open(QIODevice::ReadOnly)) {
         const QList<QByteArray> lines = swaps.readAll().split('\n');
         for (int i = 1; i < lines.size(); ++i) {
             const QList<QByteArray> f = lines[i].split('\t');
-            if (!f.isEmpty() && f[0].startsWith("/dev/"))
-                protect(QString::fromUtf8(f[0].trimmed()));
+            if (!f.isEmpty() && f[0].startsWith("/dev/")) {
+                const QString name = canonicalDeviceName(
+                    QString::fromUtf8(f[0].trimmed()));
+                if (!name.isEmpty()) swapNames << name;
+            }
         }
     }
+    const BlockGraph g = blockGraph();
+    const auto prot = installer_safety::protectedFromFacts(
+        facts, swapNames, g.slaves, g.partitionParent, out.live);
+    out.unresolved = prot.unresolved;
+    for (const QString& d : prot.disks)
+        out.disks.insert(QStringLiteral("/dev/") + d);
     return out;
 }
 
@@ -288,24 +338,31 @@ void InstallerBackend::refreshDisks() {
                                 .object().value("blockdevices").toArray();
     for (const QJsonValue& v : devs) {
         const QJsonObject o = v.toObject();
-        if (o.value("type").toString() != "disk") continue;
+        // zram/ram/loop are TYPE=disk in lsblk but are not
+        // disks: never list them (zram0 showed as a Protected
+        // 4 GB target in Pratik's VMware, Dec 20).
+        if (!installer_safety::isListableDisk(
+                o.value("type").toString(),
+                o.value("name").toString()))
+            continue;
         const QString path = o.value("path").toString();
         const qint64 size = o.value("size").toVariant().toLongLong();
-        // Mounted anywhere in the device tree blocks the disk:
-        // the partition itself, or a LUKS/LVM child under it
-        // (lsblk nests crypt/lvm children below the partition,
-        // and the mountpoint lives on the child). Only the
-        // installer's own /mnt target tree is exempt — it is
-        // unmounted before any destructive step. Active swap
-        // ("[SWAP]") blocks like a mount.
-        bool mountedInUse = false, mountedAtMnt = false;
+        // Every mountpoint in the device tree (the partition
+        // itself, or a LUKS/LVM child under it — lsblk nests
+        // crypt/lvm children below the partition and the
+        // mountpoint lives on the child). Which of them block
+        // is safety.h's call: live, none but the ISO medium
+        // (stale target mounts are unmounted pre-step);
+        // installed, all but /mnt and stale VISION automounts.
+        bool mountedAtMnt = false;
+        QStringList treeMountpoints;
         std::function<void(const QJsonObject&)> scanMounts =
             [&](const QJsonObject& node) {
                 for (const QJsonValue& mv
                      : node.value("mountpoints").toArray()) {
                     const QString mp = mv.toString();
-                    if (installer_safety::mountBlocksInstall(mp))
-                        mountedInUse = true;
+                    if (mp.isEmpty()) continue;
+                    treeMountpoints << mp;
                     if (installer_safety::isMntMount(mp))
                         mountedAtMnt = true;
                 }
@@ -314,13 +371,23 @@ void InstallerBackend::refreshDisks() {
                     scanMounts(cv.toObject());
             };
         scanMounts(o);
-        QString refusal;
-        if (prot.unresolved || prot.disks.contains(path))
-            refusal = tr("Live / system disk");
-        else if (o.value("ro").toBool()) refusal = tr("Read-only");
-        else if (mountedInUse)
-            refusal = tr("In use — unmount it first");
-        else if (size < (qint64(16) << 30)) refusal = tr("Too small (needs 16 GB)");
+        installer_safety::ProtectedFacts protFacts;
+        protFacts.unresolved = prot.unresolved;
+        for (const QString& d : prot.disks)
+            protFacts.disks.insert(d.section(QLatin1Char('/'), -1));
+        const QString reason = installer_safety::diskRefusalReason(
+            path, o.value("ro").toBool(), size, treeMountpoints,
+            protFacts, prot.live);
+        const QString refusal =
+            reason == QStringLiteral("live")
+                ? tr("Live / system disk")
+            : reason == QStringLiteral("readonly")
+                ? tr("Read-only")
+            : reason == QStringLiteral("inuse")
+                ? tr("In use — unmount it first")
+            : reason == QStringLiteral("small")
+                ? tr("Too small (needs 16 GB)")
+                : QString();
         QVariantMap d;
         d["path"] = path;
         d["model"] = o.value("model").toString().trimmed().isEmpty()
@@ -464,32 +531,85 @@ bool InstallerBackend::diskMntMounted(const QString& diskPath) const {
     return false;
 }
 
-void InstallerBackend::prependMntUnmount() {
-    // Stale mounts from a previous attempt: the /mnt target
-    // tree and desktop-automounted VISION_EFI/VISION_ROOT under
-    // /run/media/<user>/. Both go before any destructive step.
-    QStringList stale;
+void InstallerBackend::prependMntUnmount(const QString& diskPath) {
+    // Before any destructive step, detach everything of the
+    // TARGET disk that a previous attempt or an automounter
+    // left attached: the /mnt target tree, stale VISION_*
+    // automounts, the ESP systemd-gpt-auto mounted at /efi
+    // (or /boot), any other mount whose backing disk is the
+    // target, and active swap on the target. Never the live
+    // medium (/run/archiso/*), never / itself, never another
+    // disk's mounts — the target disk was already refused if
+    // it backs the running system or the ISO.
+    const QString target =
+        diskPath.section(QLatin1Char('/'), -1);
+    const BlockGraph g = blockGraph();
+    auto backsTarget = [&](const QString& source) {
+        if (!source.startsWith(QStringLiteral("/dev/")))
+            return false;
+        const QString name = canonicalDeviceName(source);
+        if (name.isEmpty()) return false;
+        return installer_safety::backingDisks(
+                   name, g.slaves, g.partitionParent)
+            .disks.contains(target);
+    };
+    QStringList unmount;
     QFile mounts(QStringLiteral("/proc/mounts"));
     if (mounts.open(QIODevice::ReadOnly)) {
         for (const QByteArray& line : mounts.readAll().split('\n')) {
             const QList<QByteArray> f = line.split(' ');
             if (f.size() < 2) continue;
-            const QString mp = QString::fromUtf8(f[1]);
-            if (installer_safety::isStaleVisionMount(mp))
-                stale << mp;
+            const QString source = QString::fromUtf8(f[0]);
+            const QString mp = QString::fromUtf8(f[1])
+                                   .replace(QStringLiteral("\\040"),
+                                            QStringLiteral(" "));
+            if (mp == QStringLiteral("/")
+                || mp.startsWith(QStringLiteral("/run/archiso")))
+                continue;
+            if (installer_safety::isMntMount(mp)
+                || installer_safety::isStaleVisionMount(mp)
+                || backsTarget(source)) {
+                // /mnt itself covers its whole tree via -R;
+                // nested target mounts elsewhere go deepest
+                // first (sorted below).
+                if (!unmount.contains(mp)) unmount << mp;
+            }
         }
     }
-    for (const QString& mp : stale) {
+    // /mnt -R subsumes /mnt/* entries.
+    if (unmount.contains(QStringLiteral("/mnt")))
+        unmount.removeIf([](const QString& mp) {
+            return mp.startsWith(QStringLiteral("/mnt/"));
+        });
+    std::sort(unmount.begin(), unmount.end(),
+              [](const QString& a, const QString& b) {
+                  return a.size() > b.size();
+              });
+    QList<Step> pre;
+    auto addPre = [&pre](const QStringList& argv) {
         Step st;
         st.label = tr("Unmounting previous attempt");
-        st.argv = {"umount", "-R", mp};
-        m_steps.prepend(st);
+        st.argv = argv;
+        pre << st;
+    };
+    // Active swap on the target (stale swap partition
+    // auto-activated on live boot): swapoff that area only,
+    // never zram or another disk's swap.
+    QFile swaps(QStringLiteral("/proc/swaps"));
+    if (swaps.open(QIODevice::ReadOnly)) {
+        const QList<QByteArray> lines = swaps.readAll().split('\n');
+        for (int i = 1; i < lines.size(); ++i) {
+            const QList<QByteArray> f = lines[i].split('\t');
+            if (f.isEmpty()) continue;
+            const QString source =
+                QString::fromUtf8(f[0].trimmed());
+            if (backsTarget(source))
+                addPre({QStringLiteral("swapoff"), source});
+        }
     }
-    if (!mntTreeMounted()) return;
-    Step st;
-    st.label = tr("Unmounting previous attempt");
-    st.argv = {"umount", "-R", "/mnt"};
-    m_steps.prepend(st);
+    for (const QString& mp : unmount)
+        addPre({QStringLiteral("umount"), QStringLiteral("-R"), mp});
+    m_steps = pre + m_steps;
 }
 
 QStringList InstallerBackend::planFor(const QString& diskPath,
@@ -819,7 +939,7 @@ bool InstallerBackend::startInstall(const QString& diskPath,
     if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
     if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
     m_steps = buildSteps(diskPath, fullName, username, password, timezone, language);
-    prependMntUnmount(); // stale /mnt tree goes before wipefs
+    prependMntUnmount(diskPath); // detach target before wipefs
     m_stepIndex = 0; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
@@ -966,7 +1086,7 @@ bool InstallerBackend::startInstall2(
     }
     m_steps = buildSteps(diskPath, fullName, username, password, timezone,
                          language, hint, avatarColor, keyboard);
-    prependMntUnmount(); // stale /mnt tree goes before wipefs
+    prependMntUnmount(diskPath); // detach target before wipefs
     m_stepIndex = 0; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
@@ -1105,9 +1225,8 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
         return false;
     }
     m_steps = s;
-    // Only this disk's own /mnt tree: a partition op elsewhere
-    // must not unmount an unrelated /mnt.
-    prependMntUnmount(); // stale /mnt + VISION automounts first
+    // Detach only this disk's mounts/swap first.
+    prependMntUnmount(diskPath); // detach target first
     m_stepIndex = 0; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();

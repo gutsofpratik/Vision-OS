@@ -157,6 +157,108 @@ int main(int argc, char** argv) {
     CHECK(isStaleVisionMount("/run/media/glass/VISION_ROOT"));
     CHECK(!isStaleVisionMount("/run/media/glass/USB"));
 
+    // Pratik VMware Dec 20 18:30 exact layout, live ISO retry
+    // after a failed install: /dev/sda 40 GB with sda1
+    // VISION_EFI (ESP automounted at /efi by systemd-gpt-auto)
+    // and sda2 VISION_ROOT (desktop automount), ISO on sr0 at
+    // /run/archiso/bootmnt, squashfs loop0, zram0 swap. Only
+    // the ISO medium is protected; sda is selectable; zram0
+    // is not a disk and never listed.
+    {
+        const QMap<QString, QStringList> slaves{
+            {"sda", {}}, {"sda1", {}}, {"sda2", {}},
+            {"sr0", {}}, {"loop0", {}}, {"zram0", {}}};
+        const QMap<QString, QString> parent{{"sda1", "sda"},
+                                            {"sda2", "sda"}};
+        const QList<MountFact> mounts{
+            {"sr0", "/run/archiso/bootmnt", true},
+            {"loop0", "/run/archiso/airootfs", true},
+            {"", "/", true}, // overlay
+            {"sda1", "/efi", true},
+            {"sda2", "/run/media/glass/VISION_ROOT", true}};
+        const QString cmdline =
+            "archisobasedir=glassos archisolabel=VISIONOS_202612 "
+            "cow_spacesize=4G";
+        CHECK(isLiveSession(cmdline, {"/run/archiso/bootmnt"}));
+        CHECK(isLiveSession("", {"/run/archiso/bootmnt"}));
+        CHECK(!isLiveSession("root=PARTLABEL=VISION_ROOT rw",
+                             {"/", "/boot"}));
+        const auto prot = protectedFromFacts(
+            mounts, {"zram0"}, slaves, parent, true);
+        CHECK(!prot.unresolved);
+        CHECK(prot.disks == QSet<QString>{"sr0"});
+        // sda selectable despite /efi + automount + stale tree
+        CHECK(diskRefusalReason(
+                  "/dev/sda", false, qint64(40) << 30,
+                  {"/efi", "/run/media/glass/VISION_ROOT"},
+                  prot, true)
+              .isEmpty());
+        CHECK(diskRefusalReason("/dev/sda", false,
+                                qint64(40) << 30, {"/mnt", "/mnt/boot"},
+                                prot, true)
+              .isEmpty());
+        // zram0: not listable at all, whatever lsblk TYPE says
+        CHECK(!isListableDisk("disk", "zram0"));
+        CHECK(!isListableDisk("disk", "ram0"));
+        CHECK(!isListableDisk("disk", "loop0"));
+        CHECK(!isListableDisk("rom", "sr0"));
+        CHECK(isListableDisk("disk", "sda"));
+        CHECK(isListableDisk("disk", "nvme0n1"));
+        // Live mounts never block except the medium itself
+        CHECK(!mountBlocksInstall("/efi", true));
+        CHECK(!mountBlocksInstall("/boot", true));
+        CHECK(!mountBlocksInstall("[SWAP]", true));
+        CHECK(!mountBlocksInstall("/run/media/glass/USB", true));
+        CHECK(mountBlocksInstall("/run/archiso/bootmnt", true));
+        // USB-stick ISO: medium disk protected, target free
+        const QMap<QString, QStringList> usbSlaves{
+            {"sda", {}}, {"sda1", {}}, {"sda2", {}},
+            {"sdb", {}}, {"sdb1", {}}, {"zram0", {}}};
+        const QMap<QString, QString> usbParent{{"sda1", "sda"},
+                                               {"sda2", "sda"},
+                                               {"sdb1", "sdb"}};
+        const auto usbProt = protectedFromFacts(
+            {{"sdb1", "/run/archiso/bootmnt", true},
+             {"sda1", "/efi", true}},
+            {"zram0", "sda2"}, usbSlaves, usbParent, true);
+        CHECK(usbProt.disks == QSet<QString>{"sdb"});
+        CHECK(diskRefusalReason("/dev/sdb", false,
+                                qint64(32) << 30,
+                                {"/run/archiso/bootmnt"}, usbProt,
+                                true)
+              == "live");
+        CHECK(diskRefusalReason("/dev/sda", false,
+                                qint64(40) << 30, {"/efi", "[SWAP]"},
+                                usbProt, true)
+              .isEmpty());
+        // Unresolvable ISO medium still fails closed (live)
+        const auto badProt = protectedFromFacts(
+            {{"", "/run/archiso/bootmnt", false}}, {}, slaves,
+            parent, true);
+        CHECK(badProt.unresolved);
+        // Installed system: same sda layout IS the system disk
+        const auto instProt = protectedFromFacts(
+            {{"sda2", "/", true}, {"sda1", "/boot", true}},
+            {"zram0"}, slaves, parent, false);
+        CHECK(instProt.disks == QSet<QString>{"sda"});
+        CHECK(diskRefusalReason("/dev/sda", false,
+                                qint64(40) << 30, {"/", "/boot"},
+                                instProt, false)
+              == "live");
+        CHECK(mountBlocksInstall("/efi", false));
+        CHECK(mountBlocksInstall("[SWAP]", false));
+        // Installed data disk mounted elsewhere: in use
+        CHECK(diskRefusalReason("/dev/sdc", false,
+                                qint64(40) << 30,
+                                {"/run/media/glass/USB"}, instProt,
+                                false)
+              == "inuse");
+        // Stale VISION automount variants
+        CHECK(isStaleVisionMount("/run/media/glass/VISION_ROOT1"));
+        CHECK(isStaleVisionMount("/media/glass/VISION_EFI"));
+        CHECK(!isStaleVisionMount("/run/media/glass/VISION_BACKUP"));
+    }
+
     // sgdisk size formatting
     CHECK(sizeGiBArg(1) == "1");
     CHECK(sizeGiBArg(1.5) == "1.5");
