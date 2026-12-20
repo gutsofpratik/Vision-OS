@@ -66,13 +66,16 @@ inline GlassParams presetFor(SurfaceKind kind)
         // Kawase chain nearest that sigma; saturation neutral
         // (the QML veil does the washing, counted once).
         // Same recipe as Theme.dock* / GlassBackdrop in-scene.
-        // Bezel/shift 16 (Dec 20 batch10): at 12 the bend hid
-        // under the rim border and read invisible in retest.
-        // rimCurve 1.4 (batch11): matches Theme.dockRimExponent
-        // + dockRimSharp in-scene (CC recipe e693d7d); this
-        // preset previously defaulted to 2.6, so the
-        // compositor bend died in the outer few px.
-        return {16.0f, 16.0f, 7.0f, 1.0f, 0.02f, 0.8f, true, 0.55f, 1.4f};
+        // Bezel/shift 16 (Dec 20 batch10), raised bezel 22 /
+        // rimShift 20 batch13: at 16/16 the same-wallpaper
+        // retest diff was mean 0.071/max 22, kink faint at
+        // 1x vs f-0010 (visible rim strip ~11px, gradient
+        // too weak); 22/20 + in-scene rimSharp 0.85 reads
+        // at 1x (diff mean 0.195/max 69). Caps below raised
+        // 16 -> 24 so this preset is not silently clamped;
+        // bezelEff (half*0.75) still protects small pills.
+        // rimCurve 1.4 (batch11): matches Theme.dockRimExponent.
+        return {22.0f, 20.0f, 7.0f, 1.0f, 0.02f, 0.8f, true, 0.55f, 1.4f};
     case SurfaceKind::ToolbarCapsule:
         return {8.0f, 7.5f, 12.0f, 1.32f, 0.02f, 0.6f, true, 0.50f}; // capsule frost 10-14
     case SurfaceKind::Menu:
@@ -179,8 +182,8 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     }
     // Hard caps from the study, whatever the caller asked for.
     p.dispersionPx = std::clamp(p.dispersionPx, 0.0f, 1.0f);
-    p.bezelPx = std::clamp(p.bezelPx, 0.0f, 16.0f);
-    p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 16.0f);
+    p.bezelPx = std::clamp(p.bezelPx, 0.0f, 24.0f); // Dock 22 batch13
+    p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 24.0f); // Dock 20 batch13
     p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
     p.tintStrength = std::clamp(p.tintStrength, 0.0f, 1.0f);
     p.specular = std::clamp(p.specular, 0.0f, 1.0f);

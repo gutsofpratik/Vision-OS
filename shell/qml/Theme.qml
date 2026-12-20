@@ -567,10 +567,16 @@ QtObject {
     // heavy frost -- stripes stay readable through the Dock),
     // bottom-rim stripe boundary displaced ~+9px (rim sample
     // shift across the bezel, OverShifted profile; bezel/shift
-    // raised 12 -> 16 Dec 20 batch10: at 12 the exponential
-    // profile concentrated the bend in the outer ~4px under
-    // the border/specular and the retest read it invisible --
-    // 16 spreads the kink across the rim like f-0010),
+    // raised 12 -> 16 Dec 20 batch10, then bezel 22 /
+    // rimShift 20 batch13: at 16/16 the retest diff was
+    // mean 0.071/max 22 and the kink still read faint at
+    // 1x -- the visible rim strip above/below the icons
+    // is only ~11px, so the bend gradient across THAT
+    // strip was too weak; 22/20 steepens it (diff mean
+    // 0.195/max 69, kink reads at 1x like f-0010).
+    // c288e8b sampling fix re-proofed first: Dock was
+    // pixel-identical (explicit plateX/Y, not mapToItem),
+    // so this raise is on the real read),
     // interior colours washed/desaturated vs raw wallpaper.
     // One recipe, two renderers: GlassBackdrop (in-scene
     // Canvas, software-backend safe) and the KWin effect's
@@ -578,8 +584,8 @@ QtObject {
     // the effect heartbeat disables the Canvas layer so the
     // blur never doubles.
     readonly property real dockBlurSigma: 3.2
-    readonly property real dockBezel: 16
-    readonly property real dockRimShift: 16
+    readonly property real dockBezel: 22
+    readonly property real dockRimShift: 20
     readonly property real dockSaturation: 0.85
     // Rim profile exponent: 2.6 (panel default) concentrates
     // the bend in the outer few px; the Dock rim in f-0010
@@ -590,11 +596,13 @@ QtObject {
     // below. Clear alpha 0.04 untouched, no milky tint.
     readonly property real dockRimExponent: 1.4
     // Rim strips also sample the UNblurred backdrop at this
-    // alpha (same 0.6 as ccRimSharp): sigma 3.2 frost alone
+    // alpha (0.6 -> 0.85 batch13, firmer than ccRimSharp
+    // 0.7 -- the Dock rim in f-0010 is the clearest lens
+    // on screen): sigma 3.2 frost alone
     // softens the displaced band boundary until the kink
     // nearly vanishes; the video rim shows a clearer
     // displaced image at the edge, frost inside.
-    readonly property real dockRimSharp: 0.6
+    readonly property real dockRimSharp: 0.85
     // Panel/CC/Search/Launcher/NC glass (video f-0050/f-0057/
     // f-0080, same wallpaper): hatch stripes are SOFTENED to
     // ghosts inside pills/panels (heavier than the Dock's

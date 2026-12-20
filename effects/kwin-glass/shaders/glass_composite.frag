@@ -37,8 +37,8 @@ uniform sampler2D backdropTexture; // Kawase output, expanded-margin capture
 uniform vec2 textureSizePx;        // backdropTexture size in pixels
 uniform vec4 surfaceRectPx;        // xy = top-left, zw = size, in capture px
 uniform float cornerRadiusPx;
-uniform float bezelPx;             // displacement band width (<=16)
-uniform float rimShiftPx;          // max rim displacement (<=16, Dock measured)
+uniform float bezelPx;             // displacement band width (<=24, Dock 22)
+uniform float rimShiftPx;          // max rim displacement (<=24, Dock 20)
 uniform float rimCurve;            // OverShifted exponent (2.6 shared, CC 1.4)
 uniform float glassSaturation;     // 1.0-1.40, hue-safe rescale below
 uniform vec4 tintColor;            // rgb tint, a = tint strength 0..1
