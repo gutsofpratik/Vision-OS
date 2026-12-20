@@ -353,20 +353,27 @@ Item {
     // drawImage taps per surface froze VMware software rendering;
     // a blurred layer at 0.5x is visually identical, 4x cheaper).
     readonly property real layerScale: 0.5
+    // Layer sizes are integer-ceiled: pill widths are
+    // fractional (label implicitWidth), so a fractional
+    // Canvas width left tempCanvas.width (74.4375) wider
+    // than its integer bitmap and the vertical-pass
+    // drawImage source rect threw index-size on first
+    // paint / pill resize (batch38 re-test: NC Clear-all
+    // open x2, Edit->Done x1; final paint correct).
     Canvas { id: sharpCanvas; visible: false
-        width: Math.max(1, (root.width + 2 * root.margin) * root.layerScale)
-        height: Math.max(1, (root.height + 2 * root.margin) * root.layerScale)
+        width: Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale))
+        height: Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale))
         onImageLoaded: root.repaint() }
     // Horizontal-pass target for smoothBlur (1x1 when off).
     Canvas { id: tempCanvas; visible: false
         width: root.smoothBlur
-            ? Math.max(1, (root.width + 2 * root.margin) * root.layerScale) : 1
+            ? Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale)) : 1
         height: root.smoothBlur
-            ? Math.max(1, (root.height + 2 * root.margin) * root.layerScale) : 1
+            ? Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale)) : 1
         onImageLoaded: root.repaint() }
     Canvas { id: blurCanvas; visible: false
-        width: Math.max(1, (root.width + 2 * root.margin) * root.layerScale)
-        height: Math.max(1, (root.height + 2 * root.margin) * root.layerScale)
+        width: Math.max(1, Math.ceil((root.width + 2 * root.margin) * root.layerScale))
+        height: Math.max(1, Math.ceil((root.height + 2 * root.margin) * root.layerScale))
         onImageLoaded: root.repaint()
         onPaint: {
             if (!root.ready) return
@@ -408,7 +415,8 @@ Item {
                                       sr[2] = iw - sr[0] }
             if (sr[1] + sr[3] > ih) { dh *= (ih - sr[1]) / sr[3]
                                       sr[3] = ih - sr[1] }
-            if (sr[2] <= 0 || sr[3] <= 0) return
+            if (sr[2] <= 0 || sr[3] <= 0 || dw <= 0 || dh <= 0)
+                return
             if (root.rimSharp > 0
                     && sharpCanvas.isImageLoaded(root.effSource)) {
                 var sctx = sharpCanvas.getContext("2d")
@@ -454,14 +462,21 @@ Item {
                 // dest coords here are full-size (ctx scaled).
                 // Saturation already applied in pass 1.
                 try { ctx.filter = "none" } catch (e) {}
+                if (tempCanvas.canvasSize.width <= 0
+                        || tempCanvas.canvasSize.height <= 0)
+                    return
                 cum = 0
                 for (var j = 0; j < weights.length; ++j) {
                     cum += weights[j][1]
                     ctx.globalAlpha = Math.min(1,
                         weights[j][1] / cum)
                     ctx.drawImage(tempCanvas, 0, 0,
-                                  tempCanvas.width,
-                                  tempCanvas.height,
+                                  Math.min(tempCanvas.width,
+                                      Math.floor(
+                                          tempCanvas.canvasSize.width)),
+                                  Math.min(tempCanvas.height,
+                                      Math.floor(
+                                          tempCanvas.canvasSize.height)),
                                   0, weights[j][0], lw, lh)
                 }
                 ctx.globalAlpha = 1
@@ -505,14 +520,21 @@ Item {
                     sctx2.imageSmoothingEnabled = true
                     sctx2.imageSmoothingQuality = "medium"
                     try { sctx2.filter = "none" } catch (e) {}
+                    if (tempCanvas.canvasSize.width <= 0
+                            || tempCanvas.canvasSize.height <= 0) {
+                        mainCanvas.requestPaint(); return }
                     cum = 0
                     for (var rj = 0; rj < rw.length; ++rj) {
                         cum += rw[rj][1]
                         sctx2.globalAlpha = Math.min(1,
                             rw[rj][1] / cum)
                         sctx2.drawImage(tempCanvas, 0, 0,
-                                        tempCanvas.width,
-                                        tempCanvas.height,
+                                        Math.min(tempCanvas.width,
+                                            Math.floor(
+                                                tempCanvas.canvasSize.width)),
+                                        Math.min(tempCanvas.height,
+                                            Math.floor(
+                                                tempCanvas.canvasSize.height)),
                                         0, rw[rj][0], lw, lh)
                     }
                     sctx2.globalAlpha = 1
@@ -555,7 +577,10 @@ Item {
     }
     Canvas { id: mainCanvas; anchors.fill: parent; smooth: true
         onPaint: {
-            if (!root.ready) return
+            if (!root.ready || width <= 0 || height <= 0
+                    || blurCanvas.canvasSize.width <= 0
+                    || blurCanvas.canvasSize.height <= 0)
+                return
             root.painted = true
             root.paintInFlight = false
             root.lastPaintKey = root.pendingPaintKey
