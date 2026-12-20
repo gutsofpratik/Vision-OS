@@ -555,5 +555,24 @@ check("D10 evdev EOF treated as dead device",
       sysctl.count("n==0 || (n<0") == 2)
 
 
+# --- D11 batch33: Dock quit identity + pinned/show honesty -----
+apps = read("shell/src/appsmodel.cpp")
+check("D11 quitApp full canonical path, no basename match",
+      "canonicalFilePath()==expected" in apps
+      and "section(QLatin1Char('/'),-1)!=bin" not in apps)
+check("D11 quitApp generic interpreter/wrapper refusal",
+      "generic(baseName(program))" in apps
+      and "generic(baseName(expected))" in apps)
+check("D11 quitApp pidfd pins process (no PID-reuse kill)",
+      "SYS_pidfd_open" in apps
+      and "SYS_pidfd_send_signal" in apps
+      and "::kill(pid_t(pid),SIGTERM)" not in apps)
+check("D11 setDockPinned sync failure is honest",
+      "s.status()!=QSettings::NoError" in apps)
+check("D11 showInFiles empty desktopPath refused (no cwd)",
+      "desktop.isEmpty()" in apps
+      and 'endsWith(QStringLiteral(".desktop"))' in apps)
+
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

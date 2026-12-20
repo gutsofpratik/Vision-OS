@@ -25,6 +25,13 @@
 #include <signal.h>
 #include <limits.h>
 #include <cstdlib>
+#include <sys/syscall.h>
+#ifndef SYS_pidfd_open
+#define SYS_pidfd_open 434
+#endif
+#ifndef SYS_pidfd_send_signal
+#define SYS_pidfd_send_signal 424
+#endif
 #include <QDateTime>
 AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     reload();
@@ -779,34 +786,170 @@ bool AppsModel::setDockOrder(const QStringList& execs){
 bool AppsModel::quitApp(const QString& exec){
     const auto it=m_byExec.constFind(exec);
     if(it==m_byExec.constEnd()) return false;
-    const QString bin=m_apps[it.value()].bin;
-    if(bin.isEmpty()) return false;
+    // Security batch33: the batch32 basename match SIGTERMed
+    // EVERY same-uid process sharing the bin name -- an app
+    // with Exec=python3/env/flatpak/sh ... would quit every
+    // python3/env/flatpak/sh process the user owns, and an
+    // unrelated same-named binary elsewhere matched too.
+    // Resolve the real program and match the FULL canonical
+    // exe path; generic interpreters/wrappers (whose exe is
+    // shared by unrelated apps) refuse honestly instead.
+    QString cmd=m_apps[it.value()].exec;
+    static const QRegularExpression fieldCodes(
+        QStringLiteral("%[fFuUdDnNickvm]"));
+    cmd.remove(fieldCodes);
+    const QStringList parts=QProcess::splitCommand(cmd.trimmed());
+    if(parts.isEmpty()) return false;
+    QString program=parts.first();
+    auto baseName=[](const QString& path){
+        return QFileInfo(path).fileName().toLower(); };
+    if(baseName(program)==QStringLiteral("env")){
+        // env [-i] [-u NAME] [VAR=value] PROGRAM ...: the
+        // program after the assignments is the real exe.
+        QString real;
+        for(int i=1;i<parts.size();++i){
+            const QString& t=parts[i];
+            if(t==QStringLiteral("-S")
+                    ||t.startsWith(QStringLiteral("--split-string")))
+                return false;
+            if(t==QStringLiteral("--")){
+                if(i+1<parts.size()) real=parts[i+1];
+                break;
+            }
+            if(t==QStringLiteral("-u")
+                    ||t==QStringLiteral("--unset")
+                    ||t==QStringLiteral("-C")
+                    ||t==QStringLiteral("--chdir")){ ++i; continue; }
+            if(t.startsWith(QLatin1Char('-'))) continue;
+            static const QRegularExpression assign(
+                QStringLiteral("^[A-Za-z_][A-Za-z0-9_]*="));
+            if(assign.match(t).hasMatch()) continue;
+            real=t; break;
+        }
+        if(real.isEmpty()) return false;
+        program=real;
+    }
+    auto generic=[](const QString& base){
+        static const QSet<QString> wrappers={
+            QStringLiteral("sh"),QStringLiteral("bash"),
+            QStringLiteral("dash"),QStringLiteral("ash"),
+            QStringLiteral("zsh"),QStringLiteral("fish"),
+            QStringLiteral("ksh"),QStringLiteral("mksh"),
+            QStringLiteral("csh"),QStringLiteral("tcsh"),
+            QStringLiteral("env"),QStringLiteral("flatpak"),
+            QStringLiteral("snap"),QStringLiteral("wine"),
+            QStringLiteral("wine64"),QStringLiteral("mono"),
+            QStringLiteral("dotnet"),QStringLiteral("java"),
+            QStringLiteral("javaw"),QStringLiteral("electron"),
+            QStringLiteral("busybox"),QStringLiteral("xdg-open"),
+            QStringLiteral("gio"),QStringLiteral("gtk-launch"),
+            QStringLiteral("kioexec"),QStringLiteral("systemd-run"),
+            QStringLiteral("nohup"),QStringLiteral("setsid"),
+            QStringLiteral("timeout"),QStringLiteral("stdbuf"),
+            QStringLiteral("nice"),QStringLiteral("ionice"),
+            QStringLiteral("sudo"),QStringLiteral("doas"),
+            QStringLiteral("pkexec"),QStringLiteral("runuser"),
+            QStringLiteral("su"),QStringLiteral("dbus-run-session"),
+            QStringLiteral("dbus-launch"),QStringLiteral("steam"),
+            QStringLiteral("node"),QStringLiteral("nodejs"),
+            QStringLiteral("deno"),QStringLiteral("bun")};
+        if(wrappers.contains(base)) return true;
+        for(const QString& pre:{QStringLiteral("python"),
+                QStringLiteral("perl"),QStringLiteral("ruby"),
+                QStringLiteral("php"),QStringLiteral("lua"),
+                QStringLiteral("tclsh")})
+            if(base.startsWith(pre)) return true;
+        return false;
+    };
+    if(generic(baseName(program))) return false;
+    QString expected;
+    if(program.contains(QLatin1Char('/'))){
+        // Desktop Exec with a slash is an absolute path; a
+        // relative one would resolve against the shell cwd,
+        // which is not the app's -- refuse rather than guess.
+        if(!program.startsWith(QLatin1Char('/'))) return false;
+        expected=QFileInfo(program).canonicalFilePath();
+    }else{
+        const QString found=QStandardPaths::findExecutable(program);
+        if(found.isEmpty()) return false;
+        expected=QFileInfo(found).canonicalFilePath();
+    }
+    // Unresolvable (deleted/upgraded-away binary, script whose
+    // /proc exe is its interpreter): no safe identity, refuse.
+    // A symlink to a generic interpreter is generic too.
+    if(expected.isEmpty()||generic(baseName(expected))) return false;
+    auto procExe=[](long pid){
+        char path[64];
+        std::snprintf(path,sizeof(path),"/proc/%ld/exe",pid);
+        char target[PATH_MAX];
+        const ssize_t n=::readlink(path,target,sizeof(target)-1);
+        if(n<=0) return QString();
+        target[n]='\0';
+        return QString::fromUtf8(target);
+    };
+    // Never quit the shell itself or its ancestors (supervisor,
+    // compositor, session leader) even if an entry points at
+    // the same binary.
+    QSet<long> skip;
+    long walk=::getpid();
+    for(int depth=0;depth<64&&walk>1;++depth){
+        skip.insert(walk);
+        QFile status(QStringLiteral("/proc/%1/status").arg(walk));
+        if(!status.open(QIODevice::ReadOnly)) break;
+        long parent=0;
+        for(const QByteArray& line:status.readAll().split('\n'))
+            if(line.startsWith("PPid:"))
+                parent=line.mid(5).trimmed().toLong();
+        if(parent<=1||skip.contains(parent)) break;
+        walk=parent;
+    }
+    {
+        QString selfExe=procExe(::getpid());
+        if(selfExe.endsWith(QStringLiteral(" (deleted)")))
+            selfExe.chop(10);
+        if(!selfExe.isEmpty()
+                &&QFileInfo(selfExe).canonicalFilePath()==expected)
+            return false;
+    }
     DIR* proc=::opendir("/proc");
     if(!proc) return false;
     bool signalled=false;
     const uid_t uid=::getuid();
-    const pid_t self=::getpid();
     while(const dirent* e=::readdir(proc)){
         const char* name=e->d_name;
         if(name[0]<'0'||name[0]>'9') continue;
         char* end=nullptr;
         const long pid=std::strtol(name,&end,10);
-        if(!end||*end||pid<=1||pid==self) continue;
+        if(!end||*end||pid<=1||skip.contains(pid)) continue;
+        // pidfd first: it pins this exact process, so the
+        // uid/exe checks below cannot race PID reuse between
+        // check and signal (kill(pid) could hit a recycled
+        // same-uid pid). No pidfd = fail closed.
+        const int pidfd=int(::syscall(SYS_pidfd_open,pid_t(pid),0));
+        if(pidfd<0) continue;
         char path[64];
         std::snprintf(path,sizeof(path),"/proc/%ld",pid);
         struct stat st{};
-        if(::stat(path,&st)!=0||st.st_uid!=uid) continue;
-        std::snprintf(path,sizeof(path),"/proc/%ld/exe",pid);
-        char target[PATH_MAX];
-        const ssize_t n=::readlink(path,target,sizeof(target)-1);
-        if(n<=0) continue;
-        target[n]='\0';
-        // Deleted-but-running binaries read "<path> (deleted)".
-        QString exe=QString::fromUtf8(target);
-        if(exe.endsWith(QStringLiteral(" (deleted)")))
-            exe.chop(10);
-        if(exe.section(QLatin1Char('/'),-1)!=bin) continue;
-        if(::kill(pid_t(pid),SIGTERM)==0) signalled=true;
+        QString exe;
+        if(::stat(path,&st)==0&&st.st_uid==uid) exe=procExe(pid);
+        bool match=false;
+        if(!exe.isEmpty()){
+            if(QFileInfo(exe).canonicalFilePath()==expected)
+                match=true;
+            else if(exe.endsWith(QStringLiteral(" (deleted)"))
+                    &&!QFileInfo::exists(exe)){
+                // Deleted-but-running (upgraded) binary: the
+                // stripped path is its real former path. The
+                // exists() guard keeps a literal file named
+                // "<path> (deleted)" from matching by suffix.
+                QString stripped=exe; stripped.chop(10);
+                match=(stripped==expected);
+            }
+        }
+        if(match&&::syscall(SYS_pidfd_send_signal,pidfd,
+                             SIGTERM,nullptr,0)==0)
+            signalled=true;
+        ::close(pidfd);
     }
     ::closedir(proc);
     if(signalled) refreshRunning();
@@ -820,26 +963,36 @@ bool AppsModel::setDockPinned(const QString& exec,bool keep){
     // the backend refuses too so no caller can strand it.
     if(!keep&&m_apps[it.value()].bin==QStringLiteral("glass-files"))
         return false;
-    QSettings cur;
-    QStringList kept=cur.value(QStringLiteral("dock/keptExecs"))
+    QSettings s;
+    s.sync(); // pick up external writes before read-modify-write
+    QStringList kept=s.value(QStringLiteral("dock/keptExecs"))
                          .toStringList();
-    QStringList removed=cur.value(
+    QStringList removed=s.value(
         QStringLiteral("dock/removedExecs")).toStringList();
-    QStringList recent=cur.value(
+    QStringList recent=s.value(
         QStringLiteral("dock/recentExecs")).toStringList();
-    QStringList order=cur.value(
+    QStringList order=s.value(
         QStringLiteral("dock/orderExecs")).toStringList();
+    // Exec strings are only ever lookup keys into m_byExec
+    // (never executed from config), but keep the stored
+    // lists duplicate-free so a hand-edited config cannot
+    // grow dock() work unboundedly.
+    kept.removeDuplicates(); removed.removeDuplicates();
+    recent.removeDuplicates(); order.removeDuplicates();
     if(keep){ if(!kept.contains(exec)) kept<<exec;
               removed.removeAll(exec); }
     else { kept.removeAll(exec);
            if(!removed.contains(exec)) removed<<exec;
            recent.removeAll(exec); order.removeAll(exec); }
-    QSettings s;
     s.setValue(QStringLiteral("dock/keptExecs"),kept);
     s.setValue(QStringLiteral("dock/removedExecs"),removed);
     s.setValue(QStringLiteral("dock/recentExecs"),recent);
     s.setValue(QStringLiteral("dock/orderExecs"),order);
     s.sync();
+    // Honest failure: a failed sync (full/read-only config)
+    // must not report Keep/Remove success that will vanish
+    // on relogin; in-memory lists stay at the old state.
+    if(s.status()!=QSettings::NoError) return false;
     const QVariantList before=m_dockCache;
     m_dockKeptExecs=kept; m_dockRemovedExecs=removed;
     m_dockRecentExecs=recent; m_dockOrderExecs=order;
@@ -850,9 +1003,15 @@ bool AppsModel::setDockPinned(const QString& exec,bool keep){
 bool AppsModel::showInFiles(const QString& exec) const {
     const auto it=m_byExec.constFind(exec);
     if(it==m_byExec.constEnd()) return false;
-    const QString dir=QFileInfo(m_apps[it.value()].desktopPath)
-                          .absolutePath();
-    if(dir.isEmpty()||!QFileInfo(dir).isDir()) return false;
+    const QString desktop=m_apps[it.value()].desktopPath;
+    // Empty desktopPath would make absolutePath() the shell
+    // cwd and open that instead of refusing.
+    if(desktop.isEmpty()
+            ||!desktop.endsWith(QStringLiteral(".desktop")))
+        return false;
+    const QString dir=QFileInfo(desktop).absolutePath();
+    if(!dir.startsWith(QLatin1Char('/'))
+            ||!QFileInfo(dir).isDir()) return false;
     if(launchProgram(QStringLiteral("glass-files"),{dir}))
         return true;
     return openPath(dir);

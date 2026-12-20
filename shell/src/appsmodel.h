@@ -84,9 +84,11 @@ public:
     Q_INVOKABLE bool setDockOrder(const QStringList& execs);
     // Dock context menu (mac grammar, real backends only):
     // quitApp SIGTERMs this user's processes whose /proc exe
-    // basename matches the app bin (never the shell itself,
-    // never SIGKILL -- the app may prompt/save); false when
-    // nothing was signalled. setDockPinned persists Keep /
+    // canonical path is the app's resolved program (batch33:
+    // never basename-only, generic interpreters/wrappers and
+    // the shell/its ancestors refuse, pidfd pins the process
+    // against PID reuse, never SIGKILL -- the app may
+    // prompt/save); false when nothing was signalled. setDockPinned persists Keep /
     // Remove in Dock (dock/keptExecs + dock/removedExecs;
     // Files is fixed like Finder). showInFiles opens the
     // folder holding the app's .desktop file in Files.

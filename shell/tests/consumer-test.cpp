@@ -284,9 +284,40 @@ int main(int argc, char** argv) {
         QProcess sleeper;
         sleeper.start(bin, {"30"});
         expect(sleeper.waitForStarted(3000), "quit fixture running");
+        // Batch33: a same-basename binary at another path is
+        // NOT the app -- basename-only matching killed it too.
+        const QString otherDir = QDir::homePath() + "/other";
+        QDir().mkpath(otherDir);
+        const QString otherBin = otherDir + "/glass-quit-test-bin";
+        QFile::remove(otherBin);
+        expect(QFile::copy("/bin/sleep", otherBin),
+               "same-basename fixture copied");
+        QFile::setPermissions(otherBin, QFileDevice::ExeOwner
+            | QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QProcess other;
+        other.start(otherBin, {"30"});
+        expect(other.waitForStarted(3000),
+               "same-basename fixture running");
         expect(apps.quitApp(bin), "quit signals matching app");
         expect(sleeper.waitForFinished(3000),
                "quit app actually exited");
+        expect(other.state() == QProcess::Running,
+               "same-basename other-path process untouched");
+        other.kill(); other.waitForFinished(3000);
+        // Generic interpreter/wrapper entries refuse: quitting
+        // an Exec=/bin/sh app must not SIGTERM every sh.
+        writeFile(data + "/applications/shtest.desktop",
+            "[Desktop Entry]\nType=Application\nName=ShTest\n"
+            "Exec=/bin/sh\n");
+        apps.reload();
+        QProcess shellProc;
+        shellProc.start("/bin/sh", {"-c", "sleep 30; :"});
+        expect(shellProc.waitForStarted(3000), "sh fixture running");
+        expect(!apps.quitApp("/bin/sh"),
+               "quit generic interpreter refused");
+        expect(shellProc.state() == QProcess::Running,
+               "sh process untouched by refused quit");
+        shellProc.kill(); shellProc.waitForFinished(3000);
     }
     // OnlyShowIn / TryExec scoping: other desktops' entries and
     // entries whose binary is missing never list.
