@@ -62,6 +62,11 @@ QStringList InstallerBackend::languages() const {
     for (const QVariant& v : locales()) out << v.toMap()["english"].toString();
     return out;
 }
+
+bool InstallerBackend::dryRunAllowed() const {
+    return qEnvironmentVariableIsSet(
+        "VISION_INSTALLER_DRY_RUN");
+}
 QVariantList InstallerBackend::locales() const {
     // Computed once: matchingLocales over every CLDR pair is
     // expensive and QML reads this list on every keystroke.

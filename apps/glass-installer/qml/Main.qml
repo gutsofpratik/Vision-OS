@@ -71,7 +71,7 @@ GlassWindow {
     property string tzQuery: ""
     property string keyboard: "English (US)"
     property bool preview: false
-    property bool dryRun: false
+    property bool dryRun: Installer.dryRunAllowed
     property string confirmToken: ""
     property bool showLog: false
     property string diskOpKind: ""
@@ -79,7 +79,7 @@ GlassWindow {
     onDiskOpKindChanged: if (diskOpKind !== "") sheetKind = diskOpKind
     property double opSize: 32
     property string opName: "Vision"
-    property bool opDryRun: false
+    property bool opDryRun: Installer.dryRunAllowed
     property string opToken: ""
     readonly property var stepNames: [qsTr("Language"), qsTr("Welcome"),
         qsTr("Disk Utility"), qsTr("Account"), qsTr("Region"),
@@ -947,7 +947,7 @@ GlassWindow {
                                    lineHeight: 1.35
                                    font.family: Theme.font
                                    font.pixelSize: 13 } } } }
-                Row { spacing: 12; x: win.inset; visible: win.preview
+                Row { spacing: 12; x: win.inset; visible: win.preview && Installer.dryRunAllowed
                     GlassToggle { on: win.dryRun
                                   onToggled: value => win.dryRun = value }
                     Column { spacing: 2
@@ -1168,7 +1168,7 @@ GlassWindow {
                     FieldRow { width: parent.width; label: qsTr("Name")
                                text: win.opName
                                onEdited: win.opName = text } }
-                Row { spacing: 12; visible: win.preview
+                Row { spacing: 12; visible: win.preview && Installer.dryRunAllowed
                     GlassToggle { on: win.opDryRun
                                   onToggled: value => win.opDryRun = value }
                     Text { text: qsTr("Preview only (write nothing)")

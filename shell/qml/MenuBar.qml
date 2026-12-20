@@ -32,6 +32,7 @@ import GlassUI as GlassUI
 Window {
     id: win
     objectName: "menubar"; visible: false
+    opacity: ShellState.locked ? 0 : 1
     // Stay expanded while the exit fade runs (opacity > 0.01): binding
     // height to openMenu alone collapsed to 28px instantly and the
     // fade happened off-window.

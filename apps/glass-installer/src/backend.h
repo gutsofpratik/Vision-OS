@@ -21,6 +21,9 @@ class InstallerBackend : public QObject {
     QML_SINGLETON
     Q_PROPERTY(QVariantList disks READ disks NOTIFY disksChanged)
     Q_PROPERTY(bool isRoot READ isRoot CONSTANT)
+    // Dry-run simulation is dev/QA only (env opt-in); the shipped
+    // installer never exposes it (polish audit Dec 20 P0).
+    Q_PROPERTY(bool dryRunAllowed READ dryRunAllowed CONSTANT)
     Q_PROPERTY(bool running READ running NOTIFY stateChanged)
     Q_PROPERTY(bool finished READ finished NOTIFY stateChanged)
     Q_PROPERTY(bool failed READ failed NOTIFY stateChanged)
@@ -44,6 +47,7 @@ public:
     explicit InstallerBackend(QObject* parent = nullptr);
     QVariantList disks() const { return m_disks; }
     bool isRoot() const;
+    bool dryRunAllowed() const;
     bool running() const { return m_running; }
     bool finished() const { return m_finished; }
     bool failed() const { return m_failed; }

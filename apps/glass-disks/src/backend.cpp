@@ -245,11 +245,13 @@ void DisksBackend::rebuildMounts() {
         bool removable = block.removable
             || mountPoint.startsWith(QStringLiteral("/run/media/"))
             || mountPoint.startsWith(QStringLiteral("/media/"));
-        bool temporary = fsType == QStringLiteral("tmpfs")
-            || fsType == QStringLiteral("overlay");
-        QString group = temporary ? QStringLiteral("System & temporary")
-                        : removable ? QStringLiteral("External")
-                                    : QStringLiteral("Internal");
+        // tmpfs/overlay mounts (dev, run, tmp…) are not volumes;
+        // listing them as disks was audit noise.
+        if (fsType == QStringLiteral("tmpfs")
+            || fsType == QStringLiteral("overlay"))
+            continue;
+        QString group = removable ? QStringLiteral("External")
+                                  : QStringLiteral("Internal");
         QString name = block.label;
         if (name.isEmpty())
             name = mountPoint == QStringLiteral("/") ? QStringLiteral("System")

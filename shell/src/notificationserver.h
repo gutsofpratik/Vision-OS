@@ -186,7 +186,6 @@ private:
     // next Focus/summary minute, sleep-held checks and the 5 s
     // sharing probe schedule the next wakeup. No 1 s idle tick.
     void scheduleTick();
-    void seedDemoIfRequested();
     void reloadFocus(bool force = false); // shared store -> mode
     bool displaySleeping() const;
     void releaseHeld(bool summary, bool sleep, bool sharing = false);

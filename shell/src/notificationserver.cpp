@@ -137,7 +137,6 @@ NotificationServer::NotificationServer(QObject* parent) : QObject(parent) {
     m_tick.setSingleShot(true);
     connect(&m_tick, &QTimer::timeout, this, &NotificationServer::tick);
     pollSharing(); // seed sharing state before the first banner
-    seedDemoIfRequested();
     scheduleTick();
 }
 
@@ -1346,33 +1345,5 @@ void NotificationServer::pollSharing() {
     });
     QTimer::singleShot(3000, pw, [pw] { pw->kill(); });
     pw->start(QStringLiteral("pw-dump"), {});
-}
-void NotificationServer::seedDemoIfRequested() {
-    // Screenshot/QA only, opt-in via env, every item labelled "(demo)" so
-    // seeded content can never pass as real notifications.
-    if (!qEnvironmentVariableIsSet("GLASS_DEMO_NOTIFICATIONS")) return;
-    const QVariantMap normal{{QStringLiteral("urgency"), 1}};
-    const QVariantMap critical{{QStringLiteral("urgency"), 2}};
-    notify(QStringLiteral("Glass Mail (demo)"), 0, QString(),
-           QStringLiteral("Demo: design review moved"),
-           QStringLiteral("Demo content — not a real message."),
-           {QStringLiteral("default"), QStringLiteral("Open"),
-            QStringLiteral("archive"), QStringLiteral("Archive")}, normal, 0);
-    notify(QStringLiteral("Glass Mail (demo)"), 0, QString(),
-           QStringLiteral("Demo: weekly digest is ready"),
-           QStringLiteral("Demo content for screenshot QA."),
-           {QStringLiteral("default"), QStringLiteral("Open")}, normal, 0);
-    notify(QStringLiteral("Glass Calendar (demo)"), 0, QString(),
-           QStringLiteral("Demo: starts in 15 minutes"),
-           QStringLiteral("Demo event reminder for screenshot QA."),
-           {QStringLiteral("default"), QStringLiteral("Open"),
-            QStringLiteral("snooze"), QStringLiteral("Snooze")}, normal, 0);
-    notify(QStringLiteral("System (demo)"), 0, QString(),
-           QStringLiteral("Demo: critical example"),
-           QStringLiteral("Critical notifications banner even in Focus mode."),
-           {QStringLiteral("default"), QStringLiteral("Open")}, critical, 0);
-    // Keep the toast stack readable in screenshots: newest two only.
-    while (m_bannerIds.size() > 2) m_bannerIds.removeLast();
-    emit bannersChanged();
 }
 #include "notificationserver.moc"
