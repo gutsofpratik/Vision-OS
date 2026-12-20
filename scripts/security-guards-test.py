@@ -363,7 +363,7 @@ check("A1 extraction size monitor + partial cleanup",
 check("A1 tool option env scrubbed (UNZIP/TAR_OPTIONS)",
       'env.remove(QString::fromLatin1(name))' in archive
       and '"UNZIP"' in archive and '"TAR_OPTIONS"' in archive
-      and "scrubbedEnvironment()" in archive)
+      and "scrubbedEnvironment(exe)" in archive)
 check("A1 tar no-acls/no-xattrs + capability strip",
       'QStringLiteral("--no-acls")' in archive
       and 'QStringLiteral("--no-xattrs")' in archive
@@ -834,6 +834,28 @@ check("D27 store failure handler refreshes latch before early returns",
 check("D27 store check-failure statuses carry latch note",
       store_be.count("m_status += latchNote;") >= 3
       and "restartNote = latchNote" in store_be)
+# --- D28 security batch42: archive/files trusted tools -------
+archive_be = read("apps/glass-archive/src/backend.cpp")
+browse_be = read("apps/glass-files/src/archivebrowse.cpp")
+check("D28 archive tools never PATH-resolved",
+      all(f'findExecutable(QStringLiteral("{t}"))' not in archive_be
+          for t in ("unzip", "tar", "7z", "zip"))
+      and archive_be.count("trustedExe(") >= 10
+      and "GLASS_ARCHIVE_TEST_HARNESS" in archive_be
+      and archive_be.count("scrubbedEnvironment(exe)") >= 2
+      and '"LD_"' in archive_be and '"UNZIP"' in archive_be)
+check("D28 files archive tools trusted only",
+      all(f'findExecutable(QStringLiteral("{t}"))' not in files_be
+          for t in ("bsdtar", "unzip", "tar"))
+      and files_be.count("trustedToolExe(") >= 3
+      and files_be.count("{}, true") >= 3
+      and "monitor, true" in files_be)
+check("D28 archivebrowse tools trusted only",
+      all(f'findExecutable(QStringLiteral("{t}"))' not in browse_be
+          for t in ("bsdtar", "unzip", "tar"))
+      and browse_be.count("trustedExe(QStringLiteral(") >= 5
+      and "GLASS_FILES_TEST_HARNESS" in browse_be
+      and '"LD_"' in browse_be and '"TAR_OPTIONS"' in browse_be)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -90,8 +90,9 @@ static DrainedRun runToolDrained(
     env.remove(QStringLiteral("UNZIP"));
     env.remove(QStringLiteral("TAR_OPTIONS"));
     if (trustedTool) {
-        // Eject verdict must come from the real udisksctl: fixed
-        // trusted PATH for its children, loader/shell hooks gone.
+        // Verdict/extraction must come from the real tool
+        // (udisksctl eject, archive list/extract): fixed trusted
+        // PATH for its children, loader/shell hooks gone.
         for (const QString& key : env.keys())
             if (key.startsWith(QStringLiteral("LD_"))
                 || key.startsWith(QStringLiteral("DYLD_")))
@@ -3699,15 +3700,18 @@ QVariantList FilesModel::volumes() const {
     }
     return out;
 }
-// Trusted udisksctl only (security batch41): a PATH shadow
-// (~/.local/bin) exiting 0 would fake "Ejected" while the volume
-// stays mounted. Trusted system dirs only, absent = honest
-// refusal; temp-dir fake only under GLASS_FILES_TEST_HARNESS=1.
-static QString trustedUdisksctl() {
+// Trusted tools only (security batch41 udisksctl, batch42
+// archive tools): a PATH shadow (~/.local/bin) exiting 0 would
+// fake "Ejected" while the volume stays mounted, or fake an
+// archive listing/extraction and bypass the pinned extraction
+// policy (no-same-permissions/owner, sweep, bomb limits judge
+// what the real tool wrote). Trusted system dirs only, absent
+// = honest refusal; temp-dir fake only under explicit
+// GLASS_FILES_TEST_HARNESS=1.
+static QString trustedToolExe(const QString& name) {
     if (qEnvironmentVariable("GLASS_FILES_TEST_HARNESS")
         == QStringLiteral("1")) {
-        const QString found =
-            QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
+        const QString found = QStandardPaths::findExecutable(name);
         if (!found.isEmpty()) {
             const QString canon = QFileInfo(found).canonicalFilePath();
             if (canon.startsWith(QStringLiteral("/tmp/"))
@@ -3718,11 +3722,13 @@ static QString trustedUdisksctl() {
     }
     for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
                           "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
-        const QString cand = QLatin1String(d)
-            + QStringLiteral("/udisksctl");
+        const QString cand = QLatin1String(d) + QLatin1Char('/') + name;
         if (QFileInfo(cand).isExecutable()) return cand;
     }
     return QString();
+}
+static QString trustedUdisksctl() {
+    return trustedToolExe(QStringLiteral("udisksctl"));
 }
 bool FilesModel::ejectVolume(const QString& device) {
     const QString exe = trustedUdisksctl();
@@ -3874,10 +3880,9 @@ static QString archiveToolFor(const QString& fileName,
     *isTar = lower.contains(QStringLiteral(".tar"))
         || lower.endsWith(QStringLiteral(".tgz"));
     if (!*isZip && !*isTar) return QString();
-    const QString bsdtar =
-        QStandardPaths::findExecutable(QStringLiteral("bsdtar"));
+    const QString bsdtar = trustedToolExe(QStringLiteral("bsdtar"));
     if (!bsdtar.isEmpty()) return bsdtar;
-    return QStandardPaths::findExecutable(
+    return trustedToolExe(
         *isZip ? QStringLiteral("unzip") : QStringLiteral("tar"));
 }
 static QStringList archiveListArgs(const QString& tool,
@@ -3971,7 +3976,8 @@ bool FilesModel::extractArchiveTo(const QString& path,
     // a big archive's name list alone overflows the pipe
     // buffer and would deadlock a bare waitForFinished.
     const DrainedRun list = runToolDrained(
-        tool, archiveListArgs(tool, path), 30000, 128 * 1024 * 1024);
+        tool, archiveListArgs(tool, path), 30000, 128 * 1024 * 1024,
+        {}, true);
     if (!list.finished || list.exitCode != 0 || list.outTruncated) {
         emit error(tr("Could not list %1: %2").arg(fi.fileName(),
             list.outTruncated
@@ -4112,7 +4118,7 @@ bool FilesModel::extractArchiveTo(const QString& path,
                                           limits, &monitorWhy);
     };
     const DrainedRun proc = runToolDrained(
-        tool, extractArgs, 120000, 1024 * 1024, monitor);
+        tool, extractArgs, 120000, 1024 * 1024, monitor, true);
     if (proc.watchdogTripped
         || !ExtractSweep::withinLimits(dst, dstIdentity, limits,
                                        &monitorWhy)) {
@@ -4202,7 +4208,7 @@ QVariantMap FilesModel::archiveListing(const QString& path) {
     // overflows the pipe buffer and deadlocks a bare wait.
     const DrainedRun list = runToolDrained(
         tool, archiveListArgs(tool, path), 30000,
-        128 * 1024 * 1024);
+        128 * 1024 * 1024, {}, true);
     if (!list.finished || list.exitCode != 0)
         return fail(tr("Could not list %1: %2").arg(fi.fileName(),
             QString::fromUtf8(list.err).trimmed()));

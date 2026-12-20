@@ -539,13 +539,62 @@ bool attrsSayLink(const QString& attrs) {
 // $TAR_OPTIONS --absolute-names/--xattrs/--strip-components.
 // The argument list is the whole extraction policy (the Files
 // a27d990 rule), for listing and create children too.
-QProcessEnvironment scrubbedEnvironment() {
+// Trusted archive tools only (security batch42, mirrors shell
+// trustedtool.h / Disks batch41): unzip/tar/7z/zip were
+// findExecutable (PATH) resolved, so a ~/.local/bin shadow
+// exiting 0 faked listing/extract/verify/create results,
+// bypassed the pinned extraction policy entirely, and --
+// worst -- received the archive password Archive sends on
+// 7z's stdin. Resolve only in trusted system directories,
+// run with a fixed trusted PATH (tar's compressor children,
+// gzip/xz/zstd, cannot be shadowed either) and loader/shell
+// hooks stripped. Absent from trusted dirs = honest refusal,
+// never a PATH fallback. A temp-dir fake is accepted ONLY
+// under explicit GLASS_ARCHIVE_TEST_HARNESS=1 (harnesses
+// cannot write /usr/bin); a home-directory shadow never is.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedExe(const QString& name) {
+    if (qEnvironmentVariable("GLASS_ARCHIVE_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d) + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment scrubbedEnvironment(const QString& exe) {
     QProcessEnvironment env =
         QProcessEnvironment::systemEnvironment();
     for (const char* name : {"UNZIP", "UNZIPOPT", "ZIPINFO",
                              "ZIPINFOOPT", "ZIPOPT",
                              "TAR_OPTIONS"})
         env.remove(QString::fromLatin1(name));
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    const QString trustedPath = QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin");
+    env.insert(QStringLiteral("PATH"),
+               exeIsHarnessFake(exe)
+                   ? trustedPath + QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : trustedPath);
     return env;
 }
 // Zip-bomb limits, identical to Files: declared sizes are
@@ -886,14 +935,14 @@ bool ArchiveBackend::toolFor(const QString& path, QString& exe,
                              const QString& dest, bool skipExisting) const {
     QString format = formatOf(path);
     if (format == QStringLiteral("zip")) {
-        exe = QStandardPaths::findExecutable(QStringLiteral("unzip"));
+        exe = trustedExe(QStringLiteral("unzip"));
         listArgs = {QStringLiteral("-l"), path};
         // -o overwrite / -n never overwrite (skip existing files).
         extractArgs = {skipExisting ? QStringLiteral("-n")
                                     : QStringLiteral("-o"),
                        path, QStringLiteral("-d"), dest};
     } else if (format == QStringLiteral("tar")) {
-        exe = QStandardPaths::findExecutable(QStringLiteral("tar"));
+        exe = trustedExe(QStringLiteral("tar"));
         listArgs = {QStringLiteral("-tvf"), path};
         // --no-same-owner: extracted items belong to the user
         // extracting, never to the archive's recorded uid/gid.
@@ -923,7 +972,7 @@ bool ArchiveBackend::toolFor(const QString& path, QString& exe,
         if (skipExisting)
             extractArgs << QStringLiteral("--skip-old-files");
     } else {
-        exe = QStandardPaths::findExecutable(QStringLiteral("7z"));
+        exe = trustedExe(QStringLiteral("7z"));
         listArgs = {QStringLiteral("l"), QStringLiteral("-slt"), path};
         // -aoa overwrite all / -aos skip existing files.
         extractArgs = {QStringLiteral("x"), QStringLiteral("-y"),
@@ -1071,7 +1120,7 @@ void ArchiveBackend::startExtract(const QString& full, QString dest,
     if (viaSevenZip) {
         // Encrypted zip through 7z: password on stdin, never unzip -P
         // on argv where a process listing would show it.
-        exe = QStandardPaths::findExecutable(QStringLiteral("7z"));
+        exe = trustedExe(QStringLiteral("7z"));
         ea = {QStringLiteral("x"), QStringLiteral("-y"),
               QStringLiteral("-bsp1"),
               skipExisting ? QStringLiteral("-aos")
@@ -2048,7 +2097,7 @@ void ArchiveBackend::runJob(Job job, const QString& exe,
     // Empty resets to this process's directory (QProcess semantics), so
     // a create job's folder never leaks into a later list/extract job.
     m_proc.setWorkingDirectory(workingDirectory);
-    m_proc.setProcessEnvironment(scrubbedEnvironment());
+    m_proc.setProcessEnvironment(scrubbedEnvironment(exe));
     m_proc.start(exe, args);
     if (!stdinData.isEmpty()) {
         m_proc.write(stdinData.toUtf8());
@@ -2233,7 +2282,7 @@ void ArchiveBackend::startProbeStage(ProbeStage stage, const QString& exe,
     else
         m_probeProc.setStandardInputFile(QString());
     m_probeProc.setWorkingDirectory(QString());
-    m_probeProc.setProcessEnvironment(scrubbedEnvironment());
+    m_probeProc.setProcessEnvironment(scrubbedEnvironment(exe));
     m_probeTimer.start();
     m_probeProc.start(exe, args);
     if (!stdinData.isEmpty()) {
@@ -2874,7 +2923,7 @@ void ArchiveBackend::create(const QString& archivePath,
             toolName = QStringLiteral("7z");
             args = {QStringLiteral("a"), QStringLiteral("-bsp1"), dest};
         }
-        exe = QStandardPaths::findExecutable(toolName);
+        exe = trustedExe(toolName);
         // "--" so a source named "-notes.txt" is a path, not a switch.
         args << QStringLiteral("--");
         args += relative;
@@ -2891,7 +2940,7 @@ void ArchiveBackend::create(const QString& archivePath,
             emit changed(); return;
         }
         toolName = QStringLiteral("tar");
-        exe = QStandardPaths::findExecutable(toolName);
+        exe = trustedExe(toolName);
         // zstd/lz4/lzma have no single-letter tar flag: the
         // --zstd/--lz4/--lzma filters. Reading (list/extract/
         // verify) auto-detects them; a tar (or filter program)
@@ -2972,22 +3021,22 @@ void ArchiveBackend::verify(const QString& path) {
     const bool havePassword = m_passwords.contains(full);
     if (havePassword && format != QStringLiteral("tar")) {
         // Password on stdin via 7z (also for zip — never unzip -P).
-        exe = QStandardPaths::findExecutable(QStringLiteral("7z"));
+        exe = trustedExe(QStringLiteral("7z"));
         args = {QStringLiteral("t"), QStringLiteral("-bsp1"), full};
         if (exe.isEmpty()) {
             setStatus(QStringLiteral("7z is needed to verify a password-protected archive without exposing the password. Nothing verified."), true);
             emit changed(); return;
         }
     } else if (format == QStringLiteral("zip")) {
-        exe = QStandardPaths::findExecutable(QStringLiteral("unzip"));
+        exe = trustedExe(QStringLiteral("unzip"));
         args = {QStringLiteral("-t"), full};
     } else if (format == QStringLiteral("tar")) {
-        exe = QStandardPaths::findExecutable(QStringLiteral("tar"));
+        exe = trustedExe(QStringLiteral("tar"));
         // Read every member through the decompressor without writing:
         // a truncated/corrupt stream fails here, before extract.
         args = {QStringLiteral("-xOf"), full};
     } else {
-        exe = QStandardPaths::findExecutable(QStringLiteral("7z"));
+        exe = trustedExe(QStringLiteral("7z"));
         args = {QStringLiteral("t"), QStringLiteral("-bsp1"), full};
     }
     if (exe.isEmpty()) {

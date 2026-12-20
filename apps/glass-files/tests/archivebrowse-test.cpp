@@ -300,7 +300,11 @@ int main(int argc, char** argv) {
         const QByteArray oldPath = qgetenv("PATH");
         qputenv("PATH", QFile::encodeName(root.filePath("fakebin"))
                             + ":" + oldPath);
+        // Temp fake tool only under explicit harness opt-in
+        // (security batch42: PATH shadows never run otherwise).
+        qputenv("GLASS_FILES_TEST_HARNESS", "1");
         const auto flood = ArchiveBrowse::listArchive(hardTar);
+        qunsetenv("GLASS_FILES_TEST_HARNESS");
         qputenv("PATH", oldPath);
         check(flood.ok && find(flood, "a.txt") != nullptr,
               "stderr flood drained, listing survives");

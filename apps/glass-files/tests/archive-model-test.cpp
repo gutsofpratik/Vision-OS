@@ -566,6 +566,9 @@ int main(int argc, char** argv) {
         qputenv("PATH", (root.filePath("fakebin")
                          + QLatin1Char(':')
                          + QString::fromUtf8(oldPath)).toUtf8());
+        // Temp fake tool only under explicit harness opt-in
+        // (security batch42: PATH shadows never run otherwise).
+        qputenv("GLASS_FILES_TEST_HARNESS", "1");
 
         const QString swapZip = root.filePath("home/swap.zip");
         check(writeZip(swapZip, {{"ok.txt", "fine"}}),
@@ -597,6 +600,7 @@ int main(int argc, char** argv) {
                   && (st.st_mode & 07777) == 04755,
               "outside untouched after destination swap");
         qputenv("PATH", oldPath);
+        qunsetenv("GLASS_FILES_TEST_HARNESS");
         qunsetenv("GLASS_TEST_SWAP");
         qunsetenv("GLASS_TEST_OUTSIDE");
         QFile::remove(root.filePath("home/swapdst"));

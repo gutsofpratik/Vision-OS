@@ -26,6 +26,32 @@ struct RunResult {
     QByteArray err;
 };
 
+// Trusted archive tools only (security batch42): bsdtar/tar/
+// unzip were findExecutable (PATH) resolved, so a ~/.local/bin
+// shadow could fake a listing (hiding link/special/encrypted
+// entries the extract refusal judges) or fake entry bytes.
+// Trusted system dirs only, absent = honest refusal; temp-dir
+// fake only under explicit GLASS_FILES_TEST_HARNESS=1.
+QString trustedExe(const QString& name) {
+    if (qEnvironmentVariable("GLASS_FILES_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (canon.startsWith(QStringLiteral("/tmp/"))
+                || canon.startsWith(QStringLiteral("/var/tmp/"))
+                || canon.startsWith(QStringLiteral("/dev/shm/")))
+                return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d) + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+
 // Run a tool with an argument list (never a shell), stdin from
 // the null device so a password prompt can never hang the UI,
 // stdout capped so a huge archive cannot exhaust memory.
@@ -42,6 +68,25 @@ RunResult runTool(const QString& program, const QStringList& args,
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.remove(QStringLiteral("UNZIP"));
     env.remove(QStringLiteral("TAR_OPTIONS"));
+    // Fixed trusted PATH (tar's compressor children cannot be
+    // shadowed), loader/shell hooks stripped (batch42).
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    const QString trustedPath = QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+        "/sbin:/bin");
+    const bool harnessFake = program.startsWith(QStringLiteral("/tmp/"))
+        || program.startsWith(QStringLiteral("/var/tmp/"))
+        || program.startsWith(QStringLiteral("/dev/shm/"));
+    env.insert(QStringLiteral("PATH"),
+               harnessFake ? trustedPath + QLatin1Char(':')
+                                 + qEnvironmentVariable("PATH")
+                           : trustedPath);
     proc.setProcessEnvironment(env);
     proc.setStandardInputFile(QProcess::nullDevice());
     proc.start();
@@ -463,10 +508,10 @@ Listing listZip(const QString& archivePath, int cap) {
 Listing listTar(const QString& archivePath, int cap) {
     Listing fail;
     const QString bsdtar =
-        QStandardPaths::findExecutable(QStringLiteral("bsdtar"));
+        trustedExe(QStringLiteral("bsdtar"));
     const QString tool = !bsdtar.isEmpty()
         ? bsdtar
-        : QStandardPaths::findExecutable(QStringLiteral("tar"));
+        : trustedExe(QStringLiteral("tar"));
     if (tool.isEmpty()) {
         fail.error = QStringLiteral(
             "Browsing %1 needs bsdtar or tar, which is not installed.")
@@ -712,7 +757,7 @@ Extracted extractEntry(const QString& archivePath, const Entry& entry,
     }
     const Kind kind = kindForName(archivePath);
     const QString bsdtar =
-        QStandardPaths::findExecutable(QStringLiteral("bsdtar"));
+        trustedExe(QStringLiteral("bsdtar"));
     QString tool;
     QStringList args;
     if (!bsdtar.isEmpty()) {
@@ -720,14 +765,12 @@ Extracted extractEntry(const QString& archivePath, const Entry& entry,
         args = {QStringLiteral("-xOf"), archivePath,
                 escapePattern(entry.rawPath)};
     } else if (kind == Kind::Zip) {
-        tool = QStandardPaths::findExecutable(
-            QStringLiteral("unzip"));
+        tool = trustedExe(QStringLiteral("unzip"));
         args = {QStringLiteral("-p"), QStringLiteral("-q"),
                 QStringLiteral("--"), archivePath,
                 escapePattern(entry.rawPath)};
     } else if (kind == Kind::Tar) {
-        tool = QStandardPaths::findExecutable(
-            QStringLiteral("tar"));
+        tool = trustedExe(QStringLiteral("tar"));
         args = {QStringLiteral("-xOf"), archivePath,
                 QStringLiteral("--no-wildcards"),
                 QStringLiteral("--"), entry.rawPath};
