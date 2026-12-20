@@ -1,7 +1,7 @@
 // Real shell-surface screenshot proof (shell/tests).
 //
 // Instantiates ONE real overlay surface (Search / Launcher /
-// NotificationCentre / Widgets / LockScreen) from shell/qml over
+// NotificationCentre / Widgets / Accessibility / LockScreen) from shell/qml over
 // the real wallpaper asset and grabs it composited in-scene at
 // desktop geometry, same recipe as desktop-proof.qml: only the
 // C++ backends are data stubs from the runner, every pixel of
@@ -9,7 +9,7 @@
 // refraction/blur behind the clear glass is NOT proven here.
 //
 //   qml -I <import-root> surfaces-proof.qml -- \
-//       --surface=search|launcher|nc|widgets|lock \
+//       --surface=search|launcher|nc|widgets|accessibility|lock \
 //       --variant=dark|light --out=/path/out.png \
 //       --wallpaper=/path/wall.jpg
 import QtQuick
@@ -34,6 +34,7 @@ Window {
     Launcher { id: launcherWin }
     NotificationCentre { id: ncWin }
     WidgetsPanel { id: widgetsWin }
+    AccessibilityPanel { id: accessibilityWin }
     LockScreen { id: lockWin }
     Wallpaper { id: desktopWin }
 
@@ -41,6 +42,7 @@ Window {
         if (root.surface === "launcher") return launcherWin
         if (root.surface === "nc") return ncWin
         if (root.surface === "widgets") return widgetsWin
+        if (root.surface === "accessibility") return accessibilityWin
         if (root.surface === "lock") return lockWin
         if (root.surface === "desktop") return desktopWin
         return searchWin
@@ -84,6 +86,8 @@ Window {
             ShellState.notificationsOpen = true
         else if (root.surface === "widgets")
             ShellState.widgetsOpen = true
+        else if (root.surface === "accessibility")
+            ShellState.accessibilityOpen = true
         else if (root.surface === "lock") ShellState.locked = true
         win.visible = true
         // No injected backdrop rectangle (batch4: the stretched
@@ -118,6 +122,7 @@ Window {
         // widgets in the right column under the menu bar,
         // lock full-bleed.
         x: root.surface === "nc" || root.surface === "widgets"
+           || root.surface === "accessibility"
            ? root.width - width - 8
            : (root.width - width) / 2
         // Search is layer-shell top-anchored in session (its
@@ -126,6 +131,7 @@ Window {
         y: root.surface === "lock" || root.surface === "desktop"
            || root.surface === "search" ? 0
            : root.surface === "nc" || root.surface === "widgets"
+             || root.surface === "accessibility"
              ? 36 : Math.max(36, (root.height - height) / 2)
         Image { id: surfImg } }
 

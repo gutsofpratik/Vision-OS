@@ -64,6 +64,27 @@ Window {
     property bool zoomOn: false
     property bool colourFiltersOn: false
     property string status: ""
+    // Batch44: this panel floats top-right on wallpaper
+    // (GlassPanel Clear veil is a whisper, Theme.glass) and
+    // its muted lines -- tile subtitles, dictation status,
+    // the no-shortcut help line -- sat at white 0.72 with
+    // no halo, washed grey-on-pale over the lavender band
+    // in Dark (same class as NC batch38/41, Widgets
+    // batch42, CC batch43; same study wallpaper proof).
+    // CC recipe: Dark muted ink white 0.88 (Increase
+    // Contrast / Light keep Theme.muted) + Text.Outline
+    // black 0.65 halo on ink/muted lines + DemiBold muted
+    // lines in Dark only. Light keeps dark ink + Raised
+    // white halo + regular weight. No scrim/slab,
+    // Clear/Tinted and the glass veil untouched.
+    readonly property color panelMuted: Theme.increaseContrast
+        || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int panelTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color panelHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
+    readonly property int panelMutedWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     readonly property bool anyShortcut: win.showScreenReader
         || win.showZoom || win.showColourFilters
         || win.showReduceMotion || win.showVoiceControl
@@ -243,9 +264,12 @@ Window {
             Row { width: parent.width; spacing: 8
                 GlassUI.GlassIcon { name: "accessibility"; width: 20
                              height: 20; color: Theme.text
+                             haloColor: win.panelHalo
                              anchors.verticalCenter:
                                  parent.verticalCenter }
                 Text { text: "Accessibility"; color: Theme.text
+                       style: win.panelTextStyle
+                       styleColor: win.panelHalo
                        Accessible.role: Accessible.StaticText
                        Accessible.name: text
                        font.family: Theme.font
@@ -314,7 +338,10 @@ Window {
                     width: parent.width - listenPill.width - 8
                     wrapMode: Text.WordWrap
                     text: System.dictationStatus
-                    color: Theme.muted; font.family: Theme.font
+                    color: win.panelMuted; font.family: Theme.font
+                    style: win.panelTextStyle
+                    styleColor: win.panelHalo
+                    font.weight: win.panelMutedWeight
                     font.pixelSize: Theme.callout } }
             Text { width: parent.width; wrapMode: Text.WordWrap
                    Accessible.role: Accessible.StaticText
@@ -322,11 +349,16 @@ Window {
                    visible: !win.anyShortcut && !win.typeToSpeak
                    text: "Choose shortcut features in Settings "
                        + "> Accessibility > Accessibility Shortcut."
-                   color: Theme.muted; font.family: Theme.font
+                   color: win.panelMuted; font.family: Theme.font
+                   style: win.panelTextStyle
+                   styleColor: win.panelHalo
+                   font.weight: win.panelMutedWeight
                    font.pixelSize: Theme.callout }
             Column { width: parent.width; spacing: 8
                      visible: win.typeToSpeak
                 Text { text: "Type to speak"; color: Theme.text
+                       style: win.panelTextStyle
+                       styleColor: win.panelHalo
                        Accessible.ignored: true // field name
                        font.family: Theme.font
                        font.pixelSize: Theme.fontSize; font.bold: true }
@@ -360,6 +392,9 @@ Window {
                    Accessible.name: text
                    visible: win.status !== ""; text: win.status
                    color: Theme.danger; font.family: Theme.font
+                   style: win.panelTextStyle
+                   styleColor: win.panelHalo
+                   font.weight: win.panelMutedWeight
                    font.pixelSize: Theme.callout }
             PillButton { id: settingsButton; label: "Accessibility Settings…"
                 onClicked: {

@@ -14,6 +14,21 @@ Rectangle {
     property bool enabled: true
     property bool actionMode: false
     signal toggled(bool value)
+    // Batch44: tiles sit on the Accessibility panel's
+    // Clear veil over wallpaper; subtitle/off glyph sat
+    // at muted white 0.72 with no halo, washed over the
+    // pale band in Dark. Same CC batch43 recipe as the
+    // panel: Dark muted white 0.88 + Outline black 0.65
+    // halo + DemiBold subtitle, Light dark ink + Raised
+    // white halo + regular. No scrim/slab, veil untouched.
+    readonly property color tileMuted: Theme.increaseContrast
+        || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int tileTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color tileHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.65)
+    readonly property int tileMutedWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     signal activated()
     height: 64; radius: height / 2
     color: area.containsMouse && root.enabled ? Theme.cardHover : Theme.card
@@ -78,7 +93,9 @@ GlassEdge { anchors.fill: parent; radius: parent.radius }
         GlassUI.GlassIcon { anchors.centerIn: parent; name: root.icon
                weight: root.on && root.enabled && !root.actionMode ? "fill" : "bold"
                width: 19; height: 19
-               color: root.on && root.enabled && !root.actionMode ? "white" : Theme.muted
+               color: root.on && root.enabled && !root.actionMode ? "white" : root.tileMuted
+               haloColor: root.on && root.enabled && !root.actionMode
+                          ? "transparent" : root.tileHalo
                Behavior on color { ColorAnimation {
                    duration: Theme.fadeMs } } } }
     Column { anchors.left: circle.right; anchors.leftMargin: 10
@@ -86,17 +103,21 @@ GlassEdge { anchors.fill: parent; radius: parent.radius }
              anchors.rightMargin: 10
              anchors.verticalCenter: parent.verticalCenter; spacing: 1
         Text { text: root.label; color: Theme.text; elide: Text.ElideRight
+               style: root.tileTextStyle; styleColor: root.tileHalo
                Accessible.ignored: true // name/description on tile
                width: parent.width
                font.family: Theme.font; font.pixelSize: Theme.fontSize; font.bold: true }
         Text { text: root.subtitle !== "" ? root.subtitle : ""
                visible: root.subtitle !== ""
                Accessible.ignored: true
-               color: Theme.muted; elide: Text.ElideRight; width: parent.width
+               color: root.tileMuted; elide: Text.ElideRight; width: parent.width
+               style: root.tileTextStyle; styleColor: root.tileHalo
+               font.weight: root.tileMutedWeight
                font.family: Theme.font; font.pixelSize: Theme.subhead } }
     GlassUI.GlassIcon { id: chevron; visible: root.actionMode
         name: root.actionMode ? "chevron-right" : ""
-        width: 16; height: 16; color: Theme.muted
+        width: 16; height: 16; color: root.tileMuted
+        haloColor: root.tileHalo
         anchors.right: parent.right; anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter }
     Loader { anchors.fill: parent

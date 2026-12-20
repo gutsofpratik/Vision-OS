@@ -7,7 +7,7 @@
 # embeds). Fresh timestamped filenames, never overwrite a proof.
 #
 # Usage: sh shell/tests/run-desktop-proof.sh [output-dir] [surface]
-#   surface (optional): search|launcher|nc|widgets|lock renders
+#   surface (optional): search|launcher|nc|widgets|accessibility|lock renders
 #   surfaces-proof.qml for that one overlay instead of the
 #   desktop trio.
 # GLASS_QA_FOCUSED=desktop|files|linux|wine|waydroid|darling picks the
