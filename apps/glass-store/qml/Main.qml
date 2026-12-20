@@ -62,7 +62,7 @@ GlassWindow {
         : page === "updates" ? qsTr("All app updates — Arch + Flatpak")
         : page === "system" ? qsTr("All Arch system updates — snapshot first, no forced reboot")
         : page === "sources" ? qsTr("Where apps come from — you control this list")
-        : qsTr("Will it run on Vision?")
+        : ""
     // Results, optionally re-sorted client-side; the data itself is
     // exactly what the remote returned.
     readonly property var displayResults: {
@@ -79,9 +79,12 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
+        // Seed Discover from the Connections handler once the
+        // installed-list refresh finishes: calling browseCategory
+        // here raced it, the browse was dropped as busy, and
+        // Discover stayed at zero rows. The backend also queues
+        // catalog requests made while busy as a second guard.
         Store.refresh()
-        win.discoverSeeded = true
-        Store.browseCategory("Create")
     }
     function laneColor(lane) {
         return lane === "Linux" ? "#2f9e6e" : lane === "Windows" ? "#2f7fd0"
@@ -682,7 +685,11 @@ GlassWindow {
                         Column { width: parent.width - 190; spacing: 2
                             Text { width: parent.width; elide: Text.ElideRight
                                    text: win.page === "discover"
-                                         ? qsTr("From Arch + your remotes")
+                                         ? (Store.pacmanAvailable && Store.flatpakAvailable
+                                            ? qsTr("From Arch + your remotes")
+                                            : Store.pacmanAvailable ? qsTr("From Arch")
+                                            : Store.flatpakAvailable ? qsTr("From your remotes")
+                                            : qsTr("Apps"))
                                          : (win.currentCategory
                                             ? win.currentCategory + qsTr(" apps")
                                             : qsTr("Pick a category"))
@@ -692,7 +699,12 @@ GlassWindow {
                             Text { width: parent.width; elide: Text.ElideRight
                                    text: Store.results.length > 0
                                          ? qsTr("%1 real results — review size, runtime and permissions before installing.").arg(Store.results.length)
-                                         : qsTr("Nothing to show yet — search or pick a category.")
+                                         : Store.busy ? qsTr("Loading…")
+                                         : !Store.pacmanAvailable && !Store.flatpakAvailable
+                                           ? qsTr("No package source on this computer — pacman and flatpak are not installed, so there is nothing to show.")
+                                         : Store.connectivityKnown && !Store.online
+                                           ? qsTr("You're offline — no cached results for this view. Search still checks the local Arch database when pacman is present.")
+                                           : qsTr("No results — search or pick a category.")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout } }
                         GlassSegmented { visible: Store.results.length > 0

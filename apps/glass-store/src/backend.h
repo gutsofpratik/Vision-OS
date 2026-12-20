@@ -212,6 +212,13 @@ private:
     bool m_rebootRecommended = false; // pending list needs restart after update
     bool m_restartRequired = false;   // latched: update applied, restart now
     bool m_pendingSystemCheck = false, m_pendingUpdateCheck = false;
+    // Latest catalog request (refresh/search/category) made while
+    // another job was running. run() drops busy jobs, so without
+    // this the startup sequence refresh()->browseCategory() lost
+    // the browse and Discover stayed at zero rows forever.
+    QString m_pendingCatalogKind; // "refresh" | "search" | "category"
+    QString m_pendingCatalogArg;
+    bool m_chainPending = false; // chained stage scheduled, not yet running
     bool m_pendingCheckTimer = false;
     bool m_forceUpdateCheck = false, m_forceSystemCheck = false;
     qint64 m_lastUpdateCheckStart = 0, m_lastSystemCheckStart = 0;
