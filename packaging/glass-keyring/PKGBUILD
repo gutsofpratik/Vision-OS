@@ -1,11 +1,13 @@
-# Vision OS package-signing keyring (security C1). Ships the public
-# key pacman verifies [visionos] packages/database against; the
+# Vision OS package-signing keyring. Ships the public key for a
+# future signed [visionos] generation; signing is deferred
+# (Pratik, Dec 20, 2026) and clients stay SigLevel = Optional --
+# the install scriptlet reverses any Required migration. The
 # private key lives only in the GitHub Actions secret
 # VISIONOS_SIGNING_KEY, never in this repo.
 # Fingerprint: 756C1E5EE276672E7F7893DCB25CA2FA0C531761
 pkgname=glass-keyring
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Vision OS package signing keyring"
 arch=('any')
 url="https://openhorizonlab.org"

@@ -188,9 +188,19 @@ int main(int argc, char** argv) {
     CHECK(!kept.contains("file:///build"));
     CHECK(kept.count("[visionos]") == 1);
     CHECK(kept.contains("[core]"));
-    // Required live config must not lock fresh install out pre-signing
+    // Required live config must not lock fresh installs out:
+    // packages are unsigned, [visionos] is always Optional.
     CHECK(kept.contains("SigLevel = Optional"));
     CHECK(!kept.contains("Required TrustedOnly"));
+    // [visionos] with no SigLevel line must not inherit global
+    // Required: Optional is inserted inside the section.
+    const QString noSig = targetPacmanConf(
+        stock + "[visionos]\n"
+        "Server = https://gutsofpratik.github.io/Vision-OS/$arch\n"
+        "[extra]\nInclude = /etc/pacman.d/mirrorlist\n");
+    CHECK(noSig.contains("SigLevel = Optional"));
+    CHECK(noSig.indexOf("SigLevel = Optional")
+          < noSig.indexOf("[extra]"));
 
     // Dry-run/preview gate: one env switch, parsed by value.
     // "=0" must never enable preview (batch-9 LOW).

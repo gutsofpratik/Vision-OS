@@ -480,11 +480,12 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // databases fails on 404s mid-install (Pratik, Dec 20).
     add(tr("Installing Vision OS (this takes a while)"),
         {"pacman", "-Sy", "--noconfirm"}, {}, 4);
-    // pacstrap from the live pacman config (includes [visionos]).
-    // NO -K: copying the host keyring carries BOTH the Arch keys
-    // and the trusted Vision signing key into the target, so
-    // signed [visionos] packages verify during pacstrap itself.
-    // -K (empty target keyring) made signature checks fail.
+    // pacstrap from the live pacman config (includes [visionos],
+    // SigLevel = Optional: unsigned packages, signing deferred
+    // Dec 20, 2026, so pacstrap never blocks on signatures).
+    // NO -K: copying the host keyring carries the Arch keys into
+    // the target; -K (empty target keyring) made Arch signature
+    // checks fail.
     // offline fallback is a labelled failure, never a silent
     // half-install. firewalld + the Settings service packages are
     // named explicitly, not left to transitive glass-apps deps,

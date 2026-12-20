@@ -246,22 +246,32 @@ inline QString targetPacmanConf(const QString& liveConf) {
     bool skipping = false;
     bool hasVisionos = false;
     bool inVisionos = false;
+    bool visionosSigSeen = false;
     for (const QString& line : liveConf.split(QLatin1Char('\n'))) {
         const QString t = line.trimmed();
         if (t.startsWith(QLatin1Char('[')) && t.endsWith(QLatin1Char(']'))) {
+            // [visionos] without its own SigLevel would inherit the
+            // global Required level and lock updates out: insert
+            // Optional before the next section starts.
+            if (inVisionos && !visionosSigSeen)
+                kept << QStringLiteral("SigLevel = Optional");
             skipping = (t == QStringLiteral("[glassos]"));
             if (t == QStringLiteral("[visionos]")) hasVisionos = true;
             inVisionos = (t == QStringLiteral("[visionos]"));
+            if (inVisionos) visionosSigSeen = false;
         }
-        // Until a signed generation is verified live, never install
-        // a Required [visionos] config: it would lock fresh installs
-        // out of updates (docs/SECURITY_SIGNING.md). glass-keyring
-        // flips to Required once the sync db is actually signed.
+        // Never install a Required [visionos] config: packages are
+        // unsigned (signing deferred, Pratik Dec 20, 2026) and
+        // Required would lock fresh installs out of updates
+        // (docs/SECURITY_SIGNING.md). Force Optional.
         if (!skipping && inVisionos
-            && t.startsWith(QStringLiteral("SigLevel")))
+            && t.startsWith(QStringLiteral("SigLevel"))) {
             kept << QStringLiteral("SigLevel = Optional");
-        else if (!skipping) kept << line;
+            visionosSigSeen = true;
+        } else if (!skipping) kept << line;
     }
+    if (inVisionos && !visionosSigSeen)
+        kept << QStringLiteral("SigLevel = Optional");
     QString out = kept.join(QLatin1Char('\n'));
     if (!out.endsWith(QLatin1Char('\n'))) out += QLatin1Char('\n');
     if (!hasVisionos) {

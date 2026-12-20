@@ -171,15 +171,16 @@ check("C1 sign opportunistic, never blocks publish",
 for rel in ("profile/pacman.conf", "profile/airootfs/etc/pacman.conf",
             "apps/glass-installer/src/safety.h", "README.md"):
     visionos = read(rel).split("[visionos]")[-1].split("[")[0]
-    # Optional until signed generation verified live: Required here
-    # locks fresh/live installs out while secret re-paste pending.
-    check(f"C1 {rel} [visionos] Optional pre-signed-generation",
+    # Signing deferred (Pratik, Dec 20, 2026): [visionos] is
+    # Optional everywhere client-side; Required locks installs out.
+    check(f"C1 {rel} [visionos] Optional (signing deferred)",
           "SigLevel = Optional" in visionos
           and "Required TrustedOnly" not in visionos)
-check("C1 v0.2.2 transition migration in glass-keyring scriptlet",
-      "PGPSIG" in read("packaging/glass-keyring/glass-keyring.install")
-      and "Required TrustedOnly" in read(
-          "packaging/glass-keyring/glass-keyring.install")
+_keyring_install = read("packaging/glass-keyring/glass-keyring.install")
+check("C1 glass-keyring scriptlet reverses to Optional, never Required",
+      "SigLevel = Optional" in _keyring_install
+      and "Required TrustedOnly" not in _keyring_install
+      and "PGPSIG" not in _keyring_install
       and "install=glass-keyring.install" in read(
           "packaging/glass-keyring/PKGBUILD"))
 check("C1 glass-keyring shipped + trusted fingerprint",

@@ -1,24 +1,34 @@
-# C1 transition: flip [visionos] to Required TrustedOnly ONLY when
-# the synced repo db actually carries package signatures (%PGPSIG%).
-# Until a signed generation is verified live (secret re-paste
-# pending Dec 20, 2026) clients stay Optional, so fresh/live/v0.2.2
-# installs are never locked out. First signed generation verifies
-# under Optional; its keyring upgrade sees PGPSIG and flips.
+# Signing deferred (Pratik, Dec 20, 2026: perfect first): [visionos]
+# packages are unsigned and every client stays SigLevel = Optional
+# so v0.2.2, live and fresh installs always update. This scriptlet
+# REVERSES any earlier migration: it rewrites only the [visionos]
+# SigLevel to Optional (inserting it if the section lacks one, and
+# appending the whole section if absent). It must never migrate a
+# client to a Required level. The keyring still populates so a
+# future signed generation would verify under Optional.
 _migrate_siglevel() {
   conf=/etc/pacman.conf
-  db=/var/lib/pacman/sync/visionos.db
-  [ -f "$conf" ] && [ -f "$db" ] || return 0
-  grep -aq 'PGPSIG' "$db" || return 0
-  grep -q '^\[visionos\]' "$conf" || return 0
+  [ -f "$conf" ] || return 0
   tmp=$(mktemp) || return 0
   awk '
-    /^\[visionos\]/ { in_v=1; print; next }
-    /^\[/ { in_v=0 }
+    /^\[visionos\]/ { in_v=1; seen=1; done=0; print; next }
+    /^\[/ {
+      if (in_v && !done) print "SigLevel = Optional"
+      in_v=0
+    }
     in_v && /^SigLevel[ \t]*=/ {
-      print "SigLevel = Required TrustedOnly"; done=1; next
+      print "SigLevel = Optional"; done=1; next
     }
     { print }
-    END { }
+    END {
+      if (in_v && !done) print "SigLevel = Optional"
+      if (!seen) {
+        print ""
+        print "[visionos]"
+        print "SigLevel = Optional"
+        print "Server = https://gutsofpratik.github.io/Vision-OS/$arch"
+      }
+    }
   ' "$conf" > "$tmp" && cat "$tmp" > "$conf"
   rm -f "$tmp"
 }
