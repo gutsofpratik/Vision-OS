@@ -629,6 +629,39 @@ Window {
         if (a === "app:about") return "info"
         if (a === "app:close") return "x"
         if (a === "app-settings") return "gear"
+        // Files/Finder verbs (Go + View + File): explicit, so
+        // no row falls through to a blank placeholder slot
+        // (batch2 Go "..." dots; "as Icons/List/Columns/
+        // Gallery", Select All, Get Info, Duplicate were
+        // still unmapped and rendered an empty glyph box).
+        var byAppAction = {
+            "app:go-back": "chevron-left",
+            "app:go-forward": "chevron-right",
+            "app:go-home": "home", "app:go-desktop": "display",
+            "app:go-documents": "file",
+            "app:go-downloads": "download",
+            "app:go-applications": "grid",
+            "app:go-computer": "display",
+            "app:go-to-folder": "folder-open",
+            "app:go-trash": "trash",
+            "app:view-icons": "grid", "app:view-list": "list",
+            "app:view-columns": "columns",
+            "app:view-gallery": "gallery",
+            "app:hidden": "eye-off", "app:inspector": "sidebar",
+            "app:dual-pane": "columns",
+            "app:new-folder": "folder", "app:new-tab": "file-plus",
+            "app:new-window": "app-window", "app:open": "folder-open",
+            "app:info": "info", "app:duplicate": "duplicates",
+            "app:trash": "trash", "app:cut": "edit",
+            "app:copy": "copy", "app:paste": "paste",
+            "app:select-all": "check", "app:undo": "undo",
+            "app:redo": "redo", "app:find": "search",
+            "app:split-right": "split-right",
+            "app:split-below": "split-below",
+            "app:minimise": "minus", "app:zoom": "expand",
+            "app:fullscreen": "expand", "app:hide": "eye-off",
+            "app:search": "search" }
+        if (byAppAction[a]) return byAppAction[a]
         var words = [["about", "info"], ["settings", "gear"],
             ["store", "store"], ["recent", "recents"],
             ["quit", "x"], ["close", "x"], ["lock", "lock"],
@@ -663,7 +696,11 @@ Window {
             ["home", "home"], ["desktop", "display"],
             ["document", "file"], ["download", "download"],
             ["application", "grid"], ["computer", "display"],
-            ["go to", "folder-open"]]
+            ["as icons", "grid"], ["as list", "list"],
+            ["as columns", "columns"], ["as gallery", "gallery"],
+            ["hidden", "eye-off"], ["inspector", "sidebar"],
+            ["select all", "check"], ["get info", "info"],
+            ["duplicate", "duplicates"]]
         for (var i = 0; i < words.length; ++i)
             if (l.indexOf(words[i][0]) >= 0) return words[i][1]
         return ""
@@ -676,7 +713,7 @@ Window {
             if (win.displayModeItems.length === 0)
                 items = items.concat([
                     { label: "No display modes available",
-                      enabled: false, detail: "kscreen" }])
+                      enabled: false, detail: "" }])
             items = items.concat(win.displayModeItems.map(m => ({
                 label: m.label, checked: m.current,
                 action: "display-mode:" + m.output + ":" + m.id })))
@@ -738,25 +775,21 @@ Window {
             return [
             { label: "About " + FocusedApp.appName, action: "app:about",
               enabled: FocusedApp.isGlass || desktopFiles,
-              detail: (FocusedApp.isGlass || desktopFiles)
-                      ? "" : "In the app" },
+              detail: "" },
             { sep: true },
             { label: FocusedApp.appName + " Settings…",
               action: "app-settings",
               enabled: FocusedApp.isGlass || desktopFiles,
-              detail: (FocusedApp.isGlass || desktopFiles)
-                      ? "" : "In the app" },
+              detail: "" },
             { sep: true },
             { label: "Hide " + FocusedApp.appName, action: "app:hide",
               enabled: FocusedApp.isGlass,
-              detail: FocusedApp.isGlass ? ""
-                      : desktopFiles ? "No window" : "In the app" },
+              detail: "" },
             { label: "Quit " + FocusedApp.appName, action: "app:close",
               // Foreign close is real too (one-shot KWin script);
               // only the desktop has no window to quit.
               enabled: FocusedApp.isGlass || FocusedApp.isForeign,
-              detail: (FocusedApp.isGlass || FocusedApp.isForeign)
-                      ? "" : "No window" } ]
+              detail: "" } ]
         }
         // App-published menu: id is "menu:<title>", so a menu
         // titled exactly like the app (or "Vision"/"Help") is
@@ -775,9 +808,9 @@ Window {
             { sep: true },
             { label: "Reload App List", action: "reload-apps" } ]
         if (name === "Edit") return [
-            { label: "Cut", enabled: false, detail: "In the app" },
-            { label: "Copy", enabled: false, detail: "In the app" },
-            { label: "Paste", enabled: false, detail: "In the app" },
+            { label: "Cut", enabled: false },
+            { label: "Copy", enabled: false },
+            { label: "Paste", enabled: false },
             { sep: true },
             { label: "Search…", action: "search" } ]
         if (name === "View") return [
@@ -797,18 +830,15 @@ Window {
               checked: Theme.light } ]
         if (name === "Window") return [
             { label: "Minimise", enabled: false,
-              detail: "Traffic lights" },
-            { label: "Zoom", enabled: false, detail: "Traffic lights" },
+              detail: "" },
+            { label: "Zoom", enabled: false, detail: "" },
             { label: "Full Screen", enabled: false,
-              detail: "Traffic lights" },
+              detail: "" },
             { sep: true },
             { label: "Close Shell Panels", action: "close-panels" } ]
         if (name === "Help") return [
             { label: "About Vision", action: "about" },
-            { label: "Search Actions…", action: "search" },
-            { sep: true },
-            { label: "Report a Problem", enabled: false,
-              detail: "Not available yet" } ]
+            { label: "Search Actions…", action: "search" } ]
         return []
     }
     // app:* actions belong to the focused app (menu compat layer):

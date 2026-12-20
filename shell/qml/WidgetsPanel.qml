@@ -618,7 +618,7 @@ Window {
                                     ? (System.battery >= 0
                                        ? System.battery
                                          + " percent"
-                                       : "Mains power, plugged in")
+                                       : "No battery")
                                     : card.modelData.id === "weather"
                                       && !!win.weather.available
                                     ? ("High " + win.weatherHiText
@@ -743,11 +743,13 @@ Window {
                                                : "Open Weather to add a place."
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.callout }
-                                    // Battery: only real readings.
+                                    // Battery: only real readings; battery < 0 means no
+                                    // Battery supply was found/readable, never a
+                                    // fabricated "Mains power / plugged in" claim.
                                     Text { visible: card.modelData.id === "battery"
                                            Accessible.ignored: true
                                            text: System.battery >= 0
-                                                 ? System.battery + "%" : "Mains power"
+                                                 ? System.battery + "%" : "No battery"
                                            color: Theme.text; font.family: Theme.font
                                            font.bold: true
                                            font.pixelSize: card.modelData.large ? 40 : 30 }
@@ -772,7 +774,7 @@ Window {
                                                    && System.battery < 0
                                            Accessible.ignored: true
                                            width: parent.width; wrapMode: Text.Wrap
-                                           text: "Plugged in."
+                                           text: "No battery found."
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.callout }
                                 }

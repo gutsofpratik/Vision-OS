@@ -351,7 +351,6 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
     // Foreign window verbs are real (one-shot KWin script on the
     // active window, see invokeAction); desktop has no window.
     const bool windowReal = !desktop;
-    const QString inApp = QStringLiteral("In the app");
     QVariantList file, edit, view, go, window, help;
     if (!glass && !desktop) {
         // Foreign app exporting no menus (dbusmenu apps never
@@ -483,8 +482,10 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
                   item("Close Window", "app:close", windowReal,
                        QString()),
                   sep(), item("Close Shell Panels", "close-panels")};
+    // No explanatory detail text in the shortcut column
+    // (mac grammar; batch2 Go "Nowhere to go back to" class).
     help = {item("About " + name, "app:about", glass || desktop,
-                 (glass || desktop) ? QString() : inApp),
+                 QString()),
             item("Search Actions…", "search")};
     QVariantList menus;
     if (!file.isEmpty()) menus << menu("File", file);

@@ -16,10 +16,13 @@ Window {
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 372; height: 760 // one right column
     property var groups: []
-    // Merged widgets (mac NC grammar): real Clock/Calendar/
-    // Weather/Battery mini-cards live in this column; Edit
-    // Widgets opens the full editor surface. Weather reads the
-    // same System.weatherWidget() snapshot WidgetsPanel uses.
+    // Merged widgets (mac NC grammar): real Clock/Calendar
+    // mini-cards live in this column, plus Weather only when
+    // a real forecast exists (no "— / Weather" placeholder
+    // card, no fake Mail/Calendar/Battery widgets — batch2/4
+    // NC finding); Edit Widgets opens the full editor surface.
+    // Weather reads the same System.weatherWidget() snapshot
+    // WidgetsPanel uses.
     property var weather: ({})
     function refreshWeather() { win.weather = System.weatherWidget() }
     function weatherTemp(c) {
@@ -221,22 +224,27 @@ Window {
                         ShellState.notificationsOpen = false
                         ShellState.widgetsOpen = true } }
             }
-            Row { width: parent.width; spacing: 8
+            Row { id: ncWeatherRow
+                width: parent.width; spacing: 8
+                visible: !!win.weather.available
+                height: visible ? 64 : 0
                 NcWidgetCard { width: parent.width
                     height: 64; interactive: true
-                    valueText: win.weather.available
-                        ? win.weatherTemp(win.weather.temp)
-                        : "\u2014"
-                    labelText: win.weather.available
-                        ? win.weather.name : "Weather"
-                    accessibleName: win.weather.available
-                        ? "Weather, " + win.weather.name + ", "
-                          + win.weatherTemp(win.weather.temp)
-                          + ". Open Weather"
-                        : "Weather. Open Weather to add a place"
+                    valueText: win.weatherTemp(win.weather.temp)
+                    labelText: win.weather.name || ""
+                    accessibleName:
+                        "Weather, " + win.weather.name + ", "
+                        + win.weatherTemp(win.weather.temp)
+                        + ". Open Weather"
                     onActivated: Apps.launchExec("glass-weather") }
             }
-            Item { width: parent.width; height: parent.height - 262
+            Item { width: parent.width
+                // 262 = header + clock/calendar row + weather
+                // row + footer + spacings; without a real
+                // forecast the weather row collapses, so the
+                // list reclaims its 64 + 8 spacing.
+                height: parent.height - 262
+                        + (ncWeatherRow.visible ? 0 : 72)
                 Flickable { id: flick; anchors.fill: parent; clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     contentHeight: groupCol.implicitHeight
