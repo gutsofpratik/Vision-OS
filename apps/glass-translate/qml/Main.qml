@@ -1680,11 +1680,6 @@ GlassWindow {
             // Floating sidebar inset on every side like the
             // other apps (was flush to the left window edge,
             // shadow clipped, corners squared by the frame).
-            Rectangle { anchors.fill: parent; anchors.margins: 6
-                        anchors.topMargin: 12; anchors.bottomMargin: 2
-                        radius: Theme.radiusCard + 2
-                        color: Theme.shadowSoft
-                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                 Column { anchors.fill: parent; anchors.margins: 12; spacing: 8
                     Row { id: sideHead; width: parent.width; spacing: 8

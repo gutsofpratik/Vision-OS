@@ -2236,7 +2236,7 @@ GlassWindow {
             anchors.right: parent.right
             width: (win.viewMode === "day" || win.inspectorOpen) ? 320 : 0
             visible: width > 4; clip: true; radius: 0
-            color: Theme.sidebarGlass; border.width: 0
+            color: Theme.grouped; border.width: 0 // right inspector is content, only LEFT sidebar transparent
             Behavior on width { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
             // Day, nothing selected (video grammar): mini-month +

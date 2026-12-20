@@ -181,6 +181,10 @@ GlassWindow {
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
             easing.type: Easing.OutCubic } }
+        Rectangle { // toolbar button soft shadow (video pills)
+            anchors.horizontalCenter: parent.horizontalCenter; y: 4
+            width: 32; height: 32; radius: 16
+            color: Theme.toolbarShadow; opacity: 0.6 }
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter; y: 2
             width: 32; height: 32; radius: 16
