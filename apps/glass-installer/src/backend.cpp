@@ -57,17 +57,25 @@ ProtectedDisks protectedDisks() {
             && QFileInfo(canon).fileName() == name)
             partitionParent.insert(name, parent);
     }
-    auto protect = [&](const QString& source) {
+    auto protect = [&](const QString& source, bool failClosed = true) {
         // /dev/mapper/vg-root, /dev/disk/by-uuid/*, /dev/root all
         // canonicalise to the real device (/dev/dm-0, /dev/sda2).
         const QString canon = QFileInfo(source).canonicalFilePath();
         if (canon.isEmpty()) {
-            out.unresolved = true;
+            if (failClosed) out.unresolved = true;
             return;
         }
         const auto backing = installer_safety::backingDisks(
             QFileInfo(canon).fileName(), slaves, partitionParent);
-        if (!backing.resolved) out.unresolved = true;
+        // Archiso mounts (/run/archiso/*) never fail closed: the
+        // squashfs loop device and the ISO medium itself are not
+        // erasable targets, and one unaccountable archiso mount
+        // must not refuse EVERY disk (Pratik VMware Dec 20: the
+        // 40 GB target and the ISO both read "Protected: Live /
+        // system disk", Continue dead). Resolved archiso backing
+        // disks are still protected below; only /, /boot, /efi
+        // and real swap fail closed.
+        if (!backing.resolved && failClosed) out.unresolved = true;
         for (const QString& d : backing.disks)
             out.disks.insert(QStringLiteral("/dev/") + d);
     };
@@ -81,8 +89,10 @@ ProtectedDisks protectedDisks() {
         if (f.size() < 2 || !f[0].startsWith("/dev/")) continue;
         const QString mp = QString::fromUtf8(f[1]);
         if (mp == "/" || mp == "/boot" || mp == "/boot/efi"
-            || mp == "/efi" || mp.startsWith("/run/archiso"))
+            || mp == "/efi")
             protect(QString::fromUtf8(f[0]));
+        else if (mp.startsWith("/run/archiso"))
+            protect(QString::fromUtf8(f[0]), false);
     }
     // Active swap areas: erasing the disk under live swap is the
     // same accident. (Swap files are not /dev and sit on an
@@ -349,6 +359,26 @@ bool InstallerBackend::diskMntMounted(const QString& diskPath) const {
 }
 
 void InstallerBackend::prependMntUnmount() {
+    // Stale mounts from a previous attempt: the /mnt target
+    // tree and desktop-automounted VISION_EFI/VISION_ROOT under
+    // /run/media/<user>/. Both go before any destructive step.
+    QStringList stale;
+    QFile mounts(QStringLiteral("/proc/mounts"));
+    if (mounts.open(QIODevice::ReadOnly)) {
+        for (const QByteArray& line : mounts.readAll().split('\n')) {
+            const QList<QByteArray> f = line.split(' ');
+            if (f.size() < 2) continue;
+            const QString mp = QString::fromUtf8(f[1]);
+            if (installer_safety::isStaleVisionMount(mp))
+                stale << mp;
+        }
+    }
+    for (const QString& mp : stale) {
+        Step st;
+        st.label = tr("Unmounting previous attempt");
+        st.argv = {"umount", "-R", mp};
+        m_steps.prepend(st);
+    }
     if (!mntTreeMounted()) return;
     Step st;
     st.label = tr("Unmounting previous attempt");
@@ -916,7 +946,7 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
     m_steps = s;
     // Only this disk's own /mnt tree: a partition op elsewhere
     // must not unmount an unrelated /mnt.
-    if (diskMntMounted(diskPath)) prependMntUnmount();
+    prependMntUnmount(); // stale /mnt + VISION automounts first
     m_stepIndex = 0; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();

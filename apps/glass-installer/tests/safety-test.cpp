@@ -149,6 +149,13 @@ int main(int argc, char** argv) {
     CHECK(mountBlocksInstall("/mnt2")); // not the target tree
     CHECK(isMntMount("/mnt") && isMntMount("/mnt/boot"));
     CHECK(!isMntMount("/mnt2") && !isMntMount("/"));
+    // Stale VISION automounts from a failed attempt never block
+    // the target disk on retry; other automounts still do.
+    CHECK(!mountBlocksInstall("/run/media/glass/VISION_ROOT"));
+    CHECK(!mountBlocksInstall("/run/media/glass/VISION_EFI"));
+    CHECK(mountBlocksInstall("/run/media/glass/VISION_BACKUP"));
+    CHECK(isStaleVisionMount("/run/media/glass/VISION_ROOT"));
+    CHECK(!isStaleVisionMount("/run/media/glass/USB"));
 
     // sgdisk size formatting
     CHECK(sizeGiBArg(1) == "1");

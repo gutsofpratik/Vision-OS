@@ -190,8 +190,24 @@ inline BackingDisks backingDisks(
 // still blocks via the outside mount.
 inline bool mountBlocksInstall(const QString& mountpoint) {
     if (mountpoint.isEmpty()) return false;
-    return mountpoint != QStringLiteral("/mnt")
-        && !mountpoint.startsWith(QStringLiteral("/mnt/"));
+    if (mountpoint == QStringLiteral("/mnt")
+        || mountpoint.startsWith(QStringLiteral("/mnt/")))
+        return false;
+    // A previous attempt's VISION_EFI/VISION_ROOT partitions
+    // automounted by the desktop under /run/media/<user>/ are
+    // stale target mounts, not user data: the installer
+    // unmounts them before any destructive step, so they must
+    // not make the target disk unselectable on retry.
+    static const QRegularExpression staleVision(
+        R"(^/run/media/[^/]+/VISION_(EFI|ROOT)(/.*)?$)");
+    if (staleVision.match(mountpoint).hasMatch()) return false;
+    return true;
+}
+
+inline bool isStaleVisionMount(const QString& mountpoint) {
+    static const QRegularExpression staleVision(
+        R"(^/run/media/[^/]+/VISION_(EFI|ROOT)(/.*)?$)");
+    return staleVision.match(mountpoint).hasMatch();
 }
 
 inline bool isMntMount(const QString& mountpoint) {
