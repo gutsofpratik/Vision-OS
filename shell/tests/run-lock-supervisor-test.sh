@@ -400,7 +400,7 @@ while :; do
 done
 EOF
 chmod +x "$work/bin/fake-shell"
-GLASS_SHELL_BACKOFF_MAX=1 GLASS_SHELL_BREAKER_SECS=2 \
+GLASS_SHELL_BACKOFF_MAX=1 GLASS_SHELL_BREAKER_SECS=02 \
     bash "$sup" 2>"$work/err-loop-retry" &
 sup_pid=$!
 i=0
@@ -410,6 +410,8 @@ done
 sleep 1
 check "breaker retry: shell relaunched after pause" \
     test "$(cat "$work/run/count")" -eq 9
+check "breaker retry: leading-zero secs normalized in message" \
+    grep -q "paused for 2 seconds" "$work/err-loop-retry"
 check "breaker retry: cover marker lifted for retry" \
     test ! -f "$work/run/glass-crash-loop"
 check "breaker retry: supervisor alive" kill -0 "$sup_pid"

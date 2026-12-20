@@ -322,8 +322,17 @@ inline bool coverNeeded(const Marker& m, const QString& session,
     if (coverNeeded(m, session, shellPid, shellAlive))
         return true;
     if (!markerApplies(m, session)) return false;
-    for (const QString& name : currentOutputs)
-        if (!m.outputs.contains(name)) return true;
+    // Security batch32 P2: proof is keyed by output NAME, so
+    // an empty or duplicated current name cannot prove that
+    // every physical output presented (one presented "DP-1"
+    // would vouch for a second, unpresented "DP-1"). Fail
+    // closed; connector names are unique on real KWin.
+    for (int i = 0; i < currentOutputs.size(); ++i) {
+        const QString& name = currentOutputs.at(i);
+        if (name.isEmpty() || !m.outputs.contains(name)
+            || currentOutputs.indexOf(name) != i)
+            return true;
+    }
     return false;
 }
 
@@ -341,8 +350,14 @@ inline bool coverNeeded(const Marker& m, const QString& session,
 inline bool lockReadyProven(const QStringList& allOutputs,
                            const QStringList& presentedOutputs) {
     if (allOutputs.isEmpty()) return false;
-    for (const QString& name : allOutputs)
-        if (!presentedOutputs.contains(name)) return false;
+    for (int i = 0; i < allOutputs.size(); ++i) {
+        const QString& name = allOutputs.at(i);
+        // Empty/duplicate names cannot carry per-output
+        // proof (batch32 P2, mirrors coverNeeded above).
+        if (name.isEmpty() || allOutputs.indexOf(name) != i
+            || !presentedOutputs.contains(name))
+            return false;
+    }
     return true;
 }
 

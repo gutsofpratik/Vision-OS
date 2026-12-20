@@ -543,5 +543,17 @@ check("D9 scriptlet glob off + username validation",
       and "has input as PRIMARY" in shell_install)
 
 
+# --- D10 batch32: clamp normalization + name proof + evdev EOF ---
+sysctl = read("shell/src/systemcontroller.cpp")
+check("D10 clamp_secs strips leading zeros (octal trap)",
+      'case "$v" in 0*) v="${v#0}"' in supervisor
+      and '"${#v}" -gt 6' in supervisor)
+check("D10 duplicate/empty output names fail closed",
+      "currentOutputs.indexOf(name) != i" in lockstate
+      and "allOutputs.indexOf(name) != i" in lockstate)
+check("D10 evdev EOF treated as dead device",
+      sysctl.count("n==0 || (n<0") == 2)
+
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -15,7 +15,8 @@ case "$1:$2" in
   group:primuser) echo "primuser:x:1002:" ;;
   group:failuser) echo "failuser:x:1005:" ;;
   group:aliasuser) echo "aliasuser:x:994:" ;;
-  passwd:) printf '%s\n' "pratik:x:1000:1000::/home/pratik:/bin/bash" "primuser:x:1002:994::/home/primuser:/bin/bash" "primonly:x:1003:994::/home/primonly:/bin/bash" "failuser:x:1005:994::/home/failuser:/bin/bash" "aliasuser:x:1006:994::/home/aliasuser:/bin/bash" "root:x:0:994::/root:/bin/bash" ;;
+  group:privuser) echo "privuser:x:0:" ;;
+  passwd:) printf '%s\n' "pratik:x:1000:1000::/home/pratik:/bin/bash" "primuser:x:1002:994::/home/primuser:/bin/bash" "primonly:x:1003:994::/home/primonly:/bin/bash" "failuser:x:1005:994::/home/failuser:/bin/bash" "aliasuser:x:1006:994::/home/aliasuser:/bin/bash" "privuser:x:1007:994::/home/privuser:/bin/bash" "root:x:0:994::/root:/bin/bash" ;;
   passwd:primuser) echo "primuser:x:1002:994::/home/primuser:/bin/bash" ;;
   passwd:pratik) echo "pratik:x:1000:1000::/home/pratik:/bin/bash" ;;
   passwd:glass) echo "glass:x:1001:1001::/home/glass:/bin/bash" ;;
@@ -77,6 +78,8 @@ check "usermod failure warns honestly" \
   'grep -q "failuser has input as PRIMARY" "$work/err"'
 check "same-gid alias group refused" \
   'grep -q "aliasuser has input as PRIMARY" "$work/err" && ! grep -q "usermod.*aliasuser" "$work/calls"'
+check "privileged-gid same-name group refused" \
+  'grep -q "privuser has input as PRIMARY" "$work/err" && ! grep -q "usermod.*privuser" "$work/calls"'
 check "system primary untouched" \
   '! grep -q "root has input" "$work/err"'
 # No members: clean no-op.

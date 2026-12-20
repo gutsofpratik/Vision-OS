@@ -1175,6 +1175,24 @@ int main(int argc, char** argv) {
                            QStringLiteral("sess-1"), 4242, true,
                            {"eDP-1"}),
                "legacy ready without outputs fails closed");
+        // Batch32 P2: empty/duplicate output names cannot
+        // carry per-output proof -- one presented name must
+        // not vouch for a second physical output.
+        expect(!lockReadyProven({"DP-1", "DP-1"}, {"DP-1"}),
+               "lock ready: duplicate output name is not proof");
+        expect(!lockReadyProven({""}, {""}),
+               "lock ready: empty output name is not proof");
+        expect(writeMarker(true, 4242,
+                           QStringLiteral("sess-1"), {"DP-1"}),
+               "ready marker DP-1 writes (batch32)");
+        expect(coverNeeded(readMarker(),
+                           QStringLiteral("sess-1"), 4242, true,
+                           {"DP-1", "DP-1"}),
+               "guard covers duplicate-named second output");
+        expect(coverNeeded(readMarker(),
+                           QStringLiteral("sess-1"), 4242, true,
+                           {""}),
+               "guard covers empty-named output");
         expect(clearMarker(), "marker cleared after guard cases");
         // Logout session-id resolution (Dec 20 2026 bug):
         // "self"/"auto" are not terminate-session ids and

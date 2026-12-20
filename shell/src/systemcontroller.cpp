@@ -2371,7 +2371,12 @@ void SystemController::drainIdleEvdev(){
                ||ev.type==EV_ABS)
                 activity=true;
         }
-        if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK)
+        // EOF (n==0) is a dead device too (batch32 P2): left
+        // open, its path stays in m_idlePaths so a replugged
+        // device reusing the same eventN is never rescanned
+        // (typing invisible to idle clock) and the notifier
+        // refires on EOF forever.
+        if(n==0 || (n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK))
             dead=true;
         if(dead){
             if(i<m_idleNotifiers.size()){
@@ -3146,7 +3151,7 @@ void SystemController::drainModifierKeys(){
                     || ev.code==KEY_RIGHTCTRL)
                 noteModifierKey(QStringLiteral("control"),atMs);
         }
-        if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK) dead=true;
+        if(n==0 || (n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK)) dead=true; // EOF=dead, batch32
         if(dead){
             if(i<m_keyNotifiers.size()){
                 m_keyNotifiers[i]->setEnabled(false);

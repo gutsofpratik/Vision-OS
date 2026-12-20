@@ -101,7 +101,11 @@ _drop_input_group() {
       upg_name=$(printf '%s' "$upg_line" | cut -d: -f1)
       upg_gid=$(printf '%s' "$upg_line" | cut -d: -f3)
       case "$upg_gid" in ''|*[!0-9]*) upg_gid="" ;; esac
+      # gid >= 1000 too (security batch32): a same-named
+      # group entry carrying a privileged duplicate gid
+      # (e.g. 0) must never become the account's primary.
       if [ "$upg_name" = "$puser" ] && [ -n "$upg_gid" ] \
+          && [ "$upg_gid" -ge 1000 ] \
           && [ "$upg_gid" != "$input_gid" ] \
           && usermod -g "$puser" -- "$puser" >/dev/null 2>&1; then
         echo "glass-shell: restored $puser primary group to $puser (was input; seat ACL covers evdev)"
