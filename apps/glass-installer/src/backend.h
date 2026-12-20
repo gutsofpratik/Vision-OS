@@ -8,14 +8,11 @@
 
 // Vision Installer engine. Custom (NOT Calamares/archinstall).
 // Safety contract:
-//  - Dry-run/preview is dev/QA only, one backend-parsed switch
-//    (VISION_INSTALLER_DRY_RUN, safety.h): env on means this
-//    process writes nothing — real runs are refused; env off
-//    means simulation is refused. QML only reads dryRunAllowed.
-//    The shipped root installer never sees the variable
-//    (pkexec scrubs env; glass-installer-root refuses it).
+//  - No dry-run/preview and no typed confirmation (Pratik,
+//    Dec 20): the Summary "Erase and Install" button is the
+//    confirmation. Safety is root + protected-disk checks.
 //  - A real install requires: root, an explicitly selected whole disk,
-//    the typed confirmation token, and a fresh re-check that the disk
+//    and a fresh re-check that the disk
 //    is not the live/system disk (resolved through LUKS/LVM mapper
 //    layers to the physical disk), has no mounted partition or
 //    active swap outside the installer's own /mnt tree, is not
@@ -30,9 +27,6 @@ class InstallerBackend : public QObject {
     QML_SINGLETON
     Q_PROPERTY(QVariantList disks READ disks NOTIFY disksChanged)
     Q_PROPERTY(bool isRoot READ isRoot CONSTANT)
-    // Dry-run simulation is dev/QA only (single env opt-in,
-    // backend-enforced); the shipped installer never exposes it.
-    Q_PROPERTY(bool dryRunAllowed READ dryRunAllowed CONSTANT)
     Q_PROPERTY(bool running READ running NOTIFY stateChanged)
     Q_PROPERTY(bool finished READ finished NOTIFY stateChanged)
     Q_PROPERTY(bool failed READ failed NOTIFY stateChanged)
@@ -56,7 +50,6 @@ public:
     explicit InstallerBackend(QObject* parent = nullptr);
     QVariantList disks() const { return m_disks; }
     bool isRoot() const;
-    bool dryRunAllowed() const;
     bool running() const { return m_running; }
     bool finished() const { return m_finished; }
     bool failed() const { return m_failed; }
@@ -76,28 +69,24 @@ public:
     int totalSteps() const { return m_steps.size(); }
     QStringList stepLabels() const;
     Q_INVOKABLE void refreshDisks();
-    // Human-readable plan for the summary screen (also the dry-run log).
+    // Human-readable plan for the summary screen.
     Q_INVOKABLE QStringList planFor(const QString& diskPath,
                                     const QString& username) const;
     Q_INVOKABLE bool validUsername(const QString& u) const;
-    // dryRun must match the backend preview state (dryRunGate);
-    // a real run needs root + confirmToken "ERASE".
+    // A real run needs root + protected-disk re-check.
     Q_INVOKABLE bool startInstall(const QString& diskPath,
                                   const QString& fullName,
                                   const QString& username,
                                   const QString& password,
                                   const QString& timezone,
-                                  const QString& language,
-                                  bool dryRun,
-                                  const QString& confirmToken);
+                                  const QString& language);
     // Disk Utility operations. op: erase|add|delete|resize|merge.
-    // Guarded exactly like install: preview gate first; real needs root +
-    // typed ERASE + fresh protected-disk re-check. Merge deletes the
+    // Guarded exactly like install: root + fresh protected-disk
+    // re-check. Merge deletes the
     // selected partition and grows the previous one into its space.
     Q_INVOKABLE bool diskOp(const QString& op, const QString& diskPath,
                             const QString& partPath, double sizeGiB,
-                            const QString& name, bool dryRun,
-                            const QString& confirmToken);
+                            const QString& name);
     Q_INVOKABLE bool startInstall2(const QString& diskPath,
                                   const QString& fullName,
                                   const QString& username,
@@ -106,9 +95,7 @@ public:
                                   const QString& avatarColor,
                                   const QString& timezone,
                                   const QString& language,
-                                  const QString& keyboard,
-                                  bool dryRun,
-                                  const QString& confirmToken);
+                                  const QString& keyboard);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void restartNow();
 signals:
@@ -124,10 +111,6 @@ private:
                            const QString& hint = {},
                            const QString& avatarColor = {},
                            const QString& keyboard = {}) const;
-    // True when the dry-run gate (safety.h) refuses this run;
-    // finish() has already reported why. Checked first in every
-    // destructive entry point.
-    bool dryRunRefused(bool dryRun);
     QString diskRefusal(const QString& diskPath) const; // "" = allowed
     QString accountError(const QString& fullName,
                          const QString& username,
@@ -143,7 +126,6 @@ private:
     QVariantList m_disks;
     QList<Step> m_steps;
     int m_stepIndex = 0;
-    bool m_dryRun = true;
     // This run mounted the target tree under /mnt (real install
     // only): finish() must unmount it on cancel/failure.
     bool m_targetMounted = false;

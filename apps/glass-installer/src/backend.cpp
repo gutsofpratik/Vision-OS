@@ -129,30 +129,6 @@ QStringList InstallerBackend::languages() const {
     return out;
 }
 
-bool InstallerBackend::dryRunAllowed() const {
-    // Single source of truth for preview state; QML reads this
-    // and every destructive entry point enforces it below.
-    // Parsed by value: "=0" does not enable preview.
-    return installer_safety::dryRunEnvEnabled(
-        qEnvironmentVariable("VISION_INSTALLER_DRY_RUN"));
-}
-
-bool InstallerBackend::dryRunRefused(bool dryRun) {
-    switch (installer_safety::dryRunGate(dryRunAllowed(), dryRun)) {
-    case installer_safety::DryRunGate::Allow:
-        return false;
-    case installer_safety::DryRunGate::RefuseDestructive:
-        finish(false, tr("Preview only — nothing will be written. "
-                         "Relaunch without VISION_INSTALLER_DRY_RUN "
-                         "to install for real."));
-        return true;
-    case installer_safety::DryRunGate::RefuseSimulation:
-        finish(false, tr("Preview is not available in this "
-                         "installer session."));
-        return true;
-    }
-    return true; // unreachable; fail closed
-}
 QVariantList InstallerBackend::locales() const {
     // Computed once: matchingLocales over every CLDR pair is
     // expensive and QML reads this list on every keystroke.
@@ -469,14 +445,23 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         {"mount", "-o", "subvol=@var_cache," + opts, root,
          "/mnt/var/cache"});
     add(tr("Preparing the disk"), {"mount", esp, "/mnt/boot"});
-    // pacstrap from the live pacman config (includes [visionos]);
+    // Refresh sync databases first: the live image's databases
+    // age against rolling Arch mirrors, and pacstrap with stale
+    // databases fails on 404s mid-install (Pratik, Dec 20).
+    add(tr("Installing Vision OS (this takes a while)"),
+        {"pacman", "-Sy", "--noconfirm"}, {}, 4);
+    // pacstrap from the live pacman config (includes [visionos]).
+    // NO -K: copying the host keyring carries BOTH the Arch keys
+    // and the trusted Vision signing key into the target, so
+    // signed [visionos] packages verify during pacstrap itself.
+    // -K (empty target keyring) made signature checks fail.
     // offline fallback is a labelled failure, never a silent
     // half-install. firewalld + the Settings service packages are
     // named explicitly, not left to transitive glass-apps deps,
     // because the enable list below must never reference a unit
     // that is not installed.
     add(tr("Installing Vision OS (this takes a while)"),
-        {"pacstrap", "-K", "/mnt", "base", "linux", "linux-firmware",
+        {"pacstrap", "/mnt", "base", "linux", "linux-firmware",
          "systemd-boot", "btrfs-progs", "dosfstools", "networkmanager",
          "sddm", "sudo", "polkit", "pacman-contrib", "fakeroot",
          "snapper", "snap-pac", "reflector", "archlinux-keyring",
@@ -665,28 +650,21 @@ bool InstallerBackend::startInstall(const QString& diskPath,
                                     const QString& username,
                                     const QString& password,
                                     const QString& timezone,
-                                    const QString& language,
-                                    bool dryRun,
-                                    const QString& confirmToken) {
+                                    const QString& language) {
     if (m_running) return false;
-    if (dryRunRefused(dryRun)) return false;
     refreshDisks(); // fresh safety state, never trust a stale list
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
     const QString acctErr = accountError(fullName, username, password);
     if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
-    if (!dryRun) {
-        if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
-        if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
-    }
+    if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
     m_steps = buildSteps(diskPath, fullName, username, password, timezone, language);
     prependMntUnmount(); // stale /mnt tree goes before wipefs
-    m_stepIndex = 0; m_dryRun = dryRun; m_targetMounted = false;
+    m_stepIndex = 0; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
-    appendLog(dryRun ? tr("Preview only — nothing will be written.")
-                     : tr("Installing Vision…"));
+    appendLog(tr("Installing Vision…"));
     emit stateChanged();
     runNextStep();
     return true;
@@ -698,10 +676,9 @@ void InstallerBackend::appendLog(const QString& line) {
 }
 
 void InstallerBackend::runNextStep() {
-    if (!m_running) return; // cancelled; a dry-run timer may lag
+    if (!m_running) return; // cancelled
     if (m_stepIndex >= m_steps.size()) {
-        finish(true, m_dryRun ? tr("Preview complete — nothing was written.")
-                              : tr("Vision is installed."));
+        finish(true, tr("Vision is installed."));
         return;
     }
     const Step step = m_steps[m_stepIndex];
@@ -718,18 +695,6 @@ void InstallerBackend::runNextStep() {
                      ? QString() : " > " + step.stdoutPath));
     // password/stdin contents never in argv or log
     emit stateChanged();
-    if (m_dryRun) {
-        QTimer::singleShot(int(180 + step.weight * 55), this,
-                           [this] { ++m_stepIndex; runNextStep(); });
-        return;
-    }
-    // Defence in depth: the entry-point gate already refused a
-    // real run in a preview session; never spawn a destructive
-    // step if the env state somehow disagrees with this run.
-    if (dryRunAllowed()) {
-        finish(false, tr("Preview only — nothing will be written."));
-        return;
-    }
     // From the first real mount into /mnt, cancel/failure owes an
     // unmount (finish()): a retry must never wipefs a disk whose
     // filesystems are still mounted under /mnt.
@@ -804,19 +769,14 @@ bool InstallerBackend::startInstall2(
     const QString& diskPath, const QString& fullName,
     const QString& username, const QString& password, const QString& hint,
     const QString& avatarColor, const QString& timezone,
-    const QString& language, const QString& keyboard, bool dryRun,
-    const QString& confirmToken) {
+    const QString& language, const QString& keyboard) {
     if (m_running) return false;
-    if (dryRunRefused(dryRun)) return false;
     refreshDisks();
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
     const QString acctErr = accountError(fullName, username, password);
     if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
-    if (!dryRun) {
-        if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
-        if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
-    }
+    if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
     if (!installer_safety::validHint(hint)) {
         finish(false, tr("Password hint must be one line, at most 256 characters."));
         return false;
@@ -824,12 +784,11 @@ bool InstallerBackend::startInstall2(
     m_steps = buildSteps(diskPath, fullName, username, password, timezone,
                          language, hint, avatarColor, keyboard);
     prependMntUnmount(); // stale /mnt tree goes before wipefs
-    m_stepIndex = 0; m_dryRun = dryRun; m_targetMounted = false;
+    m_stepIndex = 0; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
-    appendLog(dryRun ? tr("Preview only — nothing will be written.")
-                     : tr("Installing Vision…"));
+    appendLog(tr("Installing Vision…"));
     emit stateChanged();
     runNextStep();
     return true;
@@ -837,17 +796,12 @@ bool InstallerBackend::startInstall2(
 
 bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
                               const QString& partPath, double sizeGiB,
-                              const QString& name, bool dryRun,
-                              const QString& confirmToken) {
+                              const QString& name) {
     if (m_running) return false;
-    if (dryRunRefused(dryRun)) return false;
     refreshDisks();
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
-    if (!dryRun) {
-        if (!isRoot()) { finish(false, tr("Disk changes need administrator permission. Restart from the install media and try again.")); return false; }
-        if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
-    }
+    if (!isRoot()) { finish(false, tr("Disk changes need administrator permission. Restart from the install media and try again.")); return false; }
     // Partition-targeting ops require a partition of EXACTLY this
     // disk (safety.h): a prefix check would accept /dev/sdab1 for
     // /dev/sda, i.e. another disk's partition.
@@ -859,9 +813,8 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
     }
     // Runtime facts (partition number, start sector, fstype) are
     // probed with argv QProcess calls and baked into argv steps --
-    // no shell pipelines, no command substitution. In dry-run a
-    // failed probe falls back to placeholders so the plan still
-    // renders; a real run refuses before touching anything.
+    // no shell pipelines, no command substitution. A failed probe
+    // refuses before touching anything.
     auto probe = [](const QStringList& argv) -> QString {
         QProcess p;
         p.start(argv.first(), argv.mid(1));
@@ -872,7 +825,7 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
         bool ok = false;
         const int n = probe({"lsblk", "-no", "PARTN", partPath})
                           .toInt(&ok);
-        return ok && n >= 1 ? n : (dryRun ? 1 : 0);
+        return ok && n >= 1 ? n : 0;
     };
     QList<Step> s;
     auto add = [&s](const QString& label, const QStringList& argv) {
@@ -910,7 +863,6 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
         // Unsupported fstype refuses BEFORE the partition is touched.
         QString fstype = probe({"blkid", "-s", "TYPE", "-o", "value",
                                 partPath});
-        if (fstype.isEmpty() && dryRun) fstype = QStringLiteral("btrfs");
         QStringList fsArgv;
         if (fstype == "btrfs")
             fsArgv = {"btrfs", "filesystem", "resize", "max", partPath};
@@ -930,7 +882,6 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
                 R"(First sector:\s*(\d+))");
             const auto m = re.match(info);
             if (m.hasMatch()) start = m.captured(1);
-            else if (dryRun) start = QStringLiteral("2048");
         }
         if (start.isEmpty()) {
             finish(false, tr("That partition could not be read. Refresh and try again."));
@@ -960,12 +911,11 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
     // Only this disk's own /mnt tree: a partition op elsewhere
     // must not unmount an unrelated /mnt.
     if (diskMntMounted(diskPath)) prependMntUnmount();
-    m_stepIndex = 0; m_dryRun = dryRun; m_targetMounted = false;
+    m_stepIndex = 0; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
-    appendLog(dryRun ? tr("Preview only — disk unchanged.")
-                     : tr("Applying the disk change…"));
+    appendLog(tr("Applying the disk change…"));
     emit stateChanged();
     runNextStep();
     return true;
@@ -984,9 +934,5 @@ void InstallerBackend::cancel() {
     if (m_running) finish(false, tr("Cancelled. The disk may be partially written."));
 }
 void InstallerBackend::restartNow() {
-    if (m_dryRun || dryRunAllowed()) {
-        appendLog(tr("Preview only — restart skipped."));
-        return;
-    }
     QProcess::startDetached(QStringLiteral("systemctl"), {"reboot"});
 }

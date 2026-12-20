@@ -69,38 +69,6 @@ inline QString cleanFullName(const QString& fullName) {
 
 // Password hint: shown on the login screen, stored in a file in
 // the new home. Single line, bounded.
-// Dry-run/preview is a dev/QA opt-in with ONE switch:
-// VISION_INSTALLER_DRY_RUN, parsed by value in the backend (the
-// single source of truth QML reads). Only an explicit truthy
-// value enables it — "=0", empty, or junk never does. The root
-// launch wrapper (glass-installer-root) refuses to start with
-// the variable set, and pkexec scrubs the environment anyway,
-// so the shipped root installer can never enter preview.
-inline bool dryRunEnvEnabled(const QString& value) {
-    const QString v = value.trimmed().toLower();
-    return v == QStringLiteral("1") || v == QStringLiteral("true")
-        || v == QStringLiteral("yes") || v == QStringLiteral("on");
-}
-
-// Backend gate for every destructive entry point
-// (startInstall/startInstall2/diskOp), checked before anything
-// else so no caller can talk the backend out of the env state:
-//  - preview env on + real run requested: refuse the destructive
-//    op outright (preview session writes nothing, period — a
-//    real install relaunches without the variable);
-//  - preview env off + simulation requested: refuse the
-//    simulation (dry-run is never exposed in a real install,
-//    and simulation skips the root/ERASE checks).
-enum class DryRunGate { Allow, RefuseDestructive, RefuseSimulation };
-
-inline DryRunGate dryRunGate(bool envEnabled, bool requestedDryRun) {
-    if (envEnabled && !requestedDryRun)
-        return DryRunGate::RefuseDestructive;
-    if (!envEnabled && requestedDryRun)
-        return DryRunGate::RefuseSimulation;
-    return DryRunGate::Allow;
-}
-
 inline bool validHint(const QString& hint) {
     return hint.size() <= 256 && !hasControl(hint);
 }

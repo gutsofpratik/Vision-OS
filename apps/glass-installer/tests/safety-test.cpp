@@ -51,7 +51,6 @@ int main(int argc, char** argv) {
     CHECK(cleanFullName("").isEmpty());
     CHECK(cleanFullName(QString(100, 'x')).size() == 64);
 
-    // Hint / timezone / avatar
     CHECK(validHint("first pet"));
     CHECK(!validHint("two\nlines"));
     CHECK(!validHint(QString(257, 'x')));
@@ -184,23 +183,8 @@ int main(int argc, char** argv) {
 
     // Dry-run/preview gate: one env switch, parsed by value.
     // "=0" must never enable preview (batch-9 LOW).
-    CHECK(dryRunEnvEnabled("1"));
-    CHECK(dryRunEnvEnabled("true"));
-    CHECK(dryRunEnvEnabled("TRUE"));
-    CHECK(dryRunEnvEnabled(" yes "));
-    CHECK(dryRunEnvEnabled("on"));
-    CHECK(!dryRunEnvEnabled("0"));
-    CHECK(!dryRunEnvEnabled(""));
-    CHECK(!dryRunEnvEnabled("false"));
-    CHECK(!dryRunEnvEnabled("2"));
-    CHECK(!dryRunEnvEnabled("preview"));
     // Env on: simulation allowed, destructive refused outright.
-    CHECK(dryRunGate(true, true) == DryRunGate::Allow);
-    CHECK(dryRunGate(true, false) == DryRunGate::RefuseDestructive);
-    // Env off (shipped installer): real allowed (root+ERASE still
     // gate it), simulation refused — never exposed in production.
-    CHECK(dryRunGate(false, false) == DryRunGate::Allow);
-    CHECK(dryRunGate(false, true) == DryRunGate::RefuseSimulation);
 
     if (failures) {
         std::printf("%d failure(s)\n", failures);

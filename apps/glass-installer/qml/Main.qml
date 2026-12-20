@@ -7,11 +7,9 @@ import GlassInstaller
 // NO logo anywhere (Pratik, Dec 18): type and material carry it.
 // Language (180+ locales, searchable, native names) → Welcome
 // (privacy + license) → Disk Utility → Account → Region → Summary →
-// Installing (% + remaining) → Done. Real erase needs
-// administrator permission + typed ERASE; write-nothing preview
-// is a dev-only opt-in owned by the backend
-// (VISION_INSTALLER_DRY_RUN; QML reads Installer.dryRunAllowed),
-// never shown in production. Glyph coverage: noto-fonts + noto-fonts-cjk
+// Installing (% + remaining) → Done. No dry-run, no typed
+// confirmation (Pratik, Dec 20): "Erase and Install" is the
+// confirmation. Glyph coverage: noto-fonts + noto-fonts-cjk
 // package deps; Qt/fontconfig falls back per-glyph from Inter.
 GlassWindow {
     id: win
@@ -68,20 +66,12 @@ GlassWindow {
     property string timezone: "UTC"
     property string tzQuery: ""
     property string keyboard: "English (US)"
-    // Preview state comes from the backend alone; it is not
-    // toggleable here (a preview session writes nothing — a real
-    // install relaunches without the env opt-in).
-    readonly property bool preview: Installer.dryRunAllowed
-    property bool dryRun: Installer.dryRunAllowed
-    property string confirmToken: ""
     property bool showLog: false
     property string diskOpKind: ""
     property string sheetKind: ""
     onDiskOpKindChanged: if (diskOpKind !== "") sheetKind = diskOpKind
     property double opSize: 32
     property string opName: "Vision"
-    property bool opDryRun: Installer.dryRunAllowed
-    property string opToken: ""
     readonly property var stepNames: [qsTr("Language"), qsTr("Welcome"),
         qsTr("Disk Utility"), qsTr("Account"), qsTr("Region"),
         qsTr("Summary"), qsTr("Installing"), qsTr("Done")]
@@ -129,7 +119,7 @@ GlassWindow {
         : step === 3 ? fullName.length > 0 && Installer.validUsername(username)
                        && password.length >= 8 && password === password2
         : step === 4 ? true
-        : step === 5 ? (dryRun || confirmToken === "ERASE")
+        : step === 5 ? true
         : false
     function suggestUsername() {
         if (username.length > 0) return
@@ -140,14 +130,16 @@ GlassWindow {
         if (step === 5) {
             step = 6
             Installer.startInstall2(diskPath, fullName, username, password,
-                hint, avatarColor, timezone, language, keyboard,
-                dryRun, confirmToken)
+                hint, avatarColor, timezone, language, keyboard)
         } else if (step < 5) step++
     }
     onStepChanged: { enterAnim.restart(); prevStep = step }
     Connections {
         target: Installer
         function onStateChanged() {
+            // Failure must show the real error, never a bare
+            // "Installation failed" (Pratik, Dec 20).
+            if (Installer.failed) win.showLog = true
             if (Installer.finished && win.step === 6) win.step = 7
             if (Installer.finished && win.diskOpKind !== "")
                 Installer.refreshDisks()
@@ -948,25 +940,12 @@ GlassWindow {
                                    lineHeight: 1.35
                                    font.family: Theme.font
                                    font.pixelSize: 13 } } } }
-                Row { spacing: 12; x: win.inset; visible: win.preview
-                    Column { spacing: 2
-                        Text { text: qsTr("Preview only (write nothing)")
-                               color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 14; font.weight: Font.DemiBold }
-                        Text { text: qsTr("Walks through every step without touching the disk.")
-                               color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: 12 } } }
-                Column { visible: !win.dryRun; spacing: 8
-                    Text { width: win.contentW; wrapMode: Text.WordWrap
-                           lineHeight: 1.35
-                           color: Theme.danger; font.family: Theme.font
-                           font.pixelSize: 14; font.weight: Font.DemiBold
-                           text: qsTr("⚠ Everything on %1 will be deleted. Type ERASE to confirm.")
-                                 .arg(win.diskLabel) }
-                    GroupCard { width: 420; height: win.rowH
-                        FieldRow { width: parent.width
-                            label: qsTr("Confirmation"); placeholder: "ERASE"
-                            onEdited: win.confirmToken = text } } }
+                Text { x: win.inset; width: win.contentW - win.inset
+                       wrapMode: Text.WordWrap; lineHeight: 1.35
+                       color: Theme.danger; font.family: Theme.font
+                       font.pixelSize: 14; font.weight: Font.DemiBold
+                       text: qsTr("⚠ Everything on %1 will be deleted.")
+                             .arg(win.diskLabel) }
             }
 
             // 6 Installing
@@ -1072,9 +1051,7 @@ GlassWindow {
                        wrapMode: Text.WordWrap
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 15; lineHeight: 1.35
-                       text: win.dryRun
-                           ? qsTr("Preview complete — nothing was written.")
-                           : qsTr("Your account, language and time zone are ready. Welcome to Vision.") }
+                       text: qsTr("Your account, language and time zone are ready. Welcome to Vision.") }
                 PillButton { anchors.horizontalCenter: parent.horizontalCenter
                              label: qsTr("Restart"); primary: true
                              onClicked: Installer.restartNow() }
@@ -1090,12 +1067,10 @@ GlassWindow {
                      anchors.bottomMargin: 28
                      anchors.rightMargin: (card.width - win.contentW) / 2
                      primary: true
-                     danger: win.step === 5 && !win.dryRun
+                     danger: win.step === 5
                      visible: win.step < 6; enabled: win.canContinue
                      label: win.step === 1 ? qsTr("Agree and Continue")
-                            : win.step === 5
-                              ? (win.dryRun ? qsTr("Start preview")
-                                            : qsTr("Erase and Install"))
+                            : win.step === 5 ? qsTr("Erase and Install")
                               : qsTr("Continue")
                      onClicked: win.next() }
     }
@@ -1167,27 +1142,14 @@ GlassWindow {
                     FieldRow { width: parent.width; label: qsTr("Name")
                                text: win.opName
                                onEdited: win.opName = text } }
-                Row { spacing: 12; visible: win.preview
-                    Text { text: qsTr("Preview only (write nothing)")
-                           color: Theme.text; font.family: Theme.font
-                           font.pixelSize: 14
-                           anchors.verticalCenter: parent.verticalCenter } }
-                GroupCard { visible: !win.opDryRun; width: 480
-                            height: win.rowH
-                    FieldRow { width: parent.width
-                        label: qsTr("Confirmation"); placeholder: "ERASE"
-                        onEdited: win.opToken = text } }
                 Row { spacing: 12
                     PillButton { label: qsTr("Cancel")
                                  onClicked: win.diskOpKind = "" }
-                    PillButton { label: win.opDryRun ? qsTr("Preview")
-                                                     : qsTr("Apply")
-                        primary: true; danger: !win.opDryRun
-                        enabled: win.opDryRun || win.opToken === "ERASE"
+                    PillButton { label: qsTr("Apply")
+                        primary: true; danger: true
                         onClicked: {
                             Installer.diskOp(win.diskOpKind, win.diskPath,
-                                win.partPath, win.opSize, win.opName,
-                                win.opDryRun, win.opToken)
+                                win.partPath, win.opSize, win.opName)
                             win.diskOpKind = "" } } }
             }
         }
