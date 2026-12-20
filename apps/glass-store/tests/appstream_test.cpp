@@ -120,6 +120,13 @@ int main(int argc, char** argv) {
           "Arch row invents no repo/remote");
     check(arch.value(QStringLiteral("installable")).toBool(),
           "Arch row installable");
+    // Complete row shape: QML LaneBadge binds score (int) and the
+    // detail page binds installed -- missing keys logged
+    // "Unable to assign [undefined] to int" on every Discover row.
+    check(arch.contains(QStringLiteral("score"))
+              && arch.value(QStringLiteral("score")).toInt() == -1
+              && arch.contains(QStringLiteral("installed")),
+          "catalogue row carries score + installed");
 
     const QVariantMap mystery =
         rowFor(rows, QStringLiteral("org.example.Mystery"));

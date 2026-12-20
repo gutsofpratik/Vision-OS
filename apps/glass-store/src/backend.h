@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QProcess>
+#include <QTimer>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
@@ -246,6 +247,11 @@ private:
     bool m_busy = false;
     int m_progress = -1;
     QProcess m_proc;
+    // Read-only job watchdog: a Flatpak search whose appstream
+    // fetch blackholes (VMware NAT, captive portal) used to spin
+    // Discover on "Loading..." forever -- no timeout existed.
+    QTimer m_jobTimer;
+    bool m_jobTimedOut = false;
     // --- offline / cache / queue state ---
     bool m_online = true;            // meaningful only when known
     bool m_connectivityKnown = false;

@@ -21,7 +21,8 @@ GlassWindow {
     // bodies; the old local copy kept raw Theme.danger in dark).
     property string page: "discover"
     property string currentCategory: ""
-    property var selected: null
+    property var detailApp: null // app shown on the detail page
+    property string detailFrom: "discover" // page Back returns to
     property var compat: null
     property string leftoverText: ""
     property string pendingUninstall: ""
@@ -30,9 +31,15 @@ GlassWindow {
     property bool discoverSeeded: false
     Connections { target: Store
         function onChanged() {
+            // Discover is the local catalogue first: it must load
+            // instantly with no network job (a seeded remote search
+            // hung Discover on "Loading..." when the Flatpak
+            // appstream fetch blackholed). Only when the catalogue
+            // is empty do we seed a category search as a fallback.
             if (!win.discoverSeeded && !Store.busy
                     && win.page === "discover"
-                    && Store.results.length === 0) {
+                    && Store.results.length === 0
+                    && Store.discoverRows.length === 0) {
                 win.discoverSeeded = true
                 Store.browseCategory("Create")
             }
@@ -40,7 +47,9 @@ GlassWindow {
     readonly property bool browsePage: page === "discover"
         || page === "create" || page === "work" || page === "play"
         || page === "develop" || page === "categories"
-    readonly property string pageTitle: page === "discover" ? qsTr("Discover")
+    readonly property string pageTitle: page === "detail"
+        ? (win.detailApp ? win.detailApp.name : qsTr("App"))
+        : page === "discover" ? qsTr("Discover")
         : page === "create" ? qsTr("Create")
         : page === "work" ? qsTr("Work")
         : page === "play" ? qsTr("Play")
@@ -50,7 +59,9 @@ GlassWindow {
         : page === "updates" ? qsTr("Updates")
         : page === "system" ? qsTr("System Update")
         : page === "sources" ? qsTr("Sources") : qsTr("Compatibility")
-    readonly property string pageSubtitle: page === "discover"
+    readonly property string pageSubtitle: page === "detail"
+            ? (win.detailApp ? win.sourceLabel(win.detailApp) : "")
+        : page === "discover"
             ? ""
         : page === "create" ? qsTr("Photo, design and media tools")
         : page === "work" ? qsTr("Office and everyday productivity")
@@ -120,7 +131,7 @@ GlassWindow {
     // source + terms stated before anything installs); the sheet's
     // Install is the only path into Store.installApp from Discover.
     function askInstall(app) {
-        win.pendingInstall = app; win.selected = app
+        win.pendingInstall = app
         installSheet.open()
     }
     function showPermissionsFor(app, installed) {
@@ -159,8 +170,25 @@ GlassWindow {
                     + "guessing a source.")
     }
     function openCategory(id, name) {
-        win.page = id; win.currentCategory = name; win.selected = null
+        win.page = id; win.currentCategory = name; win.detailApp = null
         Store.browseCategory(name)
+    }
+    // Clicking an app loads its own detail page (App Store
+    // grammar, Pratik Dec 20) -- not an inline row expansion.
+    function openDetail(app) {
+        if (!app) return
+        if (win.page !== "detail") win.detailFrom = win.page
+        win.detailApp = app
+        win.page = "detail"
+        scroller.contentY = 0
+        if (!Store.busy && win.installable(app))
+            Store.detailApp(win.sourceOf(app), win.remoteOf(app),
+                            app.appId)
+    }
+    function closeDetail() {
+        win.page = win.detailFrom
+        win.detailApp = null
+        scroller.contentY = 0
     }
 
     component LaneBadge: Rectangle {
@@ -332,7 +360,7 @@ GlassWindow {
                             Keys.onEscapePressed: query.text = ""
                             onAccepted: { win.page = "discover"
                                           win.currentCategory = ""
-                                          win.selected = null
+                                          win.detailApp = null
                                           Store.search(query.text) } }
                 Text { visible: query.text.length === 0
                        anchors.left: parent.left; anchors.leftMargin: 30
@@ -384,6 +412,8 @@ GlassWindow {
                     label: sideItem.modelData.label
                     icon: sideItem.modelData.icon
                     selected: win.page === sideItem.modelData.id
+                              || (win.page === "detail"
+                                  && win.detailFrom === sideItem.modelData.id)
                     badge: sideItem.modelData.id === "updates"
                            && Store.updates.length > 0
                            ? String(Store.updates.length) : ""
@@ -452,6 +482,8 @@ GlassWindow {
                                       onClicked: Store.cancel() } } }
             Text { width: parent.width; elide: Text.ElideRight
                    visible: !win.browsePage
+                            || Store.status.indexOf("failed") >= 0
+                            || Store.status.indexOf("timed out") >= 0
                    text: Store.status
                    color: (Store.flatpakAvailable || Store.pacmanAvailable) ? Theme.muted : Theme.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -548,7 +580,7 @@ GlassWindow {
                             label: catBtn.modelData.name; enabled: !Store.busy
                             primary: win.currentCategory === catBtn.modelData.name
                             onClicked: { win.currentCategory = catBtn.modelData.name
-                                         win.selected = null
+                                         win.detailApp = null
                                          Store.browseCategory(catBtn.modelData.name) } } } }
 
                 Flow { visible: win.page === "discover" && Store.recentSearches.length > 0
@@ -597,40 +629,28 @@ GlassWindow {
                     Flow { width: parent.width; spacing: 16
                     Repeater { model: win.displayResults
                         delegate: Item { id: row; required property var modelData
-                            readonly property bool expanded: win.selected !== null
-                                && win.selected.appId === row.modelData.appId
                             // Two columns: three elided even short
                             // app names beside the Get pill.
-                            width: expanded ? pageCol.width
-                                   : Math.max(240, (pageCol.width - 16) / 2)
-                            height: expanded ? 76 + detailCol.implicitHeight + 14 : 76
-                            Behavior on height {
-                                NumberAnimation { duration: Theme.springMs
-                                                  easing.type: Easing.OutCubic } }
+                            width: Math.max(240, (pageCol.width - 16) / 2)
+                            height: 76
                             Rectangle { anchors.fill: parent
                                         radius: Theme.radiusMedia
                                 color: rowArea.pressed ? Theme.selection
-                                       : (row.expanded || rowArea.containsMouse
-                                          ? Theme.hover : "transparent")
+                                       : rowArea.containsMouse
+                                          ? Theme.hover : "transparent"
                                 border.width: row.activeFocus ? 1 : 0
                                 border.color: Theme.focusRing
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.hoverMs } } }
                             activeFocusOnTab: true
-                            Keys.onSpacePressed: win.selected =
-                                row.expanded ? null : row.modelData
-                            Keys.onReturnPressed: win.selected =
-                                row.expanded ? null : row.modelData
-                            Keys.onEnterPressed: win.selected =
-                                row.expanded ? null : row.modelData
+                            Keys.onSpacePressed: win.openDetail(row.modelData)
+                            Keys.onReturnPressed: win.openDetail(row.modelData)
+                            Keys.onEnterPressed: win.openDetail(row.modelData)
                             Accessible.role: Accessible.Button
                             Accessible.name: row.modelData.name
-                            Accessible.description: row.expanded
-                                ? qsTr("Expanded. Press to collapse.")
-                                : qsTr("Press to expand details.")
+                            Accessible.description: qsTr("Press to open details.")
                             Accessible.focusable: true
-                            Accessible.onPressAction: win.selected =
-                                row.expanded ? null : row.modelData
+                            Accessible.onPressAction: win.openDetail(row.modelData)
                             AppTile { x: 8; y: 12; name: row.modelData.name
                                       iconSource: row.modelData.iconSource || "" }
                             Column { anchors.left: parent.left; anchors.leftMargin: 64
@@ -667,154 +687,26 @@ GlassWindow {
                                       enabled: !Store.busy
                                           && win.installable(row.modelData)
                                       onClicked: win.askInstall(row.modelData) }
-                            // Expanded detail: description, actions, live output
-                            Column { id: detailCol; visible: row.expanded
-                                     opacity: row.expanded ? 1 : 0
-                                     Behavior on opacity {
-                                         NumberAnimation {
-                                             duration: Theme.fadeMs
-                                             easing.type: Easing.OutCubic } }
-                                     anchors.left: parent.left; anchors.leftMargin: 64
-                                     anchors.right: parent.right
-                                     anchors.rightMargin: 12; y: 76; spacing: 10
-                                Text { width: parent.width; wrapMode: Text.Wrap
-                                       color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.fontSize; lineHeight: 1.35
-                                       text: row.modelData.longDescription
-                                             || row.modelData.description
-                                             || row.modelData.appId }
-                                Text { width: parent.width; wrapMode: Text.Wrap
-                                       visible: !!(row.modelData.developer
-                                                   || row.modelData.license
-                                                   || row.modelData.homepage)
-                                       color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.callout
-                                       text: [row.modelData.developer,
-                                              row.modelData.license,
-                                              row.modelData.homepage]
-                                             .filter(function(x) { return !!x })
-                                             .join(" · ") }
-                                Flow { width: parent.width; spacing: 6
-                                       visible: !!(row.modelData.categories
-                                                   && row.modelData.categories.length > 0)
-                                    Repeater { model: row.modelData.categories || []
-                                        Rectangle { id: catChip
-                                            required property string modelData
-                                            width: catChipText.implicitWidth + 18
-                                            height: 22; radius: 11
-                                            color: Theme.dark
-                                                   ? Qt.rgba(1, 1, 1, 0.10)
-                                                   : Qt.rgba(0, 0, 0, 0.06)
-                                            Text { id: catChipText
-                                                   anchors.centerIn: parent
-                                                   text: catChip.modelData
-                                                   color: Theme.muted
-                                                   font.family: Theme.font
-                                                   font.pixelSize: Theme.subhead
-                                                   font.weight: Font.DemiBold } } } }
-                                Flickable { width: parent.width; height: 124
-                                            visible: !!(row.modelData.screenshots
-                                                        && row.modelData.screenshots.length > 0)
-                                            clip: true
-                                            contentWidth: shotRow.implicitWidth
-                                            contentHeight: height
-                                            flickableDirection: Flickable.HorizontalFlick
-                                    Row { id: shotRow; spacing: 10; height: 124
-                                        Repeater { model: row.modelData.screenshots || []
-                                            Column { id: shotCol
-                                                required property var modelData
-                                                spacing: 4; width: 200
-                                                Rectangle { width: 200; height: 104
-                                                            radius: Theme.radiusMedia; clip: true
-                                                            color: Theme.grouped
-                                                    Image { id: shotImg
-                                                            anchors.fill: parent
-                                                            source: shotCol.modelData.thumbnail
-                                                                    || shotCol.modelData.url
-                                                            fillMode: Image.PreserveAspectCrop
-                                                            asynchronous: true; cache: true }
-                                                    Text { anchors.centerIn: parent
-                                                           visible: shotImg.status !== Image.Ready
-                                                           text: qsTr("Screenshot unavailable")
-                                                           color: Theme.muted
-                                                           font.family: Theme.font
-                                                           font.pixelSize: Theme.subhead } }
-                                                Text { width: parent.width
-                                                       elide: Text.ElideRight
-                                                       text: shotCol.modelData.caption || ""
-                                                       color: Theme.muted
-                                                       font.family: Theme.font
-                                                       font.pixelSize: Theme.caption } } } } }
-                                Text { width: parent.width; wrapMode: Text.Wrap
-                                       visible: !!(row.modelData.metadataNote)
-                                       color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.caption
-                                       text: row.modelData.metadataNote || "" }
-                                Text { text: (row.modelData.version
-                                                 ? row.modelData.version + " · " : "")
-                                             + win.sourceLabel(row.modelData)
-                                             + " · " + row.modelData.appId
-                                       color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.callout }
-                                Text { width: parent.width; wrapMode: Text.Wrap
-                                       visible: !win.installable(row.modelData)
-                                       color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.callout
-                                       text: win.installNote(row.modelData) }
-                                Row { spacing: 8
-                                    GetPill { enabled: !Store.busy
-                                            && win.installable(row.modelData)
-                                        label: Store.connectivityKnown && !Store.online
-                                               ? qsTr("Queue") : qsTr("Get")
-                                        onClicked: win.askInstall(row.modelData) }
-                                    GlassButton { label: qsTr("Permissions")
-                                        enabled: !Store.permissionsBusy
-                                        onClicked: win.showPermissionsFor(
-                                            row.modelData,
-                                            !!row.modelData.installed) }
-                                    GlassButton { label: qsTr("Details")
-                                        enabled: !Store.busy
-                                            && win.installable(row.modelData)
-                                        onClicked: Store.detailApp(win.sourceOf(row.modelData),
-                                                                   win.remoteOf(row.modelData),
-                                                                   row.modelData.appId) }
-                                    GlassButton { label: qsTr("Review Install")
-                                        enabled: !Store.busy
-                                            && win.installable(row.modelData)
-                                        onClicked: Store.dryRunApp(win.sourceOf(row.modelData),
-                                                                   win.remoteOf(row.modelData),
-                                                                   row.modelData.appId) } }
-                                Rectangle { width: parent.width; radius: Theme.radiusMedia
-                                            color: Theme.grouped
-                                            height: Math.min(220,
-                                                outText.implicitHeight + 28)
-                                    Flickable { anchors.fill: parent
-                                                anchors.margins: 14; clip: true
-                                                contentWidth: width
-                                                contentHeight: outText.implicitHeight
-                                        Text { id: outText; width: parent.width
-                                               wrapMode: Text.Wrap
-                                               text: Store.jobOutput
-                                                     || qsTr("Details and install progress appear here.")
-                                               color: Theme.text
-                                               font.family: Theme.monoFont
-                                               font.pixelSize: Theme.subhead
-                                               lineHeight: 1.4 } } } }
-                            Rectangle { visible: !row.expanded
+                            Rectangle {
                                         anchors.bottom: parent.bottom
                                         anchors.left: parent.left
                                         anchors.leftMargin: 64
                                         anchors.right: parent.right; height: 1
                                         color: Theme.separator }
+                            // Whole row is the click target (Get
+                            // pill sits above and keeps its own
+                            // click): opens the detail page.
                             MouseArea { id: rowArea; anchors.fill: parent; z: -1
                                         hoverEnabled: true
-                                        onClicked: win.selected =
-                                            row.expanded ? null : row.modelData } } } }
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: win.openDetail(row.modelData) } } } }
                     Item { width: parent.width
                            height: emptyResults.visible ? emptyResults.implicitHeight : 0
                         EmptyState { id: emptyResults; anchors.horizontalCenter: parent.horizontalCenter
-                                     visible: Store.results.length === 0
-                                              && win.page === "categories" 
+                                     visible: win.displayResults.length === 0
+                                              && !Store.busy
+                                              && (win.page === "categories"
+                                                  || win.page === "discover")
                                      icon: "store"
                                      title: win.page === "categories"
                                             && !win.currentCategory
@@ -830,6 +722,162 @@ GlassWindow {
                                              ? qsTr("Nothing in %1 matched. Try a search in the sidebar instead.").arg(win.currentCategory)
                                              : qsTr("Search in the sidebar — real Arch repository packages plus your Flatpak remotes. Prefix a search with aur: for the AUR (labelled, builds from source).") }
                     } }
+
+                // ---------- App detail page ----------
+                Column { visible: win.page === "detail" && win.detailApp !== null
+                         width: parent.width; spacing: 14
+                    GlassButton { label: qsTr("\u2039 Back")
+                                  onClicked: win.closeDetail() }
+                    Row { width: parent.width; spacing: 16
+                        AppTile { width: 88; height: 88
+                                  name: win.detailApp ? win.detailApp ? win.detailApp.name : "" : ""
+                                  iconSource: win.detailApp
+                                              ? ((win.detailApp || {}).iconSource || "") : "" }
+                        Column { width: parent.width - 104; spacing: 4
+                                 anchors.verticalCenter: parent.verticalCenter
+                            Text { width: parent.width; elide: Text.ElideRight
+                                   text: win.detailApp ? win.detailApp ? win.detailApp.name : "" : ""
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.title1
+                                   font.weight: Font.Bold }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                   text: win.detailApp
+                                         ? ((win.detailApp || {}).description || "") : ""
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            Text { width: parent.width; elide: Text.ElideRight
+                                   text: win.detailApp
+                                         ? (((win.detailApp || {}).version
+                                             ? (win.detailApp || {}).version + " \u00b7 " : "")
+                                            + win.sourceLabel(win.detailApp)
+                                            + " \u00b7 " + (win.detailApp || {}).appId) : ""
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout } } }
+                    Column { width: parent.width; spacing: 10
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize; lineHeight: 1.35
+                           text: (win.detailApp || {}).longDescription
+                                 || (win.detailApp || {}).description
+                                 || (win.detailApp || {}).appId || "" }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: !!((win.detailApp || {}).developer
+                                       || (win.detailApp || {}).license
+                                       || (win.detailApp || {}).homepage)
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           text: [(win.detailApp || {}).developer,
+                                  (win.detailApp || {}).license,
+                                  (win.detailApp || {}).homepage]
+                                 .filter(function(x) { return !!x })
+                                 .join(" · ") }
+                    Flow { width: parent.width; spacing: 6
+                           visible: !!((win.detailApp || {}).categories
+                                       && (win.detailApp || {}).categories.length > 0)
+                        Repeater { model: (win.detailApp || {}).categories || []
+                            Rectangle { id: catChip
+                                required property string modelData
+                                width: catChipText.implicitWidth + 18
+                                height: 22; radius: 11
+                                color: Theme.dark
+                                       ? Qt.rgba(1, 1, 1, 0.10)
+                                       : Qt.rgba(0, 0, 0, 0.06)
+                                Text { id: catChipText
+                                       anchors.centerIn: parent
+                                       text: catChip.modelData
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.subhead
+                                       font.weight: Font.DemiBold } } } }
+                    Flickable { width: parent.width; height: 124
+                                visible: !!((win.detailApp || {}).screenshots
+                                            && (win.detailApp || {}).screenshots.length > 0)
+                                clip: true
+                                contentWidth: shotRow.implicitWidth
+                                contentHeight: height
+                                flickableDirection: Flickable.HorizontalFlick
+                        Row { id: shotRow; spacing: 10; height: 124
+                            Repeater { model: (win.detailApp || {}).screenshots || []
+                                Column { id: shotCol
+                                    required property var modelData
+                                    spacing: 4; width: 200
+                                    Rectangle { width: 200; height: 104
+                                                radius: Theme.radiusMedia; clip: true
+                                                color: Theme.grouped
+                                        Image { id: shotImg
+                                                anchors.fill: parent
+                                                source: shotCol.modelData.thumbnail
+                                                        || shotCol.modelData.url
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true; cache: true }
+                                        Text { anchors.centerIn: parent
+                                               visible: shotImg.status !== Image.Ready
+                                               text: qsTr("Screenshot unavailable")
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.subhead } }
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           text: shotCol.modelData.caption || ""
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.caption } } } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: !!((win.detailApp || {}).metadataNote)
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.caption
+                           text: (win.detailApp || {}).metadataNote || "" }
+                    Text { text: ((win.detailApp || {}).version
+                                     ? (win.detailApp || {}).version + " · " : "")
+                                 + win.sourceLabel(win.detailApp)
+                                 + " · " + (win.detailApp || {}).appId
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: !win.installable(win.detailApp)
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           text: win.installNote(win.detailApp) }
+                    Row { spacing: 8
+                        GetPill { enabled: !Store.busy
+                                && win.installable(win.detailApp)
+                            label: Store.connectivityKnown && !Store.online
+                                   ? qsTr("Queue") : qsTr("Get")
+                            onClicked: win.askInstall(win.detailApp) }
+                        GlassButton { label: qsTr("Permissions")
+                            enabled: !Store.permissionsBusy
+                            onClicked: win.showPermissionsFor(
+                                win.detailApp,
+                                !!(win.detailApp || {}).installed) }
+                        GlassButton { label: qsTr("Details")
+                            enabled: !Store.busy
+                                && win.installable(win.detailApp)
+                            onClicked: Store.detailApp(win.sourceOf(win.detailApp),
+                                                       win.remoteOf(win.detailApp),
+                                                       (win.detailApp || {}).appId) }
+                        GlassButton { label: qsTr("Review Install")
+                            enabled: !Store.busy
+                                && win.installable(win.detailApp)
+                            onClicked: Store.dryRunApp(win.sourceOf(win.detailApp),
+                                                       win.remoteOf(win.detailApp),
+                                                       (win.detailApp || {}).appId) } }
+                    Rectangle { width: parent.width; radius: Theme.radiusMedia
+                                color: Theme.grouped
+                                height: Math.min(220,
+                                    outText.implicitHeight + 28)
+                        Flickable { anchors.fill: parent
+                                    anchors.margins: 14; clip: true
+                                    contentWidth: width
+                                    contentHeight: outText.implicitHeight
+                            Text { id: outText; width: parent.width
+                                   wrapMode: Text.Wrap
+                                   text: Store.jobOutput
+                                         || qsTr("Details and install progress appear here.")
+                                   color: Theme.text
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.subhead
+                                   lineHeight: 1.4 } } } }
+                }
 
                 // ---------- Installed ----------
                 Column { visible: win.page === "installed"

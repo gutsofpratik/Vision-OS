@@ -157,8 +157,13 @@ static bool looksLikeNetworkError(const QString& out) {
 static QVariantList parseRows(const QString& out, int cols) {
     QVariantList rows;
     for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        // `flatpak search` prints "No matches found" (exit 0) when
+        // no remote/appstream answers -- that line parsed as an
+        // app row with a Get pill and hid the real catalogue.
+        if (line.trimmed() == QStringLiteral("No matches found")) continue;
         QStringList c = line.split(QLatin1Char('\t'));
         while (c.size() < cols) c.append(QString());
+        if (c[1].trimmed().isEmpty()) continue; // no app id, no row
         rows.append(QVariantMap{
             {QStringLiteral("name"), c[0].trimmed()},
             {QStringLiteral("appId"), c[1].trimmed()},
@@ -445,6 +450,15 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         : QStringLiteral("Real apps from the Arch repositories%1 and your Flatpak remotes — dry-run first, then install for real.")
               .arg(m_aur.isEmpty() ? QString() : QStringLiteral(" (+ AUR via %1, labelled)").arg(m_aur))) {
     m_proc.setProcessChannelMode(QProcess::MergedChannels);
+    m_jobTimer.setSingleShot(true);
+    connect(&m_jobTimer, &QTimer::timeout, this, [this] {
+        if (!m_busy) return;
+        m_jobTimedOut = true;
+        m_status = QStringLiteral("%1 timed out after 60 seconds "
+            "(the app source did not answer) -- stopping it.").arg(m_job);
+        emit changed();
+        m_proc.kill();
+    });
     connect(&m_proc, &QProcess::readyRead, this, [this] {
         // Stream progress live: flatpak prints "Installing… 42%" style
         // lines (carriage-return separated); keep the tail verbatim.
@@ -460,6 +474,11 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     });
     connect(&m_proc, &QProcess::finished, this, [this](int code, QProcess::ExitStatus es) {
         m_busy = false;
+        m_jobTimer.stop();
+        const bool timedOut = m_jobTimedOut; m_jobTimedOut = false;
+        const QString timeoutNote = timedOut
+            ? QStringLiteral(" It timed out after 60 seconds -- the "
+                             "app source did not answer.") : QString();
         // A check requested while busy must drain exactly once even
         // when this job ends through an early-return failure branch
         // below (AUR/snapshot/search failures used to leak the
@@ -545,6 +564,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                     .arg(m_results.size())
                     .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
                     .arg(code);
+                m_status += timeoutNote;
                 finishResults(false); // partial: keep any fuller cache
                 m_progress = -1; emit changed(); return;
             }
@@ -586,12 +606,14 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                         "results for %3 from %4. They may be out of date.")
                         .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
                         .arg(code).arg(m_resultsCacheLabel, prettyTime(m_resultsCachedAt));
+                    m_status += timeoutNote;
                 } else {
                     m_results.clear(); m_resultsFromCache = false;
                     m_status = QStringLiteral("Search failed%1 (exit %2) — no cached "
                         "results for this search. Exact output below.")
                         .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
                         .arg(code);
+                    m_status += timeoutNote;
                 }
                 m_progress = -1; emit changed(); return;
             }
@@ -1367,6 +1389,21 @@ void StoreBackend::run(const QStringList& args, const QString& what,
         applyCallerEnv(e, env);
     }
     m_proc.setProcessEnvironment(e);
+    // Watchdog for read-only jobs only: search/category/detail and
+    // update checks must never spin forever on a dead network.
+    // Installs and pacman transactions are never timed out.
+    const bool readOnly = what.startsWith(QStringLiteral("search"))
+        || what.startsWith(QStringLiteral("category"))
+        || what.startsWith(QStringLiteral("arch search"))
+        || what.startsWith(QStringLiteral("arch category"))
+        || what.startsWith(QStringLiteral("aur search"))
+        || what.contains(QStringLiteral("detail for"))
+        || what == QStringLiteral("update check")
+        || what == QStringLiteral("arch update check")
+        || what == QStringLiteral("system update check")
+        || what == QStringLiteral("aur update check");
+    m_jobTimedOut = false;
+    if (readOnly) m_jobTimer.start(60000); else m_jobTimer.stop();
     emit changed();
     m_proc.start(program, args);
 }
@@ -1972,6 +2009,10 @@ void StoreBackend::detailApp(const QString& source, const QString& remote, const
         m_status = QStringLiteral("Install source for %1 is unknown (local metadata only) — no source is guessed.").arg(appId);
         emit changed(); return;
     }
+    if (m_pacman.isEmpty()) {
+        m_status = QStringLiteral("pacman is not installed here; Arch details are unavailable, nothing faked.");
+        emit changed(); return;
+    }
     run({QStringLiteral("-Si"), archTarget(remote, appId)},
         QStringLiteral("Arch detail for %1").arg(archTarget(remote, appId)), m_pacman);
 }
@@ -1986,6 +2027,10 @@ void StoreBackend::dryRunApp(const QString& source, const QString& remote, const
     }
     // -Sp resolves dependencies and prints name/version/download size
     // without installing anything (verified against real pacman).
+    if (m_pacman.isEmpty()) {
+        m_status = QStringLiteral("pacman is not installed here; Arch dry runs are unavailable, nothing faked.");
+        emit changed(); return;
+    }
     run({QStringLiteral("-Sp"), QStringLiteral("--print-format"),
          QStringLiteral("%n %v %s"), archTarget(remote, appId)},
         QStringLiteral("dry run of %1 (dependencies + download size, nothing installed)")

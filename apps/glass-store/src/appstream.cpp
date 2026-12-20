@@ -1079,6 +1079,8 @@ QVariantList AppStreamIndex::catalogRows(int limit) const {
                     ? QStringLiteral("Flatpak")
                     : arch ? QStringLiteral("Arch") : QString()},
             {QStringLiteral("installable"), flatpak || arch},
+            {QStringLiteral("installed"), false},
+            {QStringLiteral("score"), -1},
             {QStringLiteral("lane"), QStringLiteral("Linux")},
             {QStringLiteral("hasAppStream"), true},
             {QStringLiteral("appstreamId"), c.id},
