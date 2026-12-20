@@ -44,7 +44,7 @@ int main(int argc, char* argv[]) {
     QDir().mkpath(fakeBin);
     QFile fake(fakeBin + "/smartctl");
     if (fake.open(QIODevice::WriteOnly)) {
-        fake.write("#!/bin/sh\nsleep 60\n");
+        fake.write("#!/bin/sh\ntouch \"$GLASS_FAKE_MARKER\"\nsleep 60\n");
         fake.close();
         QFile::setPermissions(fakeBin + "/smartctl",
                               QFileDevice::ReadOwner
@@ -53,6 +53,9 @@ int main(int argc, char* argv[]) {
     }
     qputenv("PATH", (fakeBin + ":"
                      + QString::fromLocal8Bit(qgetenv("PATH"))).toLocal8Bit());
+    const QString marker = tmp.path() + "/fake-smartctl-ran";
+    qputenv("GLASS_FAKE_MARKER", marker.toLocal8Bit());
+    qunsetenv("GLASS_DISKS_TEST_HARNESS");
 
     DisksBackend disks;
     // Constructor refresh is non-blocking: mounts are already listed
@@ -95,7 +98,19 @@ int main(int argc, char* argv[]) {
     disks.cancelAction();
     check(!disks.busy(), "cancel while idle is a no-op");
 
+    // PATH shadow refused (security batch41): without the harness
+    // opt-in the temp-dir fake smartctl must never run and no
+    // health claim may come from it.
+    disks.checkSmart("/dev/fake-disk");
+    waitFor([](DisksBackend& d) { return !d.busy(); }, disks);
+    pump(200);
+    check(!QFile::exists(marker)
+              && !disks.smartStatus().contains("PASSED"),
+          "PATH-shadow smartctl never runs without harness opt-in ("
+              + disks.smartStatus() + ")");
+
     // SMART cancel: busy, then cancelled status + honest SMART state.
+    qputenv("GLASS_DISKS_TEST_HARNESS", "1");
     disks.checkSmart("/dev/fake-disk");
     check(disks.busy(), "SMART job running (fake smartctl sleeping)");
     disks.cancelAction();

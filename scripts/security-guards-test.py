@@ -800,5 +800,18 @@ check("D24 settings preflight refusals keep earlier restart note",
 check("D24 store apply/check entry refreshes shared latch",
       store_be.count("restartLatchState() == 1") >= 6)
 
+# --- D25 security batch41: disks/files trusted tools ---------
+disks_be = read("apps/glass-disks/src/backend.cpp")
+files_be = read("apps/glass-files/src/filesmodel.cpp")
+check("D25 disks tools never PATH-resolved",
+      "findExecutable(QStringLiteral(\"lsblk\"))" not in disks_be
+      and disks_be.count("trustedExe(QStringLiteral(") >= 11
+      and "GLASS_DISKS_TEST_HARNESS" in disks_be
+      and disks_be.count("trustedToolEnv(exe)") >= 2)
+check("D25 files eject uses trusted udisksctl only",
+      "trustedUdisksctl()" in files_be
+      and "GLASS_FILES_TEST_HARNESS" in files_be
+      and "15000, 65536, {}, true" in files_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

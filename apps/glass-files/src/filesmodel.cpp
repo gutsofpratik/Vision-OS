@@ -77,7 +77,8 @@ struct DrainedRun {
 static DrainedRun runToolDrained(
         const QString& program, const QStringList& args,
         int timeoutMs, qint64 maxOutKeep,
-        const std::function<bool()>& watchdog = {}) {
+        const std::function<bool()>& watchdog = {},
+        bool trustedTool = false) {
     DrainedRun r;
     QProcess proc;
     proc.setProgram(program);
@@ -88,6 +89,27 @@ static DrainedRun runToolDrained(
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.remove(QStringLiteral("UNZIP"));
     env.remove(QStringLiteral("TAR_OPTIONS"));
+    if (trustedTool) {
+        // Eject verdict must come from the real udisksctl: fixed
+        // trusted PATH for its children, loader/shell hooks gone.
+        for (const QString& key : env.keys())
+            if (key.startsWith(QStringLiteral("LD_"))
+                || key.startsWith(QStringLiteral("DYLD_")))
+                env.remove(key);
+        for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                                "BASHOPTS", "IFS", "CDPATH"})
+            env.remove(QLatin1String(key));
+        const QString trustedPath = QStringLiteral(
+            "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:"
+            "/sbin:/bin");
+        const bool harnessFake = program.startsWith(QStringLiteral("/tmp/"))
+            || program.startsWith(QStringLiteral("/var/tmp/"))
+            || program.startsWith(QStringLiteral("/dev/shm/"));
+        env.insert(QStringLiteral("PATH"),
+                   harnessFake ? trustedPath + QLatin1Char(':')
+                                     + qEnvironmentVariable("PATH")
+                               : trustedPath);
+    }
     proc.setProcessEnvironment(env);
     proc.setStandardInputFile(QProcess::nullDevice());
     proc.start();
@@ -3677,15 +3699,40 @@ QVariantList FilesModel::volumes() const {
     }
     return out;
 }
+// Trusted udisksctl only (security batch41): a PATH shadow
+// (~/.local/bin) exiting 0 would fake "Ejected" while the volume
+// stays mounted. Trusted system dirs only, absent = honest
+// refusal; temp-dir fake only under GLASS_FILES_TEST_HARNESS=1.
+static QString trustedUdisksctl() {
+    if (qEnvironmentVariable("GLASS_FILES_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found =
+            QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (canon.startsWith(QStringLiteral("/tmp/"))
+                || canon.startsWith(QStringLiteral("/var/tmp/"))
+                || canon.startsWith(QStringLiteral("/dev/shm/")))
+                return canon;
+        }
+    }
+    for (const char* d : {"/usr/local/sbin", "/usr/local/bin",
+                          "/usr/sbin", "/usr/bin", "/sbin", "/bin"}) {
+        const QString cand = QLatin1String(d)
+            + QStringLiteral("/udisksctl");
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
 bool FilesModel::ejectVolume(const QString& device) {
-    const QString exe = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
+    const QString exe = trustedUdisksctl();
     if (exe.isEmpty()) {
         emit error(tr("Eject is not available on this system.")); return false;
     }
     const DrainedRun run = runToolDrained(
         exe, {QStringLiteral("unmount"),
               QStringLiteral("--block-device"), device},
-        15000, 65536);
+        15000, 65536, {}, true);
     QString volName = tr("the disk");
     for (const QVariant& v : volumes())
         if (v.toMap().value(QStringLiteral("device")).toString() == device)

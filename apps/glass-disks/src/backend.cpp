@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMap>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStringList>
@@ -55,6 +56,58 @@ bool isSystemMount(const QString& mountPoint) {
         if (mountPoint == r || mountPoint.startsWith(r + QLatin1Char('/')))
             return true;
     return false;
+}
+
+// Trusted-tool resolution (security batch41): mount/unmount/eject
+// success ("safe to remove") and the SMART verdict must come from
+// the real system tools, never a PATH shadow (~/.local/bin early
+// in PATH could fake exit 0 / "PASSED" while the volume stays
+// mounted). Resolve only in trusted system dirs, run with a fixed
+// trusted PATH and loader/shell hooks stripped; absent = honest
+// "not installed" refusal, never a PATH fallback. Temp-dir fakes
+// only under explicit GLASS_DISKS_TEST_HARNESS=1 (mirrors shell/
+// Settings), a home shadow is never accepted.
+bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+QString trustedExe(const QString& name) {
+    static const QStringList dirs = {
+        QStringLiteral("/usr/local/sbin"), QStringLiteral("/usr/local/bin"),
+        QStringLiteral("/usr/sbin"), QStringLiteral("/usr/bin"),
+        QStringLiteral("/sbin"), QStringLiteral("/bin")};
+    if (qEnvironmentVariable("GLASS_DISKS_TEST_HARNESS")
+        == QStringLiteral("1")) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty()) {
+            const QString canon = QFileInfo(found).canonicalFilePath();
+            if (exeIsHarnessFake(canon)) return canon;
+        }
+    }
+    for (const QString& d : dirs) {
+        const QString cand = d + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    return QString();
+}
+QProcessEnvironment trustedToolEnv(const QString& exe) {
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH"})
+        env.remove(QLatin1String(key));
+    const QString trustedPath = QStringLiteral(
+        "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+    env.insert(QStringLiteral("PATH"),
+               exeIsHarnessFake(exe)
+                   ? trustedPath + QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : trustedPath);
+    return env;
 }
 } // namespace
 
@@ -155,11 +208,12 @@ DisksBackend::~DisksBackend() {
 }
 void DisksBackend::startLsblk() {
     if (m_lsblkRunning) { m_lsblkPending = true; return; }
-    QString exe = QStandardPaths::findExecutable(QStringLiteral("lsblk"));
+    QString exe = trustedExe(QStringLiteral("lsblk"));
     if (exe.isEmpty()) return; // mounts still list from /proc/mounts
     m_lsblkRunning = true;
     emit changed();
     m_lsblkProc.setStandardInputFile(QProcess::nullDevice());
+    m_lsblkProc.setProcessEnvironment(trustedToolEnv(exe));
     m_lsblkProc.start(exe, {QStringLiteral("-J"), QStringLiteral("-b"),
                             QStringLiteral("-o"),
                             QStringLiteral("NAME,PATH,TYPE,SIZE,FSTYPE,"
@@ -504,6 +558,7 @@ void DisksBackend::runAction(const QString& exe, const QStringList& args,
         if (!ejectDevice.isEmpty()) ejectVolume(ejectDevice, ejectMount);
     });
     m_proc.setStandardInputFile(QProcess::nullDevice());
+    m_proc.setProcessEnvironment(trustedToolEnv(exe));
     m_proc.start(exe, args);
     m_jobTimer.start(m_jobTimeoutSecs * 1000);
 }
@@ -518,8 +573,8 @@ void DisksBackend::mountVolume(const QString& device,
         setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
         emit changed(); return;
     }
-    QString udisks = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
-    QString gio = QStandardPaths::findExecutable(QStringLiteral("gio"));
+    QString udisks = trustedExe(QStringLiteral("udisksctl"));
+    QString gio = trustedExe(QStringLiteral("gio"));
     if (!udisks.isEmpty())
         runAction(udisks, {QStringLiteral("mount"), QStringLiteral("-b"), device},
                   QStringLiteral("Mounting %1").arg(device),
@@ -538,9 +593,9 @@ void DisksBackend::unmountVolume(const QString& device,
     QVariantMap vol = findVolume(device, mountHint);
     if (!guardRemovable(vol, QStringLiteral("unmount"))) return;
     QString mountPoint = vol.value(QStringLiteral("mountPoint")).toString();
-    QString udisks = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
-    QString gio = QStandardPaths::findExecutable(QStringLiteral("gio"));
-    QString umount = QStandardPaths::findExecutable(QStringLiteral("umount"));
+    QString udisks = trustedExe(QStringLiteral("udisksctl"));
+    QString gio = trustedExe(QStringLiteral("gio"));
+    QString umount = trustedExe(QStringLiteral("umount"));
     if (!udisks.isEmpty())
         runAction(udisks, {QStringLiteral("unmount"), QStringLiteral("-b"), device},
                   QStringLiteral("Unmounting %1").arg(mountPoint),
@@ -569,8 +624,8 @@ void DisksBackend::ejectVolume(const QString& device,
         if (!guardRemovable(vol, QStringLiteral("eject"))) return;
         // Unmount first, then power off / eject (chained in runAction).
         QString mountPoint = vol.value(QStringLiteral("mountPoint")).toString();
-        QString udisks = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
-        QString gio = QStandardPaths::findExecutable(QStringLiteral("gio"));
+        QString udisks = trustedExe(QStringLiteral("udisksctl"));
+        QString gio = trustedExe(QStringLiteral("gio"));
         if (!udisks.isEmpty()) {
             runAction(udisks, {QStringLiteral("unmount"), QStringLiteral("-b"), device},
                       QStringLiteral("Unmounting %1 before eject").arg(mountPoint),
@@ -601,8 +656,8 @@ void DisksBackend::ejectVolume(const QString& device,
         setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
         emit changed(); return;
     }
-    QString udisks = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
-    QString eject = QStandardPaths::findExecutable(QStringLiteral("eject"));
+    QString udisks = trustedExe(QStringLiteral("udisksctl"));
+    QString eject = trustedExe(QStringLiteral("eject"));
     if (!udisks.isEmpty())
         runAction(udisks, {QStringLiteral("power-off"), QStringLiteral("-b"), device},
                   QStringLiteral("Ejecting %1").arg(device),
@@ -625,7 +680,7 @@ void DisksBackend::checkSmart(const QString& device,
         m_smartDetail = QStringLiteral("%1 has no SMART data to read.").arg(device);
         emit changed(); return;
     }
-    QString smartctl = QStandardPaths::findExecutable(QStringLiteral("smartctl"));
+    QString smartctl = trustedExe(QStringLiteral("smartctl"));
     if (smartctl.isEmpty()) {
         m_smartStatus = QStringLiteral("Not available — smartctl is not installed");
         m_smartDetail = QStringLiteral("Install smartmontools to read this disk's SMART health. No health claim is made without it.");
