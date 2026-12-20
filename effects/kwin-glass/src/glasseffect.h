@@ -176,6 +176,7 @@ private:
     bool m_flipBackdropY = true;
     bool m_debugSolid = false; // config DebugSolid: magenta composite (VM diag)     // VM-VERIFY: blit orientation
     int m_displacedThisFrame = 0;
+    int m_exemptDisplacedThisFrame = 0; // batch19 ceiling
     // Per-pill rects published by shell (window-local logical px),
     // cached PER KIND. The old single-slot cache thrashed whenever
     // two glass surfaces rendered in one frame (Dock + CC is the

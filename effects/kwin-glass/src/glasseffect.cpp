@@ -812,6 +812,7 @@ void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
 {
     ++m_frameSerial;
     m_displacedThisFrame = 0;
+    m_exemptDisplacedThisFrame = 0;
     ++m_prePaintScreenCount;
     if (m_prePaintScreenCount <= 3) {
         qCInfo(lcGlass) << "prePaintScreen #" << m_prePaintScreenCount
@@ -1303,6 +1304,14 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     GlassParams params = applyTintScale(
         applyOverrides(presetFor(kind), m_overrides),
         m_tintScale, m_overrides);
+    if (params.displaced && budgetExemptKind(kind)
+        && exemptCeilingReached(m_exemptDisplacedThisFrame)) {
+        // Batch19 LOW hard ceiling: skip glass entirely (QML
+        // veil / own background carries it). Frost fallback
+        // would still pay capture+Kawase, which is exactly the
+        // spoofed-exempt amplification being bounded.
+        return false;
+    }
     if (params.displaced && !budgetExemptKind(kind)
         && m_displacedThisFrame >= m_maxDisplaced) {
         // Perf budget: beyond N counted displaced surfaces,
@@ -1866,6 +1875,9 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     }
     if (params.displaced && !budgetExemptKind(kind)) {
         ++m_displacedThisFrame;
+    }
+    if (params.displaced && budgetExemptKind(kind)) {
+        ++m_exemptDisplacedThisFrame;
     }
     if (!m_loggedRender) {
         m_loggedRender = true;

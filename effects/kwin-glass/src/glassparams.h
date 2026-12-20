@@ -402,8 +402,13 @@ inline float marginFor(const GlassParams &p)
         return 0.0f;
     const float blur = std::isfinite(p.blurPx)
         ? std::clamp(p.blurPx, 0.0f, 30.0f) : 0.0f;
+    // Rim clamp matches the applyOverrides hard cap (24, batch13
+    // Dock rim 20 / CC rim 16): the old 12 under-captured vs the
+    // stated rim+blur*3+8 formula (batch19 INFO) -- harmless
+    // while displacement samples inward, silently wrong if
+    // sampling ever turns outward.
     const float rim = std::isfinite(p.rimShiftPx)
-        ? std::clamp(p.rimShiftPx, 0.0f, 12.0f) : 0.0f;
+        ? std::clamp(p.rimShiftPx, 0.0f, 24.0f) : 0.0f;
     // Cap 96: plate frost 24 needs rim + 72 + 8 of capture
     // margin or clamp-to-edge streaks bias the border frost.
     return std::min(rim + blur * 3.0f + 8.0f, 96.0f);
@@ -538,6 +543,29 @@ inline GlassParams applyTintScale(GlassParams p, float tintScale,
 // (Dock, banners, capsules, generic), and the shell's mutual
 // exclusion bounds how many exempt panels coexist (one panel +
 // dropdown + banners + Dock is the realistic worst frame).
+// Hard ceiling on budget-exempt displaced surfaces per frame
+// (batch19 LOW). Kind identity is client-supplied (app_id/role/
+// tag, unauthenticated), so exemption cannot be unbounded: N
+// spoofed glass-search/launcher/controlcentre/lock windows each
+// forced a per-frame backdrop capture + Kawase chain with no
+// count limit. Real shell coexistence is bounded by mutual
+// exclusion (menubar + menu + one panel + notifications +
+// lock capsule ~= 5), so 6 never binds the real shell; beyond
+// it the host skips glass entirely (no capture -- frost
+// fallback would still capture+blur). Residual: identity is
+// still unauthenticated within the ceiling (a spoofed surface
+// drawn earlier can consume a slot / present as shell), and
+// non-exempt kinds still frost-capture past MaxDisplaced --
+// binding kind to the shell pid/exe (or a private protocol)
+// is the follow-up; not done here because EffectWindow pid
+// API could not be compile-verified in this environment and a
+// wrong guess breaks the effect build / real shell.
+inline constexpr int kMaxExemptDisplacedSurfaces = 6;
+inline bool exemptCeilingReached(int exemptDisplacedThisFrame)
+{
+    return exemptDisplacedThisFrame >= kMaxExemptDisplacedSurfaces;
+}
+
 inline bool budgetExemptKind(SurfaceKind kind)
 {
     switch (kind) {

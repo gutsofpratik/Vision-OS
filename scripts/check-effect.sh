@@ -37,7 +37,7 @@ int main() {
     // and a >=12px Tier A blur, so the script failed against
     // the shipped presets -- keep them on the live recipe.
     auto dock = presetFor(SurfaceKind::Dock);
-    assert(dock.displaced && dock.bezelPx == 12.0f && dock.rimShiftPx == 12.0f);
+    assert(dock.displaced && dock.bezelPx == 22.0f && dock.rimShiftPx == 20.0f); // batch13
     auto generic = presetFor(SurfaceKind::GenericWindow);
     assert(!generic.displaced && generic.rimShiftPx == 0.0f);
     GlassOverrides rt; rt.reduceTransparency = true;
@@ -55,7 +55,7 @@ int main() {
     assert(dock.saturation <= 1.05f);
     assert(presetFor(SurfaceKind::Search).blurPx >= 18.0f
            && presetFor(SurfaceKind::Search).blurPx <= 30.0f);
-    assert(presetFor(SurfaceKind::ControlCentre).blurPx >= 18.0f);
+    assert(presetFor(SurfaceKind::ControlCentre).blurPx == 16.0f); // batch12
     assert(presetFor(SurfaceKind::Menu).blurPx >= 10.0f && presetFor(SurfaceKind::Menu).blurPx <= 14.0f);
     for (int k = 0; k < int(SurfaceKind::Count); ++k) {
         auto p = presetFor(SurfaceKind(k));
@@ -71,7 +71,7 @@ int main() {
     assert(specularFor(dock, true) < specularFor(dock, false));
     GlassParams wild = dock; wild.dispersionPx = 9.0f; wild.rimShiftPx = 99.0f;
     auto capped = applyOverrides(wild, GlassOverrides{});
-    assert(capped.dispersionPx <= 1.0f && capped.rimShiftPx <= 12.0f);
+    assert(capped.dispersionPx <= 1.0f && capped.rimShiftPx == 24.0f && capped.bezelPx <= 24.0f); // batch13 cap
     assert(surfaceKindForRole("glass-dock") == SurfaceKind::Dock);
     assert(surfaceKindForRole("something-else") == SurfaceKind::GenericWindow);
     // Foreground panels keep the lens; background kinds count.
@@ -79,6 +79,14 @@ int main() {
     assert(budgetExemptKind(SurfaceKind::Search));
     assert(!budgetExemptKind(SurfaceKind::Dock));
     assert(!budgetExemptKind(SurfaceKind::Banners));
+    // Batch19: exempt kinds have a separate hard ceiling --
+    // kind identity is client-supplied, exemption is not
+    // unbounded. Real shell coexistence (~5) stays under it.
+    assert(kMaxExemptDisplacedSurfaces == 6);
+    assert(!exemptCeilingReached(0));
+    assert(!exemptCeilingReached(kMaxExemptDisplacedSurfaces - 1));
+    assert(exemptCeilingReached(kMaxExemptDisplacedSurfaces));
+    assert(exemptCeilingReached(1000));
     // Slider drives material: Tinted milkier + firmer frost,
     // clearer thins frost, a11y caps survive the slider.
     GlassOverrides none{}, ic{};
