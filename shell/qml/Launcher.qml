@@ -30,7 +30,7 @@ Window {
     // "Binding loop detected for property model" twice per
     // shell start (MenuBar titles lesson). JS-object fields
     // emit no notify and are not binding-tracked, so the
-    // binding re-runs only on appEntries/field/category/sort.
+    // binding re-runs only on appEntries/field/category.
     property var filterCache: ({ entries: null,
                                  query: "\u0000", out: [] })
     function filtered(t) {
@@ -68,7 +68,6 @@ Window {
     // chip row; picking one filters the grid and the header
     // field carries the category as a token.
     property string category: ""
-    property bool sortDescending: false
     readonly property var categoryNames: ["Utilities",
         "Productivity & Finance", "Entertainment", "Creativity",
         "Social", "Other"]
@@ -94,9 +93,6 @@ Window {
         if (win.category !== "")
             out = out.filter(function(a) {
                 return win.bucketOf(a) === win.category })
-        if (win.sortDescending)
-            out = out.slice().sort(function(x, y) {
-                return y.name.localeCompare(x.name) })
         return out
     }
 
@@ -286,11 +282,14 @@ Window {
                         onClicked: win.category = "" } }
             TextFieldLike { id: field; height: 44; bare: true
                 showIcon: false
-                width: parent.width - 32 - 44
+                width: parent.width - 32
                        - (win.category !== ""
                           ? tokenText.implicitWidth + 44 : 0)
-                placeholder: win.category !== "" ? win.category
-                                                 : "Applications"
+                // Video grammar: the header is a search field
+                // ("Search", as in Search); the "A" glyph and
+                // the category token carry the mode, no
+                // invented "Applications" placeholder.
+                placeholder: "Search"
                 accessibleName: qsTr("Search applications")
                 gridArrows: true
                 onTextChanged: {
@@ -304,29 +303,8 @@ Window {
                 onLookUp: word => {
                     ShellState.pendingSearchText = word
                     ShellState.toggleSearch() } }
-                Rectangle { width: 34; height: 34; radius: 17
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: sortHover.hovered ? Theme.cardHover
-                                             : Theme.card
-                    border.color: Theme.hairline; border.width: 1
-                    Accessible.role: Accessible.Button
-                    Accessible.name: win.sortDescending
-                        ? "Sort by name, Z to A. Press for A to Z."
-                        : "Sort by name, A to Z. Press for Z to A."
-                    Accessible.onPressAction:
-                        win.sortDescending = !win.sortDescending
-                    activeFocusOnTab: Theme.keyboardNavigation
-                    Keys.onSpacePressed:
-                        win.sortDescending = !win.sortDescending
-                    Keys.onReturnPressed:
-                        win.sortDescending = !win.sortDescending
-                    GlassUI.GlassIcon { anchors.centerIn: parent
-                        name: "more"; width: 20; height: 20
-                        color: Theme.text }
-                    HoverHandler { id: sortHover }
-                    MouseArea { anchors.fill: parent
-                        onClicked: win.sortDescending =
-                            !win.sortDescending } }
+                // No "…" sort button top-right: not in the
+                // video, an invented option (batch9 P1).
             }
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }

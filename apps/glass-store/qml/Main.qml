@@ -589,9 +589,9 @@ GlassWindow {
                                          ? qsTr("%1 apps").arg(win.displayResults.length)
                                          : Store.busy ? qsTr("Loading…")
                                          : !Store.pacmanAvailable && !Store.flatpakAvailable
-                                           ? qsTr("No package source on this computer — pacman and flatpak are not installed, so there is nothing to show.")
+                                           ? qsTr("No app sources are available on this computer, so there's nothing to show yet.")
                                            : Store.connectivityKnown && !Store.online
-                                             ? qsTr("You're offline — no cached results for this view. Search still checks the local Arch database when pacman is present.")
+                                             ? qsTr("You're offline — no saved results for this view. Search can still check the catalogue already on this computer.")
                                              : qsTr("No apps found")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout } }
@@ -1137,7 +1137,7 @@ GlassWindow {
                                        ? (Store.systemUpdates.length > 0
                                           ? qsTr("%1 Arch update(s)%2 available.").arg(Store.systemUpdates.filter(r => (r.source || "Arch") === "Arch").length).arg(Store.systemUpdates.some(r => r.source === "AUR") ? qsTr(" and %1 AUR update(s) (not applied by Update Now)").arg(Store.systemUpdates.filter(r => r.source === "AUR").length) : "")
                                           : qsTr("No system updates found at the last check."))
-                                       : qsTr("pacman is not installed on this system — system updates are unavailable, nothing invented.") }
+                                       : qsTr("System updates aren't available on this computer.") }
                             Text { width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
@@ -1262,7 +1262,7 @@ GlassWindow {
                             EmptyState { id: emptySources
                                 anchors.centerIn: parent; icon: "globe"
                                 title: qsTr("No sources yet")
-                                detail: qsTr("Add one below, or check that flatpak is installed.") } } }
+                                detail: qsTr("Add one below.") } } }
                     GroupedSection { width: parent.width; title: qsTr("Arch repositories (system packages)")
                         Column { width: parent.width; spacing: 4
                                  topPadding: 12; bottomPadding: 12
@@ -1274,7 +1274,7 @@ GlassWindow {
                                        ? (Store.archRepos.length > 0
                                           ? Store.archReposText
                                           : qsTr("Reading /etc/pacman.conf…"))
-                                       : qsTr("pacman is not installed on this system.") }
+                                       : qsTr("System package repositories aren't available on this computer.") }
                             Text { width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
