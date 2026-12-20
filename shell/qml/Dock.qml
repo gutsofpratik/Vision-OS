@@ -542,9 +542,9 @@ Window {
         { name: "Files", icon: "apps/scalable/file-manager.svg" },
         { name: "Settings", icon: "apps/scalable/preferences-system.svg" },
         { name: "Terminal", icon: "apps/scalable/utilities-terminal.svg" },
-        { name: "Text Editor", icon: "apps/scalable/accessories-text-editor.svg" },
+        { name: "Text Editor", icon: "apps/scalable/text-editor.svg" },
         { name: "Calculator", icon: "apps/scalable/accessories-calculator.svg" },
-        { name: "Photos", icon: "apps/scalable/org.gnome.Loupe.svg" },
+        { name: "Photos", icon: "apps/scalable/photo.svg" },
         { name: "Store", icon: "apps/scalable/softwarecenter.svg" },
         { name: "Activity Monitor", icon: "apps/scalable/utilities-system-monitor.svg" } ]
     // App-menu (Launchpad) entry, mac Dock order: right after
@@ -834,6 +834,7 @@ Window {
         backdropBezel: Theme.dockBezel
         backdropRimShift: Theme.dockRimShift
         backdropSaturation: Theme.dockSaturation
+        backdropRimExponent: Theme.dockRimExponent
         // Stretched along the chosen edge, fixed thickness
         // across it (applyPlateAnchors sets that dimension).
         anchors.left: (!win.vertical || win.dockLeft)

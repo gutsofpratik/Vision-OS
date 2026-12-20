@@ -68,9 +68,18 @@ re-ask). Hunt notes: `docs/ICON_REPOS.md`, `docs/ICON_REPOS_MAC.md`.
   same `org.glassos.*` theme name, so the alias is the single
   source at all sizes. Like the Finder decision above, this is
   Pratik's explicit call to use the repo icon as-is.
+- Photos + Text Editor (Dec 20, 2026, batch10 Dock P1):
+  Photos aliases to `apps/photo` (the repo's Photos flower;
+  the old `accessories-image-viewer` lens jar and the QA
+  fixture's Loupe magnifier read cheap next to the repo
+  neighbours — same repo-icon-as-is call as Store/Activity
+  Monitor) and TextEditor to `apps/text-editor` (the repo's
+  T| tile; `accessories-text-editor` was near-blank lined
+  paper). Dock QA fixtures (`Dock.qml` qaPinned,
+  `run-desktop-proof.sh`) now use the alias targets exactly,
+  so harness shots cannot drift from the installed mapping.
 - Other Apple-trademark glyphs in the repo are still not aliased:
-  Photos flower (shotwell — Photos uses
-  `accessories-image-viewer`), Tue/1 calendar (calendar-blue-31
+  Tue/1 calendar (calendar-blue-31
   instead), Apple-logo drive
   (gnome-disks/gparted/partitionmanager — Disks uses
   `partitions`), Intel-logo info icons (About uses

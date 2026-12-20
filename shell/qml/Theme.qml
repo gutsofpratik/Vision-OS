@@ -556,7 +556,11 @@ QtObject {
     // ~8-9px inside the rim (added blur sigma ~2-3px, NOT a
     // heavy frost -- stripes stay readable through the Dock),
     // bottom-rim stripe boundary displaced ~+9px (rim sample
-    // shift ~10px across a 12px bezel, OverShifted profile),
+    // shift across the bezel, OverShifted profile; bezel/shift
+    // raised 12 -> 16 Dec 20 batch10: at 12 the exponential
+    // profile concentrated the bend in the outer ~4px under
+    // the border/specular and the retest read it invisible --
+    // 16 spreads the kink across the rim like f-0010),
     // interior colours washed/desaturated vs raw wallpaper.
     // One recipe, two renderers: GlassBackdrop (in-scene
     // Canvas, software-backend safe) and the KWin effect's
@@ -564,9 +568,13 @@ QtObject {
     // the effect heartbeat disables the Canvas layer so the
     // blur never doubles.
     readonly property real dockBlurSigma: 3.2
-    readonly property real dockBezel: 12
-    readonly property real dockRimShift: 12
+    readonly property real dockBezel: 16
+    readonly property real dockRimShift: 16
     readonly property real dockSaturation: 0.85
+    // Rim profile exponent: 2.6 (panel/CC default) concentrates
+    // the bend in the outer few px; the Dock rim in f-0010
+    // bends across the whole bezel, so the Dock uses 1.5.
+    readonly property real dockRimExponent: 1.5
     // Panel/CC/Search/Launcher/NC glass (video f-0050/f-0057/
     // f-0080, same wallpaper): hatch stripes are SOFTENED to
     // ghosts inside pills/panels (heavier than the Dock's

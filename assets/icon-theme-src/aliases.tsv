@@ -17,8 +17,15 @@
 # repo's own icons — Store -> apps/softwarecenter (the repo's
 # blue App Store squircle), ActivityMonitor ->
 # apps/utilities-system-monitor (the repo's activity graph).
-# No in-house artwork anywhere in this theme. Other
-# Apple-trademark glyphs (Photos flower, Tue/1 calendar,
+# No in-house artwork anywhere in this theme.
+# Photos + Text Editor (Pratik, Dec 20, 2026, batch10 Dock
+# P1: Loupe magnifier / near-blank lined paper read cheap
+# next to the repo neighbours): Photos -> apps/photo (the
+# repo's own Photos flower, same repo-icon-as-is call as
+# Store/Activity Monitor above; accessories-image-viewer
+# was a lens jar), TextEditor -> apps/text-editor (the
+# repo's T| tile; accessories-text-editor was blank lined
+# paper). Other Apple-trademark glyphs (Tue/1 calendar,
 # Apple-logo drive) are still not aliased.
 org.glassos.About	apps/help-about
 org.glassos.Archive	apps/archive-manager
@@ -31,13 +38,13 @@ org.glassos.Files	apps/file-manager
 org.glassos.ActivityMonitor	apps/utilities-system-monitor
 org.glassos.Music	apps/multimedia-audio-player
 org.glassos.Notes	apps/accessories-notes
-org.glassos.Photos	apps/accessories-image-viewer
+org.glassos.Photos	apps/photo
 org.glassos.Reminders	apps/stock_tasks
 org.glassos.Screenshot	apps/accessories-screenshot
 org.glassos.Settings	apps/preferences-system
 org.glassos.Store	apps/softwarecenter
 org.glassos.Terminal	apps/utilities-terminal
-org.glassos.TextEditor	apps/accessories-text-editor
+org.glassos.TextEditor	apps/text-editor
 org.glassos.Translate	apps/translator
 org.glassos.Weather	apps/weather
 org.glassos.Launchpad	apps/view-app-grid

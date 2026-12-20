@@ -45,6 +45,7 @@ Item {
     property real backdropBezel: Theme.panelBezel
     property real backdropRimShift: Theme.panelRimShift
     property real backdropSaturation: Theme.panelSaturation
+    property real backdropRimExponent: 2.6
     // false = layout container only (CC pills float on wallpaper):
     // no fill sheen, glow ring or rims behind the content.
     property bool material: true
@@ -126,6 +127,7 @@ Item {
             bezel: root.backdropBezel
             rimShift: root.backdropRimShift
             saturation: root.backdropSaturation
+            rimExponent: root.backdropRimExponent
             radius: root.radius } }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
         color: root.material ? root.color : "transparent"

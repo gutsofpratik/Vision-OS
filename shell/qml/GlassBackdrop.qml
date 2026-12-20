@@ -135,6 +135,9 @@ Item {
     property real bezel: Theme.panelBezel
     property real rimShift: Theme.panelRimShift
     property real saturation: Theme.panelSaturation
+    // OverShifted profile exponent; 2.6 = panel/CC recipe,
+    // Dock passes Theme.dockRimExponent (gentler, wider bend).
+    property real rimExponent: 2.6
     property bool painted: false
     readonly property bool ready: root.effSource !== ""
         && root.effScreenW > 0 && root.effScreenH > 0
@@ -184,7 +187,9 @@ Item {
     // OverShifted exponential profile, same as
     // glass_composite.frag: t=1 at the edge, 0 at bezel inner.
     function strength(t) {
-        return (Math.exp(-2.6 * (1 - t)) - 0.07427358) / 0.92572642
+        var k = root.rimExponent
+        return (Math.exp(-k * (1 - t)) - Math.exp(-k))
+               / (1 - Math.exp(-k))
     }
     // Wallpaper source rect (natural px) for a desktop rect.
     function sourceRect(dx, dy, dw, dh) {
@@ -276,7 +281,7 @@ Item {
             ctx.closePath(); ctx.clip()
             var m = root.margin
             ctx.drawImage(blurCanvas, m, m, w, h, 0, 0, w, h)
-            // Rim refraction: 2px strips sampled toward the
+            // Rim refraction: 1px strips sampled toward the
             // centre, displacement easing with the OverShifted
             // profile across the bezel. Top/bottom strips span
             // the full width, side strips the span between
@@ -284,10 +289,10 @@ Item {
             // stripe crossing a corner bends mostly vertically
             // in the video too).
             var bez = Math.min(root.bezel, h / 2 - 1)
-            for (var inset = 0; inset < bez; inset += 2) {
+            for (var inset = 0; inset < bez; inset += 1) {
                 var t = 1 - (inset + 1) / bez
                 var shift = root.strength(t) * root.rimShift
-                var sh = Math.min(2, bez - inset)
+                var sh = Math.min(1, bez - inset)
                 // top: sample below (toward centre)
                 ctx.drawImage(blurCanvas, m, m + inset + shift,
                               w, sh, 0, inset, w, sh)

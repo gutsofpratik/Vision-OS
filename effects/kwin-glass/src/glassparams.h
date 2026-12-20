@@ -60,7 +60,9 @@ inline GlassParams presetFor(SurfaceKind kind)
         // Kawase chain nearest that sigma; saturation neutral
         // (the QML veil does the washing, counted once).
         // Same recipe as Theme.dock* / GlassBackdrop in-scene.
-        return {12.0f, 12.0f, 7.0f, 1.0f, 0.02f, 0.8f, true, 0.55f};
+        // Bezel/shift 16 (Dec 20 batch10): at 12 the bend hid
+        // under the rim border and read invisible in retest.
+        return {16.0f, 16.0f, 7.0f, 1.0f, 0.02f, 0.8f, true, 0.55f};
     case SurfaceKind::ToolbarCapsule:
         return {8.0f, 7.5f, 12.0f, 1.32f, 0.02f, 0.6f, true, 0.50f}; // capsule frost 10-14
     case SurfaceKind::Menu:
@@ -154,8 +156,8 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     }
     // Hard caps from the study, whatever the caller asked for.
     p.dispersionPx = std::clamp(p.dispersionPx, 0.0f, 1.0f);
-    p.bezelPx = std::clamp(p.bezelPx, 0.0f, 12.0f);
-    p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 12.0f);
+    p.bezelPx = std::clamp(p.bezelPx, 0.0f, 16.0f);
+    p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 16.0f);
     p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
     p.tintStrength = std::clamp(p.tintStrength, 0.0f, 1.0f);
     p.specular = std::clamp(p.specular, 0.0f, 1.0f);
