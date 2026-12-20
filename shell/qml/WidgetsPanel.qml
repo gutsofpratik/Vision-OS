@@ -49,6 +49,25 @@ Window {
     width: 372; height: 720 // right-column token, NC/banner agree
     property bool editing: false
     onEditingChanged: win.refreshLayoutCaches()
+    // Floating text layer (batch42, carried from batch38):
+    // the panel plate is transparent (Clear), so the editing
+    // "Removed widgets" header, removed-row titles and the
+    // empty-state line sit bare on the wallpaper -- Dark
+    // muted white 0.72 read near-invisible white-on-pale
+    // over the study wallpaper's lavender band, same class
+    // NC fixed in batch38/41. Same recipe: Dark muted ink
+    // white 0.88 + Text.Outline black 0.8 + DemiBold on the
+    // small lines; Light keeps dark muted ink + Raised
+    // white halo + regular weight. No scrim/slab, Clear/
+    // Tinted untouched.
+    readonly property int floatTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color floatHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.8)
+    readonly property color floatMuted: Theme.increaseContrast
+        || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int floatWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     // Layout changes recreate card delegates (array model), so
     // a keyboard-activated grip would lose focus on every move:
     // remember which widget's grip to refocus on recreation.
@@ -915,16 +934,28 @@ Window {
                         Text { visible: win.editing && win.hidden().length > 0
                                Accessible.role: Accessible.StaticText
                                Accessible.name: text
-                               text: "Removed widgets"; color: Theme.muted
+                               text: "Removed widgets"; color: win.floatMuted
+                               style: win.floatTextStyle
+                               styleColor: win.floatHalo
                                font.family: Theme.font; font.pixelSize: Theme.callout
                                font.bold: true }
                         Repeater { model: win.editing ? win.hidden() : []
                             Row { id: hiddenRow; required property var modelData
                                 width: widgetCol.width - 12; spacing: 8
                                 Text { text: hiddenRow.modelData.title; color: Theme.text
+                                       style: win.floatTextStyle
+                                       styleColor: win.floatHalo
                                        width: parent.width - 70
-                                       font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                       font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                       font.weight: win.floatWeight }
+                                // Floating compact (NC group Clear
+                                // recipe): the Add pill sits on
+                                // wallpaper, not in a card -- the
+                                // in-card wash read white-on-pale
+                                // in Dark (batch42 proof).
                                 PillButton { label: "Add"
+                                    floating: true; compact: true
+                                    backdropSurface: "widgets"
                                     accessibleName: "Add "
                                         + hiddenRow.modelData.title
                                     onClicked: win.mutate(hiddenRow.modelData.id,
@@ -933,7 +964,10 @@ Window {
                                Accessible.role: Accessible.StaticText
                                Accessible.name: text
                                text: "All widgets are removed. Tap Edit to add them back."
-                               color: Theme.muted; font.family: Theme.font
+                               color: win.floatMuted; font.family: Theme.font
+                               style: win.floatTextStyle
+                               styleColor: win.floatHalo
+                               font.weight: win.floatWeight
                                font.pixelSize: Theme.callout; wrapMode: Text.Wrap
                                width: widgetCol.width - 12 }
                     }

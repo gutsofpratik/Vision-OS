@@ -18,6 +18,9 @@
 # opens that menu in the shot. Default: Files, no menu open.
 # GLASS_QA_SEARCH_TEXT=<text> types into Search (surface=search)
 # via the real pendingSearchText handoff; empty = resting state.
+# GLASS_QA_WIDGETS_STATE=editing|empty seeds the Widgets panel
+# layout (surface=widgets) so its floating Removed/empty text
+# layer renders; empty = default layout.
 # GLASS_QA_DOCK_CONTEXT=1|files-running|pinned|pinned-running|
 # recent|recent-running|downloads|apps|trash-empty|trash-full
 # opens that Dock right-click menu state in the shot (Dock.qml
@@ -591,6 +594,7 @@ for variant in dark light; do
             "--variant=$variant" "--out=$out" "--wallpaper=$wall" \
             "--open-menu=${GLASS_QA_OPEN_MENU:-}" \
             "--search-text=${GLASS_QA_SEARCH_TEXT:-}" \
+            "--widgets-state=${GLASS_QA_WIDGETS_STATE:-}" \
             "--open-menu-x=${GLASS_QA_OPEN_MENU_X:-}"
     if [ ! -s "$out" ]; then
         echo "run-desktop-proof: $variant produced no image" >&2

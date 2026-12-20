@@ -28,6 +28,7 @@ Window {
     property string outPath: ""
     property string wallpaper: ""
     property string searchText: ""
+    property string widgetsState: ""
 
     SearchOverlay { id: searchWin }
     Launcher { id: launcherWin }
@@ -58,6 +59,8 @@ Window {
                 root.wallpaper = args[i].substring(12)
             else if (args[i].indexOf("--search-text=") === 0)
                 root.searchText = args[i].substring(14)
+            else if (args[i].indexOf("--widgets-state=") === 0)
+                root.widgetsState = args[i].substring(16)
         }
         Theme.light = root.variant === "light"
         Theme.reduceMotion = true
@@ -162,6 +165,26 @@ Window {
             // poll so any repaint it triggers is waited out
             // (desktop-proof lesson).
             Theme.light = root.variant === "light"
+            // Widgets editing/empty proof (batch42): seed the
+            // layout here, after the panel's own onCompleted
+            // loadLayout, so the floating Removed/empty text
+            // layer renders over the wallpaper in-scene.
+            if (root.surface === "widgets"
+                    && root.widgetsState !== "") {
+                var lay = widgetsWin.defaults()
+                for (var wi = 0; wi < lay.length; ++wi)
+                    lay[wi].visible = root.widgetsState
+                        === "editing" && wi === 0
+                widgetsWin.layout = lay
+                widgetsWin.refreshLayoutCaches()
+                widgetsWin.editing = root.widgetsState
+                    === "editing"
+                console.log("surfaces-proof widgets-state "
+                            + root.widgetsState + " shown="
+                            + widgetsWin.shown().length
+                            + " hidden="
+                            + widgetsWin.hidden().length)
+            }
             if (root.surface === "desktop")
                 desktopWin.source = "file://" + root.wallpaper
             var st = { images: 0, backdrops: 0, pending: 0 }
