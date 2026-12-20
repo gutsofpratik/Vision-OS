@@ -82,7 +82,11 @@ public:
     bool isGlass() const { return m_isGlass; }
     QString origin() const { return m_origin; }
     // Foreign = a real app window that is not first-party Glass
-    // (Linux/Wine/Waydroid/Darling). Desktop is neither.
+    // (Linux/Wine/Waydroid/Darling). The desktop fallback is
+    // neither: no window is focused, so -- exactly like macOS,
+    // where Finder owns the menu bar on the desktop -- Files is
+    // the active app (appId org.glassos.files, Finder-grammar
+    // menus incl. Go). "Desktop" is never an app name.
     bool isForeign() const {
         return m_origin != QLatin1String("glass")
             && m_origin != QLatin1String("desktop");
@@ -164,8 +168,10 @@ private:
     // file or the session bus is unavailable -- never faked.
     bool runKwinWindowAction(const QString& verb);
     void fetchDbusMenu(const QString& service, const QString& path);
-    QString m_appId = QStringLiteral("org.glassos.desktop");
-    QString m_appName = QStringLiteral("Desktop");
+    // Desktop fallback identity (login / desktop click / last
+    // window closed): Files, like Finder on macOS.
+    QString m_appId = QStringLiteral("org.glassos.files");
+    QString m_appName = QStringLiteral("Files");
     QString m_title, m_source = QStringLiteral("profile");
     QVariantList m_menus;
     bool m_canBack = false, m_canUndo = false, m_canRedo = false;
@@ -176,7 +182,7 @@ private:
     // GetMenuForWindow answers for the window asked about,
     // not whichever app registered last.
     QHash<uint, QString> m_registeredMenus;
-    bool m_isGlass = false; // cached for bindings; desktop is not glass
+    bool m_isGlass = false; // cached; desktop fallback has no window
     QString m_origin = QStringLiteral("desktop");
     bool m_windowFullScreen = false, m_windowMinimized = false;
     int m_kwinActionCounter = 0; // unique one-shot script names

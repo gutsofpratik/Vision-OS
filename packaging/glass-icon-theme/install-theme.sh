@@ -47,7 +47,7 @@ while IFS=$'\t' read -r alias target; do
 done < "$ALIASES"
 
 # --- Vision originals: overrides/ next to aliases.tsv holds
-# original artwork (Store blue "A", Activity Monitor pulse)
+# original artwork (Store storefront, Activity Monitor traces)
 # that replaces the upstream alias target for those two apps
 # (orange-box software-manager / near-black system-monitor).
 # Real files, not symlinks; light/dark variants inherit them.

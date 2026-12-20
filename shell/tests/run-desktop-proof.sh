@@ -10,7 +10,7 @@
 #   surface (optional): search|launcher|nc|widgets|lock renders
 #   surfaces-proof.qml for that one overlay instead of the
 #   desktop trio.
-# GLASS_QA_FOCUSED=files|linux|wine|waydroid|darling picks the
+# GLASS_QA_FOCUSED=desktop|files|linux|wine|waydroid|darling picks the
 # focused-app stub (mirroring FocusedApp::applyQaFixture +
 # genericMenus profile titles/items: foreign Window verbs and
 # Close Window are real/enabled, Edit stays "In the app");
@@ -176,13 +176,58 @@ EOF
 # menu. Only the data is stubbed; MenuBar.qml is the real one.
 qa_focused=${GLASS_QA_FOCUSED:-files}
 case "$qa_focused" in
+    desktop) qa_name=Files; qa_origin=desktop; qa_runtime=desktop ;;
     browser|linux|foreign) qa_name=Firefox; qa_origin=linux; qa_runtime=linux ;;
     wine) qa_name=Notepad; qa_origin=windows-wine; qa_runtime=wine ;;
     waydroid) qa_name=WhatsApp; qa_origin=android-waydroid; qa_runtime=waydroid ;;
     darling) qa_name=TextEdit; qa_origin=macos-darling; qa_runtime=darling ;;
     *) qa_focused=files; qa_name=Files; qa_origin=glass; qa_runtime=glass ;;
 esac
-if [ "$qa_focused" = files ]; then
+if [ "$qa_focused" = desktop ]; then
+    # Desktop fallback regression (Pratik Dec 20): no window
+    # focused = Files owns the bar, Finder grammar incl. Go;
+    # mirrors focusedapp.cpp desktop menus (Go live, Back gated,
+    # selection/window items disabled with the reason).
+    qa_is_glass=false; qa_is_foreign=false
+    qa_menus='[
+        { title: "File", items: [
+            { label: "New Folder…", action: "app:new-folder", enabled: true, detail: "" },
+            { label: "New Tab", action: "app:new-tab", enabled: true, detail: "" },
+            { sep: true },
+            { label: "Open", action: "app:open", enabled: false, detail: "Select an item" },
+            { label: "Close Window", action: "app:close", enabled: false, detail: "No window" } ] },
+        { title: "Edit", items: [
+            { label: "Cut", action: "app:cut", enabled: false, detail: "Select an item" },
+            { label: "Copy", action: "app:copy", enabled: false, detail: "Select an item" },
+            { label: "Paste", action: "app:paste", enabled: false, detail: "Copy a file first" } ] },
+        { title: "View", items: [
+            { label: "as Icons", action: "app:view-icons", enabled: true, detail: "" },
+            { label: "as List", action: "app:view-list", enabled: true, detail: "" },
+            { label: "as Columns", action: "app:view-columns", enabled: true, detail: "" },
+            { label: "as Gallery", action: "app:view-gallery", enabled: true, detail: "" } ] },
+        { title: "Go", items: [
+            { label: "Back", action: "app:go-back", enabled: false, detail: "Nowhere to go back to" },
+            { label: "Forward", action: "app:go-forward", enabled: false, detail: "Nowhere to go forward to" },
+            { sep: true },
+            { label: "Home", action: "app:go-home", enabled: true, detail: "" },
+            { label: "Desktop", action: "app:go-desktop", enabled: true, detail: "" },
+            { label: "Documents", action: "app:go-documents", enabled: true, detail: "" },
+            { label: "Downloads", action: "app:go-downloads", enabled: true, detail: "" },
+            { label: "Applications", action: "app:go-applications", enabled: true, detail: "" },
+            { label: "Computer", action: "app:go-computer", enabled: true, detail: "" },
+            { sep: true },
+            { label: "Go to Folder…", action: "app:go-to-folder", enabled: true, detail: "" },
+            { label: "Trash", action: "app:go-trash", enabled: true, detail: "" } ] },
+        { title: "Window", items: [
+            { label: "Minimise", action: "app:minimise", enabled: false, detail: "No window" },
+            { label: "Zoom", action: "app:zoom", enabled: false, detail: "No window" },
+            { label: "Full Screen", action: "app:fullscreen", enabled: false, detail: "No window" },
+            { sep: true },
+            { label: "Close Shell Panels", action: "close-panels", enabled: true, detail: "" } ] },
+        { title: "Help", items: [
+            { label: "About Files", action: "app:about", enabled: true, detail: "" },
+            { label: "Search Actions…", action: "search", enabled: true, detail: "" } ] } ]'
+elif [ "$qa_focused" = files ]; then
     qa_is_glass=true; qa_is_foreign=false
     qa_menus='[
         { title: "File", items: [] },

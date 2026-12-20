@@ -59,15 +59,23 @@ re-ask). Hunt notes: `docs/ICON_REPOS.md`, `docs/ICON_REPOS_MAC.md`.
   upstream theme still contains those glyphs under their upstream
   names for third-party apps; Vision OS's own apps and Dock never
   reference them.
-- Store + Activity Monitor originals (Dec 19, 2026): the upstream
+- Store + Activity Monitor originals (Dec 19, 2026; redesigned
+  Dec 20, 2026 after Pratik called both flat tiles cheap next to
+  the MacTahoe Dock icons): the upstream
   `software-manager`/`synaptic` orange box and the near-black
   `utilities-system-monitor` plate read wrong in the Dock, so
   `overrides/apps/scalable/org.glassos.{Store,ActivityMonitor}.svg`
-  holds Vision's own original artwork — blue-gradient squircle
-  with a white stylised tool-"A" (brush/pencil strokes, ruler
-  crossbar), and a lighter graphite squircle with a large vivid
-  green pulse. Drawn for this project, not copied from any Apple
-  asset. `install-theme.sh` copies them over the alias symlinks
+  holds Vision's own original artwork on the same 8px-margin
+  grid as the neighbouring Dock icons — rich blue squircle with
+  a dimensional storefront (striped scalloped awning, glass
+  window, glowing app tiles; no letter, no App Store glyph),
+  and a graphite squircle with scope grid + three activity
+  traces (vivid green lead with area fill and peak halo, cyan
+  and amber secondaries). Drawn for this project, not copied
+  from any Apple asset. Every surface (Dock, Launcher, Search,
+  Store listing, window/taskbar) resolves the same
+  `org.glassos.*` theme name, so the override is the single
+  source at all sizes. `install-theme.sh` copies them over the alias symlinks
   (aliases.tsv rows remain the fallback targets); QA fixtures in
   Dock/Launcher/SearchOverlay reference the `org.glassos.*`
   names directly.

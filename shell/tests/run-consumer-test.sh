@@ -8,7 +8,7 @@ root=$(dirname -- "$shell")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
-for h in notificationserver systemcontroller appsmodel shellprefs; do
+for h in notificationserver systemcontroller appsmodel shellprefs focusedapp; do
     "$moc" -I"$shell/src" -I"$root/common" "$shell/src/$h.h" \
         -o "$work/moc_$h.cpp"
 done
@@ -25,6 +25,7 @@ g++ -std=c++20 -fPIC -Wall -Wextra \
     "$shell/src/notificationserver.cpp" \
     "$shell/src/systemcontroller.cpp" \
     "$shell/src/appsmodel.cpp" \
+    "$shell/src/focusedapp.cpp" \
     "$work"/moc_*.cpp \
     $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml Qt6DBus) \
     -o "$work/consumer-test"

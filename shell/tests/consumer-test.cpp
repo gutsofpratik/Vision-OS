@@ -10,6 +10,7 @@
 #include "notificationserver.h"
 #include "systemcontroller.h"
 #include "appsmodel.h"
+#include "focusedapp.h"
 #include "shellprefs.h"
 #include "surfaces.h"
 #include <QDateTime>
@@ -1123,6 +1124,58 @@ int main(int argc, char** argv) {
         expect(found, "new app present after fingerprint rescan");
         expect(!apps.reloadIfChanged(),
                "reloadIfChanged stable after rescan");
+    }
+
+    // Desktop fallback (Pratik Dec 20): no focused window must
+    // read Files with Finder grammar, never "Desktop".
+    {
+        FocusedApp fa;
+        auto bar = [&fa] {
+            QStringList titles{QStringLiteral("Vision"), fa.appName()};
+            for (const QVariant& m : fa.menus())
+                titles << m.toMap().value(QStringLiteral("title"))
+                              .toString();
+            return titles.join(QLatin1Char(' '));
+        };
+        const QString want = QStringLiteral(
+            "Vision Files File Edit View Go Window Help");
+        expect(bar() == want, "login desktop bar is Files + Go");
+        fa.SetFocusedWindow(QStringLiteral("GitHub — Firefox"),
+                            QStringLiteral("org.mozilla.firefox"),
+                            QStringLiteral("firefox"), 0);
+        expect(fa.appName() == QStringLiteral("Firefox"),
+               "foreign window owns bar");
+        fa.ClearFocusedWindow();
+        expect(bar() == want, "last window closed bar is Files + Go");
+        fa.SetFocusedWindow(QString(), QStringLiteral("glass-shell"),
+                            QStringLiteral("glass-shell"), 0);
+        expect(bar() == want, "shell surface focus bar is Files + Go");
+        fa.SetFocusedWindow(QString(), QString(), QString(), 0);
+        expect(bar() == want, "unknown empty window bar is Files + Go");
+        fa.SetFocusedApp(QStringLiteral("org.glassos.desktop"),
+                         QStringLiteral("Desktop"), QString(),
+                         QString(), false, false);
+        expect(bar() == want, "Desktop publish bar is Files + Go");
+        // Go menu items are enabled on the desktop (real launch
+        // dispatch in invokeAction), Back honestly disabled.
+        bool goHome = false, goBackOff = false;
+        for (const QVariant& m : fa.menus()) {
+            if (m.toMap().value(QStringLiteral("title")).toString()
+                != QStringLiteral("Go")) continue;
+            for (const QVariant& i :
+                 m.toMap().value(QStringLiteral("items")).toList()) {
+                const QVariantMap it = i.toMap();
+                if (it.value(QStringLiteral("label")).toString()
+                    == QStringLiteral("Home"))
+                    goHome = it.value(QStringLiteral("enabled"))
+                                 .toBool();
+                if (it.value(QStringLiteral("label")).toString()
+                    == QStringLiteral("Back"))
+                    goBackOff = !it.value(QStringLiteral("enabled"))
+                                     .toBool();
+            }
+        }
+        expect(goHome && goBackOff, "desktop Go menu live, Back gated");
     }
 
     std::printf("%d checks, %d failures\n", checks, failures);

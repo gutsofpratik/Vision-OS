@@ -128,9 +128,17 @@ static QString displayNameFor(const QString& cls, const QString& caption,
          || lower == QStringLiteral("app"))
         && base.contains(QLatin1Char('.')))
         name = base.section(QLatin1Char('.'), -2, -2);
-    if (name.isEmpty())
+    if (name.isEmpty() || lower == QStringLiteral("unknown")
+        || lower == QStringLiteral("desktop")
+        || lower == QStringLiteral("shell")) {
+        // Non-app tails (unknown class, the shell/desktop surface
+        // itself) must never reach the menu bar as an app name:
+        // use the window caption when there is one.
+        const QString cap = caption.trimmed();
+        if (!cap.isEmpty()) return cap;
         return origin == QLatin1String("android-waydroid")
             ? QStringLiteral("Android") : QStringLiteral("App");
+    }
     // Well-known casing the class cannot carry.
     if (lower == QStringLiteral("whatsapp"))
         return QStringLiteral("WhatsApp");
@@ -571,6 +579,51 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
                   keyItem("Home", "Alt+Home", "alt+Home"),
                   keyItem("Location…", "Ctrl+L", "ctrl+l")};
         }
+    } else if (appId == QStringLiteral("org.glassos.files") && desktop) {
+        // Desktop fallback (Pratik Dec 20: "Ye desktop kyu aara hai
+        // top ke"): no window focused = Files is the active app,
+        // Finder grammar File/Edit/View/Go/Window/Help. Enabled
+        // items are real -- invokeAction launches Files at the
+        // right location / with the verb; selection- and window-
+        // gated items disable with the reason, mac-style.
+        file = {item("New Folder…", "app:new-folder"),
+                item("New Tab", "app:new-tab"), sep(),
+                item("Open", "app:open", false,
+                     QStringLiteral("Select an item")),
+                item("Get Info", "app:info", false,
+                     QStringLiteral("Select an item")),
+                item("Duplicate", "app:duplicate", false,
+                     QStringLiteral("Select an item")), sep(),
+                item("Move to Trash", "app:trash", false,
+                     QStringLiteral("Select an item")), sep(),
+                item("Close Window", "app:close", false, noWindow)};
+        edit = {item("Cut", "app:cut", false,
+                     QStringLiteral("Select an item")),
+                item("Copy", "app:copy", false,
+                     QStringLiteral("Select an item")),
+                item("Paste", "app:paste", false,
+                     QStringLiteral("Copy a file first")), sep(),
+                item("Select All", "app:select-all", false,
+                     QStringLiteral("Select an item"))};
+        view = {item("as Icons", "app:view-icons"),
+                item("as List", "app:view-list"),
+                item("as Columns", "app:view-columns"),
+                item("as Gallery", "app:view-gallery"), sep(),
+                item("Show Hidden Files", "app:hidden"),
+                item("Show Inspector", "app:inspector"),
+                item("Show Second Pane", "app:dual-pane")};
+        go = {item("Back", "app:go-back", false,
+                   QStringLiteral("Nowhere to go back to")),
+              item("Forward", "app:go-forward", false,
+                   QStringLiteral("Nowhere to go forward to")), sep(),
+              item("Home", "app:go-home"),
+              item("Desktop", "app:go-desktop"),
+              item("Documents", "app:go-documents"),
+              item("Downloads", "app:go-downloads"),
+              item("Applications", "app:go-applications"),
+              item("Computer", "app:go-computer"), sep(),
+              item("Go to Folder…", "app:go-to-folder"),
+              item("Trash", "app:go-trash")};
     } else if (appId == QStringLiteral("org.glassos.files")) {
 
         // Finder grammar, mirroring Files' own published appMenus
@@ -672,8 +725,8 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
                   item("Close Window", "app:close", windowReal,
                        windowReal ? QString() : noWindow),
                   sep(), item("Close Shell Panels", "close-panels")};
-    help = {item("About " + name, "app:about", glass,
-                 glass ? QString() : (desktop ? QString() : inApp)),
+    help = {item("About " + name, "app:about", glass || desktop,
+                 (glass || desktop) ? QString() : inApp),
             item("Search Actions…", "search")};
     QVariantList menus = {menu("File", file), menu("Edit", edit),
                           menu("View", view)};
@@ -794,10 +847,28 @@ void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
 void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
                                const QString& title, const QString& menusJson,
                                bool canBack, bool canUndo, bool canRedo) {
+    // A shell/desktop surface publishing itself (or an empty /
+    // "Desktop" name) is not an app: the desktop fallback owns
+    // the bar instead (Files, Finder grammar). An empty name
+    // from a real app derives from its id, never blank/Desktop.
+    if (appId == QLatin1String("org.glassos.desktop")
+        || appId == QLatin1String("org.glassos.shell")
+        || appId == QLatin1String("glass-shell")
+        || appId == QLatin1String("org.kde.plasmashell")
+        || appId == QLatin1String("plasmashell")) {
+        ClearFocusedWindow();
+        return;
+    }
+    const QString shownName =
+        (appName.trimmed().isEmpty()
+         || appName.trimmed() == QLatin1String("Desktop"))
+            ? displayNameFor(appId, title,
+                             classifyOrigin(appId, appName, title))
+            : appName;
     // Identical republish (activation + title/undo coalescing in
     // glass-ui can still double-send): no parse, no profile stat,
     // no changed() storm through every menu-bar binding.
-    if (m_haveMenusJson && m_appId == appId && m_appName == appName
+    if (m_haveMenusJson && m_appId == appId && m_appName == shownName
         && m_title == title && m_lastMenusJson == menusJson
         && m_canBack == canBack && m_canUndo == canUndo
         && m_canRedo == canRedo
@@ -812,8 +883,8 @@ void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
         m_windowFullScreen = m_windowMinimized = false;
     // Self-reported: glass-ui senders are org.glassos.*, but
     // classify anyway so a foreign sender gets its real origin.
-    setIdentity(appId, classifyOrigin(appId, appName, title));
-    m_appName = appName; m_title = title;
+    setIdentity(appId, classifyOrigin(appId, shownName, title));
+    m_appName = shownName; m_title = title;
     m_canBack = canBack; m_canUndo = canUndo; m_canRedo = canRedo;
     m_source = QStringLiteral("glass");
     if (!sameMenus) {
@@ -821,25 +892,29 @@ void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
         // the same JSON on the typing path bought nothing.
         const QJsonDocument doc = QJsonDocument::fromJson(menusJson.toUtf8());
         m_menus = doc.isArray() ? doc.array().toVariantList()
-                                : genericMenus(appId, appName, m_origin);
+                                : genericMenus(appId, shownName, m_origin);
         m_lastMenusJson = menusJson;
         m_haveMenusJson = true;
-        writeFirstRunProfile(appId, appName, m_source, m_origin);
+        writeFirstRunProfile(appId, shownName, m_source, m_origin);
     }
     emit changed();
 }
 
 void FocusedApp::ClearFocusedApp(const QString& appId) {
     if (m_appId != appId) return;
-    if (m_appId == QLatin1String("org.glassos.desktop")
+    if (m_origin == QLatin1String("desktop")
+        && m_appId == QLatin1String("org.glassos.files")
         && m_source == QLatin1String("profile")
         && !m_canBack && !m_canUndo && !m_canRedo
         && !m_windowFullScreen && !m_windowMinimized)
-        return; // already the desktop state; no binding storm
-    setIdentity(QStringLiteral("org.glassos.desktop"),
+        return; // already the desktop fallback; no binding storm
+    // No focused window: Files owns the menu bar, exactly like
+    // Finder on macOS -- never a "Desktop" app name, and the Go
+    // menu stays. Origin stays "desktop" (no window verbs).
+    setIdentity(QStringLiteral("org.glassos.files"),
                 QStringLiteral("desktop"));
     m_haveMenusJson = false; m_lastMenusJson.clear();
-    m_appName = QStringLiteral("Desktop"); m_title.clear();
+    m_appName = QStringLiteral("Files"); m_title.clear();
     m_source = QStringLiteral("profile");
     m_windowFullScreen = m_windowMinimized = false;
     m_menus = genericMenus(m_appId, m_appName, m_origin);
@@ -870,6 +945,16 @@ void FocusedApp::SetFocusedWindow(const QString& caption,
     if (cls.isEmpty()) cls = QStringLiteral("unknown");
     const QString origin = classifyOrigin(resourceClass, resourceName,
                                           caption);
+    // The shell/desktop surface itself (or a window with no
+    // identity at all) focused: that is the desktop, so Files
+    // owns the bar -- "Shell"/"Unknown"/"Desktop" never leak in
+    // as an app name.
+    if (origin == QLatin1String("desktop")
+        || (cls == QLatin1String("unknown")
+            && caption.trimmed().isEmpty())) {
+        ClearFocusedWindow();
+        return;
+    }
     // Glass app already self-reported richer menus: keep them, just
     // refresh the title and window state. Otherwise build the
     // first-run profile menus.
@@ -1080,8 +1165,68 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
         || verb == QLatin1String("close");
     if (windowVerb && isForeign())
         return runKwinWindowAction(verb);
-    if (windowVerb && m_origin == QLatin1String("desktop"))
-        return false; // no window to act on; never broadcast to nobody
+    if (m_origin == QLatin1String("desktop")) {
+        // Desktop fallback: Files owns the bar but no Files window
+        // is focused, so a menu click must still DO the thing --
+        // launch Files at the right place, then deliver the verb
+        // once it is listening (single delayed broadcast: toggle
+        // verbs like Show Inspector must not fire twice). Window
+        // verbs and Hide have no window: honestly refused (the
+        // menus disable them with the reason).
+        if (windowVerb || verb == QLatin1String("hide")
+            || verb == QLatin1String("go-back")
+            || verb == QLatin1String("go-forward"))
+            return false;
+        QString location;
+        bool deliverVerb = true;
+        if (verb.startsWith(QStringLiteral("go-"))) {
+            const QString kind = verb.mid(3);
+            if (kind == QLatin1String("trash"))
+                location = QStringLiteral("trash://");
+            else if (kind == QLatin1String("home"))
+                location = QDir::homePath();
+            else if (kind == QLatin1String("desktop"))
+                location = QStandardPaths::writableLocation(
+                    QStandardPaths::DesktopLocation);
+            else if (kind == QLatin1String("documents"))
+                location = QStandardPaths::writableLocation(
+                    QStandardPaths::DocumentsLocation);
+            else if (kind == QLatin1String("downloads"))
+                location = QStandardPaths::writableLocation(
+                    QStandardPaths::DownloadLocation);
+            else if (kind == QLatin1String("applications"))
+                location = QStringLiteral("/usr/share/applications");
+            else if (kind == QLatin1String("computer"))
+                location = QStringLiteral("/");
+            // go-to-folder keeps deliverVerb: Files opens its
+            // Go to Folder sheet in the new window.
+            if (!location.isEmpty()) deliverVerb = false;
+        } else if (verb == QLatin1String("new-folder")) {
+            // Finder on the desktop: New Folder belongs on the
+            // Desktop, so open Files there and raise its sheet.
+            location = QStandardPaths::writableLocation(
+                QStandardPaths::DesktopLocation);
+        }
+        const QString exe = QStandardPaths::findExecutable(
+            QStringLiteral("glass-files"));
+        if (exe.isEmpty()) return false;
+        QStringList args;
+        if (!location.isEmpty()) args << location;
+        if (!QProcess::startDetached(exe, args)) return false;
+        if (deliverVerb) {
+            QTimer::singleShot(900, this, [this, verb] {
+                QDBusMessage signal = QDBusMessage::createSignal(
+                    QStringLiteral("/org/glassos/ShellMenu"),
+                    QStringLiteral("org.glassos.ShellMenu"),
+                    QStringLiteral("ActionInvoked"));
+                signal << QStringLiteral("org.glassos.files") << verb;
+                QDBusConnection::sessionBus().send(signal);
+                emit ActionInvoked(QStringLiteral("org.glassos.files"),
+                                   verb);
+            });
+        }
+        return true;
+    }
     QDBusMessage signal = QDBusMessage::createSignal(
         QStringLiteral("/org/glassos/ShellMenu"),
         QStringLiteral("org.glassos.ShellMenu"),
@@ -1241,13 +1386,18 @@ void FocusedApp::fetchDbusMenu(const QString& service, const QString& path) {
 }
 
 void FocusedApp::applyQaFixture(const QString& which) {
-    // Screenshot QA only (GLASS_QA_FOCUSED=files|settings|terminal|
+    // Screenshot QA only (GLASS_QA_FOCUSED=desktop|files|settings|terminal|
     // linux|wine|waydroid|darling, foreign = linux alias): same
     // code paths as live focus, labelled fixture data. The four
     // foreign fixtures use representative host-window classes for
     // each compat lane, so name/origin/runtime/profile derivation
     // is the real one, not a stub.
-    if (which == QStringLiteral("files"))
+    if (which == QStringLiteral("desktop"))
+        // Desktop focus: the real fallback path (Files owns the
+        // bar, Finder grammar incl. Go) -- regression fixture for
+        // the Dec 20 "Desktop in the top bar" defect.
+        ClearFocusedWindow();
+    else if (which == QStringLiteral("files"))
         SetFocusedApp(QStringLiteral("org.glassos.files"), QStringLiteral("Files"),
                       QStringLiteral("Documents"), QString(), true, true);
     else if (which == QStringLiteral("settings"))

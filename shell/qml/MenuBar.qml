@@ -725,19 +725,27 @@ Window {
             // app's own, hide = minimise, quit = close); foreign
             // apps keep About/Settings/Hide honestly disabled
             // with the reason, but Quit is real (KWin script).
+            // Desktop fallback: Files owns the bar (Finder grammar)
+            // with no window focused -- About/Settings launch Files
+            // for real (focusedapp.cpp), Hide/Quit stay disabled
+            // with the reason, like Quit Finder on macOS.
+            var desktopFiles = FocusedApp.origin === "desktop"
             return [
             { label: "About " + FocusedApp.appName, action: "app:about",
-              enabled: FocusedApp.isGlass,
-              detail: FocusedApp.isGlass ? "" : "In the app" },
+              enabled: FocusedApp.isGlass || desktopFiles,
+              detail: (FocusedApp.isGlass || desktopFiles)
+                      ? "" : "In the app" },
             { sep: true },
             { label: FocusedApp.appName + " Settings…",
               action: "app-settings",
-              enabled: FocusedApp.isGlass,
-              detail: FocusedApp.isGlass ? "" : "In the app" },
+              enabled: FocusedApp.isGlass || desktopFiles,
+              detail: (FocusedApp.isGlass || desktopFiles)
+                      ? "" : "In the app" },
             { sep: true },
             { label: "Hide " + FocusedApp.appName, action: "app:hide",
               enabled: FocusedApp.isGlass,
-              detail: FocusedApp.isGlass ? "" : "In the app" },
+              detail: FocusedApp.isGlass ? ""
+                      : desktopFiles ? "No window" : "In the app" },
             { label: "Quit " + FocusedApp.appName, action: "app:close",
               // Foreign close is real too (one-shot KWin script);
               // only the desktop has no window to quit.
