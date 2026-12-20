@@ -810,6 +810,7 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
         CmdResult r;
         r.out = redact(QString::fromUtf8(proc->readAllStandardOutput()));
         r.err = redact(QString::fromUtf8(proc->readAllStandardError()));
+        r.exitCode = exitCode;
         r.ok = (status == QProcess::NormalExit && exitCode == 0);
         if (!r.ok) {
             const QString detail = !r.err.trimmed().isEmpty() ? r.err.trimmed()
@@ -2415,40 +2416,77 @@ void SettingsBackend::checkSystemUpdates() {
         ? tr("Checking with pacman -Qu (existing sync database, may be stale)…")
         : tr("Checking Arch repositories (read-only)…");
     emit systemUpdateChanged();
+    // Parse + publish one check result. staleNote is set when the
+    // network check (checkupdates) failed and this result came from
+    // the local sync DB instead — labelled, never passed off fresh.
+    auto finishCheck = [this](const CmdResult& r, bool none,
+                              const QString& staleNote) {
+        m_sysBusy = false; m_sysChecked = true;
+        m_sysUpdates.clear();
+        static const QRegularExpression re(
+            QStringLiteral("^(\\S+)\\s+(\\S+)\\s+->\\s+(\\S+)"));
+        int coreCount = 0;
+        if (!none) {
+            for (const QString& line : r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const auto m = re.match(line.trimmed());
+                if (!m.hasMatch()) continue;
+                const bool core = isCorePackage(m.captured(1));
+                if (core) ++coreCount;
+                m_sysUpdates.append(QVariantMap{
+                    {QStringLiteral("name"), m.captured(1)},
+                    {QStringLiteral("from"), m.captured(2)},
+                    {QStringLiteral("to"), m.captured(3)},
+                    {QStringLiteral("core"), core}});
+            }
+        }
+        m_sysStatus = (m_sysUpdates.isEmpty()
+            ? tr("Vision is up to date — no Arch updates available.")
+            : tr("%1 Arch update(s) available (%2 kernel/core). App updates also appear in the Store.")
+                  .arg(m_sysUpdates.size()).arg(coreCount))
+            + staleNote;
+        emit systemUpdateChanged();
+    };
     run(cu.isEmpty() ? QStringLiteral("pacman") : QStringLiteral("checkupdates"),
         cu.isEmpty() ? QStringList{QStringLiteral("-Qu")} : QStringList{},
         120000, tr("pacman"),
-        [this, cu](const CmdResult& r) {
+        [this, cu, pac, finishCheck](const CmdResult& r) {
+            // checkupdates exits 2 = no updates, pacman -Qu exits 1
+            // = no updates; run() marks both !ok. Judge by the real
+            // exit code — the old code searched the error TEXT for
+            // "exit 2", which run() never puts there, so every
+            // up-to-date system reported "Update check failed"
+            // (Pratik VM, Dec 20).
+            const bool none = !r.ok
+                && (cu.isEmpty() ? r.exitCode == 1 : r.exitCode == 2);
+            if (r.ok || none) { finishCheck(r, none, QString()); return; }
+            // Network check failed: fall back to the local sync DB
+            // like the Store does, labelled possibly stale — a
+            // failed check must not read as "up to date", but it
+            // also must not hide updates already known locally.
+            if (!cu.isEmpty() && !pac.isEmpty()) {
+                const QString firstLine = r.error.trimmed()
+                    .split(QLatin1Char('\n'), Qt::SkipEmptyParts)
+                    .value(0).left(160);
+                run(QStringLiteral("pacman"),
+                    {QStringLiteral("-Qu")}, 30000, tr("pacman"),
+                    [this, finishCheck, firstLine](const CmdResult& r2) {
+                        const bool none2 = !r2.ok && r2.exitCode == 1;
+                        if (r2.ok || none2) {
+                            finishCheck(r2, none2,
+                                tr(" (Network check failed: %1 — showing the local database, which may be stale.)")
+                                    .arg(firstLine));
+                            return;
+                        }
+                        m_sysBusy = false; m_sysChecked = true;
+                        m_sysUpdates.clear();
+                        m_sysStatus = tr("Update check failed: %1").arg(r2.error);
+                        emit systemUpdateChanged();
+                    });
+                return;
+            }
             m_sysBusy = false; m_sysChecked = true;
-            // checkupdates exits 2 = no updates; run() marks !ok.
-            const bool none = !r.ok && !cu.isEmpty()
-                && r.error.contains(QStringLiteral("exit 2"));
-            if (!r.ok && !none) {
-                m_sysUpdates.clear();
-                m_sysStatus = tr("Update check failed: %1").arg(r.error);
-                emit systemUpdateChanged(); return;
-            }
             m_sysUpdates.clear();
-            static const QRegularExpression re(
-                QStringLiteral("^(\\S+)\\s+(\\S+)\\s+->\\s+(\\S+)"));
-            int coreCount = 0;
-            if (!none) {
-                for (const QString& line : r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
-                    const auto m = re.match(line.trimmed());
-                    if (!m.hasMatch()) continue;
-                    const bool core = isCorePackage(m.captured(1));
-                    if (core) ++coreCount;
-                    m_sysUpdates.append(QVariantMap{
-                        {QStringLiteral("name"), m.captured(1)},
-                        {QStringLiteral("from"), m.captured(2)},
-                        {QStringLiteral("to"), m.captured(3)},
-                        {QStringLiteral("core"), core}});
-                }
-            }
-            m_sysStatus = m_sysUpdates.isEmpty()
-                ? tr("Vision is up to date — no Arch updates available.")
-                : tr("%1 Arch update(s) available (%2 kernel/core). App updates also appear in the Store.")
-                      .arg(m_sysUpdates.size()).arg(coreCount);
+            m_sysStatus = tr("Update check failed: %1").arg(r.error);
             emit systemUpdateChanged();
         });
 }

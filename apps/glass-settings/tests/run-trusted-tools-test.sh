@@ -63,6 +63,7 @@ EOF
 cat > "$work/bin/checkupdates" <<EOF
 #!/bin/sh
 touch "$work/markers/checkupdates-ran"
+if [ -e "$work/markers/checkupdates-none" ]; then exit 2; fi
 echo "linux 6.1.1 -> 6.2.1"
 exit 0
 EOF

@@ -1623,6 +1623,7 @@ signals:
 private:
     struct CmdResult {
         bool ok = false; // exit 0, no timeout, tool present
+        int exitCode = -1; // process exit code, -1 = never ran/timeout
         QString out, err;
         QString error;   // exact failure text, empty when ok
     };

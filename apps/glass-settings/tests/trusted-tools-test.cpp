@@ -99,6 +99,22 @@ int main(int argc, char* argv[]) {
           "harness flag: fake checkupdates lists one update ("
               + backend.systemUpdateStatus() + ")");
 
+    // Phase 3: checkupdates exit 2 = up to date, NOT a failure.
+    // Regression: the pane searched the error text for "exit 2",
+    // which run() never produces, so an up-to-date system always
+    // showed "Update check failed" (Pratik VM, Dec 20).
+    { QFile f(markers + "/checkupdates-none");
+      f.open(QIODevice::WriteOnly); }
+    backend.checkSystemUpdates();
+    check(waitFor([&] {
+              return !backend.systemUpdateBusy()
+                  && backend.systemUpdates().isEmpty()
+                  && backend.systemUpdateStatus().contains(
+                         QStringLiteral("up to date"));
+          }),
+          "checkupdates exit 2 reads up to date, not failed ("
+              + backend.systemUpdateStatus() + ")");
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }
