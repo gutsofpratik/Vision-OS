@@ -130,8 +130,28 @@ QStringList InstallerBackend::languages() const {
 }
 
 bool InstallerBackend::dryRunAllowed() const {
-    return qEnvironmentVariableIsSet(
-        "VISION_INSTALLER_DRY_RUN");
+    // Single source of truth for preview state; QML reads this
+    // and every destructive entry point enforces it below.
+    // Parsed by value: "=0" does not enable preview.
+    return installer_safety::dryRunEnvEnabled(
+        qEnvironmentVariable("VISION_INSTALLER_DRY_RUN"));
+}
+
+bool InstallerBackend::dryRunRefused(bool dryRun) {
+    switch (installer_safety::dryRunGate(dryRunAllowed(), dryRun)) {
+    case installer_safety::DryRunGate::Allow:
+        return false;
+    case installer_safety::DryRunGate::RefuseDestructive:
+        finish(false, tr("Preview only — nothing will be written. "
+                         "Relaunch without VISION_INSTALLER_DRY_RUN "
+                         "to install for real."));
+        return true;
+    case installer_safety::DryRunGate::RefuseSimulation:
+        finish(false, tr("Preview is not available in this "
+                         "installer session."));
+        return true;
+    }
+    return true; // unreachable; fail closed
 }
 QVariantList InstallerBackend::locales() const {
     // Computed once: matchingLocales over every CLDR pair is
@@ -649,6 +669,7 @@ bool InstallerBackend::startInstall(const QString& diskPath,
                                     bool dryRun,
                                     const QString& confirmToken) {
     if (m_running) return false;
+    if (dryRunRefused(dryRun)) return false;
     refreshDisks(); // fresh safety state, never trust a stale list
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
@@ -700,6 +721,13 @@ void InstallerBackend::runNextStep() {
     if (m_dryRun) {
         QTimer::singleShot(int(180 + step.weight * 55), this,
                            [this] { ++m_stepIndex; runNextStep(); });
+        return;
+    }
+    // Defence in depth: the entry-point gate already refused a
+    // real run in a preview session; never spawn a destructive
+    // step if the env state somehow disagrees with this run.
+    if (dryRunAllowed()) {
+        finish(false, tr("Preview only — nothing will be written."));
         return;
     }
     // From the first real mount into /mnt, cancel/failure owes an
@@ -779,6 +807,7 @@ bool InstallerBackend::startInstall2(
     const QString& language, const QString& keyboard, bool dryRun,
     const QString& confirmToken) {
     if (m_running) return false;
+    if (dryRunRefused(dryRun)) return false;
     refreshDisks();
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
@@ -811,6 +840,7 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
                               const QString& name, bool dryRun,
                               const QString& confirmToken) {
     if (m_running) return false;
+    if (dryRunRefused(dryRun)) return false;
     refreshDisks();
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
@@ -954,6 +984,9 @@ void InstallerBackend::cancel() {
     if (m_running) finish(false, tr("Cancelled. The disk may be partially written."));
 }
 void InstallerBackend::restartNow() {
-    if (m_dryRun) { appendLog(tr("Preview only — restart skipped.")); return; }
+    if (m_dryRun || dryRunAllowed()) {
+        appendLog(tr("Preview only — restart skipped."));
+        return;
+    }
     QProcess::startDetached(QStringLiteral("systemctl"), {"reboot"});
 }

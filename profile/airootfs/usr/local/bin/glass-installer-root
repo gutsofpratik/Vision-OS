@@ -6,6 +6,18 @@
 # Wayland app started by bare pkexec cannot find the compositor and
 # dies before painting. Restore the live user's session env here.
 set -u
+# Preview/dry-run (VISION_INSTALLER_DRY_RUN) is a dev/QA opt-in
+# for an UNPRIVILEGED direct launch; the root installer is the
+# real install only. pkexec already scrubs the environment, so
+# the variable can only be present if this wrapper was run
+# outside pkexec — refuse rather than carry a preview flag into
+# a root process (the backend also enforces this, safety.h).
+case "$(printf '%s' "${VISION_INSTALLER_DRY_RUN:-}" | tr '[:upper:]' '[:lower:]')" in
+  1|true|yes|on)
+    echo "glass-installer-root: VISION_INSTALLER_DRY_RUN set; refusing root launch (preview runs unprivileged)" >&2
+    exit 1 ;;
+esac
+unset VISION_INSTALLER_DRY_RUN GLASS_INSTALLER_PREVIEW
 live_uid=$(id -u glass 2>/dev/null || echo 1000)
 runtime="/run/user/$live_uid"
 export XDG_RUNTIME_DIR="$runtime"

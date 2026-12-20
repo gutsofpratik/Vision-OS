@@ -8,7 +8,12 @@
 
 // Vision Installer engine. Custom (NOT Calamares/archinstall).
 // Safety contract:
-//  - Dry-run is the default and touches nothing.
+//  - Dry-run/preview is dev/QA only, one backend-parsed switch
+//    (VISION_INSTALLER_DRY_RUN, safety.h): env on means this
+//    process writes nothing — real runs are refused; env off
+//    means simulation is refused. QML only reads dryRunAllowed.
+//    The shipped root installer never sees the variable
+//    (pkexec scrubs env; glass-installer-root refuses it).
 //  - A real install requires: root, an explicitly selected whole disk,
 //    the typed confirmation token, and a fresh re-check that the disk
 //    is not the live/system disk (resolved through LUKS/LVM mapper
@@ -25,8 +30,8 @@ class InstallerBackend : public QObject {
     QML_SINGLETON
     Q_PROPERTY(QVariantList disks READ disks NOTIFY disksChanged)
     Q_PROPERTY(bool isRoot READ isRoot CONSTANT)
-    // Dry-run simulation is dev/QA only (env opt-in); the shipped
-    // installer never exposes it (polish audit Dec 20 P0).
+    // Dry-run simulation is dev/QA only (single env opt-in,
+    // backend-enforced); the shipped installer never exposes it.
     Q_PROPERTY(bool dryRunAllowed READ dryRunAllowed CONSTANT)
     Q_PROPERTY(bool running READ running NOTIFY stateChanged)
     Q_PROPERTY(bool finished READ finished NOTIFY stateChanged)
@@ -75,7 +80,8 @@ public:
     Q_INVOKABLE QStringList planFor(const QString& diskPath,
                                     const QString& username) const;
     Q_INVOKABLE bool validUsername(const QString& u) const;
-    // dryRun=true simulates. Real run: confirmToken must be "ERASE".
+    // dryRun must match the backend preview state (dryRunGate);
+    // a real run needs root + confirmToken "ERASE".
     Q_INVOKABLE bool startInstall(const QString& diskPath,
                                   const QString& fullName,
                                   const QString& username,
@@ -85,7 +91,7 @@ public:
                                   bool dryRun,
                                   const QString& confirmToken);
     // Disk Utility operations. op: erase|add|delete|resize|merge.
-    // Guarded exactly like install: dry-run default; real needs root +
+    // Guarded exactly like install: preview gate first; real needs root +
     // typed ERASE + fresh protected-disk re-check. Merge deletes the
     // selected partition and grows the previous one into its space.
     Q_INVOKABLE bool diskOp(const QString& op, const QString& diskPath,
@@ -118,6 +124,10 @@ private:
                            const QString& hint = {},
                            const QString& avatarColor = {},
                            const QString& keyboard = {}) const;
+    // True when the dry-run gate (safety.h) refuses this run;
+    // finish() has already reported why. Checked first in every
+    // destructive entry point.
+    bool dryRunRefused(bool dryRun);
     QString diskRefusal(const QString& diskPath) const; // "" = allowed
     QString accountError(const QString& fullName,
                          const QString& username,

@@ -147,6 +147,16 @@ check("C1 installer-root forwards no caller args to root Qt",
 check("C1 installer-root strips plugin/env code-exec hooks",
       all(k in installer_root for k in
           ("LD_PRELOAD", "QT_PLUGIN_PATH", "QML2_IMPORT_PATH")))
+check("C1 installer-root refuses preview env (root = real install only)",
+      "VISION_INSTALLER_DRY_RUN" in installer_root
+      and "refusing root launch" in installer_root)
+installer_src = "".join(read(f"apps/glass-installer/{rel}") for rel in
+                        ("src/main.cpp", "src/backend.cpp",
+                         "src/backend.h", "qml/Main.qml"))
+check("C1 installer preview has one backend switch, no second env var",
+      "GLASS_INSTALLER_PREVIEW" not in installer_src
+      and "previewMode" not in installer_src
+      and "dryRunGate" in read("apps/glass-installer/src/safety.h"))
 sign_job = pkgs_yml.split("  sign:")[1].split("  publish:")[0]
 check("C1 sign container pinned by digest",
       "archlinux@sha256:" in sign_job

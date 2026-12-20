@@ -9,8 +9,9 @@ import GlassInstaller
 // (privacy + license) → Disk Utility → Account → Region → Summary →
 // Installing (% + remaining) → Done. Real erase needs
 // administrator permission + typed ERASE; write-nothing preview
-// is a dev-only opt-in (GLASS_INSTALLER_PREVIEW), never shown
-// in production. Glyph coverage: noto-fonts + noto-fonts-cjk
+// is a dev-only opt-in owned by the backend
+// (VISION_INSTALLER_DRY_RUN; QML reads Installer.dryRunAllowed),
+// never shown in production. Glyph coverage: noto-fonts + noto-fonts-cjk
 // package deps; Qt/fontconfig falls back per-glyph from Inter.
 GlassWindow {
     id: win
@@ -26,9 +27,6 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
         if (typeof shotStep !== "undefined") win.step = shotStep
         if (typeof shotDisk !== "undefined") win.diskPath = shotDisk
-        if (typeof previewMode !== "undefined" && previewMode) {
-            win.preview = true; win.dryRun = true; win.opDryRun = true
-        }
         // Defaults come from this computer, not a baked-in person:
         // system language + time zone, account fields empty.
         win.language = Installer.systemLanguage
@@ -70,7 +68,10 @@ GlassWindow {
     property string timezone: "UTC"
     property string tzQuery: ""
     property string keyboard: "English (US)"
-    property bool preview: false
+    // Preview state comes from the backend alone; it is not
+    // toggleable here (a preview session writes nothing — a real
+    // install relaunches without the env opt-in).
+    readonly property bool preview: Installer.dryRunAllowed
     property bool dryRun: Installer.dryRunAllowed
     property string confirmToken: ""
     property bool showLog: false
@@ -947,9 +948,7 @@ GlassWindow {
                                    lineHeight: 1.35
                                    font.family: Theme.font
                                    font.pixelSize: 13 } } } }
-                Row { spacing: 12; x: win.inset; visible: win.preview && Installer.dryRunAllowed
-                    GlassToggle { on: win.dryRun
-                                  onToggled: value => win.dryRun = value }
+                Row { spacing: 12; x: win.inset; visible: win.preview
                     Column { spacing: 2
                         Text { text: qsTr("Preview only (write nothing)")
                                color: Theme.text; font.family: Theme.font
@@ -1168,9 +1167,7 @@ GlassWindow {
                     FieldRow { width: parent.width; label: qsTr("Name")
                                text: win.opName
                                onEdited: win.opName = text } }
-                Row { spacing: 12; visible: win.preview && Installer.dryRunAllowed
-                    GlassToggle { on: win.opDryRun
-                                  onToggled: value => win.opDryRun = value }
+                Row { spacing: 12; visible: win.preview
                     Text { text: qsTr("Preview only (write nothing)")
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: 14
