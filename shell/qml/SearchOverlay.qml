@@ -1,4 +1,5 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (hover segfault class,
+// GlassSegmented Dec 20; Search click crashed whole shell in VMware).
 import QtQuick
 import QtQuick.Window
 import GlassShell
@@ -33,7 +34,7 @@ Window {
     // capsule necks, pinches off a gooey blob, chips separate.
     property real morph: 0
     NumberAnimation { id: morphAnim; target: win; property: "morph"
-        from: 0; to: 1; duration: Theme.reduceMotion ? 0 : 450
+        from: 0; to: 1; duration: Theme.reduceMotion ? 0 : 220
         easing.type: Easing.OutQuint }
     // Spring, not timed: typing retargets mid-flight and the glass
     // keeps its velocity instead of restarting an easing curve.

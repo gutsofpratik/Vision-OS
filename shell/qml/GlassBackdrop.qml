@@ -59,8 +59,11 @@ Item {
             : ShellPrefs.glassEffectActive(root.surface)
         root.schedule()
     }
+    readonly property bool winVisible: root.Window.window
+        ? root.Window.window.visible : true
+    onWinVisibleChanged: if (root.winVisible) root.refreshLive()
     Timer { interval: 4000; repeat: true
-            running: root.surface !== ""
+            running: root.surface !== "" && root.winVisible
             triggeredOnStart: true
             onTriggered: root.refreshLive() }
     Connections { target: ShellPrefs
@@ -77,7 +80,7 @@ Item {
     property real lastPlateX: -99999
     property real lastPlateY: -99999
     Timer { interval: 400; repeat: true
-            running: root.surface !== "" && root.visible
+            running: root.surface !== "" && root.visible && root.winVisible
             onTriggered: {
                 root.refreshPlate()
                 var px = root.effPlateX, py = root.effPlateY
@@ -200,8 +203,9 @@ Item {
     // 120ms is invisible, repainting per frame is not.
     Timer { id: debounce; interval: 120
             onTriggered: root.repaint() }
-    function schedule() { if (root.ready) debounce.restart() }
+    function schedule() { if (root.ready && root.winVisible) debounce.restart() }
     function repaint() {
+        if (!root.winVisible) return
         if (!root.ready || !blurCanvas.isImageLoaded(root.effSource))
             return
         root.refreshPlate()
@@ -226,33 +230,40 @@ Item {
         return [(dx - ox) / s, (dy - oy) / s, dw / s, dh / s]
     }
 
+    // Half-resolution offscreen layers (Dec 20 perf: 49 full-size
+    // drawImage taps per surface froze VMware software rendering;
+    // a blurred layer at 0.5x is visually identical, 4x cheaper).
+    readonly property real layerScale: 0.5
     Canvas { id: sharpCanvas; visible: false
-        width: Math.max(1, root.width + 2 * root.margin)
-        height: Math.max(1, root.height + 2 * root.margin)
+        width: Math.max(1, (root.width + 2 * root.margin) * root.layerScale)
+        height: Math.max(1, (root.height + 2 * root.margin) * root.layerScale)
         onImageLoaded: root.repaint() }
     Canvas { id: blurCanvas; visible: false
-        width: Math.max(1, root.width + 2 * root.margin)
-        height: Math.max(1, root.height + 2 * root.margin)
+        width: Math.max(1, (root.width + 2 * root.margin) * root.layerScale)
+        height: Math.max(1, (root.height + 2 * root.margin) * root.layerScale)
         onImageLoaded: root.repaint()
         onPaint: {
             if (!root.ready) return
             var ctx = getContext("2d")
             ctx.reset()
+            ctx.scale(root.layerScale, root.layerScale)
             ctx.imageSmoothingEnabled = true
             ctx.imageSmoothingQuality = "high"
             try { ctx.filter = "saturate(" + root.saturation + ")" }
             catch (e) { /* older Canvas: veil still washes */ }
+            var lw = width / root.layerScale
+            var lh = height / root.layerScale
             var sr = root.sourceRect(root.effPlateX - root.margin,
                                      root.effPlateY - root.margin,
-                                     width, height)
+                                     lw, lh)
             // Clamp to the image: a source rect spilling past
             // the wallpaper edge (Dock at the screen bottom,
             // crop scale) makes Qt drop the whole drawImage.
             var iw = probe.implicitWidth, ih = probe.implicitHeight
-            var dx = 0, dy = 0, dw = width, dh = height
-            if (sr[0] < 0) { dx = -sr[0] / sr[2] * width
+            var dx = 0, dy = 0, dw = lw, dh = lh
+            if (sr[0] < 0) { dx = -sr[0] / sr[2] * lw
                              dw -= dx; sr[2] += sr[0]; sr[0] = 0 }
-            if (sr[1] < 0) { dy = -sr[1] / sr[3] * height
+            if (sr[1] < 0) { dy = -sr[1] / sr[3] * lh
                              dh -= dy; sr[3] += sr[1]; sr[1] = 0 }
             if (sr[0] + sr[2] > iw) { dw *= (iw - sr[0]) / sr[2]
                                       sr[2] = iw - sr[0] }
@@ -263,6 +274,7 @@ Item {
                     && sharpCanvas.isImageLoaded(root.effSource)) {
                 var sctx = sharpCanvas.getContext("2d")
                 sctx.reset()
+                sctx.scale(root.layerScale, root.layerScale)
                 sctx.imageSmoothingEnabled = true
                 sctx.imageSmoothingQuality = "high"
                 try { sctx.filter = "saturate("
@@ -273,10 +285,10 @@ Item {
             // Gaussian taps, exact weighted average via
             // remaining-weight alphas (alpha lands at 1).
             var sigma = Math.max(0.5, root.blurSigma)
-            var step = Math.max(1.5, sigma * 0.7)
+            var step = Math.max(1.5, sigma * 0.9)
             var taps = []
-            for (var ky = -3; ky <= 3; ++ky)
-                for (var kx = -3; kx <= 3; ++kx) {
+            for (var ky = -2; ky <= 2; ++ky)
+                for (var kx = -2; kx <= 2; ++kx) {
                     var tx = kx * step, ty = ky * step
                     var w = Math.exp(-(tx * tx + ty * ty)
                                      / (2 * sigma * sigma))
@@ -305,6 +317,7 @@ Item {
             root.painted = true
             var ctx = getContext("2d")
             ctx.reset()
+            ctx.scale(root.layerScale, root.layerScale)
             ctx.imageSmoothingEnabled = true
             // Rounded-rect clip (arcTo path; roundRect is not
             // in every Qt Canvas).
@@ -317,8 +330,9 @@ Item {
             ctx.lineTo(r, h); ctx.arcTo(0, h, 0, h - r, r)
             ctx.lineTo(0, r); ctx.arcTo(0, 0, r, 0, r)
             ctx.closePath(); ctx.clip()
-            var m = root.margin
-            ctx.drawImage(blurCanvas, m, m, w, h, 0, 0, w, h)
+            var m = root.margin * root.layerScale
+            var ls = root.layerScale
+            ctx.drawImage(blurCanvas, m, m, w * ls, h * ls, 0, 0, w, h)
             // Rim refraction: 1px strips sampled toward the
             // centre, displacement easing with the OverShifted
             // profile across the bezel. Top/bottom strips span
@@ -327,46 +341,46 @@ Item {
             // stripe crossing a corner bends mostly vertically
             // in the video too).
             var bez = Math.min(root.bezel, h / 2 - 1)
-            for (var inset = 0; inset < bez; inset += 1) {
+            for (var inset = 0; inset < bez; inset += 2) {
                 var t = 1 - (inset + 1) / bez
                 var shift = root.strength(t) * root.rimShift
-                var sh = Math.min(1, bez - inset)
+                var sh = Math.min(2, bez - inset)
                 // top: sample below (toward centre)
-                ctx.drawImage(blurCanvas, m, m + inset + shift,
-                              w, sh, 0, inset, w, sh)
+                ctx.drawImage(blurCanvas, m, m + (inset + shift) * ls,
+                              w * ls, sh * ls, 0, inset, w, sh)
                 // bottom: sample above
                 ctx.drawImage(blurCanvas, m,
-                              m + h - inset - sh - shift,
-                              w, sh, 0, h - inset - sh, w, sh)
+                              m + (h - inset - sh - shift) * ls,
+                              w * ls, sh * ls, 0, h - inset - sh, w, sh)
                 if (root.rimSharp > 0) {
                     ctx.globalAlpha = root.rimSharp
                     ctx.drawImage(sharpCanvas, m,
-                                  m + inset + shift,
-                                  w, sh, 0, inset, w, sh)
+                                  m + (inset + shift) * ls,
+                                  w * ls, sh * ls, 0, inset, w, sh)
                     ctx.drawImage(sharpCanvas, m,
-                                  m + h - inset - sh - shift,
-                                  w, sh, 0, h - inset - sh, w, sh)
+                                  m + (h - inset - sh - shift) * ls,
+                                  w * ls, sh * ls, 0, h - inset - sh, w, sh)
                     ctx.globalAlpha = 1
                 }
                 // left/right between the horizontal bands
                 var midY = bez, midH = h - 2 * bez
                 if (midH > 0) {
-                    ctx.drawImage(blurCanvas, m + inset + shift,
-                                  m + midY, sh, midH,
+                    ctx.drawImage(blurCanvas, m + (inset + shift) * ls,
+                                  m + midY * ls, sh * ls, midH * ls,
                                   inset, midY, sh, midH)
                     ctx.drawImage(blurCanvas,
-                                  m + w - inset - sh - shift,
-                                  m + midY, sh, midH,
+                                  m + (w - inset - sh - shift) * ls,
+                                  m + midY * ls, sh * ls, midH * ls,
                                   w - inset - sh, midY, sh, midH)
                     if (root.rimSharp > 0) {
                         ctx.globalAlpha = root.rimSharp
                         ctx.drawImage(sharpCanvas,
-                                      m + inset + shift,
-                                      m + midY, sh, midH,
+                                      m + (inset + shift) * ls,
+                                      m + midY * ls, sh * ls, midH * ls,
                                       inset, midY, sh, midH)
                         ctx.drawImage(sharpCanvas,
-                                      m + w - inset - sh - shift,
-                                      m + midY, sh, midH,
+                                      m + (w - inset - sh - shift) * ls,
+                                      m + midY * ls, sh * ls, midH * ls,
                                       w - inset - sh, midY, sh, midH)
                         ctx.globalAlpha = 1
                     }

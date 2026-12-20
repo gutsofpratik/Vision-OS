@@ -1,4 +1,5 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (hover segfault class,
+// GlassSegmented Dec 20; Search click crashed whole shell in VMware).
 import QtQuick
 import QtQuick.Window
 import GlassShell
