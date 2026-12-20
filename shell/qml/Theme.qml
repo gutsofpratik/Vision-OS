@@ -662,7 +662,12 @@ QtObject {
     // Batch17: one more small frost step, sigma 4.2->5.0
     // + veil up a touch (above); ccRimSharp kept 0.7 so
     // ghosts still bend at the rim. KWin blur 18->20.
-    readonly property real ccBlurSigma: 5.0
+    // Batch20: ghosts still stronger + blocky tap stepping
+    // vs f-0057 faint smooth frost. Veil/rim untouched
+    // (top pills already flat grey in dark); sigma
+    // 5.0->6.0 and GlassBackdrop smoothBlur separable
+    // kernel kills the tap lattice. KWin blur 20->24.
+    readonly property real ccBlurSigma: 6.0
     readonly property real ccBezel: 12
     readonly property real ccRimShift: 16
     // Gentler OverShifted exponent than the shared 2.6:

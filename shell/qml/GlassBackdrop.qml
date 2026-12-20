@@ -156,6 +156,14 @@ Item {
     // clearer than the frosted centre). Default 0 = the
     // shared recipe, unchanged for every other surface.
     property real rimSharp: 0
+    // Separable two-pass gaussian (13+13 taps, reach 3 sigma)
+    // instead of the shared 7x7 tap grid. The grid truncates
+    // at 1.65 sigma with edge weight 0.26 -- a boxy kernel
+    // that rings the hatch into blocky segments inside CC
+    // pills at 2x vs f-0057 smooth faint frost (batch20).
+    // Opt-in per surface (CC only) so Dock/panel blur --
+    // already PASS -- is byte-unchanged.
+    property bool smoothBlur: false
     property real saturation: Theme.panelSaturation
     // OverShifted profile exponent; 2.6 = panel recipe,
     // Dock passes Theme.dockRimExponent, CC Theme.ccRimCurve
@@ -183,13 +191,15 @@ Item {
         onStatusChanged: root.schedule() }
     onEffSourceChanged: { if (root.effSource !== "") {
                               blurCanvas.loadImage(root.effSource)
-                              sharpCanvas.loadImage(root.effSource) }
+                              sharpCanvas.loadImage(root.effSource)
+                              tempCanvas.loadImage(root.effSource) }
                           root.schedule() }
     // Initial source arrives with creation, no change signal.
     Component.onCompleted: { root.refreshLive()
                              if (root.effSource !== "") {
                                  blurCanvas.loadImage(root.effSource)
-                                 sharpCanvas.loadImage(root.effSource) }
+                                 sharpCanvas.loadImage(root.effSource)
+                                 tempCanvas.loadImage(root.effSource) }
                              root.schedule() }
     onWidthChanged: root.schedule()
     onHeightChanged: root.schedule()
@@ -238,6 +248,13 @@ Item {
         width: Math.max(1, (root.width + 2 * root.margin) * root.layerScale)
         height: Math.max(1, (root.height + 2 * root.margin) * root.layerScale)
         onImageLoaded: root.repaint() }
+    // Horizontal-pass target for smoothBlur (1x1 when off).
+    Canvas { id: tempCanvas; visible: false
+        width: root.smoothBlur
+            ? Math.max(1, (root.width + 2 * root.margin) * root.layerScale) : 1
+        height: root.smoothBlur
+            ? Math.max(1, (root.height + 2 * root.margin) * root.layerScale) : 1
+        onImageLoaded: root.repaint() }
     Canvas { id: blurCanvas; visible: false
         width: Math.max(1, (root.width + 2 * root.margin) * root.layerScale)
         height: Math.max(1, (root.height + 2 * root.margin) * root.layerScale)
@@ -282,9 +299,111 @@ Item {
                 sctx.drawImage(root.effSource, sr[0], sr[1],
                                sr[2], sr[3], dx, dy, dw, dh)
             }
+            var sigma = Math.max(0.5, root.blurSigma)
+            if (root.smoothBlur
+                    && tempCanvas.isImageLoaded(root.effSource)) {
+                // Separable gaussian: horizontal taps into
+                // tempCanvas, vertical taps temp -> here.
+                // Step 0.5 sigma, 13 taps reach 3 sigma
+                // (edge weight 0.011, no truncation ring);
+                // 26 half-res draws, cheaper than 49.
+                var sstep = Math.max(1.0, sigma * 0.5)
+                var weights = [], cum = 0
+                for (var k = -6; k <= 6; ++k) {
+                    var off = k * sstep
+                    weights.push([off, Math.exp(-off * off
+                        / (2 * sigma * sigma))])
+                }
+                var tctx = tempCanvas.getContext("2d")
+                tctx.reset()
+                tctx.scale(root.layerScale, root.layerScale)
+                tctx.imageSmoothingEnabled = true
+                tctx.imageSmoothingQuality = "high"
+                try { tctx.filter = "saturate("
+                          + root.saturation + ")" } catch (e) {}
+                for (var i = 0; i < weights.length; ++i) {
+                    cum += weights[i][1]
+                    tctx.globalAlpha = Math.min(1,
+                        weights[i][1] / cum)
+                    tctx.drawImage(root.effSource, sr[0], sr[1],
+                                   sr[2], sr[3],
+                                   dx + weights[i][0], dy, dw, dh)
+                }
+                tctx.globalAlpha = 1
+                // Vertical pass: temp pixels are layer px,
+                // dest coords here are full-size (ctx scaled).
+                // Saturation already applied in pass 1.
+                try { ctx.filter = "none" } catch (e) {}
+                cum = 0
+                for (var j = 0; j < weights.length; ++j) {
+                    cum += weights[j][1]
+                    ctx.globalAlpha = Math.min(1,
+                        weights[j][1] / cum)
+                    ctx.drawImage(tempCanvas, 0, 0,
+                                  tempCanvas.width,
+                                  tempCanvas.height,
+                                  0, weights[j][0], lw, lh)
+                }
+                ctx.globalAlpha = 1
+                if (root.rimSharp > 0
+                        && sharpCanvas.isImageLoaded(
+                               root.effSource)) {
+                    // Rim copy softened, not raw: the 2px rim
+                    // strips sample it at easing shifts, and
+                    // a raw sharp hatch stair-steps into
+                    // segments along the rim (batch20 2x).
+                    // Sigma ~0.6x frost keeps the rim clearer
+                    // than the centre and the bend readable;
+                    // rimShift/rimSharp/bezel unchanged.
+                    var rsigma = Math.max(1.2, sigma * 0.6)
+                    var rstep = Math.max(0.8, rsigma * 0.5)
+                    var rw = []
+                    for (var rk = -6; rk <= 6; ++rk) {
+                        var roff = rk * rstep
+                        rw.push([roff, Math.exp(-roff * roff
+                            / (2 * rsigma * rsigma))])
+                    }
+                    tctx.reset()
+                    tctx.scale(root.layerScale, root.layerScale)
+                    tctx.imageSmoothingEnabled = true
+                    tctx.imageSmoothingQuality = "high"
+                    try { tctx.filter = "saturate("
+                              + root.saturation + ")" }
+                    catch (e) {}
+                    cum = 0
+                    for (var ri = 0; ri < rw.length; ++ri) {
+                        cum += rw[ri][1]
+                        tctx.globalAlpha = Math.min(1,
+                            rw[ri][1] / cum)
+                        tctx.drawImage(root.effSource, sr[0],
+                                       sr[1], sr[2], sr[3],
+                                       dx + rw[ri][0], dy,
+                                       dw, dh)
+                    }
+                    tctx.globalAlpha = 1
+                    var sctx2 = sharpCanvas.getContext("2d")
+                    sctx2.reset()
+                    sctx2.scale(root.layerScale, root.layerScale)
+                    sctx2.imageSmoothingEnabled = true
+                    sctx2.imageSmoothingQuality = "high"
+                    try { sctx2.filter = "none" } catch (e) {}
+                    cum = 0
+                    for (var rj = 0; rj < rw.length; ++rj) {
+                        cum += rw[rj][1]
+                        sctx2.globalAlpha = Math.min(1,
+                            rw[rj][1] / cum)
+                        sctx2.drawImage(tempCanvas, 0, 0,
+                                        tempCanvas.width,
+                                        tempCanvas.height,
+                                        0, rw[rj][0], lw, lh)
+                    }
+                    sctx2.globalAlpha = 1
+                }
+                mainCanvas.requestPaint()
+                return
+            }
             // Gaussian taps, exact weighted average via
             // remaining-weight alphas (alpha lands at 1).
-            var sigma = Math.max(0.5, root.blurSigma)
             // Denser taps (7x7, step 0.55 sigma): 5x5 at
             // 0.9 sigma left dotted tap ghosts of the hatch
             // stripes inside CC pills vs f-0057 smooth faint

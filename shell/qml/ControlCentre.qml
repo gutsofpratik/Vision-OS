@@ -242,7 +242,7 @@ Window {
             blurSigma: Theme.ccBlurSigma; bezel: Theme.ccBezel
             rimShift: Theme.ccRimShift
             rimExponent: Theme.ccRimCurve
-            rimSharp: Theme.ccRimSharp
+            rimSharp: Theme.ccRimSharp; smoothBlur: true
             saturation: Theme.ccSaturation }
         Rectangle { anchors.fill: parent; radius: ccg.radius
             visible: ccg.backdrop && !Theme.reduceTransparency

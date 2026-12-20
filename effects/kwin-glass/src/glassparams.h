@@ -105,7 +105,11 @@ inline GlassParams presetFor(SurfaceKind kind)
         // Batch17: ghosts still sharper/darker than
         // f-0057; in-scene sigma 4.2->5.0 + veil up a
         // touch, so blur 18->20. Rim shift/curve kept.
-        return {12.0f, 16.0f, 20.0f, 1.38f, 0.025f, 0.6f, true, 0.55f, 1.4f};
+        // Batch20: ghosts stronger + blocky tap stepping
+        // vs f-0057; in-scene sigma 5.0->6.0 with a
+        // separable smooth kernel, veil/rim untouched,
+        // so blur 20->24.
+        return {12.0f, 16.0f, 24.0f, 1.38f, 0.025f, 0.6f, true, 0.55f, 1.4f};
     case SurfaceKind::LockCapsule:
         return {12.0f, 10.0f, 14.0f, 1.32f, 0.02f, 0.8f, true, 0.65f}; // hero capsule
     case SurfaceKind::MenuBar:
