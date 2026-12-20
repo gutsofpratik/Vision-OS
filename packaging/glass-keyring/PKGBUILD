@@ -5,7 +5,7 @@
 # Fingerprint: 756C1E5EE276672E7F7893DCB25CA2FA0C531761
 pkgname=glass-keyring
 pkgver=0.1.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Vision OS package signing keyring"
 arch=('any')
 url="https://openhorizonlab.org"
@@ -15,6 +15,7 @@ source=('visionos.gpg' 'visionos-trusted' 'visionos-revoked'
         'glass-keyring.hook')
 sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
 options=('!strip')
+install=glass-keyring.install
 package() {
   install -Dm644 "$srcdir/visionos.gpg" \
     "$pkgdir/usr/share/pacman/keyrings/visionos.gpg"

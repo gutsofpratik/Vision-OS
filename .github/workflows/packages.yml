@@ -213,17 +213,17 @@ jobs:
       - name: Sign packages and create signed repo database
         env:
           VISIONOS_SIGNING_KEY: ${{ secrets.VISIONOS_SIGNING_KEY }}
-          # Fail-closed switch: set repo variable
-          # VISIONOS_SIGNING_REQUIRED=true once the secret exists;
-          # from then on a missing secret fails the publish instead
-          # of silently shipping unsigned (docs/SECURITY_SIGNING.md).
-          VISIONOS_SIGNING_REQUIRED: ${{ vars.VISIONOS_SIGNING_REQUIRED }}
+          # Fail-closed (C1 closed Dec 20 2026): secret set and a
+          # signed generation verified live; a missing secret now
+          # fails the publish instead of shipping unsigned, so
+          # Required TrustedOnly clients can never be stranded by
+          # an unsigned generation (docs/SECURITY_SIGNING.md).
         shell: bash
         run: |
           set -euo pipefail
           cd repo/x86_64
-          if [ -z "$VISIONOS_SIGNING_KEY" ] && [ "$VISIONOS_SIGNING_REQUIRED" = "true" ]; then
-            echo "::error::VISIONOS_SIGNING_REQUIRED=true but secret absent; refusing unsigned publish"
+          if [ -z "$VISIONOS_SIGNING_KEY" ]; then
+            echo "::error::VISIONOS_SIGNING_KEY secret absent; refusing unsigned publish (fail-closed)"
             exit 1
           fi
           if [ -n "$VISIONOS_SIGNING_KEY" ]; then
@@ -245,14 +245,6 @@ jobs:
             [ "$pkgs" -eq "$sigs" ] && test -s visionos.db.tar.gz.sig \
               || { echo "::error::signed $sigs/$pkgs packages or db sig missing"; exit 1; }
             echo "signed $sigs packages + database"
-          else
-            # Transition only (docs/SECURITY_SIGNING.md): until the
-            # secret is set, publish unsigned with a loud warning.
-            # Clients use SigLevel=Optional (never TrustAll), so
-            # signed generations verify; flip to Required
-            # TrustedOnly + fail here once the secret exists.
-            echo "::warning::VISIONOS_SIGNING_KEY secret not set; publishing UNSIGNED repo (C1 transition)"
-            repo-add visionos.db.tar.gz *.pkg.tar.zst
           fi
           ln -sf visionos.db.tar.gz visionos.db
           ln -sf visionos.files.tar.gz visionos.files

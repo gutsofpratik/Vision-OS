@@ -276,7 +276,7 @@ inline QString targetPacmanConf(const QString& liveConf) {
             "\n# Vision OS updates (Actions-built pacman repo on\n"
             "# GitHub Pages), last so it never shadows official repos.\n"
             "[visionos]\n"
-            "SigLevel = Optional\n"
+            "SigLevel = Required TrustedOnly\n"
             "Server = https://gutsofpratik.github.io/Vision-OS/$arch\n");
     }
     return out;

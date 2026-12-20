@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
     CHECK(fixed.indexOf("[visionos]") > fixed.indexOf("[core]"));
     const QString live = stock
         + "[glassos]\nServer = file:///build/repo\n"
-        + "[visionos]\nSigLevel = Optional\n"
+        + "[visionos]\nSigLevel = Required TrustedOnly\n"
           "Server = https://gutsofpratik.github.io/Vision-OS/$arch\n";
     const QString kept = targetPacmanConf(live);
     CHECK(!kept.contains("[glassos]"));

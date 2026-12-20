@@ -162,8 +162,18 @@ check("C1 sign container pinned by digest",
       "archlinux@sha256:" in sign_job
       and "archlinux:latest" not in sign_job)
 check("C1 sign fail-closed gate present",
-      "VISIONOS_SIGNING_REQUIRED" in sign_job
-      and "refusing unsigned publish" in sign_job)
+      "refusing unsigned publish (fail-closed)" in sign_job
+      and "publishing UNSIGNED" not in sign_job)
+for rel in ("profile/pacman.conf", "profile/airootfs/etc/pacman.conf",
+            "apps/glass-installer/src/safety.h", "README.md"):
+    visionos = read(rel).split("[visionos]")[-1].split("[")[0]
+    check(f"C1 {rel} [visionos] Required TrustedOnly",
+          "SigLevel = Required TrustedOnly" in visionos)
+check("C1 v0.2.2 transition migration in glass-keyring scriptlet",
+      "Required TrustedOnly" in read(
+          "packaging/glass-keyring/glass-keyring.install")
+      and "install=glass-keyring.install" in read(
+          "packaging/glass-keyring/PKGBUILD"))
 check("C1 glass-keyring shipped + trusted fingerprint",
       "glass-keyring" in pkgs_yml
       and "756C1E5EE276672E7F7893DCB25CA2FA0C531761"

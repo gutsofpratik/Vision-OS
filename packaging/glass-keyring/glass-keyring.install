@@ -1,0 +1,30 @@
+# C1 transition for already-installed systems (e.g. v0.2.2 ISO):
+# those shipped [visionos] SigLevel = Optional with this keyring
+# trusted, so the first signed generation verifies under Optional.
+# This scriptlet runs inside that signed update; afterwards the
+# config requires signatures. Safe because the sign job is
+# fail-closed: no unsigned generation can ever publish again.
+_migrate_siglevel() {
+  conf=/etc/pacman.conf
+  [ -f "$conf" ] || return 0
+  grep -q '^\[visionos\]' "$conf" || return 0
+  tmp=$(mktemp) || return 0
+  awk '
+    /^\[visionos\]/ { in_v=1; print; next }
+    /^\[/ { in_v=0 }
+    in_v && /^SigLevel[ \t]*=/ {
+      print "SigLevel = Required TrustedOnly"; done=1; next
+    }
+    { print }
+    END { }
+  ' "$conf" > "$tmp" && cat "$tmp" > "$conf"
+  rm -f "$tmp"
+}
+post_install() {
+  pacman-key --populate visionos >/dev/null 2>&1 || true
+  _migrate_siglevel
+}
+post_upgrade() {
+  pacman-key --populate visionos >/dev/null 2>&1 || true
+  _migrate_siglevel
+}
