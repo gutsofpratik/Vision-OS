@@ -708,20 +708,29 @@ void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
                        QFileInfo(shellDir + QStringLiteral("/.."))
                            .absoluteFilePath() + QLatin1Char('/')));
         if (!identityOk) return;
-        if (m_windowPid > 0 && pid != m_windowPid) {
-            // Authenticated app, but the compositor says another
-            // window is focused (or has not reported this one
-            // yet: activation race). Hold pending -- never show
-            // a non-focused app's menus -- and apply only when
-            // the reporter confirms this exact pid is focused.
+        // Unbounded-input cap before parse/store: a real menu
+        // tree is a few KB; anything huge is dropped, never
+        // held raw in pending or materialised by the parser.
+        if (menusJson.size() > 262144) return;
+        if (pid != m_windowPid) {
+            // Authenticated app, but focus is unconfirmed for
+            // it: another window is focused, the reporter has
+            // not spoken yet, the desktop was just cleared, or
+            // the reporter is dead (m_windowPid==0 in the last
+            // three). Hold pending -- never show a non-focused
+            // app's menus, and no zero-pid fallback takeover --
+            // and apply only when the reporter confirms this
+            // exact pid is focused. Republishes (activation,
+            // title/undo flips) refresh the pending timestamp.
             m_pending = {appId, appName.left(128), title.left(512),
                          menusJson, service, canBack, canUndo, canRedo,
                          pid, QDateTime::currentMSecsSinceEpoch()};
             m_havePending = true;
             return;
         }
-        applySetFocusedApp(appId, appName, title, menusJson, canBack,
-                           canUndo, canRedo, pid, service);
+        applySetFocusedApp(appId, appName.left(128), title.left(512),
+                           menusJson, canBack, canUndo, canRedo, pid,
+                           service);
     });
 }
 
@@ -938,11 +947,12 @@ void FocusedApp::applySetFocusedWindow(const QString& caption,
     // Glass app already self-reported richer menus: keep them, just
     // refresh the title and window state. Otherwise build the
     // first-run profile menus.
+    // Keep self-reported menus only on an exact pid binding.
+    // A pid==0 report (reporter cannot name the window) must
+    // not keep them on a class-name resemblance: fall through
+    // to profile menus and clear the publisher instead.
     if (isGlass() && m_source == QLatin1String("glass")
-        && ((pid > 0 && m_publisherPid == pid)
-            || (pid == 0 && cls.contains(
-                    m_appId.section(QLatin1Char('.'), -1),
-                    Qt::CaseInsensitive)))) {
+        && pid > 0 && m_publisherPid == pid) {
         if (m_title != caption || m_windowFullScreen != fullScreen
             || m_windowMinimized != minimized) {
             m_title = caption;
@@ -1099,7 +1109,7 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
         if (actionId != QLatin1String("app:dbusmenu")
             || m_source != QLatin1String("dbusmenu")
             || m_dbusService.isEmpty() || m_dbusPid <= 0
-            || (m_windowPid > 0 && m_dbusPid != m_windowPid)
+            || m_dbusPid != m_windowPid
             || !m_dbusIds.contains(dbusMenuId))
             return false;
         // Bare message, not QDBusInterface: constructing the

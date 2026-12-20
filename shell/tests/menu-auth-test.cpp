@@ -228,6 +228,41 @@ int main(int argc, char** argv) {
     spin(1000);
     expect(exporter.clickedId == 2, "owner received clicked event");
 
+    // Zero-pid focus report: no binding, no dispatch. The
+    // reporter naming no window (pid 0) must not keep the
+    // previous owner's menus clickable.
+    exporter.clickedId = -1;
+    fa.SetFocusedWindow(QStringLiteral("GitHub — Firefox"),
+                        QStringLiteral("org.mozilla.firefox"),
+                        QStringLiteral("firefox"), 0, false, false);
+    spin();
+    expect(!fa.invokeAction(QStringLiteral("app:dbusmenu"), 2),
+           "zero-pid focus: dbusmenu dispatch refused");
+    spin();
+    expect(exporter.clickedId == -1,
+           "zero-pid focus: click not dispatched");
+
+    // Zero-pid report must not keep self-reported Glass menus
+    // on a class-name resemblance either: exact pid binding
+    // or profile menus, publisher cleared.
+    fa.SetFocusedApp(QStringLiteral("org.glassos.files"),
+                     QStringLiteral("Files"),
+                     QStringLiteral("Documents"),
+                     QStringLiteral(
+                         "[{\"title\":\"File\",\"items\":[{\"label\":"
+                         "\"New\",\"action\":\"app:new\"}]}]"),
+                     false, false, false);
+    spin();
+    expect(fa.menuSource() == QStringLiteral("glass"),
+           "in-process glass publish applied (trusted path)");
+    fa.SetFocusedWindow(QStringLiteral("Documents"),
+                        QStringLiteral("org.glassos.files"),
+                        QStringLiteral("glass-files"), 0,
+                        false, false);
+    spin();
+    expect(fa.menuSource() != QStringLiteral("glass"),
+           "zero-pid report does not keep glass menus");
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

@@ -137,10 +137,23 @@ void GlassAppMenu::MenuAction(const QString& appId,
     const QString sender = msg.service();
     setDelayedReply(true);
     auto deliver = [this, msg, appId, actionId](int pid) {
+        // Re-validate on EVERY call, cache hit included: uid
+        // from /proc owner (pid reuse must not inherit trust)
+        // and the exe must be the INSTALLED glass-shell --
+        // basename alone let any same-uid ~/glass-shell copy
+        // dispatch menu verbs. Same trusted-path rule the
+        // shell side applies to KWin (isKwinExe): /usr or /opt.
         const QString exe = pid > 0 ? QFileInfo(
             QStringLiteral("/proc/%1/exe").arg(pid)).symLinkTarget()
             : QString();
-        if (QFileInfo(exe).fileName() == QLatin1String("glass-shell"))
+        const bool trustedShell =
+            pid > 0
+            && QFileInfo(QStringLiteral("/proc/%1").arg(pid)).ownerId()
+                   == uint(::getuid())
+            && QFileInfo(exe).fileName() == QLatin1String("glass-shell")
+            && (exe.startsWith(QStringLiteral("/usr/"))
+                || exe.startsWith(QStringLiteral("/opt/")));
+        if (trustedShell)
             onShellAction(appId, actionId);
         QDBusConnection::sessionBus().send(msg.createReply());
     };
