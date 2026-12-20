@@ -114,7 +114,14 @@ Window {
     NumberAnimation { id: detailCascadeAnim; target: win
         property: "detailCascade"; from: 0; to: 1
         duration: Theme.cascadeMs; easing.type: Easing.OutQuint }
-    onViewChanged: { win.trackRects(); if (win.open) {
+    onViewChanged: {
+        // Status belongs to the pane that raised it: a main-pane
+        // note ("AirDrop isn't available") must not carry into
+        // Cast/Focus/etc. detail, nor a detail error back to
+        // main (batch34 re-test PARTIAL). Clear on EVERY view
+        // change -- hold/right-click detail, back, Esc, edit/add.
+        win.status = ""
+        win.trackRects(); if (win.open) {
         if (win.view === "main" || win.view === "edit") cascadeAnim.restart()
         else detailCascadeAnim.restart() } }
     // Publish pill rects for per-pill refraction (effect reads
@@ -188,7 +195,11 @@ Window {
                       if (win.open) win.loadPrefs() } }
     Timer { id: brightTimer; interval: Theme.sliderApplyMs; property int pending: 0
             onTriggered: { var okB = System.setBrightness(pending)
-                win.status = okB ? "" : "Brightness couldn't change"
+                // Deferred commit may land after a view change;
+                // only surface it in a pane that owns brightness
+                // (main/display), never stale in another detail.
+                if (win.view === "main" || win.view === "display")
+                    win.status = okB ? "" : "Brightness couldn't change"
                 // Failed commit: knob returns to the real backend
                 // value instead of staying at the optimistic drag
                 // position with only a toast (batch3 P2).
@@ -196,7 +207,8 @@ Window {
     Timer { id: volTimer; interval: Theme.sliderApplyMs; property int pending: 0
             onTriggered: {
                 var ok = System.setVolume(pending)
-                win.status = ok ? "" : "Volume couldn't change"
+                if (win.view === "main" || win.view === "sound")
+                    win.status = ok ? "" : "Volume couldn't change"
                 if (ok) System.playEarcon("volume")
                 else volSlider.revertToBackend() } }
     function openSettings(pane) {
