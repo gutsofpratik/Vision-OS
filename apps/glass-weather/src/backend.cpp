@@ -189,12 +189,22 @@ QString failureText(QNetworkReply* reply) {
     if (status == 429) {
         QString retry = QString::fromLatin1(
             reply->rawHeader(QByteArrayLiteral("Retry-After"))).trimmed();
+        // Humanise Retry-After (batch3 click: raw "wait 39878 s").
+        QString wait;
+        bool ok = false;
+        const qlonglong secs = retry.toLongLong(&ok);
+        if (ok && secs > 0) {
+            if (secs < 90) wait = QString::number(secs) + " seconds";
+            else if (secs < 5400)
+                wait = QString::number((secs + 30) / 60) + " minutes";
+            else
+                wait = QString::number((secs + 1800) / 3600) + " hours";
+        }
         return QStringLiteral("Open-Meteo rate limit reached — the free "
                               "quota for this network is used up for now")
-            + (retry.isEmpty() ? QStringLiteral(". Try again later")
-                               : QStringLiteral("; the server asks to "
-                                                "wait ") + retry
-                                     + QStringLiteral(" s"));
+            + (wait.isEmpty() ? QStringLiteral(". Try again later")
+                              : QStringLiteral("; try again in about ")
+                                    + wait);
     }
     if (status >= 400)
         return QStringLiteral("Open-Meteo replied with HTTP ")

@@ -1214,14 +1214,32 @@ Window {
                         anchors.horizontalCenter: parent.horizontalCenter
                         columns: 4; spacing: 1
                         Repeater { model: 8
-                            Rectangle { width: 78; height: 78; radius: 39
-                                color: win.ccGlass
-                                border.color: win.ccBorder
+                            Rectangle { id: emptySlot
+                                width: 78; height: 78; radius: 39
+                                color: slotHover.hovered
+                                    ? win.ccGlassHover : win.ccGlass
+                                border.color: emptySlot.activeFocus
+                                    ? Theme.focusRing : win.ccBorder
                                 border.width: 1
                                 opacity: 0.55
-                                Accessible.ignored: true
+                                // Empty slots are Add targets, not
+                                // dead blank circles (batch3 t28):
+                                // + glyph, click opens the picker.
+                                Accessible.role: Accessible.Button
+                                Accessible.name: "Add a control"
+                                Accessible.onPressAction: win.view = "add"
+                                activeFocusOnTab: Theme.keyboardNavigation
+                                Keys.onSpacePressed: win.view = "add"
+                                Keys.onReturnPressed: win.view = "add"
                                 CcGlass { anchors.fill: parent
-                                          radius: 39 } } } }
+                                          radius: 39 }
+                                GlassUI.GlassIcon {
+                                    anchors.centerIn: parent
+                                    name: "plus"; width: 18; height: 18
+                                    color: win.ccMuted }
+                                HoverHandler { id: slotHover }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: win.view = "add" } } } }
                     Row { anchors.horizontalCenter: parent.horizontalCenter
                         spacing: 8
                         opacity: win.stages[5]

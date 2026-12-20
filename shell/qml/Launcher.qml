@@ -681,7 +681,11 @@ Window {
             width: 196; height: 76; radius: 14
             anchors.right: parent.right; anchors.rightMargin: 28
             anchors.top: parent.top; anchors.topMargin: 78
-            color: Theme.cardHover
+            // Near-opaque menu material: cardHover alone sat
+            // translucent over app icons, sort text low contrast
+            // (batch3 click). Menus occlude; plate stays glass.
+            color: Theme.light ? Qt.rgba(0.97, 0.97, 0.98, 0.96)
+                               : Qt.rgba(0.16, 0.16, 0.17, 0.96)
             border.color: Theme.hairline; border.width: 1
             Column { anchors.fill: parent; anchors.margins: 6
                      spacing: 2

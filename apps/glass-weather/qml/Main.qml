@@ -809,7 +809,13 @@ GlassWindow {
         // ends at y=88); toolbar+6 covered the field itself.
         anchors.top: parent.top; anchors.topMargin: 94
         anchors.left: parent.left; anchors.leftMargin: 20
-        width: 340; radius: 14; color: Theme.glassStrong
+        width: 340; radius: 14
+        // Near-opaque popover material: glassStrong alone let the
+        // sidebar "Current Location" text ghost through the first
+        // result row (batch3 click w02). Frost stays via GlassPanel
+        // edge; fill must occlude.
+        color: Theme.dark ? Qt.rgba(0.14, 0.14, 0.15, 0.96)
+                          : Qt.rgba(0.97, 0.97, 0.98, 0.96)
         implicitHeight: Math.min(searchCol.implicitHeight + 12,
                                  win.height - Theme.toolbarHeight - 24)
         Flickable { anchors.fill: parent; anchors.margins: 6
@@ -952,6 +958,12 @@ GlassWindow {
                                 Accessible.role: Accessible.EditableText
                                 Accessible.name: qsTr("Search")
                                 onTextChanged: searchField.text = text
+                                // Reopen results on refocus with text
+                                // present (batch3 w04: had to retype).
+                                onActiveFocusChanged: if (activeFocus
+                                        && text.trim().length >= 2) {
+                                    win.searchOpen = true
+                                    searchTimer.restart() }
                                 onAccepted: sideSearchField.accepted() }
                             Text { visible: sideInput.text.length === 0
                                 anchors.fill: parent
