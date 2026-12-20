@@ -18,6 +18,11 @@
 # opens that menu in the shot. Default: Files, no menu open.
 # GLASS_QA_SEARCH_TEXT=<text> types into Search (surface=search)
 # via the real pendingSearchText handoff; empty = resting state.
+# GLASS_QA_DOCK_CONTEXT=1|files-running|pinned|pinned-running|
+# recent|recent-running|downloads|apps|trash-empty|trash-full
+# opens that Dock right-click menu state in the shot (Dock.qml
+# qa/dock-context; trash-full also stubs Apps.trashCount=3 so
+# Empty Trash renders enabled, trash-empty leaves it disabled).
 # Needs Qt6 Quick qml tool (QML_BIN overrides lookup).
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -147,6 +152,13 @@ QtObject {
     function voiceControlToggle() {}
 }
 EOF
+# Trash fixture for GLASS_QA_DOCK_CONTEXT=trash-full (batch34):
+# Dock.qml reads the real Apps.trashCount/trashEmpty, so the
+# stub is where the full state lives -- product never fakes it.
+qa_trash_count=0; qa_trash_empty=true
+if [ "${GLASS_QA_DOCK_CONTEXT:-}" = "trash-full" ]; then
+    qa_trash_count=3; qa_trash_empty=false
+fi
 cat > "$work/GlassShell/Apps.qml" <<EOF
 pragma Singleton
 import QtQuick
@@ -173,8 +185,8 @@ QtObject {
         { name: "Activity Monitor", exec: "glass-monitor", running: false,
           recent: false,
           icon: "$ICON_DIR/apps/scalable/utilities-system-monitor.svg" } ]
-    property int trashCount: 0
-    property bool trashEmpty: true
+    property int trashCount: $qa_trash_count
+    property bool trashEmpty: $qa_trash_empty
     function resolveIconName(n) {
         if (n === "org.glassos.Launchpad")
             return "$ICON_DIR/apps/scalable/view-app-grid.svg"

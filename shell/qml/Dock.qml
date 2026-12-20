@@ -1822,12 +1822,56 @@ Window {
         win.refreshEntries()
         win.refreshPrefs()
         win.trackRects()
-        // QA only: screenshot the context menu enlarged.
-        if (ShellPrefs.getString("qa/dock-context", "") === "1"
-                && win.entries.length > 0)
-            win.openContext(win.entries[0].name,
-                            win.entries[0].exec || "", true,
-                            win.cellCentre(0)
-                            + (win.vertical ? plate.y : plate.x))
+        // QA only: screenshot one context-menu state enlarged
+        // (batch33 re-test PARTIAL: the old gate hardcoded
+        // entries[0] running, so pinned-not-running / recent /
+        // Trash states were code-verified only, never shot).
+        // qa/dock-context selects the state; menu opens only,
+        // no action runs, product grammar untouched. Trash
+        // empty/full comes from the real Apps trashCount (the
+        // proof harness stubs it per GLASS_QA_DOCK_CONTEXT).
+        //   1|files-running  Files, running (legacy)
+        //   pinned           pinned app, not running
+        //   pinned-running   pinned app, running
+        //   recent           recent app, not running
+        //   recent-running   recent app, running
+        //   downloads|apps   Open-only menus
+        //   trash-empty|trash-full|trash
+        var qaCtx = ShellPrefs.getString("qa/dock-context", "")
+        if (qaCtx !== "" && win.entries.length > 0) {
+            var along = win.vertical ? plate.y : plate.x
+            // First real app entry that is not Files/launcher:
+            // its menu carries Remove/Quit, Files never does.
+            var appIdx = -1
+            for (var i = 0; i < win.entries.length; ++i) {
+                var ex = win.entries[i].exec || ""
+                if (ex !== "" && ex !== "glass-files"
+                        && ex !== "glass-launcher") {
+                    appIdx = i; break } }
+            if (qaCtx === "trash" || qaCtx === "trash-empty"
+                    || qaCtx === "trash-full")
+                win.openContext("Trash", "", false,
+                                win.stackCentre(1) + along, "trash")
+            else if (qaCtx === "downloads")
+                win.openContext("Downloads", "", false,
+                                win.stackCentre(0) + along,
+                                "downloads")
+            else if (qaCtx === "apps")
+                win.openContext("Apps", "glass-launcher", false,
+                                win.cellCentre(1) + along)
+            else if (appIdx >= 0 && (qaCtx === "pinned"
+                    || qaCtx === "pinned-running"
+                    || qaCtx === "recent"
+                    || qaCtx === "recent-running"))
+                win.openContext(win.entries[appIdx].name,
+                                win.entries[appIdx].exec || "",
+                                qaCtx.indexOf("-running") > 0,
+                                win.cellCentre(appIdx) + along,
+                                "app", qaCtx.indexOf("recent") === 0)
+            else // "1" / "files-running" / unknown: legacy shot
+                win.openContext(win.entries[0].name,
+                                win.entries[0].exec || "", true,
+                                win.cellCentre(0) + along)
+        }
     }
 }
