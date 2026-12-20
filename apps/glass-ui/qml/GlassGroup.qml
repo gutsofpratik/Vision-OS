@@ -22,7 +22,7 @@ Item {
         anchors.bottomMargin: -3
         radius: height / 2
         color: Theme.toolbarShadow
-        opacity: 0.45
+        opacity: 0.22
     }
     Rectangle {
         anchors.fill: capsule
@@ -30,20 +30,24 @@ Item {
         anchors.bottomMargin: -1
         radius: height / 2
         color: Theme.toolbarShadow
-        opacity: 0.6
+        opacity: 0.32
     }
     Rectangle {
         id: capsule
         anchors.fill: parent
         radius: height / 2
-        color: Theme.capsule
+        // Toolbar capsule is near-opaque white in light (video
+        // pills are white on white, shadow only below); the
+        // translucent card capsule let its own shadow grey it.
+        color: Theme.dark ? Theme.capsule
+                          : Qt.rgba(1, 1, 1, 0.92)
         border.color: Theme.hairline; border.width: 1
         // Specular strip: direct rect, invisible under Reduce
         // Transparency (Loader+rect was two objects for one strip).
         Rectangle { visible: Theme.edgesOn
             x: Theme.specularInset; y: 1
             width: parent.width - Theme.specularInset * 2
-            height: 1; color: Theme.specular; opacity: 0.65 }
+            height: 1; color: Theme.specular; opacity: 0.325 }
     }
     Row { id: row; anchors.centerIn: parent; spacing: Theme.space2 }
 }

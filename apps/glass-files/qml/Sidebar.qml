@@ -1,8 +1,9 @@
 import QtQuick
 import GlassUI
 import GlassFiles
-// Finder sidebar: integrated flush pane, quiet
-// section headers, 30px icon+label rows, selection pill. Real targets
+// Finder sidebar: integrated flush pane (video f-0232:
+// flush left/top/bottom, frosted, scrollbar on its right
+// edge), quiet section headers, 26px icon+label rows. Real targets
 // via QStandardPaths (missing = exact error from the backend).
 // Dual pane: rows navigate the ACTIVE pane's model; favourites,
 // volumes and Trash are drop targets, tags tag the dropped files.
@@ -49,8 +50,8 @@ GlassSidebar {
     }
     component Section: Text {
         color: Theme.muted; font.family: Theme.font
-        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
-        topPadding: 14; bottomPadding: 4; leftPadding: 10
+        font.pixelSize: Theme.subhead; font.weight: Font.Normal
+        topPadding: 12; bottomPadding: 3; leftPadding: 6
     }
     // Sidebar row that also accepts file drops (empty dest = no drop,
     // e.g. Recents). Highlight is an accent ring, Finder-style.
@@ -135,14 +136,14 @@ GlassSidebar {
     Flickable { id: sideFlick; anchors.fill: parent; clip: true
         contentHeight: col.implicitHeight + 64
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
-            anchors.leftMargin: 8; anchors.rightMargin: 8
-            y: 44; spacing: 1
+            anchors.leftMargin: 10; anchors.rightMargin: 18
+            y: 40; spacing: 0
             // Recents sits unheaded at the top (Finder grammar);
             // Favourites stays short so Tags fit at default height.
             DropRow { label: qsTr("Recents"); icon: "recents"
                 selected: root.model.specialMode === "recents"
                 onClicked: root.model.showRecents() }
-            Section { text: qsTr("Favourites") }
+            Section { text: qsTr("Favorites") }
             Repeater {
                 model: [
                     { kind: "applications", label: qsTr("Applications"), icon: "grid" },
@@ -158,7 +159,11 @@ GlassSidebar {
                               && root.model.path === dest
                     onClicked: root.model.navigateStandard(modelData.kind) } }
             Section { text: qsTr("Locations") }
-            DropRow { label: qsTr("Home"); icon: "home"
+            DropRow { label: { const p = root.model.standardPath("home")
+                                const b = p.split("/").filter(
+                                    function(x) { return x.length > 0 }).pop()
+                                return b && b !== "root" ? b : qsTr("Home") }
+                icon: "home"
                 dest: root.model.standardPath("home")
                 destModel: root.model; handler: root.dropHandler
                 selected: root.model.tagFilter.length === 0
@@ -413,6 +418,9 @@ GlassSidebar {
                         root.model.tagFilter === tagItem.modelData
                     Accessible.onPressAction:
                         root.model.showTag(tagItem.modelData) } }
+            DropRow { label: qsTr("All Tags…"); icon: "tag"
+                selected: root.model.specialMode === "alltags"
+                onClicked: root.model.showAllTags() }
             Text { visible: root.model.tagScanRunning
                 text: qsTr("Searching for tagged items…")
                 color: Theme.muted; font.family: Theme.font
@@ -502,16 +510,12 @@ GlassSidebar {
         }
     }
     // Finder-style overlay scrollbar: thick pill thumb at the
-    // sidebar's right inset edge, only when content overflows.
-    Rectangle { anchors.right: parent.right; anchors.rightMargin: 3
-        width: 6; radius: 3; color: Theme.muted; opacity: 0.55
-        visible: sideFlick.contentHeight > sideFlick.height + 4
-        height: Math.max(36, sideFlick.height
-                         * sideFlick.visibleArea.heightRatio)
-        y: 6 + (sideFlick.height - height - 12)
-           * (sideFlick.contentHeight > sideFlick.height
-              ? sideFlick.contentY
-                / (sideFlick.contentHeight - sideFlick.height) : 0) }
+    // sidebar's right edge, always visible on overflow (video
+    // f-0232), draggable via the shared bar.
+    GlassScrollBar { target: sideFlick; mode: "always"
+        anchors.right: parent.right; anchors.rightMargin: 2
+        anchors.top: parent.top; anchors.topMargin: 44
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 6 }
     GlassContextMenu { id: savedMenu
         property string pendingName: ""
         model: [

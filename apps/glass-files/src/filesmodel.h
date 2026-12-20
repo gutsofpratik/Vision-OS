@@ -73,7 +73,7 @@ class FilesModel : public QAbstractListModel {
 public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
                  ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole,
-                 GroupRole, GroupStartRole, IconUrlRole, DisplayNameRole };
+                 GroupRole, GroupStartRole, IconUrlRole, DisplayNameRole, AddedRole };
     explicit FilesModel(QObject* parent = nullptr);
     ~FilesModel() override;
     int rowCount(const QModelIndex& parent = {}) const override;
@@ -199,6 +199,7 @@ public:
     Q_INVOKABLE void goBack();
     Q_INVOKABLE void goForward();
     Q_INVOKABLE void showRecents();
+    Q_INVOKABLE void showAllTags(); // every tagged item (Finder "All Tags…")
     Q_INVOKABLE QString uniqueName(const QString& base) const;
     Q_INVOKABLE bool duplicateIndex(int row);
     Q_INVOKABLE bool trashPaths(const QStringList& paths);

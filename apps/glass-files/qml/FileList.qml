@@ -30,8 +30,9 @@ Item {
     property bool dragging: false
     // Narrow panes (dual / inspector open) drop the widest columns
     // instead of pushing Date/Size/Kind off the left edge.
-    readonly property bool showModified: root.width >= 560
+    readonly property bool showAdded: root.width >= 560
     readonly property bool showKind: root.width >= 430
+    readonly property bool scrolledTop: list.contentY > 2
     property bool dragForceCopy: false // Option/Alt held at press
     property int pendingToggle: -1
     property bool suppressClick: false
@@ -93,33 +94,34 @@ Item {
         list.positionViewAtIndex(row, ListView.Contain) }
     Item {
         id: header; anchors.top: parent.top; anchors.left: parent.left
-        anchors.right: parent.right; height: 30
+        anchors.right: parent.right; height: 26
         Repeater {
-            // x offsets mirror the row geometry exactly (list
-            // margin 12 + row insets), so headers sit over their
-            // columns: name 54, modified -370, size -206, kind -112.
+            // Video f-0242 columns: Name | Size | Kind | Date
+            // Added, right cluster tight (Size 63 / Kind 77 /
+            // Date 115 frame px), header hairline separators
+            // between columns, sort chevron at the far right.
             model: [
-                { label: qsTr("Name"), key: "name", x: 50, w: 0 },
-                { label: qsTr("Date Modified"), key: "modified", x: -358, w: 150 },
-                { label: qsTr("Size"), key: "size", x: -206, w: 82 },
-                { label: qsTr("Kind"), key: "kind", x: -112, w: 90 } ]
+                { label: qsTr("Name"), key: "name", x: 38, w: 0 },
+                { label: qsTr("Size"), key: "size", x: -304, w: 76 },
+                { label: qsTr("Kind"), key: "kind", x: -220, w: 92 },
+                { label: qsTr("Date Added"), key: "added", x: -124, w: 118 } ]
             delegate: Item {
                 id: colHead; required property var modelData
-                visible: colHead.modelData.key !== "modified" || root.showModified
+                visible: colHead.modelData.key !== "added" || root.showAdded
                          ? (colHead.modelData.key !== "kind" || root.showKind)
                          : false
-                x: colHead.modelData.key === "size" && !root.showKind
-                   ? header.width - 104
-                   : colHead.modelData.x < 0
-                     ? header.width + colHead.modelData.x
-                     : colHead.modelData.x
+                x: colHead.modelData.x < 0
+                   ? header.width + colHead.modelData.x
+                      + (!root.showAdded && colHead.modelData.key !== "added" ? 108 : 0)
+                      + (!root.showKind && colHead.modelData.key === "size" ? 92 : 0)
+                   : colHead.modelData.x
                 // Name column flexes over the columns actually
                 // shown (hidden Date/Kind used to shrink its
                 // hover/focus box to a stub).
                 width: colHead.modelData.w > 0 ? colHead.modelData.w
-                     : Math.max(80, header.width - 50
-                         - (root.showModified ? 160 : 0)
-                         - 92 - (root.showKind ? 104 : 10))
+                     : Math.max(80, header.width - 38
+                         - (root.showAdded ? 108 : 0)
+                         - 84 - (root.showKind ? 100 : 8))
                 height: header.height
                 activeFocusOnTab: true
                 function sort() {
@@ -153,13 +155,12 @@ Item {
                 // Label+chevron as one group: Size right-aligns the
                 // group to the values' right edge (the old fixed
                 // 64px label box sat 16px left of the figures).
+                Rectangle { visible: colHead.modelData.key !== "name"
+                    anchors.left: parent.left; anchors.leftMargin: -8
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 1; height: 14; color: Theme.separator }
                 Row { anchors.verticalCenter: parent.verticalCenter
-                    anchors.left: colHead.modelData.key === "size"
-                                  ? undefined : parent.left
-                    anchors.right: colHead.modelData.key === "size"
-                                   ? parent.right : undefined
-                    anchors.rightMargin: colHead.modelData.key === "size"
-                                         ? 2 : 0
+                    anchors.left: parent.left
                     spacing: 3
                     Text { id: headText
                         anchors.verticalCenter: parent.verticalCenter
@@ -169,38 +170,60 @@ Item {
                         color: root.model.sortKey === colHead.modelData.key
                                || headArea.containsMouse ? Theme.text
                                                          : Theme.muted
-                        font.family: Theme.font; font.pixelSize: Theme.subhead
+                        font.family: Theme.font; font.pixelSize: Theme.callout
                         font.weight: root.model.sortKey === colHead.modelData.key
-                                     ? Font.DemiBold : Font.Normal }
-                    GlassIcon { anchors.verticalCenter: parent.verticalCenter
-                        visible: root.model.sortKey === colHead.modelData.key
+                                     ? Font.DemiBold : Font.Normal } }
+                GlassIcon { anchors.verticalCenter: parent.verticalCenter
+                        anchors.right: parent.right; anchors.rightMargin: 2
+                        visible: false // single indicator below
                         name: "chevron-down"; width: 10; height: 10
                         color: Theme.muted
                         rotation: root.model.sortAscending ? 180 : 0
                         Behavior on rotation { NumberAnimation {
                             duration: Theme.reduceMotion ? 0 : Theme.fadeMs
-                            easing.type: Easing.OutCubic } } } }
+                            easing.type: Easing.OutCubic } } }
                 MouseArea { id: headArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: colHead.sort() }
             }
         }
+        GlassIcon { anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right; anchors.rightMargin: 4
+            name: "chevron-down"; width: 10; height: 10
+            color: Theme.muted
+            rotation: root.model.sortAscending ? 180 : 0
+            Behavior on rotation { NumberAnimation {
+                duration: Theme.reduceMotion ? 0 : Theme.fadeMs
+                easing.type: Easing.OutCubic } } }
         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
-            anchors.leftMargin: 12; anchors.right: parent.right
-            anchors.rightMargin: 12; height: 1; color: Theme.separator }
+            anchors.leftMargin: 8; anchors.right: parent.right
+            anchors.rightMargin: 8; height: 1; color: Theme.separator }
     }
+    // Zebra continues through empty rows to the bottom edge
+    // (video f-0242/f-0384): bands behind the list, phase-locked
+    // to row parity while scrolling. Real rows paint over them.
+    Item { anchors.top: header.bottom; anchors.bottom: parent.bottom
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: 6; anchors.rightMargin: 6
+        anchors.topMargin: 2; clip: true
+        Repeater { model: Math.ceil(parent.height / 48) + 1
+            delegate: Rectangle { required property int index
+                width: parent.width; height: 24; radius: 6
+                y: index * 48 + 24 - (list.contentY % 48)
+                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.045)
+                                  : Qt.rgba(0, 0, 0, 0.028) } } }
     ListView {
         id: list; anchors.top: header.bottom; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
-        anchors.leftMargin: 12; anchors.rightMargin: 12
-        anchors.topMargin: 4; clip: true; model: root.model
+        anchors.leftMargin: 6; anchors.rightMargin: 6
+        anchors.topMargin: 2; clip: true; model: root.model
         interactive: !root.dragging
         delegate: Item {
             id: row
             required property int index; required property string name
             required property string path
             required property bool isDir; required property string size
-            required property string modified; required property string suffix
+            required property string added; required property string suffix
             required property string kind; required property var tags
             required property string groupLabel
             required property bool groupStart
@@ -213,7 +236,7 @@ Item {
                 row.groupStart && row.groupLabel.length > 0 ? 26 : 0
             readonly property bool isSelected:
                 root.selectedRows.indexOf(row.index) >= 0
-            width: list.width; height: 28 + row.headerH
+            width: list.width; height: 24 + row.headerH
             Text { visible: row.headerH > 0
                 anchors.left: parent.left; anchors.leftMargin: 8
                 anchors.right: parent.right; anchors.rightMargin: 8
@@ -224,8 +247,8 @@ Item {
                 font.weight: Font.DemiBold }
             Rectangle {
             id: rowBg
-            y: row.headerH; width: parent.width; height: 28
-            radius: Theme.radiusRow
+            y: row.headerH; width: parent.width; height: 24
+            radius: 6
             color: root.selectedRows.indexOf(row.index) >= 0
                    ? (root.paneActive
                       ? (area.pressed || area.containsMouse
@@ -234,10 +257,10 @@ Item {
                       : Theme.sidebarSelection)
                    : area.pressed ? Theme.sidebarSelection
                    : area.containsMouse ? Theme.hover
-                   : row.index % 2 === 1
-                     ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.035)
-                                   : Qt.rgba(0, 0, 0, 0.032))
-                     : "transparent"
+                   // odd-row zebra comes from the band layer
+                   // behind the list (painting it here too
+                   // doubled the alpha: #f1 vs video #f4)
+                   : "transparent"
             Accessible.role: Accessible.ListItem
             Accessible.name: row.displayName
             Accessible.description: row.kind
@@ -253,39 +276,40 @@ Item {
                 duration: Theme.fadeMs
                 easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-            FileIcon { anchors.left: parent.left; anchors.leftMargin: 8
-                anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20
+            FileIcon { anchors.left: parent.left; anchors.leftMargin: 6
+                anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18
                 name: row.name; suffix: row.suffix; kind: row.kind
                 isDir: row.isDir; iconSource: row.iconUrl }
-            Text { anchors.left: parent.left; anchors.leftMargin: 38
+            Text { anchors.left: parent.left; anchors.leftMargin: 32
                 anchors.right: dots.left; anchors.rightMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.displayName; color: Theme.text; elide: Text.ElideRight
                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
-            TagDots { id: dots; anchors.right: modText.left; anchors.rightMargin: 10
+            TagDots { id: dots; anchors.right: sizeText.left; anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter; tags: row.tags }
-            Text { id: modText; visible: root.showModified
-                width: visible ? 150 : 0; anchors.right: sizeText.left
-                anchors.verticalCenter: parent.verticalCenter
-                text: row.modified; elide: Text.ElideRight
-                color: row.isSelected && root.paneActive ? Theme.text
-                                                         : Theme.muted
-                font.family: Theme.font; font.pixelSize: Theme.subhead }
-            Text { id: sizeText; width: 82; anchors.right: kindText.left
-                anchors.rightMargin: root.showKind ? 14 : 10
+            Text { id: sizeText; width: 68; anchors.right: kindText.left
+                anchors.rightMargin: root.showKind ? 16 : 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.size; horizontalAlignment: Text.AlignRight
                 color: row.isSelected && root.paneActive ? Theme.text
                                                          : Theme.muted
-                font.family: Theme.font; font.pixelSize: Theme.subhead }
+                font.family: Theme.font; font.pixelSize: Theme.callout }
             Text { id: kindText; visible: root.showKind
-                width: visible ? 90 : 0; anchors.right: parent.right
-                anchors.rightMargin: visible ? 10 : 0
+                width: visible ? 84 : 0; anchors.right: addedText.left
+                anchors.rightMargin: root.showAdded ? 16 : 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.kind; elide: Text.ElideRight
                 color: row.isSelected && root.paneActive ? Theme.text
                                                          : Theme.muted
-                font.family: Theme.font; font.pixelSize: Theme.subhead }
+                font.family: Theme.font; font.pixelSize: Theme.callout }
+            Text { id: addedText; visible: root.showAdded
+                width: visible ? 118 : 0; anchors.right: parent.right
+                anchors.rightMargin: visible ? 8 : 0
+                anchors.verticalCenter: parent.verticalCenter
+                text: row.added; elide: Text.ElideRight
+                color: row.isSelected && root.paneActive ? Theme.text
+                                                         : Theme.muted
+                font.family: Theme.font; font.pixelSize: Theme.callout }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onPressed: mouse => {
@@ -371,30 +395,15 @@ Item {
             }
         }
     }
+    GlassScrollBar { target: list; mode: "always"
+        anchors.right: parent.right; anchors.rightMargin: 1
+        anchors.top: header.bottom; anchors.bottom: parent.bottom }
     MouseArea { anchors.fill: list; z: -1; acceptedButtons: Qt.RightButton
         onClicked: mouse => { const p = list.mapToItem(null, mouse.x, mouse.y)
                               root.backgroundContext(p.x, p.y) } }
-    Column { anchors.centerIn: parent; spacing: 14
-        visible: root.model.count === 0
-        EmptyState { width: Math.min(340, root.width - 24)
-            icon: root.model.filter.length > 0 ? "search" : "folder"
-            title: root.model.filter.length > 0 ? qsTr("No matches")
-                   : root.model.specialMode === "recents" ? qsTr("No recent files")
-                   : root.model.tagFilter.length > 0 ? qsTr("Nothing with this tag")
-                   : qsTr("Nothing here")
-            detail: root.model.filter.length > 0
-                    ? qsTr("Nothing matches “%1” here.").arg(root.model.filter)
-                    : root.model.specialMode === "recents"
-                      ? qsTr("Files you open will appear here.")
-                      : root.model.tagFilter.length > 0
-                        ? qsTr("No files carry this tag.")
-                        : root.model.inArchive ? qsTr("This archive folder is empty.")
-                        : qsTr("This folder is empty.") }
-        GlassButton { anchors.horizontalCenter: parent.horizontalCenter
-            visible: root.model.filter.length === 0
-                     && root.model.specialMode.length === 0
-                     && root.model.tagFilter.length === 0
-                     && !root.model.inArchive
-            label: qsTr("New Folder"); primary: true
-            onClicked: root.newFolderRequested() } }
+    Text { anchors.centerIn: parent
+        visible: root.model.count === 0 && root.model.filter.length > 0
+        text: qsTr("No matches for \u201c%1\u201d").arg(root.model.filter)
+        color: Theme.muted; font.family: Theme.font
+        font.pixelSize: Theme.fontSize }
 }

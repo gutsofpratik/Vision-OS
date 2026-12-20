@@ -190,6 +190,7 @@ Item {
                 root.previewTags = root.model.tagsForPath(root.previewPath)
         }
         function onFilterChanged() { root.refreshTick++ } }
+    readonly property bool scrolledTop: false
     Flickable { id: flick; anchors.fill: parent; clip: true
         interactive: !root.dragging
         contentWidth: row.implicitWidth; contentHeight: height
@@ -219,7 +220,7 @@ Item {
                     required property string modelData
                     property int colIndex: column.index
                     property string colPath: column.modelData
-                    width: 240; height: row.height; color: "transparent"
+                    width: 220; height: row.height; color: "transparent"
                     Rectangle { anchors.right: parent.right; width: 1
                                 height: parent.height; color: Theme.separator }
                     DropArea { anchors.fill: parent; keys: ["text/uri-list"]

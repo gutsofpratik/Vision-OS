@@ -76,7 +76,7 @@ GlassWindow {
             return
         }
     }
-    width: 1120; height: 740; minimumWidth: 1040; minimumHeight: 600
+    width: 1120; height: 680; minimumWidth: 720; minimumHeight: 440 // video f-0934 narrow state must be reachable
     visible: true; title: qsTr("Files")
     // Finder grammar in the menu bar: Vision, bold Files, then
     // File Edit View Go Window Help (focusedapp.cpp genericMenus
@@ -461,9 +461,14 @@ GlassWindow {
         readonly property bool inputFocus: pillInput.activeFocus
         property string placeholder: qsTr("Search")
         implicitWidth: 200; implicitHeight: 32; radius: 16
-        color: Theme.capsule
+        color: Theme.dark ? Theme.capsule : Qt.rgba(1, 1, 1, 0.92)
         border.color: pillInput.activeFocus ? Theme.focusRing : Theme.hairline
-        border.width: pillInput.activeFocus ? 1 : 1
+        border.width: 1
+        // Soft shadow like the toolbar capsules (video f-0232
+        // search pill floats; it had none and read flat).
+        Rectangle { anchors.fill: parent; anchors.topMargin: 2
+            anchors.bottomMargin: -2; radius: 16; z: -1
+            color: Theme.toolbarShadow; opacity: 0.5 }
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             name: "search"; width: 14; height: 14; color: Theme.muted }
@@ -537,9 +542,10 @@ GlassWindow {
     // ---- Toolbar: icon groups in glass capsules, no slab ----
     GlassToolbar {
         id: toolbar; anchors.top: parent.top; anchors.left: sidebar.right
-        anchors.leftMargin: 8; anchors.right: parent.right
+        anchors.leftMargin: 4; anchors.right: parent.right
         height: Theme.toolbarHeight
-        Row { anchors.left: parent.left; anchors.leftMargin: 12
+        scrolled: win.activePaneItem.scrolledTop
+        Row { anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter; spacing: 12
             GlassGroup {
                 GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
@@ -548,17 +554,22 @@ GlassWindow {
                     enabled: win.activeModel.canGoForward; onClicked: win.activeModel.goForward() } }
             Text { anchors.verticalCenter: parent.verticalCenter
                 text: win.folderTitle(); color: Theme.text
-                    // Toolbar fixed groups + search leave this much
-                    // for the title (search widens at 1100).
-                    width: Math.min(implicitWidth,
-                                    Math.max(90, win.width
-                                        - (win.width < 1100 ? 916 : 936)))
+                    // Title gets what the right groups + search
+                    // actually leave (measured, not guessed: at
+                    // 760 wide with search focused the guessed
+                    // 575 overlapped the view pill).
+                    width: Math.min(implicitWidth, Math.max(0,
+                        toolbar.width - rightRow.width - 116))
                     elide: Text.ElideRight
                     font.family: Theme.font; font.pixelSize: Theme.title3
                     font.weight: Font.DemiBold } }
-        Row { anchors.right: parent.right; anchors.rightMargin: 14
+        Row { id: rightRow; anchors.right: parent.right; anchors.rightMargin: 12
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            GlassGroup {
+            // View modes: 4-up pill wide, single icon+chevron
+            // menu narrow (video f-0934). Search collapses to a
+            // circle at the same widths; both were unreachable
+            // behind the old 1040 minimum width.
+            GlassGroup { visible: win.width >= 900
                 GlassIconButton { icon: "grid"; label: qsTr("Icons")
                     selected: win.activeModel.viewMode === "icons"
                     onClicked: win.activeModel.viewMode = "icons" }
@@ -571,25 +582,35 @@ GlassWindow {
                 GlassIconButton { icon: "gallery"; label: qsTr("Gallery")
                     selected: win.activeModel.viewMode === "gallery"
                     onClicked: win.activeModel.viewMode = "gallery" } }
-            // Group/sort pill: glyph + chevron (Finder grammar).
-            // New Folder lives in the More menu, not the toolbar.
+            GlassGroup { visible: win.width < 900
+                GlassIconButton { id: viewBtn
+                    icon: win.activeModel.viewMode === "icons" ? "grid"
+                        : win.activeModel.viewMode === "columns" ? "columns"
+                        : win.activeModel.viewMode === "gallery" ? "gallery"
+                        : "list"
+                    label: qsTr("View")
+                    onClicked: { const p = viewBtn.mapToItem(null, 0, viewBtn.height)
+                                 viewMenu.openAt(p.x, p.y + 6) } }
+                GlassIconButton { icon: "chevron-down"; label: qsTr("View options")
+                    implicitWidth: 20
+                    onClicked: { const p = viewBtn.mapToItem(null, 0, viewBtn.height)
+                                 viewMenu.openAt(p.x, p.y + 6) } } }
+            // Group pill: dotted-grid glyph + chevron (video
+            // f-0232), opens the group/sort menu.
             GlassGroup {
-                GlassIconButton { id: sortBtn; icon: "sort"; label: qsTr("Sort")
+                GlassIconButton { id: sortBtn; icon: "collections"; label: qsTr("Group")
                     onClicked: { const p = sortBtn.mapToItem(null, 0, sortBtn.height)
                                  sortMenu.openAt(p.x, p.y + 6) } }
-                GlassIconButton { icon: "chevron-down"; label: qsTr("Sort options")
-                    implicitWidth: 22
+                GlassIconButton { icon: "chevron-down"; label: qsTr("Group options")
+                    implicitWidth: 20
                     onClicked: { const p = sortBtn.mapToItem(null, 0, sortBtn.height)
                                  sortMenu.openAt(p.x, p.y + 6) } } }
+            // Action pill: share / tag / more only (video).
+            // Copy Path + Dual Pane live in the More menu.
             GlassGroup {
-                // Action copies paths: copy glyph + honest label
-                // (was share glyph labelled Share).
-                GlassIconButton { icon: "copy"; label: qsTr("Copy Path")
+                GlassIconButton { id: shareBtn; icon: "share"; label: qsTr("Share")
                     enabled: win.hasSelection
-                    onClicked: win.activeModel.copyPaths(win.selectedPaths(), false) }
-                GlassIconButton { icon: "split-right"; label: qsTr("Dual Pane")
-                    selected: win.dualPane
-                    onClicked: win.toggleDualPane() }
+                    onClicked: sharePop.openAt(shareBtn) }
                 GlassIconButton { icon: "tag"; label: qsTr("Tags and Info")
                     selected: win.inspectorOn && win.hasSelection
                     onClicked: win.inspectorOn = !win.inspectorOn }
@@ -598,8 +619,8 @@ GlassWindow {
                                  bgMenu.openAt(p.x, p.y + 6) } } }
             SearchPill { id: searchField
                 width: win.width < 900 && text.length === 0
-                       && !inputFocus ? 36
-                     : win.width < 1100 ? 150 : 170
+                       && !inputFocus ? 32
+                     : win.width < 1100 ? 170 : 230
                 Behavior on width { NumberAnimation {
                     duration: Theme.springMs; easing.type: Easing.OutCubic } }
                 onTextChanged: win.activeModel.filter = text } }
@@ -674,8 +695,8 @@ GlassWindow {
                 Accessible.onPressAction: win.newTab() } } }
     Item { id: content
         anchors.top: tabBar.bottom; anchors.bottom: pathBar.top
-        anchors.bottomMargin: 6
-        anchors.left: sidebar.right; anchors.leftMargin: 8
+        anchors.bottomMargin: pathBar.visible ? 6 : 0
+        anchors.left: sidebar.right; anchors.leftMargin: 2
         anchors.right: info.visible ? info.left : parent.right
         anchors.rightMargin: 8
         FilePane { id: pane1
@@ -755,13 +776,9 @@ GlassWindow {
         onQuickLookRequested: quickLook.open()
         onOpenWithRequested: openWithSheet.openForSelection()
         onTrashed: win.refreshOtherPane() }
-    // Bottom scroll-edge frost: list content fades/blurs into
-    // the pure surface at the window's bottom edge, never a
-    // black shadow (Pratik Dec 20, video Finder).
-    GlassScrollEdge { edge: "bottom"; z: 40
-        anchors.left: sidebar.right; anchors.leftMargin: 8
-        anchors.right: parent.right
-        anchors.bottom: pathBar.visible ? pathBar.top : parent.bottom }
+    // No bottom frost band: content (zebra rows) runs to the
+    // window's bottom edge in the video; an always-on bottom
+    // gradient washed the last rows at rest.
     // ---- Path bar: breadcrumbs + status ----
     GlassPanel { id: pathBar; anchors.bottom: parent.bottom
         visible: win.pathBarOn && win.height >= 500
@@ -901,30 +918,56 @@ GlassWindow {
                              .arg(win.activeModel.count) : "")
             color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead } }
     // ---- Menus ----
+    GlassContextMenu { id: viewMenu
+        model: [
+            { label: qsTr("Icons"), id: "icons", icon: "grid",
+              checked: win.activeModel.viewMode === "icons" },
+            { label: qsTr("List"), id: "list", icon: "list",
+              checked: win.activeModel.viewMode === "list" },
+            { label: qsTr("Columns"), id: "columns", icon: "columns",
+              checked: win.activeModel.viewMode === "columns" },
+            { label: qsTr("Gallery"), id: "gallery", icon: "gallery",
+              checked: win.activeModel.viewMode === "gallery" } ]
+        onTriggered: (index, id) => {
+            if (id === "columns") win.activeModel.clearTag()
+            win.activeModel.viewMode = id } }
+    GlassSharePopover { id: sharePop
+        title: win.selected >= 0
+               ? win.activeModel.infoMap(win.selected).name || "" : ""
+        subtitle: qsTr("Files"); icon: "folder"
+        model: [
+            { label: qsTr("Copy"), id: "copy", icon: "copy" },
+            { label: qsTr("Copy Path"), id: "copypath", icon: "copy" } ]
+        onTriggered: (index, id) => {
+            if (id === "copy")
+                win.activeModel.copyPaths(win.selectedPaths(), false)
+            else if (id === "copypath")
+                win.activeModel.copyPathText(win.selectedPaths()) } }
+    // Group menu, video shape (f-0254): plain labels, check on
+    // the current group, Sort By as a submenu. Hidden-files /
+    // subfolder toggles live in the More menu, not here.
     GlassContextMenu { id: sortMenu
         model: [
-            { label: qsTr("Sort by Name"), id: "name", checked: win.activeModel.sortKey === "name" },
-            { label: qsTr("Sort by Date Modified"), id: "modified", checked: win.activeModel.sortKey === "modified" },
-            { label: qsTr("Sort by Size"), id: "size", checked: win.activeModel.sortKey === "size" },
-            { label: qsTr("Sort by Kind"), id: "kind", checked: win.activeModel.sortKey === "kind" },
+            { label: qsTr("None"), id: "group:none", checked: win.activeModel.groupBy === "none" },
             { separator: true },
-            { label: qsTr("Group by None"), id: "group:none", checked: win.activeModel.groupBy === "none" },
-            { label: qsTr("Group by Name"), id: "group:name", checked: win.activeModel.groupBy === "name" },
-            { label: qsTr("Group by Kind"), id: "group:kind", checked: win.activeModel.groupBy === "kind" },
-            { label: qsTr("Group by Date Modified"), id: "group:modified", checked: win.activeModel.groupBy === "modified" },
-            { label: qsTr("Group by Date Added"), id: "group:added", checked: win.activeModel.groupBy === "added" },
-            { label: qsTr("Group by Size"), id: "group:size", checked: win.activeModel.groupBy === "size" },
-            { label: qsTr("Group by Tags"), id: "group:tags", checked: win.activeModel.groupBy === "tags" },
+            { label: qsTr("Name"), id: "group:name", checked: win.activeModel.groupBy === "name" },
+            { label: qsTr("Kind"), id: "group:kind", checked: win.activeModel.groupBy === "kind" },
+            { label: qsTr("Date Added"), id: "group:added", checked: win.activeModel.groupBy === "added" },
+            { label: qsTr("Date Modified"), id: "group:modified", checked: win.activeModel.groupBy === "modified" },
+            { label: qsTr("Size"), id: "group:size", checked: win.activeModel.groupBy === "size" },
+            { label: qsTr("Tags"), id: "group:tags", checked: win.activeModel.groupBy === "tags" },
             { separator: true },
-            { label: qsTr("Ascending"), id: "asc", checked: win.activeModel.sortAscending },
-            { label: qsTr("Show Hidden Files"), id: "hidden", checked: win.activeModel.showHidden },
-            { label: qsTr("Search Subfolders"), id: "recursive", checked: win.activeModel.searchRecursive } ]
+            { label: qsTr("Sort By"), id: "sort", submenu: [
+                { label: qsTr("Name"), id: "sort:name", checked: win.activeModel.sortKey === "name" },
+                { label: qsTr("Date Added"), id: "sort:added", checked: win.activeModel.sortKey === "added" },
+                { label: qsTr("Date Modified"), id: "sort:modified", checked: win.activeModel.sortKey === "modified" },
+                { label: qsTr("Size"), id: "sort:size", checked: win.activeModel.sortKey === "size" },
+                { label: qsTr("Kind"), id: "sort:kind", checked: win.activeModel.sortKey === "kind" } ] },
+            { label: qsTr("Ascending"), id: "asc", checked: win.activeModel.sortAscending } ]
         onTriggered: (index, id) => {
             if (id === "asc") win.activeModel.sortAscending = !win.activeModel.sortAscending
-            else if (id === "hidden") win.activeModel.showHidden = !win.activeModel.showHidden
-            else if (id === "recursive") win.activeModel.searchRecursive = !win.activeModel.searchRecursive
             else if (id.indexOf("group:") === 0) win.activeModel.groupBy = id.substring(6)
-            else win.activeModel.sortKey = id } }
+            else if (id.indexOf("sort:") === 0) win.activeModel.sortKey = id.substring(5) } }
     GlassContextMenu { id: fileMenu
         model: [
             { label: qsTr("Open"), id: "open", shortcut: "Return" },
@@ -972,10 +1015,21 @@ GlassWindow {
         onTriggered: (index, id) => win.fileAction(id) }
     GlassContextMenu { id: bgMenu
         model: [
+            { label: qsTr("Open in New Tab"), id: "newtab", icon: "plus",
+              shortcut: "Ctrl+T" },
+            { label: qsTr("Sort By"), id: "sort", submenu: [
+                { label: qsTr("Name"), id: "sort:name", checked: win.activeModel.sortKey === "name" },
+                { label: qsTr("Date Added"), id: "sort:added", checked: win.activeModel.sortKey === "added" },
+                { label: qsTr("Date Modified"), id: "sort:modified", checked: win.activeModel.sortKey === "modified" },
+                { label: qsTr("Size"), id: "sort:size", checked: win.activeModel.sortKey === "size" },
+                { label: qsTr("Kind"), id: "sort:kind", checked: win.activeModel.sortKey === "kind" } ] },
+            { label: win.inspectorOn ? qsTr("Hide View Options")
+                                     : qsTr("Show View Options"),
+              id: "inspector", icon: "info", checked: win.inspectorOn },
+            { separator: true },
             { label: qsTr("New Folder…"), id: "newfolder", shortcut: "Ctrl+Shift+N",
               enabled: !win.activeModel.inArchive,
               why: qsTr("Archives are read-only") },
-            { label: qsTr("New Tab"), id: "newtab", shortcut: "Ctrl+T" },
             { label: qsTr("Close Tab"), id: "closetab", shortcut: "Ctrl+W",
               enabled: win.tabs.length > 1,
               why: qsTr("Only one tab is open") },
@@ -988,6 +1042,7 @@ GlassWindow {
             { separator: true },
             { label: qsTr("Select All"), id: "selectall", shortcut: "Ctrl+A" },
             { label: qsTr("Show Hidden Files"), id: "hidden", checked: win.activeModel.showHidden },
+            { label: qsTr("Search Subfolders"), id: "recursive", checked: win.activeModel.searchRecursive },
             { separator: true },
             { label: win.dualPane ? qsTr("Hide Second Pane")
                                   : qsTr("Show Second Pane"),
@@ -1022,6 +1077,9 @@ GlassWindow {
             else if (id === "closetab") win.closeTab(win.activeTab)
             else if (id === "paste") { win.activeModel.pasteHere(); win.refreshOtherPane() }
             else if (id === "hidden") win.activeModel.showHidden = !win.activeModel.showHidden
+            else if (id === "recursive") win.activeModel.searchRecursive = !win.activeModel.searchRecursive
+            else if (id === "inspector") win.inspectorOn = !win.inspectorOn
+            else if (id.indexOf("sort:") === 0) win.activeModel.sortKey = id.substring(5)
             else if (id === "selectall") win.selectAll()
             else if (id === "dual") win.toggleDualPane()
             else if (id === "goto") goToSheet.open()

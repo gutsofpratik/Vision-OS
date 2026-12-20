@@ -366,7 +366,22 @@ QHash<int, QByteArray> FilesModel::roleNames() const {
             {SuffixRole, "suffix"}, {IsImageRole, "isImage"},
             {TagsRole, "tags"}, {KindRole, "kind"}, {SizeBytesRole, "sizeBytes"},
             {GroupRole, "groupLabel"}, {GroupStartRole, "groupStart"},
-            {IconUrlRole, "iconUrl"}, {DisplayNameRole, "displayName"}};
+            {IconUrlRole, "iconUrl"}, {DisplayNameRole, "displayName"},
+            {AddedRole, "added"}};
+}
+
+// Finder date grammar (video f-0242 "Yesterday at 10:50 PM"):
+// relative day for today/yesterday, plain date otherwise.
+static QString finderDate(const QDateTime& dt)
+{
+    if (!dt.isValid()) return QStringLiteral("—");
+    const QDate today = QDate::currentDate();
+    const QString time = dt.toString(QStringLiteral("h:mm AP"));
+    if (dt.date() == today)
+        return FilesModel::tr("Today at %1").arg(time);
+    if (dt.date() == today.addDays(-1))
+        return FilesModel::tr("Yesterday at %1").arg(time);
+    return dt.toString(QStringLiteral("d MMM yyyy, h:mm AP"));
 }
 QVariant FilesModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() >= m_entries.size()) return {};
@@ -384,10 +399,14 @@ QVariant FilesModel::data(const QModelIndex& index, int role) const {
                              : humanBytes(v->size))
                  : humanSize(fi);
     case ModifiedRole:
-        return v ? (v->modified.isValid()
-                        ? v->modified.toString("d MMM yyyy, h:mm AP")
-                        : QStringLiteral("—"))
-                 : fi.lastModified().toString("d MMM yyyy, h:mm AP");
+        return finderDate(v ? v->modified : fi.lastModified());
+    case AddedRole:
+        // Date Added = birth time (when the item arrived here);
+        // filesystems without btime fall back to modified.
+        return finderDate(v ? v->modified
+                            : (fi.birthTime().isValid()
+                                   ? fi.birthTime()
+                                   : fi.lastModified()));
     case SuffixRole: return fi.suffix();
     case IsImageRole:
         return v ? (!v->isDir && isImageSuffix(fi.suffix()))
@@ -858,15 +877,19 @@ void FilesModel::reload() {
                 && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
             m_entries.append(fi);
         }
-    } else if (!m_tagFilter.isEmpty()) {
+    } else if (!m_tagFilter.isEmpty()
+               || m_special == QStringLiteral("alltags")) {
         // Tag mode: the verified index, filtered by the live xattr.
+        // All Tags keeps every item carrying at least one tag.
         QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
         const QStringList indexed =
             s.value(QStringLiteral("taggedPaths")).toStringList();
         for (const QString& p : indexed) {
             QFileInfo fi(p);
             if (!fi.exists()) continue;
-            if (!readTags(p).contains(m_tagFilter)) continue;
+            if (m_tagFilter.isEmpty() ? readTags(p).isEmpty()
+                                      : !readTags(p).contains(m_tagFilter))
+                continue;
             if (!m_filter.isEmpty() &&
                 !fi.fileName().contains(m_filter, Qt::CaseInsensitive)
                 && !displayNameFor(fi).contains(m_filter, Qt::CaseInsensitive)) continue;
@@ -1328,6 +1351,11 @@ void FilesModel::showRecents() {
     m_special = QStringLiteral("recents"); m_tagFilter.clear();
     m_activeSavedSearch.clear(); reload();
 }
+void FilesModel::showAllTags() {
+    leaveArchive();
+    m_special = QStringLiteral("alltags"); m_tagFilter.clear();
+    m_activeSavedSearch.clear(); reload();
+}
 void FilesModel::setSortKey(const QString& k) {
     if (m_sortKey == k) return; m_sortKey = k;
     QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-files"))
@@ -1500,11 +1528,17 @@ void FilesModel::sortEntries() {
                 const qint64 as = va ? va->size : a.size();
                 const qint64 bs = vb ? vb->size : b.size();
                 cmp = (as < bs) ? -1 : (as > bs ? 1 : 0);
-            } else if (key == QStringLiteral("modified")) {
-                const QDateTime am = va ? va->modified
-                                        : a.lastModified();
-                const QDateTime bm = vb ? vb->modified
-                                        : b.lastModified();
+            } else if (key == QStringLiteral("modified")
+                       || key == QStringLiteral("added")) {
+                const bool added = key == QStringLiteral("added");
+                auto when = [&](const QFileInfo& fi,
+                                const ArchiveBrowse::Entry* v) {
+                    if (v) return v->modified;
+                    return added && fi.birthTime().isValid()
+                        ? fi.birthTime() : fi.lastModified();
+                };
+                const QDateTime am = when(a, va);
+                const QDateTime bm = when(b, vb);
                 cmp = (am < bm) ? -1 : (am > bm ? 1 : 0);
             } else if (key == QStringLiteral("kind")) {
                 auto kind = [&](const QFileInfo& fi,
@@ -2085,7 +2119,7 @@ bool FilesModel::pasteHere() {
     }
     const QMimeData* md = QGuiApplication::clipboard()->mimeData();
     if (!md || !md->hasUrls()) {
-        emit error(tr("Nothing to paste \u2014 copy a file first.")); return false;
+        emit error(tr("Nothing to paste — copy a file first.")); return false;
     }
     bool cut = m_clipboardCut;
     if (md->hasFormat(QStringLiteral("x-special/gnome-copied-files")))

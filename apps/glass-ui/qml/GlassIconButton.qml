@@ -26,8 +26,13 @@ Rectangle {
     // Selected = neutral lighter pill + ink glyph, NEVER accent
     // blue (mac toolbar grammar, same rule as GlassSegmented;
     // accent fill read as a blue slab in Files view pill).
+    // Selected disc must read on the white capsule in LIGHT mode:
+    // segmentedPill is white there (white-on-white, invisible --
+    // video f-0242 selected list disc is pale GREY). Grey step in
+    // light, lighter-grey step in dark, never accent.
     color: !root.enabled ? (root.selected ? Theme.disabledCapsule : "transparent")
-         : root.selected ? Theme.segmentedPill
+         : root.selected ? (Theme.dark ? Theme.segmentedPill
+                                       : Theme.sidebarSelection)
          : (area.containsMouse ? Theme.hover : "transparent")
     border.color: root._focused ? Theme.focusRing : "transparent"
     border.width: root._focused ? 2 : 0
@@ -48,7 +53,10 @@ Rectangle {
     GlassIcon { anchors.centerIn: parent; name: root.icon
                 weight: root.selected ? "fill" : "bold"
                 width: Theme.iconGlyph; height: Theme.iconGlyph
-                color: !root.enabled ? Theme.disabledText : Theme.text }
+                color: !root.enabled ? Theme.disabledText
+                 : root.selected ? Theme.text
+                 : Qt.rgba(Theme.text.r, Theme.text.g,
+                           Theme.text.b, 0.72) }
     MouseArea { id: area; anchors.fill: parent
                 preventStealing: true
                 hoverEnabled: root.enabled // no hover delivery while disabled

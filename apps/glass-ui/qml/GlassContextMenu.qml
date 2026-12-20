@@ -44,7 +44,7 @@ Item {
     //               checked?, separator?, why?, submenu? }
     // (icon = GlassIcon name, drawn leading glyph on EVERY row --
     // round2 2:22/round1 7:52; glyph = text fallback; rows with
-    // neither get a muted dot, never a blank column. why =
+    // neither get a blank glyph column. why =
     // why-disabled explanation)
     property var model: []
     property int currentIndex: -1
@@ -63,9 +63,11 @@ Item {
     // re-evaluated in each row's x + width bindings).
     // Check column collapses when nothing is checked (no dead
     // gutter); glyph column adds its 28 when present.
-    // Glyph column is ALWAYS reserved for labelled menus (frames
-    // show a leading glyph on every row, not only glyph menus).
-    readonly property int _labelX: (root._metrics.hasChecked ? 26 : 12) + 28
+    // Glyph column only when a row actually carries a glyph:
+    // plain menus (video sort/group f-0254) are checkmark +
+    // label, no dot column.
+    readonly property int _labelX: (root._metrics.hasChecked ? 26 : 12)
+                                   + (root._metrics.hasGlyph ? 28 : 0)
     // Width/height/glyph-column in ONE model walk, cached until the
     // model itself is replaced: three readonly bindings used to
     // re-loop the model independently on every model change.
@@ -115,7 +117,7 @@ Item {
             else if (hasSub) need += 22 // chevron + right margin
             if (need > w) w = need
         }
-        if (labelled) w += 28 // leading-glyph column, always
+        if (glyph) w += 28 // leading-glyph column, when present
         // 150 floor applies AFTER the glyph column (as before):
         // adding 28 to the floored width widened short menus.
         w = Math.max(150, floorW, w)
@@ -566,16 +568,6 @@ Item {
                         color: row._current && row.enabledRow
                                ? Theme.appAccentInk : Theme.text
                     }
-                    Rectangle { // dot fallback: glyph column never blank
-                        visible: !row._sep && row._icon.length === 0
-                                 && row._glyph.length === 0
-                        x: root._labelX - 20; width: 5; height: 5; radius: 2.5
-                        anchors.verticalCenter: parent.verticalCenter
-                        opacity: row._current && row.enabledRow ? 0.9
-                               : row.enabledRow ? 0.5 : 0.3
-                        color: row._current && row.enabledRow
-                               ? Theme.appAccentInk : Theme.text
-                    }
                     Text { // glyph column (text fallback, muted)
                         visible: !row._sep && row._icon.length === 0
                                  && row._glyph.length > 0
@@ -798,16 +790,6 @@ Item {
                         name: subRow._icon
                         opacity: subRow._current && subRow.enabledRow ? 1
                                : subRow.enabledRow ? 0.72 : 0.45
-                        color: subRow._current && subRow.enabledRow
-                               ? Theme.appAccentInk : Theme.text
-                    }
-                    Rectangle { // dot fallback: glyph column never blank
-                        visible: !subRow._sep && subRow._icon.length === 0
-                                 && subRow._glyph.length === 0
-                        x: root._subLabelX - 20; width: 5; height: 5; radius: 2.5
-                        anchors.verticalCenter: parent.verticalCenter
-                        opacity: subRow._current && subRow.enabledRow ? 0.9
-                               : subRow.enabledRow ? 0.5 : 0.3
                         color: subRow._current && subRow.enabledRow
                                ? Theme.appAccentInk : Theme.text
                     }

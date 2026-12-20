@@ -209,10 +209,18 @@ QtObject {
     // f-0232 sampled: sidebar 245-255 near-white, faint tint
     // only; round2 f-0386 dark: near-black frost). Alpha 0.55
     // showed raw wallpaper stripes -- nothing like video.
+    // Alpha calibrated on f-0232/f-0386 samples: light sidebar
+    // #f5f5fd (top, over navy/pink) -> #faf5f2 (bottom, over
+    // yellow) vs pure-white content; dark sidebar a step below
+    // #262626 content. That is a heavily frosted veil (~0.90),
+    // NOT opaque: hue must shift with the wallpaper behind it,
+    // which only happens if the window body is cut out under
+    // the sidebar (GlassWindow sidebarPaneWidth) -- at 0.96
+    // over an opaque body it was a flat tinted slab.
     readonly property color sidebarGlass: solidGlass
         ? (dark ? "#191919" : "#f4f4f6")
-        : dark ? Qt.rgba(0.07, 0.07, 0.08, 0.93 + glassAlpha * 0.05)
-               : Qt.rgba(0.94, 0.94, 0.96, 0.96 + glassAlpha * 0.03)
+        : dark ? Qt.rgba(0.06, 0.06, 0.07, 0.88 + glassAlpha * 0.08)
+               : Qt.rgba(0.96, 0.96, 0.98, 0.90 + glassAlpha * 0.07)
     readonly property color contentGlass: contentSurface
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
@@ -356,11 +364,11 @@ QtObject {
     readonly property int subhead: 11
     readonly property int caption: 10
     readonly property int margin: 20
-    readonly property int sidebarRow: 28
+    readonly property int sidebarRow: 26 // video f-0232 row pitch ~22 frame px
     readonly property int radius: 18
     readonly property int radiusSmall: 10
     readonly property int sidebarWidth: 196 // video f-0232: ~175/1015 window
-    readonly property int toolbarHeight: 44
+    readonly property int toolbarHeight: 42
     // Window chrome (GlassWindow): corner radius in normal state (0 when
     // maximised/fullscreen), soft shadow colour for menus/dialogs/sheets
     // and the window inner-edge shade. Dark/light both covered.
@@ -391,8 +399,8 @@ QtObject {
     readonly property int sidebarChip: 22
     readonly property int sidebarChipRadius: 6
     readonly property int sidebarGlyph: 16
-    readonly property int sidebarLabelX: 38       // 8 pad + 22 chip + 8 gap
-    readonly property int groupHeaderLeft: 10
+    readonly property int sidebarLabelX: 31       // video: glyph 8 inset, label 30 from pill edge
+    readonly property int groupHeaderLeft: 6
     readonly property int searchHeight: 32
     readonly property int rowHeight: 40           // grouped-list row
     readonly property int rowHeightDetail: 46     // label + detail (Devanagari-safe)
@@ -423,7 +431,7 @@ QtObject {
     readonly property int tooltipH: 24
     readonly property int iconButtonW: 34
     readonly property int iconButtonH: 28
-    readonly property int iconGlyph: 18
+    readonly property int iconGlyph: 17
     readonly property int groupH: 32
     readonly property int fieldH: 28
     readonly property int radiusField: 8   // form fields: soft rect, not capsule (search stays capsule)

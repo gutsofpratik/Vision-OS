@@ -551,13 +551,26 @@ Window {
     property Gradient _bodyGradient: Gradient {
         GradientStop { position: 0; color: Theme.contentSurface }
         GradientStop { position: 1; color: Theme.contentSurface } }
-    // Body paints the WHOLE window (one integrated surface,
-    // Pratik Dec 20): sidebar frost sits on it flush, no seam,
-    // no wallpaper gap between sidebar and content.
+    // Body paints the CONTENT surface only: it is cut out under
+    // the sidebar pane (sidebarPaneWidth) so the sidebar is the
+    // one transparent pane and wallpaper colour bleeds through
+    // its frost (video f-0232 pink->cream cast, f-0386 dark).
+    // Painting the opaque body under the sidebar (the a0e0e29c
+    // "integrated" change) made the sidebar a flat tinted slab
+    // no alpha could fix -- Pratik Dec 20: "sidebar connected,
+    // nothing new". Sidebar stays flush attached (no floating
+    // pane, no gap); only the material differs.
     Loader { id: bodyLoader; anchors.fill: parent; z: -10
+        anchors.leftMargin: win.sidebarPaneWidth
         source: win._cornerRectSource
         Binding { target: bodyLoader.item; property: "gradient"
                   value: win._bodyGradient } }
+    // Square off the content body's left corners at the divider
+    // (its rounded corners would notch wallpaper into content).
+    Rectangle { z: -9; visible: win.sidebarPaneWidth > 0
+        x: win.sidebarPaneWidth; y: 0
+        width: Theme.windowRadius; height: parent.height
+        color: Theme.contentSurface }
     // --- Rounded corners + hairline + inner shade (normal state) -------
     Loader {
         id: frameLoader

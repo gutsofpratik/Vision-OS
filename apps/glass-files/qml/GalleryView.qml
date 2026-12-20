@@ -88,6 +88,7 @@ Item {
     function ensureVisible(row) {
         if (groupedGrid.grouped) groupedGrid.ensureVisible(row)
         else grid.positionViewAtIndex(row, GridView.Contain) }
+    readonly property bool scrolledTop: grid.contentY > 2
     function stride() {
         return Math.max(1, Math.floor(grid.width / grid.cellWidth)) }
     GridView { id: grid
@@ -120,30 +121,9 @@ Item {
         acceptedButtons: Qt.RightButton
         onClicked: mouse => { const p = root.mapToItem(null, mouse.x, mouse.y)
                               root.backgroundContext(p.x, p.y) } }
-    Column { anchors.centerIn: parent; spacing: 14
-        visible: root.model.count === 0
-        EmptyState { width: Math.min(340, root.width - 24)
-            icon: root.model.filter.length > 0 ? "search" : "gallery"
-            title: root.model.filter.length > 0 ? qsTr("No matches")
-                   : root.model.specialMode === "recents"
-                     ? qsTr("No recent files")
-                   : root.model.tagFilter.length > 0
-                     ? qsTr("Nothing with this tag")
-                   : qsTr("Nothing here")
-            detail: root.model.filter.length > 0
-                    ? qsTr("Nothing matches “%1” here.")
-                          .arg(root.model.filter)
-                    : root.model.specialMode === "recents"
-                      ? qsTr("Files you open will appear here.")
-                      : root.model.tagFilter.length > 0
-                        ? qsTr("No files carry this tag.")
-                        : root.model.inArchive ? qsTr("This archive folder is empty.")
-                        : qsTr("This folder is empty.") }
-        GlassButton { anchors.horizontalCenter: parent.horizontalCenter
-            visible: root.model.filter.length === 0
-                     && root.model.specialMode.length === 0
-                     && root.model.tagFilter.length === 0
-                     && !root.model.inArchive
-            label: qsTr("New Folder"); primary: true
-            onClicked: root.newFolderRequested() } }
+    Text { anchors.centerIn: parent
+        visible: root.model.count === 0 && root.model.filter.length > 0
+        text: qsTr("No matches for \u201c%1\u201d").arg(root.model.filter)
+        color: Theme.muted; font.family: Theme.font
+        font.pixelSize: Theme.fontSize }
 }

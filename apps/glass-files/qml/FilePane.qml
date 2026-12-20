@@ -22,6 +22,11 @@ Item {
                                      : selectedRows.length
     readonly property int selected: selectedRows.length > 0
                                     ? selectedRows[0] : -1
+    readonly property bool scrolledTop:
+        model.viewMode === "list" ? fileList.scrolledTop
+        : model.viewMode === "icons" ? iconView.scrolledTop
+        : model.viewMode === "gallery" ? gallery.scrolledTop
+        : false
     signal activated()
     signal contextRequested(int row, real x, real y)
     signal backgroundContext(real x, real y)
@@ -92,6 +97,7 @@ Item {
     }
     function title() {
         if (model.specialMode === "recents") return qsTr("Recents")
+        if (model.specialMode === "alltags") return qsTr("All Tags")
         if (model.specialMode === "saved")
             return model.activeSavedSearch
         if (model.tagFilter.length > 0)

@@ -49,14 +49,14 @@ Item {
     Rectangle {
         id: thumb
         anchors.horizontalCenter: parent.horizontalCenter
-        width: barArea.containsMouse || barArea.pressed ? 8 : 5
+        width: barArea.containsMouse || barArea.pressed ? 9 : 7 // video f-0232 thumb ~7px solid
         Behavior on width {
             NumberAnimation {
                 duration: Theme.reduceMotion ? 0 : Theme.fadeMs
             }
         }
         radius: width / 2
-        color: Theme.muted
+        color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.42)
         height: bar.target
             ? Math.max(36, bar.height * bar.target.height
                        / Math.max(1, bar.target.contentHeight))

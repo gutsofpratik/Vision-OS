@@ -14,6 +14,14 @@ Item {
     // "top": frost hangs below the toolbar, content fades up
     // into it. "bottom": frost rises from the bottom edge.
     property string edge: "top"
+    // Frost exists only while content is actually scrolled under
+    // the edge. Always-on, it washed the list header + first row
+    // into a grey band at rest (video f-0242 header is crisp).
+    property bool active: true
+    opacity: active ? 1 : 0
+    visible: opacity > 0.01
+    Behavior on opacity { NumberAnimation {
+        duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
     height: Theme.scrollEdgeHeight
     Accessible.ignored: true
     Rectangle {
