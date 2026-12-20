@@ -510,6 +510,48 @@ int main(int argc, char** argv) {
               "2004 + 1004 reset");
     }
 
+    // Paste sanitisation (security batch22 P1-2): clipboard
+    // controls must never reach the PTY, CR is a line break.
+    {
+        VtGrid g(80, 24);
+        // CR-only paste normalises to LF lines (the QML
+        // multi-line warning keys off \r as well as \n).
+        check(g.encodePaste(QStringLiteral("echo a\recho b"))
+                  == QByteArray("echo a\necho b"),
+              "CR-only paste becomes LF lines");
+        check(g.encodePaste(QStringLiteral("a\r\nb\rc\n"))
+                  == QByteArray("a\nb\nc\n"),
+              "CRLF and CR normalise to single LF");
+        // ESC neutralised: no escape sequence survives, plain
+        // or bracketed; bracket markers removed whole.
+        check(g.encodePaste(
+                  QStringLiteral("a\x1b[31mred\x1b]8;;http://x\x07link"))
+                  == QByteArray("a[31mred]8;;http://xlink"),
+              "ESC/BEL stripped from plain paste");
+        g.feed("\x1b[?2004h");
+        check(g.encodePaste(QStringLiteral("x\x1b[200~y\x1b[201~z"))
+                  == QByteArray("\x1b[200~xyz\x1b[201~"),
+              "embedded start/end markers stripped whole");
+        check(g.encodePaste(QStringLiteral("a\x1b[31mb"))
+                  == QByteArray("\x1b[200~a[31mb\x1b[201~"),
+              "ESC stripped inside bracketed paste");
+        g.feed("\x1b[?2004l");
+        // Other C0/C1 controls and DEL go; tab/newline stay.
+        check(g.encodePaste(
+                  QStringLiteral("a\tb\nc\u0000\u0003\u007f\u0085\u009bd"))
+                  == QByteArray("a\tb\ncd"),
+              "C0/C1/DEL stripped, tab and newline kept");
+        // Normal paste is byte-identical, Unicode included.
+        check(g.encodePaste(QStringLiteral("echo 'hi there'\t# ok\n"))
+                  == QByteArray("echo 'hi there'\t# ok\n"),
+              "normal paste unaffected");
+        check(g.encodePaste(QString::fromUtf8("héllo → ✓"))
+                  == QByteArray::fromRawData(
+                         "héllo → ✓",
+                         int(sizeof("héllo → ✓") - 1)),
+              "unicode paste unaffected");
+    }
+
     // Scroll-region shifts: IL pushes marks inside the region
     // down (prompt + command line together), a mark shifted out
     // of the region bottom is dropped, marks above the region

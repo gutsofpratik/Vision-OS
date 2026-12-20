@@ -1511,10 +1511,37 @@ QByteArray VtGrid::encodeMouse(int button, bool pressed, bool motion,
 }
 QByteArray VtGrid::encodePaste(const QString& text) const {
     QString clean = text;
+    // Bracket markers first, as whole sequences, so pasted text
+    // cannot break out of (or fake) the bracketed-paste frame.
     clean.remove(QStringLiteral("\x1b[201~"));
     clean.remove(QStringLiteral("\x1b[200~"));
-    if (!m_bracketedPaste) return clean.toUtf8();
-    return QByteArray("\x1b[200~") + clean.toUtf8()
+    // Clipboard text is untrusted input to the PTY: strip every
+    // C0/C1 control and DEL (ESC included, so no escape sequence
+    // in the clipboard can reach the shell/app), keeping only
+    // tab and newline. CR and CRLF normalise to LF — a CR-only
+    // paste is multi-line and the QML warning treats it so.
+    QString out;
+    out.reserve(clean.size());
+    for (int i = 0; i < clean.size(); ++i) {
+        const QChar c = clean.at(i);
+        if (c == QLatin1Char('\r')) {
+            out.append(QLatin1Char('\n'));
+            if (i + 1 < clean.size()
+                && clean.at(i + 1) == QLatin1Char('\n'))
+                ++i; // CRLF is one line break, not two
+            continue;
+        }
+        if (c == QLatin1Char('\t') || c == QLatin1Char('\n')) {
+            out.append(c);
+            continue;
+        }
+        const ushort u = c.unicode();
+        if (u < 0x20 || u == 0x7f || (u >= 0x80 && u <= 0x9f))
+            continue;
+        out.append(c);
+    }
+    if (!m_bracketedPaste) return out.toUtf8();
+    return QByteArray("\x1b[200~") + out.toUtf8()
         + QByteArray("\x1b[201~");
 }
 void VtGrid::oscDispatch(const QString& osc) {

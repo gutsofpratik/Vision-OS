@@ -355,7 +355,11 @@ GlassWindow {
         if (text.length === 0) {
             win.statusText = qsTr("Clipboard is empty")
             statusTimer.restart(); return }
+        // CR counts too: encodePaste normalises \r (and \r\n) to
+        // \n, so a CR-only paste runs line by line exactly like
+        // an LF one and must warn the same way.
         var multiline = text.indexOf("\n") >= 0
+                        || text.indexOf("\r") >= 0
         if (multiline && !Term.bracketedPaste(win.pane.sid)
                 && win.pasteArmedText !== text) {
             win.pasteArmedText = text; pasteArmTimer.restart()

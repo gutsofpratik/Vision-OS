@@ -199,8 +199,10 @@ public:
     QByteArray encodeMouse(int button, bool pressed, bool motion,
                            int col, int row, int modifiers) const;
     // Paste payload: bracketed (ESC[200~ … ESC[201~) only when
-    // the application enabled 2004; embedded end-markers are
-    // stripped so pasted text cannot break out of the bracket.
+    // the application enabled 2004; embedded bracket markers are
+    // stripped so pasted text cannot break out of the bracket,
+    // all other C0/C1 controls and DEL (ESC included) are
+    // stripped keeping tab/newline, and CR/CRLF normalise to LF.
     QByteArray encodePaste(const QString& text) const;
     int scrollbackLines() const { return int(m_scrollback.size()); }
     Events takeEvents();
