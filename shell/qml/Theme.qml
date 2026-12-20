@@ -571,10 +571,20 @@ QtObject {
     readonly property real dockBezel: 16
     readonly property real dockRimShift: 16
     readonly property real dockSaturation: 0.85
-    // Rim profile exponent: 2.6 (panel/CC default) concentrates
+    // Rim profile exponent: 2.6 (panel default) concentrates
     // the bend in the outer few px; the Dock rim in f-0010
-    // bends across the whole bezel, so the Dock uses 1.5.
-    readonly property real dockRimExponent: 1.5
+    // bends across the whole bezel. Batch11 retest: at 1.5
+    // the kink was only faintly visible at 1x vs the video
+    // bend, so the Dock takes the landed CC recipe
+    // (e693d7d): exponent 1.4 + unblurred rimSharp strips
+    // below. Clear alpha 0.04 untouched, no milky tint.
+    readonly property real dockRimExponent: 1.4
+    // Rim strips also sample the UNblurred backdrop at this
+    // alpha (same 0.6 as ccRimSharp): sigma 3.2 frost alone
+    // softens the displaced band boundary until the kink
+    // nearly vanishes; the video rim shows a clearer
+    // displaced image at the edge, frost inside.
+    readonly property real dockRimSharp: 0.6
     // Panel/CC/Search/Launcher/NC glass (video f-0050/f-0057/
     // f-0080, same wallpaper): hatch stripes are SOFTENED to
     // ghosts inside pills/panels (heavier than the Dock's
@@ -612,7 +622,7 @@ QtObject {
     // frost blur erases it (batch10 crop measured 1-2px
     // boundary offset); 1.4 spreads the bend across the
     // whole 12px bezel like the video pill rims, centre
-    // still neutral. CC only -- Dock/Search keep 2.6.
+    // still neutral. CC + Dock (dockRimExponent); Search 2.6.
     readonly property real ccRimCurve: 1.4
     // Rim strips also sample the UNblurred backdrop at
     // this alpha: frost (sigma 3.8) alone erases the bend

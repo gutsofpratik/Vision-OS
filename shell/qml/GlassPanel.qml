@@ -46,6 +46,11 @@ Item {
     property real backdropRimShift: Theme.panelRimShift
     property real backdropSaturation: Theme.panelSaturation
     property real backdropRimExponent: 2.6
+    // >0: rim strips also sample the unblurred backdrop at
+    // this alpha (GlassBackdrop.rimSharp; Dock passes
+    // Theme.dockRimSharp, CC sets it on its own backdrop).
+    // Default 0 = shared recipe, unchanged elsewhere.
+    property real backdropRimSharp: 0
     // false = layout container only (CC pills float on wallpaper):
     // no fill sheen, glow ring or rims behind the content.
     property bool material: true
@@ -128,6 +133,7 @@ Item {
             rimShift: root.backdropRimShift
             saturation: root.backdropSaturation
             rimExponent: root.backdropRimExponent
+            rimSharp: root.backdropRimSharp
             radius: root.radius } }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
         color: root.material ? root.color : "transparent"

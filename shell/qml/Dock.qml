@@ -835,6 +835,7 @@ Window {
         backdropRimShift: Theme.dockRimShift
         backdropSaturation: Theme.dockSaturation
         backdropRimExponent: Theme.dockRimExponent
+        backdropRimSharp: Theme.dockRimSharp
         // Stretched along the chosen edge, fixed thickness
         // across it (applyPlateAnchors sets that dimension).
         anchors.left: (!win.vertical || win.dockLeft)

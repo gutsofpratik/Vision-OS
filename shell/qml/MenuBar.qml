@@ -171,12 +171,14 @@ Window {
     readonly property color barInkDim: win.solidBar ? Theme.muted
         : Qt.rgba(1, 1, 1, 0.78)
     // Light appearance over pale wallpaper (batch10 P1: white
-    // clock/icons washed out on the pale right): halo firms to
-    // 0.8 and text takes a full outline (below), icons get a
-    // dark underlay copy -- ink stays white (video), bar stays
-    // fully transparent, no strip/scrim.
+    // clock/icons washed out on the pale right): text takes a
+    // full outline (below), icons get a dark underlay copy --
+    // ink stays white (video), bar stays fully transparent,
+    // no strip/scrim. Halo alpha 0.6 (batch11 P2: at 0.8 the
+    // clock read bold-shadowed vs the video's softer halo;
+    // outline kept, only the shadow weight drops).
     readonly property color barHalo: win.solidBar
-        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, Theme.light ? 0.8 : 0.45)
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, Theme.light ? 0.6 : 0.45)
     readonly property int barTextStyle: win.solidBar || !Theme.light
         ? Text.Raised : Text.Outline
     readonly property color barHover: win.solidBar ? Theme.off

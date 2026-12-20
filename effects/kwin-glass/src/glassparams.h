@@ -46,9 +46,11 @@ struct GlassParams {
     float dispersionPx;  // <= 1, rim only
     bool displaced;      // false = Tier A frosted fallback for this surface
     float specular;      // rim arc strength; legibility surfaces gentler
-    // OverShifted exponent. 2.6 = shared recipe (Dock/Search/
-    // plates); CC uses 1.4 so the bend spreads across the
-    // bezel instead of dying in the outer 2-4px under frost.
+    // OverShifted exponent. 2.6 = shared recipe (Search/
+    // plates); CC and Dock use 1.4 so the bend spreads
+    // across the bezel instead of dying in the outer
+    // 2-4px under frost (batch11: Dock kink faint at 1.5
+    // in-scene, and this preset still carried 2.6).
     float rimCurve = 2.6f;
 };
 
@@ -66,7 +68,11 @@ inline GlassParams presetFor(SurfaceKind kind)
         // Same recipe as Theme.dock* / GlassBackdrop in-scene.
         // Bezel/shift 16 (Dec 20 batch10): at 12 the bend hid
         // under the rim border and read invisible in retest.
-        return {16.0f, 16.0f, 7.0f, 1.0f, 0.02f, 0.8f, true, 0.55f};
+        // rimCurve 1.4 (batch11): matches Theme.dockRimExponent
+        // + dockRimSharp in-scene (CC recipe e693d7d); this
+        // preset previously defaulted to 2.6, so the
+        // compositor bend died in the outer few px.
+        return {16.0f, 16.0f, 7.0f, 1.0f, 0.02f, 0.8f, true, 0.55f, 1.4f};
     case SurfaceKind::ToolbarCapsule:
         return {8.0f, 7.5f, 12.0f, 1.32f, 0.02f, 0.6f, true, 0.50f}; // capsule frost 10-14
     case SurfaceKind::Menu:
