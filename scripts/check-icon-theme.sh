@@ -126,6 +126,48 @@ for spec in "org.glassos.Store ../../apps/scalable/softwarecenter.svg" \
   else echo "MISS installed $1 -> $link (want $2)"; fail=1; fi
 done
 check_absent "$PWD/assets/icon-theme-src/overrides" "in-house icon overrides"
+# Dock stack fallback paths (shell/qml/Dock.qml stackIcon/
+# stackIconFull read these by file:// under the light/dark theme,
+# bypassing inheritance): both variants must physically ship them.
+for t in MacTahoe-light MacTahoe-dark; do
+  for f in user-trash-dark.svg user-trash-full-dark.svg \
+           folder-download.svg; do
+    check "$DEST/icons/$t/places/scalable/$f" "$t Dock fallback $f"
+  done
+done
+# mimes/24 ships upstream but is missing from upstream
+# index.theme; install-theme.sh registers it. The Budgie-only
+# status variant is dropped, never shipped unlisted.
+if grep -q '^Directories=.*mimes/24' "$DEST/icons/MacTahoe/index.theme" \
+   && grep -q '^ScaledDirectories=.*mimes@2x/24' \
+        "$DEST/icons/MacTahoe/index.theme" \
+   && grep -q '^\[mimes/24\]' "$DEST/icons/MacTahoe/index.theme" \
+   && grep -q '^\[mimes@2x/24\]' "$DEST/icons/MacTahoe/index.theme"; then
+  echo "ok   base index.theme registers mimes/24 (+@2x)"
+else echo "MISS base index.theme mimes/24 registration"; fail=1; fi
+check_absent "$DEST/icons/MacTahoe/status/symbolic-budgie" \
+  "unlisted symbolic-budgie dir"
+# index.theme Directories vs shipped dirs, both ways, every theme:
+# listed-but-absent breaks lookup; shipped-but-unlisted is dead
+# weight invisible to freedesktop lookup.
+for t in MacTahoe MacTahoe-light MacTahoe-dark; do
+  listed=$(grep '^Directories=' "$DEST/icons/$t/index.theme" \
+           | cut -d= -f2- | tr ',' '\n')
+  for d in $listed; do
+    [ -d "$DEST/icons/$t/$d" ] \
+      || { echo "MISS $t lists $d but does not ship it"; fail=1; }
+    grep -q "^\[$d\]" "$DEST/icons/$t/index.theme" \
+      || { echo "MISS $t lists $d with no [$d] section"; fail=1; }
+  done
+  shipped=$(cd "$DEST/icons/$t" \
+            && find . -mindepth 2 -maxdepth 2 -type d \
+               | sed 's|^\./||' | sort)
+  for d in $shipped; do
+    echo "$listed" | grep -qx "$d" \
+      || { echo "MISS $t ships unlisted dir $d"; fail=1; }
+  done
+  echo "ok   $t Directories <-> shipped dirs audit"
+done
 # no broken symlinks in the alias layer
 broken=$(find "$DEST/icons/MacTahoe/apps/scalable" -xtype l | wc -l)
 echo "broken alias symlinks: $broken"

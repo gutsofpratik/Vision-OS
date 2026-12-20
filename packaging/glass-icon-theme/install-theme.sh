@@ -30,6 +30,34 @@ for d in actions animations apps categories devices emotes emblems \
          mimes places preferences status; do
   ln -sfn "$d" "$DEST/MacTahoe/$d@2x"
 done
+# Upstream index.theme omits mimes/24 from Directories/
+# ScaledDirectories although src/mimes/24 ships (87 icons at the
+# pinned commit): unlisted directories are invisible to freedesktop
+# lookup, so register it (sections mirror mimes/22 at Size=24).
+if [ -d "$DEST/MacTahoe/mimes/24" ] \
+   && ! grep -q '^Directories=.*mimes/24' "$DEST/MacTahoe/index.theme"; then
+  sed -i 's|^Directories=\(.*mimes/22,\)|Directories=\1mimes/24,|' \
+    "$DEST/MacTahoe/index.theme"
+  sed -i 's|^ScaledDirectories=\(.*mimes@2x/22,\)|ScaledDirectories=\1mimes@2x/24,|' \
+    "$DEST/MacTahoe/index.theme"
+  cat >> "$DEST/MacTahoe/index.theme" <<'EOF'
+
+[mimes/24]
+Size=24
+Context=MimeTypes
+Type=Fixed
+
+[mimes@2x/24]
+Size=24
+Scale=2
+Context=MimeTypes
+Type=Fixed
+EOF
+fi
+# status/symbolic-budgie is upstream's Budgie-only variant: unlisted
+# in index.theme (invisible to lookup) and referenced nowhere in
+# Vision OS. Drop the dead directory instead of shipping it.
+rm -rf "$DEST/MacTahoe/status/symbolic-budgie"
 
 # --- org.glassos.* aliases: aliases.tsv is the single source of
 # truth (20 shipped apps + Installer + Launchpad/AppMenu +
@@ -57,13 +85,23 @@ for d in 16 22 24 32; do
   find "$DEST/MacTahoe-light/status/$d" -type f -name '*.svg' \
     -exec sed -i 's/#f2f2f2/#363636/g' {} +
 done
+# Dock stack fallback reads these by direct file:// path under
+# MacTahoe-light/places/scalable (shell/qml/Dock.qml stackIcon/
+# stackIconFull); inheritance does not apply to a file path, so the
+# light theme must physically ship them (it shipped no places/).
+mkdir -p "$DEST/MacTahoe-light/places/scalable"
+for f in user-trash-dark.svg user-trash-full-dark.svg \
+         folder-download.svg; do
+  cp -a --no-preserve=ownership "$SRC/src/places/scalable/$f" \
+    "$DEST/MacTahoe-light/places/scalable/$f"
+done
 cat > "$DEST/MacTahoe-light/index.theme" <<'EOF'
 [Icon Theme]
 Name=MacTahoe-light
 Comment=MacTahoe icon theme, light variant (inherits MacTahoe)
 Inherits=MacTahoe,hicolor,breeze
 Example=folder
-Directories=status/16,status/22,status/24,status/32
+Directories=status/16,status/22,status/24,status/32,places/scalable
 
 [status/16]
 Size=16
@@ -86,6 +124,13 @@ Context=Status
 Type=Scalable
 MinSize=32
 MaxSize=512
+
+[places/scalable]
+Size=64
+Context=Places
+MinSize=32
+MaxSize=512
+Type=Scalable
 EOF
 
 # --- dark variant: inherits base, symbolic + small icons recoloured
@@ -114,6 +159,14 @@ cp -a --no-preserve=ownership "$SRC/src/places/scalable/user-trash-dark.svg" \
       "$DEST/MacTahoe-dark/places/scalable/user-trash.svg"
 cp -a --no-preserve=ownership "$SRC/src/places/scalable/user-trash-full-dark.svg" \
       "$DEST/MacTahoe-dark/places/scalable/user-trash-full.svg"
+# Dock stack fallback also reads the -dark names + folder-download
+# by direct file:// path under MacTahoe-dark/places/scalable
+# (shell/qml/Dock.qml); ship them under those exact names too.
+for f in user-trash-dark.svg user-trash-full-dark.svg \
+         folder-download.svg; do
+  cp -a --no-preserve=ownership "$SRC/src/places/scalable/$f" \
+    "$DEST/MacTahoe-dark/places/scalable/$f"
+done
 dirs="$dirs,places/scalable"
 {
   echo "[Icon Theme]"
