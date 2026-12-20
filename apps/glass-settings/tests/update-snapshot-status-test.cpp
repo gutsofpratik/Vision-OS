@@ -477,6 +477,37 @@ int main(int argc, char* argv[]) {
               + backend.systemUpdateStatus() + ")");
     clearLatch();
 
+    // 24. Earlier latch + failed update CHECK (backend
+    //     batch39): security39 kept the note on the failed
+    //     apply path, but a failed check still overwrote the
+    //     status with plain "Update check failed", hiding the
+    //     pending kernel restart the same way. No checkupdates
+    //     fake exists, so the check runs the fake pacman -Qu;
+    //     exit 1 with error text is a real failure, not the
+    //     silent no-updates shape.
+    {
+        QSettings st(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-store"));
+        st.setValue(QStringLiteral("restart/bootId"), bootId());
+        st.sync();
+    }
+    steer(QStringLiteral("pacman-exit"), QStringLiteral("1"));
+    steer(QStringLiteral("pacman-out"), QString());
+    steer(QStringLiteral("pacman-err"),
+          QStringLiteral("error: failed to synchronize all databases\n"));
+    backend.checkSystemUpdates();
+    check(waitFor([&] { return !backend.systemUpdateBusy(); }),
+          "latched failed check: check settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("Update check failed"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("earlier update"))
+              && latchBoot() == bootId(),
+          "latched failed check: earlier restart still shown ("
+              + backend.systemUpdateStatus() + ")");
+    clearLatch();
+    steer(QStringLiteral("pacman-err"), QString());
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

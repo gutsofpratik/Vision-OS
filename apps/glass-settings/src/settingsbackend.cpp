@@ -159,6 +159,19 @@ static void latchRestart() {
     st.setValue(QStringLiteral("restart/bootId"), boot);
     st.sync();
 }
+// Settings has no restart banner property (Store keeps
+// m_restartRequired), so the status text is its only restart
+// surface: every final status overwriting it must carry this
+// note while an earlier update's latch is pending this boot,
+// or a plain failure hides the pending kernel restart until
+// Settings is reopened (batch39: failed check was the last
+// overwrite without it; failed apply fixed in security39).
+static QString restartLatchNote() {
+    return restartLatchActive()
+        ? QObject::tr(" Restart to use the new kernel/core "
+                      "packages from an earlier update.")
+        : QString();
+}
 
 SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     if (restartLatchActive())
@@ -2581,11 +2594,7 @@ void SettingsBackend::checkSystemUpdates() {
             ? tr("Vision is up to date — no Arch updates available.")
             : tr("%1 Arch update(s) available (%2 kernel/core). App updates also appear in the Store.")
                   .arg(m_sysUpdates.size()).arg(coreCount))
-            + staleNote
-            + (restartLatchActive()
-                   ? tr(" Restart to use the new kernel/core "
-                        "packages from an earlier update.")
-                   : QString());
+            + staleNote + restartLatchNote();
         emit systemUpdateChanged();
     };
     run(cu.isEmpty() ? QStringLiteral("pacman") : QStringLiteral("checkupdates"),
@@ -2630,14 +2639,16 @@ void SettingsBackend::checkSystemUpdates() {
                         }
                         m_sysBusy = false; m_sysChecked = true;
                         m_sysUpdates.clear();
-                        m_sysStatus = tr("Update check failed: %1").arg(r2.error);
+                        m_sysStatus = tr("Update check failed: %1").arg(r2.error)
+                            + restartLatchNote();
                         emit systemUpdateChanged();
                     });
                 return;
             }
             m_sysBusy = false; m_sysChecked = true;
             m_sysUpdates.clear();
-            m_sysStatus = tr("Update check failed: %1").arg(r.error);
+            m_sysStatus = tr("Update check failed: %1").arg(r.error)
+                + restartLatchNote();
             emit systemUpdateChanged();
         });
 }
@@ -2812,10 +2823,7 @@ void SettingsBackend::applySystemUpdates() {
                 r.out, QStringLiteral("there is nothing to do"));
             const int ignored = pacmanIgnoredCount(r.out)
                 + pacmanIgnoredCount(r.err);
-            const QString latchNote = restartLatchActive()
-                ? tr(" Restart to use the new kernel/core "
-                     "packages from an earlier update.")
-                : QString();
+            const QString latchNote = restartLatchNote();
             if (nothingToDo && ignored) {
                 // Everything pending is IgnorePkg-held: pacman did
                 // nothing, but the system is NOT up to date. Keep

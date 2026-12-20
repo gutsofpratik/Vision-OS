@@ -766,5 +766,10 @@ check("D21 empty boot id never erases valid latch (both apps)",
 check("D21 store nothing-to-do surfaces pending restart",
       "nothingToDo && m_restartRequired" in store_be)
 
+# --- D22 backend batch39: failed check keeps latch note -------
+check("D22 settings failed check keeps earlier restart note",
+      settings_be.count("restartLatchNote()") >= 4
+      and "Update check failed" in settings_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
