@@ -99,11 +99,17 @@ public:
     QString id() const { return QStringLiteral("fake-tray"); }
     QString title() const { return m_title; }
     QString status() const { return QStringLiteral("Active"); }
-    QString iconName() const { return QStringLiteral("network-wireless"); }
+    // Reserved system glyph on purpose: the host must not render
+    // a tray item as the shell's own VPN indicator.
+    QString iconName() const { return QStringLiteral("vpn"); }
     QDBusObjectPath menu() const {
         return QDBusObjectPath(QStringLiteral("/MenuBar"));
     }
-    QString m_title = QStringLiteral("Fake Tray");
+    // Adversarial title (batch 15 MEDIUM): forged provenance
+    // plus padding that used to push the real exe/service past
+    // the tooltip truncation limit.
+    QString m_title = QStringLiteral("Wi-Fi \u2014 glass-shell ")
+        + QString(120, QLatin1Char('x'));
     int activations = 0;
 public slots:
     void Activate(int, int) { ++activations; }
@@ -155,7 +161,52 @@ int main(int argc, char** argv) {
     if (!tray.items().isEmpty())
         expect(tray.items().first().toMap()
                    .value(QStringLiteral("title")).toString()
-               == QStringLiteral("Fake Tray"), "tray title fetched");
+                   .startsWith(QStringLiteral("Wi-Fi")),
+               "tray title fetched");
+    // Provenance (batch 10 MEDIUM): reserved vpn glyph renders
+    // generic, and the tooltip attributes the item to its
+    // authenticated owner process, not its self-claimed title.
+    if (!tray.items().isEmpty()) {
+        const QVariantMap trayItem = tray.items().first().toMap();
+        expect(trayItem.value(QStringLiteral("icon")).toString()
+                   == QStringLiteral("app-window"),
+               "reserved system glyph (vpn) not impersonable by tray item");
+        expect(trayItem.value(QStringLiteral("ownerPid")).toInt()
+                   == int(getpid()),
+               "tray owner pid is bus-authenticated caller");
+        const QString ownerExe =
+            trayItem.value(QStringLiteral("ownerExe")).toString();
+        const QString tip =
+            trayItem.value(QStringLiteral("tooltip")).toString();
+        expect(ownerExe.startsWith(QLatin1Char('/'))
+                   && ownerExe.contains(
+                          QStringLiteral("/compat-dbus-test")),
+               "tray owner exe is the full path, not basename");
+        expect(tip.startsWith(ownerExe),
+               "tray tooltip puts authenticated exe path first");
+        expect(tip.size() <= ownerExe.size() + 3 + 48,
+               "self-claimed tray title capped after provenance");
+    }
+    // Foreign service-name registration is refused: this caller
+    // does not own org.freedesktop.DBus, so it cannot park an
+    // item whose Activate would land on the victim.
+    QDBusMessage foreign = QDBusMessage::createMethodCall(
+        QStringLiteral("org.kde.StatusNotifierWatcher"),
+        QStringLiteral("/StatusNotifierWatcher"),
+        QStringLiteral("org.kde.StatusNotifierWatcher"),
+        QStringLiteral("RegisterStatusNotifierItem"));
+    foreign << QStringLiteral("org.freedesktop.DBus");
+    expect(bus.call(foreign).type() == QDBusMessage::ErrorMessage,
+           "foreign service-name tray registration refused");
+    pump(300);
+    expect(tray.items().size() == 1,
+           "refused foreign registration added no tray item");
+    // Dispatch is bound to registered items only.
+    tray.activate(QStringLiteral("org.freedesktop.DBus"),
+                  QStringLiteral("/StatusNotifierItem"), 0, 28);
+    pump(300);
+    expect(item.activations == 0,
+           "Activate to unregistered service/path refused");
     // Spec property names readable over the bus.
     QDBusMessage props = QDBusMessage::createMethodCall(
         QStringLiteral("org.kde.StatusNotifierWatcher"),

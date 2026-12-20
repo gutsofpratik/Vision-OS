@@ -3,6 +3,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QVariantList>
 #include <QHash>
+#include <QSet>
 #include <QDBusContext>
 
 // StatusNotifier (tray) host for the compat layer: foreign apps
@@ -14,6 +15,17 @@
 // SecondaryActivate / Scroll back to the item. Context menus
 // ride the item's own dbusmenu path (Menu property) via
 // SecondaryActivate where the app offers no menu object.
+//
+// Provenance (security batch 10 MEDIUM): a tray item sits beside
+// the real system indicators, so it must never be anonymous or
+// impersonate one. Registration is bound to the bus-authenticated
+// caller -- a foreign service name is refused unless the caller
+// provably owns that name (GetNameOwner == caller) -- the item
+// carries its authenticated owner (pid + full exe path from
+// /proc, resolved via GetConnectionUnixProcessID) first in
+// appName/tooltip for MenuBar to show on hover, and system-indicator
+// glyphs (vpn/lock/shield/wifi/battery/...) are reserved: a tray
+// item asking for one renders the generic app glyph instead.
 class TrayHost : public QObject, protected QDBusContext {
     Q_OBJECT
     QML_NAMED_ELEMENT(TrayHost)
@@ -60,10 +72,26 @@ private slots:
     void onItemChanged();
     void onItemStatusChanged(const QString& status);
 private:
+    // Register an already-authenticated (service, path); false when
+    // a cap refuses a NEW item (re-registering a known item is an
+    // update and always allowed).
+    bool registerItem(const QString& service, const QString& path,
+                      const QString& caller);
+    // Authenticated owner identity for the tooltip: pid from the
+    // bus daemon, full exe path from /proc/<pid>/exe (basename
+    // alone is spoofable from ~/). The item's
+    // own Title/Id are self-claimed and never stand alone.
+    void resolveOwner(const QString& key, const QString& caller);
+    void disconnectItem(const QString& service, const QString& path);
     void fetchItem(const QString& service, const QString& path);
     void rebuild();
     QStringList m_registered; // "service/path" strings for the watcher API
     QHash<QString, QVariantMap> m_byKey; // service\npath -> item map
     QVariantList m_items;
     bool m_hostRegistered = false;
+    bool m_ownsWatcher = false;
+    // One GetAll in flight per item; signals during it mark the
+    // item dirty for exactly one refetch (no signal-flood storm).
+    QSet<QString> m_fetchInFlight;
+    QSet<QString> m_fetchDirty;
 };

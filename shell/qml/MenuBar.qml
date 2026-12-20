@@ -1475,8 +1475,18 @@ Window {
                         name: modelData.icon || "app-window"
                         width: 15; height: 15; color: win.barInk }
                     HoverHandler { id: trayHover }
+                    // Provenance on hover (batch 10): tooltip is
+                    // built by TrayHost from the authenticated
+                    // owner (exe/service), never the item's
+                    // self-claimed title alone -- a tray extra
+                    // beside the system indicators is attributable.
+                    GlassUI.GlassTooltip {
+                        text: modelData.tooltip || modelData.appName
+                              || modelData.title || modelData.id || ""
+                        shown: trayHover.hovered; above: false }
                     Accessible.role: Accessible.Button
-                    Accessible.name: modelData.title || modelData.id || "Tray item"
+                    Accessible.name: modelData.tooltip
+                        || modelData.title || modelData.id || "Tray item"
                     Accessible.onPressAction: TrayHost.activate(
                         modelData.service, modelData.path, 0, 28)
                     DwellArea { anchors.fill: parent
