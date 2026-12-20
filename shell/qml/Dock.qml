@@ -51,8 +51,19 @@ Window {
         (win.bdScreenH > 0 ? win.bdScreenH : 720) / 720))
     readonly property real dockLength:
         25 * win.uiScale + (win.entries.length + 2) * win.pitch
+    // Stay expanded while the context/stack exit fade runs
+    // (opacity > 0.01), MenuBar grammar: keying thickness to
+    // contextName/stackOpen alone collapsed the surface the
+    // instant the dialog closed, clipping the still-fading
+    // panel off-surface while publishRects kept publishing
+    // its rect -- the KWin effect painted dark glass over
+    // the band above the plate with no panel over it (black
+    // trail behind the Dock right-click dialog, Pratik VM
+    // Dec 20; the snap fix 30906e9 left this close path).
     readonly property real dockThickness: win.contextName !== ""
             || win.stackOpen
+            || contextPanel.opacity > 0.01
+            || stackPanel.opacity > 0.01
             ? Math.max(244, (win.vertical
                              ? Math.max(contextPanel.width,
                                         stackPanel.width)
@@ -521,7 +532,13 @@ Window {
     }
     function openContext(name, exec, running, centre, kind) {
         win.closeStack()
-        win.contextName = name; win.contextExec = exec
+        // Geometry/items first, contextName LAST: name drives
+        // dockThickness + onContextNameChanged->publishRects,
+        // so setting it first resized the surface twice (old
+        // panel height, then rebuilt height) and published
+        // the glass rect at the previous icon -- dark rect
+        // trailing behind the dialog on open/switch.
+        win.contextExec = exec
         win.contextRunning = running; win.contextCentre = centre
         win.contextKind = kind || "app"
         win.contextConfirmEmpty = false; win.contextMessage = ""
@@ -529,6 +546,7 @@ Window {
         win.hoverLabel = ""; win.hoverStack = ""
         if (win.contextKind === "trash") Apps.refreshTrash()
         win.rebuildContext()
+        win.contextName = name
     }
     function closeContext() {
         win.contextName = ""; win.contextConfirmEmpty = false
