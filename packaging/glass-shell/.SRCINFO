@@ -1,11 +1,7 @@
 pkgbase = glass-shell
 	pkgdesc = Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock
 	pkgver = 0.1.0
-<<<<<<< HEAD
-	pkgrel = 134
-=======
-	pkgrel = 132
->>>>>>> d2f92b82 (fix(security batch31): crash-marker canonical text + breaker guard watch + scriptlet member validation; pkgrel shell132)
+	pkgrel = 135
 	backup = etc/sddm.conf.d/vision-theme.conf
 	backup = etc/xdg/kwinrc
 	backup = etc/xdg/kwinrulesrc

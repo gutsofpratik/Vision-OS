@@ -12,7 +12,10 @@ cat > "$work/bin/getent" <<'FAKE'
 #!/bin/sh
 case "$1:$2" in
   group:input) echo "input:x:994:pratik,glass,daemon-user,ghost,*,primuser,-evil" ;;
-  passwd:) printf '%s\n' "pratik:x:1000:1000::/home/pratik:/bin/bash" "primuser:x:1002:994::/home/primuser:/bin/bash" "primonly:x:1003:994::/home/primonly:/bin/bash" "root:x:0:994::/root:/bin/bash" ;;
+  group:primuser) echo "primuser:x:1002:" ;;
+  group:failuser) echo "failuser:x:1005:" ;;
+  group:aliasuser) echo "aliasuser:x:994:" ;;
+  passwd:) printf '%s\n' "pratik:x:1000:1000::/home/pratik:/bin/bash" "primuser:x:1002:994::/home/primuser:/bin/bash" "primonly:x:1003:994::/home/primonly:/bin/bash" "failuser:x:1005:994::/home/failuser:/bin/bash" "aliasuser:x:1006:994::/home/aliasuser:/bin/bash" "root:x:0:994::/root:/bin/bash" ;;
   passwd:primuser) echo "primuser:x:1002:994::/home/primuser:/bin/bash" ;;
   passwd:pratik) echo "pratik:x:1000:1000::/home/pratik:/bin/bash" ;;
   passwd:glass) echo "glass:x:1001:1001::/home/glass:/bin/bash" ;;
@@ -27,7 +30,14 @@ echo "gpasswd $*" >> "$GPASSWD_LOG"
 [ "$2" = glass ] && exit 1
 exit 0
 FAKE
-chmod +x "$work/bin/getent" "$work/bin/gpasswd"
+cat > "$work/bin/usermod" <<'FAKE'
+#!/bin/sh
+echo "usermod $*" >> "$GPASSWD_LOG"
+# failuser restore fails: must warn, not fail the migration
+case "$*" in *failuser*) exit 1 ;; esac
+exit 0
+FAKE
+chmod +x "$work/bin/getent" "$work/bin/gpasswd" "$work/bin/usermod"
 export GPASSWD_LOG="$work/calls"; : > "$GPASSWD_LOG"
 PATH="$work/bin:$PATH" sh -c '
   . "$1"
@@ -53,10 +63,20 @@ check "glob member not expanded/acted on" \
   '! grep -q "gpasswd -d \* " "$work/calls"'
 check "leading-dash member rejected" \
   '! grep -q evil "$work/calls"'
-check "primary-group member warned, not gpasswd" \
-  'grep -q "primuser has input as PRIMARY" "$work/err" && ! grep -q primuser "$work/calls"'
-check "primary-only user warned" \
-  'grep -q "primonly has input as PRIMARY" "$work/err"'
+# Batch32: primary input with a user-private group is
+# restored to it (batch31 residual closed); a supplementary
+# listing for the same user is dropped too. No UPG, a
+# same-gid alias group, or usermod failure: warn, untouched.
+check "primary restored to user-private group" \
+  'grep -qx "usermod -g primuser -- primuser" "$work/calls" && grep -q "restored primuser primary group" "$work/out"'
+check "migrated supplementary also dropped" \
+  'grep -qx "gpasswd -d primuser input" "$work/calls"'
+check "primary-only without UPG warned, untouched" \
+  'grep -q "primonly has input as PRIMARY" "$work/err" && ! grep -q primonly "$work/calls"'
+check "usermod failure warns honestly" \
+  'grep -q "failuser has input as PRIMARY" "$work/err"'
+check "same-gid alias group refused" \
+  'grep -q "aliasuser has input as PRIMARY" "$work/err" && ! grep -q "usermod.*aliasuser" "$work/calls"'
 check "system primary untouched" \
   '! grep -q "root has input" "$work/err"'
 # No members: clean no-op.

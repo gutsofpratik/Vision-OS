@@ -66,19 +66,52 @@ _drop_input_group() {
   members=$(printf '%s' "$group_line" | cut -d: -f4)
   case "$input_gid" in ''|*[!0-9]*) input_gid="" ;; esac
   # Primary-group members are NOT in the members list, and
-  # gpasswd cannot drop a primary group -- changing it from
-  # a scriptlet would silently re-own the account's future
-  # files, so warn honestly instead of claiming the surface
-  # is closed (installer/live accounts never have input as
-  # primary; this is manual-admin residue only).
+  # gpasswd cannot drop a primary group (security batch31
+  # residual). Close it safely (backend batch32): a normal
+  # account still has its user-private group (installer
+  # useradd creates it; an admin usermod -g input leaves it
+  # behind), so restore THAT as primary -- the account's
+  # own group, never an invented one. Existing files keep
+  # their group ownership (usermod -g does not chown); only
+  # new files and the login group change, which is exactly
+  # the evdev surface being closed. No user-private group,
+  # a same-named group sharing input's gid, or a usermod
+  # failure: warn honestly and retry next upgrade, never
+  # create groups or guess a replacement from a scriptlet.
+  migrated=""
   if [ -n "$input_gid" ]; then
-    getent passwd 2>/dev/null | while IFS=: read -r puser _ puid pgid _; do
+    # Heredoc-free loop over a captured list (not a pipeline)
+    # so $migrated survives for the supplementary pass below:
+    # a migrated user also listed as a supplementary member
+    # still needs gpasswd -d, and getent may lag the change.
+    passwd_all=$(getent passwd 2>/dev/null)
+    case $- in *f*) prim_had_f=1 ;; *) prim_had_f=0; set -f ;; esac
+    oldifs=$IFS; IFS='
+'
+    for pw_entry in $passwd_all; do
+      puser=$(printf '%s' "$pw_entry" | cut -d: -f1)
+      puid=$(printf '%s' "$pw_entry" | cut -d: -f3)
+      pgid=$(printf '%s' "$pw_entry" | cut -d: -f4)
       [ "$pgid" = "$input_gid" ] || continue
       case "$puid" in ''|*[!0-9]*) continue ;; esac
       [ "$puid" -ge 1000 ] || continue
-      case "$puser" in ''|*[!a-zA-Z0-9_-]*) continue ;; esac
-      echo "glass-shell: WARNING $puser has input as PRIMARY group; change it manually (usermod -g) to close the evdev surface" >&2
+      case "$puser" in [a-zA-Z_]*) ;; *) continue ;; esac
+      case "$puser" in *[!a-zA-Z0-9_-]*) continue ;; esac
+      upg_line=$(getent group "$puser" 2>/dev/null)
+      upg_name=$(printf '%s' "$upg_line" | cut -d: -f1)
+      upg_gid=$(printf '%s' "$upg_line" | cut -d: -f3)
+      case "$upg_gid" in ''|*[!0-9]*) upg_gid="" ;; esac
+      if [ "$upg_name" = "$puser" ] && [ -n "$upg_gid" ] \
+          && [ "$upg_gid" != "$input_gid" ] \
+          && usermod -g "$puser" -- "$puser" >/dev/null 2>&1; then
+        echo "glass-shell: restored $puser primary group to $puser (was input; seat ACL covers evdev)"
+        migrated="$migrated $puser"
+      else
+        echo "glass-shell: WARNING $puser has input as PRIMARY group and no usable user-private group; change it manually (usermod -g) to close the evdev surface" >&2
+      fi
     done
+    IFS=$oldifs
+    [ "$prim_had_f" -eq 0 ] && set +f
   fi
   [ -n "$members" ] || return 0
   # Security batch31 P2: this runs as root in a pacman
@@ -106,7 +139,13 @@ _drop_input_group() {
     case "$uid" in ''|*[!0-9]*) IFS=,; continue ;; esac
     if [ "$uid" -lt 1000 ]; then IFS=,; continue; fi
     if [ -n "$input_gid" ] && [ "$pgid" = "$input_gid" ]; then
-      IFS=,; continue # primary: warned above, gpasswd cannot
+      # Still primary input (no usable user-private group):
+      # warned above, gpasswd cannot drop it. Migrated above:
+      # fall through so a supplementary listing is dropped too.
+      case " $migrated " in
+        *" $user "*) ;;
+        *) IFS=,; continue ;;
+      esac
     fi
     if gpasswd -d "$user" input >/dev/null 2>&1; then
       echo "glass-shell: removed $user from input group (seat ACL covers evdev; see batch29 P2)"
