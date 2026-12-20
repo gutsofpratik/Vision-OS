@@ -315,6 +315,15 @@ private:
     QFileSystemWatcher m_prefWatcher;
     // --- permissions state (separate process: never blocks installs) ---
     QProcess m_permProc;
+    // Read-only step watchdog (batch43): a hung flatpak
+    // info/remote-info/override --show wedged m_permBusy
+    // forever -- the sheet spun on "Reading permissions..."
+    // and every later sheet/toggle was refused. Armed per
+    // read step in runNextPermissionStep(), stopped on
+    // finished/FailedToStart so it can never leak into the
+    // next sheet or the mutating edit proc (batch41 parity).
+    QTimer m_permTimer;
+    bool m_permTimedOut = false;
     bool m_permBusy = false;
     QVariantMap m_permissions;
     QList<QStringList> m_permSteps;  // remaining flatpak arg lists

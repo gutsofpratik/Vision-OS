@@ -857,5 +857,16 @@ check("D28 archivebrowse tools trusted only",
       and "GLASS_FILES_TEST_HARNESS" in browse_be
       and '"LD_"' in browse_be and '"TAR_OPTIONS"' in browse_be)
 
+# --- D29 backend batch43: permissions read watchdog ----------
+check("D29 store permissions read steps watchdog-armed per step",
+      "QTimer m_permTimer" in read("apps/glass-store/src/backend.h")
+      and store_be.count("m_permTimer.start(60000)") == 1
+      and "m_permProc.kill()" in store_be
+      and "m_permEditProc.kill()" not in store_be)
+check("D29 store permissions watchdog cannot leak or re-wedge",
+      store_be.count("m_permTimer.stop()") >= 2
+      and "m_permSteps.clear()" in store_be
+      and "timed out after 60 seconds" in store_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

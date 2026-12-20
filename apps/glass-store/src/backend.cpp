@@ -1353,13 +1353,36 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         schedulePendingChecks();
     });
     m_permProc.setProcessChannelMode(QProcess::MergedChannels);
+    m_permTimer.setSingleShot(true);
+    connect(&m_permTimer, &QTimer::timeout, this, [this] {
+        // Read steps only: the timer is armed in
+        // runNextPermissionStep() and stopped on
+        // finished/FailedToStart, so it cannot fire during
+        // the mutating override edit (m_permEditProc), which
+        // must never be watchdog-killed mid-write.
+        if (m_permProc.state() == QProcess::NotRunning) return;
+        m_permTimedOut = true;
+        m_permProc.kill();
+    });
     connect(&m_permProc, &QProcess::finished, this,
             [this](int code, QProcess::ExitStatus es) {
+        m_permTimer.stop();
+        const bool timedOut = m_permTimedOut; m_permTimedOut = false;
         const QString out = QString::fromUtf8(m_permProc.readAll());
         const QString label = m_permStepLabels.isEmpty()
             ? QString() : m_permStepLabels.takeFirst();
         const bool ok = es == QProcess::NormalExit && code == 0;
         m_permRaw += QStringLiteral("$ flatpak %1\n%2\n").arg(label, out.trimmed());
+        if (timedOut) {
+            // Abort the remaining steps: each would arm its
+            // own 60s watchdog against the same hung flatpak,
+            // re-wedging the sheet step by step. What was
+            // already read stays, labelled partial below.
+            m_permSteps.clear();
+            m_permRaw += QStringLiteral(
+                "(timed out after 60 seconds -- flatpak did not "
+                "answer; remaining permission steps skipped)\n");
+        }
         if (label.contains(QStringLiteral("--show-permissions"))
             || label.contains(QStringLiteral("--show-metadata"))) {
             m_permMainOk = ok;
@@ -1372,8 +1395,12 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             else
                 m_permRows.append(permRow(
                     QStringLiteral("Permissions unavailable"),
-                    QStringLiteral("flatpak exited %1 — exact output below. "
-                                   "Nothing is guessed.").arg(code),
+                    timedOut
+                        ? QStringLiteral("flatpak timed out after 60 "
+                                         "seconds — exact output below. "
+                                         "Nothing is guessed.")
+                        : QStringLiteral("flatpak exited %1 — exact output below. "
+                                         "Nothing is guessed.").arg(code),
                     QStringLiteral("caution"), QStringLiteral("Store")));
         } else if (ok && !out.trimmed().isEmpty()) {
             parsePermissionKeyfile(out,
@@ -1407,7 +1434,17 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             {QStringLiteral("raw"), m_permRaw.trimmed()},
             {QStringLiteral("editable"), !toggleRows.isEmpty()},
             {QStringLiteral("toggles"), toggleRows},
-            {QStringLiteral("summary"), m_permMainOk
+            {QStringLiteral("summary"), timedOut
+                ? (m_permMainOk
+                       ? QStringLiteral("Reading permissions timed out "
+                                        "after 60 seconds — showing what "
+                                        "was read before flatpak stopped "
+                                        "answering; overrides may be "
+                                        "incomplete.")
+                       : QStringLiteral("Reading permissions timed out "
+                                        "after 60 seconds — flatpak did "
+                                        "not answer. Nothing is guessed."))
+                : m_permMainOk
                 ? QStringLiteral("%1 permission(s)%2%3 — %4")
                       .arg(m_permRows.size())
                       .arg(broad ? QStringLiteral(", %1 broad").arg(broad) : QString())
@@ -1425,6 +1462,10 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     connect(&m_permProc, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;
+        // FailedToStart emits no finished(): stop the read
+        // watchdog or it leaks into the next sheet and kills
+        // a healthy step (batch41 leak, permissions edition).
+        m_permTimer.stop(); m_permTimedOut = false;
         m_permBusy = false; m_permSteps.clear(); m_permStepLabels.clear();
         m_permissions = QVariantMap{
             {QStringLiteral("ok"), false}, {QStringLiteral("title"), m_permTitle},
@@ -3359,6 +3400,11 @@ void StoreBackend::runNextPermissionStep() {
         + (args.size() == 3 && args.first() == QStringLiteral("override")
                ? QStringLiteral(" (global)") : QString()));
     m_permProc.setProcessEnvironment(sanitizedToolEnv());
+    // Per-step read watchdog (batch43): remote-info can
+    // blackhole on the network, info/override --show can
+    // hang on a wedged flatpak; either wedged m_permBusy
+    // forever. 60s matches the main read-only job watchdog.
+    m_permTimer.start(60000);
     m_permProc.start(m_exe, args);
 }
 void StoreBackend::showPermissions(const QString& source, const QString& remote,
