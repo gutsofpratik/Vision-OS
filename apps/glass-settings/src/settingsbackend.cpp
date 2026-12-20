@@ -135,6 +135,7 @@ static QString currentBootId() {
 static bool restartLatchActive() {
     QSettings st(QStringLiteral("GlassOS"),
                  QStringLiteral("glass-store"));
+    st.sync(); // Store may have latched while Settings runs
     const QString latchBoot =
         st.value(QStringLiteral("restart/bootId")).toString();
     if (latchBoot.isEmpty()) return false;
@@ -147,7 +148,15 @@ static bool restartLatchActive() {
 static void latchRestart() {
     QSettings st(QStringLiteral("GlassOS"),
                  QStringLiteral("glass-store"));
-    st.setValue(QStringLiteral("restart/bootId"), currentBootId());
+    st.sync();
+    const QString boot = currentBootId();
+    // An unreadable boot id must not erase a valid earlier
+    // latch by overwriting it with empty (batch39).
+    if (boot.isEmpty()
+            && !st.value(QStringLiteral("restart/bootId"))
+                    .toString().isEmpty())
+        return;
+    st.setValue(QStringLiteral("restart/bootId"), boot);
     st.sync();
 }
 
@@ -2785,6 +2794,12 @@ void SettingsBackend::applySystemUpdates() {
                 if (restart) {
                     latchRestart();
                     m_sysStatus += tr(" Some packages were already applied before it failed. Restart to use the new kernel/core packages.");
+                } else if (restartLatchActive()) {
+                    // Failure applied nothing restart-worthy,
+                    // but an earlier kernel restart is still
+                    // pending: plain "failed" hid it (batch39;
+                    // success paths already kept the note).
+                    m_sysStatus += tr(" Restart to use the new kernel/core packages from an earlier update.");
                 }
                 emit systemUpdateChanged(); return;
             }

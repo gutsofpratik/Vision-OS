@@ -455,6 +455,28 @@ int main(int argc, char* argv[]) {
           "failed empty apply: no restart claim/latch ("
               + backend.systemUpdateStatus() + ")");
 
+    // 23. Earlier latch + later failed apply that applied
+    //     nothing (security batch39): backend38 kept the latch
+    //     note on the success/nothing-to-do paths but the
+    //     failure path overwrote the status with plain
+    //     "failed", hiding a still-pending kernel restart.
+    {
+        QSettings st(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-store"));
+        st.setValue(QStringLiteral("restart/bootId"), bootId());
+        st.sync();
+    }
+    steer(QStringLiteral("pacman-out"), QString());
+    check(applyAndWait(), "latched failed empty: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("System update failed"))
+              && backend.systemUpdateStatus().contains(
+                     QStringLiteral("earlier update"))
+              && latchBoot() == bootId(),
+          "latched failed empty: earlier restart still shown ("
+              + backend.systemUpdateStatus() + ")");
+    clearLatch();
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

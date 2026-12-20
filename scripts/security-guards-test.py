@@ -753,5 +753,18 @@ check("D20 nothing-applied failure earns no restart claim",
       "!applied.names.isEmpty()" in settings_be
       and "!applied.names.isEmpty()" in store_be)
 
+# --- D21 security batch39: shared latch never hidden/erased ---
+check("D21 settings failure keeps earlier latch note",
+      "earlier update" in settings_be
+      and settings_be.count("restartLatchActive()") >= 4)
+check("D21 store re-reads shared latch (not loadCache only)",
+      store_be.count("restartLatchState() == 1") >= 4
+      and "st.sync(); // Store may have latched" in settings_be)
+check("D21 empty boot id never erases valid latch (both apps)",
+      "must not erase" in settings_be
+      and "must not erase a valid latch" in store_be)
+check("D21 store nothing-to-do surfaces pending restart",
+      "nothingToDo && m_restartRequired" in store_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

@@ -130,6 +130,37 @@ static QString currentBootId() {
     if (!f.open(QIODevice::ReadOnly)) return QString();
     return QString::fromUtf8(f.readAll()).trimmed();
 }
+// Shared restart latch (Settings writes it too, backend38):
+// 1 = active this boot, 0 = absent, -1 = stale boot (cleared).
+// sync() first: the other app may have latched while this
+// process runs, and QSettings caches the file (batch39 --
+// Store previously read the latch only in loadCache, so a
+// Settings kernel update during a running Store still read
+// "No restart needed" here).
+static int restartLatchState() {
+    QSettings st = storeSettings();
+    st.sync();
+    const QString latchBoot =
+        st.value(QStringLiteral("restart/bootId")).toString();
+    if (latchBoot.isEmpty()) return 0;
+    const QString boot = currentBootId();
+    if (boot.isEmpty() || boot == latchBoot) return 1;
+    st.remove(QStringLiteral("restart/bootId")); // rebooted
+    st.sync();
+    return -1;
+}
+static void latchRestart() {
+    QSettings st = storeSettings();
+    st.sync();
+    const QString boot = currentBootId();
+    // Unreadable boot id must not erase a valid latch.
+    if (boot.isEmpty()
+            && !st.value(QStringLiteral("restart/bootId"))
+                    .toString().isEmpty())
+        return;
+    st.setValue(QStringLiteral("restart/bootId"), boot);
+    st.sync();
+}
 static QString prettyTime(const QString& iso) {
     const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
     return dt.isValid() ? dt.toLocalTime().toString(QStringLiteral("d MMM, HH:mm"))
@@ -875,6 +906,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             // already installed (batch38). Nothing applied
             // earns no latch; a complete non-core set neither.
             QString restartNote;
+            if (restartLatchState() == 1) m_restartRequired = true;
             if (m_job.startsWith(
                     QStringLiteral("system update apply"))) {
                 const PacmanApplied applied =
@@ -886,9 +918,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                         || (!applied.names.isEmpty()
                             && !applied.complete)) {
                     m_restartRequired = true;
-                    storeSettings().setValue(
-                        QStringLiteral("restart/bootId"),
-                        currentBootId());
+                    latchRestart();
                     restartNote = QStringLiteral(
                         " Some packages were already applied "
                         "before it failed — a restart is "
@@ -1151,6 +1181,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             // update continued (never blocked). The status must
             // say which shape actually happened, and a
             // nothing-to-do run must not latch a restart.
+            if (restartLatchState() == 1) m_restartRequired = true;
             const bool nothingToDo = hasExactLine(
                 out, QStringLiteral("there is nothing to do"));
             const bool snapshotFailed = hasExactLine(
@@ -1173,8 +1204,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             if (!nothingToDo && (appliedRestart
                     || !applied.complete || m_parseTruncated)) {
                 m_restartRequired = true;
-                storeSettings().setValue(QStringLiteral("restart/bootId"),
-                                         currentBootId());
+                latchRestart();
             }
             if (nothingToDo && ignored) {
                 // Everything pending is IgnorePkg-held: pacman did
@@ -1182,7 +1212,10 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 m_status = QStringLiteral("Nothing was updated — %1 package(s) were ignored per the pacman configuration and remain outdated.").arg(ignored);
             } else if (nothingToDo) {
                 m_status = QStringLiteral("Already up to date — pacman found nothing to do, nothing was updated.");
-            } else {
+            }
+            if (nothingToDo && m_restartRequired)
+                m_status += QStringLiteral(" Restart to use the new kernel/core packages from an earlier update.");
+            if (!nothingToDo) {
                 m_status = m_restartRequired
                     ? QStringLiteral("System update finished. A restart is recommended when convenient (kernel/core libraries changed) — never forced.")
                     : QStringLiteral("System update finished. No restart needed.");
@@ -2316,6 +2349,7 @@ void StoreBackend::finishSystemCheck(bool complete) {
     emit changed();
 }
 void StoreBackend::checkSystemUpdates() {
+    if (restartLatchState() == 1) m_restartRequired = true;
     if (m_busy) { m_pendingSystemCheck = true; schedulePendingChecks(); return; }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     if (!m_forceSystemCheck && m_lastSystemCheckStart
@@ -2849,12 +2883,7 @@ void StoreBackend::loadCache() {
     QSettings st = storeSettings();
     // Restart-required latch: set after a kernel/core update,
     // cleared once the boot id changes (the machine rebooted).
-    const QString latchBoot = st.value(QStringLiteral("restart/bootId")).toString();
-    if (!latchBoot.isEmpty()) {
-        const QString boot = currentBootId();
-        if (boot.isEmpty() || boot == latchBoot) m_restartRequired = true;
-        else st.remove(QStringLiteral("restart/bootId"));
-    }
+    if (restartLatchState() == 1) m_restartRequired = true;
     const QJsonObject res = QJsonDocument::fromJson(
         st.value(QStringLiteral("cache/results")).toByteArray()).object();
     if (!res.isEmpty() && !cacheUsable(res))
