@@ -939,11 +939,12 @@ Window {
                 Behavior on width { enabled: !Theme.reduceMotion && win.expanded
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
-                placeholder: "Search"
+                // Video f-0055/f-0212 wording (batch18).
+                placeholder: "Spotlight Search"
                 fontSize: 18 // capsule type at video scale
                 backdropSurface: "search"
                 backdropAnchor: "top-centre"
-                accessibleName: "Search"
+                accessibleName: "Spotlight Search"
                 // Look up: searching the word surfaces its
                 // Dictionary definition row (Results From gate
                 // still applies, as for typed searches).
@@ -1008,11 +1009,14 @@ Window {
             // move-restart, leave-cancel, once-per-entry as
             // PillButton/ToggleTile/Dock): the chips were the
             // one Search control a dwell user could not reach.
-            // Four circular mode chips (video): Applications,
-            // Files, Actions, Clipboard. Icon-only, no active
+            // Four circular mode chips (video f-0055):
+            // Applications = App Store "A" (MacTahoe store
+            // glyph, batch18 -- was grid-squares), Files,
+            // Actions = stacked copy-stack (closest vendored
+            // stacked-layers glyph), Clipboard. Icon-only, no active
             // fill at rest; click expands into that mode.
             Repeater { id: chipRepeater; model: [
-                    { icon: "grid", prefix: "a: ", mode: "apps",
+                    { icon: "store", prefix: "a: ", mode: "apps",
                       name: "Applications",
                       desc: "Search applications only." },
                     { icon: "folder", prefix: "f: ", mode: "files",
@@ -1145,7 +1149,11 @@ Window {
                 // Sliding selection pill behind the rows (own item:
                 // ListView highlight component proved unreliable here).
                 Rectangle { width: parent.width; height: 44; radius: Theme.radiusCard
-                    color: Theme.selection
+                    // Pale row wash (video f-0220, batch18):
+                    // Theme.selection is accent at 0.28 and read
+                    // saturated teal; neutral cardHover-strength
+                    // wash keeps the row readable on Clear glass.
+                    color: Theme.cardHover
                     y: (list.currentItem
                         ? list.currentItem.y
                           + (list.currentItem.headerH || 0) : 0)
@@ -1306,7 +1314,12 @@ Window {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: quickText.implicitWidth + 12
                                 height: 20; radius: 10
-                                color: Theme.card
+                                // Pale pill (f-0220): barely-there
+                                // frost, not a solid card chip.
+                                color: Qt.rgba(Theme.card.r,
+                                               Theme.card.g,
+                                               Theme.card.b,
+                                               Theme.card.a * 0.45)
                                 border.color: Theme.hairline
                                 border.width: 1
                                 Text { id: quickText

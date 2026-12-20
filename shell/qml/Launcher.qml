@@ -11,7 +11,17 @@ Window {
     id: win
     objectName: "launcher"; property bool open: ShellState.launcherOpen
     visible: open || panel.opacity > 0.01; color: "transparent"
-    flags: Qt.FramelessWindowHint; width: 896; height: 648
+    flags: Qt.FramelessWindowHint; width: 896
+    // Panel height fits the app count (batch18 vs f-0208): the
+    // fixed 648 left the bottom ~30-40% bare glass under the
+    // shipped 20 (3 rows). Rows from the full entry count (not
+    // the filter/category, so typing never resizes the panel),
+    // capped at the old 648 where the grid scrolls like video.
+    // 512 = margins 72 + header/chips/spacing 94 + 3*104 grid
+    // + 34 bottom pad (the grid item's own slack).
+    readonly property int appRows: appEntries.length > 0
+        ? Math.ceil(appEntries.length / 7) : 3
+    height: Math.min(648, 200 + appRows * 104)
     property var appEntries: []
     property string status: ""
     // Entry cascade plays on open only; filtering/scrolling after
@@ -281,13 +291,15 @@ Window {
         // legibility comes from the panel blur backdrop.
         Column { anchors.fill: parent; anchors.margins: 28; spacing: 14
             Row { width: parent.width; spacing: 10
-                // Video header glyph: small "A" (Applications
-                // mode), not a grid icon / title.
-                Text { text: "A"; width: 22
+                // Video header glyph (f-0208): the App Store
+                // "A" -- MacTahoe repo glyph (store =
+                // software-store-symbolic), not a plain bold
+                // text "A" (batch18) and no in-house redraw.
+                Item { width: 22; height: 22
                     anchors.verticalCenter: parent.verticalCenter
-                    horizontalAlignment: Text.AlignHCenter
-                    color: Theme.text; font.family: Theme.font
-                    font.pixelSize: 17; font.bold: true }
+                    GlassUI.GlassIcon { anchors.centerIn: parent
+                        name: "store"; width: 20; height: 20
+                        color: Theme.text } }
                 // Category token inside the header field area.
                 Rectangle { visible: win.category !== ""
                     anchors.verticalCenter: parent.verticalCenter
