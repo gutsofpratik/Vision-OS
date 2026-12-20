@@ -1,11 +1,38 @@
 # Copy staged hicolor aliases into place post-transaction;
 # see PKGBUILD note (unowned airootfs copies vs pacman
 # pre-scriptlet conflict check).
+# Staged aliases are symlinks (../../../MacTahoe/...) that only
+# resolve at the real hicolor path, so recreate the link
+# itself: unlink the destination first (never write through
+# a planted symlink, never keep a user-owned/world-writable
+# destination -- security batch28), validate the target
+# shape, then ln -s. A staged regular file installs 644
+# root:root. Failures fail the scriptlet honestly instead
+# of silently leaving stale aliases.
 _install_hicolor_aliases() {
-  src=/usr/share/glassos/icon-defaults/hicolor
+  src=/usr/share/glassos/icon-defaults/hicolor/scalable/apps
+  dst=/usr/share/icons/hicolor/scalable/apps
   [ -d "$src" ] || return 0
-  mkdir -p /usr/share/icons/hicolor/scalable/apps
-  cp -rf "$src/scalable/apps/." /usr/share/icons/hicolor/scalable/apps/ 2>/dev/null || true
+  mkdir -p "$dst" || return 1
+  rc=0
+  for f in "$src"/*.svg; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    name=${f##*/}
+    if [ -L "$f" ]; then
+      target=$(readlink "$f")
+      case "$target" in
+        ../../../MacTahoe/*/*.svg) ;;
+        *) rc=1; continue ;;
+      esac
+      case "${target#../../../MacTahoe/}" in
+        ../*|*/../*|*/..) rc=1; continue ;;
+      esac
+      rm -f "$dst/$name" && ln -s "$target" "$dst/$name" || rc=1
+    else
+      install -Dm644 -o root -g root "$f" "$dst/$name" || rc=1
+    fi
+  done
+  return $rc
 }
 post_install() { _install_hicolor_aliases; }
 post_upgrade() { _install_hicolor_aliases; }

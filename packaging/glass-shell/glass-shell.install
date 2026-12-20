@@ -16,9 +16,18 @@
 # session, the next login gets the new script, and a failed copy
 # leaves the previous working file untouched instead of a
 # truncated one.
+# install(1) into the temp, not cp -f (security batch28):
+# the temp name is predictable, and cp onto a planted symlink
+# at that name would redirect the root write; install unlinks
+# the temp first and sets mode + root ownership, so the file
+# mv'd into place is never user-owned or world-writable even
+# when the unowned copy it replaces was. Failures fail the
+# scriptlet honestly (previous copy still kept by the mv
+# design) instead of a green transaction over stale files.
 _install_session_defaults() {
   base=/usr/share/glassos/defaults
   [ -d "$base" ] || return 0
+  rc=0
   for f in etc/xdg/xdg-desktop-portal/glass-portals.conf \
            usr/local/bin/glass-session \
            usr/local/bin/glass-session-shell \
@@ -26,17 +35,19 @@ _install_session_defaults() {
            usr/lib/systemd/user/glass-session.target; do
     if [ -f "$base/$f" ]; then
       dir="/$(dirname "$f")"
-      mkdir -p "$dir"
+      mkdir -p "$dir" || { rc=1; continue; }
       tmp="$dir/.glass-new-$$-$(basename "$f")"
-      if cp -f "$base/$f" "$tmp"; then
-        case "$f" in usr/local/bin/*) chmod 755 "$tmp" ;; *) chmod 644 "$tmp" ;; esac
-        mv -f "$tmp" "/$f" || rm -f "$tmp"
+      case "$f" in usr/local/bin/*) mode=755 ;; *) mode=644 ;; esac
+      if install -m"$mode" -o root -g root "$base/$f" "$tmp"; then
+        mv -f "$tmp" "/$f" || { rm -f "$tmp"; rc=1; }
       else
         rm -f "$tmp"
         echo "glass-shell: failed to stage /$f; previous copy kept" >&2
+        rc=1
       fi
     fi
   done
+  return $rc
 }
 post_install() { _install_session_defaults; }
 post_upgrade() { _install_session_defaults; }
