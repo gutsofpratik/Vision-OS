@@ -735,7 +735,18 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "bluez", "cups", "power-profiles-daemon", "avahi", "udisks2",
          "glass-shell", "glass-ui", "glass-apps", "glass-keyring", "firefox",
          "qt6-base",
-         "qt6-declarative", "kwin", "layer-shell-qt", "mesa"},
+         "qt6-declarative", "kwin", "layer-shell-qt", "mesa",
+         // Present on the live ISO but missing here, so the
+         // installed system silently lost them (Dec 20 audit):
+         // AccountsService (avatar/session record written below),
+         // portals + polkit agent (file chooser / auth prompts),
+         // XWayland (X11 apps), zram swap, VMware guest tools,
+         // Noto coverage for non-Latin locales. upower +
+         // efibootmgr already arrive via glass-settings.
+         "accountsservice", "xdg-desktop-portal",
+         "xdg-desktop-portal-kde", "polkit-kde-agent",
+         "xorg-xwayland", "zram-generator", "open-vm-tools",
+         "noto-fonts", "noto-fonts-cjk", "noto-fonts-emoji"},
         {}, 62);
     {
         Step st; st.label = tr("Configuring the system");
@@ -786,56 +797,19 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
                             "important_packages = [\"linux\", \"linux-lts\", "
                             "\"systemd\", \"glibc\", \"pacman\", \"snapper\", "
                             "\"kwin\", \"sddm\"]\n"));
-    // Session launcher + supervisor: prefer the package-owned
-    // /usr/bin copies (glass-shell, updated by pacman) over the
-    // ISO profile copies in /usr/local/bin, so the installed
-    // system starts with the newest watchdog (Dec 20 2026).
-    // Destination stays /usr/local/bin: the SDDM session
-    // desktop Execs that path, and the glass-shell .install
-    // scriptlet keeps it synced on every upgrade.
-    const QString sessionSrc =
-        QFileInfo::exists(QStringLiteral("/usr/bin/glass-session"))
-            ? QStringLiteral("/usr/bin/glass-session")
-            : QStringLiteral("/usr/local/bin/glass-session");
-    const QString supervisorSrc =
-        QFileInfo::exists(
-            QStringLiteral("/usr/bin/glass-session-shell"))
-            ? QStringLiteral("/usr/bin/glass-session-shell")
-            : QStringLiteral("/usr/local/bin/glass-session-shell");
-    add(confLabel, {"install", "-Dm755", sessionSrc,
-                    "/mnt/usr/local/bin/glass-session"});
-    add(confLabel,
-        {"install", "-Dm755", supervisorSrc,
-         "/mnt/usr/local/bin/glass-session-shell"});
-    add(confLabel,
-        {"install", "-Dm644",
-         "/usr/share/wayland-sessions/glass.desktop",
-         "/mnt/usr/share/wayland-sessions/glass.desktop"});
-    // Session defaults (decoration/buttons, icon theme, lock
-    // ownership, mime defaults): glass-shell now ships these in
-    // the package, but carry the live copies too so the very
-    // first boot is correct even before any package update --
-    // without them foreign apps had no close/min/max buttons
-    // and icons fell back to hicolor (Pratik VM Dec 20).
-    for (const char* f : {"kwinrc", "kwinrulesrc", "kdeglobals",
-                          "kscreenlockerrc", "mimeapps.list"})
-        add(confLabel, {"install", "-Dm644",
-                        QStringLiteral("/etc/xdg/") + QLatin1String(f),
-                        QStringLiteral("/mnt/etc/xdg/") + QLatin1String(f)});
-    for (const char* d : {"gtk-3.0", "gtk-4.0"})
-        add(confLabel, {"install", "-Dm644",
-                        QStringLiteral("/etc/xdg/") + QLatin1String(d)
-                            + QStringLiteral("/settings.ini"),
-                        QStringLiteral("/mnt/etc/xdg/") + QLatin1String(d)
-                            + QStringLiteral("/settings.ini")});
-    add(confLabel,
-        {"install", "-Dm644",
-         "/etc/xdg/xdg-desktop-portal/glass-portals.conf",
-         "/mnt/etc/xdg/xdg-desktop-portal/glass-portals.conf"});
-    add(confLabel,
-        {"install", "-Dm644",
-         "/usr/lib/systemd/user/glass-session.target",
-         "/mnt/usr/lib/systemd/user/glass-session.target"});
+    // NO session/config copies from the live ISO here. The
+    // glass-shell package owns all of it: kwinrc/kwinrulesrc/
+    // kdeglobals/kscreenlockerrc/mimeapps.list + gtk settings at
+    // their real /etc/xdg paths (backup= files), and the session
+    // launcher, supervisor, glass.desktop, session target and
+    // portals conf staged under /usr/share/glassos/defaults and
+    // placed by its .install scriptlet, which pacstrap runs in
+    // the target. Copying the live ISO's (older) versions over
+    // them downgraded the supervisor on first boot and turned
+    // every later package update of the backup= files into a
+    // .pacnew that never applied (Dec 20 audit). The
+    // verification steps at the end prove the package placed
+    // them instead.
     fileStep(confLabel, "644", "/mnt/etc/sddm.conf.d/glass.conf",
              // No autologin user on the installed system;
              // Relogin=false pinned anyway so a later
@@ -860,6 +834,15 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
              "LANG=" + locale + "\n");
     fileStep(sysLabel, "644", "/mnt/etc/hostname",
              QStringLiteral("vision\n"));
+    fileStep(sysLabel, "644", "/mnt/etc/hosts",
+             QStringLiteral("127.0.0.1 localhost\n"
+                            "::1 localhost\n"
+                            "127.0.1.1 vision.localdomain vision\n"));
+    fileStep(sysLabel, "644",
+             "/mnt/etc/systemd/zram-generator.conf",
+             QStringLiteral("[zram0]\n"
+                            "zram-size = min(ram / 2, 8192)\n"
+                            "compression-algorithm = zstd\n"));
     fileStep(sysLabel, "644", "/mnt/etc/mkinitcpio.conf.d/vision.conf",
              QStringLiteral("HOOKS=(base systemd autodetect microcode "
                             "modconf kms keyboard sd-vconsole block "
@@ -875,7 +858,8 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "firewalld", "bluetooth", "cups", "power-profiles-daemon",
          "avahi-daemon", "udisks2", "fstrim.timer",
          "fwupd-refresh.timer", "reflector.timer", "paccache.timer",
-         "snapper-timeline.timer", "snapper-cleanup.timer"});
+         "snapper-timeline.timer", "snapper-cleanup.timer",
+         "vmtoolsd"});
     // KDE Connect + mDNS/AirPrint are first-party features; the
     // public zone would otherwise block both silently (mirrors
     // the live image's firewall-offline-cmd rules).
@@ -894,7 +878,8 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     // argv, not a shell: the full name is free text and must never
     // be shell-interpreted as root (b67f343e; kept + GECOS-cleaned).
     add(tr("Creating your account"),
-        {"arch-chroot", "/mnt", "useradd", "-m", "-G", "wheel", "-c",
+        {"arch-chroot", "/mnt", "useradd", "-m", "-G",
+         "wheel,render,video,input", "-c",
          gecos.isEmpty() ? username : gecos, username});
     // Store works in --user scope: register Flathub for the new
     // account (a system remote alone is invisible to it). Offline
@@ -919,33 +904,6 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     add(tr("Setting password"),
         {"arch-chroot", "/mnt", "chpasswd"},
         username + ":" + password + "\n");
-    if (!hint.isEmpty() || !avatarColor.isEmpty() || !keyboard.isEmpty()) {
-        const QString keymap = keyboard.contains("UK") ? "uk"
-            : keyboard.startsWith("Hindi")
-                      || keyboard.startsWith("Marathi") ? "us"
-            : keyboard.startsWith("Spanish") ? "es"
-            : keyboard.startsWith("French") ? "fr"
-            : keyboard.startsWith("German") ? "de"
-            : keyboard.startsWith("Japanese") ? "jp106" : "us";
-        const QString persLabel = tr("Personalising your account");
-        fileStep(persLabel, "644",
-                 "/mnt/var/lib/AccountsService/users/" + username,
-                 QStringLiteral("[User]\nSession=glass\n"));
-        fileStep(persLabel, "644",
-                 "/mnt/home/" + username + "/.vision-avatar", avatar);
-        add(persLabel, {"chown", username + ":" + username,
-                        "/mnt/home/" + username + "/.vision-avatar"});
-        fileStep(persLabel, "644", "/mnt/etc/vconsole.conf",
-                 "KEYMAP=" + keymap + "\n");
-        if (!hint.isEmpty()) {
-            fileStep(tr("Saving password hint"), "600",
-                     "/mnt/home/" + username + "/.vision-hint",
-                     hint + "\n");
-            add(tr("Saving password hint"),
-                {"chown", username + ":" + username,
-                 "/mnt/home/" + username + "/.vision-hint"});
-        }
-    }
     const QString bootLabel = tr("Making the disk startable");
     {
         // bootctl install writes EFI variables; in a VM booted
@@ -979,6 +937,86 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
                             "initrd /initramfs-linux-fallback.img\n"
                             "options root=PARTLABEL=VISION_ROOT "
                             "rootflags=subvol=@ rw\n"));
+    if (!hint.isEmpty() || !avatarColor.isEmpty() || !keyboard.isEmpty()) {
+        const QString keymap = keyboard.contains("UK") ? "uk"
+            : keyboard.startsWith("Hindi")
+                      || keyboard.startsWith("Marathi") ? "us"
+            : keyboard.startsWith("Spanish") ? "es"
+            : keyboard.startsWith("French") ? "fr"
+            : keyboard.startsWith("German") ? "de"
+            : keyboard.startsWith("Japanese") ? "jp106" : "us";
+        const QString persLabel = tr("Personalising your account");
+        fileStep(persLabel, "644",
+                 "/mnt/var/lib/AccountsService/users/" + username,
+                 QStringLiteral("[User]\nSession=glass\n"));
+        fileStep(persLabel, "644",
+                 "/mnt/home/" + username + "/.vision-avatar", avatar);
+        // arch-chroot, NEVER host-side chown: the new account
+        // exists only in the target, not on the live system
+        // (live user is "glass"), so host `chown <newuser>`
+        // failed with "invalid user" and killed the install
+        // before bootctl ever ran -- no bootloader, ~93%
+        // (Pratik, Dec 20).
+        add(persLabel, {"arch-chroot", "/mnt", "chown",
+                        username + ":" + username,
+                        "/home/" + username + "/.vision-avatar"});
+        fileStep(persLabel, "644", "/mnt/etc/vconsole.conf",
+                 "KEYMAP=" + keymap + "\n");
+        if (!hint.isEmpty()) {
+            fileStep(tr("Saving password hint"), "600",
+                     "/mnt/home/" + username + "/.vision-hint",
+                     hint + "\n");
+            add(tr("Saving password hint"),
+                {"arch-chroot", "/mnt", "chown",
+                 username + ":" + username,
+                 "/home/" + username + "/.vision-hint"});
+        }
+    }
+    // Honest post-install verification: several steps above
+    // can "succeed" while doing nothing (sed exits 0 on no
+    // match, genfstab can write an empty file, a scriptlet can
+    // be skipped). Prove the installed system is bootable and
+    // updatable before calling it done; the failing argv is
+    // named in the error (runNextStep).
+    const QString verifyLabel = tr("Verifying the installation");
+    add(verifyLabel, {"grep", "-q", "^%wheel ALL=(ALL:ALL) ALL",
+                      "/mnt/etc/sudoers"});
+    add(verifyLabel, {"grep", "-q", "^LANG=" + locale,
+                      "/mnt/etc/locale.conf"});
+    add(verifyLabel, {"grep", "-q", "^" + localeBase,
+                      "/mnt/etc/locale.gen"});
+    add(verifyLabel, {"test", "-s", "/mnt/etc/fstab"});
+    add(verifyLabel, {"grep", "-qE", "[[:space:]]/[[:space:]]",
+                      "/mnt/etc/fstab"});
+    add(verifyLabel, {"grep", "-qE", "[[:space:]]/boot[[:space:]]",
+                      "/mnt/etc/fstab"});
+    add(verifyLabel, {"test", "-f",
+                      "/mnt/boot/EFI/BOOT/BOOTX64.EFI"});
+    add(verifyLabel, {"test", "-f", "/mnt/boot/vmlinuz-linux"});
+    add(verifyLabel,
+        {"test", "-f", "/mnt/boot/initramfs-linux.img"});
+    add(verifyLabel, {"grep", "-q", "root=PARTLABEL=VISION_ROOT",
+                      "/mnt/boot/loader/entries/vision.conf"});
+    add(verifyLabel,
+        {"awk",
+         "/^\\[visionos\\]/{f=1} "
+         "f&&/^SigLevel = Optional/{ok=1} "
+         "/^\\[/&&!/^\\[visionos\\]/{f=0} "
+         "END{exit !ok}",
+         "/mnt/etc/pacman.conf"});
+    add(verifyLabel, {"arch-chroot", "/mnt", "id", username});
+    add(verifyLabel, {"grep", "-qE",
+                      "^wheel:.*\\b" + username + "\\b",
+                      "/mnt/etc/group"});
+    add(verifyLabel, {"test", "-x",
+                      "/mnt/usr/local/bin/glass-session"});
+    add(verifyLabel, {"test", "-x",
+                      "/mnt/usr/local/bin/glass-session-shell"});
+    add(verifyLabel,
+        {"test", "-f",
+         "/mnt/usr/share/wayland-sessions/glass.desktop"});
+    add(verifyLabel, {"test", "-f", "/mnt/etc/xdg/kwinrc"});
+    add(verifyLabel, {"grep", "-q", "vision", "/mnt/etc/hosts"});
     add(tr("Finishing up"), {"sync"});
     add(tr("Finishing up"), {"umount", "-R", "/mnt"});
     return s;
@@ -1097,7 +1135,9 @@ void InstallerBackend::runNextStep() {
                 runNextStep();
                 return;
             }
-            finish(false, tr("Step failed: %1").arg(m_steps[m_stepIndex].label));
+            finish(false, tr("Step failed: %1 (%2)")
+                              .arg(m_steps[m_stepIndex].label,
+                                   m_steps[m_stepIndex].argv.join(' ')));
             return;
         }
         ++m_stepIndex; runNextStep();
@@ -1347,5 +1387,15 @@ void InstallerBackend::cancel() {
     if (m_running) finish(false, tr("Cancelled. The disk may be partially written."));
 }
 void InstallerBackend::restartNow() {
-    QProcess::startDetached(QStringLiteral("systemctl"), {"reboot"});
+    // Synchronous so a failed reboot is surfaced on the Done
+    // screen instead of the button silently doing nothing.
+    QProcess p;
+    p.start(QStringLiteral("systemctl"), {"reboot"});
+    if (!p.waitForFinished(10000) || p.exitCode() != 0) {
+        m_restartError = tr("Restart failed. Remove the install "
+                            "media and restart the computer "
+                            "manually.");
+        appendLog(m_restartError);
+        emit stateChanged();
+    }
 }

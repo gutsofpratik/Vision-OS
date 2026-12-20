@@ -1166,6 +1166,19 @@ GlassWindow {
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 15; lineHeight: 1.35
                        text: qsTr("Your account, language and time zone are ready. Welcome to Vision.") }
+                Text { anchors.horizontalCenter: parent.horizontalCenter
+                       width: 620; horizontalAlignment: Text.AlignHCenter
+                       wrapMode: Text.WordWrap
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: 15
+                       text: qsTr("Remove the install media, then restart.") }
+                Text { anchors.horizontalCenter: parent.horizontalCenter
+                       width: 620; horizontalAlignment: Text.AlignHCenter
+                       wrapMode: Text.WordWrap
+                       visible: Installer.restartError.length > 0
+                       color: "#ff453a"; font.family: Theme.font
+                       font.pixelSize: 15
+                       text: Installer.restartError }
                 PillButton { anchors.horizontalCenter: parent.horizontalCenter
                              label: qsTr("Restart"); primary: true
                              onClicked: Installer.restartNow() }

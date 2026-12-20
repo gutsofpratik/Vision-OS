@@ -56,6 +56,7 @@ class InstallerBackend : public QObject {
     Q_PROPERTY(int stepIndex READ stepIndex NOTIFY stateChanged)
     Q_PROPERTY(int totalSteps READ totalSteps NOTIFY stateChanged)
     Q_PROPERTY(QStringList stepLabels READ stepLabels NOTIFY stateChanged)
+    Q_PROPERTY(QString restartError READ restartError NOTIFY stateChanged)
 public:
     explicit InstallerBackend(QObject* parent = nullptr);
     QVariantList disks() const { return m_disks; }
@@ -78,6 +79,7 @@ public:
     int stepIndex() const { return m_stepIndex; }
     int totalSteps() const { return m_steps.size(); }
     QStringList stepLabels() const;
+    QString restartError() const { return m_restartError; }
     Q_INVOKABLE void refreshDisks();
     // Human-readable plan for the summary screen.
     Q_INVOKABLE QStringList planFor(const QString& diskPath,
@@ -177,7 +179,7 @@ private:
     bool m_identityVerified = false;
     bool m_running = false, m_finished = false, m_failed = false;
     double m_progress = 0;
-    QString m_status, m_log;
+    QString m_status, m_log, m_restartError;
     qint64 m_startedMs = 0;
     QProcess* m_proc = nullptr;
 };

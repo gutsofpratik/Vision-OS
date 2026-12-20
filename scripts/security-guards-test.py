@@ -152,6 +152,17 @@ check("installer has no dry-run/preview env (Pratik Dec 20)",
 installer_src = "".join(read(f"apps/glass-installer/{rel}") for rel in
                         ("src/main.cpp", "src/backend.cpp",
                          "src/backend.h", "qml/Main.qml"))
+_backend = read("apps/glass-installer/src/backend.cpp")
+check("installer chowns new user in chroot, never host-side (Dec 20)",
+      '{"chown", username' not in _backend
+      and '"arch-chroot", "/mnt", "chown"' in _backend)
+check("installer copies no stale live session/config over package files",
+      "sessionSrc" not in _backend and "supervisorSrc" not in _backend
+      and '"/etc/xdg/"' not in _backend
+      and '"/usr/share/wayland-sessions/glass.desktop",' not in _backend)
+check("installer verifies install before finishing (Dec 20)",
+      "Verifying the installation" in _backend
+      and "/mnt/boot/EFI/BOOT/BOOTX64.EFI" in _backend)
 check("installer has no dry-run or typed ERASE (Pratik Dec 20)",
       "dryRun" not in installer_src
       and "VISION_INSTALLER_DRY_RUN" not in installer_src
