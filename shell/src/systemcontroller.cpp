@@ -1160,10 +1160,23 @@ static QProcess* startProbe(QObject* parent, const QString& prog,
     auto* pr = new QProcess(parent);
     pr->setStandardErrorFile(QProcess::nullDevice());
     QObject::connect(pr, &QProcess::errorOccurred, pr,
-                     [pr](QProcess::ProcessError) {
-                         // FailedToStart never emits finished();
-                         // report through the same path once.
-                         if (pr->state() == QProcess::NotRunning)
+                     [pr](QProcess::ProcessError err) {
+                         // ONLY FailedToStart never emits
+                         // finished(); report it through the same
+                         // path once. Every other error (Crashed
+                         // after the 3 s kill below, Timedout,
+                         // Read/WriteError) is followed by the
+                         // real finished() -- synthesising one
+                         // here too ran the caller's handler
+                         // TWICE, and the second run dereferenced
+                         // the member the first had just nulled:
+                         // SIGSEGV ~3 s after startup whenever a
+                         // probe stalled in the VM (nmcli /
+                         // bluetoothctl / wpctl on missing
+                         // NM/BlueZ/PipeWire), restart, repeat --
+                         // Pratik Dec 20 signal 11 x8, breaker.
+                         // Same guard as the session-action proc.
+                         if (err == QProcess::FailedToStart)
                              emit pr->finished(-1,
                                  QProcess::CrashExit);
                      });
@@ -1177,13 +1190,15 @@ void SystemController::refreshWifi(){
     if (m_wifiProbe) return; // one in flight; it will land
     m_wifiProbe = startProbe(this, QStringLiteral("nmcli"),
         {QStringLiteral("radio"), QStringLiteral("wifi")});
-    connect(m_wifiProbe, &QProcess::finished, this,
-            [this](int code, QProcess::ExitStatus st) {
+    auto* probe = m_wifiProbe;
+    connect(probe, &QProcess::finished, this,
+            [this, probe](int code, QProcess::ExitStatus st) {
+        if (m_wifiProbe != probe) return; // stale/double finish
         const QString o = QString::fromUtf8(
-            m_wifiProbe->readAllStandardOutput()).trimmed();
+            probe->readAllStandardOutput()).trimmed();
         m_wifiAvail = st == QProcess::NormalExit && code == 0;
         m_wifi = m_wifiAvail && o == QLatin1String("enabled");
-        m_wifiProbe->deleteLater(); m_wifiProbe = nullptr;
+        probe->deleteLater(); m_wifiProbe = nullptr;
         emit changed();
     });
 }
@@ -1191,14 +1206,16 @@ void SystemController::refreshBluetooth(){
     if (m_btProbe) return;
     m_btProbe = startProbe(this, QStringLiteral("bluetoothctl"),
         {QStringLiteral("show")});
-    connect(m_btProbe, &QProcess::finished, this,
-            [this](int code, QProcess::ExitStatus st) {
+    auto* probe = m_btProbe;
+    connect(probe, &QProcess::finished, this,
+            [this, probe](int code, QProcess::ExitStatus st) {
+        if (m_btProbe != probe) return; // stale/double finish
         const QString o = QString::fromUtf8(
-            m_btProbe->readAllStandardOutput()).trimmed();
+            probe->readAllStandardOutput()).trimmed();
         m_btAvail = st == QProcess::NormalExit && code == 0;
         m_bt = m_btAvail
             && o.contains(QStringLiteral("Powered: yes"));
-        m_btProbe->deleteLater(); m_btProbe = nullptr;
+        probe->deleteLater(); m_btProbe = nullptr;
         emit changed();
     });
 }
@@ -1207,10 +1224,12 @@ void SystemController::refreshVolume(){
     m_volProbe = startProbe(this, QStringLiteral("wpctl"),
         {QStringLiteral("get-volume"),
          QStringLiteral("@DEFAULT_AUDIO_SINK@")});
-    connect(m_volProbe, &QProcess::finished, this,
-            [this](int code, QProcess::ExitStatus st) {
+    auto* probe = m_volProbe;
+    connect(probe, &QProcess::finished, this,
+            [this, probe](int code, QProcess::ExitStatus st) {
+        if (m_volProbe != probe) return; // stale/double finish
         const QString o = QString::fromUtf8(
-            m_volProbe->readAllStandardOutput()).trimmed();
+            probe->readAllStandardOutput()).trimmed();
         m_vol = -1; m_muted = false;
         if (st == QProcess::NormalExit && code == 0) {
             const QStringList parts = o.split(QLatin1Char(' '));
@@ -1219,7 +1238,7 @@ void SystemController::refreshVolume(){
                     qRound(parts[1].toDouble() * 100), 100);
             m_muted = o.contains(QStringLiteral("[MUTED]"));
         }
-        m_volProbe->deleteLater(); m_volProbe = nullptr;
+        probe->deleteLater(); m_volProbe = nullptr;
         emit changed();
     });
 }

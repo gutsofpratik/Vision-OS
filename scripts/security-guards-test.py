@@ -638,5 +638,21 @@ check("D13 shell heartbeat phase+mono record",
       "steady_clock" in shell_main and "writeHeartbeat(3)" in shell_main
       and "writeHeartbeat(0)" in shell_main)
 
+# --- D14 lane A: probe finished() exactly once -------------
+# startProbe synthesised finished() for ANY errorOccurred with
+# state NotRunning; after the 3 s kill, errorOccurred(Crashed)
+# AND the real finished() both fired, the handler ran twice and
+# dereferenced the nulled probe member -- SIGSEGV x8 (Dec 20).
+sysctl = read("shell/src/systemcontroller.cpp")
+check("D14 startProbe synthesises finished only on FailedToStart",
+      "if (err == QProcess::FailedToStart)" in sysctl
+      and "pr->state() == QProcess::NotRunning)\n                             emit pr->finished" not in sysctl)
+check("D14 probe handlers identity-guarded (no nulled deref)",
+      all(f"if ({m} != probe) return;" in sysctl
+          for m in ("m_wifiProbe", "m_btProbe", "m_volProbe"))
+      and "m_wifiProbe->readAllStandardOutput" not in sysctl
+      and "m_btProbe->readAllStandardOutput" not in sysctl
+      and "m_volProbe->readAllStandardOutput" not in sysctl)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)
