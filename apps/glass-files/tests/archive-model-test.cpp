@@ -13,6 +13,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QtEndian>
+#include <cerrno>
 #include <cstdio>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -523,6 +524,84 @@ int main(int argc, char** argv) {
                          .constData(), &st) == 0
                   && (st.st_mode & 07000) == 0,
               "zip setuid bit stripped");
+    }
+
+
+    // Same race end to end: a fake extraction tool (first on
+    // PATH) swaps a subfolder / the destination itself for a
+    // symlink to outside while "extracting". Extraction must
+    // refuse and the outside setuid file must be untouched.
+    {
+        root.mkpath("fakebin");
+        root.mkpath("swap-outside");
+        const QString evil = root.filePath("swap-outside/evil");
+        QFile ef(evil);
+        ef.open(QIODevice::WriteOnly); ef.write("#!/bin/sh\n");
+        ef.close();
+        ::chmod(QFile::encodeName(evil).constData(), 04755);
+        QFile script(root.filePath("fakebin/bsdtar"));
+        script.open(QIODevice::WriteOnly);
+        script.write(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = \"-tf\" ]; then echo ok.txt; exit 0; fi\n"
+            "dst=\"\"\n"
+            "while [ $# -gt 0 ]; do\n"
+            "  if [ \"$1\" = \"-C\" ]; then dst=\"$2\"; fi\n"
+            "  shift\n"
+            "done\n"
+            "if [ \"$GLASS_TEST_SWAP\" = \"dst\" ]; then\n"
+            "  mv \"$dst\" \"$dst-moved\"\n"
+            "  ln -s \"$GLASS_TEST_OUTSIDE\" \"$dst\"\n"
+            "else\n"
+            "  ln -s \"$GLASS_TEST_OUTSIDE\" \"$dst/sub\"\n"
+            "  printf x > \"$dst/ok.txt\"\n"
+            "fi\n"
+            "exit 0\n");
+        script.close();
+        ::chmod(QFile::encodeName(script.fileName()).constData(),
+                0755);
+        const QByteArray oldPath = qgetenv("PATH");
+        qputenv("GLASS_TEST_OUTSIDE",
+                root.filePath("swap-outside").toUtf8());
+        qputenv("PATH", (root.filePath("fakebin")
+                         + QLatin1Char(':')
+                         + QString::fromUtf8(oldPath)).toUtf8());
+
+        const QString swapZip = root.filePath("home/swap.zip");
+        check(writeZip(swapZip, {{"ok.txt", "fine"}}),
+              "swap zip fixture");
+        qputenv("GLASS_TEST_SWAP", "sub");
+        lastError.clear();
+        check(!model.extractPath(swapZip),
+              "tool-swapped subfolder refuses extraction");
+        struct stat st {};
+        check(::stat(QFile::encodeName(evil).constData(), &st)
+                      == 0
+                  && (st.st_mode & 07777) == 04755
+                  && !QFileInfo(root.filePath("home/swap"))
+                          .exists(),
+              "outside untouched, swapped tree removed");
+
+        const QString swapDstZip =
+            root.filePath("home/swapdst.zip");
+        check(writeZip(swapDstZip, {{"ok.txt", "fine"}}),
+              "destination-swap zip fixture");
+        qputenv("GLASS_TEST_SWAP", "dst");
+        lastError.clear();
+        check(!model.extractPath(swapDstZip)
+                  && lastError.contains(
+                         "could not be fully removed"),
+              "tool-swapped destination refuses, kept honestly");
+        check(::stat(QFile::encodeName(evil).constData(), &st)
+                      == 0
+                  && (st.st_mode & 07777) == 04755,
+              "outside untouched after destination swap");
+        qputenv("PATH", oldPath);
+        qunsetenv("GLASS_TEST_SWAP");
+        qunsetenv("GLASS_TEST_OUTSIDE");
+        QFile::remove(root.filePath("home/swapdst"));
+        QDir(root.filePath("home/swapdst-moved"))
+            .removeRecursively();
     }
 
     std::printf("%s: %d/%d checks passed\n",

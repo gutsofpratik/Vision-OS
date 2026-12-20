@@ -1,6 +1,7 @@
 #include "filesmodel.h"
 #include "archivebrowse.h"
 #include "contentsniff.h"
+#include "extractsweep.h"
 #include "filekind.h"
 #include "grouping.h"
 #include "mimeicon.h"
@@ -3847,71 +3848,16 @@ static bool archiveEntryUnsafe(const QString& name) {
         || name.split(QLatin1Char('/'))
                .contains(QStringLiteral(".."));
 }
-// Post-extraction sweep, defence in depth behind the
-// link-entry pre-check: strip setuid/setgid/sticky bits the
-// tool may have restored (unzip without -K already drops
-// them; tar/bsdtar get --no-same-permissions), and refuse the
-// tree if anything that is not a plain file/folder slipped
-// through anyway -- a symlink, device, fifo, or a regular
-// file with extra hard links (a hardlink entry pointing
-// outside the destination). lstat throughout: never follow
-// a link while judging it. False + *bad set on refusal.
-static bool sanitiseExtractedTree(const QString& dst, QString* bad) {
-    const auto checkOne = [bad](const QString& p) {
-        struct stat st {};
-        if (::lstat(QFile::encodeName(p).constData(), &st) != 0) {
-            if (bad) *bad = p;
-            return false;
-        }
-        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) {
-            if (bad) *bad = p;
-            return false;
-        }
-        if (S_ISREG(st.st_mode) && st.st_nlink > 1) {
-            if (bad) *bad = p;
-            return false;
-        }
-        if ((st.st_mode & 07000) != 0
-            && ::chmod(QFile::encodeName(p).constData(),
-                       st.st_mode & ~mode_t(07000)) != 0) {
-            if (bad) *bad = p;
-            return false;
-        }
-        // A restored security.capability xattr is setuid by
-        // another name. Extraction never asks for xattrs,
-        // but strip it if a tool restored one anyway.
-        ::lremovexattr(QFile::encodeName(p).constData(),
-                       "security.capability");
-        return true;
-    };
-    if (!checkOne(dst)) return false;
-    QDirIterator it(dst,
-                    QDir::AllEntries | QDir::NoDotAndDotDot
-                        | QDir::Hidden | QDir::System,
-                    QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        it.next();
-        if (!checkOne(it.filePath())) return false;
-    }
-    return true;
-}
-// Zip-bomb limits for whole-archive extraction. Declared
-// sizes are judged before extracting (raw entries, duplicates
-// counted: they extract repeatedly), and the bytes actually
-// landing are judged again while/after the tool runs, because
-// declared sizes can lie in both headers at once (verified:
-// unzip extracts the full stream). The ratio rule only bites
-// once the payload is big enough to matter; the absolute caps
-// and the destination's free space bound everything else.
-struct ExtractLimits {
-    qint64 maxEntries = 100000;
-    qint64 maxTotalBytes = qint64(16) * 1024 * 1024 * 1024;
-    qint64 maxFileBytes = qint64(8) * 1024 * 1024 * 1024;
-    qint64 maxRatio = 100; // uncompressed : archive bytes
-    qint64 ratioFloorBytes = qint64(64) * 1024 * 1024;
-};
-static ExtractLimits extractLimits() {
-    ExtractLimits limits;
+// Post-extraction sweep + zip-bomb limits live in
+// extractsweep.h, fd-relative with the destination identity
+// pinned at creation (security batch22 P2-5): a subfolder
+// swapped for a symlink mid-sweep is judged as the link
+// itself, never descended into, chmodded through or deleted
+// through, and a destination swapped for another folder is
+// refused on identity mismatch. The wrappers below keep the
+// call sites reading as before.
+static ExtractSweep::Limits extractLimits() {
+    ExtractSweep::Limits limits;
     // Test hook: the environment may only LOWER the total cap
     // (so the size monitor can be exercised with a small
     // crafted archive); it can never raise a limit.
@@ -3921,49 +3867,6 @@ static ExtractLimits extractLimits() {
     if (ok && lowered > 0)
         limits.maxTotalBytes = qMin(limits.maxTotalBytes, lowered);
     return limits;
-}
-// Judge a (partial or finished) extracted tree against the
-// limits by apparent size, lstat throughout, never following
-// a link. A symlink/special entry appearing mid-extraction
-// trips it too: the pre-check refused those, so one landing
-// anyway means the archive diverged from its listing.
-static bool extractedTreeWithinLimits(const QString& dst,
-                                      const ExtractLimits& limits,
-                                      QString* why) {
-    qint64 total = 0, count = 0;
-    QDirIterator it(dst,
-                    QDir::AllEntries | QDir::NoDotAndDotDot
-                        | QDir::Hidden | QDir::System,
-                    QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        it.next();
-        struct stat st {};
-        if (::lstat(QFile::encodeName(it.filePath()).constData(),
-                    &st) != 0)
-            continue; // vanished mid-scan; the sweep re-judges
-        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) {
-            if (why) *why = QStringLiteral("link or special entry");
-            return false;
-        }
-        if (S_ISREG(st.st_mode)) {
-            // Files only: implicit parent folders the tool
-            // synthesised are not stored entries.
-            if (++count > limits.maxEntries) {
-                if (why) *why = QStringLiteral("too many entries");
-                return false;
-            }
-            if (st.st_size > limits.maxFileBytes) {
-                if (why) *why = QStringLiteral("single file too large");
-                return false;
-            }
-            total += st.st_size;
-            if (total > limits.maxTotalBytes) {
-                if (why) *why = QStringLiteral("extracted size limit");
-                return false;
-            }
-        }
-    }
-    return true;
 }
 bool FilesModel::extractPath(const QString& path) {
     QString archive, inner;
@@ -4066,7 +3969,7 @@ bool FilesModel::extractArchiveTo(const QString& path,
     // because declared sizes can lie). Ratio is against the
     // archive file itself, which covers tar.gz and nested
     // payloads alike.
-    const ExtractLimits limits = extractLimits();
+    const ExtractSweep::Limits limits = extractLimits();
     const QLocale locale;
     const auto refuseBomb = [this, &fi](const QString& detail) {
         emit error(tr("Refused: %1 %2 — extracting it could "
@@ -4103,8 +4006,24 @@ bool FilesModel::extractArchiveTo(const QString& path,
         return refuseBomb(tr("expands %1× its own size (limit %2×)")
                               .arg(typed.totalUncompressed / fi.size())
                               .arg(limits.maxRatio));
-    const QString dst = uniquePathIn(destParent, fi.completeBaseName(), true);
-    if (!QDir().mkpath(dst)) { emit error(tr("Could not create %1.").arg(dst)); return false; }
+    // Create the destination exclusively and pin its
+    // identity: a name planted between the unique-name pick
+    // and creation (a symlink above all) must never be
+    // extracted through, and every later sweep/removal
+    // refuses if the folder at this path is no longer the
+    // folder created here (ExtractSweep, batch22 P2-5).
+    QString dst;
+    QString dstIdentity;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        dst = uniquePathIn(destParent, fi.completeBaseName(),
+                           true);
+        if (ExtractSweep::createFreshDir(dst, &dstIdentity))
+            break;
+        if (errno != EEXIST || attempt == 99) {
+            emit error(tr("Could not create %1.").arg(dst));
+            return false;
+        }
+    }
     // Never restore the archive's permissions/ownership:
     // --no-same-permissions applies the umask and drops
     // setuid/setgid/sticky (bsdtar and GNU tar spell it the
@@ -4142,36 +4061,64 @@ bool FilesModel::extractArchiveTo(const QString& path,
     const auto monitor = [&] {
         if (scanClock.elapsed() < 250) return true;
         scanClock.restart();
-        return extractedTreeWithinLimits(dst, limits, &monitorWhy);
+        return ExtractSweep::withinLimits(dst, dstIdentity,
+                                          limits, &monitorWhy);
     };
     const DrainedRun proc = runToolDrained(
         tool, extractArgs, 120000, 1024 * 1024, monitor);
     if (proc.watchdogTripped
-        || !extractedTreeWithinLimits(dst, limits, &monitorWhy)) {
-        QDir(dst).removeRecursively();
+        || !ExtractSweep::withinLimits(dst, dstIdentity, limits,
+                                       &monitorWhy)) {
+        const bool removed =
+            ExtractSweep::removeTree(dst, dstIdentity);
         emit error(tr("Refused: %1 broke the extraction limits "
-                      "while extracting (%2); the partial folder "
-                      "was removed.")
-                       .arg(fi.fileName(), monitorWhy));
+                      "while extracting (%2); %3")
+                       .arg(fi.fileName(), monitorWhy,
+                            removed
+                                ? tr("the partial folder was removed.")
+                                : tr("the partial folder could not "
+                                     "be fully removed — check %1 "
+                                     "before using anything in it.")
+                                      .arg(QFileInfo(dst).fileName())));
         return false;
     }
     if (!proc.finished || proc.exitCode != 0) {
         // Never leave a partial tree behind: it may hold the
         // very link/setuid entries the sweep never judged.
-        QDir(dst).removeRecursively();
-        emit error(tr("Extract failed: %1")
-                       .arg(QString::fromUtf8(proc.err).trimmed()));
+        // Removal is fd-relative and identity-pinned, so a
+        // swapped destination/subfolder is kept and reported
+        // rather than deleted through.
+        const bool removed =
+            ExtractSweep::removeTree(dst, dstIdentity);
+        emit error(removed
+                       ? tr("Extract failed: %1")
+                             .arg(QString::fromUtf8(proc.err)
+                                      .trimmed())
+                       : tr("Extract failed: %1 The partial "
+                            "folder could not be fully removed "
+                            "— check %2 before using anything "
+                            "in it.")
+                             .arg(QString::fromUtf8(proc.err)
+                                      .trimmed(),
+                                  QFileInfo(dst).fileName()));
         return false;
     }
     QString badEntry;
-    if (!sanitiseExtractedTree(dst, &badEntry)) {
+    if (!ExtractSweep::sanitise(dst, dstIdentity, &badEntry)) {
         // Something link-like or special landed despite the
         // pre-check; do not leave it in place.
-        QDir(dst).removeRecursively();
+        const bool removed =
+            ExtractSweep::removeTree(dst, dstIdentity);
         emit error(tr("Refused: %1 produced an unsafe entry "
-                      "(%2); the extracted folder was removed.")
+                      "(%2); %3")
                        .arg(fi.fileName(),
-                            QFileInfo(badEntry).fileName()));
+                            QFileInfo(badEntry).fileName(),
+                            removed
+                                ? tr("the extracted folder was removed.")
+                                : tr("the extracted folder could "
+                                     "not be fully removed — check "
+                                     "%1 before using anything in it.")
+                                      .arg(QFileInfo(dst).fileName())));
         return false;
     }
     pushUndo(tr("Extract"), {QString()}, {dst});
