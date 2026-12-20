@@ -86,42 +86,85 @@ Window {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 6
     }
 
-    property int backdropWaits: 0
+    // Settle gate (batch19, same as surfaces-proof): poll
+    // until no Image is Loading, every GlassBackdrop has
+    // painted, and the item count is stable across two polls;
+    // a fixed timer grabbed truncated icons / unpainted
+    // backdrops and the proof lied. Timeout logs loudly.
+    property int settleWaits: 0
+    property int settleLastCount: -1
+    property bool setupDone: false
+    function settleState(item, st) {
+        if (!item) return
+        if ("painted" in item && "effSource" in item) {
+            st.backdrops++
+            if (item.visible && item.effSource !== ""
+                    && !item.painted) st.pending++
+        }
+        if ("status" in item && "fillMode" in item
+                && "sourceSize" in item) {
+            st.images++
+            if (item.status === Image.Loading) st.pending++
+        }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; ++i)
+            root.settleState(kids[i], st)
+    }
     Timer {
         id: grabTimer
         interval: 3000 // layout, icons, CC cascade settle
         onTriggered: {
+            if (!root.setupDone) {
+                root.setupDone = true
+                // CC is a Window: its onCompleted runs on
+                // show(), after root's, and re-reads appearance
+                // from prefs -- in the proof that reset light
+                // ink to white-on-light. Re-assert the variant
+                // before the settle poll so any repaint it
+                // triggers is waited out.
+                Theme.light = root.variant === "light"
+                dock.backdropSurfaceX = (root.width - dock.width) / 2
+                dock.backdropSurfaceY = root.height - 6 - dock.height
+                // Open the requested menu anchored under its own
+                // title (openTitleById looks the delegate up); a
+                // hardcoded x put Go's panel under Vision/Files
+                // (batch10 P1). --open-menu-x is accepted for
+                // compat and ignored.
+                if (root.openMenu !== "") {
+                    var ok = menuBar.openTitleById(root.openMenu)
+                    console.log("proof open-menu=" + root.openMenu
+                                + " anchored=" + ok
+                                + " menuX=" + menuBar.menuX
+                                + " open=" + menuBar.openMenu
+                                + " titles=" + JSON.stringify(menuBar.titles))
+                }
+            }
+            var st = { images: 0, backdrops: 0, pending: 0 }
+            root.settleState(menuBar.contentItem, st)
+            root.settleState(cc.contentItem, st)
+            root.settleState(dock.contentItem, st)
             // Dock backdrop probe decodes the full wallpaper;
             // grabbing before it paints proves a sharp plate
             // that is only a race (light variant, Dec 20).
-            if (root.wallpaper !== "" && !dock.backdropPainted
-                    && root.backdropWaits < 24) {
-                ++root.backdropWaits
+            if (root.wallpaper !== "" && !dock.backdropPainted)
+                st.pending++
+            var count = st.images + st.backdrops
+            var stable = count === root.settleLastCount
+            root.settleLastCount = count
+            if ((st.pending > 0 || !stable)
+                    && root.settleWaits < 80) {
+                ++root.settleWaits
                 grabTimer.interval = 250
                 grabTimer.restart()
                 return
             }
-            // CC is a Window: its onCompleted runs on show(),
-            // after root's, and re-reads appearance from prefs --
-            // in the proof that reset light ink to white-on-light.
-            // Re-assert the variant and give bindings a frame to
-            // repaint dark ink before grabbing.
-            Theme.light = root.variant === "light"
-            dock.backdropSurfaceX = (root.width - dock.width) / 2
-            dock.backdropSurfaceY = root.height - 6 - dock.height
-            // Open the requested menu anchored under its own
-            // title (openTitleById looks the delegate up); a
-            // hardcoded x put Go's panel under Vision/Files
-            // (batch10 P1). --open-menu-x is accepted for
-            // compat and ignored.
-            if (root.openMenu !== "") {
-                var ok = menuBar.openTitleById(root.openMenu)
-                console.log("proof open-menu=" + root.openMenu
-                            + " anchored=" + ok
-                            + " menuX=" + menuBar.menuX
-                            + " open=" + menuBar.openMenu
-                            + " titles=" + JSON.stringify(menuBar.titles))
-            }
+            console.log("desktop-proof settle " + root.variant
+                        + " images=" + st.images
+                        + " backdrops=" + st.backdrops
+                        + " pending=" + st.pending
+                        + " waits=" + root.settleWaits
+                        + (st.pending > 0
+                           ? " SETTLE-TIMEOUT proof may lie" : ""))
             grabDelay.start()
         }
     }

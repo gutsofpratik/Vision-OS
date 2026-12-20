@@ -330,6 +330,10 @@
    "mactahoe_symbolic": "input-keyboard-symbolic",
    "svg": "mactahoe/keyboard.svg"
   },
+  "layers": {
+   "mactahoe_symbolic": "layers-button-symbolic",
+   "svg": "mactahoe/layers.svg"
+  },
   "library": {
    "mactahoe_symbolic": "library-symbolic",
    "svg": "mactahoe/library.svg"

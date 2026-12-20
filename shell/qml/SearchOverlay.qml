@@ -876,7 +876,8 @@ Window {
 
     // No backing plate at rest: capsule + chips float on the
     // wallpaper; only the expanded results get a glass card.
-    GlassPanel { id: panel; color: "transparent"
+    GlassPanel { id: panel; objectName: "searchPanel"
+        color: "transparent"
         borderColor: "transparent"; shadow: false; material: false
         swipePages: win.open
         opacity: win.open ? 1 : 0
@@ -1026,8 +1027,10 @@ Window {
             // Four circular mode chips (video f-0055):
             // Applications = App Store "A" (MacTahoe store
             // glyph, batch18 -- was grid-squares), Files,
-            // Actions = stacked copy-stack (closest vendored
-            // stacked-layers glyph), Clipboard. Icon-only, no active
+            // Actions = stacked-layers diamond (MacTahoe
+            // layers-button-symbolic vendored batch19 -- was
+            // copy-stack overlapping squares), Clipboard.
+            // Icon-only, no active
             // fill at rest; click expands into that mode.
             Repeater { id: chipRepeater; model: [
                     { icon: "store", prefix: "a: ", mode: "apps",
@@ -1036,7 +1039,7 @@ Window {
                     { icon: "folder", prefix: "f: ", mode: "files",
                       name: "Files",
                       desc: "Search files and folders only." },
-                    { icon: "copy-stack", prefix: "> ", mode: "actions",
+                    { icon: "layers", prefix: "> ", mode: "actions",
                       name: "Actions",
                       desc: "Run an action or shortcut." },
                     { icon: "paste", prefix: "clip: ", mode: "clipboard",

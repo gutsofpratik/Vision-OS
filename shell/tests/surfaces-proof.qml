@@ -126,47 +126,101 @@ Window {
              ? 36 : Math.max(36, (root.height - height) / 2)
         Image { id: surfImg } }
 
+    // Settle gate (batch19: proof was lying): a fixed timer
+    // grabbed before async app icons / GlassBackdrop canvas
+    // paints landed -- Launcher dark lost 18/20 icons, Search
+    // rest showed a black slab, and which variant broke
+    // flipped between runs. Poll until no Image is Loading,
+    // every GlassBackdrop has painted, and the item count is
+    // stable across two polls (delegates still being created
+    // change it). Timeout logs loudly instead of silently
+    // saving a lying proof.
+    property int settleWaits: 0
+    property int settleLastCount: -1
+    function settleState(item, st) {
+        if (!item) return
+        if ("painted" in item && "effSource" in item) {
+            st.backdrops++
+            if (item.visible && item.effSource !== ""
+                    && !item.painted) st.pending++
+        }
+        if ("status" in item && "fillMode" in item
+                && "sourceSize" in item) {
+            st.images++
+            if (item.status === Image.Loading) st.pending++
+        }
+        var kids = item.children || []
+        for (var i = 0; i < kids.length; ++i)
+            root.settleState(kids[i], st)
+    }
     Timer {
         id: grabTimer
         interval: 3000 // layout, icons, entrance settle
         onTriggered: {
             // Surface onCompleted may re-read appearance from
-            // prefs; re-assert the variant before grabbing
+            // prefs; re-assert the variant before the settle
+            // poll so any repaint it triggers is waited out
             // (desktop-proof lesson).
             Theme.light = root.variant === "light"
             if (root.surface === "desktop")
                 desktopWin.source = "file://" + root.wallpaper
+            var st = { images: 0, backdrops: 0, pending: 0 }
+            root.settleState(root.target().contentItem, st)
+            var count = st.images + st.backdrops
+            var stable = count === root.settleLastCount
+            root.settleLastCount = count
+            if ((st.pending > 0 || !stable)
+                    && root.settleWaits < 80) {
+                ++root.settleWaits
+                grabTimer.interval = 250
+                grabTimer.restart()
+                return
+            }
+            console.log("surfaces-proof settle " + root.surface
+                        + " " + root.variant
+                        + " images=" + st.images
+                        + " backdrops=" + st.backdrops
+                        + " pending=" + st.pending
+                        + " waits=" + root.settleWaits
+                        + (st.pending > 0
+                           ? " SETTLE-TIMEOUT proof may lie" : ""))
             grabDelay.start()
         }
     }
     Timer {
         id: grabDelay
-        interval: 1000
+        interval: 400
         onTriggered: {
             var win = root.target()
             console.log("surfaces-proof " + root.surface
                         + " visible=" + win.visible
                         + " size=" + win.width + "x" + win.height)
-            // Grab the panel item itself for Launcher: the
-            // shipped window is transparent with the panel
-            // inset 8px, and grabbing the whole contentItem
-            // composites that transparent margin (and the
-            // rounded corners) as opaque black in the
-            // software renderer -- the black frame the
-            // compositor never draws. The panel then sits
-            // exactly where its GlassBackdrop qa offset
-            // already places it.
+            // Grab the panel item itself for Launcher/Search:
+            // the shipped window is transparent around the
+            // panel (Launcher 8px inset; Search 180px top pad
+            // + 8px sides), and grabbing the whole contentItem
+            // composites that transparent area as opaque black
+            // in the software renderer -- the black slab/frame
+            // the compositor never draws (batch19 Search-rest
+            // slab root cause: harness, not product). The
+            // panel composites at its real desktop offset.
             var grabItem = win.contentItem
             var grabW = win.width, grabH = win.height
-            if (root.surface === "launcher") {
+            var panelName = root.surface === "launcher"
+                ? "launcherPanel"
+                : root.surface === "search" ? "searchPanel" : ""
+            if (panelName !== "") {
                 var kids = win.contentItem.children
                 for (var k = 0; k < kids.length; ++k)
-                    if (kids[k].objectName === "launcherPanel") {
+                    if (kids[k].objectName === panelName) {
                         grabItem = kids[k]
                         grabW = kids[k].width
                         grabH = kids[k].height
                     }
             }
+            var originX = (root.width - win.width) / 2
+            var originY = root.surface === "search" ? 0
+                : Math.max(36, (root.height - win.height) / 2)
             grabItem.grabToImage(function(r) {
                 surfImg.source = r.url
                 surfImg.x = 0; surfImg.y = 0
@@ -174,6 +228,10 @@ Window {
                 surfImg.height = grabH
                 surfWrap.width = grabW
                 surfWrap.height = grabH
+                if (grabItem !== win.contentItem) {
+                    surfWrap.x = originX + grabItem.x
+                    surfWrap.y = originY + grabItem.y
+                }
                 saveTimer.start()
             }, Qt.size(grabW, grabH))
         }
