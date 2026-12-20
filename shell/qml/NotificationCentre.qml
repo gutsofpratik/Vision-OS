@@ -38,11 +38,28 @@ Window {
     // the wallpaper -- Dark white date + muted empty state
     // read white-on-pale over the study wallpaper's lavender
     // band (batch38 proof; batch37 fixed the footer pills,
-    // this is the text layer). Same recipe as the menu bar
-    // over pale wallpaper: mode ink + opposite halo
-    // (Theme.menuTextHalo), no scrim/slab, Clear untouched.
-    readonly property int floatTextStyle: Text.Raised
-    readonly property color floatHalo: Theme.menuTextHalo
+    // this is the text layer). No scrim/slab, Clear untouched.
+    // Batch41: muted (white 0.72) + Raised halo (black 0.45)
+    // still left the small floating lines -- "2 snoozed" at
+    // the footer, "Focus is on", group headers, empty state
+    // -- near-invisible white-on-pale in Dark (batch40
+    // re-test, same study wallpaper; Light was clean). Dark
+    // floating text now takes the menu bar's white-over-pale
+    // recipe in full: stronger muted ink (white 0.88, still
+    // under the date's full white) + Text.Outline; the bar's
+    // 0.6 halo weight still left the 11px snoozed line weak
+    // at 1x in proof, so Dark halo is black 0.8 and the
+    // small floating lines take DemiBold in Dark only (the
+    // floating-pill label weight). Light keeps dark muted
+    // ink + Raised white halo + regular weight unchanged.
+    readonly property int floatTextStyle: Theme.light
+        ? Text.Raised : Text.Outline
+    readonly property color floatHalo: Theme.light
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, 0.8)
+    readonly property color floatMuted: Theme.increaseContrast
+        || Theme.light ? Theme.muted : Qt.rgba(1, 1, 1, 0.88)
+    readonly property int floatWeight: Theme.light
+        ? Font.Normal : Font.DemiBold
     Timer { id: primeTimer; interval: 450
             onTriggered: win.primed = true }
     function rebuild() {
@@ -213,9 +230,10 @@ Window {
                                ? "Another app is handling notifications"
                                : Notifications.focusMode
                                ? "Focus is on" : ""
-                           color: Theme.muted; font.family: Theme.font
+                           color: win.floatMuted; font.family: Theme.font
                            style: win.floatTextStyle
                            styleColor: win.floatHalo
+                           font.weight: win.floatWeight
                            font.pixelSize: Theme.callout } }
                 PillButton { id: focusPill
                     visible: Notifications.focusMode
@@ -291,7 +309,7 @@ Window {
                                                   : " notifications")
                                            text: group.appName
                                                  + "  ·  " + group.itemCount
-                                           color: Theme.muted; elide: Text.ElideRight
+                                           color: win.floatMuted; elide: Text.ElideRight
                                            style: win.floatTextStyle
                                            styleColor: win.floatHalo
                                            width: parent.width - clearPill.width
@@ -336,14 +354,15 @@ Window {
                          spacing: 10
                          visible: Notifications.count === 0
                     GlassUI.GlassIcon { name: "bell"; width: 34; height: 34
-                        color: Theme.muted; haloColor: win.floatHalo
+                        color: win.floatMuted; haloColor: win.floatHalo
                         anchors.horizontalCenter: parent.horizontalCenter }
-                    Text { text: "No notifications"; color: Theme.muted
+                    Text { text: "No notifications"; color: win.floatMuted
                            style: win.floatTextStyle
                            styleColor: win.floatHalo
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           font.weight: win.floatWeight
                            anchors.horizontalCenter: parent.horizontalCenter } }
             }
             Item { width: parent.width; height: 32
@@ -363,9 +382,10 @@ Window {
                            Notifications.snoozedCount === 0
                        text: Notifications.snoozedCount > 0
                              ? Notifications.snoozedCount + " snoozed" : ""
-                       color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead
+                       color: win.floatMuted; font.family: Theme.font; font.pixelSize: Theme.subhead
                        style: win.floatTextStyle
                        styleColor: win.floatHalo
+                       font.weight: win.floatWeight
                        anchors.left: parent.left
                        anchors.verticalCenter: parent.verticalCenter }
                 PillButton { label: "Clear all"
