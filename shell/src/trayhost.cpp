@@ -1,4 +1,5 @@
 #include "trayhost.h"
+#include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
@@ -26,7 +27,7 @@ TrayHost::TrayHost(QObject* parent) : QObject(parent) {
         for (auto it = m_byKey.begin(); it != m_byKey.end();) {
             if (it.key().section(QLatin1Char('\n'), 0, 0) == service) {
                 m_registered.removeAll(service + it.key().section(QLatin1Char('\n'), 1));
-                emit StatusNotifierItemUnregistered(service);
+                emit StatusNotifierItemUnregistered(service + it.key().section(QLatin1Char('\n'), 1));
                 it = m_byKey.erase(it); any = true;
             } else ++it;
         }
@@ -59,7 +60,18 @@ void TrayHost::RegisterStatusNotifierItem(const QString& serviceOrPath) {
                              {"title", QString()}, {"icon", QString()},
                              {"status", QStringLiteral("Active")}});
         m_registered << service + path;
-        emit StatusNotifierItemRegistered(service);
+        emit StatusNotifierItemRegistered(service + path);
+        // Live updates: the item's own change signals.
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        for (const char* sig : {"NewIcon", "NewTitle", "NewToolTip",
+                                "NewAttentionIcon"})
+            bus.connect(service, path,
+                        QStringLiteral("org.kde.StatusNotifierItem"),
+                        QLatin1String(sig), this, SLOT(onItemChanged()));
+        bus.connect(service, path,
+                    QStringLiteral("org.kde.StatusNotifierItem"),
+                    QStringLiteral("NewStatus"), this,
+                    SLOT(onItemStatusChanged(QString)));
         rebuild();
     }
     fetchItem(service, path);
@@ -76,8 +88,11 @@ void TrayHost::fetchItem(const QString& service, const QString& path) {
             [this, watcher, service, path] {
         watcher->deleteLater();
         if (watcher->isError()) return;
-        const QVariantMap props =
-            watcher->reply().arguments().value(0).toMap();
+        // Bare message: a{sv} arrives as QDBusArgument, and
+        // QVariant::toMap() on it is empty -- title/icon/status
+        // silently never fetched. Demarshal explicitly.
+        const QVariantMap props = qdbus_cast<QVariantMap>(
+            watcher->reply().arguments().value(0));
         const QString key = service + QLatin1Char('\n') + path;
         if (!m_byKey.contains(key)) return;
         QVariantMap item = m_byKey.value(key);
@@ -90,6 +105,11 @@ void TrayHost::fetchItem(const QString& service, const QString& path) {
         item[QStringLiteral("status")] =
             props.value(QStringLiteral("Status"),
                         QStringLiteral("Active")).toString();
+        // IconPixmap-only items (no IconName) still register and
+        // activate; the bar falls back to a generic glyph rather
+        // than dropping the item (pixmap rendering is QML-side).
+        item[QStringLiteral("hasIconPixmap")] =
+            props.contains(QStringLiteral("IconPixmap"));
         item[QStringLiteral("menuPath")] =
             props.value(QStringLiteral("Menu")).value<QDBusObjectPath>().path();
         m_byKey.insert(key, item);
@@ -123,4 +143,11 @@ void TrayHost::secondaryActivate(const QString& s, const QString& p,
 void TrayHost::scroll(const QString& s, const QString& p, int delta,
                       const QString& orientation) {
     callItem(s, p, QStringLiteral("Scroll"), {delta, orientation});
+}
+
+void TrayHost::onItemChanged() {
+    fetchItem(message().service(), message().path());
+}
+void TrayHost::onItemStatusChanged(const QString&) {
+    fetchItem(message().service(), message().path());
 }

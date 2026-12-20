@@ -76,9 +76,9 @@ Menu click ──ActionInvoked / dbusmenu Event──────┘
      the shell fetches `GetLayout`, renders the real menus, and
      dispatches `Event(id, "clicked", …)`.
    - `profile` — first-run auto profile for any other window class:
-     generic File/Edit/View/Window/Help with real shell actions and
-     honest disabled items ("In the app") where the shell cannot
-     inject commands. Profile written once to
+     app name + the real Window menu only -- no invented
+     File/Edit/View/Help rows for commands the shell cannot
+     inject. Profile written once to
      `~/.config/glassos/app-profiles/<appId>.json` (origin, runtime,
      decoration, shadow, glassKind, traffic lights, fullscreen
      disc, custom controls, windowActions). Pre-origin profiles are
@@ -101,8 +101,7 @@ Menu click ──ActionInvoked / dbusmenu Event──────┘
      Full Screen / Close Window) are REAL via one-shot KWin scripts
      (`shell/data/kwin/glass-window-action/*.js`, installed to
      `share/glassos/kwin/glass-window-action/`) loaded/run/unloaded
-     per click through `org.kde.kwin.Scripting`; Edit items stay
-     honestly disabled ("In the app").
+     per click through `org.kde.kwin.Scripting`.
 3. **Menu bar** (`shell/qml/MenuBar.qml`) — tri-colour discs, Vision OS
    system menu, **focused app name menu** (About <app>, <app>
    Settings…, Hide, Quit <app>), then the app's own menus, then the
@@ -183,8 +182,8 @@ published them.
   hidden rows exactly as published.
 - **Foreign apps exporting nothing** get the honest minimum:
   app name in the bar + the real Window menu (Minimise / Zoom /
-  Full Screen / Close Window via KWin, Close Shell Panels).
-  No fake File/Edit/View/Help, no disabled "In the app" rows.
+  Full Screen / Close Window via KWin).
+  No fake File/Edit/View/Help, no placeholder rows.
 - **Tray**: `TrayHost` owns `org.kde.StatusNotifierWatcher`
   (when free), renders items as menu-bar extras, dispatches
   Activate/SecondaryActivate/Scroll. Notifications ride the

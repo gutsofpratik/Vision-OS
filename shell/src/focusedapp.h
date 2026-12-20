@@ -178,6 +178,8 @@ public:
         const QString& service,
         std::function<void(int, const QString&)> cb);
     QString menuPathForWindow(uint windowId) const;
+private slots:
+    void onDbusLayoutUpdated(uint revision, int parent);
 signals:
     void changed();
     // Broadcast on the session bus; Glass apps filter by appId.
@@ -205,6 +207,7 @@ private:
     // Swap a registered dbusmenu into the bar iff its owner pid
     // is the compositor-reported focused window. True if shown.
     bool applyDbusMenuForFocused();
+    QVariantList withWindowMenu(const QVariantList& menus);
     void applyQaFixture(const QString& which);
     QVariantList genericMenus(const QString& appId, const QString& name,
                               const QString& origin,

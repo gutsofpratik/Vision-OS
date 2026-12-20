@@ -23,6 +23,16 @@ class TrayHost : public QObject, protected QDBusContext {
     Q_PROPERTY(QStringList registeredItems READ registeredItems NOTIFY changed)
     Q_PROPERTY(bool hostRegistered READ hostRegistered NOTIFY changed)
     Q_PROPERTY(int protocolVersion READ protocolVersion CONSTANT)
+    // The watcher D-Bus interface names these properties exactly;
+    // ExportAllProperties exports the Q_PROPERTY names verbatim, so
+    // camelCase-only names meant spec clients (and items checking
+    // IsStatusNotifierHostRegistered before registering) read
+    // nothing. Same values, spec names.
+    Q_PROPERTY(QStringList RegisteredStatusNotifierItems
+               READ registeredItems NOTIFY changed)
+    Q_PROPERTY(bool IsStatusNotifierHostRegistered
+               READ hostRegistered NOTIFY changed)
+    Q_PROPERTY(int ProtocolVersion READ protocolVersion CONSTANT)
 public:
     explicit TrayHost(QObject* parent = nullptr);
     QVariantList items() const { return m_items; }
@@ -43,6 +53,12 @@ signals:
     void StatusNotifierItemRegistered(const QString& service);
     void StatusNotifierItemUnregistered(const QString& service);
     void StatusNotifierHostRegistered();
+private slots:
+    // Item change signals (NewIcon/NewTitle/NewStatus/NewToolTip):
+    // refetch that item instead of rendering the first snapshot
+    // forever (a muted/playing icon never updated).
+    void onItemChanged();
+    void onItemStatusChanged(const QString& status);
 private:
     void fetchItem(const QString& service, const QString& path);
     void rebuild();

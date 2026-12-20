@@ -761,35 +761,31 @@ Window {
                      : "Log Out " + user + "…", action: "logout" } ]
         }
         if (name === "__app__") {
-            // mac app menu: About / Settings… / Hide / Quit, all
-            // for THIS app. Glass apps handle every one in
-            // GlassWindow (About dialog, settings dialog or the
-            // app's own, hide = minimise, quit = close); foreign
-            // apps keep About/Settings/Hide honestly disabled
-            // with the reason, but Quit is real (KWin script).
-            // Desktop fallback: Files owns the bar (Finder grammar)
-            // with no window focused -- About/Settings launch Files
-            // for real (focusedapp.cpp), Hide/Quit stay disabled
-            // with the reason, like Quit Finder on macOS.
-            var desktopFiles = FocusedApp.origin === "desktop"
+            // mac app menu, only what exists (Pratik Dec 20: jo
+            // hai wahi). Glass apps handle About/Settings/Hide/
+            // Quit in GlassWindow; desktop Files launches for
+            // real (focusedapp.cpp), Hide/Quit disabled like
+            // Quit Finder. A foreign app exports no About/
+            // Settings to us, so those rows do not exist for it
+            // -- Hide (real KWin minimise) and Quit (real KWin
+            // close) are the whole foreign app menu.
+            if (FocusedApp.isForeign) return [
+            { label: "Hide " + FocusedApp.appName, action: "app:hide" },
+            { label: "Quit " + FocusedApp.appName,
+              action: "app:close" } ]
             return [
-            { label: "About " + FocusedApp.appName, action: "app:about",
-              enabled: FocusedApp.isGlass || desktopFiles,
-              detail: "" },
+            { label: "About " + FocusedApp.appName,
+              action: "app:about" },
             { sep: true },
             { label: FocusedApp.appName + " Settings…",
-              action: "app-settings",
-              enabled: FocusedApp.isGlass || desktopFiles,
-              detail: "" },
+              action: "app-settings" },
             { sep: true },
             { label: "Hide " + FocusedApp.appName, action: "app:hide",
               enabled: FocusedApp.isGlass,
-              detail: "" },
+              detail: FocusedApp.isGlass ? "" : "No window" },
             { label: "Quit " + FocusedApp.appName, action: "app:close",
-              // Foreign close is real too (one-shot KWin script);
-              // only the desktop has no window to quit.
-              enabled: FocusedApp.isGlass || FocusedApp.isForeign,
-              detail: "" } ]
+              enabled: FocusedApp.isGlass,
+              detail: FocusedApp.isGlass ? "" : "No window" } ]
         }
         // App-published menu: id is "menu:<title>", so a menu
         // titled exactly like the app (or "Vision"/"Help") is
@@ -808,10 +804,6 @@ Window {
             { sep: true },
             { label: "Reload App List", action: "reload-apps" } ]
         if (name === "Edit") return [
-            { label: "Cut", enabled: false },
-            { label: "Copy", enabled: false },
-            { label: "Paste", enabled: false },
-            { sep: true },
             { label: "Search…", action: "search" } ]
         if (name === "View") return [
             { label: "Panels", submenu: [
@@ -828,14 +820,21 @@ Window {
             { sep: true },
             { label: "Light Appearance", action: "appearance",
               checked: Theme.light } ]
-        if (name === "Window") return [
-            { label: "Minimise", enabled: false,
-              detail: "" },
-            { label: "Zoom", enabled: false, detail: "" },
-            { label: "Full Screen", enabled: false,
-              detail: "" },
+        if (name === "Window") {
+            // Fallback only (FocusedApp always publishes a real
+            // Window menu): same real verbs, never placeholders.
+            var winReal = FocusedApp.isGlass || FocusedApp.isForeign
+            return [
+            { label: "Minimise", action: "app:minimise",
+              enabled: winReal, detail: winReal ? "" : "No window" },
+            { label: "Zoom", action: "app:zoom",
+              enabled: winReal, detail: winReal ? "" : "No window" },
+            { label: "Full Screen", action: "app:fullscreen",
+              enabled: winReal, detail: winReal ? "" : "No window" },
             { sep: true },
-            { label: "Close Shell Panels", action: "close-panels" } ]
+            { label: "Close Window", action: "app:close",
+              enabled: winReal, detail: winReal ? "" : "No window" } ]
+        }
         if (name === "Help") return [
             { label: "About Vision", action: "about" },
             { label: "Search Actions…", action: "search" } ]

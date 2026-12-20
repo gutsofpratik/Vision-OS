@@ -480,12 +480,10 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
                        QString()),
                   sep(),
                   item("Close Window", "app:close", windowReal,
-                       QString()),
-                  sep(), item("Close Shell Panels", "close-panels")};
+                       QString())};
     // No explanatory detail text in the shortcut column
     // (mac grammar; batch2 Go "Nowhere to go back to" class).
-    help = {item("About " + name, "app:about", glass || desktop,
-                 QString()),
+    help = {item("About " + name, "app:about", glass || desktop),
             item("Search Actions…", "search")};
     QVariantList menus;
     if (!file.isEmpty()) menus << menu("File", file);
@@ -976,6 +974,14 @@ void FocusedApp::applySetFocusedWindow(const QString& caption,
                                    fullScreen, minimized);
         if (m_source == QLatin1String("profile"))
             applyDbusMenuForFocused();
+        else if (stateChanged
+                 && m_source == QLatin1String("dbusmenu")) {
+            // Exported menus stay verbatim; only the appended
+            // Window menu carries fullscreen/minimized state.
+            m_windowFullScreen = fullScreen;
+            m_windowMinimized = minimized;
+            applyDbusMenuForFocused();
+        }
         if (m_title != caption || stateChanged
             || m_canBack || m_canUndo || m_canRedo
             || reclassified) {
@@ -1113,6 +1119,10 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
     }
     if (!validPublishedAction(actionId)) return false;
     const QString verb = actionId.mid(4);
+    // Hide is minimise for a foreign window (mac grammar, real
+    // KWin verb) -- not a placeholder the app must provide.
+    if (verb == QLatin1String("hide") && isForeign())
+        return runKwinWindowAction(QStringLiteral("minimise"));
     const bool windowVerb =
         verb == QLatin1String("minimise") || verb == QLatin1String("minimize")
         || verb == QLatin1String("zoom") || verb == QLatin1String("maximize")
@@ -1226,7 +1236,42 @@ void FocusedApp::registerAppMenu(uint windowId, const QString& service,
         && !m_registeredMenus.contains(key))
         return;
     m_registeredMenus.insert(key, reg);
+    // Menu changes under us (recent files, enabled states) arrive
+    // as LayoutUpdated; without this the first layout was forever.
+    QDBusConnection::sessionBus().connect(
+        service, path, QStringLiteral("com.canonical.dbusmenu"),
+        QStringLiteral("LayoutUpdated"), this,
+        SLOT(onDbusLayoutUpdated(uint,int)));
     fetchDbusMenu(key, service, path);
+}
+
+QVariantList FocusedApp::withWindowMenu(const QVariantList& menus) {
+    // Exported menus verbatim; the only addition is the real
+    // Window menu (KWin verbs) when the app exported none --
+    // otherwise a dbusmenu app lost Minimise/Zoom/Full Screen/
+    // Close from the bar entirely.
+    for (const QVariant& m : menus)
+        if (m.toMap().value(QStringLiteral("title")).toString()
+            == QLatin1String("Window"))
+            return menus;
+    QVariantList out = menus;
+    for (const QVariant& m : genericMenus(m_appId, m_appName, m_origin,
+                                          m_windowFullScreen,
+                                          m_windowMinimized))
+        if (m.toMap().value(QStringLiteral("title")).toString()
+            == QLatin1String("Window"))
+            out << m;
+    return out;
+}
+
+void FocusedApp::onDbusLayoutUpdated(uint /*revision*/,
+                                    int /*parent*/) {
+    const QString service = message().service();
+    const QString path = message().path();
+    for (auto it = m_registeredMenus.constBegin();
+         it != m_registeredMenus.constEnd(); ++it)
+        if (it->service == service && it->path == path)
+            fetchDbusMenu(it.key(), service, path);
 }
 
 bool FocusedApp::applyDbusMenuForFocused() {
@@ -1241,7 +1286,7 @@ bool FocusedApp::applyDbusMenuForFocused() {
         m_dbusMenus = reg.menus;
         m_dbusIds = reg.ids;
         m_source = QStringLiteral("dbusmenu");
-        m_menus = reg.menus;
+        m_menus = withWindowMenu(reg.menus);
         return true;
     }
     return false;

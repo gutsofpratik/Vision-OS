@@ -1,0 +1,30 @@
+#!/bin/sh
+# Build + run the live-bus compat test on a private session bus.
+# Needs Qt6 Core/Gui/Qml/DBus dev files, moc, dbus-run-session.
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+shell=$(dirname -- "$here")
+root=$(dirname -- "$shell")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
+for h in focusedapp trayhost; do
+    "$moc" -I"$shell/src" -I"$root/common" "$shell/src/$h.h" \
+        -o "$work/moc_$h.cpp"
+done
+"$moc" -I"$shell/src" -I"$root/common" \
+    "$here/compat-dbus-test.cpp" -o "$work/compat-dbus-test.moc"
+# shellcheck disable=SC2046
+g++ -std=c++20 -fPIC -Wall -Wextra \
+    -I"$shell/src" -I"$root/common" -I"$work" \
+    "$here/compat-dbus-test.cpp" \
+    "$shell/src/focusedapp.cpp" \
+    "$shell/src/trayhost.cpp" \
+    "$work"/moc_*.cpp \
+    $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml Qt6DBus) \
+    -o "$work/compat-dbus-test"
+mkdir -p "$work/home"
+HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" \
+XDG_DATA_HOME="$work/home/.local/share" \
+QT_QPA_PLATFORM=offscreen \
+    dbus-run-session -- "$work/compat-dbus-test"

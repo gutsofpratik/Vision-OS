@@ -233,7 +233,7 @@ if [ "$qa_focused" = desktop ]; then
             { label: "Zoom", action: "app:zoom", enabled: false, detail: "" },
             { label: "Full Screen", action: "app:fullscreen", enabled: false, detail: "" },
             { sep: true },
-            { label: "Close Shell Panels", action: "close-panels", enabled: true, detail: "" } ] },
+            { label: "Close Window", action: "app:close", enabled: false, detail: "No window" } ] },
         { title: "Help", items: [
             { label: "About Files", action: "app:about", enabled: true, detail: "" },
             { label: "Search Actions…", action: "search", enabled: true, detail: "" } ] } ]'
@@ -257,9 +257,7 @@ else
             { label: "Zoom", action: "app:zoom", enabled: true, detail: "" },
             { label: "Full Screen", action: "app:fullscreen", enabled: true, detail: "" },
             { sep: true },
-            { label: "Close Window", action: "app:close", enabled: true, detail: "" },
-            { sep: true },
-            { label: "Close Shell Panels", action: "close-panels", enabled: true, detail: "" } ] } ]'
+            { label: "Close Window", action: "app:close", enabled: true, detail: "" } ] } ]'
 fi
 cat > "$work/GlassShell/FocusedApp.qml" <<EOF
 pragma Singleton
