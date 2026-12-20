@@ -34,7 +34,13 @@
 #endif
 #include <QDateTime>
 AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
-    reload();
+    // No synchronous scan here (Dec 20 23:20 lane A): the
+    // .desktop parse + icon-index walk used to run inside
+    // engine.load() on the GUI thread -- seconds on a cold
+    // VMware disk, heartbeat frozen, supervisor kill/restart
+    // loop. The scan now runs on a worker thread (startScan)
+    // and lands via countChanged; Dock/Search populate then.
+    // Desktop/menubar/plate paint first, heartbeat ticks.
     // Watch Trash so the Dock empty/full state tracks trashing done in
     // Files (or anywhere else) without waiting for the Dock's poll.
     // The dirs may not exist before the first trashing; refreshTrash()
@@ -48,6 +54,7 @@ AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
     connect(m_recentSyncTimer, &QTimer::timeout, this,
             [this]{ m_settings->sync(); });
     refreshTrash();
+    startScan(true);
 }
 QHash<int,QByteArray> AppsModel::roleNames() const {
     return {{NameRole,"name"},{ExecRole,"exec"},{IconRole,"icon"},{CommentRole,"comment"},
@@ -67,9 +74,11 @@ static QString listValue(const QVariant& v){
                                                      : v.toString();
     return joined.replace(QLatin1Char(';'),QLatin1Char(' '));
 }
-void AppsModel::buildIconIndex(){
-    m_iconIndexBuilt = true;
-    m_iconIndex.clear();
+// Worker-thread only (startScan): walks every icon theme
+// root. Never call on the GUI thread -- that walk inside
+// engine.load() was a startup crash-loop contributor.
+static QHash<QString,QString> buildIconIndex(){
+    QHash<QString,QString> index;
     const QString home=QDir::homePath();
     const QString xdgHome=qEnvironmentVariable("XDG_DATA_HOME",
         home+QStringLiteral("/.local/share"));
@@ -120,34 +129,49 @@ void AppsModel::buildIconIndex(){
                 for(const QString& f:files){
                     if(!f.endsWith(ext)) continue;
                     const QString key=f.left(f.size()-ext.size());
-                    if(!m_iconIndex.contains(key))
-                        m_iconIndex.insert(key,dir.filePath(f));
+                    if(!index.contains(key))
+                        index.insert(key,dir.filePath(f));
                 }
             }
         }
     }
+    return index;
+}
+// Resolve one icon name against a built index (+ pixmaps
+// fallback). Pure lookup: safe on any thread.
+static QString resolveWithIndex(
+        const QHash<QString,QString>& index,
+        const QString& icon){
+    if(icon.isEmpty()) return {};
+    if(icon.startsWith(QLatin1Char('/')))
+        return QFile::exists(icon) ? icon : QString();
+    QString base=icon;
+    for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png"),QStringLiteral(".xpm")})
+        if(base.endsWith(ext)) base.chop(ext.size());
+    QString found=index.value(base);
+    if(found.isEmpty()){
+        for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png"),QStringLiteral(".xpm")}){
+            const QString candidate=QStringLiteral("/usr/share/pixmaps/")+base+ext;
+            if(QFile::exists(candidate)){ found=candidate; break; }
+        }
+    }
+    return found;
 }
 QString AppsModel::resolveIcon(const QString& icon){
     if(icon.isEmpty()) return {};
     if(m_iconCache.contains(icon)) return m_iconCache.value(icon);
-    QString found;
-    if(icon.startsWith(QLatin1Char('/'))){
-        if(QFile::exists(icon)) found=icon;
-    } else {
-        QString base=icon;
-        for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png"),QStringLiteral(".xpm")})
-            if(base.endsWith(ext)) base.chop(ext.size());
-        if(!m_iconIndexBuilt) buildIconIndex();
-        found=m_iconIndex.value(base);
-        if(found.isEmpty()){
-            for(const QString& ext:{QStringLiteral(".svg"),QStringLiteral(".png"),QStringLiteral(".xpm")}){
-                const QString candidate=QStringLiteral("/usr/share/pixmaps/")+base+ext;
-                if(QFile::exists(candidate)){ found=candidate; break; }
-            }
-        }
+    if(m_iconIndexBuilt){
+        const QString found=resolveWithIndex(m_iconIndex,icon);
+        m_iconCache.insert(icon,found);
+        return found;
     }
-    m_iconCache.insert(icon,found);
-    return found;
+    // Index still building on the worker thread: answer with
+    // the cheap absolute-path/pixmaps checks only and do NOT
+    // cache -- a cached "" would stick after the index lands.
+    // Callers degrade to their fallback art for a few seconds
+    // instead of freezing the GUI thread on the theme walk.
+    // countChanged on scan completion re-evaluates bindings.
+    return resolveWithIndex({},icon);
 }
 static QStringList applicationDirs(){
     QStringList dirs=QStandardPaths::standardLocations(
@@ -185,22 +209,90 @@ static QString appsFingerprint(){
         + QString::number(h, 16);
 }
 bool AppsModel::reloadIfChanged(){
+    // Fingerprint is a stat walk of the applications dirs
+    // only (no parse, no icon tree): cheap enough to answer
+    // synchronously; the rescan it may trigger is async.
+    if (m_scanInFlight && m_appsFingerprint.isEmpty())
+        return false; // initial scan already on its way
     if (!m_appsFingerprint.isEmpty()
         && appsFingerprint() == m_appsFingerprint)
         return false;
-    reload();
+    startScan(true);
     return true;
 }
 void AppsModel::reload(){
-    beginResetModel(); m_apps.clear(); m_iconCache.clear(); m_byExec.clear();
-    m_iconIndex.clear(); m_iconIndexBuilt = false;
-    m_dockDirty = true; m_dockPicksKey.clear();
-    m_dockRunning.clear(); m_dockCache.clear();
-    m_entriesCache.clear(); m_entriesSort.clear();
-    m_entriesStampSize = -1; m_entriesStampMs = -1;
-    m_fileIndex.clear(); m_fileIndexRoots.clear(); m_fileIndexBuiltMs = 0;
-    m_fileSearchQuery.clear(); m_fileSearchMatches.clear();
-    m_fileSearchRoots.clear(); m_fileSearchIndexMs = -1;
+    startScan(true);
+}
+// Async scan (Dec 20 23:20 lane A): .desktop parse + icon
+// index on a worker thread, applied on the GUI thread via
+// queued invoke. One scan at a time; a reload requested
+// mid-scan queues exactly one follow-up. The worker touches
+// only its own ScanResult -- never this -- so shell teardown
+// cannot race it (queued apply to a dead receiver is dropped
+// by Qt).
+void AppsModel::startScan(bool force){
+    if (m_scanInFlight) {
+        m_scanPending = true;
+        m_scanPendingForce = m_scanPendingForce || force;
+        return;
+    }
+    m_scanInFlight = true;
+    emit loadingChanged();
+    const QString knownFingerprint = m_appsFingerprint;
+    std::thread([this, force, knownFingerprint] {
+        auto result = scanApps(force, knownFingerprint);
+        QMetaObject::invokeMethod(this,
+            [this, result] { applyScan(result); },
+            Qt::QueuedConnection);
+    }).detach();
+}
+void AppsModel::applyScan(
+        const std::shared_ptr<ScanResult>& result){
+    m_scanInFlight = false;
+    if (!result->unchanged) {
+        beginResetModel();
+        m_apps = result->apps;
+        m_iconIndex = result->iconIndex;
+        m_iconCache = result->iconCache;
+        m_iconIndexBuilt = true;
+        m_pinnedIndices = result->pinnedIndices;
+        m_appsFingerprint = result->fingerprint;
+        m_byExec.clear();
+        for (int i = 0; i < m_apps.size(); ++i)
+            if (!m_byExec.contains(m_apps[i].exec))
+                m_byExec.insert(m_apps[i].exec, i);
+        m_dockDirty = true; m_dockPicksKey.clear();
+        m_dockRunning.clear(); m_dockCache.clear();
+        m_entriesCache.clear(); m_entriesSort.clear();
+        m_entriesStampSize = -1; m_entriesStampMs = -1;
+        m_fileIndex.clear(); m_fileIndexRoots.clear();
+        m_fileIndexBuiltMs = 0;
+        m_fileSearchQuery.clear(); m_fileSearchMatches.clear();
+        m_fileSearchRoots.clear(); m_fileSearchIndexMs = -1;
+        endResetModel();
+        emit countChanged();
+    }
+    emit loadingChanged();
+    if (m_scanPending) {
+        const bool force = m_scanPendingForce;
+        m_scanPending = false;
+        m_scanPendingForce = false;
+        startScan(force);
+    }
+}
+// Worker-thread scan: icon index first (every entry resolves
+// against it), then the .desktop parse. Static: no member
+// access, result handed back by shared_ptr.
+std::shared_ptr<AppsModel::ScanResult> AppsModel::scanApps(
+        bool force, const QString& knownFingerprint){
+    auto result = std::make_shared<ScanResult>();
+    result->fingerprint = appsFingerprint();
+    if (!force && !knownFingerprint.isEmpty()
+            && result->fingerprint == knownFingerprint) {
+        result->unchanged = true;
+        return result;
+    }
+    result->iconIndex = buildIconIndex();
     QSet<QString> seen;
     const QStringList dirs=applicationDirs();
     for(const QString& d: dirs){
@@ -249,7 +341,11 @@ void AppsModel::reload(){
             }
             AppEntry a; a.name=s.value(QStringLiteral("Name")).toString();
             a.exec=s.value(QStringLiteral("Exec")).toString();
-            a.icon=resolveIcon(s.value(QStringLiteral("Icon")).toString());
+            const QString iconName=s.value(QStringLiteral("Icon")).toString();
+            if(!result->iconCache.contains(iconName))
+                result->iconCache.insert(iconName,
+                    resolveWithIndex(result->iconIndex,iconName));
+            a.icon=result->iconCache.value(iconName);
             a.comment=s.value(QStringLiteral("Comment")).toString();
             a.keywords=(listValue(s.value(QStringLiteral("Keywords")))+QLatin1Char(' ')
                         +s.value(QStringLiteral("GenericName")).toString()).trimmed();
@@ -260,29 +356,26 @@ void AppsModel::reload(){
             a.desktopPath=QDir(d).filePath(f);
             a.addedMs=QFileInfo(a.desktopPath).lastModified()
                           .toMSecsSinceEpoch();
-            if(!a.name.isEmpty()&&!a.exec.isEmpty()) m_apps.push_back(a);
+            if(!a.name.isEmpty()&&!a.exec.isEmpty()) result->apps.push_back(a);
         }
     }
-    std::sort(m_apps.begin(),m_apps.end(),[](const AppEntry&x,const AppEntry&y){return x.name.localeAwareCompare(y.name)<0;});
-    for (int i = 0; i < m_apps.size(); ++i)
-        if (!m_byExec.contains(m_apps[i].exec)) m_byExec.insert(m_apps[i].exec, i);
+    std::sort(result->apps.begin(),result->apps.end(),[](const AppEntry&x,const AppEntry&y){return x.name.localeAwareCompare(y.name)<0;});
     // Pinned Dock order, resolved once per scan instead of
     // scanning every app for every pinned bin on each rebuild.
-    m_pinnedIndices.clear();
+    
     static const QStringList pinned = {
         QStringLiteral("glass-files"),QStringLiteral("glass-settings"),
         QStringLiteral("glass-terminal"),QStringLiteral("glass-text"),
         QStringLiteral("glass-calculator"),QStringLiteral("glass-photos"),
         QStringLiteral("glass-store"),QStringLiteral("glass-monitor")};
     for (const QString& bin : pinned)
-        for (int i = 0; i < m_apps.size(); ++i)
-            if (m_apps[i].bin == bin) {
-                m_pinnedIndices.push_back(i);
+        for (int i = 0; i < result->apps.size(); ++i)
+            if (result->apps[i].bin == bin) {
+                result->pinnedIndices.push_back(i);
                 break;
             }
-    m_appsFingerprint = appsFingerprint();
-    endResetModel();
-    emit countChanged();
+    result->fingerprint = appsFingerprint();
+    return result;
 }
 QVariantList AppsModel::entries() const {
     // Settings > Apps > Sort by (shared customize/*, picked up

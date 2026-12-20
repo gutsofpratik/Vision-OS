@@ -8,12 +8,71 @@ Item {
     StageStrip { id: stageStripSurface }
     MenuBar { id: menuBar }
     Dock { id: dock }
-    SearchOverlay {}
-    Launcher {}
-    ControlCentre {}
-    NotificationCentre {}
-    WidgetsPanel {}
-    AccessibilityPanel {}
+    // Lazy overlay panels (Dec 20 23:20 lane A, startup
+    // crash-loop): Search/Launcher/ControlCentre/
+    // Notifications/Widgets/Accessibility are ~6,000 lines
+    // of QML that engine.load() used to instantiate (plus
+    // their backdrop canvases) before the first frame or
+    // heartbeat tick -- on a cold slow VM that alone could
+    // outlast the supervisor deadline, restart, and repeat
+    // forever. Each panel now loads on first open
+    // (asynchronous incubation spreads creation across
+    // frames, heartbeat keeps ticking), stays loaded after
+    // (item !== null latch, panel state preserved), and is
+    // layer-configured on creation via SurfaceHost -- the
+    // same pattern as the per-output lock surfaces below.
+    // BannerToasts stays eager: banners must show on arrival.
+    // An idle timer prewarms panels one by one well after
+    // the desktop settles, so first open is still primed.
+    Loader { id: searchLoader; asynchronous: true
+        property bool prewarm: false
+        active: ShellState.searchOpen || prewarm || item !== null
+        source: "SearchOverlay.qml"
+        onLoaded: SurfaceHost.configure(item) }
+    Loader { id: launcherLoader; asynchronous: true
+        property bool prewarm: false
+        active: ShellState.launcherOpen || prewarm || item !== null
+        source: "Launcher.qml"
+        onLoaded: SurfaceHost.configure(item) }
+    Loader { id: controlCentreLoader; asynchronous: true
+        property bool prewarm: false
+        active: ShellState.controlCentreOpen || prewarm
+            || item !== null
+        source: "ControlCentre.qml"
+        onLoaded: SurfaceHost.configure(item) }
+    Loader { id: notificationsLoader; asynchronous: true
+        property bool prewarm: false
+        active: ShellState.notificationsOpen || prewarm
+            || item !== null
+        source: "NotificationCentre.qml"
+        onLoaded: SurfaceHost.configure(item) }
+    Loader { id: widgetsLoader; asynchronous: true
+        property bool prewarm: false
+        active: ShellState.widgetsOpen || prewarm || item !== null
+        source: "WidgetsPanel.qml"
+        onLoaded: SurfaceHost.configure(item) }
+    Loader { id: accessibilityLoader; asynchronous: true
+        property bool prewarm: false
+        active: ShellState.accessibilityOpen || prewarm
+            || item !== null
+        source: "AccessibilityPanel.qml"
+        onLoaded: SurfaceHost.configure(item) }
+    // Idle prewarm: one panel every 6 s starting 20 s after
+    // load, never while locked (lock surfaces own the
+    // machine then; the tick retries after unlock). Async
+    // incubation means this never freezes the GUI thread.
+    Timer { interval: 20000; repeat: true; running: true
+        property int step: 0
+        onTriggered: {
+            if (ShellState.locked) return
+            var loaders = [searchLoader, controlCentreLoader,
+                launcherLoader, notificationsLoader,
+                widgetsLoader, accessibilityLoader]
+            if (step >= loaders.length) { stop(); return }
+            interval = 6000
+            loaders[step++].prewarm = true
+            if (step >= loaders.length) stop()
+        } }
     BannerToasts {}
     // One lock surface per output: a single LockScreen only
     // covered the primary monitor, leaving every other output's

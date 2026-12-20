@@ -253,6 +253,12 @@ Window {
                                                  at + dir * cols * rows))
         grid.positionViewAtIndex(grid.currentIndex, GridView.Contain)
     }
+    // Async Apps scan (Dec 20 lane A): refresh entries when
+    // the scan lands while the Launcher is open.
+    Connections { target: Apps
+                  function onCountChanged() {
+                      win.appEntries = win.qaEntries()
+                          || Apps.entries() } }
     function prepare() {
         win.primed = true
         win.category = ""

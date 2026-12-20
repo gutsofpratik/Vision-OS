@@ -294,9 +294,24 @@ Item {
         // unchanged key: the painted canvas is already correct.
         if (root.painted) { root.refreshPlate()
             if (root.paintKey() === root.lastPaintKey) return }
-        // First paint immediate: debouncing it landed the blur
-        // ~120ms after the 110ms entrance ended (visible pop-in).
-        if (!root.painted) root.repaint(); else debounce.restart() }
+        // First paint: immediate once startup is over
+        // (debouncing it landed the blur ~120ms after the
+        // 110ms entrance ended, visible pop-in); during the
+        // startup window it takes a staggered slot so a dozen
+        // Canvas blur paints never block the GUI thread (and
+        // the watchdog heartbeat) in the same first frames.
+        if (!root.painted) {
+            if (root.firstPaintQueued) return
+            var delay = Theme.nextBackdropDelay()
+            if (delay <= 0) root.repaint()
+            else { root.firstPaintQueued = true
+                   firstPaintTimer.interval = delay
+                   firstPaintTimer.restart() }
+        } else debounce.restart() }
+    property bool firstPaintQueued: false
+    Timer { id: firstPaintTimer
+            onTriggered: { root.firstPaintQueued = false
+                           root.repaint() } }
     function repaint() {
         if (!root.winVisible) return
         if (!root.ready || !blurCanvas.isImageLoaded(root.effSource))

@@ -36,6 +36,16 @@ static void spin(int ms = 300) {
         QThread::msleep(10);
     }
 }
+// Apps scan is async (worker thread, Dec 20 lane A): wait
+// for it to land instead of assuming reload() is done on
+// return. Bounded so a wedged scan fails, never hangs.
+static void waitApps(AppsModel& apps) {
+    for (int i = 0; i < 1000 && apps.loading(); ++i) {
+        QCoreApplication::processEvents();
+        QThread::msleep(10);
+    }
+    QCoreApplication::processEvents();
+}
 static void writeFile(const QString& path, const QByteArray& data) {
     QDir().mkpath(QFileInfo(path).absolutePath());
     QFile f(path);
@@ -183,6 +193,7 @@ int main(int argc, char** argv) {
     };
     sharedSet("customize/apps-sort-by", "Recently added");
     AppsModel apps;
+    waitApps(apps);
     auto entries = apps.entries();
     // System apps are scanned too; assert relative order only.
     expect(indexOf(entries, "Zeta") >= 0
@@ -280,7 +291,7 @@ int main(int argc, char** argv) {
         writeFile(data + "/applications/quittest.desktop",
             "[Desktop Entry]\nType=Application\nName=QuitTest\nExec="
             + bin.toUtf8() + "\n");
-        apps.reload();
+        apps.reload(); waitApps(apps);
         QProcess sleeper;
         sleeper.start(bin, {"30"});
         expect(sleeper.waitForStarted(3000), "quit fixture running");
@@ -309,7 +320,7 @@ int main(int argc, char** argv) {
         writeFile(data + "/applications/shtest.desktop",
             "[Desktop Entry]\nType=Application\nName=ShTest\n"
             "Exec=/bin/sh\n");
-        apps.reload();
+        apps.reload(); waitApps(apps);
         QProcess shellProc;
         shellProc.start("/bin/sh", {"-c", "sleep 30; :"});
         expect(shellProc.waitForStarted(3000), "sh fixture running");
@@ -344,7 +355,7 @@ int main(int argc, char** argv) {
             writeFile(data + "/applications/pybare.desktop",
                 "[Desktop Entry]\nType=Application\n"
                 "Name=PyBareTest\nExec=" + py.toUtf8() + "\n");
-            apps.reload();
+            apps.reload(); waitApps(apps);
             QProcess pyTarget, pyOther;
             pyTarget.start(py, {script, "8080"});
             pyOther.start(py, {script2, "8080"});
@@ -373,7 +384,7 @@ int main(int argc, char** argv) {
                 "[Desktop Entry]\nType=Application\n"
                 "Name=PyWeakTest\nExec=" + weakExec.toUtf8()
                 + "\n");
-            apps.reload();
+            apps.reload(); waitApps(apps);
             QProcess pyWeak;
             pyWeak.setWorkingDirectory(QDir::homePath());
             pyWeak.start(py, {"glass-quit-sleeper.py"});
@@ -411,7 +422,7 @@ int main(int argc, char** argv) {
             + "/applications/goneshow.desktop";
         writeFile(gone, "[Desktop Entry]\nType=Application\n"
             "Name=GoneShowTest\nExec=/bin/true --gone-show\n");
-        apps.reload();
+        apps.reload(); waitApps(apps);
         QFile::remove(gone);
         expect(!apps.showInFiles("/bin/true --gone-show"),
                "show in files refuses deleted desktop entry");
@@ -425,7 +436,7 @@ int main(int argc, char** argv) {
         "[Desktop Entry]\nType=Application\nName=MissingBinApp\n"
         "Exec=glass-no-such-binary-xyz\n"
         "TryExec=glass-no-such-binary-xyz\n");
-    apps.reload();
+    apps.reload(); waitApps(apps);
     entries = apps.entries();
     expect(indexOf(entries, "OnlyGnomeApp") < 0,
            "OnlyShowIn=GNOME entry not listed");
@@ -1567,6 +1578,7 @@ int main(int argc, char** argv) {
     // rescan; a newly installed app lands on next open.
     {
         AppsModel apps;
+        waitApps(apps);
         expect(!apps.reloadIfChanged(),
                "reloadIfChanged skips unchanged app set");
         const QString dir = QStandardPaths::writableLocation(
@@ -1578,6 +1590,7 @@ int main(int argc, char** argv) {
             "Icon=glass-test-app\n");
         expect(apps.reloadIfChanged(),
                "reloadIfChanged rescans after install");
+        waitApps(apps);
         bool found = false;
         for (const QVariant& e : apps.entries())
             if (e.toMap().value(QStringLiteral("name")).toString()

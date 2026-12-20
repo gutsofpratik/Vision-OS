@@ -184,6 +184,14 @@ Window {
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
                       win.refreshPrefs() } }
+    // Async Apps scan (Dec 20 lane A): entries land via
+    // countChanged, possibly while Search is already open
+    // (first open during startup scan, reload-apps action).
+    Connections { target: Apps
+                  function onCountChanged() {
+                      win.appEntries = win.qaEntries()
+                          || Apps.entries()
+                      if (win.open) win.rebuild() } }
     readonly property var settingsPanes: [
         { pane: "Sound", keys: "awaz awaaz awaaj volume speaker audio sound mute" },
         { pane: "Wi-Fi", keys: "wifi wi-fi internet net network" },

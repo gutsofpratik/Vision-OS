@@ -490,6 +490,19 @@ QtObject {
     readonly property int sliderApplyMs: 50
     readonly property int autoHideGraceMs: 450
     readonly property int backdropDebounceMs: 40
+    // Startup backdrop stagger (Dec 20 23:20 lane A): every
+    // visible surface's first Canvas blur paint used to fire
+    // in the same first frames, blocking the GUI thread
+    // (heartbeat frozen) on llvmpipe. First paints inside
+    // the startup window take a 50 ms slot each (cap 1 s);
+    // after it, panel opens paint immediately as before.
+    property int _backdropSlot: 0
+    readonly property double _backdropStaggerUntil:
+        Date.now() + 15000
+    function nextBackdropDelay() {
+        if (Date.now() > _backdropStaggerUntil) return 0
+        return Math.min(_backdropSlot++ * 50, 1000)
+    }
     // Menu tracking: submenu hover-intent (diagonal travel to a
     // submenu must not close it crossing the row below).
     readonly property int submenuOpenMs: 0

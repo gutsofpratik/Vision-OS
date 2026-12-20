@@ -24,7 +24,7 @@ endif()
 find_package(GlassUI QUIET)
 qt_add_executable(glass-shell src/main.cpp src/appsmodel.cpp src/systemcontroller.cpp
     src/notificationserver.cpp src/focusedapp.cpp src/mpris.cpp src/trayhost.cpp
-    src/locksurfaces.cpp)
+    src/locksurfaces.cpp src/surfacehost.cpp)
 # Fail-closed lock cover (lockguard.cpp): separate process that
 # blacks out every output while the session is locked but the
 # shell is dead/restarting, so a shell crash never exposes the
@@ -40,7 +40,7 @@ qt_add_qml_module(glass-shell
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassShell
     SOURCES src/appsmodel.h src/systemcontroller.h
         src/notificationserver.h src/shellprefs.h src/focusedapp.h src/mpris.h src/trayhost.h
-        src/locksurfaces.h
+        src/locksurfaces.h src/surfacehost.h
     QML_FILES
         qml/Main.qml qml/Theme.qml qml/ShellState.qml qml/GlassPanel.qml qml/GlassEdge.qml qml/GlassBackdrop.qml
         qml/Wallpaper.qml qml/StageStrip.qml qml/MenuBar.qml qml/Dock.qml qml/SearchOverlay.qml qml/TextFieldLike.qml

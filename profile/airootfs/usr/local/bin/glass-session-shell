@@ -42,12 +42,15 @@ systemctl --user start --no-block glass-session.target 2>/dev/null || true
 #      restarted it, and killed it at 20 s again, forever:
 #      the watchdog itself was the crash loop and the desktop
 #      never appeared. Only a shell that DID tick and then
-#      went stale is hang-killed promptly. The shell marks
-#      "starting" with heartbeat epoch 0 until the timer's
-#      first tick, so the initial write is never mistaken
-#      for a tick. A single empty/torn heartbeat read also
-#      used to kill instantly (pid mismatch); staleness must
-#      now persist across 3 polls.
+#      went stale is hang-killed promptly. Lane A (Dec 20
+#      23:20) also made startup itself non-blocking: overlay
+#      panels load lazily on first open, the Apps scan/icon
+#      index runs on a worker thread, backdrop first paints
+#      stagger, and a bounded (180 s) ticker thread re-writes
+#      the current heartbeat phase during load (mono-ms
+#      advances, epoch/phase never faked) until the GUI timer
+#      ticks 3 times -- so a cold slow load neither blocks
+#      the desktop nor freezes the record.
 #   4. MONOTONIC, NEVER WALL (lane C hardening): every age/
 #      staleness/stable decision uses the supervisor's own
 #      monotonic clock (/proc/uptime) and the monotonic time

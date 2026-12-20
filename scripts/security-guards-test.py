@@ -654,5 +654,26 @@ check("D14 probe handlers identity-guarded (no nulled deref)",
       and "m_btProbe->readAllStandardOutput" not in sysctl
       and "m_volProbe->readAllStandardOutput" not in sysctl)
 
+# --- D15 lane A: non-blocking shell startup -----------------
+# Slow VMware startup must never read as a hang: bounded
+# ticker during load, lazy panels, async Apps scan/icon index.
+shell_main = read("shell/src/main.cpp")
+check("D15 startup heartbeat ticker bounded + GUI handover",
+      "startupTicker" in shell_main
+      and "i < 360" in shell_main
+      and "guiTicks >= 3" in shell_main)
+shell_main_qml = read("shell/qml/Main.qml")
+check("D15 overlay panels lazy-load on first open",
+      shell_main_qml.count("asynchronous: true") >= 6
+      and "SearchOverlay {}" not in shell_main_qml
+      and "ControlCentre {}" not in shell_main_qml
+      and "SurfaceHost.configure(item)" in shell_main_qml)
+check("D15 Apps scan/icon index off GUI thread",
+      "scanApps" in apps
+      and "buildIconIndex()" in apps
+      and "if(!m_iconIndexBuilt) buildIconIndex" not in apps
+      and "AppsModel::buildIconIndex" not in apps)
+
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

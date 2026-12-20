@@ -8,6 +8,7 @@
 #include <QVariantList>
 #include <QTimer>
 #include <QSettings>
+#include <memory>
 // Integer file stamp (size/mtime/birth), compared field-wise
 // instead of building a stamp QString per dock() call.
 struct DockFileStamp { qint64 size=-1, mtime=-1, birth=-1;
@@ -24,6 +25,10 @@ class AppsModel : public QAbstractListModel {
     QML_NAMED_ELEMENT(Apps)
     QML_SINGLETON
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    // True while the async .desktop/icon scan runs on its
+    // worker thread (startup + reload). Dock/Search populate
+    // on countChanged when it lands; nothing blocks on it.
+    Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
     Q_PROPERTY(QVariantList dock READ dock NOTIFY countChanged)
     // Freedesktop Trash (~/.local/share/Trash): real on-disk state so the
     // Dock can show empty/full and offer Empty Trash. trashCount counts
@@ -35,6 +40,7 @@ public:
     enum Roles { NameRole=Qt::UserRole+1, ExecRole, IconRole, CommentRole, TerminalRole,
                  KeywordsRole, CategoriesRole };
     explicit AppsModel(QObject* parent=nullptr);
+    bool loading() const { return m_scanInFlight; }
     int trashCount() const { return m_trashCount; }
     bool trashEmpty() const { return m_trashCount <= 0; }
     QString trashPath() const;
@@ -42,11 +48,12 @@ public:
     QVariant data(const QModelIndex& i, int role) const override;
     QHash<int,QByteArray> roleNames() const override;
     Q_INVOKABLE void reload();
-    // Launcher-open path: full reload() re-parses every .desktop
-    // file and re-resolves every icon. This stats the same files
-    // (name+size+mtime fingerprint) and only rescans when one was
-    // installed/removed/edited since the last scan. Explicit
-    // "reload-apps" actions still call reload() directly.
+    // Launcher-open path: stats the .desktop files
+    // (name+size+mtime fingerprint) and only rescans when one
+    // was installed/removed/edited since the last scan. The
+    // rescan itself is async (worker thread); results land
+    // via countChanged. Explicit "reload-apps" actions call
+    // reload() directly, also async.
     Q_INVOKABLE bool reloadIfChanged();
     // Freedesktop icon name (or absolute path) -> loadable file,
     // "" when unresolved. Notification app_icon is a NAME, not a
@@ -112,6 +119,7 @@ public:
     Q_INVOKABLE bool moveToTrash(const QString& path) const;
 signals:
     void countChanged();
+    void loadingChanged();
     void trashChanged();
 private:
     QString resolveIcon(const QString& icon);
@@ -192,5 +200,22 @@ private:
     // on first named lookup, dropped on reload() with the cache.
     QHash<QString,QString> m_iconIndex;
     bool m_iconIndexBuilt = false;
-    void buildIconIndex();
+    // Async scan state (Dec 20 23:20 lane A): scanApps runs
+    // on a worker thread; applyScan lands it on the GUI
+    // thread. One in flight, one queued follow-up max.
+    struct ScanResult {
+        QVector<AppEntry> apps;
+        QHash<QString,QString> iconIndex;
+        QHash<QString,QString> iconCache;
+        QVector<int> pinnedIndices;
+        QString fingerprint;
+        bool unchanged = false;
+    };
+    bool m_scanInFlight = false;
+    bool m_scanPending = false;
+    bool m_scanPendingForce = false;
+    void startScan(bool force);
+    void applyScan(const std::shared_ptr<ScanResult>& result);
+    static std::shared_ptr<ScanResult> scanApps(
+        bool force, const QString& knownFingerprint);
 };
