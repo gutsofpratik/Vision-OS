@@ -258,6 +258,21 @@ Item {
     // (>1s, e.g. software-backend Canvas never paints).
     property bool paintInFlight: false
     property double paintStartedMs: 0
+    // Layer size at the last completed blur paint. A resize
+    // clears every Canvas bitmap, and mainCanvas auto-paints
+    // on resize BEFORE the debounced blur repaint lands:
+    // compositing then drew the cleared blur/sharp layers
+    // (QImage::scaled null-image warnings, blank backdrop)
+    // and marked painted/key, so a <=1px resize whose rounded
+    // key was unchanged key-skipped the fixing repaint and
+    // stayed blank. Main composite is gated on this size.
+    property real layerPaintedW: -1
+    property real layerPaintedH: -1
+    property real sharpPaintedW: -1
+    property real sharpPaintedH: -1
+    function markLayerPainted() {
+        root.layerPaintedW = blurCanvas.width
+        root.layerPaintedH = blurCanvas.height }
     property real lastPaintW: -1
     property real lastPaintH: -1
     function paintKey() {
@@ -415,8 +430,8 @@ Item {
                                       sr[2] = iw - sr[0] }
             if (sr[1] + sr[3] > ih) { dh *= (ih - sr[1]) / sr[3]
                                       sr[3] = ih - sr[1] }
-            if (sr[2] <= 0 || sr[3] <= 0 || dw <= 0 || dh <= 0)
-                return
+            if (sr[2] <= 0 || sr[3] <= 0 || dw <= 0 || dh <= 0) {
+                root.paintInFlight = false; return }
             if (root.rimSharp > 0
                     && sharpCanvas.isImageLoaded(root.effSource)) {
                 var sctx = sharpCanvas.getContext("2d")
@@ -427,6 +442,8 @@ Item {
                 try { sctx.filter = "saturate(" + root.saturation + ")" } catch (e) {}
                 sctx.drawImage(root.effSource, sr[0], sr[1],
                                sr[2], sr[3], dx, dy, dw, dh)
+                root.sharpPaintedW = sharpCanvas.width
+                root.sharpPaintedH = sharpCanvas.height
             }
             var sigma = Math.max(0.5, root.blurSigma)
             if (root.smoothBlur
@@ -463,8 +480,8 @@ Item {
                 // Saturation already applied in pass 1.
                 try { ctx.filter = "none" } catch (e) {}
                 if (tempCanvas.canvasSize.width <= 0
-                        || tempCanvas.canvasSize.height <= 0)
-                    return
+                        || tempCanvas.canvasSize.height <= 0) {
+                    root.paintInFlight = false; return }
                 cum = 0
                 for (var j = 0; j < weights.length; ++j) {
                     cum += weights[j][1]
@@ -522,6 +539,7 @@ Item {
                     try { sctx2.filter = "none" } catch (e) {}
                     if (tempCanvas.canvasSize.width <= 0
                             || tempCanvas.canvasSize.height <= 0) {
+                        root.markLayerPainted()
                         mainCanvas.requestPaint(); return }
                     cum = 0
                     for (var rj = 0; rj < rw.length; ++rj) {
@@ -538,7 +556,10 @@ Item {
                                         0, rw[rj][0], lw, lh)
                     }
                     sctx2.globalAlpha = 1
+                    root.sharpPaintedW = sharpCanvas.width
+                    root.sharpPaintedH = sharpCanvas.height
                 }
+                root.markLayerPainted()
                 mainCanvas.requestPaint()
                 return
             }
@@ -572,6 +593,7 @@ Item {
                               dw, dh)
             }
             ctx.globalAlpha = 1
+            root.markLayerPainted()
             mainCanvas.requestPaint()
         }
     }
@@ -581,6 +603,16 @@ Item {
                     || blurCanvas.canvasSize.width <= 0
                     || blurCanvas.canvasSize.height <= 0)
                 return
+            // Resize auto-paint before the blur repaint: the
+            // layer bitmaps are cleared, compositing them is
+            // null-image warnings + a blank plate, and marking
+            // painted here poisons the key cache. Skip, force
+            // the blur repaint, composite when it lands.
+            if (blurCanvas.width !== root.layerPaintedW
+                    || blurCanvas.height !== root.layerPaintedH) {
+                root.painted = false
+                root.schedule()
+                return }
             root.painted = true
             root.paintInFlight = false
             root.lastPaintKey = root.pendingPaintKey
@@ -616,7 +648,17 @@ Item {
             ctx.closePath(); ctx.clip()
             var m = root.margin * root.layerScale
             var ls = root.layerScale
-            ctx.drawImage(blurCanvas, m, m, w * ls, h * ls, 0, 0, w, h)
+            // Rim source rects are >=2 layer px in both
+            // dimensions: a 2-logical-px strip is 1 layer px
+            // at a fractional origin, Qt's integer subrect
+            // extraction then yields a null image
+            // (QImage::scaled null-image warnings on every
+            // pill resize, strip dropped). Sampling 2 layer
+            // px into the same dest strip only softens the
+            // rim sample; margin covers the extra px.
+            var srcW = Math.max(2, w * ls)
+            ctx.drawImage(blurCanvas, m, m, srcW,
+                          Math.max(2, h * ls), 0, 0, w, h)
             // Rim refraction: 1px strips sampled toward the
             // centre, displacement easing with the OverShifted
             // profile across the bezel. Top/bottom strips span
@@ -629,42 +671,46 @@ Item {
                 var t = 1 - (inset + 1) / bez
                 var shift = root.strength(t) * root.rimShift
                 var sh = Math.min(2, bez - inset)
+                var st = Math.max(2, sh * ls)
                 // top: sample below (toward centre)
                 ctx.drawImage(blurCanvas, m, m + (inset + shift) * ls,
-                              w * ls, sh * ls, 0, inset, w, sh)
+                              srcW, st, 0, inset, w, sh)
                 // bottom: sample above
                 ctx.drawImage(blurCanvas, m,
                               m + (h - inset - sh - shift) * ls,
-                              w * ls, sh * ls, 0, h - inset - sh, w, sh)
-                if (root.rimSharp > 0) {
+                              srcW, st, 0, h - inset - sh, w, sh)
+                if (root.rimSharp > 0 && sharpCanvas.width === root.sharpPaintedW
+                        && sharpCanvas.height === root.sharpPaintedH) {
                     ctx.globalAlpha = root.rimSharp
                     ctx.drawImage(sharpCanvas, m,
                                   m + (inset + shift) * ls,
-                                  w * ls, sh * ls, 0, inset, w, sh)
+                                  srcW, st, 0, inset, w, sh)
                     ctx.drawImage(sharpCanvas, m,
                                   m + (h - inset - sh - shift) * ls,
-                                  w * ls, sh * ls, 0, h - inset - sh, w, sh)
+                                  srcW, st, 0, h - inset - sh, w, sh)
                     ctx.globalAlpha = 1
                 }
                 // left/right between the horizontal bands
                 var midY = bez, midH = h - 2 * bez
+                var midSrcH = Math.max(2, midH * ls)
                 if (midH > 0) {
                     ctx.drawImage(blurCanvas, m + (inset + shift) * ls,
-                                  m + midY * ls, sh * ls, midH * ls,
+                                  m + midY * ls, st, midSrcH,
                                   inset, midY, sh, midH)
                     ctx.drawImage(blurCanvas,
                                   m + (w - inset - sh - shift) * ls,
-                                  m + midY * ls, sh * ls, midH * ls,
+                                  m + midY * ls, st, midSrcH,
                                   w - inset - sh, midY, sh, midH)
-                    if (root.rimSharp > 0) {
+                    if (root.rimSharp > 0 && sharpCanvas.width === root.sharpPaintedW
+                        && sharpCanvas.height === root.sharpPaintedH) {
                         ctx.globalAlpha = root.rimSharp
                         ctx.drawImage(sharpCanvas,
                                       m + (inset + shift) * ls,
-                                      m + midY * ls, sh * ls, midH * ls,
+                                      m + midY * ls, st, midSrcH,
                                       inset, midY, sh, midH)
                         ctx.drawImage(sharpCanvas,
                                       m + (w - inset - sh - shift) * ls,
-                                      m + midY * ls, sh * ls, midH * ls,
+                                      m + midY * ls, st, midSrcH,
                                       w - inset - sh, midY, sh, midH)
                         ctx.globalAlpha = 1
                     }
