@@ -89,6 +89,14 @@ while :; do
   # above, so a one-off crash restarts in 1s.
   delay=$crashes
   max_delay=${GLASS_SHELL_RESTART_DELAY_MAX:-10}
+  # Validate the env override (security batch27): a non-numeric
+  # or huge value made the -gt test error out and left delay
+  # growing unbounded -- sleep effectively forever, the black
+  # screen this loop exists to prevent. 0 stays allowed (tests).
+  case "$max_delay" in
+    ''|*[!0-9]*) max_delay=10 ;;
+    *) [ "$max_delay" -gt 60 ] && max_delay=60 ;;
+  esac
   [ "$delay" -gt "$max_delay" ] && delay=$max_delay
   echo "glass-session-shell: shell exited rc=$rc (crash $crashes); restarting in ${delay}s" >&2
   sleep "$delay"

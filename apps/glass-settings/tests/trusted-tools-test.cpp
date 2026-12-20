@@ -115,6 +115,28 @@ int main(int argc, char* argv[]) {
           "checkupdates exit 2 reads up to date, not failed ("
               + backend.systemUpdateStatus() + ")");
 
+    // Phase 4 (security batch27): pacman -Qu also exits 1 on a
+    // real error (missing/corrupt sync DB), with the reason on
+    // stderr. Exit-1-with-error-text must read "failed", never
+    // "up to date" hiding security updates. checkupdates fails
+    // first (exit 1 + stderr), then the pacman fallback errors
+    // the same way.
+    QFile::remove(markers + "/checkupdates-none");
+    { QFile f(markers + "/update-tools-error");
+      f.open(QIODevice::WriteOnly); }
+    backend.checkSystemUpdates();
+    check(waitFor([&] {
+              return !backend.systemUpdateBusy()
+                  && backend.systemUpdateStatus().contains(
+                         QStringLiteral("failed"))
+                  && !backend.systemUpdateStatus().contains(
+                         QStringLiteral("up to date"));
+          }),
+          "pacman exit 1 with error text reads failed, not "
+          "up to date (" + backend.systemUpdateStatus() + ")");
+    check(backend.systemUpdates().isEmpty(),
+          "errored update check lists no invented updates");
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

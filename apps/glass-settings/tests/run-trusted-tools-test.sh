@@ -63,6 +63,9 @@ EOF
 cat > "$work/bin/checkupdates" <<EOF
 #!/bin/sh
 touch "$work/markers/checkupdates-ran"
+if [ -e "$work/markers/update-tools-error" ]; then
+  echo "error: failed to synchronize all databases" >&2; exit 1
+fi
 if [ -e "$work/markers/checkupdates-none" ]; then exit 2; fi
 echo "linux 6.1.1 -> 6.2.1"
 exit 0
@@ -70,6 +73,9 @@ EOF
 cat > "$work/bin/pacman" <<EOF
 #!/bin/sh
 touch "$work/markers/pacman-ran"
+if [ -e "$work/markers/update-tools-error" ]; then
+  echo "error: database file for 'core' does not exist" >&2; exit 1
+fi
 echo "linux 6.1.1 -> 6.2.1"
 exit 0
 EOF

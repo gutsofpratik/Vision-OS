@@ -2477,9 +2477,16 @@ void SettingsBackend::checkSystemUpdates() {
             // exit code — the old code searched the error TEXT for
             // "exit 2", which run() never puts there, so every
             // up-to-date system reported "Update check failed"
-            // (Pratik VM, Dec 20).
+            // (Pratik VM, Dec 20). Exit code alone is not enough
+            // (security batch27): pacman also exits 1 on real
+            // errors (missing/corrupt sync DB), printing the
+            // reason to stderr — that must read as a failed
+            // check, never "up to date" hiding security updates.
+            // A genuine no-updates run prints nothing at all.
             const bool none = !r.ok
-                && (cu.isEmpty() ? r.exitCode == 1 : r.exitCode == 2);
+                && (cu.isEmpty() ? r.exitCode == 1 : r.exitCode == 2)
+                && r.out.trimmed().isEmpty()
+                && r.err.trimmed().isEmpty();
             if (r.ok || none) { finishCheck(r, none, QString()); return; }
             // Network check failed: fall back to the local sync DB
             // like the Store does, labelled possibly stale — a
@@ -2492,7 +2499,9 @@ void SettingsBackend::checkSystemUpdates() {
                 run(QStringLiteral("pacman"),
                     {QStringLiteral("-Qu")}, 30000, tr("pacman"),
                     [this, finishCheck, firstLine](const CmdResult& r2) {
-                        const bool none2 = !r2.ok && r2.exitCode == 1;
+                        const bool none2 = !r2.ok && r2.exitCode == 1
+                            && r2.out.trimmed().isEmpty()
+                            && r2.err.trimmed().isEmpty();
                         if (r2.ok || none2) {
                             finishCheck(r2, none2,
                                 tr(" (Network check failed: %1 — showing the local database, which may be stale.)")

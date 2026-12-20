@@ -72,6 +72,25 @@ check "unlocked: restarted past old 5-crash give-up to clean exit" \
 check "unlocked: supervisor logged restarting" \
     grep -q "restarting in" "$work/err2"
 
+# Case 2b (security batch27): a non-numeric restart-delay cap
+# must fall back to the default, not break the -gt test and
+# leave the backoff growing unbounded (sleep ~forever).
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+[ "$n" -ge 2 ] && exit 0
+exit 1
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_RESTART_DELAY_MAX=abc timeout 10 bash "$sup" \
+    2>"$work/err2b" || true
+check "invalid delay cap: shell still restarted to clean exit" \
+    test "$(cat "$work/run/count")" -eq 2
+check "invalid delay cap: bounded 1s first backoff logged" \
+    grep -q "restarting in 1s" "$work/err2b"
+
 # Case 3: guard killed while shell runs locked; guard relaunches
 # and shell is not restarted.
 printf 'state=locked-ready\npid=1\nsession=sess-test\n' > "$work/run/glass-lock-state"

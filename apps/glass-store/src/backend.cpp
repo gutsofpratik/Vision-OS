@@ -489,14 +489,24 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         schedulePendingChecks();
         const QString out = m_parseOutput;
         // checkupdates exits 2 when no updates exist — that is success.
+        // pacman/AUR/search exit 1 means "nothing found" ONLY when
+        // the tool printed nothing (security batch27): pacman also
+        // exits 1 on real errors (missing/corrupt sync DB) with the
+        // reason in the merged output, and reading that as
+        // no-updates/no-results hides security updates behind an
+        // "up to date" claim. Error text takes the failure path.
         const bool fromCheckupdates = m_jobExe.endsWith(QStringLiteral("checkupdates"));
+        const bool silent = out.trimmed().isEmpty();
         const bool noUpdates = ((m_job == QStringLiteral("arch update check")
                                  || m_job == QStringLiteral("system update check"))
-                                && (fromCheckupdates ? code == 2 : code == 1))
-            || (m_job == QStringLiteral("aur update check") && code == 1)
+                                && (fromCheckupdates ? code == 2
+                                                     : code == 1 && silent))
+            || (m_job == QStringLiteral("aur update check")
+                && code == 1 && silent)
             || ((m_job.startsWith(QStringLiteral("arch search"))
                  || m_job.startsWith(QStringLiteral("arch category"))
-                 || m_job.startsWith(QStringLiteral("aur search"))) && code == 1)
+                 || m_job.startsWith(QStringLiteral("aur search")))
+                && code == 1 && silent)
             // flatpak search exits 1 on "No matches found" and
             // when no remote is configured. That is an empty
             // result, not a failure -- Discover's auto-seed
