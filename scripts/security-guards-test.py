@@ -826,5 +826,14 @@ check("D25 files eject uses trusted udisksctl only",
       and "GLASS_FILES_TEST_HARNESS" in files_be
       and "15000, 65536, {}, true" in files_be)
 
+# --- D27 backend batch42: failing check surfaces latch ------
+_fail = re.search(r"if \(\(es != QProcess::NormalExit \|\| code != 0\) && !noUpdates\) \{(.*?)if \(m_job == QStringLiteral\(\"aur update check\"\)\)", store_be, re.S)
+check("D27 store failure handler refreshes latch before early returns",
+      bool(_fail) and "restartLatchState() == 1" in _fail.group(1)
+      and "return;" not in _fail.group(1))
+check("D27 store check-failure statuses carry latch note",
+      store_be.count("m_status += latchNote;") >= 3
+      and "restartNote = latchNote" in store_be)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

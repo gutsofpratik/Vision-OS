@@ -646,6 +646,20 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 && (out.contains(QStringLiteral("No matches"))
                     || out.contains(QStringLiteral("No remote"))));
         if ((es != QProcess::NormalExit || code != 0) && !noUpdates) {
+            // Refresh the shared restart latch FIRST (batch42):
+            // Settings may have latched a kernel restart while
+            // this job ran, and every check-failure branch below
+            // early-returns -- the generic-failure refresh at
+            // the bottom never ran for them, noteReboot never
+            // sets m_restartRequired, so the restart banner/note
+            // stayed hidden until some later job. Hoisted here,
+            // all failure exits surface it.
+            if (restartLatchState() == 1) m_restartRequired = true;
+            const QString latchNote = m_restartRequired
+                ? QStringLiteral(" Restart recommended when convenient "
+                                 "(kernel/core libraries were updated) "
+                                 "— never forced.")
+                : QString();
             if (m_job == QStringLiteral("aur update check")) {
                 // A failed AUR stage is a PARTIAL check: restore the
                 // last known AUR rows (labelled stale via the note),
@@ -727,6 +741,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                         ? QStringLiteral("; showing %1 cached Flatpak update(s) from %2")
                               .arg(cachedFlatpak).arg(prettyTime(m_updatesCheckedAt))
                         : QString());
+                m_status += latchNote;
                 m_progress = -1; emit changed(); return;
             }
             // Search with nothing local to show: restore the matching
@@ -787,6 +802,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                         .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
                         .arg(code);
                 }
+                m_status += latchNote;
                 m_progress = -1; emit changed(); return;
             }
             if (m_job == QStringLiteral("system update check")) {
@@ -809,6 +825,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                         ? QStringLiteral("whether updates exist is unknown, not \"up to date\".")
                         : QStringLiteral("showing the last known list from %1.")
                               .arg(prettyTime(m_systemCheckedAt)));
+                m_status += latchNote;
                 m_progress = -1; emit changed(); return;
             }
             // An Arch stage failing must not hide Flatpak results.
@@ -906,7 +923,6 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             // already installed (batch38). Nothing applied
             // earns no latch; a complete non-core set neither.
             QString restartNote;
-            if (restartLatchState() == 1) m_restartRequired = true;
             if (m_job.startsWith(
                     QStringLiteral("system update apply"))) {
                 const PacmanApplied applied =
@@ -926,6 +942,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                         "libraries changed) — never forced.");
                 }
             }
+            if (restartNote.isEmpty()) restartNote = latchNote;
             m_status = QStringLiteral("%1 failed%2 (exit %3) — exact output below.%4%5%6")
                            .arg(m_job)
                            .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
