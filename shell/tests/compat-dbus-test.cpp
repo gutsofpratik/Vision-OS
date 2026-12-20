@@ -98,7 +98,7 @@ class FakeTray : public QObject {
 public:
     QString id() const { return QStringLiteral("fake-tray"); }
     QString title() const { return m_title; }
-    QString status() const { return QStringLiteral("Active"); }
+    QString status() const { return m_status; }
     // Reserved system glyph on purpose: the host must not render
     // a tray item as the shell's own VPN indicator.
     QString iconName() const { return QStringLiteral("vpn"); }
@@ -110,11 +110,13 @@ public:
     // the tooltip truncation limit.
     QString m_title = QStringLiteral("Wi-Fi \u2014 glass-shell ")
         + QString(120, QLatin1Char('x'));
+    QString m_status = QStringLiteral("Active");
     int activations = 0;
 public slots:
     void Activate(int, int) { ++activations; }
 signals:
     void NewTitle();
+    void NewStatus(const QString& status);
 };
 
 int main(int argc, char** argv) {
@@ -293,6 +295,34 @@ int main(int argc, char** argv) {
                   QStringLiteral("/StatusNotifierItem"), 0, 28);
     pump(300);
     expect(item.activations == 1, "tray Activate dispatched");
+
+    // Named property Gets (batch 15 LOW): Menu arrives without a
+    // GetAll demarshal, and Status is bounded/whitelisted -- an
+    // unbounded junk Status must not be stored verbatim.
+    expect(!tray.items().isEmpty()
+           && tray.items().first().toMap()
+                  .value(QStringLiteral("menuPath")).toString()
+              == QStringLiteral("/MenuBar"),
+           "tray Menu path fetched by named Get");
+    item.m_status = QString(5000, QLatin1Char('A'));
+    emit item.NewStatus(item.m_status);
+    pump();
+    expect(!tray.items().isEmpty()
+           && tray.items().first().toMap()
+                  .value(QStringLiteral("status")).toString()
+              == QStringLiteral("Active"),
+           "unbounded junk tray Status normalised, not stored");
+    // A real spec Status still passes through (Passive hides).
+    item.m_status = QStringLiteral("Passive");
+    emit item.NewStatus(item.m_status);
+    pump();
+    expect(tray.items().isEmpty(),
+           "Passive tray Status hides the item");
+    item.m_status = QStringLiteral("Active");
+    emit item.NewStatus(item.m_status);
+    pump();
+    expect(tray.items().size() == 1,
+           "Active tray Status shows the item again");
 
     // Focus moves to a plain foreign app (different pid): honest
     // minimum, exported menus gone.

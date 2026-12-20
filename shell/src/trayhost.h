@@ -81,7 +81,8 @@ private:
     // bus daemon, full exe path from /proc/<pid>/exe (basename
     // alone is spoofable from ~/). The item's
     // own Title/Id are self-claimed and never stand alone.
-    void resolveOwner(const QString& key, const QString& caller);
+    void resolveOwner(const QString& key, const QString& caller,
+                      quint64 generation);
     void disconnectItem(const QString& service, const QString& path);
     void fetchItem(const QString& service, const QString& path);
     void rebuild();
@@ -90,8 +91,17 @@ private:
     QVariantList m_items;
     bool m_hostRegistered = false;
     bool m_ownsWatcher = false;
-    // One GetAll in flight per item; signals during it mark the
-    // item dirty for exactly one refetch (no signal-flood storm).
+    // One property-fetch round in flight per item; signals during
+    // it mark the item dirty for exactly one refetch (no
+    // signal-flood storm).
     QSet<QString> m_fetchInFlight;
     QSet<QString> m_fetchDirty;
+    // Registration generation per key (batch 15 LOW): async
+    // completions (owner resolve, property fetch) capture the
+    // generation they started under and must not write into a
+    // later registration of the same service+path. Values come
+    // from a monotonic counter and are never reused, so erasing
+    // on unregister cannot make a stale completion match again.
+    QHash<QString, quint64> m_generation;
+    quint64 m_nextGeneration = 0;
 };

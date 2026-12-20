@@ -5,8 +5,10 @@
 #include <QDBusObjectPath>
 #include <QDBusPendingCallWatcher>
 #include <QDBusServiceWatcher>
+#include <QDBusVariant>
 #include <QFile>
 #include <QFileInfo>
+#include <memory>
 
 // Caps (security batch 10 LOW): the menu registrar caps at 128;
 // tray items each cost 5 match rules + a delegate in the bar, so
@@ -20,6 +22,12 @@ static constexpr int kMaxTrayString = 128;
 // other out of the tooltip.
 static constexpr int kMaxTrayTitleInTooltip = 48;
 static constexpr int kMaxTrayExePath = 256;
+// Batch 15 LOW: property fetches are named Gets (never GetAll --
+// its a{sv} demarshal materialises IconPixmap a(iiay) and every
+// other property a malicious item invents) with an explicit
+// timeout, so one item cannot blow shell memory or park a fetch
+// round for the 25 s bus default.
+static constexpr int kTrayFetchTimeoutMs = 5000;
 
 // Self-claimed strings (Title/Id/IconName) are bounded and stripped
 // of control characters: an unbounded or newline-bearing Title
@@ -71,6 +79,19 @@ static QString sanitizeTrayIcon(const QString& raw) {
     if (icon.isEmpty() || isReservedSystemGlyph(icon))
         return QStringLiteral("app-window");
     return icon;
+}
+
+// Status is stored and compared, so it gets the same bounding as
+// Title/Id/IconName (batch 15 LOW: it was stored uncapped). The
+// spec defines exactly three values; anything else -- including
+// an unbounded string -- is not a status the bar can act on and
+// normalises to Active.
+static QString sanitizeTrayStatus(const QString& raw) {
+    const QString status = cleanTrayString(raw, 32);
+    if (status == QLatin1String("Passive")
+        || status == QLatin1String("NeedsAttention"))
+        return status;
+    return QStringLiteral("Active");
 }
 
 // Tooltip / appName from authenticated provenance (batch 15
@@ -137,6 +158,10 @@ TrayHost::TrayHost(QObject* parent) : QObject(parent) {
                 disconnectItem(service, path);
                 m_fetchInFlight.remove(it.key());
                 m_fetchDirty.remove(it.key());
+                // In-flight completions from this registration now
+                // mismatch (no generation) and write nothing, even
+                // if the same service+path re-registers first.
+                m_generation.remove(it.key());
                 m_registered.removeAll(service + path);
                 emit StatusNotifierItemUnregistered(service + path);
                 it = m_byKey.erase(it); any = true;
@@ -241,6 +266,8 @@ bool TrayHost::registerItem(const QString& service, const QString& path,
                          {"status", QStringLiteral("Active")},
                          {"ownerService", caller}};
         refreshProvenance(item);
+        const quint64 generation = ++m_nextGeneration;
+        m_generation.insert(key, generation);
         m_byKey.insert(key, item);
         m_registered << service + path;
         emit StatusNotifierItemRegistered(service + path);
@@ -258,13 +285,14 @@ bool TrayHost::registerItem(const QString& service, const QString& path,
                     QStringLiteral("NewStatus"), this,
                     SLOT(onItemStatusChanged(QString)));
         rebuild();
-        resolveOwner(key, caller);
+        resolveOwner(key, caller, generation);
     }
     fetchItem(service, path);
     return true;
 }
 
-void TrayHost::resolveOwner(const QString& key, const QString& caller) {
+void TrayHost::resolveOwner(const QString& key, const QString& caller,
+                            quint64 generation) {
     // Peer credentials from the bus daemon itself: the sender
     // cannot forge its pid in the payload (same idiom as the
     // menu registrar's withAuthenticatedSender).
@@ -277,9 +305,18 @@ void TrayHost::resolveOwner(const QString& key, const QString& caller) {
     auto* watcher = new QDBusPendingCallWatcher(
         QDBusConnection::sessionBus().asyncCall(query, 2000), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, watcher, key] {
+            [this, watcher, key, caller, generation] {
         watcher->deleteLater();
-        if (watcher->isError() || !m_byKey.contains(key)) return;
+        // Generation + owner check (batch 15 LOW): if this item
+        // unregistered and the same service+path re-registered
+        // under a new owner while the resolve was in flight, the
+        // old owner's pid/exe must not land on the new item.
+        const auto it = m_byKey.constFind(key);
+        if (watcher->isError() || it == m_byKey.constEnd()
+            || m_generation.value(key) != generation
+            || it->value(QStringLiteral("ownerService")).toString()
+                   != caller)
+            return;
         const int pid = int(watcher->reply().arguments().value(0).toUInt());
         if (pid <= 0) return;
         // Full exe path, never the basename (batch 15 MEDIUM):
@@ -306,52 +343,101 @@ void TrayHost::resolveOwner(const QString& key, const QString& caller) {
 
 void TrayHost::fetchItem(const QString& service, const QString& path) {
     const QString key = service + QLatin1Char('\n') + path;
-    if (!m_byKey.contains(key)) return;
+    const auto existing = m_byKey.constFind(key);
+    if (existing == m_byKey.constEnd()) return;
     if (m_fetchInFlight.contains(key)) {
         m_fetchDirty.insert(key);
         return;
     }
+    // Capture the registration this round belongs to (batch 15
+    // LOW): a completion that lands after unregister +
+    // re-register of the same service+path must not write the old
+    // owner's properties into the new item, nor clear the new
+    // registration's in-flight/dirty markers.
+    const quint64 generation = m_generation.value(key);
+    const QString ownerService =
+        existing->value(QStringLiteral("ownerService")).toString();
     m_fetchInFlight.insert(key);
-    QDBusMessage msg = QDBusMessage::createMethodCall(
-        service, path, QStringLiteral("org.freedesktop.DBus.Properties"),
-        QStringLiteral("GetAll"));
-    msg << QStringLiteral("org.kde.StatusNotifierItem");
-    auto* watcher = new QDBusPendingCallWatcher(
-        QDBusConnection::sessionBus().asyncCall(msg), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, watcher, service, path, key] {
-        watcher->deleteLater();
-        m_fetchInFlight.remove(key);
-        const bool dirty = m_fetchDirty.remove(key);
-        if (!watcher->isError() && m_byKey.contains(key)) {
-            // Bare message: a{sv} arrives as QDBusArgument, and
-            // QVariant::toMap() on it is empty -- title/icon/status
-            // silently never fetched. Demarshal explicitly.
-            const QVariantMap props = qdbus_cast<QVariantMap>(
-                watcher->reply().arguments().value(0));
-            QVariantMap item = m_byKey.value(key);
-            item[QStringLiteral("title")] = cleanTrayString(
-                props.value(QStringLiteral("Title")).toString());
-            item[QStringLiteral("id")] = cleanTrayString(
-                props.value(QStringLiteral("Id")).toString());
-            item[QStringLiteral("icon")] = sanitizeTrayIcon(
-                props.value(QStringLiteral("IconName")).toString());
-            item[QStringLiteral("status")] =
-                props.value(QStringLiteral("Status"),
-                            QStringLiteral("Active")).toString();
-            // IconPixmap-only items (no IconName) still register and
-            // activate; the bar falls back to a generic glyph rather
-            // than dropping the item (pixmap rendering is QML-side).
-            item[QStringLiteral("hasIconPixmap")] =
-                props.contains(QStringLiteral("IconPixmap"));
-            item[QStringLiteral("menuPath")] =
-                props.value(QStringLiteral("Menu")).value<QDBusObjectPath>().path();
-            refreshProvenance(item);
-            m_byKey.insert(key, item);
-            rebuild();
-        }
-        if (dirty) fetchItem(service, path);
-    });
+    // Named Gets only, never GetAll (batch 15 LOW): GetAll's a{sv}
+    // demarshal materialises IconPixmap a(iiay) and any other
+    // property the item invents, so a malicious item could blow
+    // shell memory on every dirty refetch. IconPixmap is never
+    // fetched; pixmap-only items still register and activate with
+    // the generic glyph. Each Get carries an explicit timeout.
+    // A property the item does not implement errors on its own
+    // Get and is treated as absent (several are optional in the
+    // spec); only a round where every Get fails keeps the old
+    // snapshot, as a GetAll error did.
+    struct FetchRound {
+        int remaining = 0;
+        int succeeded = 0;
+        QVariantMap props;
+    };
+    auto round = std::make_shared<FetchRound>();
+    static const char* const kProps[] = {"Title", "Id", "IconName",
+                                         "Status", "Menu"};
+    for (const char* propName : kProps) {
+        ++round->remaining;
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            service, path,
+            QStringLiteral("org.freedesktop.DBus.Properties"),
+            QStringLiteral("Get"));
+        msg << QStringLiteral("org.kde.StatusNotifierItem")
+            << QLatin1String(propName);
+        auto* watcher = new QDBusPendingCallWatcher(
+            QDBusConnection::sessionBus().asyncCall(
+                msg, kTrayFetchTimeoutMs),
+            this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this,
+                [this, watcher, service, path, key, generation,
+                 ownerService, round,
+                 prop = QString::fromLatin1(propName)] {
+            watcher->deleteLater();
+            if (!watcher->isError()) {
+                // Get replies with a variant (v); unwrap it.
+                QVariant value =
+                    watcher->reply().arguments().value(0);
+                if (value.canConvert<QDBusVariant>())
+                    value = value.value<QDBusVariant>().variant();
+                round->props.insert(prop, value);
+                ++round->succeeded;
+            }
+            if (--round->remaining > 0) return;
+            if (m_generation.value(key) != generation)
+                return; // stale round; new registration owns markers
+            m_fetchInFlight.remove(key);
+            const bool dirty = m_fetchDirty.remove(key);
+            const auto it = m_byKey.constFind(key);
+            if (round->succeeded > 0 && it != m_byKey.constEnd()
+                && it->value(QStringLiteral("ownerService"))
+                           .toString() == ownerService) {
+                const QVariantMap& props = round->props;
+                QVariantMap item = it.value();
+                item[QStringLiteral("title")] = cleanTrayString(
+                    props.value(QStringLiteral("Title")).toString());
+                item[QStringLiteral("id")] = cleanTrayString(
+                    props.value(QStringLiteral("Id")).toString());
+                item[QStringLiteral("icon")] = sanitizeTrayIcon(
+                    props.value(QStringLiteral("IconName"))
+                        .toString());
+                item[QStringLiteral("status")] = sanitizeTrayStatus(
+                    props.value(QStringLiteral("Status"),
+                                QStringLiteral("Active"))
+                        .toString());
+                const QString menuPath =
+                    props.value(QStringLiteral("Menu"))
+                        .value<QDBusObjectPath>().path();
+                item[QStringLiteral("menuPath")] =
+                    menuPath.size() <= 256
+                        && !QDBusObjectPath(menuPath).path().isEmpty()
+                        ? menuPath : QString();
+                refreshProvenance(item);
+                m_byKey.insert(key, item);
+                rebuild();
+            }
+            if (dirty) fetchItem(service, path);
+        });
+    }
 }
 
 void TrayHost::rebuild() {
