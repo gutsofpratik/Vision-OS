@@ -39,6 +39,7 @@ uniform vec4 surfaceRectPx;        // xy = top-left, zw = size, in capture px
 uniform float cornerRadiusPx;
 uniform float bezelPx;             // displacement band width (<=16)
 uniform float rimShiftPx;          // max rim displacement (<=16, Dock measured)
+uniform float rimCurve;            // OverShifted exponent (2.6 shared, CC 1.4)
 uniform float glassSaturation;     // 1.0-1.40, hue-safe rescale below
 uniform vec4 tintColor;            // rgb tint, a = tint strength 0..1
 uniform vec2 lightDir;             // global specular light direction (host: cos/sin once, not per pixel)
@@ -262,7 +263,9 @@ void main()
     // OverShifted exponential magnification profile (MIT, adapted):
     // sharper bend at the rim, smoother neutral centre than t^2.2,
     // closer to macOS Liquid Glass edge lensing. t=1 at edge, 0 centre.
-    float strength = (exp(-2.6 * (1.0 - t)) - 0.07427358) / 0.92572642;
+    float curveK = clamp(isnan(rimCurve) ? 2.6 : rimCurve, 0.5, 4.0);
+    float curveE = exp(-curveK);
+    float strength = (exp(-curveK * (1.0 - t)) - curveE) / (1.0 - curveE);
     // The SDF gradient (4 extra SDF evals) is only read by the
     // bezel displacement and the rim arc/shade bands. Deep in the
     // neutral centre -- most pixels of a large plate -- none of

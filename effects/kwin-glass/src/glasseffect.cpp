@@ -1645,6 +1645,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                            params.displaced
                                ? params.rimShiftPx * float(geoScale)
                                : 0.0f);
+        shader->setUniform("rimCurve", params.rimCurve);
         shader->setUniform("glassSaturation", params.saturation);
         shader->setUniform("tintColor", tintColor);
         // Host computes the direction once per surface; the

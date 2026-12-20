@@ -134,9 +134,15 @@ Item {
     property real blurSigma: Theme.panelBlurSigma
     property real bezel: Theme.panelBezel
     property real rimShift: Theme.panelRimShift
+    // >0: rim strips additionally sample an unblurred copy
+    // of the backdrop at this alpha (edge lens reads
+    // clearer than the frosted centre). Default 0 = the
+    // shared recipe, unchanged for every other surface.
+    property real rimSharp: 0
     property real saturation: Theme.panelSaturation
-    // OverShifted profile exponent; 2.6 = panel/CC recipe,
-    // Dock passes Theme.dockRimExponent (gentler, wider bend).
+    // OverShifted profile exponent; 2.6 = panel recipe,
+    // Dock passes Theme.dockRimExponent, CC Theme.ccRimCurve
+    // (gentler, wider bend).
     property real rimExponent: 2.6
     property bool painted: false
     readonly property bool ready: root.effSource !== ""
@@ -158,13 +164,15 @@ Item {
     Image { id: probe; visible: false; asynchronous: true
         source: root.effSource
         onStatusChanged: root.schedule() }
-    onEffSourceChanged: { if (root.effSource !== "")
+    onEffSourceChanged: { if (root.effSource !== "") {
                               blurCanvas.loadImage(root.effSource)
+                              sharpCanvas.loadImage(root.effSource) }
                           root.schedule() }
     // Initial source arrives with creation, no change signal.
     Component.onCompleted: { root.refreshLive()
-                             if (root.effSource !== "")
+                             if (root.effSource !== "") {
                                  blurCanvas.loadImage(root.effSource)
+                                 sharpCanvas.loadImage(root.effSource) }
                              root.schedule() }
     onWidthChanged: root.schedule()
     onHeightChanged: root.schedule()
@@ -187,9 +195,9 @@ Item {
     // OverShifted exponential profile, same as
     // glass_composite.frag: t=1 at the edge, 0 at bezel inner.
     function strength(t) {
-        var k = root.rimExponent
-        return (Math.exp(-k * (1 - t)) - Math.exp(-k))
-               / (1 - Math.exp(-k))
+        var k = Math.max(0.2, root.rimExponent)
+        var e = Math.exp(-k)
+        return (Math.exp(-k * (1 - t)) - e) / (1 - e)
     }
     // Wallpaper source rect (natural px) for a desktop rect.
     function sourceRect(dx, dy, dw, dh) {
@@ -203,6 +211,10 @@ Item {
         return [(dx - ox) / s, (dy - oy) / s, dw / s, dh / s]
     }
 
+    Canvas { id: sharpCanvas; visible: false
+        width: Math.max(1, root.width + 2 * root.margin)
+        height: Math.max(1, root.height + 2 * root.margin)
+        onImageLoaded: root.repaint() }
     Canvas { id: blurCanvas; visible: false
         width: Math.max(1, root.width + 2 * root.margin)
         height: Math.max(1, root.height + 2 * root.margin)
@@ -232,6 +244,17 @@ Item {
             if (sr[1] + sr[3] > ih) { dh *= (ih - sr[1]) / sr[3]
                                       sr[3] = ih - sr[1] }
             if (sr[2] <= 0 || sr[3] <= 0) return
+            if (root.rimSharp > 0
+                    && sharpCanvas.isImageLoaded(root.effSource)) {
+                var sctx = sharpCanvas.getContext("2d")
+                sctx.reset()
+                sctx.imageSmoothingEnabled = true
+                sctx.imageSmoothingQuality = "high"
+                try { sctx.filter = "saturate("
+                          + root.saturation + ")" } catch (e) {}
+                sctx.drawImage(root.effSource, sr[0], sr[1],
+                               sr[2], sr[3], dx, dy, dw, dh)
+            }
             // Gaussian taps, exact weighted average via
             // remaining-weight alphas (alpha lands at 1).
             var sigma = Math.max(0.5, root.blurSigma)
@@ -300,6 +323,16 @@ Item {
                 ctx.drawImage(blurCanvas, m,
                               m + h - inset - sh - shift,
                               w, sh, 0, h - inset - sh, w, sh)
+                if (root.rimSharp > 0) {
+                    ctx.globalAlpha = root.rimSharp
+                    ctx.drawImage(sharpCanvas, m,
+                                  m + inset + shift,
+                                  w, sh, 0, inset, w, sh)
+                    ctx.drawImage(sharpCanvas, m,
+                                  m + h - inset - sh - shift,
+                                  w, sh, 0, h - inset - sh, w, sh)
+                    ctx.globalAlpha = 1
+                }
                 // left/right between the horizontal bands
                 var midY = bez, midH = h - 2 * bez
                 if (midH > 0) {
@@ -310,6 +343,18 @@ Item {
                                   m + w - inset - sh - shift,
                                   m + midY, sh, midH,
                                   w - inset - sh, midY, sh, midH)
+                    if (root.rimSharp > 0) {
+                        ctx.globalAlpha = root.rimSharp
+                        ctx.drawImage(sharpCanvas,
+                                      m + inset + shift,
+                                      m + midY, sh, midH,
+                                      inset, midY, sh, midH)
+                        ctx.drawImage(sharpCanvas,
+                                      m + w - inset - sh - shift,
+                                      m + midY, sh, midH,
+                                      w - inset - sh, midY, sh, midH)
+                        ctx.globalAlpha = 1
+                    }
                 }
             }
         }

@@ -46,6 +46,10 @@ struct GlassParams {
     float dispersionPx;  // <= 1, rim only
     bool displaced;      // false = Tier A frosted fallback for this surface
     float specular;      // rim arc strength; legibility surfaces gentler
+    // OverShifted exponent. 2.6 = shared recipe (Dock/Search/
+    // plates); CC uses 1.4 so the bend spreads across the
+    // bezel instead of dying in the outer 2-4px under frost.
+    float rimCurve = 2.6f;
 };
 
 inline GlassParams presetFor(SurfaceKind kind)
@@ -70,10 +74,18 @@ inline GlassParams presetFor(SurfaceKind kind)
         // QML (menuGlass, milky rule), gentler shift here.
         return {8.0f, 7.0f, 12.0f, 1.32f, 0.03f, 0.5f, true, 0.40f};
     case SurfaceKind::Search:
-    case SurfaceKind::ControlCentre:
         // Exclusive surfaces: never both displaced at once (perf budget).
         // Plate/CC frost 18-30: hatch erased, rim bend only.
         return {12.0f, 8.0f, 24.0f, 1.38f, 0.025f, 0.6f, true, 0.55f};
+    case SurfaceKind::ControlCentre:
+        // Batch10 retest P1: rim bend not visible vs video
+        // (stripes/bands bend at pill rims, frost inside).
+        // Rim 8 under blur 24 erased the bend; rim 16
+        // (Dock-measured class) and blur 18 so
+        // band edges stay traceable through the frost.
+        // Same recipe as Theme.cc* in-scene (sigma 3.8 /
+        // bezel 12 / rimShift 16, profile peak ~13px).
+        return {12.0f, 16.0f, 18.0f, 1.38f, 0.025f, 0.6f, true, 0.55f, 1.4f};
     case SurfaceKind::LockCapsule:
         return {12.0f, 10.0f, 14.0f, 1.32f, 0.02f, 0.8f, true, 0.65f}; // hero capsule
     case SurfaceKind::MenuBar:
@@ -128,6 +140,7 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     p.tintStrength = finiteOr(p.tintStrength, 0.0f);
     p.dispersionPx = finiteOr(p.dispersionPx, 0.0f);
     p.specular = finiteOr(p.specular, 0.0f);
+    p.rimCurve = std::clamp(finiteOr(p.rimCurve, 2.6f), 0.5f, 4.0f);
     if (o.reduceTransparency) {
         p.displaced = false;
         p.rimShiftPx = 0.0f;

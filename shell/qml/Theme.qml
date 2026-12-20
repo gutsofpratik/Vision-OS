@@ -591,9 +591,36 @@ QtObject {
     readonly property real panelBezel: 14
     readonly property real panelRimShift: 10
     readonly property real panelSaturation: 0.82
-    readonly property real ccBlurSigma: 4.6
-    readonly property real ccBezel: 10
-    readonly property real ccRimShift: 8
+    // CC rim bend (batch10 retest P1: "rim refraction bend
+    // not visible" -- band boundaries crossed pills dead
+    // straight). Old recipe could not show: rimShift 8 x
+    // OverShifted profile peaks ~6px at the very edge and
+    // sigma 4.6 blurred the displaced ghost away. Video
+    // pills bend stripes/bands hard at the rim with frost
+    // inside, so: rimShift 16 (profile peak ~13px at the
+    // edge, the Dock's measured +9-12px class), bezel 12
+    // (bend concentrated in the outer band, centre neutral),
+    // sigma 3.8 (interior still frosted, band edges stay
+    // traceable enough to see them bend). Clear rule
+    // untouched: veil tokens above decide milky/charcoal.
+    // KWin CC preset carries the same rim (16).
+    readonly property real ccBlurSigma: 3.8
+    readonly property real ccBezel: 12
+    readonly property real ccRimShift: 16
+    // Gentler OverShifted exponent than the shared 2.6:
+    // at 2.6 the bend lives in the outer 2-4px and the
+    // frost blur erases it (batch10 crop measured 1-2px
+    // boundary offset); 1.4 spreads the bend across the
+    // whole 12px bezel like the video pill rims, centre
+    // still neutral. CC only -- Dock/Search keep 2.6.
+    readonly property real ccRimCurve: 1.4
+    // Rim strips also sample the UNblurred backdrop at
+    // this alpha: frost (sigma 3.8) alone erases the bend
+    // on soft wallpaper bands (measured ~0px boundary
+    // offset, batch10 follow-up) -- the video rim shows a
+    // clearer displaced image at the edge with frost
+    // inside, so the rim reads sharper than the centre.
+    readonly property real ccRimSharp: 0.6
     readonly property real ccSaturation: 0.88
     readonly property int gutter: 10
     readonly property int panelMargin: 14
