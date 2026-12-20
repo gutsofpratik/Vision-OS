@@ -266,6 +266,37 @@ int main(int argc, char* argv[]) {
           "core update: restart advice kept ("
               + backend.systemUpdateStatus() + ")");
 
+    // 14. Firmware/headers-only update (backend batch37): a
+    //     bare "linux-" prefix is not a kernel -- Store already
+    //     refuses this cry-wolf; Settings must not claim a
+    //     kernel restart for linux-firmware/linux-headers.
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (2) linux-firmware-2026-1 "
+                         "linux-headers-6.13-1\n"
+                         "(1/2) upgrading linux-firmware "
+                         "[######################] 100%\n"
+                         "(2/2) upgrading linux-headers "
+                         "[######################] 100%\n"));
+    check(applyAndWait(), "firmware/headers update: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("No restart needed"))
+              && !backend.systemUpdateStatus().contains(
+                     QStringLiteral("Restart to use")),
+          "firmware/headers update: no restart claim ("
+              + backend.systemUpdateStatus() + ")");
+
+    // 15. Kernel variant / driver outside the old core list
+    //     (nvidia-lts) still earns the restart advice.
+    steer(QStringLiteral("pacman-out"),
+          QStringLiteral("Packages (1) nvidia-lts-1-1\n"
+                         "(1/1) upgrading nvidia-lts "
+                         "[######################] 100%\n"));
+    check(applyAndWait(), "nvidia-lts update: apply settled");
+    check(backend.systemUpdateStatus().contains(
+              QStringLiteral("Restart to use the new kernel/core")),
+          "nvidia-lts update: restart advice kept ("
+              + backend.systemUpdateStatus() + ")");
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

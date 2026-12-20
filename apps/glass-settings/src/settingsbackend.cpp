@@ -2470,6 +2470,25 @@ static bool isCorePackage(const QString& n) {
         QStringLiteral("networkmanager"), QStringLiteral("bluez")};
     return core.contains(n) || n.startsWith(QStringLiteral("linux-"));
 }
+// Restart verdict set, mirroring Store's isRestartPackage: exact
+// kernel/core names only. isCorePackage above is the broader
+// check-list "kernel/core" tag -- its bare "linux-" prefix also
+// matches linux-firmware/-headers/-tools, so using it for the
+// restart advice cried wolf on firmware/headers-only updates,
+// while nvidia-lts/broadcom-wl (real restart earners) were
+// missing from it and read "No restart needed".
+static bool isRestartPackage(const QString& n) {
+    static const QRegularExpression kernel(QStringLiteral(
+        "^linux(-lts|-zen|-hardened|-rt|-rt-lts|-xanmod.*|-cachyos.*)?$"));
+    return (kernel.match(n).hasMatch()
+            && !n.endsWith(QStringLiteral("-headers")))
+        || n == QStringLiteral("systemd") || n == QStringLiteral("glibc")
+        || n == QStringLiteral("nvidia") || n == QStringLiteral("nvidia-lts")
+        || n == QStringLiteral("nvidia-open")
+        || n == QStringLiteral("nvidia-open-lts")
+        || n == QStringLiteral("broadcom-wl")
+        || n == QStringLiteral("virtualbox-host-modules-arch");
+}
 void SettingsBackend::checkSystemUpdates() {
     if (m_sysBusy) return;
     QString cu = trustedExe(QStringLiteral("checkupdates"));
@@ -2725,7 +2744,7 @@ void SettingsBackend::applySystemUpdates() {
                 const QStringList applied = pacmanAppliedNames(r.out);
                 bool restart = applied.isEmpty();
                 for (const QString& n : applied)
-                    if (isCorePackage(n)) restart = true;
+                    if (isRestartPackage(n)) restart = true;
                 m_sysStatus = (noSnapshot
                     ? tr("System updated without snapshot.")
                     : tr("System updated, with a snapshot taken first."))
