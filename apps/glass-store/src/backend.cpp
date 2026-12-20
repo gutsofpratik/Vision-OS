@@ -1878,6 +1878,10 @@ void StoreBackend::uninstall(const QString& appId) {
         QStringLiteral("uninstall of %1 (with leftover data removal)").arg(appId));
 }
 void StoreBackend::checkUpdates() {
+    // Settings may have latched a kernel restart while Store
+    // runs (batch40, same class as security39): refresh the
+    // banner before any status this check overwrites.
+    if (restartLatchState() == 1) m_restartRequired = true;
     if (m_busy) { m_pendingUpdateCheck = true; schedulePendingChecks(); return; }
     // One tap can call this twice in the same turn (sidebar sets
     // the page, whose change handler checks, then the click
@@ -2371,6 +2375,10 @@ void StoreBackend::checkSystemUpdates() {
     run({QStringLiteral("-Qu")}, QStringLiteral("system update check"), m_pacman);
 }
 void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
+    // Same latch refresh as checkSystemUpdates (batch40): a
+    // preflight refusal below must not be the first Store
+    // surface after Settings latched a kernel restart.
+    if (restartLatchState() == 1) m_restartRequired = true;
     if (!m_systemUpdates.isEmpty()
         && countSource(m_systemUpdates, QStringLiteral("Arch")) == 0) {
         // Only AUR updates are listed and pacman -Syu cannot apply

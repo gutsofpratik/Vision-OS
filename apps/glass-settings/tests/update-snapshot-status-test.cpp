@@ -508,6 +508,42 @@ int main(int argc, char* argv[]) {
     clearLatch();
     steer(QStringLiteral("pacman-err"), QString());
 
+    // 25. Earlier latch + preflight refusal (backend batch40):
+    //     batch39 kept the note on failed check/apply, but the
+    //     tool-missing preflights (check: no checkupdates/
+    //     pacman; apply: no pkexec/pacman/sh) still overwrote
+    //     the status plain, hiding the pending kernel restart.
+    //     Stripping PATH hides the fakes; the runner already
+    //     guarantees no real trusted pkexec/pacman exists.
+    {
+        QSettings st(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-store"));
+        st.setValue(QStringLiteral("restart/bootId"), bootId());
+        st.sync();
+    }
+    {
+        const QByteArray savedPath = qgetenv("PATH");
+        qputenv("PATH", "/nonexistent");
+        backend.applySystemUpdates();
+        check(backend.systemUpdateStatus().contains(
+                  QStringLiteral("pkexec is not installed"))
+                  && backend.systemUpdateStatus().contains(
+                         QStringLiteral("earlier update"))
+                  && latchBoot() == bootId(),
+              "latched apply preflight: earlier restart still "
+              "shown (" + backend.systemUpdateStatus() + ")");
+        backend.checkSystemUpdates();
+        check(backend.systemUpdateStatus().contains(
+                  QStringLiteral("cannot be checked"))
+                  && backend.systemUpdateStatus().contains(
+                         QStringLiteral("earlier update"))
+                  && latchBoot() == bootId(),
+              "latched check preflight: earlier restart still "
+              "shown (" + backend.systemUpdateStatus() + ")");
+        qputenv("PATH", savedPath);
+    }
+    clearLatch();
+
     std::printf("%d/%d checks passed\n", checks - failures, checks);
     return failures ? 1 : 0;
 }

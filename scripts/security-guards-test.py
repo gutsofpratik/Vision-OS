@@ -792,6 +792,13 @@ check("D23 shell run/probe/session resolve trusted",
           in shell_trusted)
 check("D23 settings kwinReconfigure uses trusted busctl",
       "trustedExe(QStringLiteral(\"busctl\"))" in settings_pi)
+# --- D24 backend batch40: preflight refusals keep latch note --
+check("D24 settings preflight refusals keep earlier restart note",
+      settings_be.count("restartLatchNote()") >= 9
+      and "pkexec is not installed" in settings_be
+      and "cannot be checked" in settings_be)
+check("D24 store apply/check entry refreshes shared latch",
+      store_be.count("restartLatchState() == 1") >= 6)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

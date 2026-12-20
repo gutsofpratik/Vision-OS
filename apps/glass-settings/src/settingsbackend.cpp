@@ -164,8 +164,9 @@ static void latchRestart() {
 // surface: every final status overwriting it must carry this
 // note while an earlier update's latch is pending this boot,
 // or a plain failure hides the pending kernel restart until
-// Settings is reopened (batch39: failed check was the last
-// overwrite without it; failed apply fixed in security39).
+// Settings is reopened (batch39: failed check; batch40:
+// tool-missing preflights were the last overwrites without
+// it; failed apply fixed in security39).
 static QString restartLatchNote() {
     return restartLatchActive()
         ? QObject::tr(" Restart to use the new kernel/core "
@@ -2559,7 +2560,8 @@ void SettingsBackend::checkSystemUpdates() {
     const QString pac = trustedExe(QStringLiteral("pacman"));
     if (cu.isEmpty() && pac.isEmpty()) {
         m_sysChecked = true; m_sysUpdates.clear();
-        m_sysStatus = tr("checkupdates/pacman was not found in a trusted system directory — system updates cannot be checked, nothing invented.");
+        m_sysStatus = tr("checkupdates/pacman was not found in a trusted system directory — system updates cannot be checked, nothing invented.")
+            + restartLatchNote();
         emit systemUpdateChanged(); return;
     }
     m_sysBusy = true;
@@ -2729,12 +2731,14 @@ void SettingsBackend::applySystemUpdates() {
     const QString pk = trustedExe(QStringLiteral("pkexec"));
     const QString snapper = trustedExe(QStringLiteral("snapper"));
     if (pk.isEmpty()) {
-        m_sysStatus = tr("pkexec is not installed — admin authorisation unavailable, update not applied.");
+        m_sysStatus = tr("pkexec is not installed — admin authorisation unavailable, update not applied.")
+            + restartLatchNote();
         emit systemUpdateChanged(); return;
     }
     const QString pacman = trustedExe(QStringLiteral("pacman"));
     if (pacman.isEmpty()) {
-        m_sysStatus = tr("pacman was not found in a trusted system directory — update not applied.");
+        m_sysStatus = tr("pacman was not found in a trusted system directory — update not applied.")
+            + restartLatchNote();
         emit systemUpdateChanged(); return;
     }
     // Updates are never blocked (Pratik Dec 20): live session or
@@ -2743,7 +2747,8 @@ void SettingsBackend::applySystemUpdates() {
         && snapshotStatus().startsWith(tr("Snapper found —"));
     const QString sh = trustedExe(QStringLiteral("sh"));
     if (sh.isEmpty()) {
-        m_sysStatus = tr("sh is not installed — snapshot and update cannot run as one authorised step, update not applied.");
+        m_sysStatus = tr("sh is not installed — snapshot and update cannot run as one authorised step, update not applied.")
+            + restartLatchNote();
         emit systemUpdateChanged(); return;
     }
     m_sysBusy = true;
