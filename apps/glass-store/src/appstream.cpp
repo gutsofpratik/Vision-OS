@@ -397,7 +397,8 @@ QStringList stringList(const Node* n) {
 // ------------------------------------------------------------------
 
 void AppStreamIndex::parseXml(const QByteArray& raw, const QString& path,
-                              const QString& kind) {
+                              const QString& kind,
+                              const QString& flatpakRemote) {
     QXmlStreamReader xml(raw);
     QString catalogOrigin;
     Component cur;
@@ -445,10 +446,15 @@ void AppStreamIndex::parseXml(const QByteArray& raw, const QString& path,
                 cur = Component();
                 cur.type = attr("type");
                 cur.sourceFile = path;
-                cur.fromCatalog = kind == QStringLiteral("catalog")
-                    || !catalogOrigin.isEmpty();
-                cur.origin = catalogOrigin.isEmpty()
-                    ? QStringLiteral("metainfo") : catalogOrigin;
+                cur.fromCatalog = kind != QStringLiteral("metainfo");
+                cur.flatpakRemote = flatpakRemote;
+                // The configured remote name (its appstream dir)
+                // is the install source, never the catalog's own
+                // origin string, which need not match a remote
+                // this device actually has.
+                cur.origin = !flatpakRemote.isEmpty() ? flatpakRemote
+                    : !catalogOrigin.isEmpty() ? catalogOrigin
+                    : kind;
                 loc.clear(); description.clear(); releaseDate.clear();
                 descriptionScore = -1; captureDescription = false;
             } else if (inComponent && el == QStringLiteral("description")) {
@@ -582,7 +588,8 @@ void AppStreamIndex::parseXml(const QByteArray& raw, const QString& path,
 }
 
 void AppStreamIndex::parseYaml(const QByteArray& raw, const QString& path,
-                               const QString& kind) {
+                               const QString& kind,
+                               const QString& flatpakRemote) {
     using namespace yaml;
     const QList<Node> docs = parseDocuments(raw);
     if (docs.isEmpty()) {
@@ -605,8 +612,10 @@ void AppStreamIndex::parseYaml(const QByteArray& raw, const QString& path,
         if (m_components.size() >= kMaxComponents) break;
         Component c;
         c.sourceFile = path;
-        c.fromCatalog = kind == QStringLiteral("catalog") || !origin.isEmpty();
-        c.origin = origin.isEmpty() ? QStringLiteral("metainfo") : origin;
+        c.fromCatalog = kind != QStringLiteral("metainfo");
+        c.flatpakRemote = flatpakRemote;
+        c.origin = !flatpakRemote.isEmpty() ? flatpakRemote
+            : !origin.isEmpty() ? origin : kind;
         c.type = doc.str(QStringLiteral("Type"));
         c.id = doc.str(QStringLiteral("ID"));
         c.pkgname = doc.str(QStringLiteral("Package"));
@@ -804,9 +813,10 @@ void AppStreamIndex::resolveIcon(Component& c) const {
     if (c.iconSource.isEmpty()) c.iconSource = remote;
 }
 
-void AppStreamIndex::scanFile(const QString& path, const QString& kind) {
+void AppStreamIndex::scanFile(const QString& path, const QString& kind,
+                              const QString& flatpakRemote) {
     ++m_filesScanned;
-    if (kind == QStringLiteral("catalog")) ++m_catalogs;
+    if (kind != QStringLiteral("metainfo")) ++m_catalogs;
     else ++m_metainfoFiles;
     QString error; bool skippedGzip = false;
     const QByteArray raw = readMaybeGzip(path, &error, &skippedGzip);
@@ -818,11 +828,12 @@ void AppStreamIndex::scanFile(const QString& path, const QString& kind) {
                 .arg(QFileInfo(path).fileName(), error));
         return;
     }
-    if (isYamlFile(path)) parseYaml(raw, path, kind);
-    else parseXml(raw, path, kind);
+    if (isYamlFile(path)) parseYaml(raw, path, kind, flatpakRemote);
+    else parseXml(raw, path, kind, flatpakRemote);
 }
 
-void AppStreamIndex::scanDir(const QString& dir, const QString& kind) {
+void AppStreamIndex::scanDir(const QString& dir, const QString& kind,
+                             const QString& flatpakRemote) {
     QDir d(dir);
     if (!d.exists()) return;
     const QFileInfoList files = d.entryInfoList(
@@ -830,7 +841,7 @@ void AppStreamIndex::scanDir(const QString& dir, const QString& kind) {
     for (const QFileInfo& fi : files) {
         if (m_components.size() >= kMaxComponents) return;
         if (isCatalogFile(fi.fileName()))
-            scanFile(fi.absoluteFilePath(), kind);
+            scanFile(fi.absoluteFilePath(), kind, flatpakRemote);
     }
 }
 
@@ -865,8 +876,11 @@ void AppStreamIndex::load(bool force) {
         for (const QString& entry :
              overrideDirs.split(QLatin1Char(':'), Qt::SkipEmptyParts)) {
             const QFileInfo fi(entry);
-            if (fi.isDir()) scanDir(entry, QStringLiteral("catalog"));
-            else if (fi.isFile()) scanFile(entry, QStringLiteral("catalog"));
+            // Fixture metadata has no configured remote behind
+            // it: kind "override" keeps it from ever posing as
+            // a Flatpak install source in Discover.
+            if (fi.isDir()) scanDir(entry, QStringLiteral("override"));
+            else if (fi.isFile()) scanFile(entry, QStringLiteral("override"));
         }
     }
     // Installed-app metainfo (describes what is on this device).
@@ -899,7 +913,11 @@ void AppStreamIndex::load(bool force) {
                                             QStringLiteral("appstream.yml")}) {
                     const QString p = active + QLatin1Char('/') + name;
                     if (QFileInfo::exists(p)) {
-                        scanFile(p, QStringLiteral("catalog"));
+                        // The directory name IS the configured
+                        // remote name — the only honest source
+                        // for a Flatpak Get from this catalog.
+                        scanFile(p, QStringLiteral("flatpak-catalog"),
+                                 remote.fileName());
                         break; // one catalog per remote/arch
                     }
                 }
@@ -912,7 +930,7 @@ void AppStreamIndex::load(bool force) {
              QStringLiteral("/usr/share/app-info/xmls"),
              QStringLiteral("/var/cache/app-info/yaml"),
              QStringLiteral("/usr/share/app-info/yaml")})
-        scanDir(dir, QStringLiteral("catalog"));
+        scanDir(dir, QStringLiteral("app-info"));
     m_loaded = true;
 }
 
@@ -973,7 +991,6 @@ QList<int> AppStreamIndex::candidatesFor(const QVariantMap& row) const {
 
 QVariantList AppStreamIndex::catalogRows(int limit) const {
     QList<const Component*> rows;
-    QSet<QString> seen;
     for (const Component& c : m_components) {
         if (c.name.isEmpty() || c.summary.isEmpty() || c.id.isEmpty())
             continue;
@@ -982,32 +999,58 @@ QVariantList AppStreamIndex::catalogRows(int limit) const {
             && c.type != QStringLiteral("gui-application")
             && c.type != QStringLiteral("application"))
             continue;
-        if (seen.contains(c.id)) continue;
-        seen.insert(c.id);
         rows.append(&c);
     }
+    // Installable first: a real Flatpak remote, then a real Arch
+    // pkgname, then metadata with no known install source. The
+    // same app often appears as metainfo AND in a remote
+    // catalog; dedupe after sorting so the row that can
+    // actually install is the one shown.
+    auto rank = [](const Component* c) {
+        if (!c->flatpakRemote.isEmpty()) return 0;
+        if (!c->pkgname.isEmpty()) return 1;
+        return 2;
+    };
     std::sort(rows.begin(), rows.end(),
-              [](const Component* a, const Component* b) {
-        if (a->fromCatalog != b->fromCatalog) return a->fromCatalog;
+              [&rank](const Component* a, const Component* b) {
+        if (rank(a) != rank(b)) return rank(a) < rank(b);
         const bool ai = !a->iconSource.isEmpty();
         const bool bi = !b->iconSource.isEmpty();
         if (ai != bi) return ai;
         return a->name.localeAwareCompare(b->name) < 0;
     });
     QVariantList out;
+    QSet<QString> seen;
     for (const Component* cp : rows) {
         if (limit > 0 && out.size() >= limit) break;
         const Component& c = *cp;
-        const bool arch = !c.fromCatalog && !c.pkgname.isEmpty();
+        if (seen.contains(c.id)) continue;
+        seen.insert(c.id);
+        // Never fabricate a source: Flatpak only from a real
+        // configured remote's catalog; Arch only from a real
+        // distro pkgname (repo unknown — remotes stays empty
+        // and pacman resolves the bare package name); anything
+        // else is shown with no source and Get disabled.
+        const bool flatpak = !c.flatpakRemote.isEmpty();
+        const bool arch = !flatpak && !c.pkgname.isEmpty();
+        // Defer remote https icons: opening Store must not ping
+        // catalog icon hosts before any user action. Local
+        // cached/stock icons still show; the gradient tile
+        // covers the rest until a search/detail enriches.
+        const QString icon = c.iconSource.startsWith(
+                QStringLiteral("https://"))
+            ? QString() : c.iconSource;
         QVariantMap row{
             {QStringLiteral("name"), c.name},
             {QStringLiteral("appId"), arch ? c.pkgname : c.id},
             {QStringLiteral("version"), c.releaseVersion},
-            {QStringLiteral("remotes"), c.fromCatalog ? c.origin
-                                                       : QString()},
+            {QStringLiteral("remotes"), flatpak ? c.flatpakRemote
+                                                : QString()},
             {QStringLiteral("description"), c.summary},
-            {QStringLiteral("source"), arch ? QStringLiteral("Arch")
-                                            : QStringLiteral("Flatpak")},
+            {QStringLiteral("source"), flatpak
+                    ? QStringLiteral("Flatpak")
+                    : arch ? QStringLiteral("Arch") : QString()},
+            {QStringLiteral("installable"), flatpak || arch},
             {QStringLiteral("lane"), QStringLiteral("Linux")},
             {QStringLiteral("hasAppStream"), true},
             {QStringLiteral("appstreamId"), c.id},
@@ -1017,7 +1060,7 @@ QVariantList AppStreamIndex::catalogRows(int limit) const {
             {QStringLiteral("license"), c.license},
             {QStringLiteral("homepage"), c.homepage},
             {QStringLiteral("categories"), c.categories},
-            {QStringLiteral("iconSource"), c.iconSource},
+            {QStringLiteral("iconSource"), icon},
             {QStringLiteral("iconName"), c.iconName},
         };
         out.append(row);
@@ -1041,10 +1084,11 @@ QVariantMap AppStreamIndex::enrich(const QVariantMap& row) const {
         if (stripDesktop(c.desktopId) == appId) score += 30;
         if (c.binaries.contains(appId)) score += 20;
         if (source == QStringLiteral("Flatpak")) {
-            if (c.fromCatalog && c.origin == remote) score += 25;
-            else if (c.fromCatalog) score += 10;
-        } else if (!c.fromCatalog) {
-            score += 10; // installed metainfo describes the Arch package
+            if (!c.flatpakRemote.isEmpty() && c.flatpakRemote == remote)
+                score += 25;
+            else if (!c.flatpakRemote.isEmpty()) score += 10;
+        } else if (c.flatpakRemote.isEmpty()) {
+            score += 10; // metainfo/app-info describes the Arch package
         }
         if (!c.screenshots.isEmpty()) score += 5;
         if (!c.iconSource.isEmpty()) score += 5;

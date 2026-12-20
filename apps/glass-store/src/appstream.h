@@ -47,11 +47,18 @@ public:
     // that only package data is shown. Existing row fields are never
     // overwritten with empty metadata.
     // Real catalogue rows for Discover: components with a name
-    // and summary, catalogue (Flatpak remote) entries first,
-    // then icon-bearing, then name order. Row keys match search
-    // results (name/appId/version/remotes/description/source +
-    // the enrich() metadata keys) so Get/install routing works
-    // unchanged. Nothing is seeded: an empty index returns [].
+    // and summary, installable entries first (real Flatpak
+    // remote, then Arch package), then icon-bearing, then name
+    // order. Row keys match search results (name/appId/version/
+    // remotes/description/source + the enrich() metadata keys).
+    // Source is never fabricated: "Flatpak" only with the real
+    // configured remote the catalog was scanned from, "Arch"
+    // only with a real distro pkgname (remotes stays empty —
+    // the repo is unknown, pacman resolves the bare name), and
+    // source "" + installable=false when neither is known.
+    // Remote https icons are withheld here so opening Store
+    // does not ping catalog icon hosts; local icons only.
+    // Nothing is seeded: an empty index returns [].
     QVariantList catalogRows(int limit) const;
     QVariantMap enrich(const QVariantMap& row) const;
     QVariantList enrichAll(const QVariantList& rows) const;
@@ -69,16 +76,28 @@ private:
         QString homepage, pkgname, desktopId, bundleId, releaseVersion;
         QString sourceFile, origin; // origin: catalog origin or "metainfo"
         bool fromCatalog = false;
+        // Real configured Flatpak remote name, set only when the
+        // catalog was scanned from that remote's appstream dir.
+        // Empty for metainfo/app-info/override metadata, which
+        // must never be presented as a Flatpak install source.
+        QString flatpakRemote;
         QStringList categories, keywords, binaries;
         QList<Icon> icons;
         QList<Shot> screenshots;
         QString iconSource; // resolved at load: file:// / https:// / ""
         QString iconName;   // stock icon name when declared
     };
-    void scanDir(const QString& dir, const QString& kind);
-    void scanFile(const QString& path, const QString& kind);
-    void parseXml(const QByteArray& raw, const QString& path, const QString& kind);
-    void parseYaml(const QByteArray& raw, const QString& path, const QString& kind);
+    // kind: "metainfo" | "flatpak-catalog" | "app-info" |
+    // "override" (QA fixture dirs). flatpakRemote is the real
+    // remote name for "flatpak-catalog", empty otherwise.
+    void scanDir(const QString& dir, const QString& kind,
+                 const QString& flatpakRemote = QString());
+    void scanFile(const QString& path, const QString& kind,
+                  const QString& flatpakRemote = QString());
+    void parseXml(const QByteArray& raw, const QString& path,
+                  const QString& kind, const QString& flatpakRemote);
+    void parseYaml(const QByteArray& raw, const QString& path,
+                   const QString& kind, const QString& flatpakRemote);
     void addComponent(Component c);
     void resolveIcon(Component& c) const;
     QList<int> candidatesFor(const QVariantMap& row) const;

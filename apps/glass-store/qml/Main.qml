@@ -96,8 +96,26 @@ GlassWindow {
         return lane === "Linux" ? "#2f9e6e" : lane === "Windows" ? "#2f7fd0"
              : lane === "Android" ? "#7ac74f" : lane === "macOS" ? "#9a9aa5" : "#e5484d"
     }
+    // Source is never invented: no default remote, no default
+    // Flatpak. A row whose source is unknown (local metadata
+    // only) shows "Source unknown" and Get stays disabled.
+    function sourceOf(app) {
+        return app && app.source ? String(app.source) : ""
+    }
     function remoteOf(app) {
-        return String(app.remotes).split(",")[0].trim() || "flathub"
+        return app && app.remotes
+            ? String(app.remotes).split(",")[0].trim() : ""
+    }
+    function installable(app) {
+        const src = win.sourceOf(app)
+        return src === "Arch" || src === "AUR"
+            || (src === "Flatpak" && win.remoteOf(app) !== "")
+    }
+    function sourceLabel(app) {
+        const src = win.sourceOf(app)
+        if (!src) return qsTr("Source unknown")
+        const remote = win.remoteOf(app)
+        return remote && remote !== src ? src + " · " + remote : src
     }
     // GET opens the confirm sheet (App Store grammar: one clear verb,
     // source + terms stated before anything installs); the sheet's
@@ -107,31 +125,39 @@ GlassWindow {
         installSheet.open()
     }
     function showPermissionsFor(app, installed) {
-        Store.showPermissions(app.source || "Flatpak", win.remoteOf(app),
+        Store.showPermissions(win.sourceOf(app), win.remoteOf(app),
                               app.appId, installed)
         permissionsSheet.open()
     }
     function installNote(app) {
         if (!app) return ""
-        const src = app.source || "Flatpak"
+        const src = win.sourceOf(app)
         const offline = Store.connectivityKnown && !Store.online
             ? qsTr(" You're offline: Install queues this and retries "
                    + "when the connection returns — it is not "
                    + "installed yet.") : ""
-        if (src === "Arch")
-            return qsTr("Arch repository package. Installing asks for "
+        if (src === "Arch") {
+            const repo = win.remoteOf(app)
+            return qsTr("Arch package %1. Installing asks for "
                         + "admin authorisation and is never a partial "
                         + "upgrade. Arch packages are not sandboxed.")
+                       .arg(repo ? repo + "/" + app.appId : app.appId)
                    + offline
+        }
         if (src === "AUR")
             return qsTr("AUR package — built from source on this device "
                         + "by your AUR helper. Review it first; the AUR "
                         + "is community-maintained, not Arch-official.")
                    + offline
-        return qsTr("Flatpak from %1, installed for your user only. "
-                    + "No store account — check Permissions to see "
-                    + "exactly what it can reach.").arg(win.remoteOf(app))
-               + offline
+        if (src === "Flatpak" && win.remoteOf(app) !== "")
+            return qsTr("Flatpak from %1, installed for your user only. "
+                        + "No store account — check Permissions to see "
+                        + "exactly what it can reach.").arg(win.remoteOf(app))
+                   + offline
+        return qsTr("Install source unknown — this listing came from "
+                    + "local metadata with no package source behind "
+                    + "it, so Install is disabled rather than "
+                    + "guessing a source.")
     }
     function openCategory(id, name) {
         win.page = id; win.currentCategory = name; win.selected = null
@@ -637,7 +663,7 @@ GlassWindow {
                                        text: row.modelData.description
                                              ? row.modelData.description
                                              : row.modelData.version + " · "
-                                               + (row.modelData.source || "Flatpak")
+                                               + win.sourceLabel(row.modelData)
                                                + (row.modelData.installed
                                                   ? qsTr(" · installed") : "")
                                        color: Theme.muted; font.family: Theme.font
@@ -647,6 +673,7 @@ GlassWindow {
                                       label: Store.connectivityKnown && !Store.online
                                              ? qsTr("Queue") : qsTr("Get")
                                       enabled: !Store.busy
+                                          && win.installable(row.modelData)
                                       onClicked: win.askInstall(row.modelData) }
                             // Expanded detail: description, actions, live output
                             Column { id: detailCol; visible: row.expanded
@@ -731,12 +758,20 @@ GlassWindow {
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption
                                        text: row.modelData.metadataNote || "" }
-                                Text { text: row.modelData.version + " · "
-                                             + row.modelData.remotes
+                                Text { text: (row.modelData.version
+                                                 ? row.modelData.version + " · " : "")
+                                             + win.sourceLabel(row.modelData)
+                                             + " · " + row.modelData.appId
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       visible: !win.installable(row.modelData)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout
+                                       text: win.installNote(row.modelData) }
                                 Row { spacing: 8
                                     GetPill { enabled: !Store.busy
+                                            && win.installable(row.modelData)
                                         label: Store.connectivityKnown && !Store.online
                                                ? qsTr("Queue") : qsTr("Get")
                                         onClicked: win.askInstall(row.modelData) }
@@ -747,12 +782,14 @@ GlassWindow {
                                             !!row.modelData.installed) }
                                     GlassButton { label: qsTr("Details")
                                         enabled: !Store.busy
-                                        onClicked: Store.detailApp(row.modelData.source || "Flatpak",
+                                            && win.installable(row.modelData)
+                                        onClicked: Store.detailApp(win.sourceOf(row.modelData),
                                                                    win.remoteOf(row.modelData),
                                                                    row.modelData.appId) }
                                     GlassButton { label: qsTr("Review Install")
                                         enabled: !Store.busy
-                                        onClicked: Store.dryRunApp(row.modelData.source || "Flatpak",
+                                            && win.installable(row.modelData)
+                                        onClicked: Store.dryRunApp(win.sourceOf(row.modelData),
                                                                    win.remoteOf(row.modelData),
                                                                    row.modelData.appId) } }
                                 Rectangle { width: parent.width; radius: Theme.radiusMedia
@@ -823,7 +860,7 @@ GlassWindow {
                                        font.pixelSize: Theme.title3
                                        font.weight: Font.DemiBold }
                                 Text { width: parent.width; elide: Text.ElideRight
-                                       text: (instRow.modelData.source || "Flatpak")
+                                       text: win.sourceLabel(instRow.modelData)
                                              + " · " + instRow.modelData.appId
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout } }
@@ -831,7 +868,7 @@ GlassWindow {
                                   anchors.verticalCenter: parent.verticalCenter
                                   spacing: 8
                                 GlassGroup {
-                                    visible: (instRow.modelData.source || "Flatpak") === "Flatpak"
+                                    visible: win.sourceOf(instRow.modelData) === "Flatpak"
                                     GlassIconButton { icon: "search"
                                         label: qsTr("Check leftover data")
                                         enabled: !Store.busy
@@ -839,7 +876,7 @@ GlassWindow {
                                             Store.leftoverScan(instRow.modelData.appId).text } }
                                 GetPill { enabled: !Store.busy
                                     label: qsTr("Open")
-                                    visible: (instRow.modelData.source || "Flatpak") === "Flatpak"
+                                    visible: win.sourceOf(instRow.modelData) === "Flatpak"
                                     onClicked: Store.launchApp(instRow.modelData.appId) }
                                 GetPill { enabled: !Store.permissionsBusy
                                     label: qsTr("Permissions")
@@ -847,17 +884,17 @@ GlassWindow {
                                         instRow.modelData, true) }
                                 GetPill { enabled: !Store.busy
                                     danger: true
-                                    label: win.pendingUninstall === (instRow.modelData.source || "Flatpak") + ":" + instRow.modelData.appId
+                                    label: win.pendingUninstall === win.sourceOf(instRow.modelData) + ":" + instRow.modelData.appId
                                            ? qsTr("Confirm") : qsTr("Remove")
                                     onClicked: {
-                                        if (win.pendingUninstall === (instRow.modelData.source || "Flatpak") + ":" + instRow.modelData.appId) {
+                                        if (win.pendingUninstall === win.sourceOf(instRow.modelData) + ":" + instRow.modelData.appId) {
                                             win.pendingUninstall = ""
-                                            Store.removeApp(instRow.modelData.source || "Flatpak",
+                                            Store.removeApp(win.sourceOf(instRow.modelData),
                                                             instRow.modelData.appId)
                                         } else {
-                                            win.pendingUninstall = (instRow.modelData.source || "Flatpak") + ":" + instRow.modelData.appId
+                                            win.pendingUninstall = win.sourceOf(instRow.modelData) + ":" + instRow.modelData.appId
                                             win.leftoverText =
-                                                (instRow.modelData.source || "Flatpak") === "Flatpak"
+                                                win.sourceOf(instRow.modelData) === "Flatpak"
                                                 ? Store.leftoverScan(instRow.modelData.appId).text
                                                 : qsTr("Arch package — removal asks for admin authorisation and does not cascade-remove dependencies.")
                                         } } } }
@@ -1046,7 +1083,7 @@ GlassWindow {
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
                                     Text { width: parent.width; elide: Text.ElideRight
-                                           text: (updRow.modelData.source || "Flatpak")
+                                           text: win.sourceLabel(updRow.modelData)
                                                  + " · " + updRow.modelData.version
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.callout } }
@@ -1055,11 +1092,11 @@ GlassWindow {
                                     LaneBadge { lane: "Linux"
                                                 anchors.verticalCenter: parent.verticalCenter }
                                     GetPill { enabled: !Store.busy
-                                        label: (updRow.modelData.source || "Flatpak") === "Flatpak"
+                                        label: win.sourceOf(updRow.modelData) === "Flatpak"
                                                ? qsTr("Update") : qsTr("System Update")
                                         anchors.verticalCenter: parent.verticalCenter
                                         onClicked: {
-                                            if ((updRow.modelData.source || "Flatpak") === "Flatpak")
+                                            if (win.sourceOf(updRow.modelData) === "Flatpak")
                                                 Store.updateApp("Flatpak", updRow.modelData.appId)
                                             else { win.page = "system"; Store.checkSystemUpdates() }
                                         } } }
@@ -1458,10 +1495,9 @@ GlassWindow {
                         font.weight: Font.Bold }
                     Text { width: parent.width; elide: Text.ElideRight
                         text: win.pendingInstall
-                            ? (win.pendingInstall.version + " · "
-                               + (win.pendingInstall.source || "Flatpak")
-                               + (win.pendingInstall.remotes
-                                  ? " · " + win.pendingInstall.remotes : "")
+                            ? ((win.pendingInstall.version
+                                  ? win.pendingInstall.version + " · " : "")
+                               + win.sourceLabel(win.pendingInstall)
                                + " · " + win.pendingInstall.appId) : ""
                         color: Theme.muted; font.family: Theme.font
                         font.pixelSize: Theme.callout } } }
@@ -1515,16 +1551,18 @@ GlassWindow {
                            ? qsTr("Queue Install") : qsTr("Install")
                     enabled: !Store.busy && win.pendingInstall !== null
                         && !win.pendingInstall.installed
+                        && win.installable(win.pendingInstall)
                     onClicked: { const a = win.pendingInstall
                                  installSheet.close()
-                                 Store.installApp(a.source || "Flatpak",
+                                 Store.installApp(win.sourceOf(a),
                                                   win.remoteOf(a),
                                                   a.appId) } }
                 GlassButton { label: qsTr("Review Install")
                     enabled: !Store.busy && win.pendingInstall !== null
+                        && win.installable(win.pendingInstall)
                     onClicked: { const a = win.pendingInstall
                                  installSheet.close()
-                                 Store.dryRunApp(a.source || "Flatpak",
+                                 Store.dryRunApp(win.sourceOf(a),
                                                  win.remoteOf(a), a.appId) } }
                 GlassButton { label: qsTr("Permissions")
                     enabled: !Store.permissionsBusy

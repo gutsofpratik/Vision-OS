@@ -76,8 +76,9 @@ static QString nmcliUnescape(const QString& v) {
 // rows duplicated AUR updates on every system recheck (badge grew
 // forever); these helpers make replace-by-source the easy path.
 static QString rowSource(const QVariant& v) {
-    const QString src = v.toMap().value(QStringLiteral("source")).toString();
-    return src.isEmpty() ? QStringLiteral("Flatpak") : src;
+    // Empty means the install source is genuinely unknown
+    // (local metadata only). Never relabel it Flatpak.
+    return v.toMap().value(QStringLiteral("source")).toString();
 }
 static QVariantList onlySource(const QVariantList& rows, const QString& source) {
     QVariantList out; QStringList seen;
@@ -1497,6 +1498,10 @@ static bool checkIds(StoreBackend* self, const QString& remote, const QString& a
     return true;
 }
 void StoreBackend::detail(const QString& remote, const QString& appId) {
+    if (remote.isEmpty()) {
+        m_status = QStringLiteral("No Flatpak remote is known for %1 — not guessing one.").arg(appId);
+        emit changed(); return;
+    }
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
     if (knownOffline()) {
@@ -1508,6 +1513,10 @@ void StoreBackend::detail(const QString& remote, const QString& appId) {
         QStringLiteral("detail for %1").arg(appId));
 }
 void StoreBackend::dryRun(const QString& remote, const QString& appId) {
+    if (remote.isEmpty()) {
+        m_status = QStringLiteral("No Flatpak remote is known for %1 — not guessing one, nothing installed.").arg(appId);
+        emit changed(); return;
+    }
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
     if (knownOffline()) {
@@ -1520,6 +1529,10 @@ void StoreBackend::dryRun(const QString& remote, const QString& appId) {
         QStringLiteral("dry run of %1 from %2").arg(appId, remote));
 }
 void StoreBackend::install(const QString& remote, const QString& appId) {
+    if (remote.isEmpty()) {
+        m_status = QStringLiteral("No Flatpak remote is known for %1 — not guessing one, nothing installed.").arg(appId);
+        emit changed(); return;
+    }
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
     if (knownOffline()) {
@@ -1856,35 +1869,64 @@ void StoreBackend::showHistory() {
 
 // ---- Arch / AUR dispatch (source-labelled) ----
 static QString pkexecPath() { return QStandardPaths::findExecutable(QStringLiteral("pkexec")); }
+// Arch rows from search carry the real repo in `remote`;
+// Discover rows from metainfo/app-info carry only the real
+// package name (repo unknown). pacman resolves a bare name
+// across configured repos — never invent a repo prefix.
+static QString archTarget(const QString& remote, const QString& appId) {
+    return remote.isEmpty() ? appId : remote + QLatin1Char('/') + appId;
+}
+static bool checkArchIds(const QString& remote, const QString& appId,
+                         QString& err) {
+    if (!safeId(appId) || (!remote.isEmpty() && !safeId(remote))) {
+        err = QStringLiteral("refused: package/repo name contains characters outside [A-Za-z0-9._-]");
+        return false;
+    }
+    return true;
+}
 void StoreBackend::detailApp(const QString& source, const QString& remote, const QString& appId) {
     if (source == QStringLiteral("Flatpak")) { detail(remote, appId); return; }
     QString err;
-    if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (!checkArchIds(remote, appId, err)) { m_status = err; emit changed(); return; }
     if (source == QStringLiteral("AUR")) {
         if (m_aur.isEmpty()) { m_status = QStringLiteral("AUR helper not installed."); emit changed(); return; }
         run({QStringLiteral("-Si"), appId}, QStringLiteral("AUR detail for %1").arg(appId),
             QStandardPaths::findExecutable(m_aur));
         return;
     }
-    run({QStringLiteral("-Si"), remote + QLatin1Char('/') + appId},
-        QStringLiteral("Arch detail for %1/%2").arg(remote, appId), m_pacman);
+    if (source != QStringLiteral("Arch")) {
+        m_status = QStringLiteral("Install source for %1 is unknown (local metadata only) — no source is guessed.").arg(appId);
+        emit changed(); return;
+    }
+    run({QStringLiteral("-Si"), archTarget(remote, appId)},
+        QStringLiteral("Arch detail for %1").arg(archTarget(remote, appId)), m_pacman);
 }
 void StoreBackend::dryRunApp(const QString& source, const QString& remote, const QString& appId) {
     if (source == QStringLiteral("Flatpak")) { dryRun(remote, appId); return; }
     QString err;
-    if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (!checkArchIds(remote, appId, err)) { m_status = err; emit changed(); return; }
     if (source == QStringLiteral("AUR")) { detailApp(source, remote, appId); return; }
+    if (source != QStringLiteral("Arch")) {
+        m_status = QStringLiteral("Install source for %1 is unknown (local metadata only) — no source is guessed, nothing installed.").arg(appId);
+        emit changed(); return;
+    }
     // -Sp resolves dependencies and prints name/version/download size
     // without installing anything (verified against real pacman).
     run({QStringLiteral("-Sp"), QStringLiteral("--print-format"),
-         QStringLiteral("%n %v %s"), remote + QLatin1Char('/') + appId},
-        QStringLiteral("dry run of %1/%2 (dependencies + download size, nothing installed)")
-            .arg(remote, appId), m_pacman);
+         QStringLiteral("%n %v %s"), archTarget(remote, appId)},
+        QStringLiteral("dry run of %1 (dependencies + download size, nothing installed)")
+            .arg(archTarget(remote, appId)), m_pacman);
 }
 void StoreBackend::installApp(const QString& source, const QString& remote, const QString& appId) {
     if (source == QStringLiteral("Flatpak")) { install(remote, appId); return; }
     QString err;
-    if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (!checkArchIds(remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (source != QStringLiteral("Arch") && source != QStringLiteral("AUR")) {
+        // Unknown source (local metadata only): refuse rather
+        // than fall through to pacman with an invented repo.
+        m_status = QStringLiteral("Install source for %1 is unknown (local metadata only) — not guessing one, nothing installed.").arg(appId);
+        emit changed(); return;
+    }
     if (source == QStringLiteral("AUR")) {
         // Backend-pending, labelled: an AUR build runs arbitrary PKGBUILD
         // code, and --noconfirm would skip the review entirely. Refuse
@@ -1907,7 +1949,7 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
         // Queued, but retry is manual: it needs admin authorisation,
         // which should never pop up unprompted when Wi-Fi returns.
         enqueue(QStringLiteral("install"), QStringLiteral("Arch"), remote, appId,
-                QStringLiteral("Install %1/%2 (Arch)").arg(remote, appId));
+                QStringLiteral("Install %1 (Arch)").arg(archTarget(remote, appId)));
         m_status = QStringLiteral("You're offline — Arch install of %1 is queued. "
             "Retry it from Updates when you're back online (admin authorisation "
             "will be asked then). It is not installed yet.").arg(appId);
@@ -1915,17 +1957,21 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
     }
     if (meteredGate(QStringLiteral("install"), QStringLiteral("Arch"),
                     remote, appId,
-                    QStringLiteral("Install %1/%2 (Arch)").arg(remote, appId)))
+                    QStringLiteral("Install %1 (Arch)").arg(archTarget(remote, appId))))
         return;
     m_pendingJobKind = QStringLiteral("install");
     m_pendingJobSource = QStringLiteral("Arch");
     m_pendingJobRemote = remote; m_pendingJobAppId = appId;
     run({m_pacman, QStringLiteral("-S"), QStringLiteral("--needed"), QStringLiteral("--noconfirm"),
-         remote + QLatin1Char('/') + appId},
-        QStringLiteral("Arch install of %1/%2").arg(remote, appId), pk);
+         archTarget(remote, appId)},
+        QStringLiteral("Arch install of %1").arg(archTarget(remote, appId)), pk);
 }
 void StoreBackend::removeApp(const QString& source, const QString& appId) {
     if (source == QStringLiteral("Flatpak")) { uninstall(appId); return; }
+    if (source != QStringLiteral("Arch")) {
+        m_status = QStringLiteral("Source for %1 is unknown — not guessing one, nothing removed.").arg(appId);
+        emit changed(); return;
+    }
     if (!safeId(appId)) { m_status = QStringLiteral("refused: unsafe package name"); emit changed(); return; }
     if (m_pacman.isEmpty()) {
         m_status = QStringLiteral("pacman is not installed here; Arch removal is unavailable, nothing faked.");
@@ -1945,6 +1991,10 @@ void StoreBackend::removeApp(const QString& source, const QString& appId) {
 }
 void StoreBackend::updateApp(const QString& source, const QString& appId) {
     if (source == QStringLiteral("Flatpak")) { updateOne(appId); return; }
+    if (source != QStringLiteral("Arch")) {
+        m_status = QStringLiteral("Source for %1 is unknown — not guessing one.").arg(appId);
+        emit changed(); return;
+    }
     if (!safeId(appId)) { m_status = QStringLiteral("refused: unsafe package name"); emit changed(); return; }
     const QString pk = pkexecPath();
     if (pk.isEmpty()) {
@@ -2785,6 +2835,26 @@ void StoreBackend::loadQueue() {
     const QJsonArray arr = QJsonDocument::fromJson(
         storeSettings().value(QStringLiteral("queue/actions")).toByteArray()).array();
     m_queue = rowsFromJson(arr);
+    // Repair items queued before the Discover source fix: an
+    // Arch install with remote "flathub" was the fabricated
+    // default, not a repo. The package name was real, so drop
+    // the invented prefix and let pacman resolve the bare name
+    // (also correct if a repo really is named flathub).
+    for (QVariant& v : m_queue) {
+        QVariantMap item = v.toMap();
+        if (item.value(QStringLiteral("kind")).toString()
+                == QStringLiteral("install")
+            && item.value(QStringLiteral("source")).toString()
+                == QStringLiteral("Arch")
+            && item.value(QStringLiteral("remote")).toString()
+                == QStringLiteral("flathub")) {
+            item[QStringLiteral("remote")] = QString();
+            item[QStringLiteral("label")] =
+                QStringLiteral("Install %1 (Arch)")
+                    .arg(item.value(QStringLiteral("appId")).toString());
+            v = item;
+        }
+    }
 }
 void StoreBackend::saveQueue() {
     storeSettings().setValue(QStringLiteral("queue/actions"),
@@ -2840,10 +2910,20 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
     m_pendingJobKind = kind; m_pendingJobSource = source;
     m_pendingJobRemote = remote; m_pendingJobAppId = appId;
     if (kind == QStringLiteral("install") && source == QStringLiteral("Flatpak")) {
+        if (!safeId(remote) || !safeId(appId)) {
+            m_activeQueueId.clear(); m_pendingJobKind.clear();
+            m_status = QStringLiteral("Queued Flatpak install of %1 has no known remote — not guessing one; remove it and search again.").arg(appId);
+            emit changed(); return false;
+        }
         run({QStringLiteral("install"), QStringLiteral("--user"),
              QStringLiteral("--noninteractive"), remote, appId},
             QStringLiteral("install of %1 from %2 (queued retry)").arg(appId, remote));
     } else if (kind == QStringLiteral("install") && source == QStringLiteral("Arch")) {
+        QString err;
+        if (!checkArchIds(remote, appId, err)) {
+            m_activeQueueId.clear(); m_pendingJobKind.clear();
+            m_status = err; emit changed(); return false;
+        }
         const QString pk = pkexecPath();
         if (pk.isEmpty() || m_pacman.isEmpty()) {
             m_activeQueueId.clear(); m_pendingJobKind.clear();
@@ -2852,8 +2932,8 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
             emit changed(); return false;
         }
         run({m_pacman, QStringLiteral("-S"), QStringLiteral("--needed"),
-             QStringLiteral("--noconfirm"), remote + QLatin1Char('/') + appId},
-            QStringLiteral("Arch install of %1/%2 (queued retry)").arg(remote, appId), pk);
+             QStringLiteral("--noconfirm"), archTarget(remote, appId)},
+            QStringLiteral("Arch install of %1 (queued retry)").arg(archTarget(remote, appId)), pk);
     } else if (kind == QStringLiteral("update-one")) {
         run({QStringLiteral("update"), QStringLiteral("--user"),
              QStringLiteral("--noninteractive"), appId},
@@ -3000,6 +3080,21 @@ void StoreBackend::showPermissions(const QString& source, const QString& remote,
     m_permAppId = appId;
     m_permEditable = source == QStringLiteral("Flatpak") && installed;
     m_permEffective.clear();
+    if (source != QStringLiteral("Flatpak")
+        && source != QStringLiteral("Arch")
+        && source != QStringLiteral("AUR")) {
+        m_permNote = QStringLiteral("The install source for this listing is "
+            "unknown (local metadata only), so there is no package whose "
+            "permissions could be shown — and no source is guessed.");
+        m_permissions = QVariantMap{
+            {QStringLiteral("ok"), true}, {QStringLiteral("title"), m_permTitle},
+            {QStringLiteral("note"), m_permNote},
+            {QStringLiteral("rows"), QVariantList{}},
+            {QStringLiteral("raw"), QString()},
+            {QStringLiteral("summary"),
+             QStringLiteral("Install source unknown.")}};
+        emit changed(); return;
+    }
     if (source != QStringLiteral("Flatpak")) {
         m_permNote = QStringLiteral("%1 packages are not sandboxed: they run with "
             "your full user permissions, and installing one asks for admin "
