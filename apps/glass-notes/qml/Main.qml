@@ -526,7 +526,7 @@ GlassWindow {
             var hi = win.width - tbTip.width - 4 - origin.x
             tb._tipX = hi < lo ? lo
                                 : Math.max(lo, Math.min(hi, centred)) }
-        Timer { id: tbTipTimer; interval: 450
+        Timer { id: tbTipTimer; interval: 150
                 onTriggered: if (tb._tipWanted) tb._tipShown = true }
         Rectangle { id: tbTip; z: 999; visible: opacity > 0.01
             opacity: tb._tipShown ? 1 : 0

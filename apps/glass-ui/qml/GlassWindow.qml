@@ -628,7 +628,7 @@ Window {
                         onEntered: topDwell.restart()
                         onExited: { topDwell.stop()
                                     win._edgeRevealEnd("top") }
-                Timer { id: topDwell; interval: 250
+                Timer { id: topDwell; interval: 80
                         onTriggered: win._edgeReveal("top") } }
             MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
                         anchors.right: parent.right; height: 4
@@ -636,7 +636,7 @@ Window {
                         onEntered: bottomDwell.restart()
                         onExited: { bottomDwell.stop()
                                     win._edgeRevealEnd("bottom") }
-                Timer { id: bottomDwell; interval: 250
+                Timer { id: bottomDwell; interval: 80
                         onTriggered: win._edgeReveal("bottom") } }
         }
     }

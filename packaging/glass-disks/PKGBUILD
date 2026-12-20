@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-disks && makepkg -f   (glass-ui first)
 pkgname=glass-disks
 pkgver=0.1.0
-pkgrel=20
+pkgrel=21
 pkgdesc="Vision OS Disks: Mounted filesystems and their real sizes"
 arch=('x86_64')
 url="https://openhorizonlab.org"

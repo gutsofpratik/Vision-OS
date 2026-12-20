@@ -42,10 +42,10 @@ Rectangle {
     SequentialAnimation {
         PauseAnimation { duration: root.staggerIndex >= 0
                                    && !Theme.reduceMotion
-                                   ? Math.min(root.staggerIndex, 8) * 40 : 0 }
+                                   ? Math.min(root.staggerIndex, 8) * 20 : 0 }
         NumberAnimation { target: root; property: "entered"
             from: root.staggerIndex >= 0 ? 0 : 1; to: 1
-            duration: Theme.reduceMotion ? 0 : 360
+            duration: Theme.reduceMotion ? 0 : 220
             easing.type: Easing.OutQuint }
         running: root.staggerIndex >= 0 }
     HoverHandler { id: cardHover }

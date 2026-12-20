@@ -470,10 +470,10 @@ Window {
                                 SequentialAnimation {
                                     PauseAnimation {
                                         duration: Theme.reduceMotion ? 0
-                                            : Math.min(card.index, 6) * 45 }
+                                            : Math.min(card.index, 6) * 20 }
                                     NumberAnimation { target: card
                                         property: "entered"; from: 0; to: 1
-                                        duration: Theme.reduceMotion ? 0 : 400
+                                        duration: Theme.reduceMotion ? 0 : 240
                                         easing.type: Easing.OutQuint }
                                     running: card.entered < 1 }
                                 Component.onCompleted:

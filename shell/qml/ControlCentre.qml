@@ -805,7 +805,7 @@ Window {
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
                 Behavior on opacity { NumberAnimation {
-                    duration: Theme.reduceMotion ? 0 : 240
+                    duration: Theme.reduceMotion ? 0 : 140
                     easing.type: Easing.OutQuint } }
                 Column { id: mainCol; anchors.fill: parent; spacing: 12
                     // Rows 1-2: Wi-Fi + Bluetooth/Nearby circles left,
@@ -1308,7 +1308,7 @@ Window {
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
                 Behavior on opacity { NumberAnimation {
-                    duration: Theme.reduceMotion ? 0 : 240
+                    duration: Theme.reduceMotion ? 0 : 140
                     easing.type: Easing.OutQuint } }
                 Column { id: detailCol; anchors.fill: parent; spacing: 12
                     Row { spacing: 10

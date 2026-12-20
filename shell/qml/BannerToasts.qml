@@ -117,7 +117,7 @@ Window {
     onHeightChanged: win.trackRects()
     Component.onCompleted: { win.syncBanners(); win.bannersReady = true }
     // Keep the surface mapped for the last banner's exit transition.
-    Timer { id: hideTimer; interval: 300
+    Timer { id: hideTimer; interval: 180
             onTriggered: if (win.bannerCount === 0)
                              win.surfaceVisible = false }
 
@@ -144,7 +144,7 @@ Window {
         // right margin 12): 56 clipped the card at the window edge.
         add: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1
-                              duration: Theme.reduceMotion ? 0 : 200
+                              duration: Theme.reduceMotion ? 0 : 140
                               easing.type: Easing.OutQuint }
             NumberAnimation { property: "x"
                               // Reduce flashing: fade only, no slide.
@@ -153,26 +153,26 @@ Window {
                               to: 0
                               duration: Theme.reduceMotion
                                         || Theme.reduceFlashing
-                                        ? 0 : 340
+                                        ? 0 : 200
                               easing.type: Easing.OutQuint }
         }
         remove: Transition {
             NumberAnimation { property: "opacity"; to: 0
-                              duration: Theme.reduceMotion ? 0 : 220
+                              duration: Theme.reduceMotion ? 0 : 140
                               easing.type: Easing.OutQuint }
             NumberAnimation { property: "x"
                               to: Theme.reduceMotion
                                   || Theme.reduceFlashing ? 0 : 28
                               duration: Theme.reduceMotion
                                         || Theme.reduceFlashing
-                                        ? 0 : 220
+                                        ? 0 : 140
                               easing.type: Easing.OutQuint }
         }
         displaced: Transition {
             // Transitions have no enabled switch: a zero-duration
             // move is the Reduce Motion form of the spring.
             NumberAnimation { property: "y"
-                              duration: Theme.reduceMotion ? 0 : 300
+                              duration: Theme.reduceMotion ? 0 : 180
                               easing.type: Easing.OutQuint }
         }
         delegate: Item { id: slot

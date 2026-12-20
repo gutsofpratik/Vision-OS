@@ -512,10 +512,10 @@ Window {
                         SequentialAnimation {
                             PauseAnimation {
                                 duration: Theme.reduceMotion ? 0
-                                    : Math.min(cell.index, 13) * 24 }
+                                    : Math.min(cell.index, 13) * 12 }
                             NumberAnimation { target: cell
                                 property: "entered"; from: 0; to: 1
-                                duration: Theme.reduceMotion ? 0 : 380
+                                duration: Theme.reduceMotion ? 0 : 220
                                 easing.type: Easing.OutQuint }
                             running: !win.primed }
                         // Selection plate lives outside the grid

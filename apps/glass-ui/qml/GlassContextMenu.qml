@@ -17,7 +17,7 @@ import QtQuick.Window
 // Enter/Space activate, Esc dismisses; type-select jumps by first letter.
 // Submenus (mac grammar: Open With >, Sort By >): an entry may carry
 // submenu: [entries...] and gets a trailing chevron instead of a
-// shortcut. Hover (250ms intent delay) or Right/Enter/click opens the
+// shortcut. Hover (instant open; close keeps diagonal grace) or Right/Enter/click opens the
 // nested panel beside the parent (flipped left near the window edge);
 // Left/Esc closes the submenu first, Up/Down/Home/End/type-select then
 // navigate inside it, Enter/click on a leaf fires triggered with
@@ -300,7 +300,9 @@ Item {
         if (i === root._subParent) {
             root._pendingSub = -1; subHoverTimer.stop()
         } else if (root.hasSubmenu(i)) {
-            root._pendingSub = i; subHoverTimer.restart()
+            // Open instantly on hover (Pratik Dec 20 delay lane);
+            // only closing keeps the diagonal-travel grace below.
+            root.openSubmenu(i, false)
         } else if (root._subParent >= 0) {
             root._pendingSub = -2; subHoverTimer.restart()
         } else {

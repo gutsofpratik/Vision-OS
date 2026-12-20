@@ -525,7 +525,7 @@ GlassWindow {
             else { tipTimer.stop()
                    if (win.tipOwner === btn) win.tipShown = false } }
         onClicked: win.tipShown = false
-        Timer { id: tipTimer; interval: 450
+        Timer { id: tipTimer; interval: 150
                 onTriggered: if (btn._tipWanted) {
                     var p = btn.mapToItem(null, btn.width / 2,
                                           btn.height)

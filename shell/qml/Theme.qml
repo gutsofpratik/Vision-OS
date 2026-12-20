@@ -429,15 +429,15 @@ QtObject {
     readonly property real pressScale: 0.97
     readonly property real pressScaleIcon: 0.92
     readonly property int reduceMotionFadeMs: 100
-    readonly property int dialogInMs: 140
-    readonly property int dialogOutMs: 90
-    readonly property int popoverInMs: 180
-    readonly property int popoverOutMs: 120
+    readonly property int dialogInMs: 110
+    readonly property int dialogOutMs: 70
+    readonly property int popoverInMs: 90
+    readonly property int popoverOutMs: 60
     readonly property int menuInMs: 70
     readonly property int menuOutMs: 50
-    readonly property int springMs: reduceMotion ? 0 : 320
-    readonly property int panelInMs: reduceMotion ? 0 : 140
-    readonly property int panelOutMs: reduceMotion ? 0 : 90
+    readonly property int springMs: reduceMotion ? 0 : 240
+    readonly property int panelInMs: reduceMotion ? 0 : 110
+    readonly property int panelOutMs: reduceMotion ? 0 : 70
     readonly property int popInMs: reduceMotion ? 0 : 90
     readonly property int popOutMs: reduceMotion ? 0 : 60
     readonly property int fadeMs: reduceMotion ? 100 : 70
@@ -455,7 +455,7 @@ QtObject {
     readonly property real springJelly: 5.6
     readonly property real jellyDamping: 0.38
     readonly property real jellySquash: 0.035
-    readonly property int cascadeMs: reduceMotion ? 0 : 180
+    readonly property int cascadeMs: reduceMotion ? 0 : 120
     // Menu tracking: submenu hover-intent (diagonal travel to a
     // submenu must not close it crossing the row below).
     readonly property int submenuOpenMs: 0

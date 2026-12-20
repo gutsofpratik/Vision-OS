@@ -761,7 +761,7 @@ GlassWindow {
         on_TipWantedChanged: {
             if (btn._tipWanted) btnTipTimer.restart()
             else { btnTipTimer.stop(); btn._tipShown = false } }
-        Timer { id: btnTipTimer; interval: 450
+        Timer { id: btnTipTimer; interval: 150
                 onTriggered: if (btn._tipWanted) btn._tipShown = true }
         Rectangle {
             visible: opacity > 0.01

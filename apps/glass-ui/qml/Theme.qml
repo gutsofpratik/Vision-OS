@@ -424,7 +424,7 @@ QtObject {
     readonly property int radiusField: 8   // form fields: soft rect, not capsule (search stays capsule)
     readonly property int menuRow: 28      // one menu grammar, shell + app
     readonly property int alertButtonH: 34 // stacked alert pill
-    readonly property int tooltipDelayMs: 700
+    readonly property int tooltipDelayMs: 150
     // Typography line-height factors (no negative tracking: matra safety).
     readonly property real lineHeightBody: 1.25
     readonly property real lineHeightTitle: 1.15
@@ -452,17 +452,17 @@ QtObject {
     readonly property int reduceMotionColorMs: 80
     // Sub-dialog family (dialog/sheet/popover/menu): enter/exit pairs,
     // exit = 0.65 x enter; scale/rise are spatial (0 under RM).
-    readonly property int dialogInMs: 140
-    readonly property int dialogOutMs: 90
+    readonly property int dialogInMs: 110
+    readonly property int dialogOutMs: 70
     readonly property real dialogScaleFrom: 0.96
-    readonly property int sheetInMs: 140
-    readonly property int sheetOutMs: 90
+    readonly property int sheetInMs: 110
+    readonly property int sheetOutMs: 70
     readonly property int popoverInMs: 90
     readonly property int popoverOutMs: 60
     readonly property real popoverScaleFrom: 0.96
     readonly property int menuInMs: 70
     readonly property int menuOutMs: 50
-    readonly property int backdropMs: 90
+    readonly property int backdropMs: 60
     readonly property int radiusDialog: 20
     readonly property int radiusSheet: 18
     readonly property int radiusPopover: 14
@@ -480,6 +480,6 @@ QtObject {
             onTriggered: if (spring) spring.step(frameTime)
         }
     }
-    readonly property int springMs: reduceMotion ? 0 : 320
+    readonly property int springMs: reduceMotion ? 0 : 240
     readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 70
 }

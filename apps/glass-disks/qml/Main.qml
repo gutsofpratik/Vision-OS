@@ -236,7 +236,7 @@ GlassWindow {
             if (ta._tipWanted) taTipTimer.restart()
             else { taTipTimer.stop(); ta._tipShown = false }
         }
-        Timer { id: taTipTimer; interval: 450
+        Timer { id: taTipTimer; interval: 150
                 onTriggered: if (ta._tipWanted) ta._tipShown = true }
         Rectangle { id: taTip; z: 60; visible: opacity > 0.01
             opacity: ta._tipShown ? 1 : 0

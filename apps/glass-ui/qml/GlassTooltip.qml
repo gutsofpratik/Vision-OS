@@ -47,7 +47,7 @@ Item {
         Behavior on opacity {
             NumberAnimation {
                 duration: Theme.reduceMotion
-                          ? Theme.reduceMotionFadeMs : 120
+                          ? Theme.reduceMotionFadeMs : 60
             }
         }
         Text {

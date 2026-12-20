@@ -34,7 +34,7 @@ Window {
     // capsule necks, pinches off a gooey blob, chips separate.
     property real morph: 0
     NumberAnimation { id: morphAnim; target: win; property: "morph"
-        from: 0; to: 1; duration: Theme.reduceMotion ? 0 : 220
+        from: 0; to: 1; duration: Theme.reduceMotion ? 0 : 140
         easing.type: Easing.OutQuint }
     // Spring, not timed: typing retargets mid-flight and the glass
     // keeps its velocity instead of restarting an easing curve.
@@ -1242,10 +1242,10 @@ Window {
                         SequentialAnimation {
                             PauseAnimation {
                                 duration: Theme.reduceMotion ? 0
-                                    : Math.min(row.index, 8) * 28 }
+                                    : Math.min(row.index, 8) * 14 }
                             NumberAnimation { target: row
                                 property: "entered"; from: 0; to: 1
-                                duration: Theme.reduceMotion ? 0 : 320
+                                duration: Theme.reduceMotion ? 0 : 200
                                 easing.type: Easing.OutQuint }
                             running: !win.primed }
                         Rectangle { id: tile; width: 32; height: 32; radius: Theme.radiusTile

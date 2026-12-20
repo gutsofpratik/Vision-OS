@@ -747,7 +747,7 @@ Window {
     // Tooltip delay (video: label present <=200ms after entry,
     // sweep switches instantly once shown; hiding re-arms).
     property bool tipReady: false
-    Timer { id: tipTimer; interval: 200
+    Timer { id: tipTimer; interval: 120
             onTriggered: if (win.hoverLabel !== "") win.tipReady = true }
     onHoverLabelChanged: {
         if (win.hoverLabel === "") { win.tipReady = false; tipTimer.stop() }

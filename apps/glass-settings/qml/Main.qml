@@ -472,7 +472,7 @@ GlassWindow {
                anchors.left: parent.left; anchors.right: parent.right
             Rectangle { anchors.fill: parent; color: Theme.contentSurface; z: -1 }
             property int preload: 0
-            Timer { interval: 250; repeat: true; running: parent.preload < 4
+            Timer { interval: 80; repeat: true; running: parent.preload < 4
                     onTriggered: parent.preload++ }
             Loader { id: connectLoader; anchors.fill: parent
                      readonly property bool wanted: ["Wi-Fi","Bluetooth","Network","VPN","Energy"].indexOf(win.pane) >= 0
