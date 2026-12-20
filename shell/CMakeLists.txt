@@ -23,7 +23,15 @@ endif()
 # 1121 of them unresolved-GlassIcon cascade noise.
 find_package(GlassUI QUIET)
 qt_add_executable(glass-shell src/main.cpp src/appsmodel.cpp src/systemcontroller.cpp
-    src/notificationserver.cpp src/focusedapp.cpp src/mpris.cpp src/trayhost.cpp)
+    src/notificationserver.cpp src/focusedapp.cpp src/mpris.cpp src/trayhost.cpp
+    src/locksurfaces.cpp)
+# Fail-closed lock cover (lockguard.cpp): separate process that
+# blacks out every output while the session is locked but the
+# shell is dead/restarting, so a shell crash never exposes the
+# desktop. No QML/auth -- it can only paint black.
+qt_add_executable(glass-lockguard src/lockguard.cpp)
+target_link_libraries(glass-lockguard PRIVATE Qt6::Core Qt6::Gui)
+target_include_directories(glass-lockguard PRIVATE src)
 # Singleton marking must precede qt_add_qml_module (see glass-ui).
 set_source_files_properties(qml/Theme.qml qml/ShellState.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -32,6 +40,7 @@ qt_add_qml_module(glass-shell
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassShell
     SOURCES src/appsmodel.h src/systemcontroller.h
         src/notificationserver.h src/shellprefs.h src/focusedapp.h src/mpris.h src/trayhost.h
+        src/locksurfaces.h
     QML_FILES
         qml/Main.qml qml/Theme.qml qml/ShellState.qml qml/GlassPanel.qml qml/GlassEdge.qml qml/GlassBackdrop.qml
         qml/Wallpaper.qml qml/StageStrip.qml qml/MenuBar.qml qml/Dock.qml qml/SearchOverlay.qml qml/TextFieldLike.qml
@@ -65,8 +74,10 @@ endif()
 if(TARGET LayerShellQt::Interface)
     target_link_libraries(glass-shell PRIVATE LayerShellQt::Interface)
     target_compile_definitions(glass-shell PRIVATE GLASS_HAVE_LAYER_SHELL)
+    target_link_libraries(glass-lockguard PRIVATE LayerShellQt::Interface)
+    target_compile_definitions(glass-lockguard PRIVATE GLASS_HAVE_LAYER_SHELL)
 endif()
-install(TARGETS glass-shell RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(TARGETS glass-shell glass-lockguard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/glass-shell.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 # Built-in wallpapers (original art, assets/wallpapers/wallpapers.json):

@@ -175,7 +175,12 @@ int main(int argc, char* argv[]) {
     for (QObject* root : engine.rootObjects())
         for (QObject* child : root->children())
             if (auto* w = qobject_cast<QQuickWindow*>(child)) {
-                configure(w);
+                // Per-output lock surfaces are configured by
+                // LockSurfaces at creation (Main.qml Instantiator);
+                // reconfiguring a mapped one can remap it and
+                // briefly uncover that output.
+                if (!w->property("_glassConfigured").toBool())
+                    configure(w);
                 const QString n = w->objectName();
                 if (n == QLatin1String("dock")) dockWindow = w;
                 if (n == QLatin1String("menubar"))

@@ -13,12 +13,14 @@
 #include "focusedapp.h"
 #include "shellprefs.h"
 #include "surfaces.h"
+#include "lockstate.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
 #include <QClipboard>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <QStandardPaths>
 #include <QThread>
 #include <cstdio>
@@ -947,6 +949,60 @@ int main(int argc, char** argv) {
             expect(keyboardModeFor(panel, false)
                        == KeyboardMode::OnDemand,
                    "panel takes keys on demand");
+    }
+
+    // Fail-closed lock (lockstate.h): marker round-trip, stale
+    // session ignored, restart-into-lock decision, guard cover
+    // decision, multi-output coverage incl. hotplug while locked.
+    {
+        using namespace GlassLock;
+        QTemporaryDir runtime;
+        qputenv("XDG_RUNTIME_DIR", runtime.path().toUtf8());
+        qputenv("XDG_SESSION_ID", "sess-1");
+        expect(!readMarker().present, "no marker before lock");
+        expect(writeMarker(false, 4242, QStringLiteral("sess-1")),
+               "lock marker writes");
+        Marker m = readMarker();
+        expect(m.present && !m.ready && m.pid == 4242,
+               "marker round-trips locked state + pid");
+        expect(markerApplies(m, QStringLiteral("sess-1")),
+               "marker applies to its session");
+        expect(!markerApplies(m, QStringLiteral("sess-2")),
+               "stale marker from another session ignored");
+        expect(startLocked(true, false) && startLocked(false, true)
+                   && !startLocked(false, false),
+               "restart locks on marker or LockedHint only");
+        // Cover: locked + shell dead / not ready / stale pid.
+        expect(coverNeeded(m, QStringLiteral("sess-1"), 4242, false),
+               "guard covers when shell died locked");
+        expect(coverNeeded(m, QStringLiteral("sess-1"), 4242, true),
+               "guard covers until lock surfaces ready");
+        expect(writeMarker(true, 4242, QStringLiteral("sess-1")),
+               "ready marker writes");
+        m = readMarker();
+        expect(!coverNeeded(m, QStringLiteral("sess-1"), 4242, true),
+               "guard unmaps once current shell is ready");
+        expect(coverNeeded(m, QStringLiteral("sess-1"), 9999, true),
+               "stale ready from previous shell pid still covers");
+        expect(coverNeeded(m, QStringLiteral("sess-1"), 4242, false),
+               "ready marker does not cover a dead shell");
+        expect(clearMarker() && !readMarker().present,
+               "PAM unlock clears marker");
+        expect(!coverNeeded(readMarker(), QStringLiteral("sess-1"),
+                            4242, false),
+               "no cover when unlocked");
+        // Coverage: every output, hotplug while locked included.
+        expect(uncoveredOutputs({"eDP-1", "HDMI-1"}, {"eDP-1"}, true)
+                   == QStringList{"HDMI-1"},
+               "second output uncovered by primary-only lock");
+        expect(uncoveredOutputs({"eDP-1", "HDMI-1", "DP-1"},
+                                {"eDP-1", "HDMI-1"}, true)
+                   == QStringList{"DP-1"},
+               "output hotplugged while locked needs a surface");
+        expect(uncoveredOutputs({"eDP-1", "HDMI-1"}, {}, false)
+                   .isEmpty(),
+               "unlocked needs no lock surfaces");
+        qunsetenv("XDG_SESSION_ID");
     }
 
     // ShellPrefs watcher gate: rect/marker writes in the shared

@@ -1,5 +1,7 @@
 #include "systemcontroller.h"
 #include "glasswallpaper.h"
+#include "lockstate.h"
+#include <QCoreApplication>
 #include <QStandardPaths>
 #include <QClipboard>
 #include <QDir>
@@ -210,6 +212,48 @@ void SystemController::setLockedHint(bool locked){
         QStringLiteral("SetLockedHint"));
     call << locked;
     QDBusConnection::systemBus().asyncCall(call);
+}
+void SystemController::noteLockState(bool locked){
+    setLockedHint(locked);
+    if(locked)
+        GlassLock::writeMarker(false,
+            QCoreApplication::applicationPid(),
+            GlassLock::currentSession());
+    else
+        GlassLock::clearMarker();
+}
+void SystemController::noteLockReady(){
+    // Only upgrade a marker that still says locked: an unlock
+    // racing the ready callback must not resurrect the marker.
+    const GlassLock::Marker m = GlassLock::readMarker();
+    if(GlassLock::markerApplies(m, GlassLock::currentSession()))
+        GlassLock::writeMarker(true,
+            QCoreApplication::applicationPid(),
+            GlassLock::currentSession());
+}
+bool SystemController::lockRecoveryNeeded(){
+    const bool marker = GlassLock::markerApplies(
+        GlassLock::readMarker(), GlassLock::currentSession());
+    if(marker) return true;
+    // Belt: logind LockedHint (set by the previous shell, or by
+    // loginctl lock-session while the shell was dead). Short
+    // synchronous read at startup only; a dead logind must not
+    // stall first paint, and the marker is the primary record.
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.login1"),
+        QStringLiteral("/org/freedesktop/login1/session/auto"),
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("Get"));
+    call << QStringLiteral("org.freedesktop.login1.Session")
+         << QStringLiteral("LockedHint");
+    const QDBusMessage reply = QDBusConnection::systemBus()
+        .call(call, QDBus::Block, 250);
+    bool hint = false;
+    if(reply.type() == QDBusMessage::ReplyMessage
+       && !reply.arguments().isEmpty())
+        hint = reply.arguments().first()
+            .value<QDBusVariant>().variant().toBool();
+    return GlassLock::startLocked(marker, hint);
 }
 SystemController::~SystemController(){
     qDeleteAll(m_keyNotifiers);

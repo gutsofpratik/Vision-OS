@@ -259,6 +259,19 @@ public:
     Q_INVOKABLE static bool idleAutolockDue(qint64 idleMs,
                                             int timeoutMin,
                                             int graceSec);
+    // Fail-closed lock persistence (lockstate.h): Main.qml calls
+    // noteLockState on every ShellState.locked flip. Locking
+    // writes the runtime-dir marker BEFORE the first locked
+    // frame paints, so a shell crash restarts into the lock and
+    // glass-lockguard covers every output meanwhile; unlocking
+    // (PAM success only -- the only path that flips locked off)
+    // clears it. noteLockReady is called once the per-output
+    // lock surfaces are mapped, which is what lets the guard
+    // unmap. lockRecoveryNeeded is the startup decision:
+    // marker for this session, or logind LockedHint.
+    Q_INVOKABLE void noteLockState(bool locked);
+    Q_INVOKABLE void noteLockReady();
+    Q_INVOKABLE bool lockRecoveryNeeded();
     // Settings > Sound earcons, gated by the shared customize/*
     // prefs read at play time. kind: alert|volume|startup.
     // Returns false when disabled, set to None, or no player/tone.

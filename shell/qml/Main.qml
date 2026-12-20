@@ -15,7 +15,20 @@ Item {
     WidgetsPanel {}
     AccessibilityPanel {}
     BannerToasts {}
-    LockScreen { id: lockScreen }
+    // One lock surface per output: a single LockScreen only
+    // covered the primary monitor, leaving every other output's
+    // desktop/app windows visible and usable while locked.
+    // Qt.application.screens tracks hotplug, so an output
+    // connected while locked gets its lock surface (visible,
+    // because ShellState.locked is already true) as it appears,
+    // and a removed output's surface is destroyed with it.
+    Instantiator {
+        id: lockSurfaces
+        model: Qt.application.screens
+        delegate: LockScreen { screen: modelData }
+        onObjectAdded: (index, object) =>
+            LockSurfaces.configure(object)
+    }
     // Shared personalisation (Settings writes ~/.config/GlassOS/
     // glass-ui.conf; ShellPrefs watches it): appearance, accent, glass
     // strength and a11y comfort apply to the shell live, no restart.
@@ -148,7 +161,15 @@ Item {
     // Emoji opens Search on its emoji results (copy on pick).
     Connections { target: ShellState
                   function onLockedChanged() {
-                      System.setLockedHint(ShellState.locked) } }
+                      // Marker first (fail-closed crash recovery,
+                      // lockstate.h), then, once the per-output
+                      // surfaces have had a frame to map, tell
+                      // glass-lockguard it can unmap its cover.
+                      System.noteLockState(ShellState.locked)
+                      if (ShellState.locked)
+                          Qt.callLater(function() {
+                              if (ShellState.locked)
+                                  System.noteLockReady() }) } }
     Connections { target: System
         // logind / voice lock requests raise the lock surface;
         // ShellState flips mirror back into logind LockedHint.
@@ -168,24 +189,36 @@ Item {
     // panel is all it can do.
     Component.onCompleted: {
         applyShared()
-        System.playEarcon("startup")
+        // Crash recovery BEFORE anything can paint unlocked:
+        // if the previous shell died locked (marker / logind
+        // LockedHint), this shell starts locked -- main.cpp
+        // show()s the desktop surfaces only after load, so the
+        // first frame is already the lock on every output.
+        if (System.lockRecoveryNeeded()) ShellState.locked = true
+        else System.playEarcon("startup")
         if (ShellPrefs.getString("qa/light", "") === "1") Theme.light = true
         var surface = ShellPrefs.getString("qa/surface", "")
+        // QA surface opens never punch through a recovered lock.
+        if (ShellState.locked) surface = surface === "lock" ? surface : ""
         if (surface === "search") ShellState.searchOpen = true
         else if (surface === "launcher") ShellState.launcherOpen = true
         else if (surface === "controlcentre") ShellState.controlCentreOpen = true
         else if (surface === "notifications") ShellState.notificationsOpen = true
         else if (surface === "widgets") ShellState.widgetsOpen = true
         else if (surface === "lock") ShellState.locked = true
-        var menu = ShellPrefs.getString("qa/menu", "")
+        var menu = ShellState.locked ? ""
+            : ShellPrefs.getString("qa/menu", "")
         if (menu !== "") { menuBar.openMenu = menu; menuBar.menuX = 74; menuBar.y = 40 }
         var submenu = ShellPrefs.getString("qa/menu-submenu", "")
-        if (submenu !== "") menuBar.openSubmenuFor(submenu)
+        if (submenu !== "" && !ShellState.locked) menuBar.openSubmenuFor(submenu)
         if (surface !== "" || menu !== "") {
             // Plain-window fallback has no anchors to size these surfaces.
             menuBar.width = 1600
             wallpaper.width = 1600; wallpaper.height = 1000
-            lockScreen.width = 1600; lockScreen.height = 1000
+            for (var i = 0; i < lockSurfaces.count; ++i) {
+                var lockWin = lockSurfaces.objectAt(i)
+                if (lockWin) { lockWin.width = 1600; lockWin.height = 1000 }
+            }
         }
         var pointer = ShellPrefs.getString("qa/dock-pointer", "")
         if (pointer !== "") dock.pointerX = parseFloat(pointer)
