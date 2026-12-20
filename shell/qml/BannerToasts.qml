@@ -184,6 +184,7 @@ Window {
                 spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } }
             NotificationCard { id: card; property bool glassPill: true
+                backdropSurface: "banners"
                 width: slot.width
                 item: slot.item
                 bannerMode: true

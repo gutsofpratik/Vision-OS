@@ -200,6 +200,8 @@ Window {
     }
 
     GlassPanel { id: panel; radius: Theme.radiusControlCard
+        backdropSurface: "accessibility"
+        backdropAnchor: "top-right"
         swipePages: win.open
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96

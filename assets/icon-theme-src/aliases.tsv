@@ -3,7 +3,7 @@
 # install-theme.sh installs exactly these rows and fails the build
 # if a target is missing from the merged pinned tree; it carries no
 # hard-coded overrides. 20 shipped apps + Launchpad/AppMenu (Dock
-# Apps cell) + Downloads + Trash = 24 rows.
+# Apps cell) + Installer + Downloads + Trash = 25 rows.
 # Locked by Pratik Dec 18, 2026: use the repo, no recreation.
 # Targets are generic MacTahoe apps/* names (not named third-party
 # apps, not wrong-category places/devices/preferences names),
@@ -44,3 +44,4 @@ org.glassos.Launchpad	apps/view-app-grid
 org.glassos.AppMenu	apps/view-app-grid
 org.glassos.Downloads	places/folder-download
 org.glassos.Trash	places/user-trash
+org.glassos.Installer	apps/system-software-installer

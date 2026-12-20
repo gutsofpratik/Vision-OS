@@ -1,0 +1,184 @@
+#pragma once
+// Fail-closed lock state, shared by glass-shell, glass-lockguard
+// and the session supervisor script. Pure policy + marker IO in
+// one header (surfaces.h pattern) so the consumer harness can pin
+// it without a compositor.
+//
+// Why a marker file: the lock surface lives in the shell
+// process, so a shell crash used to take the lock with it -- the
+// supervisor restarted the shell UNLOCKED after a 1-4 s sleep,
+// desktop and app windows exposed the whole time (fail-open).
+// Now locking first persists "this session is locked" in
+// $XDG_RUNTIME_DIR (per-session tmpfs, cleared at logout):
+//   * a restarted shell reads the marker (or logind LockedHint)
+//     and starts locked, before its first frame;
+//   * glass-lockguard (separate process) covers every output
+//     with an opaque surface while the marker exists and the
+//     shell has not yet re-mapped its lock surfaces, so the
+//     crash/restart window shows black, never the desktop;
+//   * only PAM success in the shell clears the marker. A crash
+//     during the unlock fade after PAM success therefore
+//     restarts unlocked -- correct, the user authenticated.
+// Marker body, one key=value per line:
+//   state=locked|locked-ready   (ready: lock surfaces mapped)
+//   pid=<shell pid that wrote it>
+//   session=<XDG_SESSION_ID>    (stale markers from another
+//                                session of the same user, whose
+//                                runtime dir outlived it, are
+//                                ignored when ids are known)
+#include <QByteArray>
+#include <QDir>
+#include <QFile>
+#include <QSaveFile>
+#include <QString>
+#include <QStringList>
+#include <QVector>
+#ifdef __linux__
+#include <csignal>
+#include <unistd.h>
+#endif
+
+namespace GlassLock {
+
+struct Marker {
+    bool present = false; // file exists and parses as ours
+    bool ready = false;   // lock surfaces mapped by pid
+    qint64 pid = 0;
+    QString session;
+};
+
+inline QString runtimeDir() {
+    // Read the environment on every call (no cache): the harness
+    // points XDG_RUNTIME_DIR at a throwaway dir per case, and a
+    // session's runtime dir never moves in production anyway.
+    return QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR"));
+}
+inline QString markerPath() {
+    const QString dir = runtimeDir();
+    return dir.isEmpty() ? QString()
+                         : dir + QStringLiteral("/glass-lock-state");
+}
+inline QString shellPidPath() {
+    const QString dir = runtimeDir();
+    return dir.isEmpty() ? QString()
+                         : dir + QStringLiteral("/glass-shell.pid");
+}
+inline QString currentSession() {
+    return QString::fromLocal8Bit(qgetenv("XDG_SESSION_ID"));
+}
+
+inline Marker parseMarker(const QByteArray& body) {
+    Marker m;
+    for (const QByteArray& line : body.split('\n')) {
+        const int eq = line.indexOf('=');
+        if (eq <= 0) continue;
+        const QByteArray key = line.left(eq).trimmed();
+        const QByteArray val = line.mid(eq + 1).trimmed();
+        if (key == "state") {
+            if (val == "locked" || val == "locked-ready") {
+                m.present = true;
+                m.ready = val == "locked-ready";
+            }
+        } else if (key == "pid") {
+            m.pid = val.toLongLong();
+        } else if (key == "session") {
+            m.session = QString::fromUtf8(val);
+        }
+    }
+    return m;
+}
+
+inline Marker readMarker() {
+    const QString path = markerPath();
+    if (path.isEmpty()) return {};
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return parseMarker(f.read(4096));
+}
+
+// A marker from another logind session must not lock this one
+// (runtime dir is per-user, not per-session). Unknown on either
+// side = honour it: fail closed beats a guessed unlock.
+inline bool markerApplies(const Marker& m, const QString& session) {
+    return m.present
+        && (m.session.isEmpty() || session.isEmpty()
+            || m.session == session);
+}
+
+inline bool writeMarker(bool ready, qint64 pid,
+                        const QString& session) {
+    const QString path = markerPath();
+    if (path.isEmpty()) return false;
+    QSaveFile f(path); // atomic replace: guard never reads a torn state
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray body = QByteArray("state=")
+        + (ready ? "locked-ready" : "locked")
+        + "\npid=" + QByteArray::number(pid)
+        + "\nsession=" + session.toUtf8() + "\n";
+    return f.write(body) == body.size() && f.commit();
+}
+
+inline bool clearMarker() {
+    const QString path = markerPath();
+    return path.isEmpty() || QFile::remove(path)
+        || !QFile::exists(path);
+}
+
+// Shell startup decision: restart INTO the lock when the marker
+// or logind says the session was locked. Deliberately not gated
+// on PAM availability: a build without PAM cannot unlock, but
+// starting unlocked would expose the session the marker says is
+// locked -- fail closed, recovery is a fresh login.
+inline bool startLocked(bool marker, bool logindLockedHint) {
+    return marker || logindLockedHint;
+}
+
+// Guard cover decision: cover every output while locked and the
+// shell's own lock surfaces are not confirmed mapped by the
+// CURRENT shell process. ready+same pid+alive is the only
+// uncovered locked state; a dead shell, a restarted shell that
+// has not re-mapped yet, or a stale ready from a previous pid
+// all stay covered.
+inline bool coverNeeded(const Marker& m, const QString& session,
+                        qint64 shellPid, bool shellAlive) {
+    if (!markerApplies(m, session)) return false;
+    return !(m.ready && shellAlive && m.pid != 0
+             && m.pid == shellPid);
+}
+
+// Multi-output coverage: outputs that still need a lock/cover
+// surface. Hotplug while locked lands here -- the new output is
+// in `all` but not in `covered`, so it gets a surface before
+// anything else can paint on it. Unlocked needs nothing.
+inline QStringList uncoveredOutputs(const QStringList& all,
+                                    const QStringList& covered,
+                                    bool locked) {
+    QStringList out;
+    if (!locked) return out;
+    for (const QString& name : all)
+        if (!covered.contains(name)) out.append(name);
+    return out;
+}
+
+#ifdef __linux__
+// True when pid is a live glass-shell (not the guard, not a
+// recycled pid now running something else). cmdline check is
+// what makes pid reuse safe enough for the cover decision.
+inline bool shellProcessAlive(qint64 pid) {
+    if (pid <= 1 || ::kill(pid_t(pid), 0) != 0) return false;
+    QFile f(QStringLiteral("/proc/%1/cmdline").arg(pid));
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const QByteArray cmd = f.read(4096);
+    return cmd.contains("glass-shell")
+        && !cmd.contains("glass-lockguard");
+}
+inline qint64 readShellPid() {
+    const QString path = shellPidPath();
+    if (path.isEmpty()) return 0;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return 0;
+    return f.read(64).trimmed().toLongLong();
+}
+#endif
+
+} // namespace GlassLock

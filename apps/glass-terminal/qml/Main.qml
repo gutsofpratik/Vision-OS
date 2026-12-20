@@ -107,7 +107,9 @@ GlassWindow {
           muted: "#6f6350", accent: "#b45309", selection: "#eadfc6" },
         { id: "forest", name: qsTr("Forest"), bg: "#0e1a14", fg: "#d9f2e2",
           muted: "#7fae90", accent: "#46b96a", selection: "#1f4630" } ]
-    // Reference default: dark navy content under either titlebar.
+    // Default profile follows system appearance (Graphite dark /
+    // Glass Light) until the user picks one; a saved profile below
+    // always wins over appearance.
     property string profileId: "graphite"
     readonly property var profile: {
         for (var i = 0; i < win.profiles.length; i++)
@@ -205,6 +207,7 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
         var saved = Term.setting("profile", "")
         if (saved) win.profileId = saved
+        else win.profileId = Theme.dark ? "graphite" : "glass-light"
         win.fontSize = Math.max(11, Math.min(18,
             parseInt(Term.setting("fontSize", "13")) || 13))
         win.fontFamily = Term.setting("fontFamily", "")

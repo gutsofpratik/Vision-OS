@@ -4,6 +4,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QVariantList>
+#include "appmap.h"
 // Real /proc + /sys sampling, macOS Activity Monitor tabs mapped honestly
 // onto Linux sources (never invented numbers). Layout/column/footer
 // patterns follow macOS Activity Monitor grammar as also reflected in
@@ -187,4 +188,5 @@ private:
     QVariantList m_thermals, m_batteryHistory, m_diskHistory, m_disks, m_volumes;
     QVariantList m_netHistory, m_interfaces;
     QVariantMap m_visibleColumns; // tab -> QStringList, sanitized
+    monitorapp::AppMap m_appMap; // desktop-entry scan, once at startup
 };

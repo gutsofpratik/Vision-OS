@@ -160,7 +160,10 @@ Item {
         Rectangle { id: rail
             anchors.left: parent.left; anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            height: 6; radius: height / 2
+            // CC sliders are THICK filled tracks (video
+            // f-0057, batch4: thin line + small knob read
+            // broken); other surfaces keep the 6px rail.
+            height: root.whiteFill ? 9 : 6; radius: height / 2
             Behavior on height { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.05 } }
@@ -194,7 +197,8 @@ Item {
             x: knob.x; color: Theme.knobShadow
             opacity: root.whiteFill ? 0 : Theme.knobShadowOpacity }
         Rectangle { id: knob
-            width: 18; height: 12; radius: 6
+            width: root.whiteFill ? 22 : 18
+            height: root.whiteFill ? 15 : 12; radius: height / 2
             anchors.verticalCenter: parent.verticalCenter
             x: Math.max(0, Math.min(track.width - width,
                 track.width * root.frac - width / 2))

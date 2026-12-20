@@ -39,6 +39,13 @@ if [ -z "$qml_bin" ]; then
 fi
 
 ICON_DIR=${ICON_DIR:-/usr/share/icons/MacTahoe}
+# QA wallpaper for in-scene backdrop alignment; empty = the
+# per-variant built-in asset (resolved in the loop below, so
+# the stub falls back to the dark asset path shape only when
+# no override is given -- proof runs pass GLASS_QA_WALLPAPER
+# for same-wallpaper judging).
+QA_WALL_URL=""
+[ -n "${GLASS_QA_WALLPAPER:-}" ] && QA_WALL_URL="file://$GLASS_QA_WALLPAPER"
 work=$(mktemp -d)
 [ -n "${KEEP_WORK:-}" ] || trap 'rm -rf "$work"' EXIT
 echo "work: $work" >&2
@@ -59,7 +66,7 @@ pragma Singleton
 import QtQuick
 QtObject {
     signal changed()
-    property int battery: 86
+    property int battery: -1
     property bool wifiOn: true
     property bool wifiAvailable: true
     property bool bluetoothOn: true
@@ -102,9 +109,11 @@ QtObject {
     function dictionaryResults(q) { return [] }
     function mailMessageResults(q) { return [] }
     function weatherWidget() {
-        return { available: true, hasPlace: true, name: "Pune",
-                 temp: 29, hi: 32, lo: 21, fahrenheit: false,
-                 condition: "Sunny", stale: false } }
+        // Honest empty state (batch4: fake Pune/29 fixture was
+        // presented as NC proof). Real backend or nothing.
+        return { available: false, hasPlace: false, name: "",
+                 temp: 0, hi: 0, lo: 0, fahrenheit: false,
+                 condition: "", stale: false } }
     function overview() {}
     function showDesktop() {}
     function switchDesktop(n) {}
@@ -135,10 +144,10 @@ QtObject {
         { name: "Photos", exec: "", running: false, recent: false,
           icon: "$ICON_DIR/apps/scalable/org.gnome.Loupe.svg" },
         { name: "Store", exec: "", running: false, recent: false,
-          icon: "$ICON_DIR/apps/scalable/org.glassos.Store.svg" },
+          icon: "$ICON_DIR/apps/scalable/softwarecenter.svg" },
         { name: "Activity Monitor", exec: "", running: false,
           recent: false,
-          icon: "$ICON_DIR/apps/scalable/org.glassos.ActivityMonitor.svg" } ]
+          icon: "$ICON_DIR/apps/scalable/utilities-system-monitor.svg" } ]
     property int trashCount: 0
     property bool trashEmpty: true
     function resolveIconName(n) {
@@ -159,6 +168,7 @@ QtObject {
     function reload() {}
     function reloadIfChanged() {}
     function entries() { return [] }
+    function recentApps() { return [] }
     function launch(i) {}
     function searchFiles(q) { return [] }
     function openPath(p) {}
@@ -194,20 +204,20 @@ if [ "$qa_focused" = desktop ]; then
             { label: "New Folder…", action: "app:new-folder", enabled: true, detail: "" },
             { label: "New Tab", action: "app:new-tab", enabled: true, detail: "" },
             { sep: true },
-            { label: "Open", action: "app:open", enabled: false, detail: "Select an item" },
-            { label: "Close Window", action: "app:close", enabled: false, detail: "No window" } ] },
+            { label: "Open", action: "app:open", enabled: false, detail: "" },
+            { label: "Close Window", action: "app:close", enabled: false, detail: "" } ] },
         { title: "Edit", items: [
-            { label: "Cut", action: "app:cut", enabled: false, detail: "Select an item" },
-            { label: "Copy", action: "app:copy", enabled: false, detail: "Select an item" },
-            { label: "Paste", action: "app:paste", enabled: false, detail: "Copy a file first" } ] },
+            { label: "Cut", action: "app:cut", enabled: false, detail: "" },
+            { label: "Copy", action: "app:copy", enabled: false, detail: "" },
+            { label: "Paste", action: "app:paste", enabled: false, detail: "" } ] },
         { title: "View", items: [
             { label: "as Icons", action: "app:view-icons", enabled: true, detail: "" },
             { label: "as List", action: "app:view-list", enabled: true, detail: "" },
             { label: "as Columns", action: "app:view-columns", enabled: true, detail: "" },
             { label: "as Gallery", action: "app:view-gallery", enabled: true, detail: "" } ] },
         { title: "Go", items: [
-            { label: "Back", action: "app:go-back", enabled: false, detail: "Nowhere to go back to" },
-            { label: "Forward", action: "app:go-forward", enabled: false, detail: "Nowhere to go forward to" },
+            { label: "Back", action: "app:go-back", enabled: false, detail: "" },
+            { label: "Forward", action: "app:go-forward", enabled: false, detail: "" },
             { sep: true },
             { label: "Home", action: "app:go-home", enabled: true, detail: "" },
             { label: "Desktop", action: "app:go-desktop", enabled: true, detail: "" },
@@ -219,9 +229,9 @@ if [ "$qa_focused" = desktop ]; then
             { label: "Go to Folder…", action: "app:go-to-folder", enabled: true, detail: "" },
             { label: "Trash", action: "app:go-trash", enabled: true, detail: "" } ] },
         { title: "Window", items: [
-            { label: "Minimise", action: "app:minimise", enabled: false, detail: "No window" },
-            { label: "Zoom", action: "app:zoom", enabled: false, detail: "No window" },
-            { label: "Full Screen", action: "app:fullscreen", enabled: false, detail: "No window" },
+            { label: "Minimise", action: "app:minimise", enabled: false, detail: "" },
+            { label: "Zoom", action: "app:zoom", enabled: false, detail: "" },
+            { label: "Full Screen", action: "app:fullscreen", enabled: false, detail: "" },
             { sep: true },
             { label: "Close Shell Panels", action: "close-panels", enabled: true, detail: "" } ] },
         { title: "Help", items: [
@@ -288,6 +298,27 @@ QtObject {
         // QA icon dir so Search/Launcher render the real
         // MacTahoe app set instead of letter tiles.
         if (k === "qa/icon-dir") return "$ICON_DIR"
+        // In-scene GlassBackdrop proof geometry: same wallpaper
+        // the proof composites over, 1600x1000 screen, and the
+        // composite offset per surface (desktop-proof CC at
+        // right-8/y36; surfaces-proof centred/right column).
+        if (k === "qa/wallpaper") {
+            if ("$QA_WALL_URL" !== "") return "$QA_WALL_URL"
+            return "file://$root/assets/wallpapers/glass-aurora-glass-"
+                + (appearanceLight() ? "light" : "dark") + ".jpg" }
+        if (k === "qa/screen") return "1600x1000"
+        if (k === "qa/surface-offset-controlcentre")
+            return "1253,36"
+        if (k === "qa/surface-offset-search") return "472,374"
+        if (k === "qa/surface-offset-launcher") return "352,176"
+        if (k === "qa/surface-offset-notifications")
+            return "1220,36"
+        if (k === "qa/surface-offset-widgets") return "1220,36"
+        if (k === "qa/surface-offset-menubar") return "0,0"
+        if (k === "qa/surface-offset-wallpaper") return "0,0"
+        if (k === "qa/surface-offset-accessibility")
+            return "1220,36"
+        if (k === "qa/surface-offset-banners") return "1220,36"
         return d }
     function setString(k, v) {}
     function sharedGet(k, d) { return d }
@@ -295,10 +326,14 @@ QtObject {
     function inputLayouts() { return "us" }
     function sessionCount() { return 1 }
     function userFullName() { return "Pratik" }
-    function wallpaperSource() { return "" }
+    function wallpaperSource() { return getString("qa/wallpaper", "") }
     function wallpaperFill() { return "fill" }
     function wallpaperAverageColour() { return "transparent" }
     function publishGlassRects(r) {}
+    // No compositor in the harness: the in-scene Dock
+    // backdrop (GlassBackdrop) is the layer under proof.
+    function glassEffectDockActive() { return false }
+    function glassEffectActive(s) { return false }
 }
 EOF
 cat > "$work/GlassShell/Mpris.qml" <<'EOF'
@@ -326,17 +361,11 @@ pragma Singleton
 import QtQuick
 QtObject {
     signal changed()
-    property var items: [
-        { id: 1, app: "Mail", summary: "Design review", actions: [], urgency: 1,
-          body: "The new glass build is ready to check.",
-          time: "now", grouping: "Automatic", icon: "" },
-        { id: 2, app: "Calendar", summary: "Standup in 15 minutes", actions: [], urgency: 1,
-          body: "Vision OS daily sync", time: "4:15 PM",
-          grouping: "Automatic", icon: "" } ]
+    property var items: []
     property var banners: []
     property var lockItems: items
-    property int count: 2
-    property int badgeCount: 2
+    property int count: 0
+    property int badgeCount: 0
     property int snoozedCount: 0
     property bool hideBadges: false
     property bool dimLockScreen: false

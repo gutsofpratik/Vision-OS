@@ -426,7 +426,8 @@ GlassSidebar {
                 font.pixelSize: Theme.subhead
                 wrapMode: Text.WordWrap; width: parent.width - 8
                 leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
-            Section { text: qsTr("Saved Searches") }
+            Section { visible: root.model.savedSearches.length > 0
+                      text: qsTr("Saved Searches") }
             Repeater { model: root.model.savedSearches
                 delegate: Rectangle { id: savedItem
                     required property var modelData
@@ -493,7 +494,7 @@ GlassSidebar {
                     Accessible.onPressAction: root.model.showSavedSearch(
                                                   savedItem.modelData.name)
                     } }
-            Text { visible: root.model.savedSearches.length === 0
+            Text { visible: false
                 text: qsTr("None yet — save one from the More menu.")
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.subhead

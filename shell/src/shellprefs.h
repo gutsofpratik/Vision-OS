@@ -138,6 +138,41 @@ public:
         m_localSettings->sync();
         m_localStamp = fileStamp(m_localFile);
     }
+    // KWin glass effect heartbeat: the effect refreshes
+    // glass-effect-dock-active.txt (throttled) only while it
+    // actually renders the Dock composite. Dock.qml stands
+    // its in-scene Canvas backdrop down while this is fresh,
+    // so blur/refraction render exactly once -- compositor
+    // when it paints (app windows behind the Dock included),
+    // in-scene wallpaper copy when it does not (software
+    // backend / effect not landing, Dec 18 VM state).
+    Q_INVOKABLE bool glassEffectDockActive() const {
+        return glassEffectActive(QStringLiteral("dock"));
+    }
+    // Per-surface heartbeat (batch4 Dec 20): every shell glass
+    // surface now carries the in-scene GlassBackdrop blur+
+    // refraction layer; the KWin effect refreshes
+    // glass-effect-<stem>-active.txt only while it actually
+    // composites that surface, and QML stands its Canvas
+    // layer down while fresh -- one blur, never double, and
+    // the compositor path (app windows behind included) wins
+    // whenever it truly paints. Stem is sanitised like
+    // publishGlassRects so a QML typo cannot path-traverse.
+    Q_INVOKABLE bool glassEffectActive(const QString& surface) const {
+        QString name;
+        for (QChar c : surface)
+            if (c.isLetterOrNumber() || c == QLatin1Char('-'))
+                name += c;
+        if (name.isEmpty()) return false;
+        const QString dir = QStandardPaths::writableLocation(
+            QStandardPaths::ConfigLocation)
+            + QStringLiteral("/GlassOS");
+        const QFileInfo info(dir + QStringLiteral("/glass-effect-")
+                             + name + QStringLiteral("-active.txt"));
+        return info.exists()
+            && info.lastModified().msecsTo(
+                   QDateTime::currentDateTime()) < 15000;
+    }
     // Per-pill refraction rects for the KWin glass effect: CC/Search
     // publish their pill/card rects (window-local logical px
     // [x,y,w,h,radius]) so displacement bends at each pill edge,

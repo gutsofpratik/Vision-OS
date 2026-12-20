@@ -1347,20 +1347,29 @@ GlassWindow {
                            font.pixelSize: Theme.title1
                            font.weight: Font.DemiBold }
                     Text { text: {
-                               var n = rowsRepeater.count
+                               var rows = win.visibleRows()
+                               var n = rows.length
+                               var doneN = 0, overdueN = 0
+                               for (var ri = 0; ri < rows.length; ++ri) {
+                                   if (rows[ri].done) ++doneN
+                                   else if (rows[ri].overdue
+                                            || rows[ri].subtaskOverdue > 0)
+                                       ++overdueN }
                                // macOS Completed grammar: "0 Completed",
                                // never "0 reminders" in this list.
+                               var openN = n - doneN
                                var base = win.mode === "completed"
                                    ? qsTr("%1 Completed").arg(n)
-                                   : n === 1 ? qsTr("1 reminder")
-                                                  : qsTr("%1 reminders").arg(n)
+                                   : (openN === 1 ? qsTr("1 reminder")
+                                                  : qsTr("%1 reminders").arg(openN))
+                                     + (doneN > 0
+                                        ? qsTr(" \u00b7 %1 completed").arg(doneN)
+                                        : "")
                                if (win.searchQuery.length > 0)
                                    base += qsTr(" matching “%1”")
                                                .arg(win.searchQuery)
-                               if (win.mode !== "completed"
-                                   && Reminders.overdueCount > 0)
-                                   base += qsTr(" · %1 overdue")
-                                               .arg(Reminders.overdueCount)
+                               if (win.mode !== "completed" && overdueN > 0)
+                                   base += qsTr(" · %1 overdue").arg(overdueN)
                                // Honest sort state: a view sort
                                // hides the drag handles, say why.
                                if (win.sortMode !== "manual")

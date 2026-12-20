@@ -80,6 +80,8 @@ GlassWindow {
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
         Store.refresh()
+        win.discoverSeeded = true
+        Store.browseCategory("Create")
     }
     function laneColor(lane) {
         return lane === "Linux" ? "#2f9e6e" : lane === "Windows" ? "#2f7fd0"
@@ -649,114 +651,6 @@ GlassWindow {
                             Accessible.name: heroBtn.text
                             Accessible.focusable: true
                             Accessible.onPressAction: win.page = "categories" } } }
-
-                // ---------- Editorial cards ----------
-                Row { visible: win.page === "discover"
-                      width: parent.width; spacing: 20
-                    Rectangle { id: createCard
-                                width: (parent.width - 20) / 2; height: 136
-                                radius: Theme.radiusPanel; clip: true
-                                objectName: "localFocus"
-                                activeFocusOnTab: true
-                                Keys.onSpacePressed: win.openCategory("create", "Create")
-                                Keys.onReturnPressed: win.openCategory("create", "Create")
-                                Keys.onEnterPressed: win.openCategory("create", "Create")
-                                border.width: createCard.activeFocus ? 1 : 1
-                                border.color: createCard.activeFocus
-                                              ? Theme.focusRing : Theme.separator
-                                color: createArea.containsMouse ? Theme.hover
-                                       : Theme.grouped
-                                Behavior on color { ColorAnimation {
-                                    duration: Theme.hoverMs } }
-                                scale: createArea.pressed && !Theme.reduceMotion
-                                       ? 0.99 : 1
-                                Behavior on scale { NumberAnimation {
-                                    duration: Theme.reduceMotion ? 0
-                                              : Theme.pressMs
-                                    easing.type: Easing.OutCubic } }
-                        Rectangle { width: 112; height: 112; radius: 56
-                                    x: parent.width - 136; y: 12
-                            gradient: Gradient { orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: "#ff6482" }
-                                GradientStop { position: 1; color: "#ff9f0a" } }
-                            GlassIcon { name: "edit"; width: 40; height: 40
-                                        color: "white"
-                                        anchors.centerIn: parent
-                                        anchors.horizontalCenterOffset: 0
-                                        anchors.verticalCenterOffset: 0 } }
-                        Column { x: 24; y: 24; width: parent.width - 176; spacing: 6
-                            Text { text: qsTr("CREATE"); color: Theme.accentText
-                                   font.family: Theme.font
-                                   font.pixelSize: Theme.subhead
-                                   font.weight: Font.Bold; font.letterSpacing: 1.4 }
-                            Text { width: parent.width; wrapMode: Text.Wrap
-                                   text: qsTr("Make something")
-                                   color: Theme.text; font.family: Theme.font
-                                   font.pixelSize: Theme.title1
-                                   font.weight: Font.Bold; lineHeight: 1.15 }
-                            Text { width: parent.width; wrapMode: Text.Wrap
-                                   text: qsTr("Photo, design and media tools, straight from your remotes.")
-                                   color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: Theme.callout; lineHeight: 1.35 } }
-                        MouseArea { id: createArea; anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: win.openCategory("create", "Create") }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Create")
-                        Accessible.focusable: true
-                        Accessible.onPressAction: win.openCategory("create", "Create") }
-                    Rectangle { id: compatCard
-                                width: (parent.width - 20) / 2; height: 136
-                                radius: Theme.radiusPanel; clip: true
-                                objectName: "localFocus"
-                                activeFocusOnTab: true
-                                Keys.onSpacePressed: win.page = "compat"
-                                Keys.onReturnPressed: win.page = "compat"
-                                Keys.onEnterPressed: win.page = "compat"
-                                border.width: compatCard.activeFocus ? 1 : 1
-                                border.color: compatCard.activeFocus
-                                              ? Theme.focusRing : Theme.separator
-                                color: compatArea.containsMouse ? Theme.hover
-                                       : Theme.grouped
-                                Behavior on color { ColorAnimation {
-                                    duration: Theme.hoverMs } }
-                                scale: compatArea.pressed && !Theme.reduceMotion
-                                       ? 0.99 : 1
-                                Behavior on scale { NumberAnimation {
-                                    duration: Theme.reduceMotion ? 0
-                                              : Theme.pressMs
-                                    easing.type: Easing.OutCubic } }
-                        Rectangle { width: 112; height: 112; radius: 56
-                                    x: parent.width - 136; y: 12
-                            gradient: Gradient { orientation: Gradient.Horizontal
-                                GradientStop { position: 0; color: "#0a84ff" }
-                                GradientStop { position: 1; color: "#30d158" } }
-                            GlassIcon { name: "shield"; width: 40; height: 40
-                                        color: "white"
-                                        anchors.centerIn: parent
-                                        anchors.horizontalCenterOffset: 0
-                                        anchors.verticalCenterOffset: 0 } }
-                        Column { x: 24; y: 24; width: parent.width - 176; spacing: 6
-                            Text { text: qsTr("COMPATIBILITY"); color: Theme.accentText
-                                   font.family: Theme.font
-                                   font.pixelSize: Theme.subhead
-                                   font.weight: Font.Bold; font.letterSpacing: 1.4 }
-                            Text { width: parent.width; wrapMode: Text.Wrap
-                                   text: qsTr("Will it run?")
-                                   color: Theme.text; font.family: Theme.font
-                                   font.pixelSize: Theme.title1
-                                   font.weight: Font.Bold; lineHeight: 1.15 }
-                            Text { width: parent.width; wrapMode: Text.Wrap
-                                   text: qsTr("Check a Windows, Android or macOS file before you open it.")
-                                   color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: Theme.callout; lineHeight: 1.35 } }
-                        MouseArea { id: compatArea; anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: win.page = "compat" }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Compatibility")
-                        Accessible.focusable: true
-                        Accessible.onPressAction: win.page = "compat" } }
 
                 // ---------- Categories chips ----------
                 Flow { visible: win.page === "categories"

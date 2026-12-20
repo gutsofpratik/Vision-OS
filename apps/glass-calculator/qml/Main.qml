@@ -14,9 +14,9 @@ import GlassCalculator
 // (no eval), live preview, DEG/RAD, memory, persistent tape, exact
 // converter, real RPN stack, real 32-bit programmer arithmetic, Math
 // Notes lines evaluated live by the same parser and persisted with the
-// tape/memory/mode in QSettings. Fixed-size window like the reference:
-// green + fullscreen discs greyed, no resize/maximise (GlassWindow
-// resizable:false). Mode menu is the shared GlassContextMenu.
+// tape/memory/mode in QSettings. Compact window like the reference;
+// green zoom/fullscreen are live, keys scale with the window.
+// Mode menu is the shared GlassContextMenu.
 // Original layout code, no assets.
 // mac-closer pass (original implementation): C-vs-AC entry clear,
 // repeat-=, RPN in Scientific, paper-tape toggle/copy (Ctrl+T),
@@ -27,7 +27,7 @@ GlassWindow {
     minimumWidth: 240; minimumHeight: 380
     color: "transparent"
     toolbarHeight: 44
-    resizable: false // fixed-size utility window, per reference
+    resizable: true // green zoom/fullscreen live (keys scale with width)
 
     property string mode: "basic" // basic|scientific|programmer|convert|notes
     property bool rpn: false
@@ -197,9 +197,10 @@ GlassWindow {
     }
 
     Component.onCompleted: {
-        // Dark-intrinsic (video 05:14): Calculator stays dark inside
-        // a light system; system appearance does not flip it.
-        Theme.dark = true; Theme.accent = Prefs.accent
+        // Follows system appearance like every other app (light
+        // key/display palette below); dark video frame is the
+        // dark-mode face, not a pin.
+        Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
@@ -214,7 +215,7 @@ GlassWindow {
         for (var i = 0; i < args.length; ++i) {
             var a = String(args[i])
             if (a.indexOf("--mode=") === 0) { win.mode = a.substring(7); demo = true }
-            else if (a === "--theme=light") Theme.dark = true // dark-intrinsic pin
+            else if (a === "--theme=light") Theme.dark = false
             else if (a === "--theme=dark") Theme.dark = true
             else if (a === "--menu") win.menuOpen = true
             else if (a === "--tape") win.showTape = true
@@ -853,9 +854,14 @@ GlassWindow {
                    : key.label.length === 2 ? 17
                    : key.keyH >= 50 ? 24 : 20
                font.weight: Font.Medium }
-        GlassIcon { anchors.centerIn: parent; name: "backspace"
+        GlassIcon { id: backIcon; anchors.centerIn: parent
+                    name: "backspace"
                     width: 26; height: 26; color: key.fg
-                    visible: key.act === "back" }
+                    visible: key.act === "back" && backIcon.known }
+        Text { anchors.centerIn: parent; text: "\u232b"
+               visible: key.act === "back" && !backIcon.known
+               color: key.fg; font.family: Theme.font
+               font.pixelSize: 22; font.weight: Font.Medium }
         MouseArea { id: keyArea; anchors.fill: parent; hoverEnabled: true
                     enabled: key.keyEnabled
                     onClicked: key.tapped(key.act) }
@@ -985,7 +991,8 @@ GlassWindow {
         anchors.right: parent.right; height: 44; z: 20
         TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
-                        zoomEnabled: false; fullScreenEnabled: false
+                        // No zoomEnabled pin: resizable:true above
+                        // makes green live (was grey/dead here).
                         onCloseClicked: win.closeWindow()
                         onMinimiseClicked: win.minimiseWindow()
                         onZoomClicked: {} }

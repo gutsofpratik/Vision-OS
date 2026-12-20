@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-shell && makepkg -f
 pkgname=glass-shell
 pkgver=0.1.0
-pkgrel=68
+pkgrel=73
 pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -10,7 +10,7 @@ license=('GPL-3.0-or-later')
 # Control Centre/menu-bar tools: nmcli, bluetoothctl, pactl/wpctl,
 # brightnessctl, kscreen-doctor, xdg-open, spd-say/espeak-ng announce,
 # orca screen reader, pw-record+wtype dictation, ping connectivity
-depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'aurorae' 'pam'
+depends=('glass-ui' 'glass-icon-theme' 'qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'aurorae' 'pam'
          'networkmanager' 'bluez-utils' 'bluez' 'libpulse' 'wireplumber'
          'brightnessctl' 'kscreen' 'xdg-utils' 'speech-dispatcher'
          'espeak-ng' 'orca' 'pipewire' 'pipewire-pulse' 'wtype' 'iputils' 'procps-ng'
@@ -20,7 +20,10 @@ optdepends=('whisper-cpp: dictation speech-to-text (whisper-cli)'
             'glass-about: menu About entry' 'glass-settings: menu Settings entry'
             'glass-store: menu Store entry' 'glass-files: menu Files entry'
             'glass-terminal: menu Terminal entry' 'glass-music: Control Centre Now Playing'
-            'glass-weather: Widgets weather card')
+            'glass-weather: Widgets weather card'
+            'glass-clock: menu-bar clock entry + alarm sounds'
+            'glass-screenshot: Control Centre screenshot entry'
+            'glass-monitor: menu Activity Monitor entry')
 # layer-shell-qt/pam are QUIET finds: without them the shell builds
 # degraded (plain windows, prototype unlock) under the same pkgrel.
 makedepends=('cmake' 'ninja' 'layer-shell-qt' 'pam' 'qt6-base' 'qt6-declarative')
@@ -67,6 +70,10 @@ package() {
     || { echo "glass-shell built without PAM"; return 1; }
   ldd "$pkgdir/usr/bin/glass-shell" | grep -q 'LayerShellQt' \
     || { echo "glass-shell built without LayerShellQt"; return 1; }
+  # Fail-closed lock cover: without it a shell crash while
+  # locked exposes the desktop until the shell restarts.
+  ldd "$pkgdir/usr/bin/glass-lockguard" | grep -q 'LayerShellQt' \
+    || { echo "glass-lockguard missing or built without LayerShellQt"; return 1; }
   test -f "$pkgdir/usr/share/backgrounds/glassos/wallpapers.json" \
     || { echo "glass-shell wallpapers missing from package"; return 1; }
   for verb in minimise zoom fullscreen close; do

@@ -32,7 +32,8 @@ for d in actions animations apps categories devices emotes emblems \
 done
 
 # --- org.glassos.* aliases: aliases.tsv is the single source of
-# truth (20 shipped apps + Launchpad/AppMenu + Downloads + Trash);
+# truth (20 shipped apps + Installer + Launchpad/AppMenu +
+# Downloads + Trash);
 # no hard-coded overrides here. Missing target = build failure. ---
 while IFS=$'\t' read -r alias target; do
   case "$alias" in ''|'#'*) continue;; esac

@@ -39,6 +39,7 @@
 #include <QCryptographicHash>
 #include <QSet>
 #include <cerrno>
+#include <fcntl.h>
 #include <cstdlib>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -79,9 +80,10 @@ QString nowIso() {
     return QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
 }
 const QString kHome = QStringLiteral("Notes");
+QString sessionComponent(const QString& id);
 QString attachmentDir(const QString& noteId) {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-        + QStringLiteral("/attachments/") + noteId;
+        + QStringLiteral("/attachments/") + sessionComponent(noteId);
     QDir().mkpath(dir); return dir;
 }
 void deleteAttachments(const QVariantMap& m) {
@@ -176,6 +178,61 @@ QString sessionComponent(const QString& id) {
     return QString::fromLatin1(QCryptographicHash::hash(
                id.toUtf8(), QCryptographicHash::Sha256).toHex());
 }
+// One safe stored-file component from untrusted metadata
+// (hand-edited/synced attachment name or enc name): basename
+// only, no separators or control characters, never "."/"..".
+// A name like "../../x" must not steer a decrypted plaintext
+// write out of the private session dir.
+QString safeStoredFileName(const QString& name) {
+    QString base = QFileInfo(name).fileName().trimmed();
+    base.replace(QRegularExpression(
+                     QStringLiteral("[\\x00-\\x1f\\x7f]")),
+                 QStringLiteral("-"));
+    if (base.isEmpty() || base == QStringLiteral(".")
+        || base == QStringLiteral(".."))
+        return QStringLiteral("attachment");
+    return base;
+}
+QString attachmentFileName(const QString& attId,
+                           const QString& name) {
+    return sessionComponent(attId) + QLatin1Char('-')
+        + safeStoredFileName(name);
+}
+// Write data to dst without ever following a symlink: bytes go
+// to an mkstemp sibling (O_EXCL, 0600) in the destination
+// directory and are renamed over dst -- rename replaces a
+// planted symlink itself, never its target. Plaintext session
+// copies and .enc files both use this; QSaveFile/QFile::copy to a
+// predictable name would follow a pre-planted link.
+bool writeFileNoFollow(const QString& dst,
+                       const QByteArray& data) {
+    const QString dir = QFileInfo(dst).absolutePath();
+    if (dir.isEmpty() || !QDir().mkpath(dir)) return false;
+    QByteArray tmpl = QFile::encodeName(
+        dir + QStringLiteral("/.glass-notes-XXXXXX"));
+    const int fd = ::mkstemp(tmpl.data());
+    if (fd < 0) return false;
+    bool ok = ::fchmod(fd, 0600) == 0;
+    qint64 off = 0;
+    while (ok && off < data.size()) {
+        const ssize_t n = ::write(fd, data.constData() + off,
+                                  data.size() - off);
+        if (n <= 0) { ok = false; break; }
+        off += n;
+    }
+    if (::close(fd) != 0) ok = false;
+    if (!ok || ::rename(tmpl.constData(),
+                        QFile::encodeName(dst).constData()) != 0) {
+        ::unlink(tmpl.constData());
+        return false;
+    }
+    return true;
+}
+bool copyFileNoFollow(const QString& src, const QString& dst) {
+    QFile in(src);
+    if (!in.open(QIODevice::ReadOnly)) return false;
+    return writeFileNoFollow(dst, in.readAll());
+}
 bool isPseudo(const QString& f) {
     return f == QStringLiteral("All Notes") || f == QStringLiteral("Pinned")
         || f == QStringLiteral("Recently Deleted");
@@ -214,10 +271,7 @@ bool encryptFileTo(const QByteArray& key, const QString& src, const QString& dst
     QByteArray iv, tag; bool ok = false;
     const QByteArray cipher = notecrypto::encrypt(key, in.readAll(), iv, tag, ok);
     if (!ok) return false;
-    QSaveFile out(dst);
-    if (!out.open(QIODevice::WriteOnly)) return false;
-    out.write(iv); out.write(tag); out.write(cipher);
-    return out.commit();
+    return writeFileNoFollow(dst, iv + tag + cipher);
 }
 bool decryptFileTo(const QByteArray& key, const QString& src, const QString& dst) {
     QFile in(src);
@@ -230,11 +284,9 @@ bool decryptFileTo(const QByteArray& key, const QString& src, const QString& dst
         raw.mid(notecrypto::kIvBytes, 16),
         raw.mid(notecrypto::kIvBytes + 16), ok);
     if (!ok) return false;
-    QSaveFile out(dst);
-    if (!out.open(QIODevice::WriteOnly)) { notecrypto::cleanse(plain); return false; }
-    out.write(plain);
+    const bool written = writeFileNoFollow(dst, plain);
     notecrypto::cleanse(plain);
-    return out.commit();
+    return written;
 }
 QString safeFileStem(const QString& title) {
     QString s = title.trimmed();
@@ -869,9 +921,9 @@ QVariantMap NotesBackend::enriched(const QVariantMap& m) const {
             a[QStringLiteral("path")] = sessionDir.isEmpty()
                 ? QString()
                 : sessionDir + QLatin1Char('/')
-                      + a.value(QStringLiteral("id")).toString()
-                      + QLatin1Char('-')
-                      + a.value(QStringLiteral("name")).toString();
+                      + attachmentFileName(
+                            a.value(QStringLiteral("id")).toString(),
+                            a.value(QStringLiteral("name")).toString());
             a.remove(QStringLiteral("enc"));
             atts << a;
         }
@@ -1060,8 +1112,9 @@ QString NotesBackend::duplicateNote(const QString& id) {
             const QDir srcDir(attachmentDir(id));
             for (const QString& f : srcDir.entryList(
                      {QStringLiteral("*.enc")}, QDir::Files))
-                QFile::copy(srcDir.filePath(f),
-                            attachmentDir(newNoteId) + QLatin1Char('/') + f);
+                copyFileNoFollow(srcDir.filePath(f),
+                            attachmentDir(newNoteId) + QLatin1Char('/')
+                                + safeStoredFileName(f));
             m_notes.prepend(m);
             auto sit = m_session.constFind(id);
             if (sit != m_session.constEnd()) {
@@ -1082,7 +1135,7 @@ QString NotesBackend::duplicateNote(const QString& id) {
             const QString src = a.value(QStringLiteral("path")).toString();
             const QString dst = attachmentDir(m.value(QStringLiteral("id")).toString())
                 + QLatin1Char('/') + QFileInfo(src).fileName();
-            if (QFile::copy(src, dst)) { a[QStringLiteral("path")] = dst; copied << a; }
+            if (copyFileNoFollow(src, dst)) { a[QStringLiteral("path")] = dst; copied << a; }
         }
         m[QStringLiteral("attachments")] = copied;
         m_notes.prepend(m);
@@ -1845,11 +1898,11 @@ QVariantMap NotesBackend::addAttachment(const QString& id, const QString& url) {
             if (!ensureSessionTempDir(id)) return errResult(
                 QStringLiteral("Could not create a private temporary "
                                "folder for the attachment."));
-            const QString tmp = sessionTempDir(id) + QLatin1Char('/') + aid
-                + QLatin1Char('-') + info.fileName();
+            const QString tmp = sessionTempDir(id) + QLatin1Char('/')
+                + attachmentFileName(aid, info.fileName());
             const QString enc = attachmentDir(id) + QLatin1Char('/') + aid
                 + QStringLiteral(".enc");
-            if (!QFile::copy(src, tmp) || !encryptFileTo(sit->key, tmp, enc)) {
+            if (!copyFileNoFollow(src, tmp) || !encryptFileTo(sit->key, tmp, enc)) {
                 QFile::remove(tmp); QFile::remove(enc);
                 return errResult(QStringLiteral("Could not encrypt the attachment."));
             }
@@ -1867,9 +1920,9 @@ QVariantMap NotesBackend::addAttachment(const QString& id, const QString& url) {
             a[QStringLiteral("path")] = tmp;
             a[QStringLiteral("ok")] = true; return a;
         }
-        const QString dst = attachmentDir(id) + QLatin1Char('/') + aid
-            + QLatin1Char('-') + info.fileName();
-        if (!QFile::copy(src, dst)) return {{QStringLiteral("ok"), false},
+        const QString dst = attachmentDir(id) + QLatin1Char('/')
+            + attachmentFileName(aid, info.fileName());
+        if (!copyFileNoFollow(src, dst)) return {{QStringLiteral("ok"), false},
             {QStringLiteral("error"), QStringLiteral("Could not copy the attachment.")}};
         QVariantMap a{{QStringLiteral("id"), aid}, {QStringLiteral("name"), info.fileName()},
             {QStringLiteral("mime"), QMimeDatabase().mimeTypeForFile(info).name()},
@@ -1894,13 +1947,15 @@ void NotesBackend::removeAttachment(const QString& id, const QString& attachment
                 const QVariantMap a = av.toMap();
                 if (a.value(QStringLiteral("id")).toString() == attachmentId) {
                     QFile::remove(attachmentDir(id) + QLatin1Char('/')
-                        + a.value(QStringLiteral("enc")).toString());
+                        + safeStoredFileName(
+                            a.value(QStringLiteral("enc")).toString()));
                     const QString sessionDir = sessionTempDir(id);
                     if (!sessionDir.isEmpty())
                         QFile::remove(sessionDir + QLatin1Char('/')
-                            + attachmentId + QLatin1Char('-')
-                            + a.value(QStringLiteral("name"))
-                                  .toString());
+                            + attachmentFileName(
+                                  attachmentId,
+                                  a.value(QStringLiteral("name"))
+                                      .toString()));
                 } else kept << a;
             }
             sit->attachments = kept;
@@ -1939,7 +1994,8 @@ QVariantMap NotesBackend::lockNote(const QString& id, const QString& password) {
         QStringList encWritten;
         for (const QVariant& av : m.value(QStringLiteral("attachments")).toList()) {
             const QVariantMap a = av.toMap();
-            const QString encName = a.value(QStringLiteral("id")).toString()
+            const QString encName = sessionComponent(
+                    a.value(QStringLiteral("id")).toString())
                 + QStringLiteral(".enc");
             const QString encPath = attachmentDir(id) + QLatin1Char('/') + encName;
             if (!encryptFileTo(key, a.value(QStringLiteral("path")).toString(),
@@ -1986,11 +2042,12 @@ QVariantMap NotesBackend::lockNote(const QString& id, const QString& password) {
             const QVariantMap a = av.toMap();
             if (!sessionDirOk || !decryptFileTo(key,
                     attachmentDir(id) + QLatin1Char('/')
-                        + a.value(QStringLiteral("enc")).toString(),
+                        + safeStoredFileName(
+                            a.value(QStringLiteral("enc")).toString()),
                     sessionTempDir(id) + QLatin1Char('/')
-                        + a.value(QStringLiteral("id")).toString()
-                        + QLatin1Char('-')
-                        + a.value(QStringLiteral("name")).toString()))
+                        + attachmentFileName(
+                              a.value(QStringLiteral("id")).toString(),
+                              a.value(QStringLiteral("name")).toString())))
                 warning = QStringLiteral(
                     "Locked, but an attachment could not be reopened for this session.");
         }
@@ -2034,11 +2091,12 @@ QVariantMap NotesBackend::unlockNote(const QString& id, const QString& password)
             const QVariantMap a = av.toMap();
             if (!sessionDirOk || !decryptFileTo(key,
                     attachmentDir(id) + QLatin1Char('/')
-                        + a.value(QStringLiteral("enc")).toString(),
+                        + safeStoredFileName(
+                            a.value(QStringLiteral("enc")).toString()),
                     sessionTempDir(id) + QLatin1Char('/')
-                        + a.value(QStringLiteral("id")).toString()
-                        + QLatin1Char('-')
-                        + a.value(QStringLiteral("name")).toString()))
+                        + attachmentFileName(
+                              a.value(QStringLiteral("id")).toString(),
+                              a.value(QStringLiteral("name")).toString())))
                 warning = QStringLiteral(
                     "Unlocked, but an attachment could not be decrypted.");
         }
@@ -2100,11 +2158,13 @@ QVariantMap NotesBackend::removeLock(const QString& id, const QString& password)
         for (const QVariant& av : payloadAtts) {
             const QVariantMap a = av.toMap();
             const QString dst = attachmentDir(id) + QLatin1Char('/')
-                + a.value(QStringLiteral("id")).toString() + QLatin1Char('-')
-                + a.value(QStringLiteral("name")).toString();
+                + attachmentFileName(
+                      a.value(QStringLiteral("id")).toString(),
+                      a.value(QStringLiteral("name")).toString());
             if (!decryptFileTo(key,
                     attachmentDir(id) + QLatin1Char('/')
-                        + a.value(QStringLiteral("enc")).toString(), dst)) {
+                        + safeStoredFileName(
+                            a.value(QStringLiteral("enc")).toString()), dst)) {
                 notecrypto::cleanse(key);
                 return errResult(QStringLiteral(
                     "An attachment could not be decrypted, so the lock stays on."));
@@ -2118,7 +2178,8 @@ QVariantMap NotesBackend::removeLock(const QString& id, const QString& password)
         }
         for (const QVariant& av : payloadAtts)
             QFile::remove(attachmentDir(id) + QLatin1Char('/')
-                + av.toMap().value(QStringLiteral("enc")).toString());
+                + safeStoredFileName(
+                    av.toMap().value(QStringLiteral("enc")).toString()));
         notecrypto::cleanse(key);
         dropSession(id);
         m.remove(QStringLiteral("lock"));
@@ -2188,7 +2249,8 @@ QVariantMap NotesBackend::changeLockPassword(const QString& id,
         QStringList staged;
         for (const QVariant& av : payloadAtts) {
             const QString encPath = attachmentDir(id) + QLatin1Char('/')
-                + av.toMap().value(QStringLiteral("enc")).toString();
+                + safeStoredFileName(
+                    av.toMap().value(QStringLiteral("enc")).toString());
             const QString tmpPlain = encPath + QStringLiteral(".plain-tmp");
             const QString stagedPath = encPath + QStringLiteral(".new");
             const bool stepOk = decryptFileTo(oldKey, encPath, tmpPlain)
@@ -2266,7 +2328,20 @@ bool writeTextFile(const QString& path, const QString& text) {
     f.write(text.toUtf8());
     return f.commit();
 }
-bool writePdf(const QString& path, const QString& title, const QString& html) {
+bool writePdf(const QString& path, const QString& title,
+              const QString& html, bool exclusive = false) {
+    if (exclusive) {
+        // Share PDF in a fresh mkdtemp dir: create O_EXCL|0600
+        // first so a planted symlink at the predictable name is
+        // refused, never written through. (User-chosen export
+        // paths keep overwrite semantics.)
+        const int fd = ::open(QFile::encodeName(path).constData(),
+                              O_WRONLY | O_CREAT | O_EXCL
+                                  | O_NOFOLLOW | O_CLOEXEC,
+                              0600);
+        if (fd < 0) return false;
+        ::close(fd);
+    }
     QPdfWriter writer(path);
     writer.setTitle(title);
     writer.setCreator(QStringLiteral("Glass Notes"));
@@ -2393,7 +2468,7 @@ QVariantMap NotesBackend::emailNotePdf(const QString& id) {
     const QString path = dir + QLatin1Char('/')
         + safeFileStem(n.value(QStringLiteral("title")).toString())
         + QStringLiteral(".pdf");
-    if (!writePdf(path, noteTitle(n), bodyHtml(n)))
+    if (!writePdf(path, noteTitle(n), bodyHtml(n), true))
         return errResult(QStringLiteral("Could not create the PDF."));
     // xdg-email is the freedesktop route to the default mail client
     // with an attachment; there is no system share sheet to call.

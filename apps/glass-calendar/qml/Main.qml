@@ -46,7 +46,7 @@ GlassWindow {
     Timer { id: segSync; interval: 0
             onTriggered: { viewSeg._syncCells(); viewSeg._retargetPill(true) } }
     property string viewMode: "day"          // day | week | month | year
-    property string sidebarMode: "hidden"      // hidden | calendars | invitations
+    property string sidebarMode: "calendars"      // hidden | calendars | invitations
     property string inviteTab: "new"
     readonly property int newInviteCount: Calendar.invitations.filter(
         function(inv) { return !inv.selfPartstat
@@ -97,13 +97,10 @@ GlassWindow {
     property bool remDateOn: true; property bool remTimeOn: true
     property bool remLocationOn: false
     property string remRepeat: "Never"; property string remPriority: "None"
-    // Exact sidebar switch states (Pratik refs Dec 18): Calendar +
-    // Scheduled Reminders filter real local data; Birthdays / Suggestions
-    // Suggestions have no account source yet (labelled in the sidebar).
+    // Sidebar switches filter real local data only. No rows for
+    // sources no account provides: a toggle would be invented.
     property bool showCalendar: true
     property bool showReminders: true
-    property bool showBirthdays: true
-    property bool showSuggestions: true
     property bool onMyMacOpen: true
     property string alertChoice: "None"
     // Real alerts (alertMinutes in the backend, fired by the
@@ -1014,7 +1011,7 @@ GlassWindow {
     // ---- body ---------------------------------------------------------
     // Sidebar content (inside the floating GlassSidebar): exact switch
     // states from Pratik's refs -- Calendars: On My Vision > Calendar,
-    // Other > Scheduled Reminders / Birthdays / Suggestions, with
+    // Other > Scheduled Reminders, with
     // the mini-month pinned at the bottom; Invitations: New/Replied
     // segmented over an empty list, same mini-month at the bottom.
     component CheckRow: Rectangle {
@@ -1455,19 +1452,7 @@ GlassWindow {
                 CheckRow { label: qsTr("Scheduled Reminders")
                            checkColor: "#0a84ff"; checked: win.showReminders
                            onToggled: win.showReminders = !win.showReminders }
-                CheckRow { label: qsTr("Birthdays"); checkColor: "#98989f"
-                           checked: win.showBirthdays
-                           onToggled: win.showBirthdays = !win.showBirthdays }
-                CheckRow { label: qsTr("Suggestions"); checkColor: "#e8b93e"
-                           checked: win.showSuggestions
-                           onToggled: win.showSuggestions = !win.showSuggestions }
-                Text { width: parent.width - 16; x: 8; topPadding: 6
-                       wrapMode: Text.Wrap
-                       text: Calendar.accountConfigured
-                             ? qsTr("Birthdays and suggestions are not provided by CalDAV.")
-                             : qsTr("Birthdays and suggestions need an account — not connected yet.")
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.caption } }
+            }
             // CalDAV account: discovered calendars + sync state.
             Column { width: parent.width; spacing: 2
                 SectionLabel { text: Calendar.accountConfigured
@@ -2287,128 +2272,19 @@ GlassWindow {
             color: Theme.sidebarGlass; border.width: 0
             Behavior on width { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
+            // Day, nothing selected (video grammar): mini-month +
+            // "No Event Selected". No duplicate Today list — the
+            // timeline beside it already shows the day's events.
             Column { anchors.fill: parent; anchors.margins: 16; spacing: 12; visible: !win.inspectorOpen
                 MiniMonth { anchors.horizontalCenter: parent.horizontalCenter }
                 Rectangle { width: parent.width; height: 1; color: Theme.separator }
-                Column { width: parent.width; spacing: 2
-                    Text { text: win.selected === Calendar.today
-                                 ? qsTr("Today")
-                                 : Calendar.dateLabel(win.selected, "dddd")
-                           width: parent.width; elide: Text.ElideRight
-                           color: win.calRedText; font.family: Theme.font
-                           font.pixelSize: Theme.subhead
-                           font.weight: Font.DemiBold }
-                    Text { text: Calendar.dateLabel(win.selected, "d MMMM yyyy")
-                           width: parent.width; elide: Text.ElideRight
-                           color: Theme.text; font.family: Theme.font
-                           font.pixelSize: Theme.title2
-                           font.weight: Font.DemiBold }
-                    Text { text: win.dayEvents(win.selected, win.rev).length === 0
-                                 ? qsTr("No events")
-                                 : win.dayEvents(win.selected, win.rev).length === 1
-                                 ? qsTr("1 event")
-                                 : qsTr("%1 events").arg(
-                                       win.dayEvents(win.selected, win.rev).length)
-                           color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.fontSize } }
-                Flickable { width: parent.width
-                            // Mini-month 176 + separator + header +
-                            // button + spacing = ~310 above the list.
-                            height: Math.max(80, parent.height - 310)
-                            clip: true
-                            contentHeight: agendaCol.implicitHeight
-                            boundsBehavior: Flickable.DragAndOvershootBounds
-                            flickDeceleration: 2200
-                            maximumFlickVelocity: 4200
-                    Column { id: agendaCol; width: parent.width; spacing: 8
-                        EmptyState { width: parent.width
-                            visible: win.dayEvents(win.selected, win.rev).length === 0
-                            icon: "calendar"
-                            title: qsTr("Nothing scheduled")
-                            detail: qsTr("Double-click a day to add an event.") }
-                        Repeater { model: win.dayEvents(win.selected, win.rev)
-                            GlassPanel { id: card; required property var modelData
-                                width: agendaCol.width; radius: Theme.radiusCard
-                                color: cardArea.containsMouse
-                                       ? Theme.capsuleHover : Theme.capsule
-                                border.color: card.activeFocus ? Theme.focusRing
-                                                               : "transparent"
-                                border.width: card.activeFocus ? 1 : 0
-                                objectName: "localFocus"; activeFocusOnTab: true
-                                scale: cardArea.pressed && !Theme.reduceMotion
-                                       ? 0.99 : 1
-                                Behavior on scale { NumberAnimation {
-                                    duration: Theme.reduceMotion
-                                              ? 0 : Theme.pressMs
-                                    easing.type: Easing.OutCubic } }
-                                Keys.onSpacePressed: win.openEdit(card.modelData)
-                                Keys.onReturnPressed: win.openEdit(card.modelData)
-                                Keys.onEnterPressed: win.openEdit(card.modelData)
-                                Accessible.role: Accessible.Button
-                                Accessible.name: card.modelData.title
-                                Accessible.description: win.timeRange(card.modelData)
-                                Accessible.onPressAction: win.openEdit(card.modelData)
-                                Behavior on color { ColorAnimation {
-                                    duration: Theme.fadeMs } }
-                                height: cardCol.implicitHeight + 22
-                                Rectangle { width: 4; radius: 2
-                                    anchors.left: parent.left; anchors.leftMargin: 10
-                                    anchors.top: parent.top; anchors.topMargin: 11
-                                    anchors.bottom: parent.bottom; anchors.bottomMargin: 11
-                                    color: win.colorFor(card.modelData.color) }
-                                Column { id: cardCol
-                                    anchors.left: parent.left; anchors.leftMargin: 24
-                                    anchors.right: parent.right; anchors.rightMargin: 12
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 2
-                                    Text { text: card.modelData.title; color: Theme.text
-                                           font.family: Theme.font; font.pixelSize: Theme.title3
-                                           font.weight: Font.DemiBold; wrapMode: Text.Wrap
-                                           maximumLineCount: 2
-                                           elide: Text.ElideRight
-                                           lineHeight: Theme.lineHeightBody
-                                           width: parent.width }
-                                    Text { text: win.timeRange(card.modelData)
-                                           width: parent.width
-                                           elide: Text.ElideRight
-                                           color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: Theme.callout }
-                                    Row { spacing: 5
-                                          visible: !!(card.modelData.rrule)
-                                        GlassIcon { name: "repeat"; width: 12; height: 12
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            color: Theme.muted }
-                                        Text { text: Calendar.describeRecurrence(
-                                                   card.modelData.rrule,
-                                                   card.modelData.seriesDate
-                                                   || card.modelData.date)
-                                               color: Theme.muted; font.family: Theme.font
-                                               font.pixelSize: Theme.callout
-                                               width: cardCol.width - 17
-                                               elide: Text.ElideRight } }
-                                    Text { visible: card.modelData.location.length > 0
-                                           text: card.modelData.location
-                                           color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: Theme.callout
-                                           elide: Text.ElideRight
-                                           width: parent.width }
-                                    Text { visible: card.modelData.notes.length > 0
-                                           text: card.modelData.notes
-                                           color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: Theme.callout
-                                           wrapMode: Text.Wrap
-                                           maximumLineCount: 3
-                                           elide: Text.ElideRight
-                                           lineHeight: Theme.lineHeightBody
-                                           width: parent.width } }
-                                MouseArea { id: cardArea; anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: { card.forceActiveFocus()
-                                                 win.openEdit(card.modelData) } } } }
-                    } }
-            }
+                Text { width: parent.width
+                       horizontalAlignment: Text.AlignHCenter
+                       topPadding: 48
+                       text: qsTr("No Event Selected")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize } }
         }
-
 
         // ---- Day inspector: Event/Reminder grouped cards (refs) ----
         Flickable { parent: agenda; anchors.fill: parent; anchors.margins: 14

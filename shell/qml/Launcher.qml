@@ -110,13 +110,13 @@ Window {
         win.qaDir = dir
         if (dir === "") { win.qaCache = null; return null }
         var apps = [["About","apps/scalable/info.svg","System"],
-            ["Activity Monitor","apps/scalable/org.glassos.ActivityMonitor.svg","System"],
+            ["Activity Monitor","apps/scalable/utilities-system-monitor.svg","System"],
             ["Archive","apps/scalable/file-roller.svg","Utility"],
             ["Calculator","apps/scalable/accessories-calculator.svg","Utility"],
             ["Calendar","apps/scalable/calendar-blue-31.svg","Office;Calendar"],
             ["Camera","apps/scalable/accessories-camera.svg","Graphics;Photography"],
             ["Clock","apps/scalable/preferences-system-time.svg","Utility"],
-            ["Disks","devices/scalable/drive-harddisk.svg","System"],
+            ["Disks","apps/scalable/partitions.svg","System"],
             ["Files","apps/scalable/file-manager.svg","System"],
             ["Music","apps/scalable/elisa.svg","Audio;Music"],
             ["Notes","apps/scalable/org.gnome.Notes.svg","Office;TextEditor"],
@@ -124,7 +124,7 @@ Window {
             ["Reminders","apps/scalable/gnome-todo.svg","Office"],
             ["Screenshot","apps/scalable/accessories-screenshot.svg","Utility"],
             ["Settings","apps/scalable/preferences-system.svg","Settings"],
-            ["Store","apps/scalable/org.glassos.Store.svg","System"],
+            ["Store","apps/scalable/softwarecenter.svg","System"],
             ["Terminal","apps/scalable/utilities-terminal.svg","System"],
             ["Text Editor","apps/scalable/accessories-text-editor.svg","TextEditor"],
             ["Translate","apps/scalable/accessories-dictionary.svg","Utility"],
@@ -230,6 +230,7 @@ Window {
     // once visible so the first arrow/Enter is never lost.
     onVisibleChanged: if (visible && win.open) field.forceActiveFocus()
     GlassPanel { id: panel
+        backdropSurface: "launcher"; backdropAnchor: "centre"
         swipePages: win.open
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
@@ -253,7 +254,7 @@ Window {
         // bright wallpaper band behind Clear glass.
         Rectangle { anchors.fill: parent; radius: panel.radius
             visible: !Theme.light
-            color: Qt.rgba(0, 0, 0, 0.20) }
+            color: Qt.rgba(0, 0, 0, 0.06) }
         Column { anchors.fill: parent; anchors.margins: 28; spacing: 14
             Row { width: parent.width; spacing: 10
                 GlassUI.GlassIcon { name: "grid"; width: 22; height: 22
@@ -328,14 +329,14 @@ Window {
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
             // Category chips (all-view only; token replaces them).
-            Row { id: chipRow; spacing: 8
+            Row { id: chipRow; spacing: 4
                 anchors.horizontalCenter: parent.horizontalCenter
                 visible: win.category === ""
                 Repeater { model: win.categoryNames
                     Rectangle { id: catChip
                         required property string modelData
-                        width: catText.implicitWidth + 26; height: 30
-                        radius: 15; color: catHover.hovered
+                        width: catText.implicitWidth + 20; height: 24
+                        radius: 7; color: catHover.hovered
                             ? Theme.cardHover : Theme.card
                         border.color: catChip.activeFocus
                             ? Theme.focusRing : Theme.hairline

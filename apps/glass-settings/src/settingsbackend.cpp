@@ -21,6 +21,7 @@
 #include <QUrl>
 #include <QMap>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -555,6 +556,104 @@ QStringList SettingsBackend::search(const QString& query) const {
 }
 
 
+// --- pkexec hardening -----------------------------------------------------
+// pkexec and the tool it runs as root must never be PATH-resolved
+// from the inherited environment: a user-writable directory early
+// in PATH (~/.local/bin in many session setups) could shadow
+// pkexec itself (a fake administrator prompt harvesting the
+// password) or the root tool (sh/systemctl/pacman/...). Both are
+// resolved only in trusted system directories, the root shell
+// gets a fixed PATH, and pkexec runs with a sanitized
+// environment (no LD_*/interpreter hooks; only what the polkit
+// agent needs to reach the session). The one exception mirrors
+// the gatedTestRoot temp allowance: a PATH-resolved binary under
+// a temp dir is accepted so the fake-tool test harnesses (which
+// cannot write /usr/bin) keep working; a home-directory shadow
+// is never accepted.
+static const QString kTrustedPath = QStringLiteral(
+    "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+static bool inTrustedDir(const QString& path) {
+    const QString dir = QFileInfo(path).absolutePath();
+    for (const QString& d : kTrustedPath.split(QLatin1Char(':')))
+        if (dir == d) return true;
+    return false;
+}
+static QString trustedExe(const QString& name) {
+    if (name.contains(QLatin1Char('/'))) {
+        const QFileInfo fi(name);
+        return fi.isAbsolute() && fi.isExecutable()
+                && inTrustedDir(name)
+            ? name : QString();
+    }
+    for (const QString& d : kTrustedPath.split(QLatin1Char(':'))) {
+        const QString cand = d + QLatin1Char('/') + name;
+        if (QFileInfo(cand).isExecutable()) return cand;
+    }
+    // Fake-tool harness fallback (temp dirs only, see above).
+    const QString found = QStandardPaths::findExecutable(name);
+    if (!found.isEmpty()) {
+        const QString canon = QFileInfo(found).canonicalFilePath();
+        for (const QString& base : {QStringLiteral("/tmp/"),
+                                    QStringLiteral("/var/tmp/"),
+                                    QStringLiteral("/dev/shm/")})
+            if (canon.startsWith(base)) return canon;
+    }
+    return QString();
+}
+static bool pkexecIsHarnessFake() {
+    const QString pk = trustedExe(QStringLiteral("pkexec"));
+    return pk.startsWith(QStringLiteral("/tmp/"))
+        || pk.startsWith(QStringLiteral("/var/tmp/"))
+        || pk.startsWith(QStringLiteral("/dev/shm/"));
+}
+static QProcessEnvironment sanitizedPkexecEnv() {
+    QProcessEnvironment env;
+    // Harness fake pkexec (temp dir): keep the harness PATH
+    // reachable for its stub tools. A trusted pkexec always
+    // gets the fixed PATH alone.
+    env.insert(QStringLiteral("PATH"),
+               pkexecIsHarnessFake()
+                   ? kTrustedPath + QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : kTrustedPath);
+    // Only what the polkit authentication agent needs to find
+    // the session/display; everything else (LD_PRELOAD,
+    // PYTHONPATH, session-bus steering beyond the address
+    // itself, ...) is dropped.
+    for (const char* key : {"DISPLAY", "WAYLAND_DISPLAY",
+                            "XAUTHORITY", "XDG_RUNTIME_DIR",
+                            "DBUS_SESSION_BUS_ADDRESS", "LANG",
+                            "LC_ALL"}) {
+        const QString v = qEnvironmentVariable(key);
+        if (!v.isEmpty()) env.insert(QLatin1String(key), v);
+    }
+    return env;
+}
+// Rewrite a pkexec invocation in place: exe becomes the trusted
+// pkexec, args[0] the trusted absolute tool, and a root `sh -c`
+// script gets the fixed PATH before anything else runs. False =
+// refuse to run (honest error at the call site, never a
+// PATH-resolved fallback).
+static bool hardenPkexec(QString& exe, QStringList& args) {
+    const QString pk = trustedExe(QStringLiteral("pkexec"));
+    if (pk.isEmpty() || args.isEmpty()) return false;
+    const QString tool = trustedExe(args.first());
+    if (tool.isEmpty()) return false;
+    exe = pk;
+    args[0] = tool;
+    if ((tool.endsWith(QStringLiteral("/sh"))
+         || tool.endsWith(QStringLiteral("/bash")))
+        && args.size() >= 3
+        && args.at(1) == QStringLiteral("-c"))
+        args[2] = QStringLiteral("PATH=") + kTrustedPath
+            + (pkexecIsHarnessFake()
+                   ? QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : QString())
+            + QStringLiteral("; export PATH; ") + args.at(2);
+    return true;
+}
+
 // Root-install without a user-writable staging file (TOCTOU): the
 // old pattern wrote content to a predictable cache path and let
 // pkexec `install` it by pathname, so any same-user process could
@@ -585,15 +684,47 @@ static QStringList rootInstallArgs(const QString& content,
 void SettingsBackend::run(const QString& program, const QStringList& args,
                           int timeoutMs, const QString& missingHint,
                           CmdCallback cb, const QByteArray& stdinData) {
-    const QString exe = QStandardPaths::findExecutable(program);
-    if (exe.isEmpty()) {
+    QString exe = QStandardPaths::findExecutable(program);
+    QStringList runArgs = args;
+    const bool privileged =
+        program == QStringLiteral("pkexec");
+    if (privileged && !hardenPkexec(exe, runArgs)) {
+        // Never fall back to a PATH-resolved pkexec/root tool.
         CmdResult r;
-        r.error = tr("%1 is not installed, so this pane cannot work yet. %2")
-                      .arg(program, missingHint);
+        r.error = tr("pkexec or the administrator tool it would "
+                     "run was not found in a trusted system "
+                     "directory, so this change was not attempted. %1")
+                      .arg(missingHint);
         cb(r);
         return;
     }
+    if (exe.isEmpty()) {
+        CmdResult r;
+        Q_UNUSED(missingHint)
+        r.error = tr("This setting is unavailable on this computer.");
+        cb(r);
+        return;
+    }
+    // A tool must never echo a stdin secret (Wi-Fi password,
+    // chpasswd line) back into the pane/log via stdout/stderr:
+    // redact every stdin line (and its after-':' secret part)
+    // from captured output before any caller sees it.
+    auto redact = [stdinData](QString text) {
+        for (const QByteArray& line : stdinData.split('\n')) {
+            const QString secret =
+                QString::fromUtf8(line).trimmed();
+            if (secret.size() >= 4)
+                text.replace(secret, QStringLiteral("••••"));
+            const int colon = secret.indexOf(QLatin1Char(':'));
+            if (colon >= 0 && secret.size() - colon - 1 >= 4)
+                text.replace(secret.mid(colon + 1),
+                             QStringLiteral("••••"));
+        }
+        return text;
+    };
     auto* proc = new QProcess(this);
+    if (privileged)
+        proc->setProcessEnvironment(sanitizedPkexecEnv());
     auto done = std::make_shared<bool>(false);
     auto finish = [this, proc, done, cb](CmdResult r) {
         if (*done) return;
@@ -601,26 +732,26 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
         proc->deleteLater();
         cb(r);
     };
-    QTimer::singleShot(timeoutMs, proc, [proc, finish, program, timeoutMs] {
+    QTimer::singleShot(timeoutMs, proc,
+            [proc, finish, program, timeoutMs, redact] {
         proc->kill();
         CmdResult r;
-        r.out = QString::fromUtf8(proc->readAllStandardOutput());
-        r.err = QString::fromUtf8(proc->readAllStandardError());
-        r.error = tr("%1 did not answer within %2 seconds and was stopped.")
-                      .arg(program).arg(timeoutMs / 1000);
+        r.out = redact(QString::fromUtf8(proc->readAllStandardOutput()));
+        r.err = redact(QString::fromUtf8(proc->readAllStandardError()));
+        r.error = tr("This is taking too long. Try again.");
         finish(r);
     });
     connect(proc, &QProcess::finished, this,
-            [proc, finish, program](int exitCode, QProcess::ExitStatus status) {
+            [proc, finish, program, redact](int exitCode, QProcess::ExitStatus status) {
         CmdResult r;
-        r.out = QString::fromUtf8(proc->readAllStandardOutput());
-        r.err = QString::fromUtf8(proc->readAllStandardError());
+        r.out = redact(QString::fromUtf8(proc->readAllStandardOutput()));
+        r.err = redact(QString::fromUtf8(proc->readAllStandardError()));
         r.ok = (status == QProcess::NormalExit && exitCode == 0);
         if (!r.ok) {
             const QString detail = !r.err.trimmed().isEmpty() ? r.err.trimmed()
                                                               : r.out.trimmed();
             r.error = detail.isEmpty()
-                ? tr("%1 failed (exit %2) with no message.").arg(program).arg(exitCode)
+                ? tr("The change could not be completed.")
                 : detail;
         }
         finish(r);
@@ -629,12 +760,12 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
             [finish, program](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return; // finished/timeout cover the rest
         CmdResult r;
-        r.error = tr("%1 could not be started.").arg(program);
+        r.error = tr("This setting is unavailable on this computer.");
         finish(r);
     });
     if (stdinData.isEmpty())
         proc->setStandardInputFile(QProcess::nullDevice());
-    proc->start(exe, args);
+    proc->start(exe, runArgs);
     if (!stdinData.isEmpty()) {
         // Secrets (chpasswd input) travel on the pipe, never argv
         // and never a staged file root re-opens by pathname.
@@ -757,6 +888,14 @@ void SettingsBackend::setWifiEnabled(bool on) {
 }
 void SettingsBackend::connectWifi(const QString& ssid, const QString& password) {
     if (m_wifiBusy || ssid.isEmpty()) return;
+    if (password.contains(QLatin1Char('\n'))
+        || password.contains(QLatin1Char('\r'))) {
+        // --ask reads one line from stdin; a line break would
+        // truncate the secret and feed the rest to nmcli as a
+        // second prompt answer.
+        m_wifiError = tr("Wi-Fi passwords cannot contain a line break.");
+        emit wifiChanged(); return;
+    }
     m_wifiBusy = true; m_wifiError.clear(); emit wifiChanged();
     // Password on stdin via --ask, never argv (world-readable in
     // /proc/<pid>/cmdline for the whole connect).
@@ -777,6 +916,11 @@ void SettingsBackend::connectWifiOptions(const QString& ssid,
         const QString& password, const QString& security,
         bool remember, bool hidden) {
     if (m_wifiBusy || ssid.isEmpty()) return;
+    if (password.contains(QLatin1Char('\n'))
+        || password.contains(QLatin1Char('\r'))) {
+        m_wifiError = tr("Wi-Fi passwords cannot contain a line break.");
+        emit wifiChanged(); return;
+    }
     if (security == tr("WPA2 Enterprise")) {
         m_wifiError = tr("WPA2 Enterprise needs an identity and "
             "certificate — set those up on the 802.1X page first; "
@@ -2224,8 +2368,8 @@ void SettingsBackend::applySystemUpdates() {
         m_sysStatus = tr("Check for updates first — nothing to apply yet.");
         emit systemUpdateChanged(); return;
     }
-    const QString pk = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
-    const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    const QString pk = trustedExe(QStringLiteral("pkexec"));
+    const QString snapper = trustedExe(QStringLiteral("snapper"));
     if (pk.isEmpty()) {
         m_sysStatus = tr("pkexec is not installed — admin authorisation unavailable, update not applied.");
         emit systemUpdateChanged(); return;
@@ -2239,7 +2383,7 @@ void SettingsBackend::applySystemUpdates() {
         m_sysStatus = tr("Snapshot-first: no usable snapshot setup (snapper + mounted /.snapshots), so the update was not applied. On the installed Btrfs system this works; the live session has no rollback point.");
         emit systemUpdateChanged(); return;
     }
-    const QString sh = QStandardPaths::findExecutable(QStringLiteral("sh"));
+    const QString sh = trustedExe(QStringLiteral("sh"));
     if (sh.isEmpty()) {
         m_sysStatus = tr("sh is not installed — snapshot and update cannot run as one authorised step, update not applied.");
         emit systemUpdateChanged(); return;
@@ -2259,7 +2403,7 @@ void SettingsBackend::applySystemUpdates() {
                         "|| { echo vision-snapshot-failed >&2; exit 90; }; "
                         "exec \"$2\" -Syu --noconfirm"),
          QStringLiteral("sh"), snapper,
-         QStandardPaths::findExecutable(QStringLiteral("pacman"))},
+         trustedExe(QStringLiteral("pacman"))},
         3900000, tr("pkexec"),
         [this](const CmdResult& r) {
             m_sysBusy = false;
@@ -6845,8 +6989,16 @@ void SettingsBackend::readWired(std::function<void()> done) {
     // TurnOffDisplayIdleTimeoutSec (-1 = never). Absent keys read
     // as the locker/PowerDevil defaults, never invented state.
     {
-        const QString locker = configBaseDir()
+        // User file wins; otherwise the shipped /etc/xdg file
+        // (Autolock=false) is what the shell's idle autolock
+        // honours, so the row must read it too -- absent-user-
+        // file defaults alone reported "5 minutes" on a fresh
+        // install where autolock was actually off.
+        const QString userLocker = configBaseDir()
             + QStringLiteral("/kscreenlockerrc");
+        const QString locker = QFileInfo::exists(userLocker)
+            ? userLocker
+            : etcRootDir() + QStringLiteral("/xdg/kscreenlockerrc");
         const bool autolock = iniGet(locker, QStringLiteral("Daemon"),
                                      QStringLiteral("Autolock"),
                                      QStringLiteral("true"))
@@ -7352,7 +7504,10 @@ static QString shellQuote(const QString& s) {
     return QLatin1Char('\'') + out + QLatin1Char('\'');
 }
 static QString exeOr(const QString& name) {
-    const QString exe = QStandardPaths::findExecutable(name);
+    // Trusted directories only: exeOr results land in pkexec
+    // argv (chpasswd/passwd) and in generated user-unit scripts,
+    // so a PATH shadow must never be baked into either.
+    const QString exe = trustedExe(name);
     return exe.isEmpty() ? QStringLiteral("/usr/bin/") + name : exe;
 }
 // kind: preventSleep | autoTrash | autoUpdate

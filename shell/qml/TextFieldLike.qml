@@ -40,6 +40,12 @@ Rectangle {
     // (video 03:39 Search / 03:27 Launcher): glyph + text,
     // no capsule chrome; the panel behind is the glass.
     property bool bare: false
+    // In-scene glass backdrop for floating capsules (Search):
+    // blurred+refracted wallpaper under the fill veil, same
+    // GlassBackdrop recipe as every shell surface; stands
+    // down on the KWin heartbeat for that surface.
+    property string backdropSurface: ""
+    property string backdropAnchor: ""
     readonly property bool fieldFocused: input.activeFocus
     height: 44; radius: 22; color: root.bare ? "transparent" : root.fill
     border.color: root.bare ? "transparent"
@@ -51,6 +57,16 @@ Rectangle {
         duration: Theme.reduceMotion ? 0 : Theme.fadeMs
         easing.type: Easing.OutQuint } }
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+    GlassBackdrop { anchors.fill: parent
+        visible: !root.bare && root.backdropSurface !== ""
+                 && !Theme.reduceTransparency
+        surface: root.backdropSurface
+        anchorKind: root.backdropAnchor
+        radius: root.radius }
+    Rectangle { anchors.fill: parent; radius: root.radius
+        visible: !root.bare && root.backdropSurface !== ""
+                 && !Theme.reduceTransparency
+        color: root.fill }
     function forceActiveFocus() { input.forceActiveFocus() }
     function clear() { input.text = "" }
     GlassEdge { anchors.fill: parent; radius: root.radius

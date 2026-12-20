@@ -15,12 +15,67 @@ systemctl --user daemon-reload 2>/dev/null || true
 # --no-block: a slow/failed autostart unit (installer, polkit
 # agent) must never delay or block the shell itself painting.
 systemctl --user start --no-block glass-session.target 2>/dev/null || true
-# Restart loop: one shell crash must not end the KWin session and
-  crashes=0
+# Supervisor: glass-lockguard (fail-closed lock cover) + shell.
+# Locking persists a marker in $XDG_RUNTIME_DIR (shell/src/
+# lockstate.h). While that marker exists the session is locked:
+# the guard blacks out every output whenever the shell is dead
+# or has not re-mapped its lock surfaces, the shell restarts
+# IMMEDIATELY and INTO the lock, and the crash give-up below
+# never applies -- giving up or sleeping while locked would
+# expose the desktop (the old fail-open). Only PAM unlock in
+# the shell clears the marker.
+SHELL_BIN="${GLASS_SHELL_BIN:-glass-shell}"
+GUARD_BIN="${GLASS_LOCKGUARD_BIN:-glass-lockguard}"
+runtime="${XDG_RUNTIME_DIR:-}"
+marker="$runtime/glass-lock-state"
+pidfile="$runtime/glass-shell.pid"
+locked() {
+  [ -n "$runtime" ] && [ -f "$marker" ] || return 1
+  # Ignore a stale marker from another session of this user.
+  local sess
+  sess=$(sed -n 's/^session=//p' "$marker" 2>/dev/null | head -n1)
+  [ -z "$sess" ] || [ -z "${XDG_SESSION_ID:-}" ] || [ "$sess" = "$XDG_SESSION_ID" ]
+}
+guard_pid=""
+shell_pid=""
+start_guard() {
+  command -v "$GUARD_BIN" >/dev/null 2>&1 || {
+    echo "glass-session-shell: $GUARD_BIN missing; lock cover unavailable" >&2
+    guard_pid=""; return; }
+  "$GUARD_BIN" & guard_pid=$!
+}
+start_shell() {
+  "$SHELL_BIN" & shell_pid=$!
+  [ -n "$runtime" ] && printf '%s\n' "$shell_pid" > "$pidfile" 2>/dev/null || true
+}
+start_guard
+crashes=0
+guard_crashes=0
 while :; do
   started=$(date +%s)
-  glass-shell; rc=$?
+  start_shell
+  # Wait for whichever of guard/shell dies first; relaunch the
+  # guard ahead of the shell so the cover is never the missing
+  # piece while locked.
+  while :; do
+    wait -n 2>/dev/null
+    if [ -n "$guard_pid" ] && ! kill -0 "$guard_pid" 2>/dev/null; then
+      echo "glass-session-shell: lockguard exited; restarting" >&2
+      guard_crashes=$((guard_crashes+1))
+      [ "$guard_crashes" -gt 10 ] && sleep 1
+      start_guard
+      continue
+    fi
+    break
+  done
+  wait "$shell_pid" 2>/dev/null; rc=$?
+  guard_crashes=0
   [ "$rc" -eq 0 ] && break
+  if locked; then
+    echo "glass-session-shell: shell exited rc=$rc while LOCKED; restarting into lock" >&2
+    crashes=0
+    continue
+  fi
   # A shell that ran stably for a minute before dying is a new
   # incident, not the fifth strike of a crash loop from days
   # ago: only rapid-fire crashes count toward giving up (which
@@ -31,3 +86,5 @@ while :; do
   [ "$crashes" -ge 5 ] && break
   sleep "$crashes"
 done
+[ -n "$guard_pid" ] && kill "$guard_pid" 2>/dev/null || true
+[ -n "$runtime" ] && rm -f "$pidfile" || true

@@ -66,7 +66,7 @@ is created only while a spring runs, GlassWindow entrance/exit
 animations are built per transition and destroyed after, segmented
 selection moves restyle only the old/new cells, context-menu rows
 Loader-build separator/check/glyph/shortcut parts only when present,
-slider detent Repeater and the traffic-light fullscreen disc exist
+slider detent Repeater and the traffic-light zoom menu exist
 only when used, and GlassPreferences reuses one QSettings object.
 Next batch: GlassContextMenu's whole surface (catcher/shadow/panel/
 rows) Loader-builds on first open like GlassDialog, menu metrics

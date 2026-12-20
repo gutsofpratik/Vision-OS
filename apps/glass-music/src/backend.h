@@ -283,6 +283,7 @@ private:
     bool ensurePlayer(); // lazy: no QMediaPlayer without audio device (segfault guard)
     void startPlayback(const QString& path, bool fromHistory);
     void advance(bool manual); // end-of-track (manual=false) or Next
+    void finishPlayback(); // natural end, nothing next: keep track current
     void setPlaybackError(const QString& error);
     void handlePlaybackFailure(const QString& error); // stop+skip-on-error, bounded
     void publishMpris(); // PropertiesChanged for the player interface

@@ -1,5 +1,7 @@
 #include "systemcontroller.h"
 #include "glasswallpaper.h"
+#include "lockstate.h"
+#include <QCoreApplication>
 #include <QStandardPaths>
 #include <QClipboard>
 #include <QDir>
@@ -17,6 +19,7 @@
 #include <QDateTime>
 #include <QRegularExpression>
 #include <cmath>
+#include <ctime>
 #include <QDBusInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -147,6 +150,21 @@ SystemController::SystemController(QObject* p):QObject(p){
                     SLOT(onPrepareForSleep(bool)));
         acquireSleepInhibitor();
     }
+    // Idle autolock (see header): reload on config change so a
+    // Settings edit engages/disengages without a shell restart.
+    m_lastActivityMs = [] {
+        struct timespec ts {};
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        return (qint64)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    }();
+    connect(&m_idleTimer, &QTimer::timeout, this,
+            &SystemController::checkIdleAutolock);
+    m_idleTimer.setTimerType(Qt::VeryCoarseTimer);
+    connect(&m_idleWatcher, &QFileSystemWatcher::fileChanged,
+            this, [this] { reloadIdleAutolock(); });
+    connect(&m_idleWatcher, &QFileSystemWatcher::directoryChanged,
+            this, [this] { reloadIdleAutolock(); });
+    reloadIdleAutolock();
 }
 void SystemController::acquireSleepInhibitor(){
     if(m_sleepInhibitFd>=0) return;
@@ -195,12 +213,55 @@ void SystemController::setLockedHint(bool locked){
     call << locked;
     QDBusConnection::systemBus().asyncCall(call);
 }
+void SystemController::noteLockState(bool locked){
+    setLockedHint(locked);
+    if(locked)
+        GlassLock::writeMarker(false,
+            QCoreApplication::applicationPid(),
+            GlassLock::currentSession());
+    else
+        GlassLock::clearMarker();
+}
+void SystemController::noteLockReady(){
+    // Only upgrade a marker that still says locked: an unlock
+    // racing the ready callback must not resurrect the marker.
+    const GlassLock::Marker m = GlassLock::readMarker();
+    if(GlassLock::markerApplies(m, GlassLock::currentSession()))
+        GlassLock::writeMarker(true,
+            QCoreApplication::applicationPid(),
+            GlassLock::currentSession());
+}
+bool SystemController::lockRecoveryNeeded(){
+    const bool marker = GlassLock::markerApplies(
+        GlassLock::readMarker(), GlassLock::currentSession());
+    if(marker) return true;
+    // Belt: logind LockedHint (set by the previous shell, or by
+    // loginctl lock-session while the shell was dead). Short
+    // synchronous read at startup only; a dead logind must not
+    // stall first paint, and the marker is the primary record.
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.login1"),
+        QStringLiteral("/org/freedesktop/login1/session/auto"),
+        QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("Get"));
+    call << QStringLiteral("org.freedesktop.login1.Session")
+         << QStringLiteral("LockedHint");
+    const QDBusMessage reply = QDBusConnection::systemBus()
+        .call(call, QDBus::Block, 250);
+    bool hint = false;
+    if(reply.type() == QDBusMessage::ReplyMessage
+       && !reply.arguments().isEmpty())
+        hint = reply.arguments().first()
+            .value<QDBusVariant>().variant().toBool();
+    return GlassLock::startLocked(marker, hint);
+}
 SystemController::~SystemController(){
     qDeleteAll(m_keyNotifiers);
     m_keyNotifiers.clear();
     if(m_inhibit){ m_inhibit->kill(); m_inhibit->waitForFinished(500); }
     if(m_dictProc){ m_dictProc->kill(); m_dictProc->waitForFinished(500); }
     releaseSleepInhibitor();
+    closeIdleEvdev();
 #ifdef __linux__
     for(int fd:m_evdevFds) ::close(fd);
     for(int fd:m_keyFds) ::close(fd);
@@ -1791,6 +1852,192 @@ bool SystemController::lockSession(){
     // surface, so a missing loginctl is not a failed lock.
     run(QStringLiteral("loginctl"),{QStringLiteral("lock-session")});
     return true;
+}
+bool SystemController::idleAutolockDue(qint64 idleMs,
+                                       int timeoutMin,
+                                       int graceSec){
+    if(timeoutMin<=0 || idleMs<0) return false;
+    const qint64 dueMs=(qint64)timeoutMin*60000
+        +(qint64)qMax(graceSec,0)*1000;
+    return idleMs>=dueMs;
+}
+static qint64 monoNowMs(){
+    struct timespec ts {};
+    clock_gettime(CLOCK_MONOTONIC,&ts);
+    return (qint64)ts.tv_sec*1000+ts.tv_nsec/1000000;
+}
+void SystemController::reloadIdleAutolock(){
+    // User config wins; the shipped /etc/xdg file (Autolock=
+    // false, kscreenlocker disabled) is the fallback so a fresh
+    // install does not autolock until the user turns the
+    // Settings row on. Neither file: the Settings defaults
+    // (on, 5 minutes, no grace).
+    const QString cfg=qEnvironmentVariable("XDG_CONFIG_HOME");
+    const QString userPath=(cfg.isEmpty()
+        ? QDir::homePath()+QStringLiteral("/.config") : cfg)
+        +QStringLiteral("/kscreenlockerrc");
+    const QString path=QFileInfo::exists(userPath) ? userPath
+        : QStringLiteral("/etc/xdg/kscreenlockerrc");
+    QSettings locker(path,QSettings::IniFormat);
+    auto truthy=[](const QVariant& v,bool fallback){
+        if(!v.isValid()) return fallback;
+        const QString s=v.toString().trimmed().toLower();
+        return s==QStringLiteral("true")||s==QStringLiteral("1");
+    };
+    const bool on=truthy(locker.value(
+        QStringLiteral("Daemon/Autolock")),true);
+    const int timeout=locker.value(
+        QStringLiteral("Daemon/Timeout"),5).toInt();
+    const int grace=locker.value(
+        QStringLiteral("Daemon/LockGrace"),0).toInt();
+    const bool wasOn=m_idleAutolockOn;
+    m_idleAutolockOn=on&&timeout>0;
+    m_idleTimeoutMin=timeout;
+    m_idleGraceSec=qMax(grace,0);
+    // Watch both the file and its directory (Settings may
+    // replace the file, dropping a file-only watch).
+    const QString dir=QFileInfo(userPath).absolutePath();
+    if(!m_idleWatcher.directories().contains(dir)
+       && QFileInfo::exists(dir))
+        m_idleWatcher.addPath(dir);
+    if(QFileInfo::exists(userPath)
+       && !m_idleWatcher.files().contains(userPath))
+        m_idleWatcher.addPath(userPath);
+    if(m_idleAutolockOn){
+        if(!wasOn){
+            // Enabling starts the idle clock now: never lock
+            // instantly because the user was already idle
+            // before they turned the row on.
+            m_lastActivityMs=monoNowMs();
+            m_idleLockSent=false;
+        }
+        openIdleEvdev();
+        if(!m_idleTimer.isActive()) m_idleTimer.start(10000);
+    }else{
+        m_idleTimer.stop();
+        closeIdleEvdev();
+        m_idleLockSent=false;
+    }
+}
+void SystemController::openIdleEvdev(){
+#ifdef __linux__
+    if(!m_idleFds.isEmpty()) return;
+    for(const QString& e:QDir(QStringLiteral("/dev/input"))
+            .entryList({QStringLiteral("event*")},
+                       QDir::AllEntries|QDir::System
+                       |QDir::NoDotAndDotDot)){
+        const int fd=::open(
+            (QStringLiteral("/dev/input/")+e)
+                .toUtf8().constData(),
+            O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+        if(fd<0) continue;
+        m_idleFds.push_back(fd);
+        auto* notifier=new QSocketNotifier(
+            fd,QSocketNotifier::Read,this);
+        m_idleNotifiers.push_back(notifier);
+        connect(notifier,&QSocketNotifier::activated,this,
+                [this]{ drainIdleEvdev(); });
+    }
+    drainIdleEvdev(); // clear anything queued before the watch
+#endif
+}
+void SystemController::closeIdleEvdev(){
+#ifdef __linux__
+    for(QSocketNotifier* notifier:m_idleNotifiers){
+        notifier->setEnabled(false);
+        notifier->deleteLater();
+    }
+    m_idleNotifiers.clear();
+    for(int fd:m_idleFds) ::close(fd);
+    m_idleFds.clear();
+#endif
+}
+void SystemController::drainIdleEvdev(){
+#ifdef __linux__
+    bool activity=false;
+    for(int i=m_idleFds.size()-1;i>=0;--i){
+        struct input_event ev;
+        ssize_t n;
+        bool dead=false;
+        while((n=::read(m_idleFds[i],&ev,sizeof(ev)))
+              ==(ssize_t)sizeof(ev)){
+            // Timestamp only: which key/button/axis moved is
+            // discarded here and never recorded.
+            if(ev.type==EV_KEY||ev.type==EV_REL
+               ||ev.type==EV_ABS)
+                activity=true;
+        }
+        if(n<0 && errno!=EAGAIN && errno!=EWOULDBLOCK)
+            dead=true;
+        if(dead){
+            if(i<m_idleNotifiers.size()){
+                m_idleNotifiers[i]->setEnabled(false);
+                m_idleNotifiers[i]->deleteLater();
+                m_idleNotifiers.removeAt(i);
+            }
+            ::close(m_idleFds[i]);
+            m_idleFds.removeAt(i);
+        }
+    }
+    if(activity){
+        m_lastActivityMs=monoNowMs();
+        m_idleLockSent=false;
+    }
+#endif
+}
+void SystemController::checkIdleAutolock(){
+    if(!m_idleAutolockOn) return;
+    // Phone-presence holds an idle inhibitor on purpose (the
+    // screen must not auto-lock while the phone is near).
+    if(m_phoneNearby) return;
+    qint64 idleMs=-1;
+    if(m_idleFds.isEmpty()) openIdleEvdev(); // hotplug retry
+    if(!m_idleFds.isEmpty()){
+        idleMs=monoNowMs()-m_lastActivityMs;
+    }else{
+        // No readable evdev device (not in the input group):
+        // logind's IdleHint is the only trustworthy source.
+        // IdleHint false / unreadable never locks -- failing
+        // open here beats locking mid-work on a guessed clock.
+        QDBusInterface props(
+            QStringLiteral("org.freedesktop.login1"),
+            QStringLiteral("/org/freedesktop/login1/session/auto"),
+            QStringLiteral("org.freedesktop.DBus.Properties"),
+            QDBusConnection::systemBus());
+        if(props.isValid()){
+            const QDBusMessage hint=props.call(
+                QStringLiteral("Get"),
+                QStringLiteral("org.freedesktop.login1.Session"),
+                QStringLiteral("IdleHint"));
+            const QDBusMessage since=props.call(
+                QStringLiteral("Get"),
+                QStringLiteral("org.freedesktop.login1.Session"),
+                QStringLiteral("IdleSinceHintMono"));
+            if(hint.type()==QDBusMessage::ReplyMessage
+               && !hint.arguments().isEmpty()
+               && hint.arguments().first()
+                      .value<QDBusVariant>().variant().toBool()
+               && since.type()==QDBusMessage::ReplyMessage
+               && !since.arguments().isEmpty()){
+                const qulonglong sinceUs=since.arguments().first()
+                    .value<QDBusVariant>().variant()
+                    .toULongLong();
+                if(sinceUs>0)
+                    idleMs=monoNowMs()-(qint64)(sinceUs/1000);
+            }
+        }
+    }
+    if(idleMs<0) return;
+    if(!idleAutolockDue(idleMs,m_idleTimeoutMin,m_idleGraceSec)){
+        m_idleLockSent=false;
+        return;
+    }
+    if(m_idleLockSent) return;
+    m_idleLockSent=true;
+    // Main.qml -> ShellState.requestLock() still refuses when
+    // PAM is unavailable, so this can never strand the user
+    // behind an unlockable screen.
+    emit lockRequested();
 }
 void SystemController::onPrepareForSleep(bool sleeping){
     if(!sleeping){ m_sleepPreparing=false;

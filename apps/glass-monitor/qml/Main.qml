@@ -45,6 +45,7 @@ GlassWindow {
     property string selectedName: ""
     property bool searchOpen: false
     property string viewFilter: "mine" // mine | all
+    property var expandedGroups: ({}) // groupKey -> true (app disclosure)
     property var inspector: null
     property var sample: null
     function openSample() {
@@ -179,15 +180,16 @@ GlassWindow {
                       "X": qsTr("Dead"), "I": qsTr("Idle") }
         return words[code] || code || "—"
     }
-    // mac rows carry the app's icon; map known processes to the
-    // MacTahoe symbolic set, generic window glyph otherwise.
-    function iconFor(name) {
-        var n = String(name || "").toLowerCase()
+    // mac rows carry the app's icon. Backend resolves the real
+    // theme icon file from the .desktop entry (iconPath); this
+    // symbolic glyph is only the fallback for unmatched processes.
+    function iconFor(p) {
+        var n = String((p && (p.appName || p.name)) || "").toLowerCase()
         if (win.tab === "network") return "wifi"
         if (n.indexOf("calculator") >= 0) return "calculator"
-        if (n.indexOf("monitor") >= 0) return "monitor"
-        if (n.indexOf("files") >= 0 || n.indexOf("finder") >= 0) return "folder"
-        if (n.indexOf("music") >= 0) return "music"
+        if (n.indexOf("activity monitor") >= 0 || n.indexOf("monitor") >= 0) return "monitor"
+        if (n === "files" || n.indexOf("finder") >= 0) return "folder"
+        if (n === "music") return "music"
         if (n.indexOf("terminal") >= 0 || n === "sh" || n === "bash"
                 || n === "zsh" || n === "fish") return "terminal"
         if (n.indexOf("cc1") >= 0 || n.indexOf("gcc") >= 0
@@ -198,11 +200,39 @@ GlassWindow {
         if (n.indexOf("browser") >= 0 || n.indexOf("firefox") >= 0
                 || n.indexOf("chrom") >= 0) return "globe"
         if (n.indexOf("settings") >= 0) return "gear"
+        if (p && p.isApp) return "app-window"
         return "app-window"
     }
+    function humanKb(kb) {
+        if (kb >= 1048576) return (kb / 1048576).toFixed(2) + " GB"
+        if (kb >= 1024) return Math.round(kb / 1024) + " MB"
+        return Math.round(kb) + " KB"
+    }
+    function humanBytes(b) {
+        if (b < 0) return "—"
+        if (b >= 1073741824) return (b / 1073741824).toFixed(2) + " GB"
+        if (b >= 1048576) return (b / 1048576).toFixed(1) + " MB"
+        if (b >= 1024) return Math.round(b / 1024) + " KB"
+        return Math.round(b) + " B"
+    }
+    function cpuTimeStr(sec) {
+        var t = Math.floor(sec)
+        var m = Math.floor(t / 60), ss = t % 60
+        if (t >= 3600) return Math.floor(t / 3600) + ":"
+            + String(Math.floor((t % 3600) / 60)).padStart(2, "0") + ":"
+            + String(ss).padStart(2, "0")
+        return m + ":" + String(ss).padStart(2, "0")
+    }
+    function toggleGroup(key) {
+        var next = Object.assign({}, win.expandedGroups)
+        if (next[key]) delete next[key]; else next[key] = true
+        win.expandedGroups = next
+    }
     function cellText(p, key) {
-        if (key === "name") return p.name + (p.state && p.state !== "S" && p.state !== "R"
-                                            ? "  (" + p.state + ")" : "")
+        if (key === "name") return p.name
+            + (p.isGroup ? "  (" + p.childCount + ")" : "")
+            + (!p.isGroup && p.state && p.state !== "S" && p.state !== "R"
+               ? "  (" + p.state + ")" : "")
         if (key === "cpu") return Mon.cpuReady ? p.cpu.toFixed(1) : "…"
         if (key === "rssKb") return p.rss
         if (key === "swapKb") return p.swap
@@ -231,16 +261,67 @@ GlassWindow {
             var f = win.filter.toLowerCase()
             list = list.filter(function(p) {
                 return String(p.name).toLowerCase().indexOf(f) >= 0
+                    || String(p.appName || "").toLowerCase().indexOf(f) >= 0
+                    || String(p.processName || "").toLowerCase().indexOf(f) >= 0
                     || String(p.user || "").toLowerCase().indexOf(f) >= 0
                     || String(p.pid || "") === f })
         }
         var k = win.sortKey, asc = win.sortAsc
-        list.sort(function(a, b) {
+        function cmp(a, b) {
             var va = a[k], vb = b[k]
             var c = (typeof va === "string") ? String(va).localeCompare(String(vb))
                                              : (va || 0) - (vb || 0)
-            return asc ? c : -c })
-        return list
+            return asc ? c : -c }
+        if (win.tab === "network") { list.sort(cmp); return list }
+        // Group helpers under their app (mac grammar): one row per
+        // app with summed figures; disclosure expands the real
+        // child processes. Plain unix processes stay individual
+        // rows even when the same binary runs many times.
+        var groups = {}, order = []
+        list.forEach(function(p) {
+            var key = p.isApp ? p.groupKey : ("pid:" + p.pid)
+            if (!groups[key]) { groups[key] = []; order.push(key) }
+            groups[key].push(p) })
+        var headers = []
+        order.forEach(function(key) {
+            var kids = groups[key]
+            if (kids.length === 1) { headers.push(kids[0]); return }
+            var main = kids.slice().sort(function(a, b) {
+                return b.rssKb - a.rssKb })[0]
+            var g = Object.assign({}, main)
+            g.isGroup = true; g.childCount = kids.length
+            g.children = kids
+            ;["cpu", "rssKb", "swapKb", "memPercent", "threads",
+              "cpuTimeSec"].forEach(function(field) {
+                g[field] = kids.reduce(function(sum, p) {
+                    return sum + (p[field] || 0) }, 0) })
+            ;["wakeUps", "ioReadKb", "ioWriteKb", "gpuPercent",
+              "gpuMemKb", "ioRateKb"].forEach(function(field) {
+                var known = kids.filter(function(p) {
+                    return p[field] >= 0 })
+                g[field] = known.length === 0 ? -1
+                    : known.reduce(function(sum, p) {
+                          return sum + p[field] }, 0) })
+            g.rss = win.humanKb(g.rssKb)
+            g.swap = win.humanKb(g.swapKb)
+            g.cpuTime = win.cpuTimeStr(g.cpuTimeSec)
+            g.ioRead = win.humanBytes(g.ioReadKb < 0 ? -1 : g.ioReadKb * 1024)
+            g.ioWrite = win.humanBytes(g.ioWriteKb < 0 ? -1 : g.ioWriteKb * 1024)
+            g.gpuMem = win.humanBytes(g.gpuMemKb < 0 ? -1 : g.gpuMemKb * 1024)
+            g.ioRate = g.ioRateKb < 0 ? "—"
+                : win.humanBytes(g.ioRateKb * 1024) + "/s"
+            headers.push(g) })
+        headers.sort(cmp)
+        var out = []
+        headers.forEach(function(g) {
+            out.push(g)
+            if (g.isGroup && win.expandedGroups[g.groupKey])
+                g.children.slice().sort(cmp).forEach(function(p) {
+                    var child = Object.assign({}, p)
+                    child.isChild = true
+                    child.name = p.processName || p.name
+                    out.push(child) }) })
+        return out
     }
     function graphData() {
         return win.tab === "memory" ? Mon.memHistory
@@ -335,7 +416,7 @@ GlassWindow {
                anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                // Label takes what it needs (capped); the value gets
                // the rest, so "Load Average" figures never clip.
-               width: Math.min(parent.width * 0.52,
+               width: Math.min(parent.width * 0.44,
                                statLabel.implicitWidth + 4)
                elide: Text.ElideRight
                text: parent.label; color: Theme.muted
@@ -936,19 +1017,41 @@ GlassWindow {
                         width: win.columnWidth(cell.modelData, table.width)
                         height: row.height
                         GlassIcon { visible: cell.modelData.key === "name"
-                                    name: win.iconFor(row.modelData.name)
+                                             && !!row.modelData.isGroup
+                                    name: "chevron-right"
+                                    width: 12; height: 12
+                                    rotation: win.expandedGroups[row.modelData.groupKey] ? 90 : 0
+                                    color: row.selected ? Theme.accentInk
+                                                        : Theme.muted
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 2
+                                    anchors.verticalCenter: parent.verticalCenter }
+                        Image { visible: cell.modelData.key === "name"
+                                         && !!row.modelData.iconPath
+                                source: row.modelData.iconPath
+                                    ? "file://" + row.modelData.iconPath : ""
+                                width: 16; height: 16
+                                sourceSize.width: 32; sourceSize.height: 32
+                                fillMode: Image.PreserveAspectFit
+                                anchors.left: parent.left
+                                anchors.leftMargin: row.modelData.isChild ? 26 : 14
+                                anchors.verticalCenter: parent.verticalCenter }
+                        GlassIcon { visible: cell.modelData.key === "name"
+                                             && !row.modelData.iconPath
+                                    name: win.iconFor(row.modelData)
                                     width: 16; height: 16
                                     color: row.selected ? Theme.accentInk
                                                         : Theme.muted
                                     anchors.left: parent.left
-                                    anchors.leftMargin: 8
+                                    anchors.leftMargin: row.modelData.isChild ? 26 : 14
                                     anchors.verticalCenter: parent.verticalCenter }
                         Text { anchors.verticalCenter: parent.verticalCenter
                                anchors.right: cell.modelData.num ? parent.right : undefined
                                anchors.rightMargin: cell.modelData.num ? 12 : 0
                                anchors.left: cell.modelData.num ? undefined : parent.left
                                anchors.leftMargin: cell.modelData.num ? 0
-                                   : cell.modelData.key === "name" ? 30 : 12
+                                   : cell.modelData.key === "name"
+                                     ? (row.modelData.isChild ? 48 : 36) : 12
                                width: parent.width - 16
                                elide: Text.ElideRight
                                horizontalAlignment: cell.modelData.num
@@ -960,6 +1063,10 @@ GlassWindow {
                                font.family: cell.modelData.num ? Theme.monoFont
                                                                : Theme.font
                                font.pixelSize: Theme.fontSize } } } }
+            MouseArea { visible: !!row.modelData.isGroup; z: 2
+                        width: 22; height: parent.height
+                        anchors.left: parent.left
+                        onClicked: win.toggleGroup(row.modelData.groupKey) }
             MouseArea { id: rowArea; anchors.fill: parent; z: -1
                         hoverEnabled: true
                         onDoubleClicked: {
@@ -1054,7 +1161,8 @@ GlassWindow {
                         Accessible.role: Accessible.StaticText // Accessible.Image is Qt 6.5+; undefined on 6.4
                         Accessible.name: win.graphCaption()
                         Accessible.description: win.graphValue()
-                            + qsTr(", last 2 minutes")
+                            + qsTr(", last %1 minutes")
+                                .arg(Math.round(60 * refreshTimer.interval / 60000 * 10) / 10)
                         onWidthChanged: requestPaint()
                         Connections { target: Mon; function onChanged() { graph.requestPaint() } }
                         Connections { target: win; function onTabChanged() { graph.requestPaint() } }
@@ -1103,9 +1211,10 @@ GlassWindow {
                                width: parent.width
                                       - (coreRow.visible ? coreRow.width + 12 : 0)
                                elide: Text.ElideRight
-                               text: win.tab === "disk" || win.tab === "network"
-                                     ? qsTr("Last 2 minutes · auto-scaled")
-                                     : qsTr("Last 2 minutes · 0–100%")
+                               text: (win.tab === "disk" || win.tab === "network"
+                                     ? qsTr("Last %1 min · auto-scaled")
+                                     : qsTr("Last %1 min · 0–100%"))
+                                     .arg(Math.round(60 * refreshTimer.interval / 60000 * 10) / 10)
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead }
                         // Per-core load as quiet mini bars (CPU tab).

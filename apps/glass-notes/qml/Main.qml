@@ -1405,13 +1405,6 @@ GlassWindow {
                             visible: Notes.smartFolders.length > 0
                             SectionLabel { text: qsTr("Smart Folders")
                                            leftPadding: 8 }
-                            Text { visible: Notes.smartFolders.length === 0
-                                   width: parent.width; wrapMode: Text.Wrap
-                                   leftPadding: 8; rightPadding: 8
-                                   text: qsTr("Saved searches that stay up to date — by text, tag, folder, pin, attachments or date.")
-                                   color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: Theme.caption
-                                   lineHeight: Theme.lineHeightBody }
                             Column { width: parent.width; spacing: 2
                                 Repeater { model: Notes.smartFolders
                                     Rectangle { id: smartRow
@@ -1807,7 +1800,7 @@ GlassWindow {
                         // controls live in the toolbar menu; sync
                         // itself, its error line and the locked-note
                         // disclosure stay visible here.
-                        Column { width: parent.width; spacing: 4
+                        Column { visible: Notes.syncConfigured; width: parent.width; spacing: 4
                             Rectangle { width: parent.width; height: 1
                                         color: Theme.separator }
                             Row { width: parent.width; spacing: 2
@@ -2135,21 +2128,8 @@ GlassWindow {
                         Text { width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
-                               text: qsTr("Edited %1  ·  %2  ·  %3  ·  %4%5")
-                                   .arg(win.dateLabel(win.selectedNote(win.rev).updated))
-                                   .arg(win.selectedNote(win.rev).folder || "")
-                                   .arg(win.wordCount() === 1
-                                        ? qsTr("1 word")
-                                        : qsTr("%1 words")
-                                              .arg(win.wordCount()))
-                                   .arg(Notes.plainText(noteBody.text).length === 1
-                                        ? qsTr("1 character")
-                                        : qsTr("%1 characters").arg(
-                                              Notes.plainText(noteBody.text).length))
-                                   .arg(win.saveStatus.length > 0
-                                        ? "  ·  " + win.saveStatus
-                                        : "  ·  " + qsTr("Autosaves as you type")) }
-                        TagChips { width: parent.width }
+                               text: qsTr("Edited %1").arg(win.dateLabel(win.selectedNote(win.rev).updated)) }
+                        TagChips { visible: false; width: parent.width }
                         Rectangle { width: parent.width; height: 1
                                     color: Theme.separator }
                         Flow { width: parent.width; spacing: 6

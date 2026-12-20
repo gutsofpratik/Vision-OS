@@ -315,6 +315,43 @@ int main(int argc, char** argv) {
               "corrupt tar error exact");
     }
 
+    // EOCD count lie: directory holds a symlink record the
+    // count hides; listing must still flag it (extractors scan
+    // the directory, not the count) and mark the divergence.
+    {
+        const QString countLie = root.filePath("countlie.zip");
+        check(writeZip(countLie, {
+            {"ok.txt", "fine"},
+            {"alias", "/etc", 0x0800, quint32(0120777) << 16},
+            {"alias/pwned.txt", "PWN"},
+        }), "count-lie fixture");
+        QFile f(countLie);
+        f.open(QIODevice::ReadWrite);
+        QByteArray bytes = f.readAll();
+        const qsizetype eocd = bytes.size() - 22;
+        qToLittleEndian(quint16(1), bytes.data() + eocd + 8);
+        qToLittleEndian(quint16(1), bytes.data() + eocd + 10);
+        f.seek(0); f.write(bytes); f.close();
+        const auto cl = ArchiveBrowse::listArchive(countLie);
+        check(cl.ok && cl.hasLinkOrSpecial && cl.skipped > 0
+                  && cl.rawEntryCount == 3,
+              "count-lie symlink judged, divergence skipped");
+    }
+    // Raw totals count duplicates (zip-bomb pre-check input).
+    {
+        const QString dup = root.filePath("dup.zip");
+        check(writeZip(dup, {{"same.bin", QByteArray(1000, 'x')},
+                             {"same.bin", QByteArray(2000, 'y')},
+                             {"other.bin", QByteArray(500, 'z')}}),
+              "duplicate totals fixture");
+        const auto dl = ArchiveBrowse::listArchive(dup);
+        check(dl.ok && dl.rawEntryCount == 3
+                  && dl.totalUncompressed == 3500
+                  && dl.maxEntrySize == 2000
+                  && dl.totalCompressed == 3500,
+              "raw totals include duplicate entries");
+    }
+
     std::printf("%s: %d/%d checks passed\n",
                 failures ? "FAIL" : "PASS", checks - failures, checks);
     return failures ? 1 : 0;

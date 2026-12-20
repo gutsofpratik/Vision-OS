@@ -23,8 +23,9 @@ change, and failures surface the tool's exact stderr in the pane):
 - **Wi-Fi** — `nmcli` (NetworkManager is in the ISO package list):
   radio on/off, rescan, network list (signal/security/connected,
   deduped by SSID), join with password (masked field), disconnect.
-  Known gap: nmcli takes the password as an argument, briefly visible
-  in the process list; the fix is a NetworkManager D-Bus secret agent.
+  The password goes to nmcli on stdin via `--ask`, never argv
+  (world-readable in /proc/<pid>/cmdline), and stdin secrets are
+  redacted from captured tool output before it reaches the pane.
 - **Bluetooth** — `bluetoothctl` (bluez-utils in the ISO list):
   power, controller name, 10s scan, device list merged from
   all/paired/connected, connect/disconnect/pair/forget.

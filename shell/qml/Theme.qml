@@ -549,6 +549,44 @@ QtObject {
     // track, two ticks cover the fade geometry.
     readonly property int rectTrackMs: 33
     readonly property int rectTrackTicks: reduceMotion ? 2 : 16
+    // Dock glass blur + refraction, measured on Pratik's video
+    // f-0010 over the same wallpaper (Dec 20: "blur or
+    // refraction alag hai... hamare isme sirf clear nhi hai"):
+    // stripe edge 10-90% width ~6px outside the plate ->
+    // ~8-9px inside the rim (added blur sigma ~2-3px, NOT a
+    // heavy frost -- stripes stay readable through the Dock),
+    // bottom-rim stripe boundary displaced ~+9px (rim sample
+    // shift ~10px across a 12px bezel, OverShifted profile),
+    // interior colours washed/desaturated vs raw wallpaper.
+    // One recipe, two renderers: GlassBackdrop (in-scene
+    // Canvas, software-backend safe) and the KWin effect's
+    // Dock preset (glassparams.h) carry the same numbers;
+    // the effect heartbeat disables the Canvas layer so the
+    // blur never doubles.
+    readonly property real dockBlurSigma: 3.2
+    readonly property real dockBezel: 12
+    readonly property real dockRimShift: 12
+    readonly property real dockSaturation: 0.85
+    // Panel/CC/Search/Launcher/NC glass (video f-0050/f-0057/
+    // f-0080, same wallpaper): hatch stripes are SOFTENED to
+    // ghosts inside pills/panels (heavier than the Dock's
+    // readable stripes), band edges bend at the rim, colours
+    // washed. In-scene sigma ~5px (stripes ~14px pitch in the
+    // study wallpaper nearly erase at 6+; 5 keeps a ghost so
+    // the glass still reads clear, not frosted slab). CC pills
+    // a touch lighter (f-0057 stripes still traceable), big
+    // plates heavier (f-0050 panel stripes gone). Same recipe
+    // family as the KWin presets (blurPx 24 plate/CC class);
+    // heartbeat stands the Canvas layer down when the effect
+    // paints, so blur never doubles.
+    readonly property real panelBlurSigma: 5.6
+    readonly property real panelBezel: 14
+    readonly property real panelRimShift: 10
+    readonly property real panelSaturation: 0.82
+    readonly property real ccBlurSigma: 4.6
+    readonly property real ccBezel: 10
+    readonly property real ccRimShift: 8
+    readonly property real ccSaturation: 0.88
     readonly property int gutter: 10
     readonly property int panelMargin: 14
     // Per-pill refraction rects under `root`: every glassPill

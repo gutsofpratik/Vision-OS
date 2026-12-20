@@ -37,6 +37,7 @@ struct Entry {
     bool encrypted = false; // zip only; listing still works
     bool implicit = false;  // folder synthesised from a child path
     qint64 size = 0;        // uncompressed; 0 for folders
+    qint64 compressedSize = -1; // zip central directory; -1 unknown (tar)
     int mode = 0;           // unix mode bits when the archive has them
     QDateTime modified;     // invalid when the archive does not say
     QString linkTarget;     // symlink/hardlink target as stored
@@ -54,6 +55,15 @@ struct Listing {
     // extraction refuses on this: a link entry can redirect a
     // later entry's write outside the destination folder.
     bool hasLinkOrSpecial = false;
+    // Raw stored-entry totals for zip-bomb limits, judged
+    // BEFORE dedupe: an archive of 10,000 same-name entries
+    // extracts 10,000 times, however innocent the deduped
+    // listing looks. Implicit folders are not stored entries
+    // and are not counted. Totals saturate instead of wrapping.
+    qint64 rawEntryCount = 0;
+    qint64 totalUncompressed = 0; // sum of raw regular-file sizes
+    qint64 maxEntrySize = 0;
+    qint64 totalCompressed = -1; // zip only; -1 unknown (tar)
 };
 
 // Cap keeps a hostile or merely huge archive from hanging the

@@ -38,8 +38,9 @@ import GlassUI
 //     -- both reserve layer-shell exclusive zones, so KWin's maximised
 //     geometry excludes them). NEVER centre-only. Click again restores
 //     the EXACT prior rectangle (saved here, not just compositor memory).
-//   * fullscreen (separate disc after green, Pratik Dec 18): true
-//     fullscreen covering menu bar + Dock. Esc / F11 / disc again exits
+//   * fullscreen (green long-press/Option-click menu, or F11 —
+//     exactly 3 traffic discs, never a separate fullscreen disc):
+//     true fullscreen covering menu bar + Dock. Esc / F11 exits
 //     to the exact prior state (normal rect, or maximised if it was).
 //     Edge reveal contract: hovering the top/bottom 2px in fullscreen
 //     emits edgeRevealRequested("top"/"bottom") once on entry and

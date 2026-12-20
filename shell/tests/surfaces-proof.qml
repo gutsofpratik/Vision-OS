@@ -75,15 +75,19 @@ Window {
             ShellState.widgetsOpen = true
         else if (root.surface === "lock") ShellState.locked = true
         win.visible = true
-        // Backdrop inside the surface window: grabToImage of a
-        // transparent window composites alpha as black for some
-        // surfaces (Search), hiding the clear glass. The real
-        // compositor shows wallpaper behind the veil, so put
-        // the same wallpaper there (proof-only, z below content).
-        if (root.surface !== "lock" && root.surface !== "desktop") {
-            var bg = backdrop.createObject(win.contentItem)
-            bg.source = "file://" + root.wallpaper
-            bg.width = win.width; bg.height = win.height
+        // No injected backdrop rectangle (batch4: the stretched
+        // wallpaper inset read as a broken hard-edged panel).
+        // Each surface's own GlassBackdrop paints the blurred+
+        // refracted wallpaper inside its glass, aligned via
+        // qa/surface-offset-* to where surfImg composites it;
+        // transparent areas grab as transparent over the proof
+        // wallpaper, like the compositor.
+        if (root.surface === "desktop") {
+            // Desktop right-click proof: mac context strings
+            // (New Folder / Change Wallpaper / Sort By...).
+            desktopWin.deskMenuX = 980
+            desktopWin.deskMenuY = 300
+            desktopWin.deskCtxOpen = true
         }
         grabTimer.start()
     }
@@ -93,11 +97,6 @@ Window {
         source: root.wallpaper !== "" ? "file://" + root.wallpaper : ""
         fillMode: Image.PreserveAspectCrop
         smooth: true
-    }
-    Component {
-        id: backdrop
-        Image { z: -100; fillMode: Image.PreserveAspectCrop
-                smooth: true }
     }
     Image { id: surfImg
         // Desktop placement: Search/Launcher centred, NC and

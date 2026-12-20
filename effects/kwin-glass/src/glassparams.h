@@ -9,7 +9,7 @@
 // band edges soft over 40-80px; bend is rim-only), and the veil is
 // counted ONCE in QML at the per-class total, so the compositor tint
 // here is ~0.02-0.03 -- it must never stack a second veil into milk.
-// Blur classes: plates/CC 24, Dock 15, menu/capsule 12-14,
+// Blur classes: plates/CC 24, Dock 7 (measured light, f-0010), menu/capsule 12-14,
 // generic frost 20 (Kawase-equivalent px).
 #pragma once
 
@@ -52,7 +52,15 @@ inline GlassParams presetFor(SurfaceKind kind)
 {
     switch (kind) {
     case SurfaceKind::Dock:
-        return {12.0f, 10.0f, 15.0f, 1.35f, 0.02f, 0.8f, true, 0.55f}; // Dock Clear veil 0.18 light / 0.30 dark in QML (wallpaper carries); frost 12-18
+        // Measured on Pratik's video f-0010, same wallpaper
+        // (Dec 20): stripe edge 10-90% ~6px outside -> ~8-9px
+        // inside (added sigma ~2-3px -- stripes stay readable,
+        // NOT the heavy plate frost), rim boundary displaced
+        // ~+9px, interior washed/desaturated. blurPx 7 is the
+        // Kawase chain nearest that sigma; saturation neutral
+        // (the QML veil does the washing, counted once).
+        // Same recipe as Theme.dock* / GlassBackdrop in-scene.
+        return {12.0f, 12.0f, 7.0f, 1.0f, 0.02f, 0.8f, true, 0.55f};
     case SurfaceKind::ToolbarCapsule:
         return {8.0f, 7.5f, 12.0f, 1.32f, 0.02f, 0.6f, true, 0.50f}; // capsule frost 10-14
     case SurfaceKind::Menu:
@@ -147,7 +155,7 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     // Hard caps from the study, whatever the caller asked for.
     p.dispersionPx = std::clamp(p.dispersionPx, 0.0f, 1.0f);
     p.bezelPx = std::clamp(p.bezelPx, 0.0f, 12.0f);
-    p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 10.0f);
+    p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 12.0f);
     p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
     p.tintStrength = std::clamp(p.tintStrength, 0.0f, 1.0f);
     p.specular = std::clamp(p.specular, 0.0f, 1.0f);
@@ -367,7 +375,7 @@ inline float marginFor(const GlassParams &p)
     const float blur = std::isfinite(p.blurPx)
         ? std::clamp(p.blurPx, 0.0f, 30.0f) : 0.0f;
     const float rim = std::isfinite(p.rimShiftPx)
-        ? std::clamp(p.rimShiftPx, 0.0f, 10.0f) : 0.0f;
+        ? std::clamp(p.rimShiftPx, 0.0f, 12.0f) : 0.0f;
     // Cap 96: plate frost 24 needs rim + 72 + 8 of capture
     // margin or clamp-to-edge streaks bias the border frost.
     return std::min(rim + blur * 3.0f + 8.0f, 96.0f);

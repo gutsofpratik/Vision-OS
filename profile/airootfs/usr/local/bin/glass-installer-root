@@ -21,4 +21,12 @@ export XDG_CURRENT_DESKTOP=Glass:KDE
 # portals/notifications resolve instead of hanging on autolaunch.
 [ -S "$runtime/bus" ] && \
   export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
-exec /usr/bin/glass-installer "$@"
+# SECURITY: never forward caller arguments or plugin/env hooks to the
+# root Qt process. pkexec's passwordless live rule + a forwarded
+# -platformpluginpath/QT_PLUGIN_PATH would be root code execution for
+# the live user. Fixed argv, fixed plugin paths only.
+unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT QT_PLUGIN_PATH \
+  QT_QPA_PLATFORM_PLUGIN_PATH QML2_IMPORT_PATH QML_IMPORT_PATH \
+  QTWEBENGINEPROCESS_PATH PYTHONPATH PERL5LIB RUBYLIB
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+exec /usr/bin/glass-installer

@@ -721,8 +721,8 @@ QVariantList MusicBackend::playlistTracks(const QString& name) const {
 // QMediaPlayer + QAudioOutput, owned here so UI, end-of-track advance
 // and MPRIS share one state. Queue (Up Next) plays before the context
 // list; shuffle picks from whichever list is active and never repeats
-// the current track; repeat-one restarts the current track on both
-// manual Next and end-of-track (the pre-QtMultimedia UI semantics).
+// the current track; repeat-one restarts on natural end only —
+// manual Next always advances (macOS transport grammar).
 
 QString MusicBackend::playbackState() const {
     if (!m_player) return QStringLiteral("stopped");
@@ -908,6 +908,15 @@ void MusicBackend::stop() {
     emit playbackChanged();
     publishMpris();
 }
+void MusicBackend::finishPlayback() {
+    // Natural end with nothing next: halt audio but keep the track
+    // current (title/artwork/lyrics stay, Play restarts it) instead
+    // of stop() wiping the now-playing identity to "Not Playing".
+    if (m_player) m_player->stop();
+    emit positionChanged();
+    emit playbackChanged();
+    publishMpris();
+}
 void MusicBackend::advance(bool manual) {
     if (m_repeatOne && !manual && !m_currentPath.isEmpty()
             && !m_failedPaths.contains(m_currentPath)) {
@@ -934,7 +943,7 @@ void MusicBackend::advance(bool manual) {
         return;
     }
     if (m_context.isEmpty()) {
-        if (!manual) stop(); // nothing queued, nothing to advance to
+        if (!manual) finishPlayback(); // nothing queued, nothing to advance to
         return;
     }
     int at = m_context.indexOf(m_currentPath);
@@ -953,7 +962,7 @@ void MusicBackend::advance(bool manual) {
     } else if (!manual && at + 1 >= m_context.size()) {
         // End of the context on natural finish: stop, keep the last
         // track current. Manual Next wraps (the old UI behaviour).
-        stop();
+        finishPlayback();
         return;
     } else {
         pick = (at + 1) % m_context.size();
@@ -971,12 +980,20 @@ void MusicBackend::previous() {
     }
     if (m_context.isEmpty()) { seek(0); return; }
     int at = m_context.indexOf(m_currentPath);
-    int pick = at <= 0 ? m_context.size() - 1 : at - 1;
+    if (at < 0) { seek(0); return; } // not in context: restart, never jump
+    int pick = at == 0 ? m_context.size() - 1 : at - 1;
     startPlayback(m_context[pick], true);
 }
 void MusicBackend::seek(qint64 positionMs) {
     if (!seekable()) return;
     qint64 target = qBound(qint64(0), positionMs, durationMs());
+    // Scrubbing to the very end while playing finishes the track
+    // (advance/repeat like natural end); setPosition(duration)
+    // alone can park some backends in EndOfMedia without advancing.
+    if (target >= durationMs() && playing()) {
+        advance(false);
+        return;
+    }
     m_player->setPosition(target);
     emit positionChanged();
     if (m_mpris) m_mpris->publishSeeked(target);

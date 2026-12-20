@@ -18,4 +18,10 @@ generations are verified against glass-keyring. To finish C1:
 2. Let one signed generation ship; verify .sig assets + db.sig serve.
 3. Flip [visionos] SigLevel to `Required TrustedOnly` in
    profile/pacman.conf, profile/airootfs/etc/pacman.conf,
-   installer safety.h, README; make sign job fail when secret absent.
+   installer safety.h, README; set repo variable
+   VISIONOS_SIGNING_REQUIRED=true (sign job then fails closed
+   when the secret is absent instead of publishing unsigned).
+   Store pacman --noconfirm must never auto-import keys: until
+   Required TrustedOnly lands, that is backend-owned (answer the
+   import prompt No); packaging guard keeps [visionos] never
+   TrustAll so a careless merge cannot regress it.

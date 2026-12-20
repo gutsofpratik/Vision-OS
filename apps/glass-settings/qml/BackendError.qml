@@ -1,8 +1,10 @@
 import QtQuick
 import GlassUI
-// Backend failure in human language first (video grammar: no
-// developer banner on the user's face), exact tool text kept as
-// the smaller detail line underneath — never paraphrased away.
+// Backend failure, mac grammar: one human line, never a
+// developer banner. Raw tool text (nmcli/bluetoothctl/pkexec…,
+// "is not installed", "Install …") is suppressed and replaced
+// with an honest unavailable line; an already-human reason
+// (e.g. a wrong password) is shown as-is.
 Rectangle {
     id: root
     property string message: ""
@@ -11,21 +13,36 @@ Rectangle {
     implicitHeight: errCol.implicitHeight + 20
     radius: Theme.radiusCard
     Accessible.role: Accessible.AlertMessage // Accessible.Alert is QAccessible::Event, not a Role (sets MenuBar)
-    Accessible.name: root.message
+    Accessible.name: root.shown
     color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.12)
     border.color: Qt.rgba(Theme.danger.r, Theme.danger.g, Theme.danger.b, 0.45)
     border.width: 1
-    readonly property string headline: {
+    readonly property bool devLeak: {
         var m = root.message.toLowerCase()
-        if (m.indexOf("nmcli") >= 0 || m.indexOf("networkmanager") >= 0)
+        var tools = ["nmcli", "networkmanager", "bluetoothctl", "bluez",
+                     "wpctl", "pipewire", "pactl", "pkexec", "busctl",
+                     "systemctl", "is not installed",
+                     "could not be started", "did not answer within"]
+        for (var i = 0; i < tools.length; i++)
+            if (m.indexOf(tools[i]) >= 0) return true
+        return false
+    }
+    readonly property string headline: {
+        if (!root.devLeak) return ""
+        var m = root.message.toLowerCase()
+        if (m.indexOf("nmcli") >= 0 || m.indexOf("networkmanager") >= 0
+                || m.indexOf("network") >= 0)
             return qsTr("Wi-Fi is unavailable on this computer.")
-        if (m.indexOf("bluetoothctl") >= 0 || m.indexOf("bluez") >= 0)
+        if (m.indexOf("bluetoothctl") >= 0 || m.indexOf("bluez") >= 0
+                || m.indexOf("bluetooth") >= 0)
             return qsTr("Bluetooth is unavailable on this computer.")
         if (m.indexOf("wpctl") >= 0 || m.indexOf("pipewire") >= 0
                 || m.indexOf("pactl") >= 0)
             return qsTr("Sound is unavailable on this computer.")
-        return ""
+        return qsTr("This setting is unavailable on this computer.")
     }
+    readonly property string shown: root.devLeak ? root.headline
+                                                  : root.message
     GlassIcon { name: "warning"; width: 16; height: 16
                 // Danger red glyph on its own tint misses contrast
                 // in light mode (same fix as the message text).
@@ -37,15 +54,9 @@ Rectangle {
              anchors.leftMargin: 38; anchors.rightMargin: 12
              anchors.top: parent.top; anchors.topMargin: 10
              spacing: 2
-        Text { visible: root.headline.length > 0
-               width: parent.width; wrapMode: Text.WordWrap
-               text: root.headline; color: Theme.text
-               font.family: Theme.font; font.pixelSize: Theme.fontSize
-               font.weight: Font.DemiBold }
         Text { width: parent.width; wrapMode: Text.WordWrap
-               text: root.message
-               color: root.headline.length > 0 ? Theme.muted : Theme.text
+               text: root.shown
+               color: Theme.text
                font.family: Theme.font
-               font.pixelSize: root.headline.length > 0
-                               ? Theme.subhead : Theme.callout } }
+               font.pixelSize: Theme.callout } }
 }

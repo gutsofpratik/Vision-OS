@@ -15,8 +15,11 @@ import GlassShell
 import GlassUI as GlassUI
 // Control Centre, frame-measured (v1 1:30 + v2 2:34 light /
 // 3:06 dark, full-res crops): NO panel slab, pieces float on
-// wallpaper, clear glass + WHITE ink in BOTH modes (Dark does
-// not darken CC). Grid ~292 wide: left pills 150x60 (Wi-Fi /
+// wallpaper, clear glass per appearance (batch4 Dec 20:
+// dark = CLEAR charcoal-tinted + white ink, never the milky
+// lavender that made dark identical to light; light clear =
+// white whisper + dark ink; milky white ONLY light+Tinted).
+// Grid ~292 wide: left pills 150x60 (Wi-Fi /
 // Bluetooth / AirDrop, disc+name+Off), right Now Playing card
 // 132x130 spanning rows 1-2, Stage + Screen Mirroring circles
 // 60 under it aligned with AirDrop, then Dark Mode (white
@@ -49,49 +52,40 @@ Window {
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property string status: ""
-    // CC-local material (video f-0080, Dec 20 rebuild): Clear
-    // is a low white whisper in BOTH modes with white ink --
-    // wallpaper colour/stripes run through every pill, never
-    // the old grey opaque veil (win.ccGlass dark alpha .28
-    // black + stacked sheen read as flat grey slabs). Milky
-    // white ONLY light+Tinted, charcoal ONLY dark+Tinted
-    // (tintT lerp, same grammar as Theme.chromeBase); ink
-    // flips dark only when the milky/solid light plate
-    // actually arrives. Blur/refraction is the KWin effect
-    // via published pill rects, not faked here.
+    // CC material = Theme cc* tokens (single source, milky
+    // rule): dark Clear is charcoal-tinted clear glass +
+    // white ink (batch4: the old local white-whisper-both-
+    // modes tokens made dark CC milky lavender, identical to
+    // light -- Clear violation); light Clear white whisper +
+    // dark ink; milky white ONLY light+Tinted, charcoal
+    // firms ONLY dark+Tinted. Blur/refraction: in-scene
+    // GlassBackdrop per pill (CcGlass), standing down while
+    // the KWin effect heartbeat for controlcentre is fresh.
     readonly property bool ccSolid: Theme.reduceTransparency
                                     || Theme.increaseContrast
     readonly property bool ccMilky: Theme.light
                                     && Theme.tintT > 0.55
-    readonly property bool ccDarkInk: (win.ccSolid && Theme.light)
-                                      || win.ccMilky
-    readonly property color ccInk: win.ccDarkInk ? "#1d1d1f" : "white"
-    readonly property color ccMuted: win.ccDarkInk
-        ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(1, 1, 1, 0.72)
-    readonly property color ccGlass: win.ccSolid
-        ? (Theme.light ? Qt.rgba(1, 1, 1, 0.97)
-                       : Qt.rgba(0.10, 0.10, 0.11, 0.97))
-        : Theme.light
-          ? Qt.rgba(1, 1, 1, 0.14 + 0.68 * Theme.tintT)
-          : Qt.rgba(1 - 0.93 * Theme.tintT,
-                    1 - 0.92 * Theme.tintT,
-                    1 - 0.90 * Theme.tintT,
-                    0.14 + 0.58 * Theme.tintT)
-    readonly property color ccGlassHover: Qt.rgba(
-        win.ccGlass.r, win.ccGlass.g, win.ccGlass.b,
-        Math.min(0.97, win.ccGlass.a + 0.10))
+    readonly property bool ccDarkInk: Theme.light
+    readonly property color ccInk: Theme.ccInk
+    readonly property color ccMuted: Theme.ccMuted
+    readonly property color ccGlass: Theme.ccGlass
+    readonly property color ccGlassHover: Theme.ccGlassHover
     readonly property color ccOffDisc: win.ccSolid
-        ? (Theme.light ? Qt.rgba(0.88, 0.88, 0.89, 0.97)
-                       : Qt.rgba(1, 1, 1, 0.20))
-        : Qt.rgba(1, 1, 1, 0.20)
-    readonly property color ccOnDisc: Qt.rgba(1, 1, 1, 0.95)
-    readonly property color ccOnInk: "#1c1c20"
-    readonly property color ccBorder: win.ccMilky
-        || (win.ccSolid && Theme.light)
+        ? Theme.ccOffDisc
+        : Theme.light ? Theme.ccOffDisc
+                      : Qt.rgba(0.08, 0.09, 0.11, 0.38)
+    // On-disc (Dark Mode / Focus): MUTED glass, never the
+    // stark white disc batch4 flagged in dark mode (video
+    // f-0057 disc is a soft glass step over the pill).
+    readonly property color ccOnDisc: win.ccSolid
+        ? Theme.ccOnDisc
+        : Theme.light ? Qt.rgba(0.11, 0.11, 0.13, 0.55)
+                      : Qt.rgba(1, 1, 1, 0.22)
+    readonly property color ccOnInk: "white"
+    readonly property color ccBorder: Theme.light
         ? Qt.rgba(0, 0, 0, 0.14) : Qt.rgba(1, 1, 1, 0.30)
-    readonly property color ccSliderFill: win.ccInk
-    readonly property color ccSliderTrack: win.ccDarkInk
-        ? Qt.rgba(0, 0, 0, 0.20) : Qt.rgba(1, 1, 1, 0.38)
+    readonly property color ccSliderFill: Theme.ccSliderFill
+    readonly property color ccSliderTrack: Theme.ccSliderTrack
     property string view: "main" // main | wifi | bluetooth | hotspot | cast | focus | display | sound | edit | add
     readonly property bool editing: win.view === "edit" || win.view === "add"
     // Staggered content cascade on open / pane change (interruptible:
@@ -233,6 +227,24 @@ Window {
         id: ccg
         property int radius: 21
         property real strength: 1.0
+        // Veil counted once OVER the blurred backdrop: the
+        // pill Rectangle's own colour sits under the opaque
+        // backdrop canvas, so the same veil repaints here --
+        // net one veil, stripes softened+bent inside the pill
+        // (batch4 P0: sharp hatch through every CC pill).
+        // backdrop:false for opaque fills (blue on-discs).
+        property color veil: win.ccGlass
+        property bool backdrop: true
+        GlassBackdrop { anchors.fill: parent
+            visible: ccg.backdrop && !Theme.reduceTransparency
+            surface: "controlcentre"; anchorKind: "top-right"
+            radius: ccg.radius
+            blurSigma: Theme.ccBlurSigma; bezel: Theme.ccBezel
+            rimShift: Theme.ccRimShift
+            saturation: Theme.ccSaturation }
+        Rectangle { anchors.fill: parent; radius: ccg.radius
+            visible: ccg.backdrop && !Theme.reduceTransparency
+            color: ccg.veil }
         // One whisper of top light + specular arc only. The
         // old stack (full gradient + inner rim + bottom shade
         // over a .28 black veil) is what made every pill a
@@ -305,8 +317,10 @@ Window {
                             -Math.PI / 2 - span, -Math.PI / 2 + span)
                     ctx.stroke() } }
             if (mg.kind === "airdrop") {
-                ctx.lineWidth = Math.max(2.6, w * 0.13)
-                arcs(w / 2, h * 0.84, [w * 0.20, w * 0.36, w * 0.52], 0.62)
+                // Concentric arcs (video f-0080), NOT a Wi-Fi
+                // fan: wide span around the dot, Tahoe weight.
+                ctx.lineWidth = Math.max(2.8, w * 0.14)
+                arcs(w / 2, h * 0.86, [w * 0.18, w * 0.33, w * 0.48], 1.08)
                 ctx.beginPath()
                 ctx.arc(w / 2, h * 0.84, Math.max(2.2, w * 0.10),
                         0, Math.PI * 2)
@@ -319,17 +333,13 @@ Window {
                 ctx.lineTo(w * 0.22, h * 0.94)
                 ctx.closePath(); ctx.fill()
             } else if (mg.kind === "stage") {
-                // Video: three dots + thin main-window outline.
+                // Filled glyph (video): three thumbnail slabs
+                // + filled main window, never dotted-thin.
                 for (var d = 0; d < 3; ++d) {
-                    ctx.beginPath()
-                    ctx.arc(w * 0.13, h * (0.24 + d * 0.26),
-                            Math.max(1.8, w * 0.075), 0, Math.PI * 2)
-                    ctx.fill() }
-                ctx.lineWidth = Math.max(1.8, w * 0.085)
-                rr(w * 0.30 + ctx.lineWidth / 2,
-                   h * 0.14 + ctx.lineWidth / 2,
-                   w * 0.64 - ctx.lineWidth,
-                   h * 0.72 - ctx.lineWidth, 4); ctx.stroke()
+                    rr(w * 0.04, h * (0.10 + d * 0.30),
+                       w * 0.20, h * 0.20, 3); ctx.fill() }
+                rr(w * 0.34, h * 0.10, w * 0.62, h * 0.80, 5)
+                ctx.fill()
             } else if (mg.kind === "darkmode") {
                 // Half-filled circle (video Dark glyph): ring +
                 // filled left half, ink follows the disc.
@@ -360,16 +370,24 @@ Window {
                 else {
                     tri(w * 0.14, 1)
                     ctx.fillRect(w * 0.79, h * 0.16, w * 0.13, h * 0.68) }
-            } else { // mirror
-                ctx.lineWidth = Math.max(1.8, w * 0.085); lw = ctx.lineWidth
-                rr(w * 0.32 + lw / 2, h * 0.07 + lw / 2,
-                   w * 0.61 - lw, h * 0.61 - lw, 4); ctx.stroke()
-                rr(w * 0.07, h * 0.32, w * 0.61, h * 0.61, 4)
+            } else { // mirror: two FILLED overlapping rects
+                // (video), rear at half strength, front solid
+                // with a fill-coloured keyline so the overlap
+                // reads on any disc.
+                ctx.globalAlpha = 0.45
+                rr(w * 0.36, h * 0.04, w * 0.60, h * 0.60, 5)
+                ctx.fill()
+                ctx.globalAlpha = 1
+                rr(w * 0.04, h * 0.36, w * 0.60, h * 0.60, 5)
+                ctx.fill()
                 if (mg.fill.a > 0.01) {
-                    ctx.fillStyle = mg.fill; ctx.fill()
-                    ctx.fillStyle = mg.tint }
-                rr(w * 0.07 + lw / 2, h * 0.32 + lw / 2,
-                   w * 0.61 - lw, h * 0.61 - lw, 4); ctx.stroke()
+                    ctx.strokeStyle = mg.fill
+                    ctx.lineWidth = Math.max(1.6, w * 0.07)
+                    rr(w * 0.04 + ctx.lineWidth / 2,
+                       h * 0.36 + ctx.lineWidth / 2,
+                       w * 0.60 - ctx.lineWidth,
+                       h * 0.60 - ctx.lineWidth, 5); ctx.stroke()
+                    ctx.strokeStyle = mg.tint }
             }
         }
     }
@@ -502,6 +520,8 @@ Window {
         // Glass finish over the veil / blue disc; the white
         // hover + white-disc fills are already lit, skip them.
         CcGlass { anchors.fill: parent; radius: circ.radius
+            veil: circ.color
+            backdrop: !(circ.on && circ.available)
             strength: circ.on && circ.available ? 0.65 : 1.0
             visible: !(circ.on && circ.available && circ.whiteDisc)
                      && !(circArea.containsMouse && !win.editing
@@ -660,6 +680,8 @@ Window {
                 damping: Theme.springDamping; epsilon: 0.002 } }
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             CcGlass { anchors.fill: parent; radius: 20; strength: 0.8
+                veil: circle.color
+                backdrop: !(tile.on && tile.available)
                 visible: !(tile.on && tile.available && tile.whiteDisc)
                          && !tile.bareDisc }
             Rectangle { visible: !tile.on && !tile.bareDisc && tile.slash
@@ -1256,9 +1278,8 @@ Window {
                             Keys.onSpacePressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onReturnPressed: win.view = win.view === "edit" ? "main" : "edit"
                             Keys.onEnterPressed: win.view = win.view === "edit" ? "main" : "edit"
-                            // No CcGlass overlay: the pill fill is
-                            // one clear veil, not stacked milky
-                            // (mac Edit Controls is barely there).
+                            CcGlass { anchors.fill: parent; radius: 12
+                                veil: editBtn.color }
                             Text { id: editText; anchors.centerIn: parent
                                    text: win.view === "edit" ? "Done"
                                          : "Edit Controls"
