@@ -387,5 +387,31 @@ check("D4 line-break Wi-Fi password refused",
       settings.count("Wi-Fi passwords cannot contain a line break") >= 2)
 
 
+# --- D5 secret/update tools trusted-only (batch22 P1-3) ---------------------
+# nmcli gets the Wi-Fi password on stdin; checkupdates/pacman decide
+# the update pane. Neither backend may PATH-resolve them (or the
+# fakeroot checkupdates shells out to): trustedExe only, fixed
+# trusted PATH for children, honest refusal when absent.
+for name, src in (("settingsbackend", settings),
+                  ("personalinputbackend", personal)):
+    check(f"D5 {name} trustedOnlyTool nmcli/checkupdates/pacman",
+          "static bool trustedOnlyTool(" in src
+          and 'program == QStringLiteral("nmcli")' in src
+          and 'program == QStringLiteral("checkupdates")' in src
+          and 'program == QStringLiteral("pacman")' in src
+          and "trustedExe(program)" in src
+          and "trustedToolEnv(exe)" in src)
+    for tool in ("nmcli", "checkupdates", "pacman", "fakeroot"):
+        check(f"D5 {name} no PATH lookup for {tool}",
+              f'findExecutable(QStringLiteral("{tool}"))' not in src)
+check("D5 update pre-checks trusted",
+      'trustedExe(QStringLiteral("checkupdates"))' in settings
+      and 'trustedExe(QStringLiteral("fakeroot"))' in settings
+      and 'trustedExe(QStringLiteral("pacman"))' in settings
+      and 'trustedExe(QStringLiteral("nmcli"))' in personal)
+check("D5 auto-update unit fixed PATH",
+      '"Environment=PATH=%4\\n"' in settings)
+
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

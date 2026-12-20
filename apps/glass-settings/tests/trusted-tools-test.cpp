@@ -1,0 +1,104 @@
+// Backend harness: batch22 P1-3. nmcli (Wi-Fi password on stdin
+// via --ask, saved-secret reads) and checkupdates/pacman (update
+// display) must resolve through trustedExe only, never PATH: a
+// shadow early in PATH would harvest the password or spoof update
+// results. Fake tools live in a temp dir at the front of PATH.
+// Without GLASS_SETTINGS_TEST_HARNESS=1 they must never run and
+// the pane must fail honest; with the explicit opt-in the same
+// fakes run (harnesses cannot write /usr/bin). On a dev box with
+// a real trusted nmcli/checkupdates the no-opt-in phase would use
+// the real tool instead -- the runner script skips then.
+// Run via tests/run-trusted-tools-test.sh.
+#include "settingsbackend.h"
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QThread>
+#include <cstdio>
+
+static int failures = 0;
+static int checks = 0;
+static void check(bool ok, const QString& what) {
+    ++checks;
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", qPrintable(what));
+    if (!ok) ++failures;
+}
+template <typename Pred> static bool waitFor(Pred pred) {
+    for (int i = 0; i < 100 && !pred(); ++i) {
+        QCoreApplication::processEvents();
+        QThread::msleep(50);
+    }
+    QCoreApplication::processEvents();
+    return pred();
+}
+
+int main(int argc, char* argv[]) {
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setOrganizationName("glass-test");
+    QGuiApplication::setApplicationName(
+        "glass-settings-trusted-tools-test");
+    const QString markers =
+        qEnvironmentVariable("TRUSTED_TEST_MARKERS");
+    SettingsBackend backend;
+    QCoreApplication::processEvents();
+
+    // Phase 1: no harness opt-in. The PATH shadows must not run;
+    // the Wi-Fi password must go nowhere and both panes must say
+    // the tool was not found in a trusted system directory.
+    qunsetenv("GLASS_SETTINGS_TEST_HARNESS");
+    backend.connectWifi(QStringLiteral("TestNet"),
+                        QStringLiteral("secret123"));
+    check(waitFor([&] {
+              return !backend.wifiBusy()
+                  && backend.wifiError().contains(
+                         QStringLiteral("trusted system"));
+          }),
+          "no harness flag: nmcli shadow refused, honest error ("
+              + backend.wifiError() + ")");
+    check(!QFile::exists(markers + "/nmcli-ran"),
+          "no harness flag: shadow nmcli never executed");
+    check(!QFile::exists(markers + "/nmcli-secret"),
+          "no harness flag: Wi-Fi password reached no shadow");
+    backend.checkSystemUpdates();
+    check(waitFor([&] {
+              return !backend.systemUpdateBusy()
+                  && backend.systemUpdateStatus().contains(
+                         QStringLiteral("trusted system"));
+          }),
+          "no harness flag: checkupdates/pacman shadow refused ("
+              + backend.systemUpdateStatus() + ")");
+    check(!QFile::exists(markers + "/checkupdates-ran")
+              && !QFile::exists(markers + "/pacman-ran"),
+          "no harness flag: shadow update tools never executed");
+    check(backend.systemUpdates().isEmpty(),
+          "no harness flag: no spoofed updates listed");
+
+    // Phase 2: explicit harness opt-in -- the temp-dir fakes are
+    // the trustedExe exception and must work end to end.
+    qputenv("GLASS_SETTINGS_TEST_HARNESS", "1");
+    backend.refreshWifi(false);
+    check(waitFor([&] {
+              return !backend.wifiBusy() && backend.wifiEnabled()
+                  && backend.wifiNetworks().size() == 1;
+          }),
+          "harness flag: fake nmcli lists one network");
+    backend.connectWifi(QStringLiteral("TestNet"),
+                        QStringLiteral("secret123"));
+    check(waitFor([&] {
+              QFile f(markers + "/nmcli-secret");
+              return f.open(QIODevice::ReadOnly)
+                  && QString::fromUtf8(f.readAll())
+                         .contains(QStringLiteral("secret123"));
+          }),
+          "harness flag: password reaches fake nmcli on stdin");
+    backend.checkSystemUpdates();
+    check(waitFor([&] {
+              return !backend.systemUpdateBusy()
+                  && backend.systemUpdates().size() == 1;
+          }),
+          "harness flag: fake checkupdates lists one update ("
+              + backend.systemUpdateStatus() + ")");
+
+    std::printf("%d/%d checks passed\n", checks - failures, checks);
+    return failures ? 1 : 0;
+}

@@ -662,6 +662,46 @@ static bool hardenPkexec(QString& exe, QStringList& args) {
     return true;
 }
 
+// Secret-bearing / update tools (batch22 P1-3): nmcli receives the
+// Wi-Fi password on stdin (--ask) and can read saved secrets;
+// checkupdates/pacman decide what the update pane claims. None of
+// them may be PATH-resolved -- a ~/.local/bin shadow early in PATH
+// would harvest the password or spoof update results. They resolve
+// through trustedExe only (same temp-dir harness exception as
+// pkexec), and run with a fixed trusted PATH so their own child
+// lookups (checkupdates -> fakeroot/pacman) cannot be shadowed
+// either; loader/interpreter hooks are stripped for the same
+// reason. Absent from trusted dirs = honest refusal, never a
+// PATH fallback.
+static bool trustedOnlyTool(const QString& program) {
+    return program == QStringLiteral("nmcli")
+        || program == QStringLiteral("checkupdates")
+        || program == QStringLiteral("pacman");
+}
+static bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+static QProcessEnvironment trustedToolEnv(const QString& exe) {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH",
+                            "CHECKUPDATES_DB", "CHECKUPDATES_DIFF"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"),
+               exeIsHarnessFake(exe)
+                   ? kTrustedPath + QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : kTrustedPath);
+    return env;
+}
+
 // Root-install without a user-writable staging file (TOCTOU): the
 // old pattern wrote content to a predictable cache path and let
 // pkexec `install` it by pathname, so any same-user process could
@@ -692,7 +732,9 @@ static QStringList rootInstallArgs(const QString& content,
 void SettingsBackend::run(const QString& program, const QStringList& args,
                           int timeoutMs, const QString& missingHint,
                           CmdCallback cb, const QByteArray& stdinData) {
-    QString exe = QStandardPaths::findExecutable(program);
+    const bool trustedOnly = trustedOnlyTool(program);
+    QString exe = trustedOnly ? trustedExe(program)
+                              : QStandardPaths::findExecutable(program);
     QStringList runArgs = args;
     const bool privileged =
         program == QStringLiteral("pkexec");
@@ -708,8 +750,16 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
     }
     if (exe.isEmpty()) {
         CmdResult r;
-        Q_UNUSED(missingHint)
-        r.error = tr("This setting is unavailable on this computer.");
+        if (trustedOnly) {
+            // Fail honest: a PATH shadow is not a substitute for
+            // the system tool, especially with a secret on stdin.
+            r.error = tr("%1 was not found in a trusted system "
+                         "directory, so this was not attempted. %2")
+                          .arg(program, missingHint);
+        } else {
+            Q_UNUSED(missingHint)
+            r.error = tr("This setting is unavailable on this computer.");
+        }
         cb(r);
         return;
     }
@@ -733,6 +783,8 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
     auto* proc = new QProcess(this);
     if (privileged)
         proc->setProcessEnvironment(sanitizedPkexecEnv());
+    else if (trustedOnly)
+        proc->setProcessEnvironment(trustedToolEnv(exe));
     auto done = std::make_shared<bool>(false);
     auto finish = [this, proc, done, cb](CmdResult r) {
         if (*done) return;
@@ -2305,7 +2357,7 @@ QString SettingsBackend::defaultBrowser() const {
 // Apply is snapshot-first: snapper snapshot, then pkexec pacman -Syu.
 // No snapshot tool = no apply, explained — never fake, never silent.
 QString SettingsBackend::snapshotStatus() const {
-    if (!QStandardPaths::findExecutable(QStringLiteral("snapper")).isEmpty()) {
+    if (!trustedExe(QStringLiteral("snapper")).isEmpty()) {
         // Live ISO: snapper + config ship, but /.snapshots is not a
         // mounted @snapshots subvolume, so creation cannot succeed.
         QFile mounts(QStringLiteral("/proc/mounts"));
@@ -2337,17 +2389,17 @@ static bool isCorePackage(const QString& n) {
 }
 void SettingsBackend::checkSystemUpdates() {
     if (m_sysBusy) return;
-    QString cu = QStandardPaths::findExecutable(QStringLiteral("checkupdates"));
+    QString cu = trustedExe(QStringLiteral("checkupdates"));
     // checkupdates needs fakeroot; if it is absent (older live
     // image) fall back to pacman -Qu instead of surfacing
     // "Cannot find the fakeroot binary" as the update status.
     if (!cu.isEmpty()
-        && QStandardPaths::findExecutable(QStringLiteral("fakeroot")).isEmpty())
+        && trustedExe(QStringLiteral("fakeroot")).isEmpty())
         cu.clear();
-    const QString pac = QStandardPaths::findExecutable(QStringLiteral("pacman"));
+    const QString pac = trustedExe(QStringLiteral("pacman"));
     if (cu.isEmpty() && pac.isEmpty()) {
         m_sysChecked = true; m_sysUpdates.clear();
-        m_sysStatus = tr("pacman is not installed here — system updates cannot be checked, nothing invented.");
+        m_sysStatus = tr("checkupdates/pacman was not found in a trusted system directory — system updates cannot be checked, nothing invented.");
         emit systemUpdateChanged(); return;
     }
     m_sysBusy = true;
@@ -2401,8 +2453,9 @@ void SettingsBackend::applySystemUpdates() {
         m_sysStatus = tr("pkexec is not installed — admin authorisation unavailable, update not applied.");
         emit systemUpdateChanged(); return;
     }
-    if (QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
-        m_sysStatus = tr("pacman is not installed — update not applied.");
+    const QString pacman = trustedExe(QStringLiteral("pacman"));
+    if (pacman.isEmpty()) {
+        m_sysStatus = tr("pacman was not found in a trusted system directory — update not applied.");
         emit systemUpdateChanged(); return;
     }
     // Updates are never blocked (Pratik Dec 20): live session or
@@ -2432,8 +2485,7 @@ void SettingsBackend::applySystemUpdates() {
                               "|| echo 'snapshot failed, updating anyway' >&2; "
                               "exec \"$2\" -Syu --noconfirm")
              : QStringLiteral("exec \"$2\" -Syu --noconfirm"),
-         QStringLiteral("sh"), snapper,
-         trustedExe(QStringLiteral("pacman"))},
+         QStringLiteral("sh"), snapper, pacman},
         3900000, tr("pkexec"),
         [this](const CmdResult& r) {
             m_sysBusy = false;
@@ -7665,13 +7717,15 @@ void SettingsBackend::setAutoUpdateCheck(bool on) {
     const QString service =
         QStringLiteral("[Unit]\nDescription=Vision: check for "
                        "system updates\n\n[Service]\nType=oneshot\n"
+                       "Environment=PATH=%4\n"
                        "ExecStartPre=/bin/mkdir -p %1\n"
                        "ExecStart=/bin/sh -c \"%2 > %3 2>/dev/null; "
                        "true\"\n")
             .arg(shellQuote(cache),
                  exeOr(QStringLiteral("checkupdates")),
                  shellQuote(cache
-                            + QStringLiteral("/glass-updates.txt")));
+                            + QStringLiteral("/glass-updates.txt")),
+                 kTrustedPath);
     const QString timer =
         QStringLiteral("[Unit]\nDescription=Vision: daily update "
                        "check\n\n[Timer]\nOnCalendar=daily\n"

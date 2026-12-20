@@ -284,6 +284,46 @@ static bool hardenPkexec(QString& exe, QStringList& args) {
     return true;
 }
 
+// Secret-bearing / update tools (batch22 P1-3): nmcli receives the
+// Wi-Fi password on stdin (--ask) and can read saved secrets;
+// checkupdates/pacman decide what the update pane claims. None of
+// them may be PATH-resolved -- a ~/.local/bin shadow early in PATH
+// would harvest the password or spoof update results. They resolve
+// through trustedExe only (same temp-dir harness exception as
+// pkexec), and run with a fixed trusted PATH so their own child
+// lookups (checkupdates -> fakeroot/pacman) cannot be shadowed
+// either; loader/interpreter hooks are stripped for the same
+// reason. Absent from trusted dirs = honest refusal, never a
+// PATH fallback.
+static bool trustedOnlyTool(const QString& program) {
+    return program == QStringLiteral("nmcli")
+        || program == QStringLiteral("checkupdates")
+        || program == QStringLiteral("pacman");
+}
+static bool exeIsHarnessFake(const QString& exe) {
+    return exe.startsWith(QStringLiteral("/tmp/"))
+        || exe.startsWith(QStringLiteral("/var/tmp/"))
+        || exe.startsWith(QStringLiteral("/dev/shm/"));
+}
+static QProcessEnvironment trustedToolEnv(const QString& exe) {
+    QProcessEnvironment env =
+        QProcessEnvironment::systemEnvironment();
+    for (const QString& key : env.keys())
+        if (key.startsWith(QStringLiteral("LD_"))
+            || key.startsWith(QStringLiteral("DYLD_")))
+            env.remove(key);
+    for (const char* key : {"BASH_ENV", "ENV", "SHELLOPTS",
+                            "BASHOPTS", "IFS", "CDPATH",
+                            "CHECKUPDATES_DB", "CHECKUPDATES_DIFF"})
+        env.remove(QLatin1String(key));
+    env.insert(QStringLiteral("PATH"),
+               exeIsHarnessFake(exe)
+                   ? kTrustedPath + QLatin1Char(':')
+                         + qEnvironmentVariable("PATH")
+                   : kTrustedPath);
+    return env;
+}
+
 // Root-install without a user-writable staging file (TOCTOU) --
 // mirrors SettingsBackend's kRootInstallFn: content travels as an
 // argv value into the pkexec shell, which writes a root-owned
@@ -303,9 +343,18 @@ static const QString kRootInstallFn = QStringLiteral(
 static bool runCapture(const QString& program, const QStringList& args,
                        QString& out, QString& err,
                        int timeoutMs = 4000) {
-    QString exe = program;
+    const bool trustedOnly = trustedOnlyTool(program);
+    QString exe = trustedOnly ? trustedExe(program) : program;
     QStringList runArgs = args;
     QProcess p;
+    if (trustedOnly && exe.isEmpty()) {
+        err = QObject::tr("%1 was not found in a trusted system "
+                          "directory, so this was not attempted.")
+                  .arg(program);
+        return false;
+    }
+    if (trustedOnly)
+        p.setProcessEnvironment(trustedToolEnv(exe));
     if (program == QStringLiteral("pkexec")) {
         if (!hardenPkexec(exe, runArgs)) {
             err = QObject::tr("pkexec or the administrator tool "
@@ -334,9 +383,18 @@ static bool runCaptureStdin(const QString& program,
                             const QByteArray& stdinData,
                             QString& out, QString& err,
                             int timeoutMs = 4000) {
-    QString exe = program;
+    const bool trustedOnly = trustedOnlyTool(program);
+    QString exe = trustedOnly ? trustedExe(program) : program;
     QStringList runArgs = args;
     QProcess p;
+    if (trustedOnly && exe.isEmpty()) {
+        err = QObject::tr("%1 was not found in a trusted system "
+                          "directory, so this was not attempted.")
+                  .arg(program);
+        return false;
+    }
+    if (trustedOnly)
+        p.setProcessEnvironment(trustedToolEnv(exe));
     if (program == QStringLiteral("pkexec")) {
         if (!hardenPkexec(exe, runArgs)) {
             err = QObject::tr("pkexec or the administrator tool "
@@ -1628,7 +1686,7 @@ void PersonalInputBackend::readAll() {
     }
 
     // Saved Wi-Fi profiles (count only; secrets are not read).
-    if (QStandardPaths::findExecutable(QStringLiteral("nmcli")).isEmpty()) {
+    if (trustedExe(QStringLiteral("nmcli")).isEmpty()) {
         m_wifiProfiles = tr("NetworkManager not found");
     } else {
         QString out, err;
@@ -3870,8 +3928,7 @@ void PersonalInputBackend::resetAllSettings() {
 
 void PersonalInputBackend::resetNetwork() {
     m_error.clear(); m_status.clear();
-    if (QStandardPaths::findExecutable(QStringLiteral("nmcli"))
-            .isEmpty()) {
+    if (trustedExe(QStringLiteral("nmcli")).isEmpty()) {
         fail(tr("Wi-Fi is unavailable on this computer."));
         return;
     }
@@ -4773,8 +4830,7 @@ void PersonalInputBackend::setManualDateTime(const QString& text) {
     const QString timedatectl = QStandardPaths::findExecutable(
         QStringLiteral("timedatectl"));
     if (timedatectl.isEmpty()
-        || QStandardPaths::findExecutable(QStringLiteral("pkexec"))
-               .isEmpty()) {
+        || trustedExe(QStringLiteral("pkexec")).isEmpty()) {
         fail(tr("timedatectl and pkexec are needed to set the "
                 "system clock; one of them is not installed."));
         return;
