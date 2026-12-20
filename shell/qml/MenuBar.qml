@@ -186,9 +186,9 @@ Window {
                                        "menubar", []) } } }
     onHeightChanged: win.trackRects()
     property string confirmAction: ""
-    // Lock-first power actions (security batch25 P1-A): logout
-    // and sleep raise the lock surface BEFORE the session ends /
-    // the machine suspends, so a failed terminate or a wake
+    // Lock-first power actions (security batch25 P1-A): logout,
+    // restart, shutdown and sleep raise the lock surface
+    // BEFORE the session ends / the machine suspends, so a failed terminate or a wake
     // never lands on an unlocked desktop the user believes is
     // gone. Deferred one beat so the lock actually paints --
     // logoutSession() blocks on logind D-Bus, and calling it in
@@ -201,9 +201,7 @@ Window {
             onTriggered: {
                 var a = win.pendingPowerAction
                 win.pendingPowerAction = ""
-                if (a === "logout") System.logoutSession()
-                else if (a === "sleep")
-                    Apps.launchExec("systemctl suspend") } }
+                if (a !== "") System.sessionAction(a) } }
     function lockThen(action) {
         ShellState.requestLock()
         win.pendingPowerAction = action
@@ -837,7 +835,14 @@ Window {
                             enabled: false, detail: "" }]
             var user = ShellPrefs.userFullName() !== ""
                 ? ShellPrefs.userFullName() : System.userName
-            return [
+            // A failed logout/restart/shutdown/sleep says so
+            // here too (the lock surface carries it while
+            // locked; this is the no-PAM / after-unlock copy).
+            var notice = System.sessionActionMessage !== ""
+                ? [{ label: System.sessionActionMessage,
+                     enabled: false, detail: "" }, { sep: true }]
+                : []
+            return notice.concat([
             { label: "About Vision", action: "about" },
             { sep: true },
             { label: "Settings…", action: "settings" },
@@ -853,8 +858,10 @@ Window {
             { label: win.confirmAction === "shutdown" ? "Confirm Shut Down" : "Shut Down…", action: "shutdown" },
             { sep: true },
             { label: win.confirmAction === "logout"
-                     ? "Confirm Log Out"
-                     : "Log Out " + user + "…", action: "logout" } ]
+                     ? (System.autoLoginUser() !== ""
+                        ? "Confirm Log Out (automatic login is on — may sign straight back in)"
+                        : "Confirm Log Out")
+                     : "Log Out " + user + "…", action: "logout" } ])
         }
         if (name === "__app__") {
             // mac app menu, only what exists (Pratik Dec 20: jo
@@ -1010,17 +1017,17 @@ Window {
         else if (action === "files") Apps.launchExec("glass-files")
         else if (action === "terminal") Apps.launchExec("glass-terminal")
         else if (action === "lock") ShellState.requestLock()
-        else if (action === "sleep") win.lockThen("sleep")
-        else if (action === "restart") Apps.launchExec("systemctl reboot")
-        else if (action === "shutdown") Apps.launchExec("systemctl poweroff")
-        else if (action === "logout")
-            // Lock first (batch25 P1-A), then logoutSession --
-            // NOT loginctl terminate-session self: "self" is
-            // not a session id for terminate (show-session
-            // only), logind rejected it and the detached
-            // failure was invisible -- logout did nothing,
-            // no greeter/lock screen (Pratik, Dec 20 2026).
-            win.lockThen("logout")
+        else if (action === "sleep" || action === "restart"
+                 || action === "shutdown" || action === "logout")
+            // Lock first (batch25 P1-A), then the checked
+            // sessionAction after the lock paints (lockThen):
+            // logout via logoutSession's logind TerminateSession
+            // with the real id (never loginctl terminate-session
+            // self, which logind rejects), restart/shutdown/
+            // sleep via systemctl with the exit status checked
+            // and failure surfaced on the lock -- never a
+            // silent return to an unlocked desktop.
+            win.lockThen(action)
         else if (action === "force-quit")
             Apps.launchExec("glass-monitor")
         else if (action && action.startsWith("recent:")) {

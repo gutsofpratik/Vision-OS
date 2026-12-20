@@ -2011,6 +2011,157 @@ bool SystemController::logoutSession() {
                        [] { QCoreApplication::quit(); });
     return true;
 }
+bool SystemController::sessionAction(const QString& action){
+    // Fixed argv per action -- nothing from QML reaches the
+    // command line beyond choosing one of these four.
+    QString prog; QStringList args; QString doing; QString failed;
+    if(action==QLatin1String("logout")){
+        // logoutSession() is the checked path: logind
+        // TerminateSession with the real session id, marker
+        // cleared only once accepted, clean-exit fallback to
+        // the greeter if logind refuses -- never the invalid
+        // loginctl terminate-session self. Surface the line
+        // on the lock the menu already raised; the session
+        // ends either way, so there is no failure return to
+        // hide. (No QProcess: sessionActionPending stays
+        // false, sessionActionName carries "logout" for the
+        // automatic-login caveat.)
+        if(m_sessionProc || !m_sessionAction.isEmpty())
+            return false;
+        m_sessionAction=action;
+        m_sessionMessage=tr("Logging out…");
+        emit changed();
+        return logoutSession();
+    }else if(action==QLatin1String("restart")){
+        prog=QStringLiteral("systemctl");
+        args={QStringLiteral("reboot")};
+        doing=tr("Restarting…");
+        failed=tr("Couldn't restart — you're still signed in");
+    }else if(action==QLatin1String("shutdown")){
+        prog=QStringLiteral("systemctl");
+        args={QStringLiteral("poweroff")};
+        doing=tr("Shutting down…");
+        failed=tr("Couldn't shut down — you're still signed in");
+    }else if(action==QLatin1String("sleep")){
+        prog=QStringLiteral("systemctl");
+        args={QStringLiteral("suspend")};
+        doing=tr("Sleeping…");
+        failed=tr("Couldn't sleep — you're still signed in");
+    }else return false;
+    if(m_sessionProc || !m_sessionAction.isEmpty()){
+        // One at a time: a second confirm while the first is
+        // in flight must not queue a surprise power action
+        // behind it. The pending message already says so.
+        return false;
+    }
+    auto* proc=new QProcess(this);
+    m_sessionProc=proc; m_sessionAction=action;
+    m_sessionMessage=doing; emit changed();
+    connect(proc,&QProcess::finished,this,
+            [this,proc,action,failed](int code,
+                                      QProcess::ExitStatus status){
+        if(m_sessionProc!=proc) return;
+        m_sessionProc=nullptr; m_sessionAction.clear();
+        proc->deleteLater();
+        const bool ok=status==QProcess::NormalExit && code==0;
+        if(ok){
+            // Logout/restart/shutdown success: the session is
+            // ending, keep the doing-line up. Sleep success
+            // means we just woke -- clear it, no stale line.
+            if(action==QLatin1String("sleep"))
+                m_sessionMessage.clear();
+            emit changed();
+            emit sessionActionFinished(action,true,m_sessionMessage);
+            return;
+        }
+        QString detail=QString::fromUtf8(
+            proc->readAllStandardError()).trimmed();
+        if(detail.size()>160) detail=detail.left(160)+QStringLiteral("…");
+        m_sessionMessage=failed
+            +(proc->property("visionTimedOut").toBool()
+                  ? tr(" (timed out)")
+                  : status==QProcess::NormalExit
+                        ? tr(" (exit %1)").arg(code)
+                        : tr(" (crashed)"))
+            +(detail.isEmpty() ? QString()
+                               : QStringLiteral(": ")+detail);
+        emit changed();
+        // Summary carries the whole line: locked notifications
+        // hide bodies, and the no-PAM path has no lock surface.
+        notifyShell(m_sessionMessage, QString());
+        emit sessionActionFinished(action,false,m_sessionMessage);
+    });
+    connect(proc,&QProcess::errorOccurred,this,
+            [this,proc,action,failed](QProcess::ProcessError err){
+        // Spawn failure (tool missing) never emits finished().
+        if(err!=QProcess::FailedToStart || m_sessionProc!=proc)
+            return;
+        m_sessionProc=nullptr; m_sessionAction.clear();
+        proc->deleteLater();
+        m_sessionMessage=failed+tr(" (couldn't run the command)");
+        emit changed();
+        notifyShell(m_sessionMessage, QString());
+        emit sessionActionFinished(action,false,m_sessionMessage);
+    });
+    proc->start(prog,args);
+    if(action!=QLatin1String("sleep")){
+        // loginctl/systemctl answer in well under this; a hung
+        // one must surface as failure behind the lock, not
+        // pending forever. Sleep is exempt (above).
+        QTimer::singleShot(20000,this,[this,proc]{
+            if(m_sessionProc==proc){
+                proc->setProperty("visionTimedOut",true);
+                proc->kill();
+            }
+        });
+    }
+    return true;
+}
+void SystemController::clearSessionActionMessage(){
+    if(m_sessionProc) return;
+    if(m_sessionMessage.isEmpty() && m_sessionAction.isEmpty())
+        return;
+    m_sessionMessage.clear(); m_sessionAction.clear();
+    emit changed();
+}
+QString SystemController::autoLoginUser() const{
+    // SDDM resolution order: sddm.conf, then sddm.conf.d/*.conf
+    // in name order, later files win (99-vision-autologin.conf
+    // is Settings' drop-in; the live ISO's glass.conf counts
+    // too -- logging out of the live session really does
+    // autologin straight back).
+    QString root=qEnvironmentVariable("GLASS_SHELL_SDDM_ROOT");
+    if(root.isEmpty()) root=QStringLiteral("/etc");
+    auto autologinUserIn=[](const QString& path){
+        QFile f(path);
+        if(!f.open(QIODevice::ReadOnly|QIODevice::Text))
+            return QString();
+        QString section;
+        while(!f.atEnd()){
+            const QString line=QString::fromUtf8(f.readLine())
+                                   .trimmed();
+            if(line.startsWith(QLatin1Char('['))
+               && line.endsWith(QLatin1Char(']'))){
+                section=line.mid(1,line.size()-2); continue;
+            }
+            if(section!=QLatin1String("Autologin")) continue;
+            const int eq=line.indexOf(QLatin1Char('='));
+            if(eq>0 && line.left(eq).trimmed()
+                           ==QLatin1String("User"))
+                return line.mid(eq+1).trimmed();
+        }
+        return QString();
+    };
+    QString user=autologinUserIn(root+QStringLiteral("/sddm.conf"));
+    QDir dropins(root+QStringLiteral("/sddm.conf.d"));
+    const QStringList files=dropins.entryList(
+        {QStringLiteral("*.conf")},QDir::Files,QDir::Name);
+    for(const QString& name:files){
+        const QString u=autologinUserIn(dropins.filePath(name));
+        if(!u.isEmpty()) user=u;
+    }
+    return user;
+}
 bool SystemController::idleAutolockDue(qint64 idleMs,
                                        int timeoutMin,
                                        int graceSec){

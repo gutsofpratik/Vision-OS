@@ -738,6 +738,64 @@ int main(int argc, char** argv) {
            "autolock: Never is never due");
     expect(SystemController::idleAutolockDue(60000, 1, -30),
            "autolock: negative grace is zero");
+    // Session actions (batch25 P1-A remainder): systemctl
+    // exit status checked, failure surfaced, never silent.
+    // Fake systemctl on PATH (fakeBin is already first):
+    // reboot is inhibited (exit 1), suspend succeeds.
+    // Logout itself is logoutSession's logind D-Bus path
+    // (421f25e/c5a3f80), not harness-testable here.
+    writeFile(fakeBin + "/systemctl",
+              "#!/bin/sh\n"
+              "if [ \"$1\" = reboot ]; then\n"
+              "  echo \"Operation inhibited\" >&2; exit 1\n"
+              "fi\nexit 0\n");
+    QFile::setPermissions(fakeBin + "/systemctl",
+                          QFileDevice::ReadOwner
+                          | QFileDevice::WriteOwner
+                          | QFileDevice::ExeOwner);
+    expect(!sys.sessionAction("explode"),
+           "session action: unknown refused");
+    expect(sys.sessionAction("restart")
+               && sys.sessionActionPending()
+               && sys.sessionActionName() == "restart"
+               && sys.sessionActionMessage().contains("Restarting"),
+           "restart: pending line up before systemctl answers");
+    expect(!sys.sessionAction("shutdown"),
+           "session action: second while pending refused");
+    spin(600);
+    expect(!sys.sessionActionPending()
+               && sys.sessionActionMessage().contains(
+                      "Couldn't restart")
+               && sys.sessionActionMessage().contains(
+                      "still signed in")
+               && sys.sessionActionMessage().contains("exit 1")
+               && sys.sessionActionMessage().contains(
+                      "Operation inhibited"),
+           "restart failure: surfaced with exit + stderr");
+    sys.clearSessionActionMessage();
+    expect(sys.sessionActionMessage().isEmpty(),
+           "session message clears on unlock");
+    expect(sys.sessionAction("sleep"), "sleep: starts");
+    spin(600);
+    expect(!sys.sessionActionPending()
+               && sys.sessionActionMessage().isEmpty(),
+           "sleep success (wake): no stale line");
+    // Automatic-login resolution: sddm.conf, then drop-ins in
+    // name order, later wins.
+    const QString sddmRoot = conf + "/sddm-fixture";
+    writeFile(sddmRoot + "/sddm.conf",
+              "[Autologin]\nUser=base\n");
+    writeFile(sddmRoot + "/sddm.conf.d/10-glass.conf",
+              "[Autologin]\nUser=glass\n");
+    writeFile(sddmRoot + "/sddm.conf.d/99-vision-autologin.conf",
+              "[Autologin]\nUser=pratik\n");
+    qputenv("GLASS_SHELL_SDDM_ROOT", sddmRoot.toUtf8());
+    expect(sys.autoLoginUser() == "pratik",
+           "autologin: later drop-in wins");
+    qputenv("GLASS_SHELL_SDDM_ROOT",
+            (conf + "/sddm-empty").toUtf8());
+    expect(sys.autoLoginUser().isEmpty(),
+           "autologin: absent config is off");
     expect(sys.voiceCommandFor("please mute") == "mute",
            "voice parser: please + mute");
     expect(sys.voiceCommandFor("open settings")

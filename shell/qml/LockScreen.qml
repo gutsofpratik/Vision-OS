@@ -763,6 +763,42 @@ Window {
                       Accessible.name: text
                       color: win.light ? Theme.warningOnLight : Theme.warning
                       font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
+        // Session-action line (batch25 P1-A): "Logging out…"
+        // while loginctl runs behind this lock, and the
+        // failure ("Couldn't log out — you're still signed
+        // in…") if it exits non-zero. The lock never drops
+        // on its own after a confirmed Log Out; the password
+        // pill above is the way back in. Same warning-pill
+        // grammar as the auth error, wider wrap for the
+        // automatic-login caveat.
+        Rectangle { visible: opacity > 0.01
+               opacity: System.sessionActionMessage !== "" ? 1 : 0
+               Behavior on opacity { NumberAnimation {
+                   duration: win.reduceMotion ? 0 : 200
+                   easing.type: Easing.OutQuint } }
+               width: Math.min(sessionText.implicitWidth + 28, 520)
+               height: opacity > 0.01
+                       ? sessionText.implicitHeight + 14 : 0
+               Behavior on height { enabled: !win.reduceMotion
+                   SpringAnimation { spring: Theme.springPanel
+                   damping: Theme.springDamping; epsilon: 0.1 } }
+               radius: Theme.radiusCard
+               color: win.panelGlass
+               border.color: Qt.rgba(1,0.62,0.04,0.55); border.width: 1
+               anchors.horizontalCenter: parent.horizontalCenter
+               Text { id: sessionText; anchors.centerIn: parent
+                      width: Math.min(implicitWidth, 492)
+                      wrapMode: Text.Wrap
+                      horizontalAlignment: Text.AlignHCenter
+                      text: System.sessionActionMessage
+                            + (System.sessionActionName === "logout"
+                               && System.autoLoginUser() !== ""
+                               ? " Automatic login is on, so this may sign straight back in."
+                               : "")
+                      Accessible.role: Accessible.StaticText
+                      Accessible.name: text
+                      color: win.light ? Theme.warningOnLight : Theme.warning
+                      font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
         Text { visible: win.showHints && win.attempts > 0
                Accessible.role: Accessible.StaticText
                Accessible.name: text
@@ -903,13 +939,16 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                     if (moreItem.modelData === "Accessibility") {
                         win.a11yOpen = !win.a11yOpen
                     } else if (moreItem.modelData === "Sleep") {
-                        Apps.launchExec("systemctl suspend")
+                        // Checked path (batch25 P1-A): failure
+                        // surfaces on this lock, never silent.
+                        System.sessionAction("sleep")
                     } else if (win.confirmAction !== moreItem.modelData) {
                         win.confirmAction = moreItem.modelData
                     } else {
                         win.confirmAction = ""
-                        Apps.launchExec(moreItem.modelData === "Restart"
-                            ? "systemctl reboot" : "systemctl poweroff")
+                        System.sessionAction(
+                            moreItem.modelData === "Restart"
+                            ? "restart" : "shutdown")
                     }
                 }
                 Accessible.role: Accessible.Button

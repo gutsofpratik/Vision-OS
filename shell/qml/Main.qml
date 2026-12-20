@@ -183,6 +183,11 @@ Item {
                       // surfaces have had a frame to map, tell
                       // glass-lockguard it can unmap its cover.
                       System.noteLockState(ShellState.locked)
+                      // Unlocking (PAM success) retires a failed
+                      // logout/power message so the next lock
+                      // never shows it stale (batch25 P1-A).
+                      if (!ShellState.locked)
+                          System.clearSessionActionMessage()
                       if (ShellState.locked)
                           Qt.callLater(function() {
                               if (ShellState.locked)

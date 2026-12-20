@@ -44,6 +44,20 @@ class SystemController : public QObject {
     Q_PROPERTY(QString passwordHint READ passwordHint CONSTANT)
     Q_PROPERTY(bool authAvailable READ authAvailable NOTIFY changed)
     Q_PROPERTY(bool authenticating READ authenticating NOTIFY changed)
+    // Session/power action in flight (logout/restart/shutdown/
+    // sleep, sessionAction below) and the honest line the lock
+    // surface / Vision menu show for it: "Logging out…" while
+    // pending, the failure (still signed in) when systemctl
+    // exits non-zero. Never a silent unlocked desktop after a
+    // confirmed power action (security batch25 P1-A).
+    Q_PROPERTY(bool sessionActionPending READ sessionActionPending
+               NOTIFY changed)
+    Q_PROPERTY(QString sessionActionMessage
+               READ sessionActionMessage NOTIFY changed)
+    // Which action is in flight ("" when none), so the lock
+    // notice can add the automatic-login caveat for logout.
+    Q_PROPERTY(QString sessionActionName READ sessionActionName
+               NOTIFY changed)
     // Caps Lock for the lock screen. Real state, honestly sourced:
     // keyboard LED via /sys/class/leds (*capslock*) first, then evdev
     // EVIOCGLED on readable /dev/input keyboards, then -- only when no
@@ -83,6 +97,9 @@ public:
     QString passwordHint() const;
     bool authAvailable() const;
     bool authenticating() const { return m_authenticating; }
+    bool sessionActionPending() const { return m_sessionProc != nullptr; }
+    QString sessionActionMessage() const { return m_sessionMessage; }
+    QString sessionActionName() const { return m_sessionAction; }
     bool capsLock() const { return m_capsLock; }
     bool capsLockKnown() const { return m_capsKnown; }
     QString capsLockSource() const { return m_capsSource; }
@@ -264,6 +281,32 @@ public:
     // empty password to PAM (nullok). False otherwise, so
     // an empty Enter never burns a faillock attempt.
     Q_INVOKABLE bool passwordlessAccount() const;
+    // Restart/shutdown/sleep with exit status CHECKED, logout
+    // via logoutSession above (batch25 P1-A remainder): the
+    // power actions were detached launchExec calls whose
+    // spawn-bool was ignored, so an inhibited systemctl failed
+    // silently. Fixed argv only (systemctl reboot|poweroff|
+    // suspend), async so the lock surface QML raises BEFORE
+    // calling this stays painted; result via
+    // sessionActionFinished + sessionActionMessage, failure
+    // also notified. Callers lock first (lockThen/requestLock)
+    // and the lock stays up on failure -- unlocking again is
+    // the user's PAM decision, never automatic. False return =
+    // unknown action or one already in flight. Sleep has no
+    // timeout: systemctl suspend returns on resume, and its
+    // success clears the message so wake shows no stale line.
+    Q_INVOKABLE bool sessionAction(const QString& action);
+    // Drop a finished action's message (Main.qml on unlock, so
+    // the next lock never shows a stale failure). No-op while
+    // a systemctl action is in flight.
+    Q_INVOKABLE void clearSessionActionMessage();
+    // SDDM [Autologin] User= as SDDM resolves it (sddm.conf,
+    // then sddm.conf.d/*.conf in name order, later wins), ""
+    // when off. With autologin on, logout can land straight
+    // back in an unlocked session, so the confirm/notice must
+    // not claim a greeter is coming.
+    // GLASS_SHELL_SDDM_ROOT is the harness fixture hook.
+    Q_INVOKABLE QString autoLoginUser() const;
     // Mirror the shell's lock state into logind LockedHint
     // (called by Main.qml on ShellState.locked flips) so media
     // players / chat apps know the session is locked.
@@ -341,6 +384,8 @@ signals:
     void lockRequested();
     void colourFiltersChanged(bool on);
     void authFinished(bool ok, const QString& message);
+    void sessionActionFinished(const QString& action, bool ok,
+                               const QString& message);
     // fn-key actions the QML surfaces own (Main.qml listens):
     // open the Accessibility panel, or Search on the emoji
     // results. Emitted only from noteModifierKey's fn path.
@@ -526,6 +571,9 @@ private:
     mutable QStringList m_clipboardHistoryCache;
     mutable bool m_clipboardHistoryCached = false;
     QTimer m_phoneTimer;
+    QProcess* m_sessionProc = nullptr; // systemctl in flight
+    QString m_sessionAction;           // logout|restart|shutdown|sleep
+    QString m_sessionMessage;
     QProcess* m_inhibit = nullptr; // systemd-inhibit while phone near
     bool m_phoneNearby = false;
     QString m_dictState = QStringLiteral("idle");
