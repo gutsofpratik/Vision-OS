@@ -33,6 +33,16 @@ Window {
     // Card stagger plays on open only; a dismiss/arrival while open
     // rebuilds the list and must not replay it for every card.
     property bool primed: true
+    // Floating ink: the panel plate is transparent (Clear),
+    // so header/group/empty/footer text sits directly on
+    // the wallpaper -- Dark white date + muted empty state
+    // read white-on-pale over the study wallpaper's lavender
+    // band (batch38 proof; batch37 fixed the footer pills,
+    // this is the text layer). Same recipe as the menu bar
+    // over pale wallpaper: mode ink + opposite halo
+    // (Theme.menuTextHalo), no scrim/slab, Clear untouched.
+    readonly property int floatTextStyle: Text.Raised
+    readonly property color floatHalo: Theme.menuTextHalo
     Timer { id: primeTimer; interval: 450
             onTriggered: win.primed = true }
     function rebuild() {
@@ -187,6 +197,8 @@ Window {
                                  - (focusPill.visible
                                     ? focusPill.width : 0); spacing: 1
                     Text { id: dateLine; color: Theme.text
+                           style: win.floatTextStyle
+                           styleColor: win.floatHalo
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
                            font.family: Theme.font; font.pixelSize: Theme.title2
@@ -202,6 +214,8 @@ Window {
                                : Notifications.focusMode
                                ? "Focus is on" : ""
                            color: Theme.muted; font.family: Theme.font
+                           style: win.floatTextStyle
+                           styleColor: win.floatHalo
                            font.pixelSize: Theme.callout } }
                 PillButton { id: focusPill
                     visible: Notifications.focusMode
@@ -278,10 +292,14 @@ Window {
                                            text: group.appName
                                                  + "  ·  " + group.itemCount
                                            color: Theme.muted; elide: Text.ElideRight
+                                           style: win.floatTextStyle
+                                           styleColor: win.floatHalo
                                            width: parent.width - clearPill.width
                                            font.family: Theme.font; font.pixelSize: Theme.callout
                                            font.bold: true }
                                     PillButton { id: clearPill; label: "Clear"
+                                        floating: true; compact: true
+                                        backdropSurface: "notifications"
                                         accessibleName: "Clear "
                                             + group.appName
                                             + " notifications"
@@ -318,9 +336,11 @@ Window {
                          spacing: 10
                          visible: Notifications.count === 0
                     GlassUI.GlassIcon { name: "bell"; width: 34; height: 34
-                        color: Theme.muted
+                        color: Theme.muted; haloColor: win.floatHalo
                         anchors.horizontalCenter: parent.horizontalCenter }
                     Text { text: "No notifications"; color: Theme.muted
+                           style: win.floatTextStyle
+                           styleColor: win.floatHalo
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -344,6 +364,8 @@ Window {
                        text: Notifications.snoozedCount > 0
                              ? Notifications.snoozedCount + " snoozed" : ""
                        color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead
+                       style: win.floatTextStyle
+                       styleColor: win.floatHalo
                        anchors.left: parent.left
                        anchors.verticalCenter: parent.verticalCenter }
                 PillButton { label: "Clear all"

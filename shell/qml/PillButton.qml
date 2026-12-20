@@ -22,11 +22,18 @@ Rectangle {
     // refraction rect walk includes it. backdropSurface is
     // the glass-rects stem of the owning panel.
     property bool floating: false
+    // Compact floating (NC group Clear): same floating
+    // material at the in-list 24h size -- the 30h footer
+    // pill would swell every group header row and outshout
+    // the group label it sits beside (mac Clear is small).
+    property bool compact: false
     property string backdropSurface: ""
     property bool glassPill: root.floating
     signal clicked()
-    width: labelText.implicitWidth + (root.floating ? 36 : 20)
-    height: root.floating ? 30 : 24; radius: height / 2
+    width: labelText.implicitWidth
+           + (root.floating && !root.compact ? 36 : 20)
+    height: root.floating && !root.compact ? 30 : 24
+    radius: height / 2
     color: root.primary ? Theme.accent
          : root.floating
            ? (area.containsMouse ? Theme.ccGlassHover
@@ -111,7 +118,8 @@ Rectangle {
            color: root.primary ? "white"
                   : root.floating ? Theme.ccInk : Theme.text
            font.family: Theme.font
-           font.pixelSize: root.floating ? 13 : Theme.subhead
+           font.pixelSize: root.floating && !root.compact
+                            ? 13 : Theme.subhead
            font.weight: root.primary ? Font.Bold
                         : root.floating ? Font.DemiBold
                                         : Font.Normal }
