@@ -121,9 +121,10 @@ inline bool partitionBelongs(const QString& disk, const QString& part) {
 // kernel names ("dm-0", "nvme0n1p2"), not /dev paths.
 //
 // resolved=false means the walk hit a device it cannot account
-// for (unknown name, mapper with no slaves, cycle): the caller
-// must fail closed and refuse every disk, because the live/system
-// disk might be any of them. Loop/ram/zram leaves (the archiso
+// for (unknown name, mapper with no slaves, cycle). That only
+// means this mount contributes no protected disk; it never
+// refuses other disks (Pratik, Dec 20: no fail-closed safety
+// checks blocking the installer). Loop/ram/zram leaves (the archiso
 // squashfs is /dev/loop0) resolve to no disk: they are not
 // erasable hardware and the medium under them is protected via
 // its own mount.
@@ -196,22 +197,12 @@ inline bool isListableDisk(const QString& type, const QString& name) {
 
 // Live ISO session? The kernel cmdline archiso boots with
 // (archisolabel=/archisobasedir=, profile/efiboot entries) or
-// the archiso mount tree itself. This distinction is the whole
-// protected-disk rule:
-//  - LIVE: the running system is the ISO medium + RAM overlay.
-//    ONLY the actual ISO medium (/run/archiso/bootmnt backing
-//    disk) is protected. A stale target disk from a failed
-//    attempt is a valid erase target even when the desktop or
-//    systemd-gpt-auto has automounted its partitions (ESP at
-//    /efi, VISION_ROOT under /run/media/<user>/, swap active):
-//    the installer unmounts/swapoffs the target before any
-//    destructive step. Protecting /efi in live mode is what
-//    kept Pratik's 40 GB /dev/sda "Protected: Live / system
-//    disk" after 30c9b51b, which only exempted /run/archiso/*
-//    and /run/media VISION_* mounts.
-//  - INSTALLED (installer run from a real system): /, /boot,
-//    the ESP and real-disk swap protect their disks and fail
-//    closed when unresolvable, exactly as before.
+// the archiso mount tree itself. Used to find the ISO medium
+// via /dev/disk/by-label when the bootmnt source does not
+// canonicalise. It does NOT gate disk selection: the only
+// protected disk is the actual live ISO medium below, in any
+// session (Pratik, Dec 20: "Ye bin faltu ka safety check sare
+// hata do").
 inline bool isLiveSession(const QString& cmdline,
                           const QStringList& mountpoints) {
     if (cmdline.contains(QStringLiteral("archisolabel="))
@@ -224,25 +215,17 @@ inline bool isLiveSession(const QString& cmdline,
     return false;
 }
 
-// Does a mount at this mountpoint protect its backing disk?
-inline bool mountProtectsDisk(const QString& mountpoint, bool live) {
-    if (live)
-        return mountpoint == QStringLiteral("/run/archiso/bootmnt")
-            || mountpoint.startsWith(
-                   QStringLiteral("/run/archiso/bootmnt/"));
-    return mountpoint == QStringLiteral("/")
-        || mountpoint == QStringLiteral("/boot")
-        || mountpoint == QStringLiteral("/boot/efi")
-        || mountpoint == QStringLiteral("/efi");
-}
-
-// Does an active swap area protect its backing disk? Live: no
-// (zram swap is RAM; a stale swap partition on the target is
-// swapoff'd before erasing). Installed: real disks yes,
-// pseudo-disks have no disk to protect.
-inline bool swapProtectsDisk(const QString& sourceName, bool live) {
-    return !live && !sourceName.isEmpty()
-        && !isPseudoDisk(sourceName);
+// The ONLY protected disk is the actual live ISO medium: the
+// backing disk of /run/archiso/bootmnt. Nothing else protects
+// a disk — not /, /boot, the ESP, swap, automounts, read-only
+// or size (Pratik, Dec 20). A stale target disk from a failed
+// attempt (VISION_EFI at /efi, VISION_ROOT automounted, swap
+// active) is a valid erase target; the installer unmounts /
+// swapoffs it before any destructive step.
+inline bool mountProtectsDisk(const QString& mountpoint) {
+    return mountpoint == QStringLiteral("/run/archiso/bootmnt")
+        || mountpoint.startsWith(
+               QStringLiteral("/run/archiso/bootmnt/"));
 }
 
 // One /proc/mounts fact, already canonicalised by the backend:
@@ -256,39 +239,26 @@ struct MountFact {
 };
 
 struct ProtectedFacts {
-    QSet<QString> disks; // bare whole-disk names
-    bool unresolved = false;
+    QSet<QString> disks; // bare whole-disk names (ISO medium only)
 };
 
-// The protected set, pure over mount/swap facts + the block
-// graph so the exact VMware layout (sda1 VISION_EFI at /efi,
-// sda2 VISION_ROOT automounted, sr0 ISO at bootmnt, zram0 swap)
-// is a unit fixture, not a hope. Unresolved only when a mount
-// that protects (per above) cannot be accounted for: in live
-// mode that is the ISO medium alone, never a stale target.
+// The protected set, pure over mount facts + the block graph so
+// the exact VMware layout (sda1 VISION_EFI at /efi, sda2
+// VISION_ROOT automounted, sr0 ISO at bootmnt, zram0 swap) is a
+// unit fixture, not a hope. An unresolvable bootmnt source
+// protects nothing and blocks nothing — never fail closed.
 inline ProtectedFacts protectedFromFacts(
     const QList<MountFact>& mounts,
-    const QStringList& swapSourceNames,
     const QMap<QString, QStringList>& slaves,
-    const QMap<QString, QString>& partitionParent, bool live) {
+    const QMap<QString, QString>& partitionParent) {
     ProtectedFacts out;
-    auto protect = [&](const QString& name) {
-        const BackingDisks backing =
-            backingDisks(name, slaves, partitionParent);
-        if (!backing.resolved) out.unresolved = true;
-        out.disks.unite(backing.disks);
-    };
     for (const MountFact& m : mounts) {
-        if (!mountProtectsDisk(m.mountpoint, live)) continue;
-        if (!m.sourceResolved) {
-            out.unresolved = true;
-            continue;
-        }
-        if (m.sourceName.isEmpty()) continue; // overlay/tmpfs
-        protect(m.sourceName);
+        if (!mountProtectsDisk(m.mountpoint)) continue;
+        if (!m.sourceResolved || m.sourceName.isEmpty()) continue;
+        out.disks.unite(backingDisks(m.sourceName, slaves,
+                                     partitionParent)
+                            .disks);
     }
-    for (const QString& name : swapSourceNames)
-        if (swapProtectsDisk(name, live)) protect(name);
     return out;
 }
 
@@ -301,48 +271,18 @@ inline bool isStaleVisionMount(const QString& mountpoint) {
     return staleVision.match(mountpoint).hasMatch();
 }
 
-// A mountpoint that blocks erasing/partitioning its disk.
-// Live: only the ISO medium mount blocks (its disk is also in
-// the protected set; this is the second line if resolution
-// missed it). Every other mount on a target — stale /efi ESP,
-// /run/media VISION_*, /mnt tree, active [SWAP] — is unmounted
-// or swapoff'd before the destructive steps, never a refusal.
-// Installed: every real mount blocks, including active swap
-// ("[SWAP]" in lsblk), except the installer's own /mnt target
-// tree and stale VISION automounts, which are unmounted first.
-inline bool mountBlocksInstall(const QString& mountpoint, bool live) {
-    if (mountpoint.isEmpty()) return false;
-    if (live)
-        return mountpoint == QStringLiteral("/run/archiso/bootmnt")
-            || mountpoint.startsWith(
-                   QStringLiteral("/run/archiso/bootmnt/"));
-    if (mountpoint == QStringLiteral("/mnt")
-        || mountpoint.startsWith(QStringLiteral("/mnt/")))
-        return false;
-    if (isStaleVisionMount(mountpoint)) return false;
-    return true;
-}
-
-inline bool mountBlocksInstall(const QString& mountpoint) {
-    return mountBlocksInstall(mountpoint, false);
-}
-
 // Why a listed disk cannot be selected, as a stable key the
-// backend maps to a translated string; "" = selectable.
-// mountpoints is every mountpoint in the disk's lsblk tree.
-inline QString diskRefusalReason(
-    const QString& path, bool readOnly, qint64 sizeBytes,
-    const QStringList& mountpoints, const ProtectedFacts& prot,
-    bool live) {
+// backend maps to a translated string; "" = selectable. The
+// live ISO medium is the only refusal there is: no serial/WWN/
+// by-id requirement, no read-only / in-use / too-small /
+// unresolved-medium refusal (Pratik, Dec 20). Erasing a disk
+// that physically cannot take the install fails at the real
+// step with the real error, not at a pre-check.
+inline QString diskRefusalReason(const QString& path,
+                                 const ProtectedFacts& prot) {
     const QString name = path.section(QLatin1Char('/'), -1);
-    if (prot.unresolved || prot.disks.contains(name))
+    if (prot.disks.contains(name))
         return QStringLiteral("live");
-    if (readOnly) return QStringLiteral("readonly");
-    for (const QString& mp : mountpoints)
-        if (mountBlocksInstall(mp, live))
-            return QStringLiteral("inuse");
-    if (sizeBytes < (qint64(16) << 30))
-        return QStringLiteral("small");
     return {};
 }
 
@@ -372,16 +312,13 @@ inline QString cleanPartitionName(const QString& name) {
     return out.isEmpty() ? QStringLiteral("VISION") : out;
 }
 
-// Disk identity for the irreversible erase click (batch22 P1-1):
-// model + size alone cannot tell twin same-model same-size disks
-// apart, and there is deliberately no typed confirmation
-// (Pratik, Dec 20). Every surface that names the target — disk
-// row, summary, erase sheet — carries path + transport + serial
-// too. Missing facts are stated, never invented or silently
-// dropped: a VM disk with no serial reads "Serial unavailable",
-// so the user knows that distinguisher is absent and must rely
-// on path/transport/contents. Control characters from device
-// strings are stripped so a crafted label cannot forge lines.
+// Disk identity shown at the erase click: model + size + path,
+// plus transport/serial when the disk reports them. A VM disk
+// with no serial simply has no serial part — it is never a
+// requirement and never stated as a defect (Pratik, Dec 20:
+// "This disk does not have a serial wwn etc etc error why u
+// add this bruh?"). Control characters from device strings are
+// stripped so a crafted label cannot forge lines.
 inline QString cleanIdentityField(const QString& v, int cap = 96) {
     QString out;
     for (const QChar c : v.trimmed())
@@ -403,10 +340,8 @@ inline QString diskIdentityText(const QString& model,
     parts << (m.isEmpty() ? QStringLiteral("Unknown disk") : m)
           + (sz.isEmpty() ? QString() : QStringLiteral(" ") + sz);
     if (!dev.isEmpty()) parts << dev;
-    parts << (tran.isEmpty() ? QStringLiteral("Transport unknown")
-                             : tran.toUpper());
-    parts << (ser.isEmpty() ? QStringLiteral("Serial unavailable")
-                            : QStringLiteral("Serial ") + ser);
+    if (!tran.isEmpty()) parts << tran.toUpper();
+    if (!ser.isEmpty()) parts << QStringLiteral("Serial ") + ser;
     return parts.join(QStringLiteral("  ·  "));
 }
 
@@ -426,98 +361,10 @@ inline QString existingContentsText(const QStringList& partitions) {
         + clean.join(QStringLiteral("; "));
 }
 
-// Disk identity re-verification (security batch22 P1-1,
-// relaxed Dec 20 for VMware): showing the serial at the erase
-// click is not enough — the erase target itself must be the
-// disk that was selected. The UI freezes the identity at
-// selection time and passes it back; the backend re-probes
-// and refuses on any mismatch, so a device rename or swap
-// between selection and wipefs can never erase the wrong disk.
-//
-// Serial/WWN/by-id are verified ONLY when the disk reported
-// them at selection: VMware/virtual disks often report none
-// ("This disk does not have a serial wwn etc" blocked Pratik's
-// install), and absence must never make a disk uninstallable.
-// Safety without them rests on what is always present and
-// always checked: the explicitly selected device path, the
-// exact size frozen at selection, the model when reported,
-// the protected live/system-disk refusal, the mounted-root
-// refusal, and the Summary "Erase and Install" confirmation.
-// A serial/WWN/by-id that WAS present and then changes or
-// vanishes is still a mismatch, never a pass; one that only
-// appears on re-probe is fine. Returns "" when the fresh
-// probe is the selected disk, else a key the backend maps to
-// a user-facing message: "unverifiable" (no path, or no size
-// frozen/read — never a missing serial), "mismatch-path",
-// "mismatch-size", "mismatch-model", "mismatch-serial",
-// "mismatch-wwn", "mismatch-by-id".
-struct DiskIdentity {
-    QString path;
-    QString serial;
-    QString wwn;
-    QString byId;
-    qint64 sizeBytes = 0; // exact lsblk size frozen at selection
-    QString model;        // "" / "Unknown disk" = not reported
-};
-
-inline QString normalizedWwn(const QString& v) {
-    QString s = cleanIdentityField(v, 64).toLower()
-                    .remove(QLatin1Char('-'))
-                    .remove(QLatin1Char(':'))
-                    .remove(QLatin1Char(' '));
-    if (s.startsWith(QStringLiteral("0x"))) s = s.mid(2);
-    while (s.size() > 1 && s.startsWith(QLatin1Char('0')))
-        s = s.mid(1);
-    return s;
-}
-
-inline QString identityRefusal(const DiskIdentity& expected,
-                               const DiskIdentity& fresh) {
-    const QString expPath = cleanIdentityField(expected.path, 64);
-    const QString freshPath = cleanIdentityField(fresh.path, 64);
-    if (expPath.isEmpty() || freshPath.isEmpty())
-        return QStringLiteral("unverifiable");
-    if (expPath != freshPath)
-        return QStringLiteral("mismatch-path");
-    const QString expSerial = cleanIdentityField(expected.serial, 64);
-    const QString freshSerial = cleanIdentityField(fresh.serial, 64);
-    const QString expWwn = normalizedWwn(expected.wwn);
-    const QString freshWwn = normalizedWwn(fresh.wwn);
-    QString expById = cleanIdentityField(expected.byId, 256);
-    QString freshById = cleanIdentityField(fresh.byId, 256);
-    while (expById.endsWith(QLatin1Char('/'))) expById.chop(1);
-    while (freshById.endsWith(QLatin1Char('/'))) freshById.chop(1);
-    // Path + exact size are the always-present identity: both
-    // must have been frozen/read, and the size must still
-    // match byte for byte. (A fresh size of 0 also fails the
-    // >= 16 GiB selectable check before this is reached.)
-    if (expected.sizeBytes <= 0 || fresh.sizeBytes <= 0)
-        return QStringLiteral("unverifiable");
-    if (expected.sizeBytes != fresh.sizeBytes)
-        return QStringLiteral("mismatch-size");
-    // Model, when the disk reported one at selection, must
-    // still match; "Unknown disk" is the backend's placeholder
-    // for not-reported and is never a distinguisher.
-    const QString expModel = cleanIdentityField(expected.model);
-    const QString freshModel = cleanIdentityField(fresh.model);
-    if (!expModel.isEmpty()
-        && expModel != QStringLiteral("Unknown disk")
-        && expModel.compare(freshModel, Qt::CaseInsensitive) != 0)
-        return QStringLiteral("mismatch-model");
-    // Serial/WWN/by-id: verified only when present at
-    // selection (VMware disks report none and must install).
-    // A frozen field that changed or vanished from the fresh
-    // probe is a mismatch, not a pass. Extra fresh fields are
-    // fine (a serial that only appears on re-probe does not
-    // change the disk).
-    if (!expSerial.isEmpty() && expSerial != freshSerial)
-        return QStringLiteral("mismatch-serial");
-    if (!expWwn.isEmpty() && expWwn != freshWwn)
-        return QStringLiteral("mismatch-wwn");
-    if (!expById.isEmpty() && expById != freshById)
-        return QStringLiteral("mismatch-by-id");
-    return {};
-}
+// No disk-identity re-verification (serial/WWN/by-id) exists:
+// Pratik ordered every such safety check removed Dec 20, 2026.
+// The disk at the selected path is the disk that gets erased;
+// only the live ISO medium is protected (above).
 
 // Compose the TARGET /etc/pacman.conf from the live system's:
 // drop any [glassos] section (build-time file:// repo that does

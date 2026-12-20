@@ -1,7 +1,8 @@
 // Installer safety.h harness: password policy / chpasswd newline
 // injection, GECOS cleaning, strict partition belonging,
-// LUKS/LVM backing-disk resolution, mounted-disk refusal,
-// sgdisk size formatting, and target pacman.conf composition.
+// LUKS/LVM backing-disk resolution, live-medium-only disk
+// protection, sgdisk size formatting, and target pacman.conf
+// composition.
 #include "safety.h"
 #include <QCoreApplication>
 #include <cstdio>
@@ -97,7 +98,7 @@ int main(int argc, char** argv) {
         // protected via its own bootmnt mount).
         const auto loop = backingDisks("loop0", slaves, parent);
         CHECK(loop.resolved && loop.disks.isEmpty());
-        // Unknown device: fail closed.
+        // Unknown device: unresolved (protects/blocks nothing).
         CHECK(!backingDisks("dm-9", slaves, parent).resolved);
     }
     {
@@ -113,13 +114,13 @@ int main(int argc, char** argv) {
         const auto lvm = backingDisks("dm-1", slaves, parent);
         CHECK(lvm.resolved);
         CHECK(lvm.disks == (QSet<QString>{"sda", "sdb"}));
-        // Mapper with no slaves recorded: fail closed.
+        // Mapper with no slaves recorded: unresolved.
         const QMap<QString, QStringList> broken{{"dm-0", {}}};
         CHECK(!backingDisks("dm-0", broken, {}).resolved);
-        // md RAID with no slaves: fail closed.
+        // md RAID with no slaves: unresolved.
         const QMap<QString, QStringList> md{{"md0", {}}};
         CHECK(!backingDisks("md0", md, {}).resolved);
-        // Cycle in the graph: fail closed, no hang.
+        // Cycle in the graph: unresolved, no hang.
         const QMap<QString, QStringList> cyc{{"dm-0", {"dm-1"}},
                                              {"dm-1", {"dm-0"}}};
         CHECK(!backingDisks("dm-0", cyc, {}).resolved);
@@ -132,38 +133,35 @@ int main(int argc, char** argv) {
                                       {{"sda1", "sda"}});
         CHECK(dia.resolved);
         CHECK(dia.disks == QSet<QString>{"sda"});
-        // Partition whose parent disk is missing: fail closed.
+        // Partition whose parent disk is missing: unresolved.
         CHECK(!backingDisks("sda2", slaves, {{"sda2", "sdzz"}})
                    .resolved);
     }
 
-    // Mounted-disk refusal: everything blocks except the
-    // installer's own /mnt target tree (unmounted pre-step).
-    CHECK(mountBlocksInstall("/"));
-    CHECK(mountBlocksInstall("/boot/efi"));
-    CHECK(mountBlocksInstall("/run/media/glass/USB"));
-    CHECK(mountBlocksInstall("[SWAP]"));
-    CHECK(!mountBlocksInstall("/mnt"));
-    CHECK(!mountBlocksInstall("/mnt/home"));
-    CHECK(!mountBlocksInstall(""));
-    CHECK(mountBlocksInstall("/mnt2")); // not the target tree
+    // Only the live ISO medium mount protects its disk; every
+    // other mountpoint (/, /boot, ESP, automounts, swap) does not.
+    CHECK(mountProtectsDisk("/run/archiso/bootmnt"));
+    CHECK(mountProtectsDisk("/run/archiso/bootmnt/efi"));
+    CHECK(!mountProtectsDisk("/"));
+    CHECK(!mountProtectsDisk("/boot/efi"));
+    CHECK(!mountProtectsDisk("/efi"));
+    CHECK(!mountProtectsDisk("/run/media/glass/USB"));
+    CHECK(!mountProtectsDisk("[SWAP]"));
+    CHECK(!mountProtectsDisk("/mnt"));
+    CHECK(!mountProtectsDisk(""));
     CHECK(isMntMount("/mnt") && isMntMount("/mnt/boot"));
     CHECK(!isMntMount("/mnt2") && !isMntMount("/"));
-    // Stale VISION automounts from a failed attempt never block
-    // the target disk on retry; other automounts still do.
-    CHECK(!mountBlocksInstall("/run/media/glass/VISION_ROOT"));
-    CHECK(!mountBlocksInstall("/run/media/glass/VISION_EFI"));
-    CHECK(mountBlocksInstall("/run/media/glass/VISION_BACKUP"));
     CHECK(isStaleVisionMount("/run/media/glass/VISION_ROOT"));
     CHECK(!isStaleVisionMount("/run/media/glass/USB"));
 
-    // Pratik VMware Dec 20 18:30 exact layout, live ISO retry
-    // after a failed install: /dev/sda 40 GB with sda1
-    // VISION_EFI (ESP automounted at /efi by systemd-gpt-auto)
-    // and sda2 VISION_ROOT (desktop automount), ISO on sr0 at
-    // /run/archiso/bootmnt, squashfs loop0, zram0 swap. Only
-    // the ISO medium is protected; sda is selectable; zram0
-    // is not a disk and never listed.
+    // Pratik VMware Dec 20 exact layout, live ISO retry after a
+    // failed install: /dev/sda 40 GB with NO serial/WWN/by-id,
+    // sda1 VISION_EFI (ESP automounted at /efi by
+    // systemd-gpt-auto) and sda2 VISION_ROOT (desktop
+    // automount), ISO on sr0 at /run/archiso/bootmnt, squashfs
+    // loop0, zram0 swap. Only the ISO medium is protected; sda
+    // is selectable (Continue enabled, erase starts) with no
+    // serial at all; zram0 is not a disk and never listed.
     {
         const QMap<QString, QStringList> slaves{
             {"sda", {}}, {"sda1", {}}, {"sda2", {}},
@@ -183,33 +181,37 @@ int main(int argc, char** argv) {
         CHECK(isLiveSession("", {"/run/archiso/bootmnt"}));
         CHECK(!isLiveSession("root=PARTLABEL=VISION_ROOT rw",
                              {"/", "/boot"}));
-        const auto prot = protectedFromFacts(
-            mounts, {"zram0"}, slaves, parent, true);
-        CHECK(!prot.unresolved);
+        const auto prot = protectedFromFacts(mounts, slaves, parent);
         CHECK(prot.disks == QSet<QString>{"sr0"});
-        // sda selectable despite /efi + automount + stale tree
-        CHECK(diskRefusalReason(
-                  "/dev/sda", false, qint64(40) << 30,
-                  {"/efi", "/run/media/glass/VISION_ROOT"},
-                  prot, true)
-              .isEmpty());
-        CHECK(diskRefusalReason("/dev/sda", false,
-                                qint64(40) << 30, {"/mnt", "/mnt/boot"},
-                                prot, true)
-              .isEmpty());
-        // zram0: not listable at all, whatever lsblk TYPE says
+        // sda selectable: no serial/WWN/by-id anywhere in the
+        // decision, despite /efi + automount + stale tree.
+        CHECK(diskRefusalReason("/dev/sda", prot).isEmpty());
+        CHECK(diskRefusalReason("/dev/sr0", prot) == "live");
+        // No other refusal exists: read-only, in-use, too-small
+        // and unresolved-medium disks are all selectable; a
+        // physically impossible erase fails at the real step.
+        const ProtectedFacts none;
+        CHECK(diskRefusalReason("/dev/sda", none).isEmpty());
+        CHECK(diskRefusalReason("/dev/sdb", none).isEmpty());
+        // Unresolvable ISO medium protects/blocks nothing.
+        const auto badProt = protectedFromFacts(
+            {{"", "/run/archiso/bootmnt", false}}, slaves, parent);
+        CHECK(badProt.disks.isEmpty());
+        CHECK(diskRefusalReason("/dev/sda", badProt).isEmpty());
+        // Installed-system mounts protect nothing either: only
+        // the live medium ever does.
+        const auto instProt = protectedFromFacts(
+            {{"sda2", "/", true}, {"sda1", "/boot", true}},
+            slaves, parent);
+        CHECK(instProt.disks.isEmpty());
+        CHECK(diskRefusalReason("/dev/sda", instProt).isEmpty());
+        // zram0/ram0/loop0: not listable, whatever lsblk TYPE says
         CHECK(!isListableDisk("disk", "zram0"));
         CHECK(!isListableDisk("disk", "ram0"));
         CHECK(!isListableDisk("disk", "loop0"));
         CHECK(!isListableDisk("rom", "sr0"));
         CHECK(isListableDisk("disk", "sda"));
         CHECK(isListableDisk("disk", "nvme0n1"));
-        // Live mounts never block except the medium itself
-        CHECK(!mountBlocksInstall("/efi", true));
-        CHECK(!mountBlocksInstall("/boot", true));
-        CHECK(!mountBlocksInstall("[SWAP]", true));
-        CHECK(!mountBlocksInstall("/run/media/glass/USB", true));
-        CHECK(mountBlocksInstall("/run/archiso/bootmnt", true));
         // USB-stick ISO: medium disk protected, target free
         const QMap<QString, QStringList> usbSlaves{
             {"sda", {}}, {"sda1", {}}, {"sda2", {}},
@@ -220,39 +222,10 @@ int main(int argc, char** argv) {
         const auto usbProt = protectedFromFacts(
             {{"sdb1", "/run/archiso/bootmnt", true},
              {"sda1", "/efi", true}},
-            {"zram0", "sda2"}, usbSlaves, usbParent, true);
+            usbSlaves, usbParent);
         CHECK(usbProt.disks == QSet<QString>{"sdb"});
-        CHECK(diskRefusalReason("/dev/sdb", false,
-                                qint64(32) << 30,
-                                {"/run/archiso/bootmnt"}, usbProt,
-                                true)
-              == "live");
-        CHECK(diskRefusalReason("/dev/sda", false,
-                                qint64(40) << 30, {"/efi", "[SWAP]"},
-                                usbProt, true)
-              .isEmpty());
-        // Unresolvable ISO medium still fails closed (live)
-        const auto badProt = protectedFromFacts(
-            {{"", "/run/archiso/bootmnt", false}}, {}, slaves,
-            parent, true);
-        CHECK(badProt.unresolved);
-        // Installed system: same sda layout IS the system disk
-        const auto instProt = protectedFromFacts(
-            {{"sda2", "/", true}, {"sda1", "/boot", true}},
-            {"zram0"}, slaves, parent, false);
-        CHECK(instProt.disks == QSet<QString>{"sda"});
-        CHECK(diskRefusalReason("/dev/sda", false,
-                                qint64(40) << 30, {"/", "/boot"},
-                                instProt, false)
-              == "live");
-        CHECK(mountBlocksInstall("/efi", false));
-        CHECK(mountBlocksInstall("[SWAP]", false));
-        // Installed data disk mounted elsewhere: in use
-        CHECK(diskRefusalReason("/dev/sdc", false,
-                                qint64(40) << 30,
-                                {"/run/media/glass/USB"}, instProt,
-                                false)
-              == "inuse");
+        CHECK(diskRefusalReason("/dev/sdb", usbProt) == "live");
+        CHECK(diskRefusalReason("/dev/sda", usbProt).isEmpty());
         // Stale VISION automount variants
         CHECK(isStaleVisionMount("/run/media/glass/VISION_ROOT1"));
         CHECK(isStaleVisionMount("/media/glass/VISION_EFI"));
@@ -274,9 +247,9 @@ int main(int argc, char** argv) {
     CHECK(cleanPartitionName("") == "VISION");
     CHECK(cleanPartitionName(";;;") == "___");
 
-    // Disk identity (batch22 P1-1): twin same-model same-size
-    // disks must read differently at the erase click, and a
-    // missing serial/transport is stated, never dropped.
+    // Disk identity line: twin same-model same-size disks read
+    // differently at the erase click; a missing serial/transport
+    // is simply absent, never an error or a requirement.
     {
         const QString a = diskIdentityText(
             "Samsung SSD 990 PRO", "512 GB", "/dev/nvme0n1",
@@ -292,8 +265,9 @@ int main(int argc, char** argv) {
             "", "40 GB", "/dev/vda", "", "");
         CHECK(vm.contains("Unknown disk 40 GB"));
         CHECK(vm.contains("/dev/vda"));
-        CHECK(vm.contains("Transport unknown"));
-        CHECK(vm.contains("Serial unavailable"));
+        CHECK(!vm.contains("Serial"));
+        CHECK(!vm.contains("Transport"));
+        CHECK(!vm.contains("unavailable"));
         // Crafted device strings cannot forge extra lines.
         CHECK(!diskIdentityText("Evil\nDisk", "1 GB", "/dev/sda",
                                 "usb", "X\nY").contains('\n'));
@@ -307,157 +281,6 @@ int main(int argc, char** argv) {
         CHECK(contents.startsWith("Existing partitions: "));
     }
 
-    // Identity re-verification (batch22 P1-1, relaxed Dec 20
-    // for VMware): the disk erased must be the disk selected.
-    // Path + exact size always; model and serial/WWN/by-id
-    // verified when reported at selection, never required —
-    // a virtual disk with no serial/WWN must install.
-    {
-        const DiskIdentity sel{"/dev/nvme0n1", "S7KGNJ0W123456A",
-                               "0x00014ee2b1234567",
-                               "/dev/disk/by-id/wwn-0x00014ee2b1234567",
-                               qint64(512) << 30, "Samsung SSD 990 PRO"};
-        CHECK(identityRefusal(sel, sel).isEmpty());
-        // Twin disk swapped onto the same path: refused.
-        DiskIdentity twin = sel;
-        twin.serial = "S7KGNJ0W654321B";
-        CHECK(identityRefusal(sel, twin) == "mismatch-serial");
-        twin = sel;
-        twin.wwn = "0x00014ee2b7654321";
-        CHECK(identityRefusal(sel, twin) == "mismatch-wwn");
-        twin = sel;
-        twin.byId = "/dev/disk/by-id/wwn-0x00014ee2b7654321";
-        CHECK(identityRefusal(sel, twin) == "mismatch-by-id");
-        twin = sel;
-        twin.path = "/dev/nvme1n1";
-        CHECK(identityRefusal(sel, twin) == "mismatch-path");
-        // Size/model are always-present identity: a different
-        // size or model on the same path is a different disk.
-        twin = sel;
-        twin.sizeBytes = qint64(256) << 30;
-        CHECK(identityRefusal(sel, twin) == "mismatch-size");
-        twin = sel;
-        twin.model = "WD Black SN850X";
-        CHECK(identityRefusal(sel, twin) == "mismatch-model");
-        // No size frozen/read is the only unverifiable case
-        // (never a missing serial/WWN).
-        DiskIdentity noSize = sel;
-        noSize.sizeBytes = 0;
-        CHECK(identityRefusal(noSize, sel) == "unverifiable");
-        CHECK(identityRefusal(sel, noSize) == "unverifiable");
-        // Model not reported at selection: not a distinguisher.
-        DiskIdentity noModel = sel;
-        noModel.model = "Unknown disk";
-        CHECK(identityRefusal(noModel, sel).isEmpty());
-        // One frozen field vanishing from the probe is a
-        // mismatch, not a pass on the remaining fields.
-        twin = sel;
-        twin.serial = "";
-        CHECK(identityRefusal(sel, twin) == "mismatch-serial");
-        // Serial absent at selection, WWN + by-id match: pass,
-        // and a serial appearing on re-probe is not a mismatch.
-        const DiskIdentity noSerial{"/dev/sda", "",
-                                    "0x50014ee123456789",
-                                    "/dev/disk/by-id/wwn-0x50014ee123456789",
-                                    qint64(40) << 30, "VMware Virtual S"};
-        CHECK(identityRefusal(noSerial, noSerial).isEmpty());
-        DiskIdentity appeared = noSerial;
-        appeared.serial = "WD-WCC1234567";
-        CHECK(identityRefusal(noSerial, appeared).isEmpty());
-        // by-id alone is a strong identity.
-        const DiskIdentity byIdOnly{
-            "/dev/vda", "", "",
-            "/dev/disk/by-id/virtio-12345678-1234-12",
-            qint64(64) << 30, ""};
-        CHECK(identityRefusal(byIdOnly, byIdOnly).isEmpty());
-        // Normalisation: WWN case/0x/leading zeros and stray
-        // whitespace/trailing slash do not false-refuse.
-        DiskIdentity norm = sel;
-        norm.serial = "  S7KGNJ0W123456A  ";
-        norm.wwn = "14EE2B1234567";
-        norm.byId = "/dev/disk/by-id/wwn-0x00014ee2b1234567/";
-        CHECK(identityRefusal(sel, norm).isEmpty());
-        CHECK(normalizedWwn("0X000ABC") == "abc");
-        CHECK(normalizedWwn("").isEmpty());
-    }
-
-    // Pratik VMware Dec 20, the exact blocked install: /dev/sda
-    // 40 GB, partitions VISION_EFI/VISION_ROOT from the failed
-    // attempt, NO serial, NO WWN, NO by-id (virtual disk), ISO
-    // on sr0, zram0 swap. It must be selectable (row click sets
-    // diskPath, which is what lights Continue at step 2), the
-    // erase-path identity gate must pass, and the live medium
-    // must stay protected. Path/size swaps still refuse.
-    {
-        const QMap<QString, QStringList> slaves{
-            {"sda", {}}, {"sda1", {}}, {"sda2", {}},
-            {"sr0", {}}, {"loop0", {}}, {"zram0", {}}};
-        const QMap<QString, QString> parent{{"sda1", "sda"},
-                                            {"sda2", "sda"}};
-        const auto prot = protectedFromFacts(
-            {{"sr0", "/run/archiso/bootmnt", true},
-             {"loop0", "/run/archiso/airootfs", true},
-             {"", "/", true},
-             {"sda1", "/efi", true},
-             {"sda2", "/run/media/glass/VISION_ROOT", true}},
-            {"zram0"}, slaves, parent, true);
-        CHECK(!prot.unresolved);
-        CHECK(prot.disks == QSet<QString>{"sr0"});
-        // Selectable => Continue can light; zram never listed;
-        // live medium still refused.
-        CHECK(diskRefusalReason(
-                  "/dev/sda", false, qint64(40) << 30,
-                  {"/efi", "/run/media/glass/VISION_ROOT"},
-                  prot, true)
-              .isEmpty());
-        CHECK(!isListableDisk("disk", "zram0"));
-        CHECK(diskRefusalReason("/dev/sr0", true,
-                                qint64(4) << 30,
-                                {"/run/archiso/bootmnt"}, prot,
-                                true)
-              == "live");
-        // Contents named at Summary/erase confirmation.
-        const QString contents = existingContentsText(
-            {QStringLiteral("VISION_EFI (FAT32, 1 GB, /dev/sda1)"),
-             QStringLiteral("VISION_ROOT (Vision, 39 GB, /dev/sda2)")});
-        CHECK(contents.contains("VISION_EFI"));
-        CHECK(contents.contains("VISION_ROOT"));
-        // No serial/WWN/by-id on either side: erase gate passes
-        // on path + exact size + model.
-        const DiskIdentity vmware{"/dev/sda", "", "", "",
-                                  qint64(40) << 30,
-                                  "VMware Virtual S"};
-        CHECK(identityRefusal(vmware, vmware).isEmpty());
-        // A serial appearing on re-probe is not a mismatch.
-        DiskIdentity appeared = vmware;
-        appeared.serial = "VMware-564d1234";
-        CHECK(identityRefusal(vmware, appeared).isEmpty());
-        // ...but once frozen, a changed/vanished serial refuses.
-        CHECK(identityRefusal(appeared, vmware)
-              == "mismatch-serial");
-        // Path and size mismatches still refuse, serial or not.
-        DiskIdentity swapped = vmware;
-        swapped.path = "/dev/sdb";
-        CHECK(identityRefusal(vmware, swapped)
-              == "mismatch-path");
-        swapped = vmware;
-        swapped.sizeBytes = qint64(60) << 30;
-        CHECK(identityRefusal(vmware, swapped)
-              == "mismatch-size");
-        swapped = vmware;
-        swapped.model = "VMware Virtual NVMe";
-        CHECK(identityRefusal(vmware, swapped)
-              == "mismatch-model");
-        // Installed session: the same sda as mounted root disk
-        // is protected, serial or not.
-        const auto instProt = protectedFromFacts(
-            {{"sda2", "/", true}, {"sda1", "/boot", true}},
-            {"zram0"}, slaves, parent, false);
-        CHECK(diskRefusalReason("/dev/sda", false,
-                                qint64(40) << 30, {"/", "/boot"},
-                                instProt, false)
-              == "live");
-    }
 
     // Target pacman.conf: [visionos] guaranteed, [glassos] dropped
     const QString stock = "[core]\nInclude = /etc/pacman.d/mirrorlist\n";

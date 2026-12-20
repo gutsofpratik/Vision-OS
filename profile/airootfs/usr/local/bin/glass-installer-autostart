@@ -18,11 +18,25 @@ mkdir -p "$HOME/.local/state" 2>/dev/null || true
 exec >>"$HOME/.local/state/glass-installer-autostart.log" 2>&1
 echo "glass-installer-autostart $(date -Is) uid=$(id -u) WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset}"
 # Single instance across service + xdg-autostart + manual relaunch.
+# Stamp the binary identity at launch: after a live update
+# (pacman replaces /usr/bin/glass-installer while the old window
+# holds the flock) a relaunch used to exit "already running" and
+# leave the stale installer driving. The running installer now
+# detects the replaced inode itself and re-execs (backend
+# checkForUpdatedBinary); this stamp makes the relaunch path
+# log that state instead of looking like a plain duplicate.
+stamp_file="${XDG_RUNTIME_DIR:-/tmp}/glass-installer.stamp"
+bin_stamp=$(stat -c '%d:%i:%Y:%s' /usr/bin/glass-installer 2>/dev/null || echo unknown)
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/glass-installer-autostart.lock"
 if ! flock -n 9; then
-  echo "glass-installer-autostart: already running, exiting"
+  if [ -f "$stamp_file" ] && [ "$(cat "$stamp_file" 2>/dev/null)" != "$bin_stamp" ]; then
+    echo "glass-installer-autostart: binary updated since launch; running installer will restart itself"
+  else
+    echo "glass-installer-autostart: already running, exiting"
+  fi
   exit 0
 fi
+printf '%s' "$bin_stamp" > "$stamp_file" 2>/dev/null || true
 # Wait for the compositor socket (service can start before KWin
 # exports WAYLAND_DISPLAY into the user manager environment).
 for _ in $(seq 1 60); do

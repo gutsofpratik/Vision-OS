@@ -14,7 +14,10 @@
 #include <QTimeZone>
 #include <QSet>
 #include <functional>
+#include <sys/stat.h>
 #include <unistd.h>
+#include <QCoreApplication>
+#include <QVector>
 
 namespace {
 QString partPath(const QString& disk, int n) {
@@ -23,20 +26,17 @@ QString partPath(const QString& disk, int n) {
     return disk + (p ? QStringLiteral("p") : QString()) + QString::number(n);
 }
 // Protected disks (safety.h protectedFromFacts has the rule):
-// in a live ISO session ONLY the actual ISO medium
-// (/run/archiso/bootmnt) is protected — a stale target disk
-// whose VISION_EFI ESP systemd-gpt-auto mounted at /efi and
-// whose VISION_ROOT the desktop automounted stays selectable
-// and is unmounted before erasing. Run from an installed
-// system, /, /boot, the ESP and real-disk swap protect their
-// disks. Mount sources are often /dev/mapper/* (LUKS/LVM),
-// which never equals an lsblk whole-disk path, so facts carry
-// canonical bare names and resolution walks the
+// ONLY the actual live ISO medium (/run/archiso/bootmnt backing
+// disk). Everything else is selectable (Pratik, Dec 20: all
+// useless safety checks removed) — a stale target disk whose
+// VISION_EFI ESP systemd-gpt-auto mounted at /efi and whose
+// VISION_ROOT the desktop automounted stays selectable and is
+// unmounted before erasing. Mount sources are often
+// /dev/mapper/*, which never equals an lsblk whole-disk path,
+// so facts carry canonical bare names and resolution walks the
 // /sys/class/block slaves graph to the physical disk(s).
 struct ProtectedDisks {
-    QSet<QString> disks; // /dev paths
-    bool unresolved = false;
-    bool live = false;
+    QSet<QString> disks; // /dev paths (ISO medium only)
 };
 
 struct BlockGraph {
@@ -82,11 +82,7 @@ ProtectedDisks protectedDisks() {
     QList<installer_safety::MountFact> facts;
     QStringList mountpoints;
     QFile mounts(QStringLiteral("/proc/mounts"));
-    if (!mounts.open(QIODevice::ReadOnly)) {
-        out.unresolved = true;
-        out.live = installer_safety::isLiveSession(cmdline, {});
-        return out;
-    }
+    if (!mounts.open(QIODevice::ReadOnly)) return out;
     for (const QByteArray& line : mounts.readAll().split('\n')) {
         const QList<QByteArray> f = line.split(' ');
         if (f.size() < 2) continue;
@@ -103,8 +99,7 @@ ProtectedDisks protectedDisks() {
         }
         facts << fact;
     }
-    out.live = installer_safety::isLiveSession(cmdline, mountpoints);
-    if (out.live) {
+    if (installer_safety::isLiveSession(cmdline, mountpoints)) {
         // Second route to the ISO medium when the bootmnt
         // mount source did not canonicalise: the archisolabel
         // the kernel booted with names it in /dev/disk/by-label.
@@ -137,23 +132,9 @@ ProtectedDisks protectedDisks() {
             }
         }
     }
-    QStringList swapNames;
-    QFile swaps(QStringLiteral("/proc/swaps"));
-    if (swaps.open(QIODevice::ReadOnly)) {
-        const QList<QByteArray> lines = swaps.readAll().split('\n');
-        for (int i = 1; i < lines.size(); ++i) {
-            const QList<QByteArray> f = lines[i].split('\t');
-            if (!f.isEmpty() && f[0].startsWith("/dev/")) {
-                const QString name = canonicalDeviceName(
-                    QString::fromUtf8(f[0].trimmed()));
-                if (!name.isEmpty()) swapNames << name;
-            }
-        }
-    }
     const BlockGraph g = blockGraph();
     const auto prot = installer_safety::protectedFromFacts(
-        facts, swapNames, g.slaves, g.partitionParent, out.live);
-    out.unresolved = prot.unresolved;
+        facts, g.slaves, g.partitionParent);
     for (const QString& d : prot.disks)
         out.disks.insert(QStringLiteral("/dev/") + d);
     return out;
@@ -178,39 +159,55 @@ QString humanSize(qint64 bytes) {
     return QString::number(bytes / double(qint64(1) << 30), 'f', 0) + " GB";
 }
 
-// Strong by-id identity per whole disk (batch22 P1-1 remainder):
-// /dev/disk/by-id links canonicalising to the disk path itself.
-// Partition links (-partN, canonical path is a partition) never
-// count. Preference wwn- > nvme- > ata- > anything else, name
-// order inside a rank, so the same physical disk yields the
-// same link on every probe and the frozen comparison is stable.
-QMap<QString, QString> byIdForDisks() {
-    QMap<QString, QString> best; // disk path -> by-id path
-    QMap<QString, int> bestRank;
-    const QDir dir(QStringLiteral("/dev/disk/by-id"));
-    const QFileInfoList entries = dir.entryInfoList(
-        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::System);
-    for (const QFileInfo& e : entries) {
-        const QString name = e.fileName();
-        if (name.contains(QStringLiteral("-part"))) continue;
-        const QString canon = e.canonicalFilePath();
-        if (!installer_safety::validDiskPath(canon)) continue;
-        const int rank = name.startsWith(QStringLiteral("wwn-")) ? 0
-            : name.startsWith(QStringLiteral("nvme-")) ? 1
-            : name.startsWith(QStringLiteral("ata-")) ? 2 : 3;
-        const QString link = dir.filePath(name);
-        if (!best.contains(canon) || rank < bestRank.value(canon)
-            || (rank == bestRank.value(canon) && link < best.value(canon))) {
-            best.insert(canon, link);
-            bestRank.insert(canon, rank);
-        }
-    }
-    return best;
-}
 } // namespace
 
 InstallerBackend::InstallerBackend(QObject* parent) : QObject(parent) {
     refreshDisks();
+    // Stale-installer-after-live-update: autostart+flock keeps
+    // this (old) window as the single instance even after
+    // pacman replaces /usr/bin/glass-installer, so a relaunch
+    // just exits "already running" and the user keeps driving
+    // the old build. Poll for the binary being replaced and
+    // re-exec self (same process, flock fd preserved).
+    auto* updateTimer = new QTimer(this);
+    updateTimer->setInterval(5000);
+    connect(updateTimer, &QTimer::timeout, this,
+            &InstallerBackend::checkForUpdatedBinary);
+    updateTimer->start();
+}
+
+void InstallerBackend::checkForUpdatedBinary() {
+    if (m_running || m_finished) return;
+    // /proc/self/exe stats the RUNNING inode (the replaced old
+    // file); applicationFilePath() stats what is on disk now.
+    // Different inode/device = pacman swapped the binary under
+    // us. Missing path = mid-transaction; wait for next tick.
+    struct stat running {}, onDisk {};
+    if (::stat("/proc/self/exe", &running) != 0) return;
+    const QByteArray path =
+        QCoreApplication::applicationFilePath().toLocal8Bit();
+    if (path.isEmpty() || ::stat(path.constData(), &onDisk) != 0)
+        return;
+    if (running.st_ino == onDisk.st_ino
+        && running.st_dev == onDisk.st_dev)
+        return;
+    appendLog(tr("Installer was updated — restarting it…"));
+    // In-place re-exec: same argv/env/fds (Wayland session and
+    // the autostart flock stay held, no duplicate window).
+    const QStringList args = QCoreApplication::arguments();
+    QVector<QByteArray> storage;
+    QVector<char*> argv;
+    storage.reserve(args.size());
+    argv.reserve(args.size() + 1);
+    for (const QString& a : args) {
+        storage << a.toLocal8Bit();
+        argv << storage.last().data();
+    }
+    argv << nullptr;
+    ::execv(path.constData(), argv.data());
+    // exec failed: keep the old window rather than dying.
+    appendLog(tr("Could not restart the updated installer; "
+                 "continuing with this version."));
 }
 bool InstallerBackend::isRoot() const { return ::geteuid() == 0; }
 QStringList InstallerBackend::languages() const {
@@ -331,8 +328,7 @@ void InstallerBackend::refreshDisks() {
     QProcess p;
     p.start(QStringLiteral("lsblk"),
             {"-J", "-b", "-o",
-             "NAME,PATH,SIZE,MODEL,TYPE,RM,RO,TRAN,SERIAL,WWN,FSTYPE,MOUNTPOINTS,LABEL,PARTLABEL"});
-    const QMap<QString, QString> byId = byIdForDisks();
+             "NAME,PATH,SIZE,MODEL,TYPE,RM,RO,TRAN,SERIAL,FSTYPE,MOUNTPOINTS,LABEL,PARTLABEL"});
     if (!p.waitForFinished(5000)) { emit disksChanged(); return; }
     const QJsonArray devs = QJsonDocument::fromJson(p.readAllStandardOutput())
                                 .object().value("blockdevices").toArray();
@@ -347,46 +343,26 @@ void InstallerBackend::refreshDisks() {
             continue;
         const QString path = o.value("path").toString();
         const qint64 size = o.value("size").toVariant().toLongLong();
-        // Every mountpoint in the device tree (the partition
-        // itself, or a LUKS/LVM child under it — lsblk nests
-        // crypt/lvm children below the partition and the
-        // mountpoint lives on the child). Which of them block
-        // is safety.h's call: live, none but the ISO medium
-        // (stale target mounts are unmounted pre-step);
-        // installed, all but /mnt and stale VISION automounts.
         bool mountedAtMnt = false;
-        QStringList treeMountpoints;
         std::function<void(const QJsonObject&)> scanMounts =
             [&](const QJsonObject& node) {
                 for (const QJsonValue& mv
-                     : node.value("mountpoints").toArray()) {
-                    const QString mp = mv.toString();
-                    if (mp.isEmpty()) continue;
-                    treeMountpoints << mp;
-                    if (installer_safety::isMntMount(mp))
+                     : node.value("mountpoints").toArray())
+                    if (installer_safety::isMntMount(mv.toString()))
                         mountedAtMnt = true;
-                }
                 for (const QJsonValue& cv
                      : node.value("children").toArray())
                     scanMounts(cv.toObject());
             };
         scanMounts(o);
         installer_safety::ProtectedFacts protFacts;
-        protFacts.unresolved = prot.unresolved;
         for (const QString& d : prot.disks)
             protFacts.disks.insert(d.section(QLatin1Char('/'), -1));
         const QString reason = installer_safety::diskRefusalReason(
-            path, o.value("ro").toBool(), size, treeMountpoints,
-            protFacts, prot.live);
+            path, protFacts);
         const QString refusal =
             reason == QStringLiteral("live")
-                ? tr("Live / system disk")
-            : reason == QStringLiteral("readonly")
-                ? tr("Read-only")
-            : reason == QStringLiteral("inuse")
-                ? tr("In use — unmount it first")
-            : reason == QStringLiteral("small")
-                ? tr("Too small (needs 16 GB)")
+                ? tr("This is the live install medium — it cannot be erased")
                 : QString();
         QVariantMap d;
         d["path"] = path;
@@ -396,18 +372,8 @@ void InstallerBackend::refreshDisks() {
         d["transport"] = o.value("tran").toString().toUpper();
         d["serial"] = installer_safety::cleanIdentityField(
             o.value("serial").toString(), 64);
-        // Identity frozen by the UI at selection and
-        // re-verified before anything destructive (batch22
-        // P1-1): path + sizeBytes + model always; serial/WWN/
-        // by-id only when reported (VMware: often none, and
-        // that must never block installing). Empty = absent.
-        d["wwn"] = installer_safety::cleanIdentityField(
-            o.value("wwn").toString(), 64);
-        d["byId"] = installer_safety::cleanIdentityField(
-            byId.value(path), 256);
-        // Full identity (batch22 P1-1): model+size cannot tell
-        // twin disks apart at the erase click. Row, summary and
-        // erase sheet all show this string verbatim.
+        // Identity line: model+size+path (+transport/serial when
+        // reported). Row, summary and erase sheet show it.
         d["identityText"] = installer_safety::diskIdentityText(
             d["model"].toString(), d["sizeText"].toString(), path,
             d["transport"].toString(), d["serial"].toString());
@@ -453,8 +419,7 @@ void InstallerBackend::refreshDisks() {
                 : fs == "swap" ? tr("Swap")
                 : tr("Other format");
             pm["mountpoints"] = c.value("mountpoints").toVariant();
-            pm["protected"] = prot.unresolved
-                              || prot.disks.contains(path);
+            pm["protected"] = prot.disks.contains(path);
             parts.append(pm);
         }
         d["partitions"] = parts;
@@ -493,40 +458,6 @@ QString InstallerBackend::diskRefusal(const QString& diskPath) const {
     return tr("Disk not found — refresh and try again.");
 }
 
-QString InstallerBackend::identityRefusal(
-    const installer_safety::DiskIdentity& expected) const {
-    installer_safety::DiskIdentity fresh;
-    fresh.path = expected.path;
-    bool found = false;
-    for (const QVariant& v : m_disks) {
-        const QVariantMap d = v.toMap();
-        if (d["path"].toString() == expected.path) {
-            fresh.serial = d["serial"].toString();
-            fresh.wwn = d["wwn"].toString();
-            fresh.byId = d["byId"].toString();
-            fresh.sizeBytes = qint64(d["sizeBytes"].toDouble());
-            fresh.model = d["model"].toString();
-            found = true;
-            break;
-        }
-    }
-    if (!found)
-        return tr("Disk not found — refresh and try again. Nothing was erased.");
-    const QString key =
-        installer_safety::identityRefusal(expected, fresh);
-    if (key.isEmpty()) return {};
-    if (key == QStringLiteral("unverifiable"))
-        return tr("The selected disk could not be verified "
-                  "(its size could not be read). Nothing was "
-                  "erased. Refresh, check the disk, and select "
-                  "it again.");
-    return tr("The disk at %1 is not the disk you selected — its "
-              "identity changed since selection. Nothing was "
-              "erased. Refresh, check the disk, and select it "
-              "again.")
-        .arg(expected.path);
-}
-
 bool InstallerBackend::diskMntMounted(const QString& diskPath) const {
     for (const QVariant& v : m_disks) {
         const QVariantMap d = v.toMap();
@@ -544,8 +475,7 @@ void InstallerBackend::prependMntUnmount(const QString& diskPath) {
     // (or /boot), any other mount whose backing disk is the
     // target, and active swap on the target. Never the live
     // medium (/run/archiso/*), never / itself, never another
-    // disk's mounts — the target disk was already refused if
-    // it backs the running system or the ISO.
+    // disk's mounts.
     const QString target =
         diskPath.section(QLatin1Char('/'), -1);
     const BlockGraph g = blockGraph();
@@ -1027,22 +957,11 @@ bool InstallerBackend::startInstall(const QString& diskPath,
                                     const QString& username,
                                     const QString& password,
                                     const QString& timezone,
-                                    const QString& language,
-                                    const QString& expectedSerial,
-                                    const QString& expectedWwn,
-                                    const QString& expectedById,
-                                    double expectedSizeBytes,
-                                    const QString& expectedModel) {
+                                    const QString& language) {
     if (m_running) return false;
-    refreshDisks(); // fresh safety state, never trust a stale list
+    refreshDisks(); // fresh disk list, never trust a stale one
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
-    m_expectedIdentity = {diskPath, expectedSerial, expectedWwn,
-                          expectedById, qint64(expectedSizeBytes),
-                          expectedModel};
-    m_identityVerified = false;
-    const QString idRefusal = identityRefusal(m_expectedIdentity);
-    if (!idRefusal.isEmpty()) { finish(false, idRefusal); return false; }
     const QString acctErr = accountError(fullName, username, password);
     if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
     if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
@@ -1070,21 +989,6 @@ void InstallerBackend::runNextStep() {
         return;
     }
     const Step step = m_steps[m_stepIndex];
-    // Fail-closed identity re-verify immediately before the
-    // first destructive step (wipefs/sgdisk/mkfs/resize), once
-    // per run: the entry check alone leaves a window where a
-    // rename/swap (or the stale-/mnt unmount steps above) could
-    // change which physical disk owns the path. Fresh probe,
-    // protected-disk refusal and frozen identity all re-checked;
-    // any refusal finishes before anything is touched.
-    if (step.destructive && !m_identityVerified) {
-        refreshDisks();
-        QString refusal = diskRefusal(m_expectedIdentity.path);
-        if (refusal.isEmpty())
-            refusal = identityRefusal(m_expectedIdentity);
-        if (!refusal.isEmpty()) { finish(false, refusal); return; }
-        m_identityVerified = true;
-    }
     m_status = step.label;
     double doneW = 0, totalW = 0;
     for (int i = 0; i < m_steps.size(); ++i) {
@@ -1160,7 +1064,6 @@ void InstallerBackend::runNextStep() {
 
 void InstallerBackend::finish(bool ok, const QString& message) {
     m_running = false; m_finished = ok; m_failed = !ok;
-    m_identityVerified = false; // next run re-verifies from entry
     m_progress = ok ? 1.0 : m_progress;
     m_status = message;
     appendLog(message);
@@ -1171,8 +1074,7 @@ void InstallerBackend::finish(bool ok, const QString& message) {
     // no retry can start while the unmount is still pending.
     // Never lazy (-l): detaching the namespace while the fs is
     // still busy underneath would hide exactly that hazard. If
-    // it is busy, say so — the mounted-disk refusal plus the
-    // pre-step unmount keep a retry from touching it.
+    // it is busy, say so; the pre-step unmount detaches it on retry.
     if (m_targetMounted) {
         m_targetMounted = false;
         if (mntTreeMounted()) {
@@ -1197,20 +1099,11 @@ bool InstallerBackend::startInstall2(
     const QString& diskPath, const QString& fullName,
     const QString& username, const QString& password, const QString& hint,
     const QString& avatarColor, const QString& timezone,
-    const QString& language, const QString& keyboard,
-    const QString& expectedSerial, const QString& expectedWwn,
-    const QString& expectedById, double expectedSizeBytes,
-    const QString& expectedModel) {
+    const QString& language, const QString& keyboard) {
     if (m_running) return false;
     refreshDisks();
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
-    m_expectedIdentity = {diskPath, expectedSerial, expectedWwn,
-                          expectedById, qint64(expectedSizeBytes),
-                          expectedModel};
-    m_identityVerified = false;
-    const QString idRefusal = identityRefusal(m_expectedIdentity);
-    if (!idRefusal.isEmpty()) { finish(false, idRefusal); return false; }
     const QString acctErr = accountError(fullName, username, password);
     if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
     if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
@@ -1233,22 +1126,11 @@ bool InstallerBackend::startInstall2(
 
 bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
                               const QString& partPath, double sizeGiB,
-                              const QString& name,
-                              const QString& expectedSerial,
-                              const QString& expectedWwn,
-                              const QString& expectedById,
-                              double expectedSizeBytes,
-                              const QString& expectedModel) {
+                              const QString& name) {
     if (m_running) return false;
     refreshDisks();
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
-    m_expectedIdentity = {diskPath, expectedSerial, expectedWwn,
-                          expectedById, qint64(expectedSizeBytes),
-                          expectedModel};
-    m_identityVerified = false;
-    const QString idRefusal = identityRefusal(m_expectedIdentity);
-    if (!idRefusal.isEmpty()) { finish(false, idRefusal); return false; }
     if (!isRoot()) { finish(false, tr("Disk changes need administrator permission. Restart from the install media and try again.")); return false; }
     // Partition-targeting ops require a partition of EXACTLY this
     // disk (safety.h): a prefix check would accept /dev/sdab1 for

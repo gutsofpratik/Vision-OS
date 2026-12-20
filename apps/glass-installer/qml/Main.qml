@@ -66,18 +66,10 @@ GlassWindow {
     property string diskPath: ""
     property string diskLabel: ""
     property var diskObj: null
-    // Identity frozen at row selection (batch22 P1-1): path +
-    // exact size + model always, serial/WWN/by-id when the
-    // disk reports them (VMware disks often report none and
-    // must still install). Passed back to the backend, which
-    // re-verifies it before anything destructive. Refreshes
-    // must never overwrite this snapshot — a device rename/swap
-    // after selection has to be caught, not silently adopted.
-    property string expectedSerial: ""
-    property string expectedWwn: ""
-    property string expectedById: ""
-    property double expectedSizeBytes: 0
-    property string expectedModel: ""
+    // Plain reason shown when an unselectable disk is clicked
+    // (only the live install medium is unselectable) — never a
+    // silently dead Continue (Pratik, Dec 20).
+    property string diskNotice: ""
     property string partPath: ""
     property string partLabel: ""
     property string fullName: ""
@@ -153,9 +145,7 @@ GlassWindow {
         if (step === 5) {
             step = 6
             Installer.startInstall2(diskPath, fullName, username, password,
-                hint, avatarColor, timezone, language, keyboard,
-                expectedSerial, expectedWwn, expectedById,
-                expectedSizeBytes, expectedModel)
+                hint, avatarColor, timezone, language, keyboard)
         } else if (step < 5) step++
     }
     onStepChanged: { enterAnim.restart(); prevStep = step }
@@ -170,45 +160,18 @@ GlassWindow {
                 Installer.refreshDisks()
         }
         function onDisksChanged() {
-            // Refresh contents for the selected disk, but never
-            // re-adopt a different physical disk that now owns
-            // the path, and never touch the frozen expected*
-            // snapshot: if any frozen strong field no longer
-            // matches the fresh probe, keep the selection-time
-            // label/object and let the backend refuse fail-closed.
+            // Refresh contents for the selected disk. If it became
+            // the live install medium after a refresh, unselect it
+            // and say why instead of leaving Continue lit.
             for (var i = 0; i < Installer.disks.length; i++)
                 if (Installer.disks[i].path === win.diskPath) {
                     var d = Installer.disks[i]
-                    // Same disk = every frozen field that was
-                    // reported still matches. No serial/WWN
-                    // (VMware) is not a mismatch: path + exact
-                    // size + model carry the check then.
-                    var same = (win.expectedSizeBytes === 0
-                                || win.expectedSizeBytes === d.sizeBytes)
-                        && (win.expectedModel.length === 0
-                            || win.expectedModel === "Unknown disk"
-                            || win.expectedModel === (d.model || ""))
-                        && (win.expectedSerial.length === 0
-                            || win.expectedSerial === (d.serial || ""))
-                        && (win.expectedWwn.length === 0
-                            || win.expectedWwn === (d.wwn || ""))
-                        && (win.expectedById.length === 0
-                            || win.expectedById === (d.byId || ""))
-                    if (same) {
-                        win.diskObj = d
-                        win.diskLabel = d.identityText
-                        // A disk that became unselectable
-                        // (protected after refresh) must not
-                        // keep Continue lit.
-                        if (!d.selectable) {
-                            win.diskPath = ""; win.partPath = ""
-                            win.partLabel = ""
-                            win.expectedSerial = ""
-                            win.expectedWwn = ""
-                            win.expectedById = ""
-                            win.expectedSizeBytes = 0
-                            win.expectedModel = ""
-                        }
+                    win.diskObj = d
+                    win.diskLabel = d.identityText
+                    if (!d.selectable) {
+                        win.diskPath = ""; win.partPath = ""
+                        win.partLabel = ""
+                        win.diskNotice = d.refusal
                     }
                 }
         }
@@ -608,10 +571,18 @@ GlassWindow {
                                      : win.partPath.length > 0
                             onClicked: win.diskOpKind = modelData[0] } }
                     PillButton { label: qsTr("Refresh")
-                                 onClicked: Installer.refreshDisks() }
+                                 onClicked: { win.diskNotice = ""
+                                              Installer.refreshDisks() } }
                 }
+                Text { visible: win.diskNotice.length > 0
+                       width: parent.width; wrapMode: Text.WordWrap
+                       color: Theme.danger; font.family: Theme.font
+                       font.pixelSize: 14; font.weight: Font.DemiBold
+                       text: win.diskNotice }
                 GroupCard { width: parent.width
-                            height: parent.height - 40 - win.gap; clip: true
+                            height: parent.height - 40 - win.gap
+                                    - (win.diskNotice.length > 0 ? 36 : 0)
+                            clip: true
                     Flickable { anchors.fill: parent; clip: true
                                 contentHeight: diskCol.height + 32
                         Column { id: diskCol; x: win.inset; y: win.gap
@@ -677,19 +648,16 @@ GlassWindow {
                                                               ? modelData.transport
                                                               : qsTr("Transport unknown"))
                                                            + (modelData.refusal
-                                                              ? "  ·  Protected: " + modelData.refusal : "") }
-                                                // Identity line (batch22
-                                                // P1-1): twin same-model
-                                                // disks differ here.
+                                                              ? "  ·  " + modelData.refusal : "") }
                                                 Text { color: Theme.muted
                                                        width: 600
                                                        wrapMode: Text.WordWrap
                                                        font.family: Theme.font
                                                        font.pixelSize: 12
                                                        text: modelData.path
-                                                           + "  ·  " + (modelData.serial
-                                                              ? qsTr("Serial %1").arg(modelData.serial)
-                                                              : qsTr("Serial unavailable")) } } }
+                                                           + (modelData.serial
+                                                              ? "  ·  " + qsTr("Serial %1").arg(modelData.serial)
+                                                              : "") } } }
                                         Rectangle { visible: win.diskPath === modelData.path
                                             anchors.right: parent.right
                                             anchors.rightMargin: win.inset
@@ -706,26 +674,16 @@ GlassWindow {
                                             cursorShape: modelData.selectable
                                                 ? Qt.PointingHandCursor
                                                 : Qt.ArrowCursor
-                                            enabled: modelData.selectable
                                             onClicked: {
+                                                if (!modelData.selectable) {
+                                                    win.diskNotice =
+                                                        modelData.refusal
+                                                    return
+                                                }
+                                                win.diskNotice = ""
                                                 win.diskPath = modelData.path
-                                                // Full identity, not
-                                                // model+size: summary,
-                                                // plan and erase sheet
-                                                // name this exact disk.
                                                 win.diskLabel = modelData.identityText
                                                 win.diskObj = modelData
-                                                // Freeze the identity
-                                                // now (size/model
-                                                // always, serial/WWN/
-                                                // by-id if reported);
-                                                // backend re-verifies
-                                                // before erasing.
-                                                win.expectedSerial = modelData.serial || ""
-                                                win.expectedWwn = modelData.wwn || ""
-                                                win.expectedById = modelData.byId || ""
-                                                win.expectedSizeBytes = modelData.sizeBytes || 0
-                                                win.expectedModel = modelData.model || ""
                                                 win.partPath = ""; win.partLabel = "" } } }
                                     Row { visible: modelData.partitions.length > 0
                                           x: 8; spacing: 3
@@ -765,25 +723,27 @@ GlassWindow {
                                                     hoverEnabled: true
                                                     cursorShape: Qt.PointingHandCursor
                                                     onClicked: {
-                                                        win.partPath = modelData.path
-                                                        win.partLabel = modelData.name
                                                         // Clicking a partition
                                                         // (VISION_ROOT) also
                                                         // selects its parent
                                                         // disk: Continue keys
                                                         // off diskPath, and a
                                                         // partition-only click
-                                                        // left it dead.
-                                                        if (diskDelegate.modelData.selectable) {
-                                                            win.diskPath = diskDelegate.modelData.path
-                                                            win.diskLabel = diskDelegate.modelData.identityText
-                                                            win.diskObj = diskDelegate.modelData
-                                                            win.expectedSerial = diskDelegate.modelData.serial || ""
-                                                            win.expectedWwn = diskDelegate.modelData.wwn || ""
-                                                            win.expectedById = diskDelegate.modelData.byId || ""
-                                                            win.expectedSizeBytes = diskDelegate.modelData.sizeBytes || 0
-                                                            win.expectedModel = diskDelegate.modelData.model || ""
-                                                        } } } } } }
+                                                        // left it dead. On the
+                                                        // live medium it shows
+                                                        // the plain reason.
+                                                        if (!diskDelegate.modelData.selectable) {
+                                                            win.diskNotice =
+                                                                diskDelegate.modelData.refusal
+                                                            return
+                                                        }
+                                                        win.diskNotice = ""
+                                                        win.partPath = modelData.path
+                                                        win.partLabel = modelData.name
+                                                        win.diskPath = diskDelegate.modelData.path
+                                                        win.diskLabel = diskDelegate.modelData.identityText
+                                                        win.diskObj = diskDelegate.modelData
+                                                        } } } } }
                                     Repeater { model: modelData.partitions
                                         Text { required property var modelData
                                                x: 8; color: Theme.muted
@@ -1026,9 +986,8 @@ GlassWindow {
                                             width: win.contentW - win.inset
                                             height: 1
                                             color: Theme.separator } } } } }
-                // Exact target identity + what is on it now
-                // (batch22 P1-1), wrapped in full — the Disk row
-                // above elides, this never does.
+                // Exact target + what is on it now, wrapped in
+                // full — the Disk row above elides, this never does.
                 Column { spacing: 4; x: win.inset
                          visible: win.diskObj !== null
                     Text { width: win.contentW - win.inset
@@ -1258,8 +1217,8 @@ GlassWindow {
                              ? qsTr("Resizes “%1”. Shrinking below the space in use can delete data.").arg(win.partLabel)
                              : qsTr("Deletes “%1” and grows the previous partition into its space. Data on it will be lost.").arg(win.partLabel) }
                 // Exact disk + existing contents at the
-                // irreversible click (batch22 P1-1); still no
-                // typed confirmation (Pratik, Dec 20).
+                // irreversible click; no typed confirmation
+                // (Pratik, Dec 20).
                 Column { visible: win.diskObj !== null; spacing: 4
                     Text { width: 480; wrapMode: Text.WordWrap
                            color: Theme.text; font.family: Theme.font
@@ -1290,10 +1249,7 @@ GlassWindow {
                         primary: true; danger: true
                         onClicked: {
                             Installer.diskOp(win.diskOpKind, win.diskPath,
-                                win.partPath, win.opSize, win.opName,
-                                win.expectedSerial, win.expectedWwn,
-                                win.expectedById, win.expectedSizeBytes,
-                                win.expectedModel)
+                                win.partPath, win.opSize, win.opName)
                             win.diskOpKind = "" } } }
             }
         }
