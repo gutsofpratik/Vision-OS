@@ -57,25 +57,29 @@ Item {
                     ? root.height - 2 : 30
                 anchors.bottomMargin: -14
                 anchors.leftMargin: 10; anchors.rightMargin: 10
-                radius: Math.max(0, root.radius - 10); color: Theme.shadow; opacity: Theme.shadowOpacities[0] }
+                radius: Math.max(0, root.radius - 10); color: Theme.shadow; opacity: Theme.shadowOpacities[0]
+                    * (root.clearPlate ? 0.35 : 1) }
             Rectangle { anchors.fill: parent
                 anchors.topMargin: root.clearPlate
                     ? root.height - 4 : 22
                 anchors.bottomMargin: -10
                 anchors.leftMargin: 6; anchors.rightMargin: 6
-                radius: Math.max(0, root.radius - 6); color: Theme.shadow; opacity: Theme.shadowOpacities[1] }
+                radius: Math.max(0, root.radius - 6); color: Theme.shadow; opacity: Theme.shadowOpacities[1]
+                    * (root.clearPlate ? 0.35 : 1) }
             Rectangle { anchors.fill: parent
                 anchors.topMargin: root.clearPlate
                     ? root.height - 6 : 15
                 anchors.bottomMargin: -7
                 anchors.leftMargin: 3; anchors.rightMargin: 3
-                radius: Math.max(0, root.radius - 3); color: Theme.shadow; opacity: Theme.shadowOpacities[2] }
+                radius: Math.max(0, root.radius - 3); color: Theme.shadow; opacity: Theme.shadowOpacities[2]
+                    * (root.clearPlate ? 0.35 : 1) }
             Rectangle { anchors.fill: parent
                 anchors.topMargin: root.clearPlate
                     ? root.height - 8 : 9
                 anchors.bottomMargin: -4
                 anchors.leftMargin: 1; anchors.rightMargin: 1
-                radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3] }
+                radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3]
+                    * (root.clearPlate ? 0.35 : 1) }
         } }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
         color: root.material ? root.color : "transparent"
@@ -84,6 +88,10 @@ Item {
                       : Theme.reduceTransparency
                       ? (Theme.light ? Qt.rgba(0,0,0,0.22)
                                      : Qt.rgba(1,1,1,0.30))
+                      : root.clearPlate
+                      ? Qt.rgba(root.borderColor.r, root.borderColor.g,
+                                root.borderColor.b,
+                                root.borderColor.a * 0.55)
                       : root.borderColor
         // Material overlays Loader-built: material:false /
         // Reduce Transparency panels carried five invisible
@@ -96,6 +104,7 @@ Item {
                 // the bottom. Reduce Transparency = flat opaque panel
                 // (mac grammar): no sheen, no rims, firmer border.
                 Rectangle { anchors.fill: parent; anchors.margins: 1
+                    visible: !root.clearPlate
                     radius: Math.max(0, root.radius - 1)
                     gradient: Gradient {
                         GradientStop { position: 0.0
@@ -108,6 +117,7 @@ Item {
                     } }
                 // Diagonal sheen: light entering from the top-left.
                 Rectangle { anchors.fill: parent; anchors.margins: 1
+                    visible: !root.clearPlate
                     radius: Math.max(0, root.radius - 1)
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -123,6 +133,7 @@ Item {
                 // Inner glow ring: the glass thickness catching light just
                 // inside the hairline, all four edges.
                 Rectangle { anchors.fill: parent; anchors.margins: 1
+                    visible: !root.clearPlate
                     radius: Math.max(0, root.radius - 1)
                     color: "transparent"
                     border.width: 1; border.color: Theme.innerGlow }
@@ -138,9 +149,15 @@ Item {
                         orientation: Gradient.Horizontal
                         GradientStop { position: 0.0; color: "transparent" }
                         GradientStop { position: 0.18
-                            color: Theme.specular }
+                            color: root.clearPlate
+                                ? Qt.rgba(1, 1, 1, Theme.light
+                                          ? 0.30 : 0.18)
+                                : Theme.specular }
                         GradientStop { position: 0.82
-                            color: Theme.specular }
+                            color: root.clearPlate
+                                ? Qt.rgba(1, 1, 1, Theme.light
+                                          ? 0.30 : 0.18)
+                                : Theme.specular }
                         GradientStop { position: 1.0; color: "transparent" }
                     } }
                 // Bottom rim shade: refracted edge darkening, same fade.
@@ -156,11 +173,11 @@ Item {
                         GradientStop { position: 0.0; color: "transparent" }
                         GradientStop { position: 0.18
                             color: root.clearPlate
-                                ? Qt.rgba(0,0,0,0.08)
+                                ? Qt.rgba(0,0,0,0.04)
                                 : Theme.rimBottom }
                         GradientStop { position: 0.82
                             color: root.clearPlate
-                                ? Qt.rgba(0,0,0,0.08)
+                                ? Qt.rgba(0,0,0,0.04)
                                 : Theme.rimBottom }
                         GradientStop { position: 1.0; color: "transparent" }
                     } }

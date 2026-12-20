@@ -156,7 +156,7 @@ QtObject {
     //     milky (the old 0.70 plate / 0.85 menu white WAS
     //     the milky slab Pratik rejected).
     //   dark Clear: Dock is the same neutral white whisper
-    //     (0.10, video f-0010 -- wallpaper runs through it,
+    //     (0.04, video f-0010 same-wallpaper measured --
     //     Pratik Dec 20 rejected the dark slab); text plates
     //     stay DARK translucent for legibility (plate 0.36,
     //     menu/search 0.48, CC 0.36).
@@ -192,14 +192,16 @@ QtObject {
         // only light frost + edge highlight -- Pratik Dec 20
         // "dock ko clear kyu nhi rakh raha, itna dark???").
         // Clear is a NEUTRAL WHITE WHISPER in BOTH modes
-        // (light 0.12, dark 0.10): no dark veil at Clear, the
-        // wallpaper colour carries the plate. Milky white
-        // firms up ONLY light + Tinted (0.78); charcoal
-        // arrives ONLY dark + Tinted (rgb lerps white ->
-        // charcoal as tintT rises, alpha 0.10 -> 0.72).
-        : light ? Qt.rgba(1, 1, 1, 0.12 + 0.66 * tintT)
+        // (0.04 measured against Pratik's video Dock on the
+        // SAME wallpaper Dec 20 -- 0.10/0.12 still read as a
+        // grey frosted plate; video plate is near-invisible,
+        // stripes continue through, only blur + thin edge).
+        // Milky white firms up ONLY light + Tinted (0.78);
+        // charcoal arrives ONLY dark + Tinted (rgb lerps
+        // white -> charcoal, alpha 0.04 -> 0.72).
+        : light ? Qt.rgba(1, 1, 1, 0.04 + 0.74 * tintT)
                 : Qt.rgba(1 - 0.93 * tintT, 1 - 0.92 * tintT,
-                          1 - 0.90 * tintT, 0.10 + 0.62 * tintT)
+                          1 - 0.90 * tintT, 0.04 + 0.68 * tintT)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.06))

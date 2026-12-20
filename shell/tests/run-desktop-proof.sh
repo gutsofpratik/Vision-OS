@@ -435,7 +435,10 @@ for variant in dark light; do
         proof="$here/desktop-proof.qml"
         out="$outdir/desktop-real-$qa_focused-$stamp-$variant.png"
     fi
-    wall="$root/assets/wallpapers/glass-aurora-glass-$variant.jpg"
+    # GLASS_QA_WALLPAPER: judge Clear against a specific backdrop
+    # (e.g. Pratik's video wallpaper extracted locally for proof
+    # only -- never committed/shipped as a product asset).
+    wall=${GLASS_QA_WALLPAPER:-"$root/assets/wallpapers/glass-aurora-glass-$variant.jpg"}
     HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" \
     XDG_DATA_HOME="$work/home/.local/share" \
     QT_QPA_PLATFORM=${QT_QPA_PLATFORM:-offscreen} QSG_RHI_BACKEND=software \
