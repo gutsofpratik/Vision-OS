@@ -54,6 +54,14 @@ GlassWindow {
     property string diskPath: ""
     property string diskLabel: ""
     property var diskObj: null
+    // Strong identity frozen at row selection (batch22 P1-1
+    // remainder): passed back to the backend, which re-verifies
+    // it fail-closed before anything destructive. Refreshes
+    // must never overwrite this snapshot — a device rename/swap
+    // after selection has to be caught, not silently adopted.
+    property string expectedSerial: ""
+    property string expectedWwn: ""
+    property string expectedById: ""
     property string partPath: ""
     property string partLabel: ""
     property string fullName: ""
@@ -129,7 +137,8 @@ GlassWindow {
         if (step === 5) {
             step = 6
             Installer.startInstall2(diskPath, fullName, username, password,
-                hint, avatarColor, timezone, language, keyboard)
+                hint, avatarColor, timezone, language, keyboard,
+                expectedSerial, expectedWwn, expectedById)
         } else if (step < 5) step++
     }
     onStepChanged: { enterAnim.restart(); prevStep = step }
@@ -144,10 +153,29 @@ GlassWindow {
                 Installer.refreshDisks()
         }
         function onDisksChanged() {
+            // Refresh contents for the selected disk, but never
+            // re-adopt a different physical disk that now owns
+            // the path, and never touch the frozen expected*
+            // snapshot: if any frozen strong field no longer
+            // matches the fresh probe, keep the selection-time
+            // label/object and let the backend refuse fail-closed.
             for (var i = 0; i < Installer.disks.length; i++)
                 if (Installer.disks[i].path === win.diskPath) {
-                    win.diskObj = Installer.disks[i]
-                    win.diskLabel = Installer.disks[i].identityText
+                    var d = Installer.disks[i]
+                    var frozen = win.expectedSerial.length > 0
+                        || win.expectedWwn.length > 0
+                        || win.expectedById.length > 0
+                    var same = !frozen
+                        || ((win.expectedSerial.length === 0
+                             || win.expectedSerial === (d.serial || ""))
+                            && (win.expectedWwn.length === 0
+                                || win.expectedWwn === (d.wwn || ""))
+                            && (win.expectedById.length === 0
+                                || win.expectedById === (d.byId || "")))
+                    if (same) {
+                        win.diskObj = d
+                        win.diskLabel = d.identityText
+                    }
                 }
         }
     }
@@ -649,6 +677,13 @@ GlassWindow {
                                                 // name this exact disk.
                                                 win.diskLabel = modelData.identityText
                                                 win.diskObj = modelData
+                                                // Freeze the strong
+                                                // identity now; the
+                                                // backend re-verifies
+                                                // it before erasing.
+                                                win.expectedSerial = modelData.serial || ""
+                                                win.expectedWwn = modelData.wwn || ""
+                                                win.expectedById = modelData.byId || ""
                                                 win.partPath = ""; win.partLabel = "" } } }
                                     Row { visible: modelData.partitions.length > 0
                                           x: 8; spacing: 3
@@ -1181,7 +1216,9 @@ GlassWindow {
                         primary: true; danger: true
                         onClicked: {
                             Installer.diskOp(win.diskOpKind, win.diskPath,
-                                win.partPath, win.opSize, win.opName)
+                                win.partPath, win.opSize, win.opName,
+                                win.expectedSerial, win.expectedWwn,
+                                win.expectedById)
                             win.diskOpKind = "" } } }
             }
         }

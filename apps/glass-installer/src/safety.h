@@ -290,6 +290,73 @@ inline QString existingContentsText(const QStringList& partitions) {
         + clean.join(QStringLiteral("; "));
 }
 
+// Fail-closed disk identity (security batch22 P1-1 remainder):
+// showing the serial at the erase click is not enough — the
+// erase target itself must be the disk that was selected. The
+// UI freezes the strong identity (serial / WWN / /dev/disk/by-id
+// link) at selection time and passes it back; the backend
+// re-probes and refuses on any mismatch, so a device rename or
+// swap between selection and wipefs can never erase the wrong
+// disk. No strong field on either side is unverifiable and
+// refuses too (stated in the UI as "Serial unavailable", never
+// silently path-only): a disk that exposes no identity at all
+// cannot be erased until it does. Returns "" when the fresh
+// probe is the selected disk, else a key the backend maps to a
+// user-facing message: "unverifiable", "mismatch-path",
+// "mismatch-serial", "mismatch-wwn", "mismatch-by-id".
+struct DiskIdentity {
+    QString path;
+    QString serial;
+    QString wwn;
+    QString byId;
+};
+
+inline QString normalizedWwn(const QString& v) {
+    QString s = cleanIdentityField(v, 64).toLower()
+                    .remove(QLatin1Char('-'))
+                    .remove(QLatin1Char(':'))
+                    .remove(QLatin1Char(' '));
+    if (s.startsWith(QStringLiteral("0x"))) s = s.mid(2);
+    while (s.size() > 1 && s.startsWith(QLatin1Char('0')))
+        s = s.mid(1);
+    return s;
+}
+
+inline QString identityRefusal(const DiskIdentity& expected,
+                               const DiskIdentity& fresh) {
+    const QString expPath = cleanIdentityField(expected.path, 64);
+    const QString freshPath = cleanIdentityField(fresh.path, 64);
+    if (expPath.isEmpty() || freshPath.isEmpty())
+        return QStringLiteral("unverifiable");
+    if (expPath != freshPath)
+        return QStringLiteral("mismatch-path");
+    const QString expSerial = cleanIdentityField(expected.serial, 64);
+    const QString freshSerial = cleanIdentityField(fresh.serial, 64);
+    const QString expWwn = normalizedWwn(expected.wwn);
+    const QString freshWwn = normalizedWwn(fresh.wwn);
+    QString expById = cleanIdentityField(expected.byId, 256);
+    QString freshById = cleanIdentityField(fresh.byId, 256);
+    while (expById.endsWith(QLatin1Char('/'))) expById.chop(1);
+    while (freshById.endsWith(QLatin1Char('/'))) freshById.chop(1);
+    const bool expectedStrong = !expSerial.isEmpty()
+        || !expWwn.isEmpty() || !expById.isEmpty();
+    const bool freshStrong = !freshSerial.isEmpty()
+        || !freshWwn.isEmpty() || !freshById.isEmpty();
+    if (!expectedStrong || !freshStrong)
+        return QStringLiteral("unverifiable");
+    // Every frozen strong field must still be present and equal;
+    // a field that vanished from the fresh probe is a mismatch,
+    // not a pass. Extra fresh fields are fine (a serial that
+    // only appears on re-probe does not change the disk).
+    if (!expSerial.isEmpty() && expSerial != freshSerial)
+        return QStringLiteral("mismatch-serial");
+    if (!expWwn.isEmpty() && expWwn != freshWwn)
+        return QStringLiteral("mismatch-wwn");
+    if (!expById.isEmpty() && expById != freshById)
+        return QStringLiteral("mismatch-by-id");
+    return {};
+}
+
 // Compose the TARGET /etc/pacman.conf from the live system's:
 // drop any [glassos] section (build-time file:// repo that does
 // not exist on the installed system) and guarantee a [visionos]

@@ -205,6 +205,66 @@ int main(int argc, char** argv) {
         CHECK(contents.startsWith("Existing partitions: "));
     }
 
+    // Fail-closed identity (batch22 P1-1 remainder): the disk
+    // erased must be the disk selected. Every frozen strong
+    // field must still be present and equal on re-probe; no
+    // strong field on either side is unverifiable, never a
+    // silent path-only pass.
+    {
+        const DiskIdentity sel{"/dev/nvme0n1", "S7KGNJ0W123456A",
+                               "0x00014ee2b1234567",
+                               "/dev/disk/by-id/wwn-0x00014ee2b1234567"};
+        CHECK(identityRefusal(sel, sel).isEmpty());
+        // Twin disk swapped onto the same path: refused.
+        DiskIdentity twin = sel;
+        twin.serial = "S7KGNJ0W654321B";
+        CHECK(identityRefusal(sel, twin) == "mismatch-serial");
+        twin = sel;
+        twin.wwn = "0x00014ee2b7654321";
+        CHECK(identityRefusal(sel, twin) == "mismatch-wwn");
+        twin = sel;
+        twin.byId = "/dev/disk/by-id/wwn-0x00014ee2b7654321";
+        CHECK(identityRefusal(sel, twin) == "mismatch-by-id");
+        twin = sel;
+        twin.path = "/dev/nvme1n1";
+        CHECK(identityRefusal(sel, twin) == "mismatch-path");
+        // Expected-empty (nothing frozen): unverifiable even
+        // when the fresh disk has a full identity.
+        CHECK(identityRefusal({"/dev/nvme0n1", "", "", ""}, sel)
+              == "unverifiable");
+        // Fresh-missing: identity vanished / disk reports none.
+        CHECK(identityRefusal(sel, {"/dev/nvme0n1", "", "", ""})
+              == "unverifiable");
+        // One frozen field vanishing from the probe is a
+        // mismatch, not a pass on the remaining fields.
+        twin = sel;
+        twin.serial = "";
+        CHECK(identityRefusal(sel, twin) == "mismatch-serial");
+        // Serial absent at selection, WWN + by-id match: pass,
+        // and a serial appearing on re-probe is not a mismatch.
+        const DiskIdentity noSerial{"/dev/sda", "",
+                                    "0x50014ee123456789",
+                                    "/dev/disk/by-id/wwn-0x50014ee123456789"};
+        CHECK(identityRefusal(noSerial, noSerial).isEmpty());
+        DiskIdentity appeared = noSerial;
+        appeared.serial = "WD-WCC1234567";
+        CHECK(identityRefusal(noSerial, appeared).isEmpty());
+        // by-id alone is a strong identity.
+        const DiskIdentity byIdOnly{
+            "/dev/vda", "", "",
+            "/dev/disk/by-id/virtio-12345678-1234-12"};
+        CHECK(identityRefusal(byIdOnly, byIdOnly).isEmpty());
+        // Normalisation: WWN case/0x/leading zeros and stray
+        // whitespace/trailing slash do not false-refuse.
+        DiskIdentity norm = sel;
+        norm.serial = "  S7KGNJ0W123456A  ";
+        norm.wwn = "14EE2B1234567";
+        norm.byId = "/dev/disk/by-id/wwn-0x00014ee2b1234567/";
+        CHECK(identityRefusal(sel, norm).isEmpty());
+        CHECK(normalizedWwn("0X000ABC") == "abc");
+        CHECK(normalizedWwn("").isEmpty());
+    }
+
     // Target pacman.conf: [visionos] guaranteed, [glassos] dropped
     const QString stock = "[core]\nInclude = /etc/pacman.d/mirrorlist\n";
     const QString fixed = targetPacmanConf(stock);

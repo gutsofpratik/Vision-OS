@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QProcess>
+#include "safety.h"
 
 // Vision Installer engine. Custom (NOT Calamares/archinstall).
 // Safety contract:
@@ -16,7 +17,11 @@
 //    is not the live/system disk (resolved through LUKS/LVM mapper
 //    layers to the physical disk), has no mounted partition or
 //    active swap outside the installer's own /mnt tree, is not
-//    read-only, and >= 16 GiB. Cancel/failure unmounts /mnt so a
+//    read-only, and >= 16 GiB. The strong identity frozen at
+//    selection (serial/WWN/by-id) is re-verified fail-closed at
+//    entry and again immediately before the first destructive
+//    step (batch22 P1-1): a renamed/swapped device is refused
+//    before anything is touched. Cancel/failure unmounts /mnt so a
 //    retry never wipefs a still-mounted disk.
 //  - Every command is an argv list (no shell anywhere), logged
 //    before it runs; file contents and the password travel on
@@ -73,20 +78,29 @@ public:
     Q_INVOKABLE QStringList planFor(const QString& diskPath,
                                     const QString& username) const;
     Q_INVOKABLE bool validUsername(const QString& u) const;
-    // A real run needs root + protected-disk re-check.
+    // A real run needs root + protected-disk re-check. The
+    // expected* args are the strong identity frozen by the UI
+    // at selection time; empty/unverifiable refuses (fail
+    // closed), it never degrades to path-only.
     Q_INVOKABLE bool startInstall(const QString& diskPath,
                                   const QString& fullName,
                                   const QString& username,
                                   const QString& password,
                                   const QString& timezone,
-                                  const QString& language);
+                                  const QString& language,
+                                  const QString& expectedSerial,
+                                  const QString& expectedWwn,
+                                  const QString& expectedById);
     // Disk Utility operations. op: erase|add|delete|resize|merge.
     // Guarded exactly like install: root + fresh protected-disk
-    // re-check. Merge deletes the
+    // re-check + frozen-identity re-verify. Merge deletes the
     // selected partition and grows the previous one into its space.
     Q_INVOKABLE bool diskOp(const QString& op, const QString& diskPath,
                             const QString& partPath, double sizeGiB,
-                            const QString& name);
+                            const QString& name,
+                            const QString& expectedSerial,
+                            const QString& expectedWwn,
+                            const QString& expectedById);
     Q_INVOKABLE bool startInstall2(const QString& diskPath,
                                   const QString& fullName,
                                   const QString& username,
@@ -95,7 +109,10 @@ public:
                                   const QString& avatarColor,
                                   const QString& timezone,
                                   const QString& language,
-                                  const QString& keyboard);
+                                  const QString& keyboard,
+                                  const QString& expectedSerial,
+                                  const QString& expectedWwn,
+                                  const QString& expectedById);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void restartNow();
 signals:
@@ -104,7 +121,11 @@ signals:
 private:
     struct Step { QString label; QStringList argv; QString stdinData;
                   QString stdoutPath; // genfstab > fstab, no shell
-                  double weight = 1; };
+                  double weight = 1;
+                  // wipefs/sgdisk/mkfs/resize: the frozen identity
+                  // is re-verified immediately before the first
+                  // such step runs (once per run).
+                  bool destructive = false; };
     QList<Step> buildSteps(const QString& disk, const QString& fullName,
                            const QString& username, const QString& password,
                            const QString& timezone, const QString& language,
@@ -112,6 +133,11 @@ private:
                            const QString& avatarColor = {},
                            const QString& keyboard = {}) const;
     QString diskRefusal(const QString& diskPath) const; // "" = allowed
+    // "" = the fresh probe is the selected disk. Compares the
+    // identity frozen at selection against m_disks (call after
+    // refreshDisks()); user-facing refusal otherwise.
+    QString identityRefusal(
+        const installer_safety::DiskIdentity& expected) const;
     QString accountError(const QString& fullName,
                          const QString& username,
                          const QString& password) const; // "" = ok
@@ -129,6 +155,10 @@ private:
     // This run mounted the target tree under /mnt (real install
     // only): finish() must unmount it on cancel/failure.
     bool m_targetMounted = false;
+    // Identity frozen at selection for the current run, and
+    // whether the pre-destructive re-verify already passed.
+    installer_safety::DiskIdentity m_expectedIdentity;
+    bool m_identityVerified = false;
     bool m_running = false, m_finished = false, m_failed = false;
     double m_progress = 0;
     QString m_status, m_log;
