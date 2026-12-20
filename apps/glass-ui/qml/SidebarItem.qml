@@ -127,7 +127,7 @@ Rectangle {
         font.pixelSize: Theme.subhead
         font.weight: root.selected ? Font.DemiBold : Font.Normal }
     onActiveFocusChanged: if (root.activeFocus) Theme.noteFocusArrival()
-    MouseArea { id: area; anchors.fill: parent; hoverEnabled: root.enabled
+    MouseArea { id: area; anchors.fill: parent; preventStealing: true; hoverEnabled: root.enabled
         enabled: root.enabled
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         cursorShape: Qt.ArrowCursor // sidebar rows keep the arrow (mac)

@@ -290,7 +290,7 @@ Window {
     // instantiating a full dialog (backdrop, panel, buttons) at
     // startup for a surface most sessions never open.
     Loader {
-        id: aboutLoader
+        id: aboutLoader; z: 20000 // modal above app content
         anchors.fill: parent
         function openAbout() {
             if (!aboutLoader.item) aboutLoader.active = true
@@ -311,7 +311,7 @@ Window {
     // appearance/notifications/permissions live in Settings --
     // so say exactly that instead of the item doing nothing.
     Loader {
-        id: settingsLoader
+        id: settingsLoader; z: 20000 // modal above app content
         anchors.fill: parent
         function openSettings() {
             if (!settingsLoader.item) settingsLoader.active = true

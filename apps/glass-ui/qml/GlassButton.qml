@@ -87,7 +87,7 @@ Rectangle {
            font.family: Theme.font
            font.pixelSize: root.small ? Theme.callout : Theme.fontSize
            font.weight: Font.DemiBold }
-    MouseArea { id: area; anchors.fill: parent
+    MouseArea { id: area; anchors.fill: parent; preventStealing: true
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled
                 cursorShape: Qt.ArrowCursor // mac: buttons keep the arrow

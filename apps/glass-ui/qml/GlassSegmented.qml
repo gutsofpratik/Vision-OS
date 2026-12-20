@@ -1,4 +1,5 @@
-pragma ComponentBehavior: Bound
+// NO Bound pragma: Bound+qmlcache segfaulted on hover/press (click audit Dec 20, Qt 6.4 repro; Toggle/Slider precedent).
+// qmllint disable unqualified
 import QtQuick
 // Self-import (GlassIcon/GlassWindow precedent): without it the
 // same-module Theme singleton is unresolved to the linter -- every
