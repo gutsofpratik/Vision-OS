@@ -1,7 +1,7 @@
 # Vision OS glass-installer package. Monorepo PKGBUILD.
 pkgname=glass-installer
 pkgver=0.1.0
-pkgrel=24
+pkgrel=25
 pkgdesc="Vision OS custom macOS-style GUI installer (not Calamares)"
 arch=('x86_64')
 url="https://openhorizonlab.org"

@@ -1,8 +1,9 @@
 import QtQuick
+import QtQuick.Window
 import GlassUI
 import GlassInstaller
 
-// Vision Installer — macOS Setup Assistant grammar, original glass art.
+// Vision Installer — macOS Setup Assistant grammar, plain flat surface.
 // NO logo anywhere (Pratik, Dec 18): type and material carry it.
 // Language (180+ locales, searchable, native names) → Welcome
 // (privacy + license) → Disk Utility → Account → Region → Summary →
@@ -14,8 +15,19 @@ GlassWindow {
     id: win
     width: 1280; height: 840; minimumWidth: 1080; minimumHeight: 720
     visible: true
+    // Fullscreen + opaque (Pratik, Dec 20): the installer is a
+    // plain flat surface, mac Setup Assistant style. A floating
+    // transparent window left the desktop wallpaper's blobs/
+    // gradient showing all around it -- that WAS the background
+    // in his photo, and no in-window rectangle can cover the
+    // desktop outside the window. Fullscreen covers the screen;
+    // opaque flat colour means no wallpaper/blur bleed through
+    // corners or edges either.
+    visibility: Window.FullScreen
+    resizable: false
+    glassControls: false
     title: qsTr("Install Vision")
-    color: "transparent"
+    color: Theme.dark ? "#1c1c1e" : "#f5f5f7"
     appId: "org.glassos.Installer"; appName: qsTr("Install Vision")
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -191,8 +203,11 @@ GlassWindow {
     }
 
     // Plain clean background (Pratik Dec 20): no blobs, no wash,
-    // mac Setup Assistant-like flat surface.
-    Rectangle { anchors.fill: parent
+    // no gradient, no glass backdrop -- one flat surface filling
+    // the whole fullscreen window (z above the GlassWindow body,
+    // below the panel). Same colour as the window itself, so
+    // there is no second tone anywhere behind the content.
+    Rectangle { anchors.fill: parent; z: -1
                 color: Theme.dark ? "#1c1c1e" : "#f5f5f7" }
 
     component PillButton: Rectangle {
@@ -348,19 +363,19 @@ GlassWindow {
                     onClicked: checkRoot.toggled(!checkRoot.checked) }
     }
 
-    // ---- centred frosted panel ----
+    // ---- centred panel: opaque flat, NOT frosted glass ----
+    // Was translucent glass (0.58/0.62 alpha + specular rim) over
+    // the background -- the last glass layer in the installer.
+    // Now the same flat colour as the background; only the
+    // hairline border marks the panel, mac Setup Assistant style.
     Rectangle {
         id: card
         anchors.centerIn: parent
         width: Math.min(parent.width - 96, 940)
         height: Math.min(parent.height - 96, 760)
         radius: 24
-        color: Theme.dark ? Qt.rgba(0.10, 0.11, 0.14, 0.62)
-                          : Qt.rgba(1, 1, 1, 0.58)
-        border.width: 1; border.color: Theme.specular
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 23
-                    color: "transparent"; border.width: 1
-                    border.color: Theme.hairline }
+        color: Theme.dark ? "#1c1c1e" : "#f5f5f7"
+        border.width: 1; border.color: Theme.hairline
         Row {
             anchors.top: parent.top; anchors.topMargin: 28
             anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
@@ -780,7 +795,7 @@ GlassWindow {
                       spacing: 20
                     Rectangle { width: 96; height: 96; radius: 48
                                 color: win.avatarColor
-                                border.width: 1; border.color: Theme.specular
+                                border.width: 1; border.color: Theme.hairline
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
                         Text { anchors.centerIn: parent; color: "white"
@@ -1187,8 +1202,9 @@ GlassWindow {
                 duration: win.diskOpKind !== "" ? Theme.dialogInMs
                                                 : Theme.dialogOutMs
                 easing.type: Easing.OutCubic } }
-            color: Theme.glassStrong; border.width: 1
-            border.color: Theme.specular
+            // Opaque flat sheet, not glassStrong translucent glass.
+            color: Theme.dark ? "#2c2c2e" : "#ffffff"; border.width: 1
+            border.color: Theme.hairline
             MouseArea { anchors.fill: parent }
             Column { id: sheetCol; x: 32; y: 28; width: 480; spacing: 16
                 Text { color: Theme.text; font.family: Theme.font
