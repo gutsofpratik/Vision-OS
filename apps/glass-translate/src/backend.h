@@ -407,6 +407,7 @@ private:
     QString m_speakingSide;
     bool m_speechStopping = false; // our kill, not a tool failure
     QProcess* m_ocr = nullptr;
+    QTimer* m_ocrTimeout = nullptr; // hung-tesseract watchdog
     // Dictation: one process at a time (recorder, then
     // recogniser), one temp wav, deleted on every exit path.
     QProcess* m_dictation = nullptr;

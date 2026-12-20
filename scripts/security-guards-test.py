@@ -927,6 +927,14 @@ check("D35 photos tesseract/speech never PATH-resolved",
       and "GLASS_PHOTOS_TEST_HARNESS" in photos_be
       and photos_be.count("setProcessEnvironment(scrubbedEnvironment())") >= 3
       and '"LD_"' in photos_be)
+# --- D36 backend batch46: translate OCR hang watchdog -------
+tr_be = read("apps/glass-translate/src/backend.cpp")
+check("D36 translate ocr watchdog armed, stopped on every exit",
+      "m_ocrTimeout->start(ocrTimeoutMs())" in tr_be
+      and tr_be.count("m_ocrTimeout->stop()") >= 3
+      and "hung->kill()" in tr_be
+      and "timed out" in tr_be
+      and "GLASS_TRANSLATE_OCR_TIMEOUT_MS" in tr_be)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

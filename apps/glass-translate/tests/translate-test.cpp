@@ -409,7 +409,7 @@ int main(int argc, char** argv) {
         script.write("#!/bin/sh\n"
                      "printf '%s\\n' \"$@\" > \"$GLASS_OCR_LOG\"\n"
                      "if [ -n \"$GLASS_OCR_SLEEP\" ]; then "
-                     "exec sleep 30; fi\n"
+                     "exec /bin/sleep 30; fi\n"
                      "if [ -n \"$GLASS_OCR_STDERR\" ]; then "
                      "printf '%s\\n' \"$GLASS_OCR_STDERR\" >&2; fi\n"
                      "printf '%s' \"$GLASS_OCR_TEXT\"\n"
@@ -537,6 +537,39 @@ int main(int argc, char** argv) {
               && ocrLang == QStringLiteral("en")
               && !b.ocrBusy(),
           "replace: second read delivers, first never does");
+
+    // Hung tool: the watchdog ends the read honestly instead of
+    // spinning forever (Photos live-text caps the same OCR).
+    qputenv("GLASS_TRANSLATE_OCR_TIMEOUT_MS", "300");
+    qputenv("GLASS_OCR_SLEEP", "1");
+    check(b.recognizeImage(imagePath, QStringLiteral("en"))
+              && waitFor(app, [&] { return b.ocrBusy(); }),
+          "hung ocr read busy");
+    check(waitFor(app, [&] {
+              return !b.ocrBusy()
+                  && b.error().contains(QStringLiteral("timed out"));
+          }) && ocrSignals == 2,
+          "hung ocr timed out, busy cleared, no text");
+    // Cancel stops the watchdog: no late timed-out error, and
+    // the next read is not killed by a leaked timer.
+    check(b.recognizeImage(imagePath, QStringLiteral("en"))
+              && waitFor(app, [&] { return b.ocrBusy(); }),
+          "cancel-watchdog: read busy");
+    b.cancelOcr();
+    check(waitFor(app, [&] { return !b.ocrBusy(); }, 2000),
+          "cancel-watchdog: cancel ends the read");
+    QThread::msleep(600);
+    app.processEvents();
+    check(b.error().isEmpty() && ocrSignals == 2,
+          "cancel-watchdog: no late timed-out error");
+    qputenv("GLASS_TRANSLATE_OCR_TIMEOUT_MS", "");
+    qputenv("GLASS_OCR_SLEEP", "");
+    qputenv("GLASS_OCR_TEXT", "after timeout\n");
+    check(b.recognizeImage(imagePath, QStringLiteral("en"))
+              && waitFor(app, [&] { return ocrSignals == 3; })
+              && ocrText == QStringLiteral("after timeout")
+              && !b.ocrBusy(),
+          "read after timeout/cancel still delivers");
 
     // --- Dictation pure core ------------------------------------
     check(GlassDictation::languageCode(QStringLiteral("hi"))

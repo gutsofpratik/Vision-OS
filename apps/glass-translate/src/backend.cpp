@@ -4796,10 +4796,23 @@ bool TranslateBackend::speak(const QString& text, const QString& lang,
 // --- Image OCR ---------------------------------------------------
 // The OCR process is owned like the speech one: ocrBusy is the
 // real process state, a second image replaces the first read,
-// and Cancel kills it. Success hands the cleaned text to the
-// UI via ocrFinished; failure lands in error and emits no text,
-// so a bad read can never wipe what the user already typed.
+// and Cancel kills it. A hung tesseract must not spin ocrBusy
+// forever, so a single-shot watchdog (60 s, the Photos
+// live-text cap for the same tool) kills only this read-only
+// process and reports the timeout honestly; it is stopped on
+// finish, FailedToStart and cancel, so it can never fire into
+// a later read. Success hands the cleaned text to the UI via
+// ocrFinished; failure lands in error and emits no text, so a
+// bad read can never wipe what the user already typed.
 namespace {
+// GLASS_TRANSLATE_OCR_TIMEOUT_MS overrides the 60 s cap (test
+// harness / very slow machines); it never changes the result.
+int ocrTimeoutMs() {
+    bool ok = false;
+    const int v = qEnvironmentVariableIntValue(
+        "GLASS_TRANSLATE_OCR_TIMEOUT_MS", &ok);
+    return ok && v > 0 ? v : 60000;
+}
 QString findOcrTool() {
     for (const QString& tool : GlassOcr::toolCandidates()) {
         const QString exe = QStandardPaths::findExecutable(tool);
@@ -4815,6 +4828,7 @@ bool TranslateBackend::ocrBusy() const {
     return m_ocr && m_ocr->state() != QProcess::NotRunning;
 }
 void TranslateBackend::cancelOcr() {
+    if (m_ocrTimeout) m_ocrTimeout->stop();
     if (!m_ocr) return;
     QProcess* proc = m_ocr;
     m_ocr = nullptr; // its finished handler now sees itself stale
@@ -4869,6 +4883,7 @@ bool TranslateBackend::recognizeImage(const QString& pathOrUrl,
                     proc->readAllStandardError());
                 proc->deleteLater();
                 if (!current) return; // replaced or cancelled
+                if (m_ocrTimeout) m_ocrTimeout->stop();
                 m_ocr = nullptr;
                 if (status != QProcess::NormalExit || exitCode != 0) {
                     const QString missing =
@@ -4898,6 +4913,9 @@ bool TranslateBackend::recognizeImage(const QString& pathOrUrl,
             [this, proc](QProcess::ProcessError error) {
                 if (error != QProcess::FailedToStart || m_ocr != proc)
                     return;
+                // No finished() on FailedToStart: stop the
+                // watchdog here or it fires into a later read.
+                if (m_ocrTimeout) m_ocrTimeout->stop();
                 m_ocr = nullptr;
                 proc->deleteLater();
                 m_error = tr("tesseract could not be started, so "
@@ -4905,6 +4923,24 @@ bool TranslateBackend::recognizeImage(const QString& pathOrUrl,
                 emit changed();
                 emit ocrChanged();
             });
+    if (!m_ocrTimeout) {
+        m_ocrTimeout = new QTimer(this);
+        m_ocrTimeout->setSingleShot(true);
+        connect(m_ocrTimeout, &QTimer::timeout, this, [this] {
+            if (!m_ocr
+                || m_ocr->state() == QProcess::NotRunning)
+                return;
+            QProcess* hung = m_ocr;
+            m_ocr = nullptr; // finished handler sees itself stale
+            hung->kill(); // read-only tool; nothing was written
+            m_error = tr("Reading that image timed out, so no "
+                         "text was read from it. Try again, or "
+                         "use a smaller image.");
+            emit changed();
+            emit ocrChanged();
+        });
+    }
+    m_ocrTimeout->start(ocrTimeoutMs());
     proc->start(cmd.program, cmd.arguments);
     emit ocrChanged();
     return true;
