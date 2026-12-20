@@ -2317,17 +2317,24 @@ void SystemController::reloadIdleAutolock(){
 }
 void SystemController::openIdleEvdev(){
 #ifdef __linux__
-    if(!m_idleFds.isEmpty()) return;
+    // Rescan (called on every 10 s idle check), adding only
+    // devices not already open: partial loss is the dangerous
+    // case -- keyboard unplugged/replugged while the mouse fd
+    // stays open used to leave typing invisible to the idle
+    // clock, so autolock could fire mid-typing. A device that
+    // is unreadable (no seat ACL) is retried next scan and the
+    // logind IdleHint fallback covers the all-unreadable case.
     for(const QString& e:QDir(QStringLiteral("/dev/input"))
             .entryList({QStringLiteral("event*")},
                        QDir::AllEntries|QDir::System
                        |QDir::NoDotAndDotDot)){
-        const int fd=::open(
-            (QStringLiteral("/dev/input/")+e)
-                .toUtf8().constData(),
+        const QString path=QStringLiteral("/dev/input/")+e;
+        if(m_idlePaths.contains(path)) continue;
+        const int fd=::open(path.toUtf8().constData(),
             O_RDONLY|O_NONBLOCK|O_CLOEXEC);
         if(fd<0) continue;
         m_idleFds.push_back(fd);
+        m_idlePaths.push_back(path);
         auto* notifier=new QSocketNotifier(
             fd,QSocketNotifier::Read,this);
         m_idleNotifiers.push_back(notifier);
@@ -2346,6 +2353,7 @@ void SystemController::closeIdleEvdev(){
     m_idleNotifiers.clear();
     for(int fd:m_idleFds) ::close(fd);
     m_idleFds.clear();
+    m_idlePaths.clear();
 #endif
 }
 void SystemController::drainIdleEvdev(){
@@ -2373,6 +2381,7 @@ void SystemController::drainIdleEvdev(){
             }
             ::close(m_idleFds[i]);
             m_idleFds.removeAt(i);
+            if(i<m_idlePaths.size()) m_idlePaths.removeAt(i);
         }
     }
     if(activity){
@@ -2387,7 +2396,7 @@ void SystemController::checkIdleAutolock(){
     // screen must not auto-lock while the phone is near).
     if(m_phoneNearby) return;
     qint64 idleMs=-1;
-    if(m_idleFds.isEmpty()) openIdleEvdev(); // hotplug retry
+    openIdleEvdev(); // hotplug rescan: adds new devices only
     if(!m_idleFds.isEmpty()){
         idleMs=monoNowMs()-m_lastActivityMs;
     }else{
@@ -3148,6 +3157,12 @@ void SystemController::drainModifierKeys(){
             m_keyFds.removeAt(i);
         }
     }
+    // Last keyboard gone (unplug): discovery timer was stopped
+    // while fds were open, so without this fn/Control stayed
+    // dead for the rest of the session after a replug.
+    if(m_keyFds.isEmpty() && m_keyWatchActive
+       && !m_keyTimer.isActive())
+        m_keyTimer.start(10000);
 #endif
 }
 void SystemController::pollModifierKeys(){

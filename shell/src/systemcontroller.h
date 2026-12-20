@@ -458,6 +458,7 @@ private:
     QTimer m_idleTimer;
     QFileSystemWatcher m_idleWatcher;
     QVector<int> m_idleFds;
+    QVector<QString> m_idlePaths; // parallel to m_idleFds
     QVector<QSocketNotifier*> m_idleNotifiers;
     bool m_idleAutolockOn = false;
     int m_idleTimeoutMin = 0;

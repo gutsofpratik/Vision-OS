@@ -380,4 +380,38 @@ check "locked crash loop: lock marker preserved" \
 kill -TERM "$sup_pid"; wait "$sup_pid" || true
 rm -f "$work/run/glass-lock-state"
 
+# Case: breaker RETRY lifts the cover. After the pause the
+# marker must be gone while the retrying shell runs -- else a
+# healed shell stays black for its first 60 s and a locked
+# user cannot reach unlock. Fake shell crashes 8x, then ticks
+# heartbeat and stays alive; short breaker via env clamp.
+rm -f "$work/run/count" "$work/run/log" "$work/run/glass-crash-loop"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+[ "$n" -le 8 ] && exit 1
+trap 'exit 0' TERM
+while :; do
+    printf '%s %s\n' "$$" "$(date +%s)" \
+        > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.2
+done
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_BACKOFF_MAX=1 GLASS_SHELL_BREAKER_SECS=2 \
+    bash "$sup" 2>"$work/err-loop-retry" &
+sup_pid=$!
+i=0
+while [ $i -lt 60 ] && [ "$(cat "$work/run/count" 2>/dev/null || echo 0)" -lt 9 ]; do
+    sleep 0.5; i=$((i+1))
+done
+sleep 1
+check "breaker retry: shell relaunched after pause" \
+    test "$(cat "$work/run/count")" -eq 9
+check "breaker retry: cover marker lifted for retry" \
+    test ! -f "$work/run/glass-crash-loop"
+check "breaker retry: supervisor alive" kill -0 "$sup_pid"
+kill -TERM "$sup_pid"; wait "$sup_pid" || true
+
 exit "$fail"

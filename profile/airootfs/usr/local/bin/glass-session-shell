@@ -72,6 +72,7 @@ clamp_secs() { # value default min max
 HANG_SECS=$(clamp_secs "${GLASS_SHELL_HANG_SECS:-10}" 10 3 120)
 START_GRACE=$(clamp_secs "${GLASS_SHELL_START_GRACE:-90}" 90 5 600)
 BACKOFF_MAX=$(clamp_secs "${GLASS_SHELL_BACKOFF_MAX:-30}" 30 1 60)
+BREAKER_SECS=$(clamp_secs "${GLASS_SHELL_BREAKER_SECS:-300}" 300 2 900)
 runtime="${XDG_RUNTIME_DIR:-}"
 marker="$runtime/glass-lock-state"
 pidfile="$runtime/glass-shell.pid"
@@ -262,7 +263,9 @@ while [ "$stopping" -eq 0 ]; do
     # ending it under autologin just bounces back into the
     # same loop at the greeter.
     msg="Vision shell keeps crashing ($crashes times, last: $reason)."
-    msg="$msg Restarting is paused for 5 minutes so the screen stops flashing; it will retry on its own."
+    if [ "$BREAKER_SECS" -eq 300 ]; then pause="5 minutes"
+    else pause="$BREAKER_SECS seconds"; fi
+    msg="$msg Restarting is paused for $pause so the screen stops flashing; it will retry on its own."
     if locked; then
       msg="$msg Your session stays locked meanwhile."
     fi
@@ -272,7 +275,16 @@ while [ "$stopping" -eq 0 ]; do
         && mv -f "$crashloop.tmp" "$crashloop" 2>/dev/null || true
     fi
     log "CRASH LOOP: $msg"
-    nap 300
+    nap "$BREAKER_SECS"
+    # Retry with the cover LIFTED: the marker also covers a
+    # healthy retrying shell for its first 60 s (stable-clear
+    # only), so a healed transient stayed black and a locked
+    # user could not even reach the unlock screen. Clearing
+    # here exposes nothing while locked (the lock marker still
+    # covers until lock surfaces present), and one more crash
+    # re-trips the breaker at once (crashes stays >= 8).
+    [ -n "$runtime" ] && rm -f "$crashloop" 2>/dev/null || true
+    log "crash-loop pause over; retrying shell"
     continue
   fi
   if locked; then

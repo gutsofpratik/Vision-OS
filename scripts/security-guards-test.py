@@ -510,7 +510,8 @@ check("D8 crash-loop breaker + honest marker",
       '"$crashes" -ge 8' in supervisor
       and "glass-crash-loop" in supervisor
       and "keeps crashing" in supervisor
-      and "nap 300" in supervisor)
+      and 'nap "$BREAKER_SECS"' in supervisor
+      and "crash-loop pause over" in supervisor)
 check("D8 stable requires heartbeat tick",
       '"$ticked" -eq 1' in supervisor)
 check("D8 guard paints crash-loop message",
