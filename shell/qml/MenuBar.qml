@@ -1024,6 +1024,27 @@ Window {
                          win.titlePillShown = true }
         }
     }
+    // Open a title by id anchored under THAT title, wherever it
+    // sits in the row. QA/harness paths used to hardcode an x
+    // (64/74, the app-menu spot), so opening Go rendered its
+    // panel under Vision/Files at the left (batch10 P1) even
+    // though real clicks/hover/keyboard all anchor via
+    // 12 + title.x. Look the delegate up by its model id --
+    // never guess a pixel offset for a title.
+    function titleItemFor(id) {
+        for (var i = 0; i < titleRow.children.length; ++i) {
+            var c = titleRow.children[i]
+            if (c && c.modelData && c.modelData.id === id) return c
+        }
+        return null
+    }
+    function openTitleById(id) {
+        var item = win.titleItemFor(id)
+        if (!item) return false
+        if (win.openMenu !== id)
+            win.toggleTitle(id, item.x, true, item.width)
+        return true
+    }
     function toggleVisionMenu() {
         if (win.openMenu === "Vision") win.closeAll()
         else { win.menuX = win.width - 260
@@ -1151,7 +1172,7 @@ Window {
         if (i < 0) return
         i = (i + dir + win.titles.length) % win.titles.length
         win.openMenu = win.titles[i].id
-        var title = titleRow.children[i]
+        var title = win.titleItemFor(win.titles[i].id)
         if (title) { win.menuX = 12 + title.x
                      win.titlePillX = 12 + title.x
                      win.titlePillW = title.width

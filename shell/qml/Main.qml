@@ -208,7 +208,13 @@ Item {
         else if (surface === "lock") ShellState.locked = true
         var menu = ShellState.locked ? ""
             : ShellPrefs.getString("qa/menu", "")
-        if (menu !== "") { menuBar.openMenu = menu; menuBar.menuX = 74; menuBar.y = 40 }
+        // Anchor under the named title itself (openTitleById),
+        // never a hardcoded x: qa/menu=menu:Go used to render
+        // under Vision/Files. Titles refresh from FocusedApp,
+        // so retry once on the next frame if not built yet.
+        if (menu !== "") { menuBar.y = 40
+            if (!menuBar.openTitleById(menu))
+                Qt.callLater(function() { menuBar.openTitleById(menu) }) }
         var submenu = ShellPrefs.getString("qa/menu-submenu", "")
         if (submenu !== "" && !ShellState.locked) menuBar.openSubmenuFor(submenu)
         if (surface !== "" || menu !== "") {

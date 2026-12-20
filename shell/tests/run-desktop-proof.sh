@@ -479,7 +479,7 @@ for variant in dark light; do
             "--variant=$variant" "--out=$out" "--wallpaper=$wall" \
             "--open-menu=${GLASS_QA_OPEN_MENU:-}" \
             "--search-text=${GLASS_QA_SEARCH_TEXT:-}" \
-            "--open-menu-x=${GLASS_QA_OPEN_MENU_X:-64}"
+            "--open-menu-x=${GLASS_QA_OPEN_MENU_X:-}"
     if [ ! -s "$out" ]; then
         echo "run-desktop-proof: $variant produced no image" >&2
         exit 1

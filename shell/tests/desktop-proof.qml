@@ -109,12 +109,19 @@ Window {
             Theme.light = root.variant === "light"
             dock.backdropSurfaceX = (root.width - dock.width) / 2
             dock.backdropSurfaceY = root.height - 6 - dock.height
-            // Open the requested menu through the real title
-            // toggle (app menu sits after Vision, ~64px in;
-            // --open-menu-x for later titles, e.g. Go ~233), so
-            // the shot proves the focused app's own menu items.
-            if (root.openMenu !== "")
-                menuBar.toggleTitle(root.openMenu, root.openMenuX, true)
+            // Open the requested menu anchored under its own
+            // title (openTitleById looks the delegate up); a
+            // hardcoded x put Go's panel under Vision/Files
+            // (batch10 P1). --open-menu-x is accepted for
+            // compat and ignored.
+            if (root.openMenu !== "") {
+                var ok = menuBar.openTitleById(root.openMenu)
+                console.log("proof open-menu=" + root.openMenu
+                            + " anchored=" + ok
+                            + " menuX=" + menuBar.menuX
+                            + " open=" + menuBar.openMenu
+                            + " titles=" + JSON.stringify(menuBar.titles))
+            }
             grabDelay.start()
         }
     }
