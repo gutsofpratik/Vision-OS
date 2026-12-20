@@ -11,7 +11,11 @@
 //  - Dry-run is the default and touches nothing.
 //  - A real install requires: root, an explicitly selected whole disk,
 //    the typed confirmation token, and a fresh re-check that the disk
-//    is not the live/system disk, not read-only, and >= 16 GiB.
+//    is not the live/system disk (resolved through LUKS/LVM mapper
+//    layers to the physical disk), has no mounted partition or
+//    active swap outside the installer's own /mnt tree, is not
+//    read-only, and >= 16 GiB. Cancel/failure unmounts /mnt so a
+//    retry never wipefs a still-mounted disk.
 //  - Every command is an argv list (no shell anywhere), logged
 //    before it runs; file contents and the password travel on
 //    stdin only. Input validation lives in safety.h.
@@ -121,10 +125,18 @@ private:
     void appendLog(const QString& line);
     void runNextStep();
     void finish(bool ok, const QString& message);
+    // Prepend "umount -R /mnt" when a previous attempt left the
+    // target tree mounted; runs before any destructive step and
+    // aborts the run if the tree is busy.
+    void prependMntUnmount();
+    bool diskMntMounted(const QString& diskPath) const;
     QVariantList m_disks;
     QList<Step> m_steps;
     int m_stepIndex = 0;
     bool m_dryRun = true;
+    // This run mounted the target tree under /mnt (real install
+    // only): finish() must unmount it on cancel/failure.
+    bool m_targetMounted = false;
     bool m_running = false, m_finished = false, m_failed = false;
     double m_progress = 0;
     QString m_status, m_log;

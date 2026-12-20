@@ -14,9 +14,13 @@
 //  - diskOp partition paths must belong to the selected disk
 //    exactly, not merely share a string prefix (/dev/sda is a
 //    prefix of /dev/sdab1, a different disk's partition).
+#include <QMap>
 #include <QRegularExpression>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <cmath>
+#include <functional>
 
 namespace installer_safety {
 
@@ -105,6 +109,94 @@ inline bool partitionBelongs(const QString& disk, const QString& part) {
     for (const QChar c : rest)
         if (!c.isDigit()) return false;
     return rest.toInt() >= 1 && !rest.startsWith(QLatin1Char('0'));
+}
+
+// Resolve a mounted device to the physical whole disk(s) under
+// it, through device-mapper layers: a LUKS root is /dev/mapper/*
+// (canonical /dev/dm-N) whose slave is the LUKS partition; an LVM
+// root's slaves are every PV (possibly on several disks); LUKS on
+// LVM and md RAID nest the same way. The backend builds the graph
+// from /sys/class/block (slaves/ + partition parents); this walk
+// is pure so the test harness can exercise it. Names are bare
+// kernel names ("dm-0", "nvme0n1p2"), not /dev paths.
+//
+// resolved=false means the walk hit a device it cannot account
+// for (unknown name, mapper with no slaves, cycle): the caller
+// must fail closed and refuse every disk, because the live/system
+// disk might be any of them. Loop/ram/zram leaves (the archiso
+// squashfs is /dev/loop0) resolve to no disk: they are not
+// erasable hardware and the medium under them is protected via
+// its own mount.
+struct BackingDisks {
+    QSet<QString> disks; // bare whole-disk names, e.g. "nvme0n1"
+    bool resolved = false;
+};
+
+inline BackingDisks backingDisks(
+    const QString& name, const QMap<QString, QStringList>& slaves,
+    const QMap<QString, QString>& partitionParent) {
+    BackingDisks out;
+    out.resolved = true;
+    // DFS with grey/black marking: revisiting a finished node
+    // (diamond graph, e.g. two legs over one disk) is fine;
+    // revisiting a node on the current path is a cycle.
+    QSet<QString> onPath, done;
+    std::function<void(const QString&)> walk =
+        [&](const QString& cur) {
+            if (done.contains(cur)) return;
+            if (onPath.contains(cur)) {
+                out.resolved = false;
+                return;
+            }
+            static const QRegularExpression loopLike(
+                R"(^(loop|ram|zram)\d+$)");
+            if (loopLike.match(cur).hasMatch()) {
+                done.insert(cur);
+                return;
+            }
+            onPath.insert(cur);
+            const QStringList sl = slaves.value(cur);
+            if (!sl.isEmpty()) {
+                for (const QString& s : sl) walk(s);
+            } else if (partitionParent.contains(cur)) {
+                walk(partitionParent.value(cur));
+            } else if (!slaves.contains(cur)
+                       || cur.startsWith(QStringLiteral("dm-"))
+                       || QRegularExpression(R"(^md\d+$)")
+                              .match(cur)
+                              .hasMatch()) {
+                // Leaf the graph cannot account for: unknown
+                // name, or mapper/md with no slaves recorded.
+                out.resolved = false;
+            } else {
+                out.disks.insert(cur);
+            }
+            onPath.remove(cur);
+            done.insert(cur);
+        };
+    walk(name);
+    return out;
+}
+
+// A mountpoint that blocks erasing/partitioning its disk. Every
+// real mount blocks, including active swap ("[SWAP]" in lsblk):
+// wipefs/sgdisk on a disk with a live filesystem or swap area is
+// exactly the wrong-disk accident the refusal list exists to
+// stop. The one exception is the installer's own target tree
+// (/mnt, /mnt/*): a previous attempt may have left it mounted,
+// and the installer unmounts it before any destructive step (and
+// on cancel/failure), so it must not make the disk unselectable
+// forever. A disk with mounts both inside and outside /mnt
+// still blocks via the outside mount.
+inline bool mountBlocksInstall(const QString& mountpoint) {
+    if (mountpoint.isEmpty()) return false;
+    return mountpoint != QStringLiteral("/mnt")
+        && !mountpoint.startsWith(QStringLiteral("/mnt/"));
+}
+
+inline bool isMntMount(const QString& mountpoint) {
+    return mountpoint == QStringLiteral("/mnt")
+        || mountpoint.startsWith(QStringLiteral("/mnt/"));
 }
 
 // Partition size from QML is a double: reject NaN/inf/absurd

@@ -2,6 +2,7 @@
 #include "safety.h"
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,39 +13,104 @@
 #include <QLocale>
 #include <QTimeZone>
 #include <QSet>
+#include <functional>
 #include <unistd.h>
 
 namespace {
-// Parent whole-disk of a partition path: /dev/nvme0n1p2 -> /dev/nvme0n1,
-// /dev/sda1 -> /dev/sda, /dev/mmcblk0p1 -> /dev/mmcblk0.
-QString parentDisk(QString dev) {
-    static const QRegularExpression nvme(R"(^(/dev/(?:nvme\d+n\d+|mmcblk\d+))p\d+$)");
-    static const QRegularExpression sd(R"(^(/dev/[a-z]+)\d+$)");
-    auto m = nvme.match(dev);
-    if (m.hasMatch()) return m.captured(1);
-    m = sd.match(dev);
-    if (m.hasMatch()) return m.captured(1);
-    return dev;
-}
 QString partPath(const QString& disk, int n) {
     const bool p = disk.contains(QStringLiteral("nvme"))
                 || disk.contains(QStringLiteral("mmcblk"));
     return disk + (p ? QStringLiteral("p") : QString()) + QString::number(n);
 }
-// Disks backing /, /boot, or the archiso live medium must never be erased.
-QSet<QString> protectedDisks() {
-    QSet<QString> out;
+// Disks backing /, /boot, the ESP, active swap, or the archiso
+// live medium must never be erased. The mount source is often
+// /dev/mapper/* (LUKS/LVM root), which never equals an lsblk
+// whole-disk path, so resolve it through the /sys/class/block
+// slaves graph to the physical disk(s) underneath (safety.h
+// backingDisks). unresolved=true when a protected mount's device
+// cannot be accounted for: refuse every disk rather than guess
+// which one is live.
+struct ProtectedDisks {
+    QSet<QString> disks; // /dev paths
+    bool unresolved = false;
+};
+
+ProtectedDisks protectedDisks() {
+    ProtectedDisks out;
+    // Build the block graph: every device, its slaves (dm/md
+    // underlayers), and each partition's parent disk (the
+    // canonical sysfs path is .../block/<disk>/<partition>).
+    QMap<QString, QStringList> slaves;
+    QMap<QString, QString> partitionParent;
+    const QDir blockDir(QStringLiteral("/sys/class/block"));
+    const QStringList names = blockDir.entryList(
+        QDir::Dirs | QDir::NoDotAndDotDot);
+    const QSet<QString> known(names.begin(), names.end());
+    for (const QString& name : names) {
+        const QString base = blockDir.filePath(name);
+        slaves.insert(name, QDir(base + QStringLiteral("/slaves"))
+                                .entryList(QDir::Dirs
+                                           | QDir::NoDotAndDotDot));
+        const QString canon = QFileInfo(base).canonicalFilePath();
+        const QString parent = QFileInfo(canon).dir().dirName();
+        if (known.contains(parent) && parent != name
+            && QFileInfo(canon).fileName() == name)
+            partitionParent.insert(name, parent);
+    }
+    auto protect = [&](const QString& source) {
+        // /dev/mapper/vg-root, /dev/disk/by-uuid/*, /dev/root all
+        // canonicalise to the real device (/dev/dm-0, /dev/sda2).
+        const QString canon = QFileInfo(source).canonicalFilePath();
+        if (canon.isEmpty()) {
+            out.unresolved = true;
+            return;
+        }
+        const auto backing = installer_safety::backingDisks(
+            QFileInfo(canon).fileName(), slaves, partitionParent);
+        if (!backing.resolved) out.unresolved = true;
+        for (const QString& d : backing.disks)
+            out.disks.insert(QStringLiteral("/dev/") + d);
+    };
     QFile mounts(QStringLiteral("/proc/mounts"));
-    if (!mounts.open(QIODevice::ReadOnly)) return out;
+    if (!mounts.open(QIODevice::ReadOnly)) {
+        out.unresolved = true;
+        return out;
+    }
     for (const QByteArray& line : mounts.readAll().split('\n')) {
         const QList<QByteArray> f = line.split(' ');
         if (f.size() < 2 || !f[0].startsWith("/dev/")) continue;
         const QString mp = QString::fromUtf8(f[1]);
         if (mp == "/" || mp == "/boot" || mp == "/boot/efi"
-            || mp.startsWith("/run/archiso"))
-            out.insert(parentDisk(QString::fromUtf8(f[0])));
+            || mp == "/efi" || mp.startsWith("/run/archiso"))
+            protect(QString::fromUtf8(f[0]));
+    }
+    // Active swap areas: erasing the disk under live swap is the
+    // same accident. (Swap files are not /dev and sit on an
+    // already-protected filesystem.)
+    QFile swaps(QStringLiteral("/proc/swaps"));
+    if (swaps.open(QIODevice::ReadOnly)) {
+        const QList<QByteArray> lines = swaps.readAll().split('\n');
+        for (int i = 1; i < lines.size(); ++i) {
+            const QList<QByteArray> f = lines[i].split('\t');
+            if (!f.isEmpty() && f[0].startsWith("/dev/"))
+                protect(QString::fromUtf8(f[0].trimmed()));
+        }
     }
     return out;
+}
+
+// Is anything mounted at /mnt or under it (a previous attempt's
+// target tree, or something the operator mounted there)?
+bool mntTreeMounted() {
+    QFile mounts(QStringLiteral("/proc/mounts"));
+    if (!mounts.open(QIODevice::ReadOnly)) return false;
+    for (const QByteArray& line : mounts.readAll().split('\n')) {
+        const QList<QByteArray> f = line.split(' ');
+        if (f.size() >= 2
+            && installer_safety::isMntMount(QString::fromUtf8(f[1])))
+            return true;
+    }
+    return false;
 }
 QString humanSize(qint64 bytes) {
     if (bytes >= (qint64(1) << 40))
@@ -175,7 +241,7 @@ QString InstallerBackend::accountError(const QString& fullName,
 
 void InstallerBackend::refreshDisks() {
     m_disks.clear();
-    const QSet<QString> prot = protectedDisks();
+    const ProtectedDisks prot = protectedDisks();
     QProcess p;
     p.start(QStringLiteral("lsblk"),
             {"-J", "-b", "-o",
@@ -188,9 +254,35 @@ void InstallerBackend::refreshDisks() {
         if (o.value("type").toString() != "disk") continue;
         const QString path = o.value("path").toString();
         const qint64 size = o.value("size").toVariant().toLongLong();
+        // Mounted anywhere in the device tree blocks the disk:
+        // the partition itself, or a LUKS/LVM child under it
+        // (lsblk nests crypt/lvm children below the partition,
+        // and the mountpoint lives on the child). Only the
+        // installer's own /mnt target tree is exempt — it is
+        // unmounted before any destructive step. Active swap
+        // ("[SWAP]") blocks like a mount.
+        bool mountedInUse = false, mountedAtMnt = false;
+        std::function<void(const QJsonObject&)> scanMounts =
+            [&](const QJsonObject& node) {
+                for (const QJsonValue& mv
+                     : node.value("mountpoints").toArray()) {
+                    const QString mp = mv.toString();
+                    if (installer_safety::mountBlocksInstall(mp))
+                        mountedInUse = true;
+                    if (installer_safety::isMntMount(mp))
+                        mountedAtMnt = true;
+                }
+                for (const QJsonValue& cv
+                     : node.value("children").toArray())
+                    scanMounts(cv.toObject());
+            };
+        scanMounts(o);
         QString refusal;
-        if (prot.contains(path)) refusal = tr("Live / system disk");
+        if (prot.unresolved || prot.disks.contains(path))
+            refusal = tr("Live / system disk");
         else if (o.value("ro").toBool()) refusal = tr("Read-only");
+        else if (mountedInUse)
+            refusal = tr("In use — unmount it first");
         else if (size < (qint64(16) << 30)) refusal = tr("Too small (needs 16 GB)");
         QVariantMap d;
         d["path"] = path;
@@ -201,6 +293,9 @@ void InstallerBackend::refreshDisks() {
         d["removable"] = o.value("rm").toBool();
         d["refusal"] = refusal;
         d["selectable"] = refusal.isEmpty();
+        // Internal (not shown): this disk backs the /mnt tree, so
+        // a disk operation must unmount it before touching it.
+        d["mntMounted"] = mountedAtMnt;
         d["sizeBytes"] = double(size);
         QVariantList parts;
         for (const QJsonValue& cv : o.value("children").toArray()) {
@@ -227,7 +322,8 @@ void InstallerBackend::refreshDisks() {
                 : fs == "swap" ? tr("Swap")
                 : tr("Other format");
             pm["mountpoints"] = c.value("mountpoints").toVariant();
-            pm["protected"] = prot.contains(path);
+            pm["protected"] = prot.unresolved
+                              || prot.disks.contains(path);
             parts.append(pm);
         }
         d["partitions"] = parts;
@@ -245,6 +341,23 @@ QString InstallerBackend::diskRefusal(const QString& diskPath) const {
             return d["refusal"].toString();
     }
     return tr("Disk not found — refresh and try again.");
+}
+
+bool InstallerBackend::diskMntMounted(const QString& diskPath) const {
+    for (const QVariant& v : m_disks) {
+        const QVariantMap d = v.toMap();
+        if (d["path"].toString() == diskPath)
+            return d["mntMounted"].toBool();
+    }
+    return false;
+}
+
+void InstallerBackend::prependMntUnmount() {
+    if (!mntTreeMounted()) return;
+    Step st;
+    st.label = tr("Unmounting previous attempt");
+    st.argv = {"umount", "-R", "/mnt"};
+    m_steps.prepend(st);
 }
 
 QStringList InstallerBackend::planFor(const QString& diskPath,
@@ -546,7 +659,8 @@ bool InstallerBackend::startInstall(const QString& diskPath,
         if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
     }
     m_steps = buildSteps(diskPath, fullName, username, password, timezone, language);
-    m_stepIndex = 0; m_dryRun = dryRun;
+    prependMntUnmount(); // stale /mnt tree goes before wipefs
+    m_stepIndex = 0; m_dryRun = dryRun; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
@@ -563,6 +677,7 @@ void InstallerBackend::appendLog(const QString& line) {
 }
 
 void InstallerBackend::runNextStep() {
+    if (!m_running) return; // cancelled; a dry-run timer may lag
     if (m_stepIndex >= m_steps.size()) {
         finish(true, m_dryRun ? tr("Preview complete — nothing was written.")
                               : tr("Vision is installed."));
@@ -587,6 +702,12 @@ void InstallerBackend::runNextStep() {
                            [this] { ++m_stepIndex; runNextStep(); });
         return;
     }
+    // From the first real mount into /mnt, cancel/failure owes an
+    // unmount (finish()): a retry must never wipefs a disk whose
+    // filesystems are still mounted under /mnt.
+    if (step.argv.first() == QStringLiteral("mount")
+        && installer_safety::isMntMount(step.argv.last()))
+        m_targetMounted = true;
     m_proc = new QProcess(this);
     m_proc->setProcessChannelMode(QProcess::MergedChannels);
     connect(m_proc, &QProcess::readyRead, this, [this] {
@@ -622,6 +743,33 @@ void InstallerBackend::finish(bool ok, const QString& message) {
     m_progress = ok ? 1.0 : m_progress;
     m_status = message;
     appendLog(message);
+    // Cancel/failure (and any success that somehow skipped the
+    // final umount step) must not leave the target tree mounted:
+    // a retry would wipefs a disk with live filesystems under
+    // /mnt. Synchronous and argv-only, before stateChanged, so
+    // no retry can start while the unmount is still pending.
+    // Never lazy (-l): detaching the namespace while the fs is
+    // still busy underneath would hide exactly that hazard. If
+    // it is busy, say so — the mounted-disk refusal plus the
+    // pre-step unmount keep a retry from touching it.
+    if (m_targetMounted) {
+        m_targetMounted = false;
+        if (mntTreeMounted()) {
+            appendLog(tr("Unmounting the target disk…"));
+            QProcess um;
+            um.start(QStringLiteral("umount"),
+                     {QStringLiteral("-R"), QStringLiteral("/mnt")});
+            if (!um.waitForFinished(30000)) {
+                um.kill();
+                um.waitForFinished(5000);
+            }
+            if (mntTreeMounted())
+                appendLog(tr("Could not unmount /mnt — unmount it "
+                             "before trying again."));
+            else
+                appendLog(tr("Target disk unmounted."));
+        }
+    }
     emit stateChanged();
 }
 bool InstallerBackend::startInstall2(
@@ -646,7 +794,8 @@ bool InstallerBackend::startInstall2(
     }
     m_steps = buildSteps(diskPath, fullName, username, password, timezone,
                          language, hint, avatarColor, keyboard);
-    m_stepIndex = 0; m_dryRun = dryRun;
+    prependMntUnmount(); // stale /mnt tree goes before wipefs
+    m_stepIndex = 0; m_dryRun = dryRun; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
@@ -777,7 +926,11 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
         finish(false, tr("That disk change is not available."));
         return false;
     }
-    m_steps = s; m_stepIndex = 0; m_dryRun = dryRun;
+    m_steps = s;
+    // Only this disk's own /mnt tree: a partition op elsewhere
+    // must not unmount an unrelated /mnt.
+    if (diskMntMounted(diskPath)) prependMntUnmount();
+    m_stepIndex = 0; m_dryRun = dryRun; m_targetMounted = false;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
@@ -788,7 +941,16 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
     return true;
 }
 void InstallerBackend::cancel() {
-    if (m_proc) m_proc->kill();
+    if (m_proc) {
+        // Disconnect first: the killed step's finished() must not
+        // race finish() below, and the process must actually be
+        // dead before finish() unmounts /mnt under it.
+        disconnect(m_proc, nullptr, this, nullptr);
+        m_proc->kill();
+        m_proc->waitForFinished(5000);
+        m_proc->deleteLater();
+        m_proc = nullptr;
+    }
     if (m_running) finish(false, tr("Cancelled. The disk may be partially written."));
 }
 void InstallerBackend::restartNow() {

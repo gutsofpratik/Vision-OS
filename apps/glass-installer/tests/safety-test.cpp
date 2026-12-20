@@ -1,6 +1,7 @@
 // Installer safety.h harness: password policy / chpasswd newline
-// injection, GECOS cleaning, strict partition belonging, sgdisk
-// size formatting, and target pacman.conf composition.
+// injection, GECOS cleaning, strict partition belonging,
+// LUKS/LVM backing-disk resolution, mounted-disk refusal,
+// sgdisk size formatting, and target pacman.conf composition.
 #include "safety.h"
 #include <QCoreApplication>
 #include <cstdio>
@@ -74,6 +75,81 @@ int main(int argc, char** argv) {
     CHECK(partitionBelongs("/dev/mmcblk0", "/dev/mmcblk0p1"));
     CHECK(!partitionBelongs("/dev/sda", "/dev/sda1;reboot"));
     CHECK(!partitionBelongs("/dev/sda", ""));
+
+    // Backing-disk resolution through mapper layers. Graph shape
+    // mirrors /sys/class/block: every device present in slaves
+    // (empty = leaf), partitions map to their parent disk.
+    {
+        // LUKS root: dm-0 -> nvme0n1p2 -> nvme0n1
+        const QMap<QString, QStringList> slaves{
+            {"dm-0", {"nvme0n1p2"}}, {"nvme0n1p2", {}},
+            {"nvme0n1p1", {}}, {"nvme0n1", {}}, {"sda", {}}};
+        const QMap<QString, QString> parent{
+            {"nvme0n1p1", "nvme0n1"}, {"nvme0n1p2", "nvme0n1"}};
+        const auto luks = backingDisks("dm-0", slaves, parent);
+        CHECK(luks.resolved);
+        CHECK(luks.disks == QSet<QString>{"nvme0n1"});
+        // Plain partition and whole disk resolve to themselves.
+        CHECK(backingDisks("nvme0n1p1", slaves, parent).disks
+              == QSet<QString>{"nvme0n1"});
+        CHECK(backingDisks("sda", slaves, parent).disks
+              == QSet<QString>{"sda"});
+        // archiso squashfs loop: resolved, no disk (medium is
+        // protected via its own bootmnt mount).
+        const auto loop = backingDisks("loop0", slaves, parent);
+        CHECK(loop.resolved && loop.disks.isEmpty());
+        // Unknown device: fail closed.
+        CHECK(!backingDisks("dm-9", slaves, parent).resolved);
+    }
+    {
+        // LVM root spanning two PVs on two disks, LUKS on top:
+        // dm-1 (crypt) -> dm-0 (LV) -> sda2 + sdb1 -> sda, sdb.
+        // Both physical disks must be protected, not just one.
+        const QMap<QString, QStringList> slaves{
+            {"dm-1", {"dm-0"}}, {"dm-0", {"sda2", "sdb1"}},
+            {"sda2", {}}, {"sdb1", {}}, {"sda", {}}, {"sdb", {}},
+            {"sdc", {}}};
+        const QMap<QString, QString> parent{{"sda2", "sda"},
+                                            {"sdb1", "sdb"}};
+        const auto lvm = backingDisks("dm-1", slaves, parent);
+        CHECK(lvm.resolved);
+        CHECK(lvm.disks == (QSet<QString>{"sda", "sdb"}));
+        // Mapper with no slaves recorded: fail closed.
+        const QMap<QString, QStringList> broken{{"dm-0", {}}};
+        CHECK(!backingDisks("dm-0", broken, {}).resolved);
+        // md RAID with no slaves: fail closed.
+        const QMap<QString, QStringList> md{{"md0", {}}};
+        CHECK(!backingDisks("md0", md, {}).resolved);
+        // Cycle in the graph: fail closed, no hang.
+        const QMap<QString, QStringList> cyc{{"dm-0", {"dm-1"}},
+                                             {"dm-1", {"dm-0"}}};
+        CHECK(!backingDisks("dm-0", cyc, {}).resolved);
+        // Diamond graph (two legs converging on one disk) is
+        // not a cycle: resolves to that disk.
+        const QMap<QString, QStringList> diamond{
+            {"dm-0", {"dm-1", "dm-2"}}, {"dm-1", {"sda1"}},
+            {"dm-2", {"sda1"}}, {"sda1", {}}, {"sda", {}}};
+        const auto dia = backingDisks("dm-0", diamond,
+                                      {{"sda1", "sda"}});
+        CHECK(dia.resolved);
+        CHECK(dia.disks == QSet<QString>{"sda"});
+        // Partition whose parent disk is missing: fail closed.
+        CHECK(!backingDisks("sda2", slaves, {{"sda2", "sdzz"}})
+                   .resolved);
+    }
+
+    // Mounted-disk refusal: everything blocks except the
+    // installer's own /mnt target tree (unmounted pre-step).
+    CHECK(mountBlocksInstall("/"));
+    CHECK(mountBlocksInstall("/boot/efi"));
+    CHECK(mountBlocksInstall("/run/media/glass/USB"));
+    CHECK(mountBlocksInstall("[SWAP]"));
+    CHECK(!mountBlocksInstall("/mnt"));
+    CHECK(!mountBlocksInstall("/mnt/home"));
+    CHECK(!mountBlocksInstall(""));
+    CHECK(mountBlocksInstall("/mnt2")); // not the target tree
+    CHECK(isMntMount("/mnt") && isMntMount("/mnt/boot"));
+    CHECK(!isMntMount("/mnt2") && !isMntMount("/"));
 
     // sgdisk size formatting
     CHECK(sizeGiBArg(1) == "1");
