@@ -31,8 +31,25 @@ systemctl --user start --no-block glass-session.target 2>/dev/null || true
 #      stale/black surfaces, so a supervisor that only wait()s
 #      for exit never restarts it. The shell now writes a 1 s
 #      heartbeat (shell/src/main.cpp); a heartbeat stale past
-#      GLASS_SHELL_HANG_SECS (default 10 s, after a startup
-#      grace) is a hang: TERM, 3 s, KILL, restart.
+#      GLASS_SHELL_HANG_SECS (default 10 s) is a hang: TERM,
+#      3 s, KILL, restart.
+#   3. SLOW START IS NOT A HANG (Dec 20 20:21, after update:
+#      "repeatedly crashes black screen"): the heartbeat timer
+#      cannot tick until engine.load() returns and app.exec()
+#      runs -- all 11 surfaces, AppsModel icon index and first
+#      backdrop paints block the GUI thread first. The old
+#      20 s grace killed a shell still loading in a slow VM,
+#      restarted it, and killed it at 20 s again, forever:
+#      the watchdog itself was the crash loop and the desktop
+#      never appeared. A shell that has not ticked yet now
+#      gets GLASS_SHELL_START_GRACE (default 90 s) to reach
+#      its event loop; only a shell that DID tick and then
+#      went stale is hang-killed promptly. The shell marks
+#      "starting" with heartbeat epoch 0 until the timer's
+#      first tick, so the initial write is never mistaken
+#      for a tick. A single empty/torn heartbeat read also
+#      used to kill instantly (pid mismatch); staleness must
+#      now persist across 3 polls.
 #   2. GIVE-UP: 5 rapid unlocked crashes used to end the
 #      supervisor, KWin exited with its session client, and
 #      the user got a black screen / greeter bounce instead of
@@ -42,9 +59,19 @@ systemctl --user start --no-block glass-session.target 2>/dev/null || true
 #      count. Only a clean exit (logout) ends the session.
 SHELL_BIN="${GLASS_SHELL_BIN:-glass-shell}"
 GUARD_BIN="${GLASS_LOCKGUARD_BIN:-glass-lockguard}"
-HANG_SECS="${GLASS_SHELL_HANG_SECS:-10}"
-START_GRACE="${GLASS_SHELL_START_GRACE:-20}"
-BACKOFF_MAX="${GLASS_SHELL_BACKOFF_MAX:-30}"
+# Validate/clamp the watchdog thresholds (same class as the
+# security-batch27 restart-delay fix): a non-numeric value made
+# every -ge/-gt test error out -- hang detection silently off,
+# or an unbounded backoff sleep = permanent black screen.
+clamp_secs() { # value default min max
+  case "$1" in ''|*[!0-9]*) echo "$2"; return ;; esac
+  if [ "$1" -lt "$3" ]; then echo "$3"
+  elif [ "$1" -gt "$4" ]; then echo "$4"
+  else echo "$1"; fi
+}
+HANG_SECS=$(clamp_secs "${GLASS_SHELL_HANG_SECS:-10}" 10 3 120)
+START_GRACE=$(clamp_secs "${GLASS_SHELL_START_GRACE:-90}" 90 5 600)
+BACKOFF_MAX=$(clamp_secs "${GLASS_SHELL_BACKOFF_MAX:-30}" 30 1 60)
 runtime="${XDG_RUNTIME_DIR:-}"
 marker="$runtime/glass-lock-state"
 pidfile="$runtime/glass-shell.pid"
@@ -107,6 +134,8 @@ while [ "$stopping" -eq 0 ]; do
   start_shell
   hang=0
   stable=0
+  ticked=0
+  stale_polls=0
   # Poll, never bare wait: exit, guard death and heartbeat
   # staleness are all restart triggers.
   while alive "$shell_pid"; do
@@ -125,23 +154,44 @@ while [ "$stopping" -eq 0 ]; do
     if [ "$stable" -eq 0 ] && [ "$age" -ge 60 ]; then
       stable=1; crashes=0; guard_crashes=0
     fi
-    if [ "$age" -ge "$START_GRACE" ] && [ -n "$runtime" ]; then
+    if [ -n "$runtime" ]; then
       hb_pid=""; hb_epoch=0
       if [ -f "$heartbeat" ]; then
         read -r hb_pid hb_epoch < "$heartbeat" 2>/dev/null || true
         case "$hb_epoch" in ''|*[!0-9]*) hb_epoch=0 ;; esac
       fi
-      stale=0
-      if [ "$hb_pid" != "$shell_pid" ]; then
-        # No heartbeat from THIS shell past the startup grace:
-        # it wedged before its event loop ever ticked.
-        stale=1
-      elif [ $((now - hb_epoch)) -gt "$HANG_SECS" ]; then
-        stale=1
+      # Fresh = this shell's timer ticked within HANG_SECS.
+      # Epoch 0 is the shell's "still starting" marker (main.cpp
+      # writes it before/during engine.load; the 1 s timer in
+      # the event loop writes real epochs). The epoch>=started+2
+      # tick test also covers a pre-marker shell binary, whose
+      # initial write carried a real epoch ~started: that write
+      # alone must not count as ticked, or a slow load would be
+      # hang-killed at HANG_SECS+1 exactly like the 20 s bug.
+      fresh=0
+      if [ "$hb_pid" = "$shell_pid" ] && [ "$hb_epoch" -gt 0 ] \
+          && [ $((now - hb_epoch)) -le "$HANG_SECS" ]; then
+        fresh=1
+        [ "$hb_epoch" -ge $((started + 2)) ] && ticked=1
       fi
-      if [ "$stale" -eq 1 ]; then
+      if [ "$fresh" -eq 1 ]; then
+        stale_polls=0
+      elif [ "$ticked" -eq 1 ] || [ "$age" -ge "$START_GRACE" ]; then
+        # Stale candidate: ticked-then-wedged, or never ticked
+        # within the startup deadline. Require 3 consecutive
+        # stale polls (~0.75 s) so one torn/empty read of the
+        # heartbeat file can never kill a healthy shell.
+        stale_polls=$((stale_polls + 1))
+      else
+        stale_polls=0
+      fi
+      if [ "$stale_polls" -ge 3 ]; then
         hang=1
-        log "shell pid=$shell_pid HUNG (heartbeat stale, age=${age}s); terminating"
+        if [ "$ticked" -eq 1 ]; then
+          log "shell pid=$shell_pid HUNG (heartbeat stale, age=${age}s); terminating"
+        else
+          log "shell pid=$shell_pid HUNG (STARTUP TIMEOUT: no heartbeat tick in ${age}s, grace=${START_GRACE}s); terminating"
+        fi
         kill -TERM "$shell_pid" 2>/dev/null || true
         for _ in 1 2 3 4 5 6; do
           alive "$shell_pid" || break
@@ -178,7 +228,11 @@ while [ "$stopping" -eq 0 ]; do
   # A shell that ran stably for a minute is a new incident.
   if [ $(( EPOCHSECONDS - started )) -ge 60 ]; then crashes=0; fi
   crashes=$((crashes+1))
-  backoff=$((1 << (crashes - 1)))
+  # Cap the shift itself: 1 << 62+ overflows bash arithmetic to
+  # zero/negative, which slipped past the -gt cap and turned a
+  # long crash loop into a no-sleep restart storm.
+  shift_n=$((crashes - 1)); [ "$shift_n" -gt 5 ] && shift_n=5
+  backoff=$((1 << shift_n))
   [ "$backoff" -gt "$BACKOFF_MAX" ] && backoff="$BACKOFF_MAX"
   log "shell exited $reason (crash $crashes); restarting in ${backoff}s"
   nap "$backoff"

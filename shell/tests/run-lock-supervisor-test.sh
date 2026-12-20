@@ -209,4 +209,90 @@ wait "$sup_pid" || true
 check "kill -9 case: TERM cleanup removes pidfile" \
     test ! -f "$work/run/glass-shell.pid"
 
+# Case 7: SLOW START is not a hang (Dec 20 20:21 after update:
+# repeatedly crashes black screen). The real shell writes the
+# epoch-0 "starting" marker, then engine.load() blocks the GUI
+# thread -- no timer tick -- well past HANG_SECS, then the event
+# loop ticks. Old supervisor (20 s grace, initial real epoch)
+# killed it at grace expiry every restart, forever. Scaled:
+# grace 6 / hang 2, load blocks 4 s (> hang, < grace).
+rm -f "$work/run/glass-lock-state" "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+printf '%s 0\n' "$$" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+sleep 4
+echo "event-loop-reached $n" >> "$XDG_RUNTIME_DIR/log"
+i=0
+while [ "$i" -lt 6 ]; do
+    echo "$$ $(date +%s)" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.3; i=$((i+1))
+done
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=6 GLASS_SHELL_HANG_SECS=2 \
+    timeout 25 bash "$sup" 2> "$work/err7" || true
+check "slow start: reached event loop, never killed" \
+    grep -q "event-loop-reached 1" "$work/run/log"
+check "slow start: exactly one incarnation" \
+    test "$(cat "$work/run/count")" -eq 1
+check "slow start: no HUNG/STARTUP TIMEOUT logged" \
+    sh -c "! grep -qE 'HUNG|STARTUP TIMEOUT' '$work/err7'"
+
+# Case 8: STARTUP TIMEOUT still fires -- a shell that never
+# ticks within the grace is killed and restarted (not left
+# black forever). Scaled: grace 3, shell sleeps 30 marker-only;
+# second incarnation exits clean.
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+[ "$n" -ge 2 ] && exit 0
+printf '%s 0\n' "$$" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+trap 'exit 1' TERM
+while :; do sleep 0.2; done
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=3 GLASS_SHELL_HANG_SECS=2 \
+    timeout 25 bash "$sup" 2> "$work/err8" || true
+check "startup timeout: shell restarted" \
+    test "$(cat "$work/run/count")" -eq 2
+check "startup timeout: logged as such" \
+    grep -q "STARTUP TIMEOUT" "$work/err8"
+
+# Case 9: torn heartbeat read must not kill a ticked shell.
+# Shell ticks past started+2, empties the heartbeat file for
+# ~0.4 s (mid-write window), then resumes ticking and exits
+# clean. Old supervisor killed on the first empty read
+# (pid mismatch); staleness now needs 3 consecutive polls.
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+i=0
+while [ "$i" -lt 10 ]; do
+    echo "$$ $(date +%s)" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.3; i=$((i+1))
+done
+: > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+sleep 0.4
+i=0
+while [ "$i" -lt 4 ]; do
+    echo "$$ $(date +%s)" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.3; i=$((i+1))
+done
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=6 GLASS_SHELL_HANG_SECS=2 \
+    timeout 25 bash "$sup" 2> "$work/err9" || true
+check "torn read: exactly one incarnation" \
+    test "$(cat "$work/run/count")" -eq 1
+check "torn read: no HUNG logged" \
+    sh -c "! grep -q HUNG '$work/err9'"
+
 exit "$fail"
