@@ -31,7 +31,13 @@ static void check(bool ok, const QString& what) {
     if (!ok) ++failures;
 }
 static bool waitIdle(ArchiveBackend& arc) {
-    for (int i = 0; i < 3000 && arc.busy(); ++i) {
+    // busy drops between probe and extract job while the
+    // status still shows the in-progress line (ends "…");
+    // wait for a final status too, not just !busy.
+    for (int i = 0; i < 3000
+         && (arc.busy() || arc.status().endsWith(
+                                QStringLiteral("…")));
+         ++i) {
         QCoreApplication::processEvents();
         QThread::msleep(10);
     }
@@ -327,6 +333,121 @@ int main(int argc, char* argv[]) {
                   && QFileInfo(dest + "/theirs-link")
                          .isSymbolicLink(),
               "concurrent arrivals kept by cleanup");
+    }
+    // Divergent name + lying header: "evil\nname.txt" lists
+    // as "evil^Jname.txt" but unzip strips the control
+    // character and writes "evilname.txt" — outside the
+    // listed-only monitor/cleanup scope. Declared 10 B,
+    // actual 200,000 B: the probe must refuse it by name
+    // before anything is written, cap or no cap.
+    {
+        const QString zip = root + "/home/divergent.zip";
+        check(writeZip(zip, {{"evil\nname.txt",
+                              QByteArray(200000, '\0'),
+                              0, true, 10, false}}),
+              "divergent control-char fixture");
+        qputenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES",
+                "1048576");
+        ArchiveBackend arc;
+        arc.extract(zip, true);
+        const bool idle = waitIdle(arc);
+        qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES");
+        check(idle && arc.isError()
+                  && arc.status().contains("different name"),
+              "control-char lying-header entry refuses: "
+                  + arc.status());
+        check(!QFileInfo(root + "/home/divergent").exists()
+                  && !QFileInfo(root + "/home/evilname.txt")
+                          .exists(),
+              "divergent entry wrote nothing anywhere");
+    }
+    // Trailing-space name: the listing parser trims it, so
+    // the judged name is not the written name — refuse.
+    {
+        const QString zip = root + "/home/trailspace.zip";
+        check(writeZip(zip, {{"evil.txt ", "x"}}),
+              "trailing-space fixture");
+        ArchiveBackend arc;
+        arc.extract(zip, true);
+        const bool idle = waitIdle(arc);
+        check(idle && arc.isError()
+                  && arc.status().contains("different name"),
+              "trailing-space entry refuses: " + arc.status());
+        check(!QFileInfo(root + "/home/trailspace").exists(),
+              "trailing-space entry wrote nothing");
+    }
+    // Tar control-char name: GNU tar lists it escaped
+    // ("evil\nname.txt") but writes the raw control
+    // character — same divergence, same refusal.
+    {
+        const QString src = root + "/tar-div-src";
+        QDir().mkpath(src);
+        QFile evil(src + "/evil\nname.txt");
+        evil.open(QIODevice::WriteOnly);
+        evil.write("x");
+        evil.close();
+        const QString tarPath = root + "/home/tardiv.tar";
+        QProcess tar;
+        tar.setWorkingDirectory(src);
+        tar.start("tar", {"-cf", tarPath, "."});
+        check(tar.waitForFinished(30000) && tar.exitCode() == 0,
+              "tar divergent fixture");
+        ArchiveBackend arc;
+        arc.extract(tarPath, true);
+        const bool idle = waitIdle(arc);
+        check(idle && arc.isError()
+                  && arc.status().contains("different name"),
+              "tar control-char entry refuses: "
+                  + arc.status());
+        check(!QFileInfo(root + "/home/tardiv").exists(),
+              "tar divergent entry wrote nothing");
+    }
+    // Fresh-folder sweep backstop: a file landing in the
+    // fresh destination under no listed name trips the
+    // limits (here planted mid-extract; a divergent tool
+    // write is the real case) — but the sweep only trips,
+    // cleanup stays listed-only, so the planted file is
+    // kept while this job's partial files are removed.
+    {
+        const QString zip = root + "/home/sweep.zip";
+        check(writeZip(zip,
+                  {{"sub/a.txt", "hello"},
+                   {"sub/big.bin",
+                    QByteArray(60 * 1024 * 1024, '\0'), 0,
+                    true}}),
+              "sweep fixture");
+        qputenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES",
+                "104857600");
+        ArchiveBackend arc;
+        arc.extract(zip, true);
+        bool planted = false;
+        for (int i = 0; i < 30000 && arc.busy(); ++i) {
+            QCoreApplication::processEvents();
+            if (!planted
+                    && QFileInfo(root
+                                 + "/home/sweep/sub/a.txt")
+                            .exists()) {
+                QFile unlisted(root
+                               + "/home/sweep/unlisted.bin");
+                unlisted.open(QIODevice::WriteOnly);
+                unlisted.resize(qint64(50) * 1024 * 1024);
+                unlisted.close();
+                planted = true;
+            }
+            QThread::msleep(1);
+        }
+        const bool idle = waitIdle(arc);
+        qunsetenv("GLASS_ARCHIVE_EXTRACT_MAX_TOTAL_BYTES");
+        check(planted && idle && arc.isError()
+                  && arc.status().contains("zip-bomb"),
+              "unlisted file in fresh folder trips limits: "
+                  + arc.status());
+        check(QFileInfo(root + "/home/sweep/unlisted.bin")
+                      .exists()
+                  && !QFileInfo(root
+                                + "/home/sweep/sub/big.bin")
+                          .exists(),
+              "sweep trips only: unlisted kept, partial removed");
     }
     // Tar.gz ratio bomb: 70 MiB of zeros in a tiny archive.
     {

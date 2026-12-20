@@ -101,6 +101,57 @@ bool pathUnsafe(const QString& raw) {
     const QStringList parts = e.split(QRegularExpression(QStringLiteral("[/\\\\]")));
     return parts.contains(QStringLiteral(".."));
 }
+// A name is divergent when the listing spelling is not the
+// name the tool will write, so judging / monitoring /
+// cleaning up the listed spelling judges a different file:
+// unzip strips control characters on extract but lists them
+// in caret notation ("evil\nname.txt" lists as
+// "evil^Jname.txt", extracts as "evilname.txt") and shows
+// DEL raw; GNU tar lists control characters backslash-escaped
+// ("\n", "\001") but writes them raw; every listing parser
+// here trims trailing whitespace, and 7z sanitises trailing
+// space/dot components. A lying-header entry under such a
+// name would land outside the listed-only monitor/cleanup/
+// strip scope (the 5ed2607c scope) and fill the disk past
+// every cap, so divergent names refuse at the probe in
+// every format. The caret / escape spellings also refuse a
+// literal "^J" / "\n" name the listing cannot tell apart
+// from the transformed one — unverifiable, so refused.
+bool divergentEntryName(const QString& name,
+                        const QString& format) {
+    for (const QChar c : name)
+        if (c.unicode() < 0x20 || c.unicode() == 0x7f)
+            return true;
+    for (const QString& part : name.split(QLatin1Char('/'))) {
+        if (part.isEmpty() || part == QStringLiteral(".")
+                || part == QStringLiteral(".."))
+            continue;
+        if (part.startsWith(QLatin1Char(' '))
+                || part.endsWith(QLatin1Char(' '))
+                || part.endsWith(QLatin1Char('.')))
+            return true;
+    }
+    if (format == QStringLiteral("zip")) {
+        for (int i = 0; i + 1 < name.size(); ++i)
+            if (name.at(i) == QLatin1Char('^')
+                    && (name.at(i + 1) == QLatin1Char('?')
+                        || (name.at(i + 1).unicode() >= '@'
+                            && name.at(i + 1).unicode() <= '_')))
+                return true;
+    }
+    if (format == QStringLiteral("tar")) {
+        for (int i = 0; i + 1 < name.size(); ++i) {
+            if (name.at(i) != QLatin1Char('\\')) continue;
+            const QChar next = name.at(i + 1);
+            if (next == QLatin1Char('\\')) { ++i; continue; }
+            if (QStringLiteral("abfnrtv").contains(next)
+                    || (next >= QLatin1Char('0')
+                        && next <= QLatin1Char('7')))
+                return true;
+        }
+    }
+    return false;
+}
 // A link target is unsafe when it is absolute (POSIX, backslash or
 // drive letter), empty, or resolves — lexically, against the folder
 // the link itself sits in — above the destination root. A target
@@ -827,8 +878,26 @@ void ArchiveBackend::startExtract(const QString& full, QString dest,
     // the special-bits strip never touches the user's own files).
     m_jobExtractDest = dest;
     m_jobExtractNames.clear();
-    for (const QString& name : entryNames)
-        if (!skipNames.contains(name)) m_jobExtractNames << name;
+    for (const QString& name : entryNames) {
+        if (skipNames.contains(name)) continue;
+        // Skip mode: a non-folder that appeared at a listed
+        // path since the conflict check (the pause can last
+        // as long as the user takes) will not be overwritten
+        // by the tool, so it is not this job's — keep it out
+        // of the monitor / cleanup / strip scope instead of
+        // counting or deleting another app's file. A folder
+        // still merges and stays in scope.
+        if (skipExisting) {
+            struct stat st {};
+            const QString path = dest + QLatin1Char('/')
+                + normalisedEntryPath(name);
+            if (::lstat(QFile::encodeName(path).constData(),
+                        &st) == 0
+                && !S_ISDIR(st.st_mode))
+                continue;
+        }
+        m_jobExtractNames << name;
+    }
     // Implicit parent folders: ancestors of written entries the
     // listing never names. The tool creates them with its
     // default mode (0777 under a zero umask), carrying no
@@ -1060,22 +1129,57 @@ bool ArchiveBackend::extractTreeWithinLimits(QString* why) const {
     QSet<QString> countedInodes; // hard links share one payload
     // Judge only what this job writes: the listed entries it
     // did not skip, plus the implicit parent folders. The
-    // rest of the destination is never walked, so a file
-    // another app creates there mid-extract cannot trip the
-    // bomb limits (or be mistaken for an unlisted link).
-    QStringList scope(m_jobExtractNameSet.begin(),
-                      m_jobExtractNameSet.end());
-    for (const QString& parent : m_jobImplicitParents)
-        if (!m_jobExtractNameSet.contains(parent))
-            scope << parent;
+    // rest of a shared destination is never walked, so a
+    // file another app creates there mid-extract cannot
+    // trip the bomb limits (or be mistaken for an unlisted
+    // link). Backstop for a fresh destination folder this
+    // job created: walk the whole folder, so a file the
+    // tool wrote under a name the listing never showed
+    // (any divergence the probe did not know to refuse)
+    // still trips the limits. The sweep only trips — it
+    // never deletes; cleanup stays listed-only, so a
+    // concurrent file in the fresh folder is kept.
+    const bool freshSweep = m_jobIntoNewFolder;
+    QStringList scope;
+    if (freshSweep) {
+        QDirIterator it(dest,
+                        QDir::AllEntries | QDir::Hidden
+                            | QDir::System
+                            | QDir::NoDotAndDotDot,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext())
+            scope << it.next().mid(dest.size() + 1);
+    } else {
+        scope = QStringList(m_jobExtractNameSet.begin(),
+                            m_jobExtractNameSet.end());
+        for (const QString& parent : m_jobImplicitParents)
+            if (!m_jobExtractNameSet.contains(parent))
+                scope << parent;
+    }
     for (const QString& rel : scope) {
         const QString path = dest + QLatin1Char('/') + rel;
         struct stat st {};
         if (::lstat(QFile::encodeName(path).constData(), &st)
                 != 0)
             continue; // not landed yet; re-judged after
-        if (S_ISLNK(st.st_mode))
-            continue; // listed link, verified inside dest
+        if (freshSweep && !S_ISREG(st.st_mode)
+                && ++count > limits.maxEntries) {
+            if (why)
+                *why = QStringLiteral("too many entries");
+            return false;
+        }
+        if (S_ISLNK(st.st_mode)) {
+            // Listed link, verified inside dest. An unlisted
+            // link in the fresh folder is a divergence.
+            if (freshSweep
+                    && !m_jobExtractNameSet.contains(
+                        normalisedEntryPath(rel))) {
+                if (why)
+                    *why = QStringLiteral("unlisted entry");
+                return false;
+            }
+            continue;
+        }
         if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) {
             if (why)
                 *why = QStringLiteral("special entry");
@@ -1211,7 +1315,8 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
                       bool link, const QString& linkTarget, QChar type,
                       bool encrypted = false,
                       bool linkTargetKnown = true,
-                      bool hardLink = false) {
+                      bool hardLink = false,
+                      bool forceDivergent = false) {
         if (name.isEmpty()) return;
         const bool rootRelative = hardLink;
         const bool sevenZipLink = link && !hardLink
@@ -1219,7 +1324,22 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
         // Only regular files, folders and links may extract:
         // device/fifo/socket (c/b/p/s, tar's '?' for a type it
         // cannot name) refuse in every format that reports one.
-        bool bad = pathUnsafe(name)
+        // Divergent names (control characters the tool
+        // strips/escapes, trailing space/dot it trims)
+        // would be written under a different name than the
+        // one judged here and scoped by the monitor /
+        // cleanup / strip — refuse them like unsafe paths.
+        // A divergent link target is judged on the wrong
+        // spelling the same way.
+        // forceDivergent: the raw listing line ended in
+        // whitespace the regex/trim already ate, so the
+        // parsed name alone no longer shows the trailing
+        // space the tool will write.
+        const bool divergent = forceDivergent
+            || divergentEntryName(name, format)
+            || (link && linkTargetKnown
+                && divergentEntryName(linkTarget, format));
+        bool bad = pathUnsafe(name) || divergent
             || (type != QLatin1Char('-') && type != QLatin1Char('d')
                 && type != QLatin1Char('l')
                 && type != QLatin1Char('h'))
@@ -1244,6 +1364,7 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             {QStringLiteral("sevenZipLink"), sevenZipLink},
             {QStringLiteral("linkTarget"), linkTarget},
             {QStringLiteral("encrypted"), encrypted},
+            {QStringLiteral("divergent"), divergent},
             {QStringLiteral("unsafe"), bad}};
     };
     const QStringList lines = output.split(QLatin1Char('\n'));
@@ -1257,7 +1378,9 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             QString name = m.captured(2);
             addRow(name, m.captured(1).toLongLong(),
                    name.endsWith(QLatin1Char('/')), false, QString(),
-                   QLatin1Char('-'));
+                   QLatin1Char('-'), false, true, false,
+                   line.endsWith(QLatin1Char(' '))
+                       || line.endsWith(QLatin1Char('\t')));
         }
     } else if (format == QStringLiteral("tar")) {
         // "-rw-r--r-- owner/group  size  date time  name[ -> target]"
@@ -1277,7 +1400,9 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
                    type == QLatin1Char('d') || name.endsWith(QLatin1Char('/')),
                    type == QLatin1Char('l') || type == QLatin1Char('h'),
                    target, type, false, true,
-                   type == QLatin1Char('h'));
+                   type == QLatin1Char('h'),
+                   line.endsWith(QLatin1Char(' '))
+                       || line.endsWith(QLatin1Char('\t')));
         }
     } else {
         // 7z -slt: blocks of "Key = Value"; the first block (before the
@@ -1287,6 +1412,7 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
         qint64 size = 0;
         bool folder = false, encrypted = false;
         bool symSeen = false, hardSeen = false;
+        bool rawDivergent = false;
         auto flush = [&] {
             // Some 7z builds omit "Folder = +"; the Attributes field
             // still says it ("D drwxr-xr-x" vs "A -rw-r--r--").
@@ -1302,10 +1428,11 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
                 addRow(name, size, isFolder, link,
                        symSeen ? symTarget : hardTarget,
                        attrsTypeChar(attrs), encrypted, targetKnown,
-                       hardSeen && !symSeen);
+                       hardSeen && !symSeen, rawDivergent);
             name.clear(); attrs.clear(); symTarget.clear();
             hardTarget.clear(); size = 0; folder = false;
             encrypted = false; symSeen = false; hardSeen = false;
+            rawDivergent = false;
         };
         for (const QString& raw : lines) {
             QString line = raw.trimmed();
@@ -1317,15 +1444,23 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             int eq = line.indexOf(QStringLiteral(" = "));
             if (eq < 0) continue;
             QString key = line.left(eq), value = line.mid(eq + 3);
-            if (key == QStringLiteral("Path")) { flush(); name = value; }
+            const bool rawTrailingWs =
+                raw.endsWith(QLatin1Char(' '))
+                || raw.endsWith(QLatin1Char('\t'));
+            if (key == QStringLiteral("Path")) {
+                flush(); name = value;
+                rawDivergent = rawTrailingWs;
+            }
             else if (key == QStringLiteral("Size")) size = value.toLongLong();
             else if (key == QStringLiteral("Folder"))
                 folder = value == QStringLiteral("+");
             else if (key == QStringLiteral("Attributes")) attrs = value;
             else if (key == QStringLiteral("Symbolic Link")) {
                 symSeen = true; symTarget = value;
+                rawDivergent = rawDivergent || rawTrailingWs;
             } else if (key == QStringLiteral("Hard Link")) {
                 hardSeen = true; hardTarget = value;
+                rawDivergent = rawDivergent || rawTrailingWs;
             } else if (key == QStringLiteral("Encrypted"))
                 encrypted = value == QStringLiteral("+");
         }
@@ -1353,6 +1488,8 @@ QString ArchiveBackend::unsafeReason(const QVariantList& rows) const {
                     return QStringLiteral("symbolic link '%1' target '%2' is a path 7z refuses to extract")
                         .arg(name, target);
             }
+            if (row.value(QStringLiteral("divergent")).toBool())
+                return QStringLiteral("entry '%1' has a name with control characters or trailing spaces/dots, which extraction would write under a different name than the one checked").arg(name);
             return QStringLiteral("archive contains unsafe path '%1'").arg(name);
         }
         if (row.value(QStringLiteral("link")).toBool())
@@ -1920,8 +2057,13 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
             }
             const QString target = QString::fromUtf8(m_probeOut);
             row[QStringLiteral("linkTarget")] = target;
+            row[QStringLiteral("divergent")] =
+                divergentEntryName(name, QStringLiteral("7z"))
+                || divergentEntryName(target,
+                                      QStringLiteral("7z"));
             row[QStringLiteral("unsafe")] =
                 pathUnsafe(name)
+                || row.value(QStringLiteral("divergent")).toBool()
                 || (row.value(QStringLiteral("hardLink")).toBool()
                         ? linkTargetUnsafe(name, target, true)
                         : sevenZipLinkUnsafe(name, target));

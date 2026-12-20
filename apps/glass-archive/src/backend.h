@@ -11,7 +11,11 @@
 // Contents are parsed into table rows (name / kind / size) from each
 // tool's verbose listing. Create refuses to overwrite an existing
 // archive; extract first lists entries and refuses absolute, drive-
-// letter, backslash or ".." component paths, device/fifo/socket
+// letter, backslash or ".." component paths, divergent names
+// (control characters / trailing space-dot components the tool
+// would write under a different name than the listing shows, so
+// the listed-only monitor/cleanup scope would miss the file),
+// device/fifo/socket
 // entries in any format, link entries that point outside or that
 // entries write through (judged on normalised paths, so
 // "./a/evil" through a link "a" refuses), a zip whose link
