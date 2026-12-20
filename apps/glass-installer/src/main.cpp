@@ -20,6 +20,12 @@ int main(int argc, char* argv[]) {
     const int shotStep = qEnvironmentVariableIntValue("GLASS_SHOT_STEP", &shotOk);
     if (shotOk && shotStep >= 0 && shotStep <= 7)
         engine.rootContext()->setContextProperty(QStringLiteral("shotStep"), shotStep);
+    // Preview (write-nothing) mode is a dev/QA opt-in only; the
+    // production installer never exposes it and always requires
+    // the typed ERASE confirmation.
+    if (qEnvironmentVariableIsSet("GLASS_INSTALLER_PREVIEW"))
+        engine.rootContext()->setContextProperty(
+            QStringLiteral("previewMode"), true);
     const QString shotDisk = qEnvironmentVariable("GLASS_SHOT_DISK");
     if (!shotDisk.isEmpty())
         engine.rootContext()->setContextProperty(QStringLiteral("shotDisk"), shotDisk);

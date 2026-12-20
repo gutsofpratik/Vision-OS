@@ -546,13 +546,23 @@ bool FilesModel::enterArchive(const QString& archive,
     reload();
     return true;
 }
+// Human name for a path in user-facing messages: never a raw
+// Unix path ("/mnt/work/x" -> "x", home -> "Home", "/" -> "Computer").
+static QStringList crumbsForPath(const QString& absPath);
+static QString displayPathName(const QString& path) {
+    const QString clean = QDir::cleanPath(path);
+    if (clean == QStringLiteral("/")) return QStringLiteral("Computer");
+    if (clean == QDir::homePath()) return QStringLiteral("Home");
+    const QString base = QFileInfo(clean).fileName();
+    return base.isEmpty() ? QStringLiteral("that folder") : base;
+}
 bool FilesModel::applyLocation(const QString& location) {
     QString archive, inner;
     if (splitArchivePath(location, &archive, &inner))
         return enterArchive(archive, inner);
     QDir next(location);
     if (!next.exists()) {
-        emit error(tr("That folder does not exist: %1").arg(location));
+        emit error(tr("The folder \u201c%1\u201d could not be found.").arg(displayPathName(location)));
         return false;
     }
     leaveArchive();
@@ -601,15 +611,7 @@ QStringList FilesModel::archiveBaseCrumbs(
         const QString& archive) const {
     if (archive == m_archivePath && !m_archiveCrumbs.isEmpty())
         return m_archiveCrumbs;
-    QStringList out;
-    out << tr("Computer") << QStringLiteral("/");
-    QString acc;
-    for (const QString& seg : archive.split(QLatin1Char('/'),
-                                            Qt::SkipEmptyParts)) {
-        acc += QLatin1Char('/') + seg;
-        out << seg << acc;
-    }
-    return out;
+    return crumbsForPath(archive);
 }
 QString FilesModel::extractEntryToTemp(
         const QString& archive, const ArchiveBrowse::Entry& entry,
@@ -912,7 +914,7 @@ void FilesModel::navigate(const QString& path) {
     }
     QDir next(path);
     if (!next.exists()) {
-        emit error(tr("That folder does not exist: %1").arg(path));
+        emit error(tr("The folder \u201c%1\u201d could not be found.").arg(displayPathName(path)));
         return;
     }
     if (plain && next.absolutePath() != before) {
@@ -998,7 +1000,7 @@ void FilesModel::openPath(const QString& path) {
         return;
     }
     const QFileInfo fi(path);
-    if (!fi.exists()) { emit error(tr("That item no longer exists: %1").arg(path)); return; }
+    if (!fi.exists()) { emit error(tr("\u201c%1\u201d could not be found.").arg(displayPathName(path))); return; }
     if (fi.isDir()) navigate(fi.absoluteFilePath());
     else if (ArchiveBrowse::isArchiveName(fi.fileName()))
         navigate(fi.absoluteFilePath()); // browse inside it
@@ -1010,7 +1012,7 @@ void FilesModel::openPath(const QString& path) {
         if (!app.name.isEmpty() && !app.url.isEmpty() && app.exec.isEmpty()) {
             recordRecent(fi.absoluteFilePath());
             if (!QDesktopServices::openUrl(QUrl(app.url)))
-                emit error(tr("No default app could open %1.").arg(app.url));
+                emit error(tr("No default app could open \u201c%1\u201d.").arg(displayPathName(app.name.isEmpty()?app.url:app.name)));
             return;
         }
         if (!app.name.isEmpty() && !app.exec.isEmpty()) {
@@ -1176,7 +1178,7 @@ bool FilesModel::openWithPaths(const QStringList& paths,
         }
         const QFileInfo fi(p);
         if (!fi.exists()) {
-            emit error(tr("That item no longer exists: %1").arg(p));
+            emit error(tr("\u201c%1\u201d could not be found.").arg(displayPathName(p)));
             return false;
         }
         abs.append(fi.absoluteFilePath());
@@ -1184,7 +1186,7 @@ bool FilesModel::openWithPaths(const QStringList& paths,
     if (abs.isEmpty()) return false;
     const OpenWith::App app = OpenWith::findApp(appId);
     if (app.id.isEmpty()) {
-        emit error(tr("That application is no longer installed: %1").arg(appId));
+        emit error(tr("That application is no longer installed."));
         return false;
     }
     if (!launchApp(app, abs)) return false;
@@ -1538,7 +1540,7 @@ void FilesModel::navigateStandard(const QString& kind) {
         QStringLiteral("music"), QStringLiteral("movies")};
     if (!p.isEmpty() && kUserKinds.contains(kind)
         && !QDir(p).exists() && !QDir().mkpath(p)) {
-        emit error(tr("Could not create %1.").arg(p));
+        emit error(tr("Could not create the %1 folder.").arg(displayPathName(p)));
         return;
     }
     if (kind == QStringLiteral("trash") && !p.isEmpty()) {
@@ -1548,8 +1550,7 @@ void FilesModel::navigateStandard(const QString& kind) {
         QDir().mkpath(QFileInfo(p).absolutePath() + QStringLiteral("/info"));
     }
     if (p.isEmpty() || !QDir(p).exists()) {
-        emit error(tr("That location does not exist yet: %1")
-                       .arg(p.isEmpty() ? kind : p));
+        emit error(tr("That location does not exist yet."));
         return;
     }
     navigate(p);
@@ -1571,7 +1572,7 @@ bool FilesModel::createFolder(const QString& name) {
     const QString actual = uniqueName(trimmed.isEmpty()
         ? tr("untitled folder") : trimmed);
     if (!m_dir.mkdir(actual)) {
-        emit error(tr("Could not create that folder in %1.").arg(path()));
+        emit error(tr("Could not create that folder in \u201c%1\u201d.").arg(displayPathName(path())));
         return false;
     }
     pushUndo(tr("New Folder"), {QString()}, {m_dir.filePath(actual)});
@@ -1634,7 +1635,7 @@ bool FilesModel::trashIndex(int row) {
                   + QStringLiteral("/info"));
     QString trashed;
     if (!QFile::moveToTrash(p, &trashed)) {
-        emit error(tr("Could not move that item to Trash: %1").arg(p));
+        emit error(tr("Could not move \u201c%1\u201d to Trash.").arg(displayPathName(p)));
         return false;
     }
     removeFromTagIndex(p);
@@ -3015,6 +3016,67 @@ QString FilesModel::selectionSummary(const QVariantList& rows) const {
     if (files == 0) return QString();
     return QLocale().formattedDataSize(bytes);
 }
+// Breadcrumb crumbs (alternating label,path) with machine
+// prefixes collapsed the Finder way: Home for the home subtree,
+// the volume name for a removable mount, "Temporary Items" for
+// /tmp -- never Computer > mnt > work or Computer > home > user.
+static QStringList crumbsForPath(const QString& absPath) {
+    const QString clean = QDir::cleanPath(absPath);
+    const QString home = QDir::homePath();
+    QStringList out;
+    QString rest = clean;
+    auto under = [&clean](const QString& prefix) {
+        return clean == prefix
+            || clean.startsWith(prefix + QLatin1Char('/'));
+    };
+    if (clean == QStringLiteral("/")) {
+        out << QStringLiteral("Computer") << clean;
+        return out;
+    }
+    if (under(home)) {
+        out << QStringLiteral("Home") << home;
+        rest = clean.mid(home.size());
+    } else {
+        static const QStringList volRoots = {
+            QStringLiteral("/run/media"), QStringLiteral("/media"),
+            QStringLiteral("/mnt")};
+        bool collapsed = false;
+        for (const QString& vr : volRoots) {
+            if (!clean.startsWith(vr + QLatin1Char('/'))) continue;
+            const QStringList segs = clean.mid(vr.size() + 1)
+                .split(QLatin1Char('/'), Qt::SkipEmptyParts);
+            if (segs.isEmpty()) break;
+            // /run/media/<user>/<volume>: volume is segment 2.
+            const int volSeg = vr == QStringLiteral("/run/media")
+                                   && segs.size() > 1 ? 1 : 0;
+            QString mount = vr;
+            for (int i = 0; i <= volSeg; ++i)
+                mount += QLatin1Char('/') + segs.at(i);
+            QString label = segs.at(volSeg);
+            if (!label.isEmpty()) label[0] = label.at(0).toUpper();
+            out << label << mount;
+            rest = clean.mid(mount.size());
+            collapsed = true;
+            break;
+        }
+        if (!collapsed && under(QStringLiteral("/tmp"))) {
+            out << QStringLiteral("Temporary Items")
+                << QStringLiteral("/tmp");
+            rest = clean.mid(4);
+        } else if (!collapsed) {
+            out << QStringLiteral("Computer") << QStringLiteral("/");
+            rest = clean;
+        }
+    }
+    QString acc = out.last();
+    if (acc == QStringLiteral("/")) acc.clear();
+    for (const QString& seg :
+         rest.split(QLatin1Char('/'), Qt::SkipEmptyParts)) {
+        acc += QLatin1Char('/') + seg;
+        out << seg << acc;
+    }
+    return out;
+}
 QStringList FilesModel::pathParts() const {
     if (inArchive()) {
         QStringList out = archiveBaseCrumbs(m_archivePath);
@@ -3029,16 +3091,7 @@ QStringList FilesModel::pathParts() const {
         }
         return out;
     }
-    QStringList out;
-    const QStringList segs = m_dir.absolutePath().split(QLatin1Char('/'),
-                                                        Qt::SkipEmptyParts);
-    out << QStringLiteral("Computer") << QStringLiteral("/");
-    QString acc;
-    for (const QString& seg : segs) {
-        acc += QLatin1Char('/') + seg;
-        out << seg << acc;
-    }
-    return out;
+    return crumbsForPath(m_dir.absolutePath());
 }
 
 // --- Tags (xattr user.glass.tags + verified index) -------------------------
@@ -3515,31 +3568,57 @@ bool FilesModel::inTrash() const {
         && m_dir.absolutePath() == standardPath(QStringLiteral("trash"));
 }
 QVariantList FilesModel::volumes() const {
+    // Finder Locations grammar: the internal disk plus real
+    // removable volumes (USB/SD/network mounts the system puts in
+    // /media or /run/media, or a block device mounted under /mnt).
+    // Never every mount: tmpfs, /proc, /sys, bind mounts and dev
+    // shares (virtiofs/9p under /mnt in a VM) are not places a
+    // person chose, and listing them leaks machine plumbing
+    // ("Repo", "Icons", "Work", /tmp) into the sidebar.
+    static const QSet<QString> pseudoFs = {
+        QStringLiteral("tmpfs"), QStringLiteral("ramfs"),
+        QStringLiteral("proc"), QStringLiteral("sysfs"),
+        QStringLiteral("devtmpfs"), QStringLiteral("devpts"),
+        QStringLiteral("cgroup"), QStringLiteral("cgroup2"),
+        QStringLiteral("overlay"), QStringLiteral("squashfs"),
+        QStringLiteral("mqueue"), QStringLiteral("debugfs"),
+        QStringLiteral("tracefs"), QStringLiteral("securityfs"),
+        QStringLiteral("pstore"), QStringLiteral("bpf"),
+        QStringLiteral("configfs"), QStringLiteral("fusectl"),
+        QStringLiteral("hugetlbfs"), QStringLiteral("autofs"),
+        QStringLiteral("9p"), QStringLiteral("virtiofs"),
+        QStringLiteral("fuse.portal"), QStringLiteral("fuse.gvfsd-fuse")};
     QVariantList out;
-    QSet<QString> seenDevices;
+    QSet<QString> seenMounts;
     for (const QStorageInfo& v : QStorageInfo::mountedVolumes()) {
         if (!v.isValid() || !v.isReady()) continue;
-        const QString root = v.rootPath();
+        const QString root = QDir::cleanPath(v.rootPath());
         if (!QFileInfo(root).isDir()) continue; // bind-mounted files
-        const bool removableArea = root.startsWith(QStringLiteral("/media/"))
-            || root.startsWith(QStringLiteral("/mnt/"))
-            || root.startsWith(QStringLiteral("/run/media/"));
-        if (!v.isRoot() && !removableArea
-            && (root.startsWith(QStringLiteral("/proc")) || root.startsWith(QStringLiteral("/sys"))
-                || root.startsWith(QStringLiteral("/dev")) || root.startsWith(QStringLiteral("/run"))
-                || root.startsWith(QStringLiteral("/etc/")) || root.contains(QStringLiteral("/."))))
-            continue;
+        if (seenMounts.contains(root)) continue;
         const QString device = QString::fromLocal8Bit(v.device());
-        if (!v.isRoot() && !removableArea && seenDevices.contains(device))
-            continue; // bind mounts of an already-listed volume
-        seenDevices.insert(device);
+        const QString fs = QString::fromLocal8Bit(v.fileSystemType());
+        const bool removableArea =
+            root.startsWith(QStringLiteral("/media/"))
+            || root.startsWith(QStringLiteral("/run/media/"))
+            || (root.startsWith(QStringLiteral("/mnt/"))
+                && device.startsWith(QStringLiteral("/dev/")));
+        if (!v.isRoot() && !removableArea) continue;
+        if (!v.isRoot() && pseudoFs.contains(fs)) continue;
+        seenMounts.insert(root);
+        QString name = v.displayName().trimmed();
+        if (name.isEmpty() || name.startsWith(QLatin1Char('/'))
+            || name == root)
+            name = v.isRoot() ? tr("Vision OS")
+                   : QFileInfo(root).fileName();
+        if (!v.isRoot() && !name.isEmpty())
+            name[0] = name.at(0).toUpper();
         QVariantMap m;
-        m[QStringLiteral("name")] = v.displayName().isEmpty() ? root : v.displayName();
+        m[QStringLiteral("name")] = name;
         m[QStringLiteral("mount")] = root;
         m[QStringLiteral("device")] = device;
         m[QStringLiteral("total")] = QLocale().formattedDataSize(v.bytesTotal());
         m[QStringLiteral("avail")] = QLocale().formattedDataSize(v.bytesAvailable());
-        m[QStringLiteral("ejectable")] = !v.isRoot();
+        m[QStringLiteral("ejectable")] = removableArea;
         out.append(m);
     }
     return out;
@@ -3547,21 +3626,28 @@ QVariantList FilesModel::volumes() const {
 bool FilesModel::ejectVolume(const QString& device) {
     const QString exe = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
     if (exe.isEmpty()) {
-        emit error(tr("Eject needs udisksctl, which is not installed.")); return false;
+        emit error(tr("Eject is not available on this system.")); return false;
     }
     const DrainedRun run = runToolDrained(
         exe, {QStringLiteral("unmount"),
               QStringLiteral("--block-device"), device},
         15000, 65536);
+    QString volName = tr("the disk");
+    for (const QVariant& v : volumes())
+        if (v.toMap().value(QStringLiteral("device")).toString() == device)
+            volName = v.toMap().value(QStringLiteral("name")).toString();
     if (!run.finished) {
-        emit error(tr("Eject timed out for %1.").arg(device)); return false;
-    }
-    if (run.exitCode != 0) {
-        emit error(tr("Could not eject %1: %2").arg(device,
-            QString::fromUtf8(run.err).trimmed()));
+        emit error(tr("Ejecting \u201c%1\u201d timed out.").arg(volName));
         return false;
     }
-    emit notice(tr("Ejected %1.").arg(device)); reload(); return true;
+    if (run.exitCode != 0) {
+        emit error(tr("\u201c%1\u201d could not be ejected. "
+                      "Close any files open from it and try again.")
+                       .arg(volName));
+        return false;
+    }
+    emit notice(tr("Ejected \u201c%1\u201d.").arg(volName));
+    reload(); return true;
 }
 static quint32 crc32Of(const QByteArray& data) {
     static quint32 table[256]; static bool ready = false;
@@ -4192,7 +4278,7 @@ bool FilesModel::goToPath(const QString& text) {
     const QFileInfo fi(p);
     if (fi.isDir()) { navigate(fi.absoluteFilePath()); return true; }
     if (fi.exists()) { navigate(fi.absolutePath()); return true; }
-    emit error(tr("No such file or folder: %1").arg(p)); return false;
+    emit error(tr("\u201c%1\u201d could not be found.").arg(displayPathName(p))); return false;
 }
 QVariantMap FilesModel::checksumPath(const QString& path) const {
     QVariantMap m;

@@ -1,5 +1,5 @@
 [Unit]
-Description=Glass Calendar alert daemon
+Description=Vision Calendar alerts
 Documentation=file:///usr/share/doc/glass-calendar/daemon-README.md
 # WantedBy=default.target (below), not graphical-session.target: the
 # Glass session (profile glass-session) never starts

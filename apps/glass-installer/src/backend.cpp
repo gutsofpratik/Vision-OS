@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <QDateTime>
 #include <QLocale>
+#include <QTimeZone>
 #include <QSet>
 #include <unistd.h>
 
@@ -62,6 +63,12 @@ QStringList InstallerBackend::languages() const {
     return out;
 }
 QVariantList InstallerBackend::locales() const {
+    // Computed once: matchingLocales over every CLDR pair is
+    // expensive and QML reads this list on every keystroke.
+    static const QVariantList cached = computeLocales();
+    return cached;
+}
+QVariantList InstallerBackend::computeLocales() const {
     // Every language/territory pair Qt knows (700+ rows, 180+ countries),
     // deduped by BCP47 code. Native names come from CLDR via QLocale;
     // glyph coverage is noto-fonts + noto-fonts-cjk (package depends),
@@ -116,9 +123,24 @@ QString InstallerBackend::remainingText() const {
     return tr("About %1 minutes remaining").arg(int(remain / 60) + 1);
 }
 QStringList InstallerBackend::stepLabels() const {
+    // One row per phase, not per command: consecutive steps share
+    // a label ("Mounting system" x8) and the Installing screen
+    // must not read like a nested step counter.
     QStringList out;
-    for (const Step& s : m_steps) out << s.label;
+    for (const Step& s : m_steps)
+        if (out.isEmpty() || out.last() != s.label) out << s.label;
     return out;
+}
+QString InstallerBackend::systemTimezone() const {
+    const QString tz = QString::fromUtf8(QTimeZone::systemTimeZoneId());
+    return timezones().contains(tz) ? tz : QStringLiteral("UTC");
+}
+QString InstallerBackend::systemLanguage() const {
+    const QString code = QLocale::system().name(); // e.g. en_IN
+    for (const QVariant& v : locales())
+        if (v.toMap().value(QStringLiteral("code")).toString() == code)
+            return code;
+    return QStringLiteral("en_US");
 }
 bool InstallerBackend::validUsername(const QString& u) const {
     return installer_safety::validUsername(u);
@@ -181,12 +203,24 @@ void InstallerBackend::refreshDisks() {
             if (c.value("type").toString() != "part") continue;
             QVariantMap pm;
             pm["path"] = c.value("path").toString();
+            // No label: "Partition 2", never the raw device
+            // name (vdc1 / nvme0n1p2) in the UI.
             pm["name"] = c.value("label").toString().isEmpty()
-                             ? c.value("name").toString()
+                             ? tr("Partition %1").arg(parts.size() + 1)
                              : c.value("label").toString();
             pm["sizeBytes"] = double(c.value("size").toVariant().toLongLong());
             pm["sizeText"] = humanSize(c.value("size").toVariant().toLongLong());
             pm["fstype"] = c.value("fstype").toString();
+            const QString fs = pm["fstype"].toString();
+            pm["formatText"] = fs.isEmpty() ? tr("Unformatted")
+                : fs == "vfat" ? QStringLiteral("FAT32")
+                : fs == "exfat" ? QStringLiteral("exFAT")
+                : fs == "ntfs" ? QStringLiteral("NTFS")
+                : fs == "btrfs" ? QStringLiteral("Vision")
+                : fs.startsWith("ext") ? QStringLiteral("Ext")
+                : fs == "crypto_LUKS" ? tr("Encrypted")
+                : fs == "swap" ? tr("Swap")
+                : tr("Other format");
             pm["mountpoints"] = c.value("mountpoints").toVariant();
             pm["protected"] = prot.contains(path);
             parts.append(pm);
@@ -199,7 +233,7 @@ void InstallerBackend::refreshDisks() {
 
 QString InstallerBackend::diskRefusal(const QString& diskPath) const {
     if (!diskPath.startsWith("/dev/") || diskPath.contains(".."))
-        return tr("Not a disk device.");
+        return tr("That is not a disk you can install on.");
     for (const QVariant& v : m_disks) {
         const QVariantMap d = v.toMap();
         if (d["path"].toString() == diskPath)
@@ -210,14 +244,16 @@ QString InstallerBackend::diskRefusal(const QString& diskPath) const {
 
 QStringList InstallerBackend::planFor(const QString& diskPath,
                                       const QString& username) const {
+    // diskPath carries the human disk label from the UI, never a
+    // /dev path: the summary is for a person, not a terminal.
     return {
-        tr("Erase %1 completely (all data destroyed)").arg(diskPath),
-        tr("Create GPT: 1 GiB EFI System Partition + Btrfs root"),
-        tr("Btrfs subvolumes @, @home, @snapshots, @var_log, @var_cache"),
-        tr("Install Vision OS system and apps"),
-        tr("Create account “%1” (administrator)").arg(username),
-        tr("Install systemd-boot with a Vision entry + recovery entry"),
-        tr("Enable display manager, networking, firewall and update services"),
+        diskPath.isEmpty()
+            ? tr("Erase the selected disk completely — everything on it will be deleted")
+            : tr("Erase “%1” completely — everything on it will be deleted").arg(diskPath),
+        tr("Set the disk up for Vision, with room to recover if an update goes wrong"),
+        tr("Install Vision and its apps"),
+        tr("Create your account “%1” (administrator)").arg(username),
+        tr("Turn on Wi-Fi, the firewall and automatic update checks"),
     };
 }
 
@@ -264,37 +300,37 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         add(label, {"install", "-Dm" + mode, "/dev/stdin", path}, content);
     };
     add(tr("Erasing disk"), {"wipefs", "-a", disk});
-    add(tr("Partitioning (GPT)"),
+    add(tr("Preparing the disk"),
         {"sgdisk", "--zap-all",
          "-n", "1:0:+1GiB", "-t", "1:ef00", "-c", "1:VISION_EFI",
          "-n", "2:0:0", "-t", "2:8304", "-c", "2:VISION_ROOT", disk});
-    add(tr("Formatting EFI partition"),
+    add(tr("Preparing the disk"),
         {"mkfs.fat", "-F", "32", "-n", "VISION_EFI", esp}, {}, 4);
-    add(tr("Formatting root (Btrfs)"),
+    add(tr("Preparing the disk"),
         {"mkfs.btrfs", "-f", "-L", "VISION_ROOT", root}, {}, 4);
-    add(tr("Creating subvolumes"), {"mount", root, "/mnt"});
+    add(tr("Preparing the disk"), {"mount", root, "/mnt"});
     for (const char* v : {"@", "@home", "@snapshots", "@var_log",
                              "@var_cache"})
-        add(tr("Creating subvolumes"),
+        add(tr("Preparing the disk"),
             {"btrfs", "subvolume", "create", QStringLiteral("/mnt/") + QLatin1String(v)});
-    add(tr("Creating subvolumes"), {"umount", "/mnt"});
+    add(tr("Preparing the disk"), {"umount", "/mnt"});
     const QString opts = QStringLiteral("compress=zstd,noatime");
-    add(tr("Mounting system"),
+    add(tr("Preparing the disk"),
         {"mount", "-o", "subvol=@," + opts, root, "/mnt"});
-    add(tr("Mounting system"),
+    add(tr("Preparing the disk"),
         {"mkdir", "-p", "/mnt/home", "/mnt/.snapshots", "/mnt/var/log",
          "/mnt/var/cache", "/mnt/boot"});
-    add(tr("Mounting system"),
+    add(tr("Preparing the disk"),
         {"mount", "-o", "subvol=@home," + opts, root, "/mnt/home"});
-    add(tr("Mounting system"),
+    add(tr("Preparing the disk"),
         {"mount", "-o", "subvol=@snapshots," + opts, root,
          "/mnt/.snapshots"});
-    add(tr("Mounting system"),
+    add(tr("Preparing the disk"),
         {"mount", "-o", "subvol=@var_log," + opts, root, "/mnt/var/log"});
-    add(tr("Mounting system"),
+    add(tr("Preparing the disk"),
         {"mount", "-o", "subvol=@var_cache," + opts, root,
          "/mnt/var/cache"});
-    add(tr("Mounting system"), {"mount", esp, "/mnt/boot"});
+    add(tr("Preparing the disk"), {"mount", esp, "/mnt/boot"});
     // pacstrap from the live pacman config (includes [visionos]);
     // offline fallback is a labelled failure, never a silent
     // half-install. firewalld + the Settings service packages are
@@ -312,7 +348,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
          "qt6-declarative", "kwin", "layer-shell-qt", "mesa"},
         {}, 62);
     {
-        Step st; st.label = tr("Writing fstab");
+        Step st; st.label = tr("Configuring the system");
         st.argv = {"genfstab", "-U", "/mnt"};
         st.stdoutPath = QStringLiteral("/mnt/etc/fstab");
         s << st;
@@ -460,7 +496,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
                  "/mnt/home/" + username + "/.vision-hint"});
         }
     }
-    const QString bootLabel = tr("Installing bootloader");
+    const QString bootLabel = tr("Making the disk startable");
     add(bootLabel, {"arch-chroot", "/mnt", "bootctl", "install"}, {}, 3);
     add(bootLabel, {"mkdir", "-p", "/mnt/boot/loader/entries"});
     fileStep(bootLabel, "644", "/mnt/boot/loader/loader.conf",
@@ -501,7 +537,7 @@ bool InstallerBackend::startInstall(const QString& diskPath,
     const QString acctErr = accountError(fullName, username, password);
     if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
     if (!dryRun) {
-        if (!isRoot()) { finish(false, tr("Real install needs root (pkexec).")); return false; }
+        if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
         if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
     }
     m_steps = buildSteps(diskPath, fullName, username, password, timezone, language);
@@ -509,8 +545,8 @@ bool InstallerBackend::startInstall(const QString& diskPath,
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
-    appendLog(dryRun ? tr("Dry run — nothing will be written.")
-                     : tr("Installing to %1").arg(diskPath));
+    appendLog(dryRun ? tr("Preview only — nothing will be written.")
+                     : tr("Installing Vision…"));
     emit stateChanged();
     runNextStep();
     return true;
@@ -523,7 +559,7 @@ void InstallerBackend::appendLog(const QString& line) {
 
 void InstallerBackend::runNextStep() {
     if (m_stepIndex >= m_steps.size()) {
-        finish(true, m_dryRun ? tr("Dry run complete — plan is valid.")
+        finish(true, m_dryRun ? tr("Preview complete — nothing was written.")
                               : tr("Vision is installed."));
         return;
     }
@@ -596,7 +632,7 @@ bool InstallerBackend::startInstall2(
     const QString acctErr = accountError(fullName, username, password);
     if (!acctErr.isEmpty()) { finish(false, acctErr); return false; }
     if (!dryRun) {
-        if (!isRoot()) { finish(false, tr("Real install needs root (pkexec).")); return false; }
+        if (!isRoot()) { finish(false, tr("Installing needs administrator permission. Restart from the install media and try again.")); return false; }
         if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
     }
     if (!installer_safety::validHint(hint)) {
@@ -609,8 +645,8 @@ bool InstallerBackend::startInstall2(
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
-    appendLog(dryRun ? tr("Dry run — nothing will be written.")
-                     : tr("Installing to %1").arg(diskPath));
+    appendLog(dryRun ? tr("Preview only — nothing will be written.")
+                     : tr("Installing Vision…"));
     emit stateChanged();
     runNextStep();
     return true;
@@ -625,7 +661,7 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
     const QString refusal = diskRefusal(diskPath);
     if (!refusal.isEmpty()) { finish(false, refusal); return false; }
     if (!dryRun) {
-        if (!isRoot()) { finish(false, tr("Disk changes need root (pkexec).")); return false; }
+        if (!isRoot()) { finish(false, tr("Disk changes need administrator permission. Restart from the install media and try again.")); return false; }
         if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
     }
     // Partition-targeting ops require a partition of EXACTLY this
@@ -634,7 +670,7 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
     const bool needsPart = op == "delete" || op == "resize" || op == "merge";
     if (needsPart
         && !installer_safety::partitionBelongs(diskPath, partPath)) {
-        finish(false, tr("Partition does not belong to the selected disk."));
+        finish(false, tr("That partition is not on the selected disk."));
         return false;
     }
     // Runtime facts (partition number, start sector, fstype) are
@@ -659,33 +695,33 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
         Step st; st.label = label; st.argv = argv; s << st;
     };
     if (op == "erase") {
-        add(tr("Erasing %1").arg(diskPath), {"wipefs", "-a", diskPath});
-        add(tr("Creating GPT"), {"sgdisk", "--zap-all", diskPath});
+        add(tr("Erasing the disk"), {"wipefs", "-a", diskPath});
+        add(tr("Erasing the disk"), {"sgdisk", "--zap-all", diskPath});
     } else if (op == "add") {
         const QString size = installer_safety::sizeGiBArg(sizeGiB);
         if (size.isEmpty()) {
-            finish(false, tr("Partition size must be between 1 GiB and 64 TiB."));
+            finish(false, tr("Choose a size between 1 GB and 64 TB."));
             return false;
         }
         add(tr("Adding partition"),
             {"sgdisk", "-n", "0:0:+" + size + "GiB", "-t", "0:8300",
              "-c", "0:" + installer_safety::cleanPartitionName(name),
              diskPath});
-        add(tr("Refreshing partition table"), {"partprobe", diskPath});
+        add(tr("Updating the disk layout"), {"partprobe", diskPath});
     } else if (op == "delete") {
         const int n = partNumber();
-        if (n < 1) { finish(false, tr("Could not read the partition number.")); return false; }
-        add(tr("Deleting %1").arg(partPath),
+        if (n < 1) { finish(false, tr("That partition could not be read. Refresh and try again.")); return false; }
+        add(tr("Deleting the partition"),
             {"sgdisk", "-d", QString::number(n), diskPath});
-        add(tr("Refreshing partition table"), {"partprobe", diskPath});
+        add(tr("Updating the disk layout"), {"partprobe", diskPath});
     } else if (op == "resize") {
         const QString size = installer_safety::sizeGiBArg(sizeGiB);
         if (size.isEmpty()) {
-            finish(false, tr("Size must be between 1 GiB and 64 TiB."));
+            finish(false, tr("Choose a size between 1 GB and 64 TB."));
             return false;
         }
         const int n = partNumber();
-        if (n < 1) { finish(false, tr("Could not read the partition number.")); return false; }
+        if (n < 1) { finish(false, tr("That partition could not be read. Refresh and try again.")); return false; }
         // Grow/shrink partition end, then filesystem (btrfs/ext/xfs).
         // Unsupported fstype refuses BEFORE the partition is touched.
         QString fstype = probe({"blkid", "-s", "TYPE", "-o", "value",
@@ -699,7 +735,7 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
         else if (fstype == "xfs")
             fsArgv = {"xfs_growfs", partPath};
         else {
-            finish(false, tr("Filesystem resize is not supported for this type."));
+            finish(false, tr("This volume cannot be resized here."));
             return false;
         }
         QString start;
@@ -713,35 +749,35 @@ bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
             else if (dryRun) start = QStringLiteral("2048");
         }
         if (start.isEmpty()) {
-            finish(false, tr("Could not read the partition start sector."));
+            finish(false, tr("That partition could not be read. Refresh and try again."));
             return false;
         }
-        add(tr("Resizing %1").arg(partPath),
+        add(tr("Resizing the partition"),
             {"sgdisk", "-d", QString::number(n), "-n",
              QString::number(n) + ":" + start + ":+" + size + "GiB",
              diskPath});
-        add(tr("Refreshing partition table"), {"partprobe", diskPath});
-        add(tr("Resizing filesystem"), fsArgv);
+        add(tr("Updating the disk layout"), {"partprobe", diskPath});
+        add(tr("Resizing the volume"), fsArgv);
     } else if (op == "merge") {
         // Delete selected, then relocate the backup GPT header to
         // the end of the disk (sgdisk -e). Growing the previous
         // partition into the freed space is not done here.
         const int n = partNumber();
-        if (n < 1) { finish(false, tr("Could not read the partition number.")); return false; }
-        add(tr("Merging %1 into previous partition").arg(partPath),
+        if (n < 1) { finish(false, tr("That partition could not be read. Refresh and try again.")); return false; }
+        add(tr("Merging the partition"),
             {"sgdisk", "-d", QString::number(n), diskPath});
-        add(tr("Refreshing partition table"), {"partprobe", diskPath});
+        add(tr("Updating the disk layout"), {"partprobe", diskPath});
         add(tr("Growing previous partition"), {"sgdisk", "-e", diskPath});
     } else {
-        finish(false, tr("Unknown disk operation."));
+        finish(false, tr("That disk change is not available."));
         return false;
     }
     m_steps = s; m_stepIndex = 0; m_dryRun = dryRun;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
     m_startedMs = QDateTime::currentMSecsSinceEpoch();
-    appendLog(dryRun ? tr("Dry run — disk unchanged.")
-                     : tr("Disk operation: %1").arg(op));
+    appendLog(dryRun ? tr("Preview only — disk unchanged.")
+                     : tr("Applying the disk change…"));
     emit stateChanged();
     runNextStep();
     return true;
@@ -751,6 +787,6 @@ void InstallerBackend::cancel() {
     if (m_running) finish(false, tr("Cancelled. The disk may be partially written."));
 }
 void InstallerBackend::restartNow() {
-    if (m_dryRun) { appendLog(tr("Dry run — restart skipped.")); return; }
+    if (m_dryRun) { appendLog(tr("Preview only — restart skipped.")); return; }
     QProcess::startDetached(QStringLiteral("systemctl"), {"reboot"});
 }

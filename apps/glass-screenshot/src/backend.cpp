@@ -48,13 +48,14 @@ ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
             refreshRecents();
             bool copied = m_copyAfter && copyImageToClipboard(m_lastFile);
             setStatus(copied
-                ? QStringLiteral("Saved to %1 and copied to the clipboard.")
-                      .arg(m_lastFile)
+                ? QStringLiteral("Saved “%1” to %2 and copied it to the clipboard.")
+                      .arg(lastName(), saveLocationLabel())
                 : m_copyAfter
-                ? QStringLiteral("Saved to %1, but copying to the clipboard failed.")
-                      .arg(m_lastFile)
-                : QStringLiteral("Saved to %1 — annotate it, or capture again.")
-                      .arg(m_lastFile), m_copyAfter && !copied);
+                ? QStringLiteral("Saved “%1” to %2, but copying to the clipboard failed.")
+                      .arg(lastName(), saveLocationLabel())
+                : QStringLiteral("Saved “%1” to %2 — annotate it, or capture again.")
+                      .arg(lastName(), saveLocationLabel()),
+                m_copyAfter && !copied);
         } else {
             if (!m_pendingFile.isEmpty()) QFile::remove(m_pendingFile);
             setStatus(QStringLiteral("Capture failed (exit %1)%2. Nothing was saved.")
@@ -69,8 +70,7 @@ ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
             [this](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart && m_busy) {
             m_busy = false;
-            setStatus(QStringLiteral("Could not start spectacle: ")
-                      + m_proc.errorString(), true);
+            setStatus(QStringLiteral("Capture could not start. Nothing was saved."), true);
             emit changed();
         }
     });
@@ -114,15 +114,12 @@ QVariantList ShotBackend::locations() const {
         list << QVariantMap{
             {QStringLiteral("key"), key},
             {QStringLiteral("label"), shotoptions::locationLabel(key)},
-            {QStringLiteral("dir"),
-             shotoptions::locationDir(key, QDir::homePath())},
             {QStringLiteral("checked"), key == m_options.saveLocation}};
     if (!m_options.customDir.isEmpty())
         list << QVariantMap{
             {QStringLiteral("key"), QStringLiteral("custom")},
             {QStringLiteral("label"),
              QFileInfo(m_options.customDir).fileName()},
-            {QStringLiteral("dir"), m_options.customDir},
             {QStringLiteral("checked"),
              m_options.saveLocation == QStringLiteral("custom")}};
     return list;
@@ -134,7 +131,7 @@ void ShotBackend::persistOptions() {
 }
 void ShotBackend::setSaveLocation(const QString& key) {
     if (!shotoptions::isKnownLocation(key)) {
-        setStatus(QStringLiteral("Unknown save location: ") + key, true);
+        setStatus(QStringLiteral("That save location is not available."), true);
         emit changed(); return;
     }
     if (key == QStringLiteral("custom") && m_options.customDir.isEmpty()) {
@@ -146,36 +143,36 @@ void ShotBackend::setSaveLocation(const QString& key) {
     persistOptions();
     // Recents follow the save folder, so the strip always shows
     // where the next capture will land.
-    setStatus(QStringLiteral("Captures will save to %1. Recent Captures now shows that folder.")
-                  .arg(saveDir()), false);
+    setStatus(QStringLiteral("Captures will save to %1.")
+                  .arg(saveLocationLabel()), false);
     refreshRecents(); // emits changed()
 }
 bool ShotBackend::setCustomSaveFolder(const QString& url) {
     const QString dir = shotoptions::sanitizeCustomDir(expand(url),
                                                        QDir::homePath());
     if (dir.isEmpty()) {
-        setStatus(QStringLiteral("That is not a usable folder: ") + url, true);
+        setStatus(QStringLiteral("That folder cannot be used for screenshots."), true);
         emit changed();
         return false;
     }
     const QFileInfo info(dir);
     if (info.exists() && !info.isDir()) {
-        setStatus(QStringLiteral("%1 is a file, not a folder. Captures still save to %2.")
-                      .arg(dir, saveDir()), true);
+        setStatus(QStringLiteral("“%1” is a file, not a folder. Captures still save to %2.")
+                      .arg(QFileInfo(dir).fileName(), saveLocationLabel()), true);
         emit changed();
         return false;
     }
     if (!QDir().mkpath(dir) || !QFileInfo(dir).isWritable()) {
-        setStatus(QStringLiteral("Cannot write to %1. Captures still save to %2.")
-                      .arg(dir, saveDir()), true);
+        setStatus(QStringLiteral("“%1” cannot be written to. Captures still save to %2.")
+                      .arg(QFileInfo(dir).fileName(), saveLocationLabel()), true);
         emit changed();
         return false;
     }
     m_options.customDir = dir;
     m_options.saveLocation = QStringLiteral("custom");
     persistOptions();
-    setStatus(QStringLiteral("Captures will save to %1. Recent Captures now shows that folder.")
-                  .arg(dir), false);
+    setStatus(QStringLiteral("Captures will save to %1.")
+                  .arg(saveLocationLabel()), false);
     refreshRecents(); // emits changed()
     return true;
 }
@@ -264,7 +261,7 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
     }
     const QString dir = saveDir();
     if (!QDir().mkpath(dir)) {
-        setStatus(QStringLiteral("Could not create ") + dir, true);
+        setStatus(QStringLiteral("The %1 folder could not be created. Nothing was saved.").arg(saveLocationLabel()), true);
         emit changed(); return;
     }
     const QString stamp = QDateTime::currentDateTime()
@@ -274,7 +271,7 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
     const QStringList args = shotoptions::captureArgs(
         mode, delaySeconds, m_options.includePointer, file);
     if (args.isEmpty()) {
-        setStatus(QStringLiteral("Unknown capture mode: ") + mode, true);
+        setStatus(QStringLiteral("That capture mode is not available."), true);
         emit changed(); return;
     }
     const int delay = qBound(0, delaySeconds, 60);
@@ -297,12 +294,12 @@ bool ShotBackend::openExisting(const QString& path) {
     QString full = expand(path);
     QFileInfo info(full);
     if (!info.isFile()) {
-        setStatus(QStringLiteral("No such file: ") + full, true);
+        setStatus(QStringLiteral("“%1” could not be found.").arg(QFileInfo(full).fileName()), true);
         emit changed(); return false;
     }
     QImageReader reader(full);
     if (!reader.canRead()) {
-        setStatus(QStringLiteral("That file is not a readable image: ") + full, true);
+        setStatus(QStringLiteral("“%1” is not a readable image.").arg(QFileInfo(full).fileName()), true);
         emit changed(); return false;
     }
     m_lastFile = full;
@@ -327,9 +324,9 @@ void ShotBackend::noteSaved(const QString& path, bool ok) {
         m_lastFile = path;
         describeLast();
         refreshRecents();
-        setStatus(QStringLiteral("Annotated copy saved to %1").arg(path), false);
+        setStatus(QStringLiteral("Annotated copy saved as “%1”.").arg(QFileInfo(path).fileName()), false);
     } else {
-        setStatus(QStringLiteral("Could not save annotated copy to %1").arg(path), true);
+        setStatus(QStringLiteral("The annotated copy could not be saved."), true);
     }
     emit changed();
 }
@@ -366,11 +363,10 @@ void ShotBackend::noteCropped(const QString& path, bool ok) {
         m_lastFile = path;
         describeLast();
         refreshRecents();
-        setStatus(QStringLiteral("Cropped copy saved to %1 — the original is untouched.")
-                      .arg(path), false);
+        setStatus(QStringLiteral("Cropped copy saved as “%1” — the original is untouched.")
+                      .arg(QFileInfo(path).fileName()), false);
     } else {
-        setStatus(QStringLiteral("Could not save cropped copy to %1 — nothing was changed.")
-                      .arg(path), true);
+        setStatus(QStringLiteral("The cropped copy could not be saved — nothing was changed."), true);
     }
     emit changed();
 }
@@ -379,7 +375,7 @@ void ShotBackend::openSaveFolder() {
     const QString dir = saveDir();
     QDir().mkpath(dir);
     if (!QDesktopServices::openUrl(QUrl::fromLocalFile(dir))) {
-        setStatus(QStringLiteral("Could not open %1 — no file manager answered.").arg(dir), true);
+        setStatus(QStringLiteral("The %1 folder could not be opened.").arg(saveLocationLabel()), true);
         emit changed();
     }
 }

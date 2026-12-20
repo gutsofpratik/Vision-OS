@@ -7,8 +7,10 @@ import GlassInstaller
 // NO logo anywhere (Pratik, Dec 18): type and material carry it.
 // Language (180+ locales, searchable, native names) → Welcome
 // (privacy + license) → Disk Utility → Account → Region → Summary →
-// Installing (% + remaining) → Done. Dry-run default; real erase
-// needs root + typed ERASE. Glyph coverage: noto-fonts + noto-fonts-cjk
+// Installing (% + remaining) → Done. Real erase needs
+// administrator permission + typed ERASE; write-nothing preview
+// is a dev-only opt-in (GLASS_INSTALLER_PREVIEW), never shown
+// in production. Glyph coverage: noto-fonts + noto-fonts-cjk
 // package deps; Qt/fontconfig falls back per-glyph from Inter.
 GlassWindow {
     id: win
@@ -24,6 +26,16 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
         if (typeof shotStep !== "undefined") win.step = shotStep
         if (typeof shotDisk !== "undefined") win.diskPath = shotDisk
+        if (typeof previewMode !== "undefined" && previewMode) {
+            win.preview = true; win.dryRun = true; win.opDryRun = true
+        }
+        // Defaults come from this computer, not a baked-in person:
+        // system language + time zone, account fields empty.
+        win.language = Installer.systemLanguage
+        for (var i = 0; i < Installer.locales.length; i++)
+            if (Installer.locales[i].code === win.language)
+                win.languageLabel = Installer.locales[i].english
+        win.timezone = Installer.systemTimezone
     }
     property int step: 0
     property int prevStep: 0
@@ -48,16 +60,18 @@ GlassWindow {
     property string diskLabel: ""
     property var diskObj: null
     property string partPath: ""
+    property string partLabel: ""
     property string fullName: ""
     property string username: ""
     property string password: ""
     property string password2: ""
     property string hint: ""
     property string avatarColor: "#0a84ff"
-    property string timezone: "Asia/Kolkata"
+    property string timezone: "UTC"
     property string tzQuery: ""
     property string keyboard: "English (US)"
-    property bool dryRun: true
+    property bool preview: false
+    property bool dryRun: false
     property string confirmToken: ""
     property bool showLog: false
     property string diskOpKind: ""
@@ -65,7 +79,7 @@ GlassWindow {
     onDiskOpKindChanged: if (diskOpKind !== "") sheetKind = diskOpKind
     property double opSize: 32
     property string opName: "Vision"
-    property bool opDryRun: true
+    property bool opDryRun: false
     property string opToken: ""
     readonly property var stepNames: [qsTr("Language"), qsTr("Welcome"),
         qsTr("Disk Utility"), qsTr("Account"), qsTr("Region"),
@@ -407,8 +421,12 @@ GlassWindow {
                 SearchField { width: parent.width
                     placeholder: qsTr("Search languages and regions…")
                     onTextChanged: win.langQuery = text }
+                Text { text: qsTr("%1 languages and regions — scroll or search")
+                                 .arg(win.filteredLocales.length)
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: 12 }
                 GroupCard { width: parent.width
-                            height: parent.height - 44 - win.gap; clip: true
+                            height: parent.height - 44 - 18 - win.gap * 2; clip: true
                     ListView {
                         id: langList; anchors.fill: parent; clip: true
                         model: win.filteredLocales
@@ -495,7 +513,7 @@ GlassWindow {
                             ["✓", qsTr("Private by design"),
                              qsTr("Your data stays on this computer. The installer collects nothing and creates no online account.")],
                             ["↓", qsTr("Updates you control"),
-                             qsTr("App and system updates arrive through the Vision repository — only when you install them.")] ]
+                             qsTr("Vision updates are checked automatically and installed only when you say so.")] ]
                             Row { required property var modelData; spacing: 16
                                 Rectangle { width: 40; height: 40; radius: 12
                                             color: Theme.selection
@@ -614,7 +632,6 @@ GlassWindow {
                                                        font.family: Theme.font
                                                        font.pixelSize: 12
                                                        text: modelData.sizeText
-                                                           + "  ·  " + modelData.path
                                                            + (modelData.transport
                                                               ? "  ·  " + modelData.transport : "")
                                                            + (modelData.refusal
@@ -641,7 +658,7 @@ GlassWindow {
                                                 win.diskLabel = modelData.model
                                                     + " " + modelData.sizeText
                                                 win.diskObj = modelData
-                                                win.partPath = "" } } }
+                                                win.partPath = ""; win.partLabel = "" } } }
                                     Row { visible: modelData.partitions.length > 0
                                           x: 8; spacing: 3
                                         Repeater { model: modelData.partitions
@@ -679,14 +696,15 @@ GlassWindow {
                                                     anchors.fill: parent
                                                     hoverEnabled: true
                                                     cursorShape: Qt.PointingHandCursor
-                                                    onClicked: win.partPath = modelData.path } } } }
+                                                    onClicked: { win.partPath = modelData.path
+                                                 win.partLabel = modelData.name } } } } }
                                     Repeater { model: modelData.partitions
                                         Text { required property var modelData
                                                x: 8; color: Theme.muted
                                                font.family: Theme.font
                                                font.pixelSize: 12
-                                               text: modelData.path + "  ·  "
-                                                     + (modelData.fstype || qsTr("unformatted"))
+                                               text: modelData.name + "  ·  "
+                                                     + modelData.formatText
                                                      + "  ·  " + modelData.sizeText } }
                                 } }
                             Text { visible: Installer.disks.length === 0
@@ -834,7 +852,7 @@ GlassWindow {
                                 duration: Theme.pressMs } }
                             Text { x: win.inset
                                    anchors.verticalCenter: parent.verticalCenter
-                                   text: modelData.replace("_", " ")
+                                   text: modelData.split("_").join(" ")
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: 15 }
                             Text { visible: win.timezone === modelData
@@ -888,7 +906,7 @@ GlassWindow {
                 GroupCard { width: parent.width; height: win.rowH * 4
                     Column { anchors.fill: parent
                         Repeater { model: [
-                            [qsTr("Disk"), win.diskLabel + " (" + win.diskPath + ")"],
+                            [qsTr("Disk"), win.diskLabel],
                             [qsTr("Account"), win.fullName + " (" + win.username + ")"],
                             [qsTr("Language"), win.languageLabel + " · " + win.keyboard],
                             [qsTr("Time zone"), win.timezone] ]
@@ -916,8 +934,8 @@ GlassWindow {
                                             width: win.contentW - win.inset
                                             height: 1
                                             color: Theme.separator } } } } }
-                Column { spacing: 4; x: win.inset; visible: win.dryRun
-                    Repeater { model: Installer.planFor(win.diskPath,
+                Column { spacing: 4; x: win.inset
+                    Repeater { model: Installer.planFor(win.diskLabel,
                                                         win.username)
                         Row { required property string modelData; spacing: 12
                             Text { text: "•"; color: Theme.accent
@@ -929,14 +947,14 @@ GlassWindow {
                                    lineHeight: 1.35
                                    font.family: Theme.font
                                    font.pixelSize: 13 } } } }
-                Row { spacing: 12; x: win.inset
+                Row { spacing: 12; x: win.inset; visible: win.preview
                     GlassToggle { on: win.dryRun
                                   onToggled: value => win.dryRun = value }
                     Column { spacing: 2
-                        Text { text: qsTr("Dry run (write nothing)")
+                        Text { text: qsTr("Preview only (write nothing)")
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: 14; font.weight: Font.DemiBold }
-                        Text { text: qsTr("Simulates every step and shows the exact commands.")
+                        Text { text: qsTr("Walks through every step without touching the disk.")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: 12 } } }
                 Column { visible: !win.dryRun; spacing: 8
@@ -944,8 +962,8 @@ GlassWindow {
                            lineHeight: 1.35
                            color: Theme.danger; font.family: Theme.font
                            font.pixelSize: 14; font.weight: Font.DemiBold
-                           text: qsTr("⚠ Everything on %1 (%2) will be destroyed. Type ERASE to confirm.")
-                                 .arg(win.diskLabel).arg(win.diskPath) }
+                           text: qsTr("⚠ Everything on %1 will be deleted. Type ERASE to confirm.")
+                                 .arg(win.diskLabel) }
                     GroupCard { width: 420; height: win.rowH
                         FieldRow { width: parent.width
                             label: qsTr("Confirmation"); placeholder: "ERASE"
@@ -985,11 +1003,7 @@ GlassWindow {
                        font.pixelSize: 14
                        text: Installer.statusText
                              + (Installer.remainingText
-                                ? "  ·  " + Installer.remainingText : "")
-                             + "  ·  " + qsTr("Step %1 of %2")
-                                 .arg(Math.min(Installer.stepIndex + 1,
-                                               Installer.totalSteps))
-                                 .arg(Installer.totalSteps) }
+                                ? "  ·  " + Installer.remainingText : "") }
                 Grid { anchors.horizontalCenter: parent.horizontalCenter
                        columns: 2; columnSpacing: 32; rowSpacing: 6
                        visible: !win.showLog
@@ -1060,7 +1074,7 @@ GlassWindow {
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 15; lineHeight: 1.35
                        text: win.dryRun
-                           ? qsTr("Dry run complete — nothing was written. Turn off Dry run on the Summary step for a real install.")
+                           ? qsTr("Preview complete — nothing was written.")
                            : qsTr("Your account, language and time zone are ready. Welcome to Vision.") }
                 PillButton { anchors.horizontalCenter: parent.horizontalCenter
                              label: qsTr("Restart"); primary: true
@@ -1081,7 +1095,7 @@ GlassWindow {
                      visible: win.step < 6; enabled: win.canContinue
                      label: win.step === 1 ? qsTr("Agree and Continue")
                             : win.step === 5
-                              ? (win.dryRun ? qsTr("Start dry run")
+                              ? (win.dryRun ? qsTr("Start preview")
                                             : qsTr("Erase and Install"))
                               : qsTr("Continue")
                      onClicked: win.next() }
@@ -1133,14 +1147,14 @@ GlassWindow {
                        font.family: Theme.font; font.pixelSize: 14
                        lineHeight: 1.35
                        text: win.sheetKind === "erase"
-                             ? qsTr("All data on %1 will be destroyed and a fresh GPT created.").arg(win.diskPath)
+                             ? qsTr("All data on %1 will be deleted.").arg(win.diskLabel)
                              : win.sheetKind === "add"
-                             ? qsTr("Creates a new partition in free space on %1.").arg(win.diskPath)
+                             ? qsTr("Creates a new partition in free space on %1.").arg(win.diskLabel)
                              : win.sheetKind === "delete"
-                             ? qsTr("Deletes %1. Its data will be lost.").arg(win.partPath)
+                             ? qsTr("Deletes “%1”. Its data will be lost.").arg(win.partLabel)
                              : win.sheetKind === "resize"
-                             ? qsTr("Resizes %1 and its filesystem. Shrinking below used space can destroy data.").arg(win.partPath)
-                             : qsTr("Deletes %1 and grows the previous partition into its space. Data on %1 will be lost.").arg(win.partPath) }
+                             ? qsTr("Resizes “%1”. Shrinking below the space in use can delete data.").arg(win.partLabel)
+                             : qsTr("Deletes “%1” and grows the previous partition into its space. Data on it will be lost.").arg(win.partLabel) }
                 Column { visible: win.sheetKind === "add"
                                   || win.sheetKind === "resize"; spacing: 7
                     Text { color: Theme.text; font.family: Theme.font
@@ -1154,10 +1168,10 @@ GlassWindow {
                     FieldRow { width: parent.width; label: qsTr("Name")
                                text: win.opName
                                onEdited: win.opName = text } }
-                Row { spacing: 12
+                Row { spacing: 12; visible: win.preview
                     GlassToggle { on: win.opDryRun
                                   onToggled: value => win.opDryRun = value }
-                    Text { text: qsTr("Dry run (write nothing)")
+                    Text { text: qsTr("Preview only (write nothing)")
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: 14
                            anchors.verticalCenter: parent.verticalCenter } }
@@ -1169,7 +1183,7 @@ GlassWindow {
                 Row { spacing: 12
                     PillButton { label: qsTr("Cancel")
                                  onClicked: win.diskOpKind = "" }
-                    PillButton { label: win.opDryRun ? qsTr("Simulate")
+                    PillButton { label: win.opDryRun ? qsTr("Preview")
                                                      : qsTr("Apply")
                         primary: true; danger: !win.opDryRun
                         enabled: win.opDryRun || win.opToken === "ERASE"

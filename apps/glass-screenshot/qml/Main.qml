@@ -1242,22 +1242,13 @@ GlassWindow {
                            color: Theme.accentText }
                     Text { id: locLabel
                            anchors.left: parent.left; anchors.leftMargin: 30
-                           anchors.right: locDir.left
+                           anchors.right: parent.right
                            anchors.rightMargin: 8
                            elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: locRow.modelData.label; color: Theme.text
                            font.family: Theme.font
                            font.pixelSize: Theme.callout }
-                    Text { id: locDir
-                           anchors.right: parent.right; anchors.rightMargin: 8
-                           anchors.verticalCenter: parent.verticalCenter
-                           width: Math.min(implicitWidth, 150)
-                           elide: Text.ElideLeft
-                           horizontalAlignment: Text.AlignRight
-                           text: locRow.modelData.dir; color: Theme.muted
-                           font.family: Theme.font
-                           font.pixelSize: Theme.subhead }
                     MouseArea { id: locArea; anchors.fill: parent
                                 hoverEnabled: true
                                 onClicked: Shot.setSaveLocation(
@@ -1295,7 +1286,7 @@ GlassWindow {
                        width: Math.min(implicitWidth, 150)
                        elide: Text.ElideLeft
                        horizontalAlignment: Text.AlignRight
-                       text: Shot.customDir; color: Theme.muted
+                       text: Shot.customDirLabel; color: Theme.muted
                        font.family: Theme.font
                        font.pixelSize: Theme.subhead }
                 MouseArea { id: otherArea; anchors.fill: parent

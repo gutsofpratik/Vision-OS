@@ -4,6 +4,7 @@
 #include <QProcess>
 #include <QString>
 #include <QVariantList>
+#include <QFileInfo>
 #include "captureoptions.h"
 // Capture via spectacle when installed (portal capture is the planned
 // native path, labelled as such — never faked). Capture is async so
@@ -31,11 +32,11 @@ class ShotBackend : public QObject {
     // Capture Options (persisted; see captureoptions.h).
     Q_PROPERTY(QString saveLocation READ saveLocation NOTIFY changed)
     Q_PROPERTY(QString saveLocationLabel READ saveLocationLabel NOTIFY changed)
-    Q_PROPERTY(QString saveDir READ saveDir NOTIFY changed)
     Q_PROPERTY(bool includePointer READ includePointer NOTIFY changed)
     Q_PROPERTY(bool copyAfter READ copyAfter NOTIFY changed)
     Q_PROPERTY(QVariantList locations READ locations NOTIFY changed)
-    Q_PROPERTY(QString customDir READ customDir NOTIFY changed)
+    // Human folder name only -- the full path never reaches QML.
+    Q_PROPERTY(QString customDirLabel READ customDirLabel NOTIFY changed)
 public:
     explicit ShotBackend(QObject* parent = nullptr);
     QString status() const { return m_status; }
@@ -51,8 +52,10 @@ public:
     QString saveDir() const;
     bool includePointer() const { return m_options.includePointer; }
     bool copyAfter() const { return m_options.copyAfter; }
-    QVariantList locations() const; // [{key,label,dir,checked}] menu order
-    QString customDir() const { return m_options.customDir; }
+    QVariantList locations() const; // [{key,label,checked}] menu order
+    QString customDirLabel() const {
+        return QFileInfo(m_options.customDir).fileName();
+    }
     Q_INVOKABLE void setSaveLocation(const QString& key);
     // Options > Other Folder…: validate + create the folder, then
     // make it the save location. False (status says why) for a

@@ -1,5 +1,5 @@
 [Unit]
-Description=Glass Reminders notification daemon
+Description=Vision Reminders notifications
 Documentation=file:///usr/share/doc/glass-reminders/daemon-README.md
 # WantedBy=default.target (below), not graphical-session.target: the
 # Glass session never starts graphical-session.target, so a unit

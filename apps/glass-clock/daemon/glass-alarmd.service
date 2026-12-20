@@ -1,5 +1,5 @@
 [Unit]
-Description=Glass Clock alarm daemon
+Description=Vision Clock alarms
 Documentation=file:///usr/share/doc/glass-clock/daemon-README.md
 # WantedBy=default.target (below), not graphical-session.target: the
 # Glass session (profile glass-session) never starts

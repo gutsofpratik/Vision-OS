@@ -175,16 +175,11 @@ GlassSidebar {
             Repeater { model: (root.model.path, root.model.volumes())
                 delegate: Rectangle { id: volItem
                     required property var modelData
-                    // Human names only: never a raw mount path in
-                    // the sidebar ("/mnt/repo" -> "Repo", "/" is
-                    // already the Computer row above). Pseudo
-                    // mounts (tmpfs & friends) are not places.
+                    // Backend volumes() is already Finder-shaped:
+                    // internal disk + real removable only, human
+                    // names. "/" is the Computer row above.
                     readonly property bool pseudo:
-                        ["/tmp", "/dev", "/proc", "/sys", "/run"]
-                            .indexOf(modelData.mount) >= 0
-                        || (modelData.mount.startsWith("/run/")
-                            && !modelData.mount.startsWith("/run/media/"))
-                        || modelData.mount === "/"
+                        modelData.mount === "/"
                     readonly property string humanName: {
                         const n = modelData.name || ""
                         if (n.length > 0 && !n.startsWith("/")) return n
@@ -194,8 +189,7 @@ GlassSidebar {
                             ? base.charAt(0).toUpperCase() + base.slice(1)
                             : qsTr("Volume") }
                     readonly property bool removable:
-                        modelData.mount.startsWith("/media/")
-                        || modelData.mount.startsWith("/run/media/")
+                        modelData.ejectable === true
                     visible: !pseudo
                     width: parent ? parent.width : 200
                     height: pseudo ? 0 : Theme.sidebarRow
