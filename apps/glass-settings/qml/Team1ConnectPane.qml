@@ -1510,7 +1510,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.fontSize
                            anchors.verticalCenter: parent.verticalCenter }
-} } } }
+} } }
 
         // Live Wi-Fi networks (nmcli via Backend)
         Column { visible: root.pane === "Wi-Fi" && root.sub.length === 0
