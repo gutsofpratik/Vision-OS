@@ -10,6 +10,7 @@ import GlassTextEditor
 // recents, find & replace, word count, syntax tint. UTF-8 plain text.
 GlassWindow {
     id: win
+    sidebarPaneWidth: win.sidebarOpen ? 248 : 0
     width: 980; height: 660; minimumWidth: 720; minimumHeight: 480
     visible: true; title: qsTr("Text Editor")
     property bool closeArmed: false
@@ -1432,11 +1433,6 @@ GlassWindow {
                Behavior on width { NumberAnimation { duration: Theme.springMs
                                                      easing.type: Easing.OutCubic } }
                height: parent.height
-            Rectangle { x: 6; y: 12; width: 236
-                        height: parent.height - 14
-                        radius: Theme.radiusCard + 2
-                        color: Theme.shadowSoft
-                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassSidebar { width: Theme.sidebarWidth
                            height: parent.height - 16
                            x: 8; y: 8

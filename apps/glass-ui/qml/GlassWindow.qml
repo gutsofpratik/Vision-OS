@@ -90,6 +90,12 @@ Window {
     minimumWidth: 420
     minimumHeight: 320
     property int toolbarHeight: Theme.toolbarHeight
+    // Width of the transparent sidebar strip (sidebar + insets).
+    // The pure content body does NOT paint under it, so the
+    // sidebar glass shows the wallpaper/desktop through it --
+    // only the sidebar is transparent (Pratik Dec 20, video
+    // Finder f-0232). 0 = no sidebar, body fills the window.
+    property int sidebarPaneWidth: 0
     property bool resizable: true
     property bool animateTransitions: true
     readonly property bool isMaximised: win.visibility === Window.Maximized
@@ -539,25 +545,17 @@ Window {
     // The rects read _topRadius/_bottomRadius off this window
     // themselves; only fill/border are bound here. Gradients are
     // window properties so the Binding can hand them over whole.
+    // Flat pure content surface (Pratik Dec 20): white light /
+    // dark charcoal, opaque, NO gradient band and NO sheen wash
+    // over the content -- only the sidebar pane is transparent.
     property Gradient _bodyGradient: Gradient {
-        GradientStop { position: 0; color: Theme.windowBodyTop }
-        GradientStop { position: 0.12; color: Theme.windowBody }
-        GradientStop { position: 1; color: Theme.windowBody } }
-    property Gradient _sheenGradient: Gradient {
-        orientation: Gradient.Horizontal
-        GradientStop { position: 0; color: Theme.windowSheen }
-        GradientStop { position: 0.45; color: "transparent" } }
+        GradientStop { position: 0; color: Theme.contentSurface }
+        GradientStop { position: 1; color: Theme.contentSurface } }
     Loader { id: bodyLoader; anchors.fill: parent; z: -10
+        anchors.leftMargin: win.sidebarPaneWidth
         source: win._cornerRectSource
         Binding { target: bodyLoader.item; property: "gradient"
                   value: win._bodyGradient } }
-    // Sheen exists only with transparency on (Loader destroys it
-    // under Reduce Transparency instead of an invisible gradient).
-    Loader { id: sheenLoader; anchors.fill: parent; z: -9
-        active: Theme.edgesOn
-        source: win._cornerRectSource
-        Binding { target: sheenLoader.item; property: "gradient"
-                  value: win._sheenGradient } }
     // --- Rounded corners + hairline + inner shade (normal state) -------
     Loader {
         id: frameLoader

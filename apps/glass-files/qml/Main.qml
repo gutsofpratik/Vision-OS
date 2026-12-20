@@ -24,6 +24,7 @@ import GlassFiles
 // once. macOS-first, no ribbon.
 GlassWindow {
     id: win
+    sidebarPaneWidth: Theme.sidebarWidth + 16
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -754,6 +755,13 @@ GlassWindow {
         onQuickLookRequested: quickLook.open()
         onOpenWithRequested: openWithSheet.openForSelection()
         onTrashed: win.refreshOtherPane() }
+    // Bottom scroll-edge frost: list content fades/blurs into
+    // the pure surface at the window's bottom edge, never a
+    // black shadow (Pratik Dec 20, video Finder).
+    GlassScrollEdge { edge: "bottom"; z: 40
+        anchors.left: sidebar.right; anchors.leftMargin: 8
+        anchors.right: parent.right
+        anchors.bottom: pathBar.visible ? pathBar.top : parent.bottom }
     // ---- Path bar: breadcrumbs + status ----
     GlassPanel { id: pathBar; anchors.bottom: parent.bottom
         visible: win.pathBarOn && win.height >= 500

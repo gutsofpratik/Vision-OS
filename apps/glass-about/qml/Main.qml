@@ -11,6 +11,7 @@ import GlassAbout
 // MAC or IP addresses are collected.
 GlassWindow {
     id: win
+    sidebarPaneWidth: win.details ? Theme.sidebarWidth + 16 : 0
     // Video f-0205: About opens as a tall narrow card (device art,
     // name, Processor/Graphics/Memory, More Info…). The full
     // System Information tree is behind More Info, not the face.

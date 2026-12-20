@@ -10,7 +10,7 @@ import GlassFiles
 GlassSidebar {
     id: root
     // Dark sidebar darker than content (Finder dark frame).
-    color: Theme.dark ? "#161618" : Theme.sidebarGlass
+    color: Theme.sidebarGlass // only transparent pane (Pratik Dec 20)
     property var model: Files
     property var dropHandler: null
     // Main's SpringLoader: favourite/volume rows spring-load

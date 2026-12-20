@@ -8,6 +8,7 @@ import GlassSettings
 // (Hinglish included). No Windows layout or naming.
 GlassWindow {
     id: win
+    sidebarPaneWidth: Theme.sidebarWidth
     // Tall, narrow pane column like the reference, not a wide
     // landscape slab: label and value stay neighbours.
     width: 800; height: 660; minimumWidth: 760; minimumHeight: 560; visible: true; title: qsTr("Settings")

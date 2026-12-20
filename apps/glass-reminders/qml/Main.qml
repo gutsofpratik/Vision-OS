@@ -12,6 +12,7 @@ import GlassReminders
 // shows in-app. Original design.
 GlassWindow {
     id: win
+    sidebarPaneWidth: Theme.sidebarWidth + 16
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -753,10 +754,9 @@ GlassWindow {
         Accessible.onPressAction: chip.picked()
     }
 
-    // Pure content ground (white light / near-black dark); glass is
-    // chrome only — floating sidebar + toolbar capsules float over it.
-    Rectangle { anchors.fill: parent; radius: Theme.windowRadius
-                color: Theme.content; z: -2 }
+    // Pure content ground is GlassWindow's surface, cut out
+    // under the sidebar: only the sidebar is transparent
+    // (Pratik Dec 20).
 
     // ---- unified toolbar -------------------------------------------------
     GlassToolbar {
@@ -782,12 +782,6 @@ GlassWindow {
         // ================= Floating sidebar =================
         Item {
             width: Theme.sidebarWidth + 16; height: parent.height
-            // Floating sidebar shadow (Store/Text/Weather pattern).
-            Rectangle { anchors.fill: parent; anchors.margins: 6
-                        anchors.topMargin: 12; anchors.bottomMargin: 2
-                        radius: Theme.radiusCard + 2
-                        color: Theme.shadowSoft
-                        opacity: Theme.reduceTransparency ? 0 : 0.55 }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.implicitHeight + 24

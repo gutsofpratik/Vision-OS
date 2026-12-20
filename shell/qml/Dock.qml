@@ -821,7 +821,11 @@ Window {
                color: Theme.text; font.family: Theme.font
                font.pixelSize: win.hoverLarge ? 28 : Theme.callout
                font.bold: win.hoverLarge } }
-    GlassPanel { id: plate; clearPlate: true
+    // Dock plate casts NO shadow of its own (Pratik Dec 20,
+    // video f-0010/f-0232): app windows and toolbar buttons
+    // cast shadows, the clear Dock plate does not. Context /
+    // stack panels below keep theirs.
+    GlassPanel { id: plate; clearPlate: true; shadow: false
         backdropSource: win.effectPaintingDock ? ""
             : win.backdropWallpaper !== "" ? win.backdropWallpaper
             : win.liveWallpaper

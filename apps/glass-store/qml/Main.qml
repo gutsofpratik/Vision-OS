@@ -14,6 +14,7 @@ import GlassStore
 // copy or account. Installs are per-user; there is no store account.
 GlassWindow {
     id: win
+    sidebarPaneWidth: Theme.sidebarWidth + 16
     width: 1120; height: 720; visible: true; title: qsTr("Store")
     minimumWidth: 900; minimumHeight: 600
     color: "transparent"
@@ -284,20 +285,13 @@ GlassWindow {
                     anchors.left: parent.left; anchors.leftMargin: 14
                     anchors.right: parent.right; height: 1; color: Theme.separator }
     }
-    // ---- Content ground: white in light, near-black in dark ----
-    Rectangle { anchors.fill: parent; color: Theme.contentGlass
-                radius: win.chromeActive ? Theme.windowRadius : 0 }
-
+    // Content ground is GlassWindow's pure surface (white
+    // light / charcoal dark), cut out under the sidebar so
+    // only the sidebar is transparent (Pratik Dec 20). No
+    // black shadow slab under the floating sidebar either.
     // ---- Floating inset sidebar ----
-    // Soft shadow under the floating sidebar (GlassSidebar itself
-    // carries only hairline + specular; floating chrome casts).
-    Rectangle { z: 1; anchors.fill: sidebar
-                anchors.margins: -2
-                anchors.topMargin: 4; anchors.bottomMargin: -6
-                radius: Theme.radiusCard + 2; color: Theme.shadowSoft
-                opacity: Theme.reduceTransparency ? 0 : 0.55 }
     GlassSidebar { id: sidebar; z: 2
-        color: Theme.dark ? "#242424" : Theme.sidebarGlass
+        color: Theme.sidebarGlass // only transparent pane (Pratik Dec 20)
         anchors.left: parent.left; anchors.leftMargin: Theme.sidebarInset
         anchors.top: parent.top; anchors.topMargin: Theme.sidebarInset
         anchors.bottom: parent.bottom; anchors.bottomMargin: Theme.sidebarInset

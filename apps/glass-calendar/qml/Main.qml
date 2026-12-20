@@ -13,6 +13,7 @@ import GlassCalendar
 // Original design.
 GlassWindow {
     id: win
+    sidebarPaneWidth: win.sidebarMode === "hidden" ? 0 : 232
     width: 1120; height: 740
     minimumWidth: 880; minimumHeight: 560
     visible: true; title: qsTr("Calendar")

@@ -164,20 +164,29 @@ QtObject {
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
         : dark ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(0, 0, 0, 0.62) // shell mirror: 0.55/0.65 under 4.5:1 on bright art
     readonly property color off: dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10) // shell mirror
-    // Liquid Glass material (Dec 18 overhaul): translucent body, clearer
-    // chrome, white-glass capsules, one specular hairline.
-    // V2 mac grammar: CONTENT is near-opaque (glass is chrome only);
-    // Clear/Tinted slider moves chrome, not the whole window slab.
-    // Content body stays near-opaque in BOTH modes (mac light
-    // windows are white, dark charcoal; glass lives in chrome).
-    // 0.88 at Clear read grey/milky in light over any backdrop.
-    readonly property real bodyAlpha: solidGlass ? 1
-        : Math.max(0.94, Math.min(0.98, 0.90 + glassAlpha * 0.10))
-    readonly property color windowBody: solidGlass
-        ? (dark ? "#1d1d1d" : "#f4f4f7")
-        : Qt.rgba(dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, bodyAlpha)
-    readonly property color windowBodyTop: solidGlass ? windowBody
-        : Qt.rgba(dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, dark ? 0.17 : 1.0, Math.max(0.4, bodyAlpha - 0.05))
+    // Material law (Pratik Dec 20, video Finder f-0232 light /
+    // round2 f-0386 dark): ONLY the left sidebar is transparent.
+    // The main content surface is PURE and OPAQUE -- white in
+    // light, flat dark charcoal in dark (video content sampled
+    // #252621 with wallpaper cast; neutral token #262626). No
+    // washed/translucent content, no top gradient band, and the
+    // Clear/Tinted slider never moves the content surface.
+    readonly property color contentSurface: dark ? "#262626" : "#ffffff"
+    readonly property real bodyAlpha: 1
+    readonly property color windowBody: contentSurface
+    readonly property color windowBodyTop: contentSurface
+    // Scroll-edge frost (Pratik Dec 20): content scrolling under
+    // the toolbar / bottom edge BLURS into the surface -- it is
+    // never a black shadow gradient. GlassScrollEdge renders a
+    // content-colour frost fade (sampled blur where the GPU
+    // path paints, frost gradient under software RHI).
+    readonly property int scrollEdgeHeight: 30
+    readonly property color scrollEdgeFrost: contentSurface
+    // Toolbar capsule shadow (video f-0232 pills float with a
+    // soft shadow on the white content): buttons cast, the
+    // Dock plate does not.
+    readonly property color toolbarShadow: dark
+        ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(0, 0, 0, 0.16)
     readonly property color toolbarGlass: "transparent"
     // Sidebar sits DARKER than content in both appearances
     // (round2 7:41 dark Finder: sidebar ~#1e201f, content
@@ -190,15 +199,17 @@ QtObject {
     // light, charcoal tint in dark (Pratik Dec 19 rule). Old
     // 0.61 light / 0.76 dark at Clear read milky-lavender /
     // pure-black slab.
+    // The sidebar is the ONE transparent pane in an app window
+    // (Pratik Dec 20): wallpaper colour bleeds through it in
+    // both modes (light f-0232 pink cast, dark f-0386 darker
+    // than content), while content stays pure/opaque above.
+    // Milky white only as glassAlpha -> Tinted in light,
+    // charcoal tint in dark (Pratik Dec 19 rule).
     readonly property color sidebarGlass: solidGlass
         ? (dark ? "#191919" : "#ececf0")
-        // Combined A+C: C's lighter dark rgb step (0.09, closer
-        // to content, not a near-black slab) with A's Clear-clear
-        // alpha curve (0.57 at Clear, ~0.77 at Tinted like C).
-        : dark ? Qt.rgba(0.09, 0.09, 0.10, 0.50 + glassAlpha * 0.35)
-               : Qt.rgba(0.93, 0.93, 0.95, 0.34 + glassAlpha * 0.50)
-    readonly property color contentGlass: solidGlass ? windowBody
-        : Qt.rgba(dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, Math.min(0.92, bodyAlpha + 0.10))
+        : dark ? Qt.rgba(0.06, 0.06, 0.07, 0.55 + glassAlpha * 0.35)
+               : Qt.rgba(0.96, 0.96, 0.97, 0.55 + glassAlpha * 0.40)
+    readonly property color contentGlass: contentSurface
     // Capsules are the app-side card step: same slider coherence as
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
     // unchanged; Reduce Transparency / Increase Contrast go solid.
@@ -240,7 +251,7 @@ QtObject {
     readonly property color grouped: solidGlass ? _solidCard
         : Qt.rgba(1,1,1, dark ? 0.04 + _ga10
                               : 0.38 + _ga40)
-    readonly property color content: dark ? "#1e1e1e" : "#ffffff"
+    readonly property color content: contentSurface
     readonly property color sidebarSelection: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.24) : Qt.rgba(0,0,0,0.16))
         : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)

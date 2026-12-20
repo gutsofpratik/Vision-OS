@@ -9,6 +9,7 @@ import GlassDisks
 // nothing is ever formatted, partitioned or restored from here.
 GlassWindow {
     id: win
+    sidebarPaneWidth: win.sidebarVisible ? 232 : 0
     width: 1060; height: 720; visible: true; title: qsTr("Disks")
     minimumWidth: 860; minimumHeight: 580
     color: "transparent"

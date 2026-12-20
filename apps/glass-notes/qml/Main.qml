@@ -15,6 +15,7 @@ import GlassNotes
 // overwrite; locked notes sync as ciphertext only). Original design.
 GlassWindow {
     id: win
+    sidebarPaneWidth: win.sidebarOpen ? Theme.sidebarWidth + 16 : 0
     width: 1120; height: 720
     minimumWidth: 880; minimumHeight: 540
     // Notes is yellow end-to-end (mac grammar), not system blue:
@@ -787,10 +788,9 @@ GlassWindow {
                     Accessible.onPressAction: sChip.pick() } } }
     }
 
-    // Pure content ground (white light / near-black dark); glass is
-    // chrome only — floating sidebar + toolbar capsules float over it.
-    Rectangle { anchors.fill: parent; radius: Theme.windowRadius
-                color: Theme.content; z: -2 }
+    // Pure content ground is GlassWindow's surface, cut out
+    // under the sidebar: only the sidebar is transparent
+    // (Pratik Dec 20). No app-level ground rect over it.
 
     // ---- unified toolbar (ref): folder title + count, … menu,
     // compose, Aa/checklist/table/attach capsule, share + … capsule,
@@ -1242,16 +1242,6 @@ GlassWindow {
             height: parent.height; clip: true
             Behavior on width { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
-            // Floating sidebar casts the same soft shadow as
-            // Store/Text/Weather (GlassSidebar is hairline only).
-            Rectangle { anchors.fill: parent; anchors.margins: 6
-                        anchors.topMargin: 12; anchors.bottomMargin: 2
-                        radius: Theme.radiusCard + 2
-                        color: Theme.shadowSoft
-                        opacity: Theme.reduceTransparency || !win.sidebarOpen
-                                 ? 0 : 0.55
-                        Behavior on opacity { NumberAnimation {
-                            duration: Theme.fadeMs } } }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                 opacity: win.sidebarOpen ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }

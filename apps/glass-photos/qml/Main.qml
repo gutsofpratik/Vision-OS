@@ -26,6 +26,7 @@ import GlassPhotos
 // re-hashes each extra, so a copy edited since the scan is kept.
 GlassWindow {
     id: win
+    sidebarPaneWidth: win.sidebarOpen ? 232 : 0
     // True when no control holds keyboard focus (root item / no
     // Accessible role), so bare-key shortcuts may fire; a focused
     // button/field/segmented owns Space/Return/arrows instead
@@ -933,16 +934,6 @@ GlassWindow {
             Accessible.onPressAction: clearBtn.clear() }
     }
     // ---- floating sidebar (8px inset, lights inside) -------------------
-    // Soft shadow under the floating sidebar, matching Store:
-    // GlassSidebar itself carries only hairline + specular.
-    Rectangle { z: 4; anchors.fill: sidebar
-                anchors.margins: -2
-                anchors.topMargin: 4; anchors.bottomMargin: -6
-                radius: Theme.radiusCard + 2; color: Theme.shadowSoft
-                opacity: Theme.reduceTransparency || !win.sidebarOpen
-                         ? 0 : 0.55
-                Behavior on opacity { NumberAnimation {
-                    duration: Theme.fadeMs } } }
     GlassSidebar { id: sidebar
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.margins: 8
