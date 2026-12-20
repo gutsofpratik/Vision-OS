@@ -133,7 +133,7 @@ n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
 if [ "$n" -eq 1 ]; then
     i=0
     while [ "$i" -lt 5 ]; do
-        echo "$$ $(date +%s)" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+        echo "$$ $(( $(date +%s) + i ))" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
         sleep 0.2; i=$((i+1))
     done
     trap '' TERM
@@ -450,5 +450,204 @@ check "breaker guard: new guard alive, shell still paused" \
     sh -c 'kill -0 "$(cat "$1/guard.pid")" && [ "$(cat "$1/count")" -eq 8 ]' _ "$work/run"
 kill -TERM "$sup_pid"; wait "$sup_pid" || true
 rm -f "$work/run/glass-lock-state"
+
+# Case: MISSING heartbeat stands down (lane C). A ticked shell
+# whose heartbeat file disappears (runtime cleanup / torn
+# write / unwritable runtime) must NOT be killed -- absence
+# is not a hang. Old code counted missing as stale and killed
+# a healthy ticked shell in ~0.75 s. Shell ticks (phase 3),
+# deletes the file for >HANG_SECS, resumes ticking, exits clean.
+rm -f "$work/run/glass-lock-state" "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+i=0
+while [ "$i" -lt 6 ]; do
+    printf '%s 1000000000 %s 3\n' "$$" "$i" \
+        > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.3; i=$((i+1))
+done
+rm -f "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+sleep 4
+i=10
+while [ "$i" -lt 14 ]; do
+    printf '%s 1000000000 %s 3\n' "$$" "$i" \
+        > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.3; i=$((i+1))
+done
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=6 GLASS_SHELL_HANG_SECS=2 \
+    timeout 25 bash "$sup" 2>"$work/err-missing" || true
+check "missing hb: ticked shell not killed, one incarnation" \
+    test "$(cat "$work/run/count")" -eq 1
+check "missing hb: stand-down logged" \
+    grep -q "standing down" "$work/err-missing"
+check "missing hb: no HUNG logged" \
+    sh -c "! grep -q HUNG '$work/err-missing'"
+
+# Case: heartbeat NEVER appears (shell cannot write runtime):
+# stand down past the startup grace, never kill-loop it.
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+echo $((n+1)) > "$XDG_RUNTIME_DIR/count"
+sleep 5
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=3 GLASS_SHELL_HANG_SECS=2 \
+    timeout 25 bash "$sup" 2>"$work/err-neverhb" || true
+check "never hb: not killed past grace, one incarnation" \
+    test "$(cat "$work/run/count")" -eq 1
+check "never hb: no STARTUP TIMEOUT logged" \
+    sh -c "! grep -q 'STARTUP TIMEOUT' '$work/err-neverhb'"
+
+# Case: PHASE progress resets the loading budget (lane C).
+# Total loading 7 s > grace 6, but each phase is inside its
+# own budget (starting 6, loaded 3, exec 3): never killed.
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+printf '%s 0 100 0\n' "$$" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+sleep 4
+printf '%s 0 200 1\n' "$$" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+sleep 2
+printf '%s 0 300 2\n' "$$" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+sleep 1
+i=0
+while [ "$i" -lt 4 ]; do
+    printf '%s 1000000000 %s 3\n' "$$" "$((400+i))" \
+        > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.3; i=$((i+1))
+done
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=6 GLASS_SHELL_HANG_SECS=2 \
+    timeout 25 bash "$sup" 2>"$work/err-phase" || true
+check "phase progress: total>grace, one incarnation" \
+    test "$(cat "$work/run/count")" -eq 1
+check "phase progress: no timeout/HUNG logged" \
+    sh -c "! grep -qE 'HUNG|STARTUP TIMEOUT' '$work/err-phase'"
+
+# Case: phase STUCK with CPU frozen still times out (positive
+# wedge evidence): loaded phase, then sleeps forever.
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+[ "$n" -ge 2 ] && { echo logout > "$XDG_RUNTIME_DIR/glass-session-end"; exit 0; }
+printf '%s 0 100 1\n' "$$" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+trap 'exit 1' TERM
+while :; do sleep 0.2; done
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=6 GLASS_SHELL_HANG_SECS=2 \
+    timeout 25 bash "$sup" 2>"$work/err-phasestuck" || true
+check "phase stuck: shell restarted" \
+    test "$(cat "$work/run/count")" -eq 2
+check "phase stuck: logged phase + CPU frozen" \
+    grep -q "phase=loaded stuck" "$work/err-phasestuck"
+
+# Case: phase over budget but CPU ADVANCING is slow-but-alive:
+# busy-loading past the starting budget must extend, never
+# kill. Scaled grace 5 (clamp minimum); shell burns CPU
+# ~8 s in phase 0, then
+# ticks and exits clean.
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+printf '%s 0 100 0\n' "$$" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+read up _ < /proc/uptime
+end=$(( ${up%%.*} + 8 ))
+while :; do
+    i=0
+    while [ "$i" -lt 20000 ]; do i=$((i+1)); done
+    read up _ < /proc/uptime
+    [ "${up%%.*}" -ge "$end" ] && break
+done
+i=0
+while [ "$i" -lt 4 ]; do
+    printf '%s 1000000000 %s 3\n' "$$" "$((500+i))" \
+        > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.3; i=$((i+1))
+done
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=5 GLASS_SHELL_HANG_SECS=2 \
+    timeout 30 bash "$sup" 2>"$work/err-cpu" || true
+check "cpu advancing: slow load not killed, one incarnation" \
+    test "$(cat "$work/run/count")" -eq 1
+check "cpu advancing: budget extension logged" \
+    grep -q "CPU advancing" "$work/err-cpu"
+check "cpu advancing: no HUNG logged" \
+    sh -c "! grep -q HUNG '$work/err-cpu'"
+
+# Case: WALL CLOCK is not a kill input (monotonic staleness).
+# Heartbeat wall epoch is ancient (wall jumped forward / RTC
+# wrong) but the record keeps advancing: alive, never killed.
+# Old code compared now-epoch and killed this instantly.
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+i=0
+while [ "$i" -lt 12 ]; do
+    printf '%s 1000000000 %s 3\n' "$$" "$i" \
+        > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.3; i=$((i+1))
+done
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=6 GLASS_SHELL_HANG_SECS=2 \
+    timeout 25 bash "$sup" 2>"$work/err-wall" || true
+check "wall jump: ancient epoch advancing, one incarnation" \
+    test "$(cat "$work/run/count")" -eq 1
+check "wall jump: no HUNG logged" \
+    sh -c "! grep -q HUNG '$work/err-wall'"
+
+# Case: LEGACY heartbeat (pid+epoch only, old shell during an
+# in-session update): initial real epoch, slow load past
+# HANG_SECS inside grace, then epoch advances = ticked.
+# Must not be hang-killed for the slow load.
+rm -f "$work/run/count" "$work/run/log"
+cat > "$work/bin/fake-shell" <<'EOF'
+#!/bin/sh
+n=$(cat "$XDG_RUNTIME_DIR/count" 2>/dev/null || echo 0)
+n=$((n+1)); echo "$n" > "$XDG_RUNTIME_DIR/count"
+echo "$$ 1000000000" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+sleep 4
+i=1
+while [ "$i" -lt 5 ]; do
+    echo "$$ $((1000000000 + i))" > "$XDG_RUNTIME_DIR/glass-shell.heartbeat"
+    sleep 0.3; i=$((i+1))
+done
+echo logout > "$XDG_RUNTIME_DIR/glass-session-end"
+exit 0
+EOF
+chmod +x "$work/bin/fake-shell"
+GLASS_SHELL_START_GRACE=6 GLASS_SHELL_HANG_SECS=2 \
+    timeout 25 bash "$sup" 2>"$work/err-legacy" || true
+check "legacy hb: slow load not killed, one incarnation" \
+    test "$(cat "$work/run/count")" -eq 1
+check "legacy hb: no HUNG logged" \
+    sh -c "! grep -q HUNG '$work/err-legacy'"
 
 exit "$fail"

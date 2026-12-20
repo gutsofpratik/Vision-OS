@@ -586,5 +586,22 @@ check("D12 check-srcinfo catches mangled conflict markers",
       "<{7,}" in srcinfo and "={7,}" in srcinfo)
 
 
+
+# --- D13 lane C: watchdog never kills slow-but-alive -------
+# Monotonic staleness (no wall-clock kill input), missing
+# heartbeat stands down, phase budgets + CPU-advance extension.
+shell_main = read("shell/src/main.cpp")
+check("D13 supervisor monotonic, no EPOCHSECONDS kill input",
+      "/proc/uptime" in supervisor and "EPOCHSECONDS" not in supervisor)
+check("D13 missing heartbeat stands down",
+      "standing down (absence is not a hang)" in supervisor)
+check("D13 phase budgets + CPU extension",
+      "LOADED_BUDGET" in supervisor and "EXEC_BUDGET" in supervisor
+      and "CPU advancing" in supervisor
+      and "phase=$phase_name stuck" in supervisor)
+check("D13 shell heartbeat phase+mono record",
+      "steady_clock" in shell_main and "writeHeartbeat(3)" in shell_main
+      and "writeHeartbeat(0)" in shell_main)
+
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

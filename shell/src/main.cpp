@@ -1,5 +1,6 @@
 // Vision shell: one Qt6/QML process, layer-shell surfaces under KWin.
 #include <QDateTime>
+#include <chrono>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
@@ -199,35 +200,53 @@ static void configure(QQuickWindow* w) {
 // (glass-session-shell) only ever wait()ed for exit, so a shell
 // whose UI thread wedged stayed alive with black/stale surfaces
 // forever. A 1 s timer on the GUI thread rewrites
-// $XDG_RUNTIME_DIR/glass-shell.heartbeat ("<pid> <epoch>"); if
-// the GUI thread wedges the file goes stale and the supervisor
-// kills + restarts the shell (into the lock when locked, guard
-// covering).
+// $XDG_RUNTIME_DIR/glass-shell.heartbeat; if the GUI thread
+// wedges the record freezes and the supervisor kills + restarts
+// the shell (into the lock when locked, guard covering).
 //
+// Record: "<pid> <wall-epoch> <mono-ms> <phase>".
+//   phase 0 starting (pre-load), 1 loaded (engine.load done),
+//   2 exec (entering app.exec), 3 running (timer ticking).
 // "Starting" marker (Dec 20 20:21, after update: repeatedly
 // crashes black screen): the timer cannot tick until
 // engine.load() returns and app.exec() runs, so a real-epoch
 // write before load made a slow-but-healthy startup (all 11
 // surfaces + icon index + first backdrop paints on llvmpipe)
 // look wedged -- the supervisor killed it at its 20 s grace,
-// restarted, killed again, forever. Pre-exec writes therefore
-// carry epoch 0 ("starting, not ticked yet"); only the event
-// loop timer writes real epochs, and the supervisor gives a
-// not-yet-ticked shell a 90 s startup deadline instead of the
-// 10 s hang threshold. QSaveFile renames atomically, so the
-// supervisor can never read a torn/empty heartbeat mid-write
-// (a single empty read used to read as pid-mismatch = kill).
-static void writeHeartbeat(bool starting = false) {
+// restarted, killed again, forever. Pre-tick writes therefore
+// carry wall-epoch 0; only the event-loop timer (phase 3)
+// writes real epochs. The supervisor budgets each loading
+// phase separately (an advance resets the budget) and extends
+// a phase whose CPU time is still advancing, so a slow-but-
+// alive shell is never killed; only a ticked shell whose
+// record then freezes, or a phase stuck with CPU frozen, is.
+// Staleness is judged on the supervisor's monotonic clock and
+// whether this record advances -- mono-ms (steady_clock) makes
+// every write distinct even within one wall second, and the
+// wall epoch is kept only so an old supervisor still running
+// during an in-session update can read this shell; a wall jump
+// (VMware time sync/NTP) must never read as a hang.
+// QSaveFile renames atomically, so the supervisor can never
+// read a torn/empty heartbeat mid-write (a single empty read
+// used to read as pid-mismatch = kill; missing/invalid now
+// stands the watchdog down instead).
+static void writeHeartbeat(int phase) {
     const QString dir
         = QString::fromLocal8Bit(qgetenv("XDG_RUNTIME_DIR"));
     if (dir.isEmpty()) return;
+    const qint64 monoMs = std::chrono::duration_cast<
+        std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch())
+        .count();
     QSaveFile f(dir + QStringLiteral("/glass-shell.heartbeat"));
     if (f.open(QIODevice::WriteOnly)) {
         f.write(QByteArray::number(QCoreApplication::applicationPid())
                 + ' '
-                + QByteArray::number(starting
-                      ? qint64(0)
-                      : QDateTime::currentSecsSinceEpoch())
+                + QByteArray::number(phase >= 3
+                      ? QDateTime::currentSecsSinceEpoch()
+                      : qint64(0))
+                + ' ' + QByteArray::number(monoMs)
+                + ' ' + QByteArray::number(phase)
                 + '\n');
         f.commit();
     }
@@ -243,11 +262,11 @@ int main(int argc, char* argv[]) {
     // lockguard already sets this; the shell was missing it.
     // Logout quits explicitly (session-end marker).
     app.setQuitOnLastWindowClosed(false);
-    writeHeartbeat(true);
+    writeHeartbeat(0); // starting: pre-load
     QTimer heartbeat;
     heartbeat.setInterval(1000);
     QObject::connect(&heartbeat, &QTimer::timeout, &app,
-                     [] { writeHeartbeat(); });
+                     [] { writeHeartbeat(3); });
     heartbeat.start();
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-shell"));
@@ -259,7 +278,7 @@ int main(int argc, char* argv[]) {
     // Load the same module resource by URL (proven on Qt 6.4 + 6.12).
     engine.load(QUrl(QStringLiteral("qrc:/GlassShell/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 1;
-    writeHeartbeat(true); // load done, still pre-exec: starting
+    writeHeartbeat(1); // loaded: engine.load done, pre-exec
     glassInstallScreenshotHook(engine);
     QQuickWindow* dockWindow = nullptr;
     for (QObject* root : engine.rootObjects())
@@ -339,7 +358,7 @@ int main(int argc, char* argv[]) {
     QObject::connect(&dockWatcher,
                      &QFileSystemWatcher::directoryChanged,
                      &app, reanchorDock);
-    writeHeartbeat(true); // entering exec: timer ticks from here
+    writeHeartbeat(2); // exec: timer ticks (phase 3) from here
     return app.exec();
 }
 #include "main.moc"

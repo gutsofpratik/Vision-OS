@@ -41,15 +41,46 @@ systemctl --user start --no-block glass-session.target 2>/dev/null || true
 #      20 s grace killed a shell still loading in a slow VM,
 #      restarted it, and killed it at 20 s again, forever:
 #      the watchdog itself was the crash loop and the desktop
-#      never appeared. A shell that has not ticked yet now
-#      gets GLASS_SHELL_START_GRACE (default 90 s) to reach
-#      its event loop; only a shell that DID tick and then
+#      never appeared. Only a shell that DID tick and then
 #      went stale is hang-killed promptly. The shell marks
 #      "starting" with heartbeat epoch 0 until the timer's
 #      first tick, so the initial write is never mistaken
 #      for a tick. A single empty/torn heartbeat read also
 #      used to kill instantly (pid mismatch); staleness must
 #      now persist across 3 polls.
+#   4. MONOTONIC, NEVER WALL (lane C hardening): every age/
+#      staleness/stable decision uses the supervisor's own
+#      monotonic clock (/proc/uptime) and the monotonic time
+#      the heartbeat value was last OBSERVED to advance. The
+#      wall epoch in the heartbeat is kept only so an old
+#      supervisor still running during an in-session update
+#      can read a new shell; it is never a kill input here.
+#      A wall jump (VMware time sync, NTP step, suspend/
+#      resume) used to make a healthy heartbeat look stale
+#      -- or a fresh shell look past its startup grace --
+#      and kill it instantly.
+#   5. MISSING HEARTBEAT = STAND DOWN: no file, unreadable,
+#      empty, or a record for another pid is absence of
+#      evidence, not evidence of a hang (runtime-dir cleanup,
+#      unwritable runtime, torn write, previous incarnation).
+#      It never counts as stale and never kills; the watchdog
+#      logs once per episode and resumes when a valid record
+#      for this pid returns, with a fresh staleness window.
+#      Killing on absence only loops a shell that cannot
+#      write its heartbeat. A present, valid, FROZEN record
+#      from a ticked shell is the positive hang evidence.
+#   6. PHASE-BASED LOADING BUDGET: the heartbeat carries a
+#      loading phase (0 starting, 1 loaded, 2 entering exec,
+#      3 running/ticking). Each phase advance resets that
+#      phase's budget (starting GLASS_SHELL_START_GRACE,
+#      default 120 s; loaded half; exec a third), so total
+#      loading may far exceed one grace while it progresses.
+#      Even a phase-budget expiry does not kill a shell whose
+#      CPU time is still advancing -- it is working, however
+#      slowly (llvmpipe shader compile, icon index); the
+#      budget extends and logs. Pre-tick kill requires BOTH
+#      phase stuck past budget AND CPU time frozen: positive
+#      evidence of a wedge, never mere slowness.
 #   2. GIVE-UP: 5 rapid unlocked crashes used to end the
 #      supervisor, KWin exited with its session client, and
 #      the user got a black screen / greeter bounce instead of
@@ -83,7 +114,12 @@ clamp_secs() { # value default min max
   else echo "$v"; fi
 }
 HANG_SECS=$(clamp_secs "${GLASS_SHELL_HANG_SECS:-10}" 10 3 120)
-START_GRACE=$(clamp_secs "${GLASS_SHELL_START_GRACE:-90}" 90 5 600)
+START_GRACE=$(clamp_secs "${GLASS_SHELL_START_GRACE:-120}" 120 5 600)
+# Per-phase loading budgets derived from the starting grace:
+# loaded (configure/show surfaces) half, exec (to first timer
+# tick) a third, each at least 3 s so scaled test graces work.
+LOADED_BUDGET=$((START_GRACE / 2)); [ "$LOADED_BUDGET" -lt 3 ] && LOADED_BUDGET=3
+EXEC_BUDGET=$((START_GRACE / 3)); [ "$EXEC_BUDGET" -lt 3 ] && EXEC_BUDGET=3
 BACKOFF_MAX=$(clamp_secs "${GLASS_SHELL_BACKOFF_MAX:-30}" 30 1 60)
 BREAKER_SECS=$(clamp_secs "${GLASS_SHELL_BREAKER_SECS:-300}" 300 2 900)
 runtime="${XDG_RUNTIME_DIR:-}"
@@ -116,6 +152,41 @@ alive() { # pid -> running and not a zombie awaiting wait
     [ "${rest%% *}" = "Z" ] && return 1
   fi
   return 0
+}
+# Monotonic clock in centiseconds from /proc/uptime (builtin
+# read, no fork per poll). Sets MONO_CS. If /proc/uptime is
+# unreadable the clock freezes at its last value: staleness
+# can then never grow, so the watchdog stands down rather
+# than killing on a broken clock (absence of evidence).
+MONO_CS=0
+mono_now() {
+  local up="" whole="" frac=""
+  read -r up _ < /proc/uptime 2>/dev/null || return 0
+  whole="${up%%.*}"; frac="${up#*.}"
+  [ "$frac" = "$up" ] && frac="0"
+  case "$whole" in ''|*[!0-9]*) return 0 ;; esac
+  case "$frac" in ''|*[!0-9]*) frac="0" ;; esac
+  frac="${frac}00"; frac="${frac:0:2}"
+  # 10# guards the octal trap on a fraction like "08".
+  MONO_CS=$((10#$whole * 100 + 10#$frac))
+}
+# Shell CPU time (utime+stime ticks) from /proc/<pid>/stat.
+# Sets CPU_TICKS, or -1 when unreadable. comm may contain
+# spaces/parens, so fields are counted after the last ") ":
+# rest starts at field 3 (state), utime is rest word 12.
+CPU_TICKS=-1
+cpu_ticks() { # pid
+  CPU_TICKS=-1
+  [ -n "$1" ] && [ -r "/proc/$1/stat" ] || return 0
+  local stat="" rest=""
+  IFS= read -r stat < "/proc/$1/stat" 2>/dev/null || return 0
+  rest="${stat##*) }"
+  [ "$rest" = "$stat" ] && return 0
+  # shellcheck disable=SC2086 # word-splitting is the parse
+  set -- $rest
+  [ "$#" -ge 13 ] || return 0
+  case "${12}${13}" in *[!0-9]*) return 0 ;; esac
+  CPU_TICKS=$((${12} + ${13}))
 }
 nap_pid=""
 nap() { # interruptible sleep: TERM trap fires during backoff
@@ -174,12 +245,26 @@ start_guard
 crashes=0
 guard_crashes=0
 while [ "$stopping" -eq 0 ]; do
-  started=$EPOCHSECONDS
+  mono_now; started_mono=$MONO_CS
   start_shell
   hang=0
   stable=0
   ticked=0
   stale_polls=0
+  # Watchdog state for this incarnation (all monotonic cs):
+  # last_advance_mono = when the heartbeat value was last
+  # observed to change; phase_cur/phase_since_mono = loading
+  # phase and when it was first seen; cpu_at_phase = shell
+  # CPU ticks then, for the still-working extension.
+  last_advance_mono=$started_mono
+  last_hb_key=""
+  first_epoch=""
+  phase_cur=-1
+  phase_since_mono=$started_mono
+  cpu_at_phase=-1
+  cpu_ticks "$shell_pid"; cpu_at_phase=$CPU_TICKS
+  hb_missing=1
+  hb_missing_logged=0
   # Poll, never bare wait: exit, guard death and heartbeat
   # staleness are all restart triggers.
   while alive "$shell_pid"; do
@@ -193,66 +278,146 @@ while [ "$stopping" -eq 0 ]; do
       [ "$guard_crashes" -gt 5 ] && nap 1
       start_guard
     fi
-    now=$EPOCHSECONDS
-    age=$((now - started))
-    # Stable means TICKED and alive 60 s. Age alone is not
-    # stability: a shell that never ticks is killed at
-    # START_GRACE (90 s > 60), and counting that as stable
-    # reset the crash count every cycle -- the startup-timeout
-    # loop never backed off and never tripped the breaker.
+    mono_now; now_mono=$MONO_CS
+    age=$(( (now_mono - started_mono) / 100 ))
+    # Stable means TICKED and alive 60 s (monotonic). Age
+    # alone is not stability: a shell that never ticks must
+    # not reset the crash count every cycle, or a startup-
+    # timeout loop never backs off / trips the breaker.
     if [ "$stable" -eq 0 ] && [ "$ticked" -eq 1 ] \
         && [ "$age" -ge 60 ]; then
       stable=1; crashes=0; guard_crashes=0
       [ -n "$runtime" ] && rm -f "$crashloop" 2>/dev/null || true
     fi
     if [ -n "$runtime" ]; then
-      hb_pid=""; hb_epoch=0
+      # Heartbeat record: "<pid> <wall-epoch> <mono-ms> <phase>".
+      # Legacy shells write only the first two fields. The wall
+      # epoch is NEVER compared against a clock here (wall jumps
+      # must not kill); only whether the record ADVANCES, and
+      # the phase, matter. Epoch 0 = still loading.
+      hb_pid=""; hb_epoch=""; hb_mono=""; hb_phase=""
       if [ -f "$heartbeat" ]; then
-        read -r hb_pid hb_epoch < "$heartbeat" 2>/dev/null || true
-        case "$hb_epoch" in ''|*[!0-9]*) hb_epoch=0 ;; esac
+        read -r hb_pid hb_epoch hb_mono hb_phase _ \
+          < "$heartbeat" 2>/dev/null || true
       fi
-      # Fresh = this shell's timer ticked within HANG_SECS.
-      # Epoch 0 is the shell's "still starting" marker (main.cpp
-      # writes it before/during engine.load; the 1 s timer in
-      # the event loop writes real epochs). The epoch>=started+2
-      # tick test also covers a pre-marker shell binary, whose
-      # initial write carried a real epoch ~started: that write
-      # alone must not count as ticked, or a slow load would be
-      # hang-killed at HANG_SECS+1 exactly like the 20 s bug.
-      fresh=0
-      if [ "$hb_pid" = "$shell_pid" ] && [ "$hb_epoch" -gt 0 ] \
-          && [ $((now - hb_epoch)) -le "$HANG_SECS" ]; then
-        fresh=1
-        [ "$hb_epoch" -ge $((started + 2)) ] && ticked=1
-      fi
-      if [ "$fresh" -eq 1 ]; then
+      hb_valid=1
+      [ "$hb_pid" = "$shell_pid" ] || hb_valid=0
+      case "$hb_epoch" in ''|*[!0-9]*) hb_valid=0 ;; esac
+      case "$hb_mono" in *[!0-9]*) hb_valid=0 ;; esac
+      case "$hb_phase" in ''|0|1|2|3) ;; *) hb_valid=0 ;; esac
+      if [ "$hb_valid" -eq 0 ]; then
+        # MISSING heartbeat: stand down. Absence is not a hang
+        # (see header note 5); never count it stale, whatever
+        # ticked/phase state came before. On return, windows
+        # restart below, so the missing span cannot kill.
         stale_polls=0
-      elif [ "$ticked" -eq 1 ] || [ "$age" -ge "$START_GRACE" ]; then
-        # Stale candidate: ticked-then-wedged, or never ticked
-        # within the startup deadline. Require 3 consecutive
-        # stale polls (~0.75 s) so one torn/empty read of the
-        # heartbeat file can never kill a healthy shell.
-        stale_polls=$((stale_polls + 1))
+        if [ "$hb_missing_logged" -eq 0 ]; then
+          hb_missing_logged=1
+          log "shell pid=$shell_pid heartbeat missing/invalid; watchdog standing down (absence is not a hang)"
+        fi
+        hb_missing=1
       else
-        stale_polls=0
-      fi
-      if [ "$stale_polls" -ge 3 ]; then
-        hang=1
+        if [ "$hb_missing" -eq 1 ]; then
+          # Valid record (back): fresh staleness/phase windows
+          # from now, CPU baseline re-taken.
+          hb_missing=0; hb_missing_logged=0
+          last_advance_mono=$now_mono
+          phase_since_mono=$now_mono
+          cpu_ticks "$shell_pid"; cpu_at_phase=$CPU_TICKS
+          last_hb_key=""
+        fi
+        hb_key="$hb_epoch|$hb_mono|$hb_phase"
+        hb_changed=0
+        if [ "$hb_key" != "$last_hb_key" ]; then
+          hb_changed=1
+          last_hb_key="$hb_key"
+          last_advance_mono=$now_mono
+        fi
+        # Phase advance resets the loading budget. Regression
+        # is ignored (atomic writes; a lower phase is stale).
+        if [ -n "$hb_phase" ] && [ "$hb_phase" -gt "$phase_cur" ]; then
+          phase_cur=$hb_phase
+          phase_since_mono=$now_mono
+          cpu_ticks "$shell_pid"; cpu_at_phase=$CPU_TICKS
+        fi
+        # Ticked = event-loop timer provably running: phase 3
+        # with a real epoch, or (legacy, no phase) the epoch
+        # observed to advance past its first value -- a legacy
+        # initial write alone must not count, or a slow load
+        # would be hang-killed exactly like the 20 s bug.
+        if [ "$hb_epoch" -gt 0 ]; then
+          if [ "$hb_phase" = "3" ]; then
+            ticked=1
+          elif [ -z "$hb_phase" ]; then
+            if [ -z "$first_epoch" ]; then
+              first_epoch=$hb_epoch
+            elif [ "$hb_epoch" != "$first_epoch" ]; then
+              ticked=1
+            fi
+          fi
+        fi
+        stale_candidate=0
+        kill_reason=""
         if [ "$ticked" -eq 1 ]; then
-          log "shell pid=$shell_pid HUNG (heartbeat stale, age=${age}s); terminating"
+          # Truly hung = ticked, then the record froze for
+          # HANG_SECS of monotonic time. An advancing record
+          # is alive however wrong its wall epoch is.
+          if [ "$hb_changed" -eq 0 ] \
+              && [ $((now_mono - last_advance_mono)) \
+                   -gt $((HANG_SECS * 100)) ]; then
+            stale_candidate=1
+            kill_reason="heartbeat stale"
+          fi
         else
-          log "shell pid=$shell_pid HUNG (STARTUP TIMEOUT: no heartbeat tick in ${age}s, grace=${START_GRACE}s); terminating"
+          # Loading: budget for the CURRENT phase only.
+          case "$phase_cur" in
+            1) phase_budget=$LOADED_BUDGET; phase_name="loaded" ;;
+            2) phase_budget=$EXEC_BUDGET; phase_name="exec" ;;
+            *) phase_budget=$START_GRACE; phase_name="starting" ;;
+          esac
+          if [ $((now_mono - phase_since_mono)) \
+               -gt $((phase_budget * 100)) ]; then
+            cpu_ticks "$shell_pid"
+            if [ "$CPU_TICKS" -ge 0 ] && [ "$cpu_at_phase" -ge 0 ] \
+                && [ $((CPU_TICKS - cpu_at_phase)) -ge 10 ]; then
+              # Phase over budget but CPU still advancing
+              # (>=0.1 s CPU this phase; a CPU-starved VM shell
+              # may get far less than wall time): slow-but-alive,
+              # NEVER killed. Extend the phase budget.
+              log "shell pid=$shell_pid still loading (phase=$phase_name over ${phase_budget}s budget, CPU advancing); extending budget, not killing"
+              phase_since_mono=$now_mono
+              cpu_at_phase=$CPU_TICKS
+            elif [ "$CPU_TICKS" -lt 0 ] || [ "$cpu_at_phase" -lt 0 ]; then
+              # No CPU evidence either way: stand down this
+              # poll rather than kill on missing evidence.
+              cpu_at_phase=$CPU_TICKS
+            else
+              stale_candidate=1
+              kill_reason="STARTUP TIMEOUT: phase=$phase_name stuck ${phase_budget}s with CPU frozen, no heartbeat tick in ${age}s"
+            fi
+          fi
         fi
-        kill -TERM "$shell_pid" 2>/dev/null || true
-        for _ in 1 2 3 4 5 6; do
-          alive "$shell_pid" || break
-          nap 0.5
-        done
-        if alive "$shell_pid"; then
-          log "shell pid=$shell_pid ignored TERM; killing"
-          kill -KILL "$shell_pid" 2>/dev/null || true
+        if [ "$stale_candidate" -eq 1 ]; then
+          # Require 3 consecutive stale polls (~0.75 s) so one
+          # torn/empty read can never kill a healthy shell.
+          stale_polls=$((stale_polls + 1))
+        else
+          stale_polls=0
         fi
-        break
+        if [ "$stale_polls" -ge 3 ]; then
+          hang=1
+          log "shell pid=$shell_pid HUNG ($kill_reason, age=${age}s); terminating"
+          kill -TERM "$shell_pid" 2>/dev/null || true
+          for _ in 1 2 3 4 5 6; do
+            alive "$shell_pid" || break
+            nap 0.5
+          done
+          if alive "$shell_pid"; then
+            log "shell pid=$shell_pid ignored TERM; killing"
+            kill -KILL "$shell_pid" 2>/dev/null || true
+          fi
+          break
+        fi
       fi
     fi
     nap 0.25
@@ -280,8 +445,9 @@ while [ "$stopping" -eq 0 ]; do
   # A shell that ticked and ran stably for a minute is a new
   # incident; a never-ticked shell killed at START_GRACE is
   # not, however long the grace was.
+  mono_now
   if [ "$ticked" -eq 1 ] \
-      && [ $(( EPOCHSECONDS - started )) -ge 60 ]; then
+      && [ $(( (MONO_CS - started_mono) / 100 )) -ge 60 ]; then
     crashes=0
   fi
   crashes=$((crashes+1))
