@@ -283,6 +283,14 @@ QtObject {
     // light 0.22->0.26, dark 0.26->0.30 (slopes lowered,
     // Tinted endpoints unchanged: light+Tinted milky,
     // dark+Tinted charcoal, dark Clear never white).
+    // Batch29 retest: smoothBlur sigma 6 killed the blocky
+    // ghosts, so the dark Clear veil raised in batch15/17
+    // to damp sharp stripes now just makes dark pills an
+    // opaque saturated slab (Wi-Fi mean 125,145,189 vs
+    // f-0057 faint pale ~154,151,207). Dark Clear veil
+    // 0.30->0.15 / hover 0.32->0.19, slopes raised so
+    // dark+Tinted charcoal endpoints unchanged; light
+    // veil untouched (closer to frame, do not regress).
     // (Was a dark veil +
     // white ink in BOTH modes -- iOS grammar, and the light
     // desktop read as dark slabs on light wallpaper.)
@@ -295,12 +303,12 @@ QtObject {
         ? (light ? Qt.rgba(0.96, 0.96, 0.97, 0.97)
                  : Qt.rgba(0.16, 0.16, 0.17, 0.97))
         : light ? Qt.rgba(1, 1, 1, 0.26 + 0.56 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.30 + 0.48 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.15 + 0.63 * tintT)
     readonly property color ccGlassHover: _solid
         ? (light ? Qt.rgba(0.92, 0.92, 0.93, 0.97)
                  : Qt.rgba(0.20, 0.20, 0.21, 0.97))
         : light ? Qt.rgba(1, 1, 1, 0.30 + 0.58 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.32 + 0.52 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.19 + 0.65 * tintT)
     readonly property color ccInk: light ? "#1d1d1f" : "white"
     readonly property color ccMuted: light
         ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(1, 1, 1, 0.72)
@@ -704,7 +712,7 @@ QtObject {
     // clearer displaced image at the edge with frost
     // inside, so the rim reads sharper than the centre.
     readonly property real ccRimSharp: 0.7
-    readonly property real ccSaturation: 0.94
+    readonly property real ccSaturation: 0.84 // batch29: 0.94 kept backdrop saturated vs f-0057 pale; panelSaturation family
     readonly property int gutter: 10
     readonly property int panelMargin: 14
     // Per-pill refraction rects under `root`: every glassPill

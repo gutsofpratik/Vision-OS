@@ -184,16 +184,26 @@ Window {
         // toward pale, outline/ghost alphas lowered below:
         // wallpaper band boundary visible inside strokes,
         // fill still pale like round2.
-        return Qt.rgba(Math.min(1, b.r * 0.50 + 0.50),
-                       Math.min(1, b.g * 0.50 + 0.49),
-                       Math.min(1, b.b * 0.50 + 0.46), 0.30) }
+        // Batch29: still solid taupe ~(180,165,112) both
+        // modes, band boundary invisible inside strokes.
+        // Alpha 0.30 + dark outline/ghosts flattened the
+        // 70% wallpaper share; now alpha 0.18 (82% band
+        // shows through, hue shifts per stroke like
+        // round2 f-0003) with lift raised toward pale
+        // cream so glyphs stay brighter than the band,
+        // and outline/ghost alphas halved below (the
+        // batch19 alpha-0.22 muddiness was those dark
+        // layers dominating, not the fill alpha itself).
+        return Qt.rgba(Math.min(1, b.r * 0.35 + 0.65),
+                       Math.min(1, b.g * 0.35 + 0.63),
+                       Math.min(1, b.b * 0.35 + 0.58), 0.18) }
     // Date is small type: same glass family, denser alpha so
     // it stays legible over pale bands.
     readonly property color dateInk: {
         var c = win.clockInk
         return Qt.rgba(c.r, c.g, c.b,
                        (reduceTransparency
-                        || Theme.increaseContrast) ? c.a : 0.62) }
+                        || Theme.increaseContrast) ? c.a : 0.55) }
     // Dark translucent password pill (round 2 C): darkens the
     // wallpaper behind it in BOTH modes, never frosts light.
     readonly property color pillGlass:
@@ -528,7 +538,7 @@ Window {
                    Accessible.ignored: true // shadow copy
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
-                   color: Qt.rgba(0,0,0,0.28)
+                   color: Qt.rgba(0,0,0,0.18)
                    font.family: Theme.font; font.pixelSize: 23
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 }
             Text { id: date; width: parent.width
@@ -537,7 +547,7 @@ Window {
                    horizontalAlignment: Text.AlignHCenter
                    color: win.dateInk
                    style: Text.Outline
-                   styleColor: Qt.rgba(0,0,0,0.20)
+                   styleColor: Qt.rgba(0,0,0,0.12)
                    font.family: Theme.font; font.pixelSize: 23
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 } }
         Item { anchors.horizontalCenter: parent.horizontalCenter
@@ -552,8 +562,8 @@ Window {
                    // Neutral displaced copy: fixed pink/blue ghosts
                    // tinted the glass its own colour; Clear material
                    // takes colour only from the wallpaper behind it.
-                   color: win.light ? Qt.rgba(0,0,0,0.07)
-                                    : Qt.rgba(0,0,0,0.10)
+                   color: win.light ? Qt.rgba(0,0,0,0.04)
+                                    : Qt.rgba(0,0,0,0.05)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Thin" ? Font.Light
                         : Font.Bold
@@ -562,7 +572,7 @@ Window {
                    Accessible.ignored: true // refraction ghost
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
-                   color: Qt.rgba(1,1,1, win.light ? 0.14 : 0.05)
+                   color: Qt.rgba(1,1,1, win.light ? 0.14 : 0.10)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Thin" ? Font.Light
                         : Font.Bold
@@ -573,7 +583,7 @@ Window {
                    horizontalAlignment: Text.AlignHCenter
                    color: win.clockInk
                    style: Text.Outline
-                   styleColor: Qt.rgba(0,0,0, win.light ? 0.12 : 0.14)
+                   styleColor: Qt.rgba(0,0,0, win.light ? 0.06 : 0.07)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
                    font.weight: win.clockAppearance === "Thin" ? Font.Light
                         : Font.Bold
@@ -631,7 +641,7 @@ Window {
             // C P1-5): ~6% of height, no gloss pill, no ring, no
             // initial letter, no gradient.
             Rectangle { anchors.fill: parent; radius: 22
-                color: Qt.rgba(0.24, 0.24, 0.26, 0.88)
+                color: Qt.rgba(0.42, 0.42, 0.44, 0.88) // batch29: video mid-grey, was near-black disc
                 GlassUI.GlassIcon { anchors.centerIn: parent
                     name: "user"; width: 26; height: 26
                     Accessible.ignored: true

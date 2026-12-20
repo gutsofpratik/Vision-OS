@@ -122,6 +122,29 @@ QtObject {
     function minimiseFocusedWindow() { return false }
     function applyHoldOptionTiling() {}
     function applyHotCornerModifier() {}
+    // Batch29 stub lag: LockScreen/MenuBar read these; a
+    // missing sessionActionMessage rendered an orange
+    // "undefined" pill in proof shots (real C++ has it,
+    // systemcontroller.h). Values only, no UI.
+    property string sessionActionMessage: ""
+    property string sessionActionName: ""
+    property bool sessionActionPending: false
+    function sessionAction(a) { return true }
+    function clearSessionActionMessage() {}
+    function autoLoginUser() { return "" }
+    function passwordlessAccount() { return false }
+    function lockRecoveryNeeded() { return false }
+    function noteLockState(v) {}
+    function noteLockSurfacePresented(n) {}
+    function colourFiltersEnabled() { return false }
+    function screenReaderEnabled() { return false }
+    function zoomEffectEnabled() { return false }
+    function setColourFilters(v) {}
+    function setScreenReader(v) {}
+    function setZoomEffect(v) {}
+    function speakTyped(t) {}
+    function speakTypingFeedback(t) {}
+    function voiceControlToggle() {}
 }
 EOF
 cat > "$work/GlassShell/Apps.qml" <<EOF
@@ -180,6 +203,11 @@ QtObject {
     function openDownloads() {}
     function openTrash() {}
     function emptyTrash() {}
+    // Batch29: Dock calls prewarmDockApps (TypeError in
+    // proof log) + downloads stack / dock-order persist.
+    function prewarmDockApps() {}
+    function downloadsItems(n) { return [] }
+    function setDockOrder(list) {}
 }
 EOF
 # Focused-app stub values mirror the C++ QA fixtures
