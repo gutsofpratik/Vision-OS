@@ -41,6 +41,11 @@ Rectangle {
             flick.contentY = r.y + area.y + r.height - flick.height + 24
     }
     function scrollToEnd() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
+    // Callers do editor.forceActiveFocus() (open, tab switch,
+    // find-close): that lands on this Rectangle, and without
+    // forwarding the keyboard goes nowhere -- typing was dead
+    // until the user clicked exactly on existing text.
+    onActiveFocusChanged: if (activeFocus) area.forceActiveFocus()
     // f-0913: flat white page (near-black in Dark), square, hairline only
     color: Theme.dark ? "#1e1e1e" : "#ffffff"
     radius: 0
@@ -49,6 +54,14 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
     clip: true
+    // Clicking the empty page below/right of the text must
+    // focus the editor (cursor to end), as in TextEdit: the
+    // TextEdit only spans its implicit height, so most of a
+    // fresh document was a dead zone. Behind the Flickable;
+    // clicks on text still hit the TextEdit first.
+    MouseArea { anchors.fill: parent; z: -1
+        onClicked: { area.forceActiveFocus()
+                     area.cursorPosition = area.length } }
     Flickable { id: flick; anchors.fill: parent; clip: true
         contentWidth: root.wrap ? width
                                 : Math.max(width, area.implicitWidth + 96)
