@@ -335,8 +335,14 @@ GlassWindow {
     // not enabled bracketed paste runs line by line. First Paste
     // arms and explains; a second Paste within the window sends.
     property string pasteArmedText: ""
+    // The arm is bound to the pane it was shown for: arming in
+    // one pane and pasting again in another (e.g. a root shell)
+    // must warn again there, not inherit the first pane's
+    // confirmation (security batch26).
+    property int pasteArmedSid: -1
     Timer { id: pasteArmTimer; interval: 6000
-            onTriggered: win.pasteArmedText = "" }
+            onTriggered: { win.pasteArmedText = ""
+                           win.pasteArmedSid = -1 } }
     function copySelection() {
         var view = win.pane ? win.paneViews[win.pane.sid] : null
         var sel = view ? view.selectedText() : ""
@@ -360,11 +366,15 @@ GlassWindow {
         var multiline = text.indexOf("\n") >= 0
                         || text.indexOf("\r") >= 0
         if (multiline && !Term.bracketedPaste(win.pane.sid)
-                && win.pasteArmedText !== text) {
-            win.pasteArmedText = text; pasteArmTimer.restart()
+                && (win.pasteArmedText !== text
+                    || win.pasteArmedSid !== win.pane.sid)) {
+            win.pasteArmedText = text
+            win.pasteArmedSid = win.pane.sid
+            pasteArmTimer.restart()
             win.statusText = qsTr("Multi-line paste will run line by line — Paste again to send")
             statusTimer.restart(); return }
-        win.pasteArmedText = ""; pasteArmTimer.stop()
+        win.pasteArmedText = ""; win.pasteArmedSid = -1
+        pasteArmTimer.stop()
         Term.pasteText(win.pane.sid, text)
         win.focusActive() }
     function patchPane(sid, fn) {

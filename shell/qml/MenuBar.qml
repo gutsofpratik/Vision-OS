@@ -181,6 +181,28 @@ Window {
                                        "menubar", []) } } }
     onHeightChanged: win.trackRects()
     property string confirmAction: ""
+    // Lock-first power actions (security batch25 P1-A): logout
+    // and sleep raise the lock surface BEFORE the session ends /
+    // the machine suspends, so a failed terminate or a wake
+    // never lands on an unlocked desktop the user believes is
+    // gone. Deferred one beat so the lock actually paints --
+    // logoutSession() blocks on logind D-Bus, and calling it in
+    // the same frame as requestLock() would freeze the GUI
+    // before the lock surface maps. If PAM is unavailable
+    // requestLock() refuses and the action still proceeds (the
+    // greeter is the lock for logout; no fake lock is claimed).
+    property string pendingPowerAction: ""
+    Timer { id: powerTimer; interval: 400
+            onTriggered: {
+                var a = win.pendingPowerAction
+                win.pendingPowerAction = ""
+                if (a === "logout") System.logoutSession()
+                else if (a === "sleep")
+                    Apps.launchExec("systemctl suspend") } }
+    function lockThen(action) {
+        ShellState.requestLock()
+        win.pendingPowerAction = action
+        powerTimer.restart() }
     // Top-bar ink (video 00:05-31:05): ALWAYS white on the
     // transparent bar, light or dark appearance, with a dark
     // halo for legibility over pale wallpaper. Only the solid
@@ -983,16 +1005,17 @@ Window {
         else if (action === "files") Apps.launchExec("glass-files")
         else if (action === "terminal") Apps.launchExec("glass-terminal")
         else if (action === "lock") ShellState.requestLock()
-        else if (action === "sleep") Apps.launchExec("systemctl suspend")
+        else if (action === "sleep") win.lockThen("sleep")
         else if (action === "restart") Apps.launchExec("systemctl reboot")
         else if (action === "shutdown") Apps.launchExec("systemctl poweroff")
         else if (action === "logout")
+            // Lock first (batch25 P1-A), then logoutSession --
             // NOT loginctl terminate-session self: "self" is
             // not a session id for terminate (show-session
             // only), logind rejected it and the detached
             // failure was invisible -- logout did nothing,
             // no greeter/lock screen (Pratik, Dec 20 2026).
-            System.logoutSession()
+            win.lockThen("logout")
         else if (action === "force-quit")
             Apps.launchExec("glass-monitor")
         else if (action && action.startsWith("recent:")) {

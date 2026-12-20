@@ -1867,12 +1867,15 @@ bool SystemController::passwordlessAccount() const {
 bool SystemController::logoutSession() {
     if (m_logoutStarted) return true;
     m_logoutStarted = true;
-    // Logout ends the session: a lock marker left behind in
-    // the per-user runtime dir must not cover/black the next
+    // The menu locks first (batch25 P1-A), so a lock marker
+    // exists during teardown and must stay until the session
+    // is actually ending: clearing it up front would let a
+    // shell crash mid-logout restart unlocked. It is cleared
+    // below only once TerminateSession is accepted or the
+    // fallback quit is issued -- a marker left behind in the
+    // per-user runtime dir must not cover/black the next
     // login (its session id differs, but an empty-id session
     // honours stale markers fail-closed -- lockstate.h).
-    GlassLock::clearMarker();
-    setLockedHint(false);
     QDBusConnection sys = QDBusConnection::systemBus();
     QString dbusId;
     if (sys.isConnected()) {
@@ -1921,6 +1924,8 @@ bool SystemController::logoutSession() {
         const QDBusMessage reply =
             sys.call(term, QDBus::Block, 5000);
         if (reply.type() == QDBusMessage::ReplyMessage) {
+            GlassLock::clearMarker();
+            setLockedHint(false);
             std::fprintf(stderr,
                 "glass-shell: logout: logind "
                 "TerminateSession(%s) accepted, greeter next\n",
@@ -1945,6 +1950,8 @@ bool SystemController::logoutSession() {
     std::fprintf(stderr,
         "glass-shell: logout: falling back to clean shell "
         "exit to end the session\n");
+    GlassLock::clearMarker();
+    setLockedHint(false);
     QTimer::singleShot(0, this,
                        [] { QCoreApplication::quit(); });
     return true;
