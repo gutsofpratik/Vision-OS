@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "permedit.h"
 #include "compatroute.h"
+#include "trustedexe.h"
 #include <QSysInfo>
 #include <QDir>
 #include <QFile>
@@ -22,6 +23,12 @@ static bool safeId(const QString& v) {
     static const QRegularExpression safe(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._+@-]*$"));
     return safe.match(v).hasMatch();
 }
+// pkexec/pacman/flatpak (and every tool handed to pkexec) resolve
+// only in trusted system dirs — never PATH (see trustedexe.h).
+using StoreTrusted::isTrustedExePath;
+using StoreTrusted::sanitizedPkexecEnv;
+using StoreTrusted::trustedExe;
+static QString pkexecPath() { return trustedExe(QStringLiteral("pkexec")); }
 static QString humanSize(qint64 n) {
     if (n < 1024) return QStringLiteral("%1 B").arg(n);
     if (n < 1024 * 1024) return QStringLiteral("%1 KB").arg(n / 1024);
@@ -212,9 +219,9 @@ static QVariantList parseArchInstalled(const QString& out) {
 // failure (live session, Dec 19). Treat missing fakeroot as
 // "no checkupdates" so the local-DB fallback is labelled honestly.
 static QString usableCheckupdates() {
-    const QString cu = QStandardPaths::findExecutable(QStringLiteral("checkupdates"));
+    const QString cu = trustedExe(QStringLiteral("checkupdates"));
     if (cu.isEmpty()
-        || QStandardPaths::findExecutable(QStringLiteral("fakeroot")).isEmpty())
+        || trustedExe(QStringLiteral("fakeroot")).isEmpty())
         return QString();
     return cu;
 }
@@ -407,8 +414,8 @@ static void parsePermissionKeyfile(const QString& text, const QString& origin,
 }
 
 StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
-    m_exe(QStandardPaths::findExecutable(QStringLiteral("flatpak"))),
-    m_pacman(QStandardPaths::findExecutable(QStringLiteral("pacman"))),
+    m_exe(trustedExe(QStringLiteral("flatpak"))),
+    m_pacman(trustedExe(QStringLiteral("pacman"))),
     m_aur(!QStandardPaths::findExecutable(QStringLiteral("yay")).isEmpty()
               ? QStringLiteral("yay")
               : (!QStandardPaths::findExecutable(QStringLiteral("paru")).isEmpty()
@@ -931,7 +938,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             }
             m_status = QStringLiteral("%1 source(s) configured.").arg(m_remotes.size());
             m_output.clear();
-            const QString pc = QStandardPaths::findExecutable(QStringLiteral("pacman-conf"));
+            const QString pc = trustedExe(QStringLiteral("pacman-conf"));
             if (!pc.isEmpty()) {
                 QTimer::singleShot(0, this, [this, pc] {
                     run({QStringLiteral("--repo-list")}, QStringLiteral("arch repos"), pc);
@@ -1256,7 +1263,13 @@ QVariantList StoreBackend::categories() const {
 QVariantList StoreBackend::lanes() const {
     auto lane = [](const QString& name, const QString& tool, const QString& exe,
                    const QString& note) {
-        const QString found = QStandardPaths::findExecutable(exe);
+        // pacman/flatpak availability must match what will
+        // actually run (trusted dirs only); compat lane tools
+        // (wine/waydroid/darling) are user tools, PATH is fine.
+        const QString found = (exe == QStringLiteral("pacman")
+                               || exe == QStringLiteral("flatpak"))
+            ? trustedExe(exe)
+            : QStandardPaths::findExecutable(exe);
         return QVariantMap{{QStringLiteral("name"), name},
                            {QStringLiteral("tool"), tool},
                            {QStringLiteral("available"), !found.isEmpty()},
@@ -1265,7 +1278,7 @@ QVariantList StoreBackend::lanes() const {
     };
     return {
         lane(QStringLiteral("Linux"), QStringLiteral("Arch (pacman) / Flatpak / AppImage"),
-             QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()
+             trustedExe(QStringLiteral("pacman")).isEmpty()
                  ? QStringLiteral("flatpak") : QStringLiteral("pacman"),
              QStringLiteral("Arch core/extra system packages + per-user Flatpak")),
         lane(QStringLiteral("Windows"), QStringLiteral("Wine / Proton + DXVK"), QStringLiteral("wine"),
@@ -1290,13 +1303,46 @@ void StoreBackend::run(const QStringList& args, const QString& what,
     }
     if (m_busy) { m_pendingJobKind.clear(); m_activeQueueId.clear();
         m_status = QStringLiteral("busy: %1 still running").arg(m_job); emit changed(); return; }
+    // Privileged gate (security batch 6): a pkexec invocation is
+    // only ever the trusted pkexec running a trusted absolute tool
+    // (pacman/sh) — a PATH shadow of either must never reach an
+    // admin prompt or run as root. Refuse, never fall back.
+    const bool privileged =
+        QFileInfo(program).fileName() == QStringLiteral("pkexec");
+    if (privileged && (!isTrustedExePath(program) || args.isEmpty()
+                       || !isTrustedExePath(args.first()))) {
+        m_status = QStringLiteral("pkexec or the administrator tool it would run was not found in a trusted system directory, so %1 was not attempted.").arg(what);
+        if (!m_activeQueueId.isEmpty()) failActiveQueueItem(m_status);
+        m_pendingJobKind.clear();
+        emit changed(); return;
+    }
     m_job = what; m_jobExe = program; m_busy = true; m_progress = -1;
     m_output.clear(); m_parseOutput.clear();
     m_status = QStringLiteral("running %1…").arg(what);
-    QProcessEnvironment e = QProcessEnvironment::systemEnvironment();
-    for (const QString& kv : env) {
-        const int eq = kv.indexOf(QLatin1Char('='));
-        if (eq > 0) e.insert(kv.left(eq), kv.mid(eq + 1));
+    QProcessEnvironment e;
+    if (privileged) {
+        // Sanitized: fixed trusted PATH, polkit-agent session keys
+        // only — no LD_*/interpreter hooks reach the root tool.
+        // Caller env additions are not honoured for pkexec.
+        e = sanitizedPkexecEnv();
+    } else {
+        e = QProcessEnvironment::systemEnvironment();
+        // Trusted dirs first so checkupdates/flatpak sub-tools
+        // (fakeroot, pacman) cannot be shadowed from ~/.local/bin;
+        // later PATH entries stay for user tools (AUR helper, wine).
+        const QString path = e.value(QStringLiteral("PATH"));
+        e.insert(QStringLiteral("PATH"),
+                 StoreTrusted::trustedPath()
+                     + (path.isEmpty() ? QString()
+                                       : QLatin1Char(':') + path));
+        for (const char* hook : {"LD_PRELOAD", "LD_LIBRARY_PATH",
+                                 "LD_AUDIT", "PYTHONPATH",
+                                 "PERL5LIB", "RUBYLIB", "NODE_OPTIONS"})
+            e.remove(QLatin1String(hook));
+        for (const QString& kv : env) {
+            const int eq = kv.indexOf(QLatin1Char('='));
+            if (eq > 0) e.insert(kv.left(eq), kv.mid(eq + 1));
+        }
     }
     m_proc.setProcessEnvironment(e);
     emit changed();
@@ -1708,12 +1754,12 @@ void StoreBackend::routeFile(const QString& rawPath) {
     const QString tool = v.value(QStringLiteral("tool")).toString();
     const QString ext = QFileInfo(path).suffix().toLower();
     if (QFileInfo(path).fileName().toLower().contains(QStringLiteral(".pkg.tar."))) {
-        const QString pk = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
-        if (pk.isEmpty()) {
-            m_status = QStringLiteral("pkexec is not installed; Arch package installs need admin authorisation, nothing faked.");
+        const QString pk = pkexecPath();
+        if (pk.isEmpty() || m_pacman.isEmpty()) {
+            m_status = QStringLiteral("pkexec/pacman not found in a trusted system directory; Arch package installs need admin authorisation, nothing faked.");
             emit changed(); return;
         }
-        run({QStandardPaths::findExecutable(QStringLiteral("pacman")),
+        run({m_pacman,
              QStringLiteral("-U"), QStringLiteral("--noconfirm"), path},
             QStringLiteral("Arch package install of %1").arg(QFileInfo(path).fileName()), pk);
     } else if (lane == QStringLiteral("Linux") && (ext == QLatin1String("flatpakref") || ext == QLatin1String("flatpak"))) {
@@ -1868,7 +1914,6 @@ void StoreBackend::showHistory() {
 }
 
 // ---- Arch / AUR dispatch (source-labelled) ----
-static QString pkexecPath() { return QStandardPaths::findExecutable(QStringLiteral("pkexec")); }
 // Arch rows from search carry the real repo in `remote`;
 // Discover rows from metainfo/app-info carry only the real
 // package name (repo unknown). pacman resolves a bare name
@@ -1942,7 +1987,7 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
     }
     const QString pk = pkexecPath();
     if (pk.isEmpty()) {
-        m_status = QStringLiteral("pkexec is not installed; Arch installs need admin authorisation, nothing faked.");
+        m_status = QStringLiteral("pkexec not found in a trusted system directory; Arch installs need admin authorisation, nothing faked.");
         emit changed(); return;
     }
     if (knownOffline()) {
@@ -1979,7 +2024,7 @@ void StoreBackend::removeApp(const QString& source, const QString& appId) {
     }
     const QString pk = pkexecPath();
     if (pk.isEmpty()) {
-        m_status = QStringLiteral("pkexec is not installed; Arch removal needs admin authorisation, nothing faked.");
+        m_status = QStringLiteral("pkexec not found in a trusted system directory; Arch removal needs admin authorisation, nothing faked.");
         emit changed(); return;
     }
     // -R only (not -Rns): never cascade-remove dependencies silently.
@@ -1998,7 +2043,7 @@ void StoreBackend::updateApp(const QString& source, const QString& appId) {
     if (!safeId(appId)) { m_status = QStringLiteral("refused: unsafe package name"); emit changed(); return; }
     const QString pk = pkexecPath();
     if (pk.isEmpty()) {
-        m_status = QStringLiteral("pkexec is not installed; Arch updates need admin authorisation, nothing faked.");
+        m_status = QStringLiteral("pkexec not found in a trusted system directory; Arch updates need admin authorisation, nothing faked.");
         emit changed(); return;
     }
     // Never `pacman -S <one pkg>` against a newer sync DB: that is a
@@ -2076,7 +2121,7 @@ void StoreBackend::finishSystemCheck(bool complete) {
     if (m_exe.isEmpty()) saveUpdatesCache(complete);
     else { m_cachedUpdates = m_updates; saveUpdatesCache(false); }
     // Snapshot health is part of the verdict, checked every time.
-    const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    const QString snapper = trustedExe(QStringLiteral("snapper"));
     if (!snapper.isEmpty() && snapshotAvailable()) {
         QTimer::singleShot(0, this, [this, snapper] {
             run({QStringLiteral("-c"), QStringLiteral("root"), QStringLiteral("list")},
@@ -2087,7 +2132,7 @@ void StoreBackend::finishSystemCheck(bool complete) {
     }
     m_snapshotStatus = !snapper.isEmpty()
         ? QStringLiteral("Snapper found, but /.snapshots is not mounted (live session?) — no rollback point can be created here.")
-        : QStandardPaths::findExecutable(QStringLiteral("timeshift")).isEmpty()
+        : trustedExe(QStringLiteral("timeshift")).isEmpty()
         ? QStringLiteral("No snapshot tool found (snapper/timeshift) — updating has no rollback safety net.")
         : QStringLiteral("timeshift found; snapshot creation is not wired yet — no automatic rollback point.");
     m_status = systemStatusLine();
@@ -2132,7 +2177,7 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
     }
     const QString pk = pkexecPath();
     if (pk.isEmpty()) {
-        m_status = QStringLiteral("pkexec is not installed; system updates need admin authorisation, nothing faked.");
+        m_status = QStringLiteral("pkexec not found in a trusted system directory; system updates need admin authorisation, nothing faked.");
         emit changed(); return;
     }
     if (knownOffline()) {
@@ -2152,12 +2197,22 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
     m_pendingJobKind = QStringLiteral("system-update");
     m_pendingJobSource = QStringLiteral("Arch");
     m_pendingJobRemote.clear(); m_pendingJobAppId.clear();
-    const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    const QString snapper = trustedExe(QStringLiteral("snapper"));
     if (!snapper.isEmpty() && snapshotAvailable()) {
         // Fixed script, no user input interpolated: snapshot must
         // succeed before pacman runs; failure stops the update.
-        run({QStringLiteral("/bin/sh"), QStringLiteral("-c"),
-             QStringLiteral("snapper -c root create --description 'Vision pre-update' && pacman -Syu --noconfirm")},
+        const QString sh = trustedExe(QStringLiteral("sh"));
+        if (sh.isEmpty()) {
+            m_pendingJobKind.clear();
+            m_status = QStringLiteral("sh not found in a trusted system directory; system update not attempted, nothing faked.");
+            emit changed(); return;
+        }
+        // Absolute tools + fixed PATH inside the root shell: a
+        // PATH-resolved snapper/pacman here would run a shadow as
+        // root even with a trusted pkexec.
+        run({sh, QStringLiteral("-c"),
+             QStringLiteral("PATH=%1; export PATH; %2 -c root create --description 'Vision pre-update' && %3 -Syu --noconfirm")
+                 .arg(StoreTrusted::trustedPath(), snapper, m_pacman)},
             QStringLiteral("system update apply (snapshot first)"), pk);
         return;
     }
@@ -2231,7 +2286,7 @@ bool StoreBackend::snapshotAvailable() const {
     // plain directory on overlayfs, so `snapper create` always
     // fails and Update Now looped on it. Require the config AND
     // @snapshots actually mounted (installed Btrfs layout).
-    if (QStandardPaths::findExecutable(QStringLiteral("snapper")).isEmpty())
+    if (trustedExe(QStringLiteral("snapper")).isEmpty())
         return false;
     if (!QFile::exists(QStringLiteral("/etc/snapper/configs/root")))
         return false;
@@ -2356,7 +2411,7 @@ void StoreBackend::refreshDownloadPolicy(bool forceMetered,
         } else {
             m_meteredForced = false;
             const QString nmcli =
-                QStandardPaths::findExecutable(QStringLiteral("nmcli"));
+                trustedExe(QStringLiteral("nmcli"));
             if (nmcli.isEmpty()) {
                 m_meteredState =
                     StoreDownloadPolicy::MeteredState::Unknown;
@@ -2500,7 +2555,7 @@ void StoreBackend::reconcileOffloadTimer() {
     const QString timerPath =
         unitDir + QStringLiteral("/glass-offload-unused.timer");
     const QString systemctl =
-        QStandardPaths::findExecutable(QStringLiteral("systemctl"));
+        trustedExe(QStringLiteral("systemctl"));
     auto removeUnits = [&] {
         // Nothing installed (no units, no enable symlink): do not
         // touch systemctl at all — startup stays instant and a
@@ -2935,6 +2990,14 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
              QStringLiteral("--noconfirm"), archTarget(remote, appId)},
             QStringLiteral("Arch install of %1 (queued retry)").arg(archTarget(remote, appId)), pk);
     } else if (kind == QStringLiteral("update-one")) {
+        // Persisted queue state is user-writable: revalidate like
+        // the install branch, or a tampered appId starting with
+        // '-' becomes flatpak options on replay.
+        if (!safeId(appId)) {
+            m_activeQueueId.clear(); m_pendingJobKind.clear();
+            m_status = QStringLiteral("Queued Flatpak update has an unsafe app id — not running it; remove it and search again.");
+            emit changed(); return false;
+        }
         run({QStringLiteral("update"), QStringLiteral("--user"),
              QStringLiteral("--noninteractive"), appId},
             QStringLiteral("Flatpak update of %1 (queued retry)").arg(appId));
