@@ -948,11 +948,18 @@ Window {
                             Column { anchors.fill: parent; anchors.margins: 14
                                      spacing: 4
                                 // Artwork: tinted glass + music note
-                                // when idle (never a dark empty
-                                // square); real art covers it.
+                                // whenever no real art is showing --
+                                // idle ("Not Playing") included, never
+                                // an empty outline square (the note
+                                // used to require Mpris.available, so
+                                // the common idle tile rendered a
+                                // cheap blank box in both modes);
+                                // real art covers it. Fill is the
+                                // mode-aware off-disc step: white 0.10
+                                // was invisible on the light pill.
                                 Rectangle { width: 46; height: 46; radius: 10
                                     clip: true
-                                    color: Qt.rgba(1, 1, 1, 0.10)
+                                    color: win.ccOffDisc
                                     border.color: win.ccBorder
                                     border.width: 1
                                     Image { id: artImg; anchors.fill: parent
@@ -965,10 +972,10 @@ Window {
                                     GlassUI.GlassIcon {
                                         anchors.centerIn: parent
                                         name: "music"; width: 22; height: 22
-                                        color: win.ccInk
-                                        visible: Mpris.available
-                                                 && artImg.status
-                                                    !== Image.Ready }
+                                        color: Mpris.available
+                                               ? win.ccInk : win.ccMuted
+                                        visible: artImg.status
+                                                 !== Image.Ready }
                                 }
                                 Text { text: !Mpris.available
                                            ? "Not Playing"
