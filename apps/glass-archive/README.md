@@ -22,14 +22,22 @@ picker, source sizes totalled, never overwrites, tar entries
 relative to each item's folder). Jobs are async with progress
 (percent from 7z, files-processed otherwise) and a real cancel;
 failures carry the tool's stderr, a failed/cancelled create removes
-its partial archive, a failed extract says partial files remain.
+its partial archive, a failed/cancelled extract removes the
+partial files it wrote.
 
 Safety (preserved and strengthened): extract pre-lists every entry
 and refuses absolute, drive-letter, backslash or ".."-component
 paths, device/fifo entries, link entries pointing outside, entries
 writing through an earlier link, and zip archives containing
-symlinks (targets unverifiable from a zip listing). Nothing is
-written when refused — harness-verified. Password-protected
+symlinks (targets unverifiable from a zip listing). Zip-bomb
+limits (the Files rule): scoped raw entries judged before writing
+(count/total/per-file/ratio/free-space), the landed tree
+size-monitored while the tool runs and re-judged after (declared
+sizes can lie), partial files removed on failure/cancel/limit
+break, tool-option env (UNZIP/TAR_OPTIONS/…) scrubbed, GNU tar
+--no-acls/--no-xattrs, capability xattr stripped. Nothing is
+written when refused — harness-verified
+(`tests/run-bomb-test.sh`). Password-protected
 zip/7z archives pause for their password (see below).
 
 Build order: `glass-ui` first, then this package
